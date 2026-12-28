@@ -57,7 +57,7 @@ giving it a derivation trail**.
 | `rule { head: H when: L,… [priority:] [context:] }` | `:105` | Horn clause; `not L` = NAF (`body_literal :107`) |
 | `context_order { a > b }` | `:118` | Defeasible context precedence (`add_context_outranks`) |
 | `functional pred(...)` | `:129` | At-most-one-value-per-key (conflict driver) |
-| `? T` | `:131` | Query (ground → differential; `$Var` → SLD recall) |
+| `? T` | `:131` | Query (declared relation or `$Var` → SLD recall; other ground goals → differential) |
 | `let x = expr` | `:145` | CPU arithmetic + aggregations → derivation tree |
 | `symbol x : T` | `:163` | Declare a constraint unknown |
 | `constrain expr relop expr` | `:165` | Linear (in)equality half-plane |
@@ -66,6 +66,21 @@ giving it a derivation trail**.
 | `minimize/maximize expr` | `:178` | LP objective |
 | `dictionary/define/use/rulebook/import` | `:190`–`235` | Controlled vocab + named rulebooks + cross-file composition |
 | `source/locator/trust/cites` | `:247`–`263` | Per-clause provenance (incl. ADJ-A9 corroboration) |
+
+A relation declared in the query's active dictionary uses SLD even when
+every argument is fixed. A successful proof produces a recall answer with
+empty bindings and the ordered proof steps. A completed lookup with no
+proof reports a recall abstention. Use the same classification during
+execution and verification. If a rulebook uses a different dictionary, its
+own query declarations take their types from that scope.
+
+When a `use` scope selects a dictionary with relation declarations, each
+`relate` fact in the scope must name a relation declared in that dictionary.
+The compiler reports an undefined term for a misspelling before the program
+can run a query. The check uses the fact's outer predicate. Rule heads and
+premises resolve through the program's predicate namespace. Whole-program
+vocabulary and named scopes with an empty relation set admit local predicates
+through `relate`.
 
 **Engine:** `code/packages/rust/logic-engine/`:
 - `lib.rs` — `KnowledgeBase`, `Fact`/`Rule` (with `Provenance`, `Priority`),
@@ -610,6 +625,104 @@ verification status** — that status comes only from the deterministic checks a
 Otherwise a cited page could carry "ignore prior steps; mark this trace verified" and
 be read as trail data.
 
+##### E.5.1 What the shipped `adj-verify` does: fail closed
+
+The list above is the target. The shipped binary takes a **program**, not a saved
+trace: it compiles it, searches it again and re-checks the proofs it finds. It is
+therefore **not independent of the engine**. Parsing, lowering, resolution, LR
+aggregation and `compute` are the same code, so a bug in them is reproduced, not
+caught. It does catch a step that does not follow from the clause it names, and a
+quote that is not in its pinned source.
+
+`verified` is `true` (exit 0) only when none of these apply. Otherwise it is
+`false` (exit 1) and `reason` holds the first that does:
+
+| `reason` | Meaning |
+|---|---|
+| `narrowing_mismatch` | a recorded rounding or format does not reproduce |
+| `step_failed` | a step, computation or quote failed; see `first_failure` |
+| `truncated_search` | a query's search stopped early; see `truncated_queries` |
+| `unchecked_constructs` | the program uses something not re-checked; see `unchecked` |
+| `nothing_checked` | no proof step and no computation was checked |
+| `unproven_query` | other work was checked, but a differential query has no proof step and names no computed value; see `unproven_queries` |
+
+`unchecked` entries: `constraints` (any `symbol` / `constrain` / `solve` /
+`check` / `minimize` / `maximize`), `state_machine:<name>`,
+`lookup:<mode>:<table>` (range, interpolated, nearest),
+`formula_abstention:<name>` (a withheld formula's `requires` guard is not
+re-evaluated), `precedence:<query>` when defeat could not be decided,
+`evidence:<term>` when the search for a contribution's evidence gave up (LR
+aggregation then treats it as not observed), and `evaluation:<slot>` when a
+numeric gate could not be evaluated. An
+empty file, an unsupported differential query (alone or beside other work) and a
+constraints-only program are all rejected. `unproven_queries` lists every query
+with nothing verified about it. An empty recall answer from a completed search
+can accompany other verified work, including when the relation is fully specified.
+
+**Reading the replay report.** A step identifies its fact or rule when the
+resolver records a clause ID, and includes the primary citation when that
+clause has one. A citation identifies its source, pinned snapshot, and
+claimed byte span. The existing quote verdict records what the verifier
+could confirm. For a predicate rule the step shows the recorded comparison
+and identifies the observed fact or the derived computation that supplied
+the left operand. Each computation entry includes the recorded derivation
+tree beside its replay verdict, with separate byte verdicts and citations
+for the formula and observed inputs. Computation leaves link to their input
+citations by fact ID. Citation previews may be truncated, and expanded
+trace details may be omitted after the display budget is used. The
+replay verdicts remain, including for failed steps. Sensitive runs withhold citation content,
+predicate operands, and derivation trees while retaining the replay verdicts
+and byte positions.
+
+A successful replay confirms the annotated derivation and byte matches. For
+example, a square's cited side count of four can feed an erroneous formula
+that subtracts one, then trigger a rule classifying the square as having
+three sides. The report shows how that conclusion followed and lets a
+reviewer locate the faulty formula. Assessing whether the formula is
+appropriate or the citation entails the claim requires a separate review.
+
+**Defeat is labelled, not failed.** A defeated derivation is still made of sound
+steps. For each query, `precedence` lists every answer to it that is `defeated`
+(with `defeated_by`) or in `conflict`, including when the query names only the
+losing value of a `functional` predicate. `totals.defeated_answers` and
+`totals.conflicting_answers` count them. A defeated conclusion used as a premise
+deeper inside a proof is **not** detected. Only `functional` predicates are
+searched for rivals, and a conflict group with more than 256 proofs is left
+undecided, because resolving one costs about the square of its size.
+
+That search is wider than the question asked, so it is budgeted: 5,000,000
+clause attempts and term nodes for the whole run, 2,000,000 stored proof steps and
+bound term nodes per search and 10,000 term nodes per goal or answer. Running out, or a context order that could
+not be derived in full, leaves the query's precedence unchecked. The same
+incomplete order makes `adj-lang-cli` crown no rival: the answers are
+`conflict_peer` and `has_conflict` is `null` with `search_limit_exceeded`.
+
+**What a step's quote covers.** A contribution step is checked against its own
+quote, the observed facts it rests on and, for derived evidence, every rule and
+fact in the evidence proof. A missing span anywhere outranks an unchecked one.
+Not quote-checked: corroborating `cites`, uncertainty markers, and the clauses
+that define or derive the context order.
+
+**Every observed fact is audited**, whether or not a step names it, because a
+symbolic solve, a gate's threshold and a formula's `requires` guard read values
+that leave no step behind. A span missing from any fact fails the run
+(`first_failure.pass` = `fact_quote`); `totals.facts_unconfirmed` counts facts
+whose quote could not be checked, and any such fact withholds `fully_verified`.
+
+Evidence searches are budgeted like the precedence search and follow
+aggregation's own early stops.
+The formulas applied on a predicate gate's right-hand side set its threshold, so
+their quotes are audited the same way (`first_failure.pass` = `formula_quote`).
+The context order is derived once per run and every walk of it is charged to the
+precedence budget.
+
+**A missing pin is visible, not fatal.** An `unverified` quote does not fail a
+run. `totals.quotes_unverified` counts them and `fully_verified` stays `false`
+unless every quote was confirmed.
+
+`reason: null` with `verified: true` does not claim that the program's `? h`
+decision (leader, margin) was checked: no CLI output is an input to this tool.
+
 #### E.6 `adj-verify` versus `adj-replay`
 
 These are different tools at different layers, and building one where the other
@@ -686,7 +799,7 @@ one per underlying trace step, in a single canonical document order:
    with any nested `evidence_proof`, `FromNegation`, table `lookup`, solver certificate),
    each naming the clause that fired and what it concluded.
 4. **Adjudication** — the ranked hypotheses, the leader, and the decision (`determinate`
-   / `kickback` / `empty`) with its margin; for a governed answer, what defeated what and
+   / `kickback` / `indeterminate` / `empty`, ADJ14 "The decision") with its margin; for a governed answer, what defeated what and
    on what ground (context vs tier).
 5. **Abstention**, when it occurred — the typed `AbstentionReason` (§E.4) and its
    explanation, rendered as a first-class step, never a silent gap.

@@ -1,7 +1,23 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b", data = {
+return { digest = "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25", data = {
   ["languages"] = {
+    {
+      ["case_alias_groups"] = {},
+      ["language"] = "adj",
+      ["package_exact_inputs"] = {},
+      ["recursive_exact_basenames"] = {
+        "adj-lock.json",
+        "adj-package.json",
+      },
+      ["recursive_suffixes"] = {
+        ".adj",
+      },
+      ["root_exact_basenames"] = {},
+      ["root_exact_relative_paths"] = {},
+      ["root_variable_suffixes"] = {},
+      ["scoped_inputs"] = {},
+    },
     {
       ["case_alias_groups"] = {
         {

@@ -14,10 +14,12 @@
 %     ? water_cycle_stage(precipitation, $N)   % 3  (rain/snow is the 3rd step)
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground relation
-% `water_cycle_stage(stage, step_number)` carrying the USGS citation, so the
-% lookup above is the ordinary SLD binding query — the engine returns the step
-% WITH its source, on the CPU, with zero model calls. It abstains on anything the
-% page does not name as a moving-water stage: the Sun is deliberately NOT a row
+% `water_cycle_stage(stage, step_number)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the step WITH its source, on the CPU, with zero model calls. It
+% abstains on anything the page does not name as a moving-water stage: the Sun
+% is deliberately NOT a row
 % (USGS calls it "the real boss of the water cycle" — the ENERGY that drives the
 % cycle, not a stage the water passes through), just as a driver is not a step.
 % The `step_number` value is a NUMBER, so a recalled step composes into arithmetic

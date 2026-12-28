@@ -58,9 +58,10 @@ func sleepMS(n int) { time.Sleep(time.Duration(n) * time.Millisecond) }
 //	report                        print ino=<inode of /proc/self/exe>
 //	selfexec                      exec this very file (a self re-exec)
 //	chain <path>                  exec <path>
-//	chain-completion <path> <fifo> <round>  exec <path>, retaining a completion FIFO
-//	await-completion <fd> <round> report identity, then wait for the harness token
-//	race <a> <b>                  exec a path whose last byte another thread flips between a's and b's
+//	chain-completion <path> <fifo> <round> [exec]  retain a completion FIFO, optionally exec after release
+//	await-completion <fd> <round> [exec] report identity, wait for the token, optionally exec
+//	race <a> <b> <k>              print try=<k>, exec a path whose last byte another thread flips
+//	                              between a's and b's; the new image reports ino=<inode of its exe>
 //	hold [ms]                     stay alive (default 1000 ms): a tmpfs binary that outlives the poller.
 //	                              (Not `cp /bin/sleep`: on Ubuntu 26.04 /bin/sleep is a multi-call
 //	                              binary that dispatches on argv[0] and exits when copied.)
@@ -102,7 +103,7 @@ func ehProbe(args []string, out *os.File) int {
 		say("chain=%v", err)
 		return 1
 	case "chain-completion":
-		if len(args) != 4 {
+		if len(args) != 4 && len(args) != 5 {
 			return 2
 		}
 		if err := syscall.Mkfifo(args[2], 0o600); err != nil {
@@ -117,12 +118,16 @@ func ehProbe(args []string, out *os.File) int {
 			say("completion-error=%v", err)
 			return 1
 		}
-		err = syscall.Exec(args[1], []string{args[1], execHeadProbeCommand, "await-completion", strconv.Itoa(fd), args[3]}, env)
+		argv := []string{args[1], execHeadProbeCommand, "await-completion", strconv.Itoa(fd), args[3]}
+		if len(args) == 5 {
+			argv = append(argv, args[4])
+		}
+		err = syscall.Exec(args[1], argv, env)
 		syscall.Close(fd)
 		say("completion-error=%v", err)
 		return 1
 	case "await-completion":
-		if len(args) != 3 {
+		if len(args) != 3 && len(args) != 4 {
 			return 2
 		}
 		fd, err := strconv.Atoi(args[1])
@@ -146,8 +151,15 @@ func ehProbe(args []string, out *os.File) int {
 			return 1
 		}
 		say("completion-done=%s", args[2])
+		if len(args) == 4 {
+			// The harness has closed the listener before granting this token.
+			// Record the syscall result, not a shell's interpretation of it.
+			say("completion-exec-errno=%d", rawExecve(args[3]))
+			return 1
+		}
 		return 0
 	case "race":
+		say("try=%s", args[3])
 		a, b := args[1], args[2]
 		last := len(a) - 1
 		buf := append([]byte(a), 0)

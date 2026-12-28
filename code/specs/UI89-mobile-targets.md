@@ -1054,6 +1054,15 @@ cold launches against one state file:
   -destination 'platform=iOS Simulator,id=<udid>' CODE_SIGNING_ALLOWED=NO`
   on the simulator the gate already picked, after the gate. Test bundles
   need no signing on the simulator.
+- **Failure evidence.** CI gives Trestle's `xcodebuild test` a unique result
+  bundle path under the runner temporary directory and preserves its existing
+  log and exact-one-test-pass gate. If this macOS UI-test step fails, CI
+  uploads only that result bundle and the test log using a run-, attempt- and
+  matrix-specific artifact name with seven-day retention. The standard Xcode
+  result bundle retains failure diagnostics and any hierarchy or screenshot
+  attachments Xcode emits; their presence is not guaranteed. This evidence
+  helps distinguish an Add failure from a row accessibility/query mismatch,
+  but does not establish app-side event or state traces.
 - **As built.**
   - **The test runs on the iPad simulator, in landscape.** The app shell's
     `NavigationSplitView` (`collapse: auto`) collapses into a stack on an

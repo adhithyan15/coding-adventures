@@ -46,11 +46,11 @@
 %     ? farm_animal_secondary_product($Animal, meat)   % chicken, duck, sheep
 %
 % Provenance: reproduces, byte-for-byte, the SAME three CFSPH spans already
-% quoted inside `farm-animals.adj`'s own per-row provenance block — no new
-% WebFetch, only a different schema decoding the second-product half of
-% each already-verified quote. `trust authoritative` — the same tier
-% `farm-animals.adj` already carries (Iowa State University CFSPH, a
-% primary university educational source).
+% quoted inside `farm-animals.adj`'s own per-row provenance block — copied and
+% not re-checked against the page at authoring; only the schema differs,
+% decoding the second-product half of each already-verified quote. `trust
+% authoritative` — the same tier `farm-animals.adj` already carries (Iowa State
+% University CFSPH, a primary university educational source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

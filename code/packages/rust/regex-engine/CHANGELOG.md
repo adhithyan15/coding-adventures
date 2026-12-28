@@ -21,10 +21,23 @@
 
 ### Qualification pins
 
-- Refreshed the SafeX profile and scalar-receipt source identities for the
-  changed `ast.rs`, `checked.rs`, `lib.rs`, manifest and workspace lock.
+- Refreshed the scalar-receipt source digests for the changed `ast.rs`,
+  `checked.rs` and `lib.rs`.
 
 ## 0.6.0 — Unreleased
+
+### Curated SafeX diagnostic compatibility
+
+- Added a small public-API fixture for the SAFEX13 named-backreference
+  discriminator and the distinction between `\0` and literal U+0000. The
+  fixture asserts normative IDs and UTF-8 byte spans and remains partial; it
+  does not classify the full SAFEX10 source domain or close issue #21175.
+- Named-backreference diagnostics now stop at the public `\k<` discriminator,
+  without scanning the optional name or closing `>` in checked compilation.
+- Updated the existing checked diagnostic regression assertion to pin that
+  three-byte discriminator span directly.
+- Refreshed the source-bound scalar receipt pins for the checked-profile AST
+  and test-only checked diagnostic span assertion.
 
 ### Bounded SafeX run receipts
 

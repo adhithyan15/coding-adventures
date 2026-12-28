@@ -188,13 +188,20 @@ func TestWithMarkerTouchedFrontsFailsClosed(t *testing.T) {
 	statuses := ChangeStatuses{"p/BUILD": 'M', "p/src/lib.rs": 'M'}
 	// A repository path with no Git: the -G query fails, so every changed
 	// BUILD front is ordinary and a non-front keeps its status.
-	got := withMarkerTouchedFronts(context.Background(), filepath.Join(t.TempDir(), "missing"), "base",
+	missing := filepath.Join(t.TempDir(), "missing")
+	got := withMarkerTouchedFronts(context.Background(), hostGit(t, missing), missing, "base",
 		[]string{"p/BUILD", "p/src/lib.rs"}, statuses)
 	if got["p/BUILD"] != StatusOrdinary || got["p/src/lib.rs"] != 'M' {
 		t.Fatalf("statuses = %v", got)
 	}
+	// No git from the composer (the zero gitexec.Git): the same.
+	got = withMarkerTouchedFronts(context.Background(), gitexec.Git{}, t.TempDir(), "base",
+		[]string{"p/BUILD", "p/src/lib.rs"}, statuses)
+	if got["p/BUILD"] != StatusOrdinary || got["p/src/lib.rs"] != 'M' {
+		t.Fatalf("statuses without a git = %v", got)
+	}
 	// No BUILD front changed: no query, statuses returned as they are.
-	if got := withMarkerTouchedFronts(context.Background(), "/nonexistent", "base", []string{"a.go"}, ChangeStatuses{"a.go": 'M'}); got["a.go"] != 'M' {
+	if got := withMarkerTouchedFronts(context.Background(), gitexec.Git{}, "/nonexistent", "base", []string{"a.go"}, ChangeStatuses{"a.go": 'M'}); got["a.go"] != 'M' {
 		t.Fatalf("statuses = %v", got)
 	}
 }
@@ -239,15 +246,15 @@ func TestMarkerPassNeverFallsBackToTheTips(t *testing.T) {
 	orphan := git("commit-tree", "-m", "orphan", git("rev-parse", "HEAD^{tree}"))
 
 	// Controls: base...HEAD fails, and the tips show no marker line.
-	if out, err := gitexec.Command(repo, "diff", orphan+"...HEAD").CombinedOutput(); err == nil {
+	if out, err := hostGit(t, repo).Command(repo, "diff", orphan+"...HEAD").CombinedOutput(); err == nil {
 		t.Fatalf("control: base...HEAD answered for an orphan base: %s", out)
 	}
-	tips, err := gitexec.Command(repo, "diff", "--name-only", "-G", pkgmeta.UnsupportedMarker, orphan, "HEAD", "--").Output()
+	tips, err := hostGit(t, repo).Command(repo, "diff", "--name-only", "-G", pkgmeta.UnsupportedMarker, orphan, "HEAD", "--").Output()
 	if err != nil || len(tips) != 0 {
 		t.Fatalf("control: the tips = %q, %v; want no marker change", tips, err)
 	}
 
-	got := withMarkerTouchedFronts(context.Background(), repo, orphan,
+	got := withMarkerTouchedFronts(context.Background(), hostGit(t, repo), repo, orphan,
 		[]string{"p/BUILD", "p/src/lib.rs"}, ChangeStatuses{"p/BUILD": 'M', "p/src/lib.rs": 'M'})
 	if got["p/BUILD"] != StatusOrdinary || got["p/src/lib.rs"] != 'M' {
 		t.Fatalf("statuses = %v, want p/BUILD ordinary after a failed base...HEAD", got)
