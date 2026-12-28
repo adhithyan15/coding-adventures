@@ -95,6 +95,13 @@ class ArtifactExportResult:
     family_mean_mae_c: float | None
 
 
+@dataclass(frozen=True, slots=True)
+class ArtifactReplayResult:
+    keys: tuple[tuple[str, int, int], tuple[str, int, int], tuple[str, int, int]]
+    residuals_c: tuple[float, float, float]
+    temperatures_c: tuple[float, float, float]
+
+
 def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
     """Export one selected validation specimen without running a model."""
     if type(state) is not ArtifactExportState:
@@ -383,6 +390,11 @@ def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
     return ArtifactExportResult(
         "exported", artifact, selected_arm, specimen_mae, family_mae
     )
+
+
+def replay_artifact(data: bytes, *, expected_sha256: str) -> ArtifactReplayResult:
+    """Replay one owned example from an independently authenticated envelope."""
+    raise NotImplementedError
 
 
 def read_validated_artifact(

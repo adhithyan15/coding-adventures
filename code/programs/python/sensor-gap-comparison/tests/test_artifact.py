@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from copy import deepcopy
 from dataclasses import replace
 
@@ -24,6 +25,7 @@ from sensor_gap_comparison import (
     UciCandidateAttempt,
     UciScoreRecord,
     export_artifact,
+    replay_artifact,
 )
 from sensor_gap_comparison.artifact import (
     MAX_ARTIFACT_BYTES,
@@ -712,10 +714,13 @@ def _owned_export_state(
                 )
             else:
                 slots = []
-                for step, digest in zip(
-                    (0, 128, 256), _OWNED_CHECKPOINT_DIGESTS, strict=True
-                ):
+                for step in (0, 128, 256):
                     document = _owned_checkpoint_document(step)
+                    if arm == "mixed" and seed == 7:
+                        document["layers"][0]["weights"][0][0] = 0.2
+                        document["layers"][0]["weights"][1][0] = 0.1
+                        document["layers"][1]["weights"][0][0] = 2.0
+                        document["layers"][1]["biases"][0] = 0.1
                     document_json = json.dumps(
                         document,
                         ensure_ascii=False,
@@ -723,6 +728,7 @@ def _owned_export_state(
                         sort_keys=True,
                         separators=(",", ":"),
                     ).encode("utf-8")
+                    digest = _independent_checkpoint_digest(document)
                     slots.append(
                         CheckpointSlot(
                             step, document_json, digest, "pass", len(document_json)
@@ -843,9 +849,9 @@ def test_export_artifact_selects_by_family_and_preserves_losing_seed_separately(
     assert document["source"]["wheel_sha256"] == "b" * 64
     assert tuple(
         record.document_json for record in result.artifact.checkpoints
-    ) == tuple(slot.document_json for slot in state.attempts[7].attempt.checkpoints)
+    ) == tuple(slot.document_json for slot in state.attempts[6].attempt.checkpoints)
     assert tuple(record.sha256 for record in result.artifact.checkpoints) == tuple(
-        slot.sha256 for slot in state.attempts[7].attempt.checkpoints
+        slot.sha256 for slot in state.attempts[6].attempt.checkpoints
     )
 
 
@@ -996,3 +1002,23 @@ def test_export_artifact_checks_failed_attempt_score_and_selected_checkpoint_sha
 
     with pytest.raises(TypeError, match="ArtifactDevelopmentExample"):
         export_artifact(replace(state, development_example=object()))
+
+
+def test_replay_artifact_matches_hand_calculation_and_checks_outer_digest():
+    exported = export_artifact(_owned_export_state())
+    assert exported.artifact is not None
+    replayed = replay_artifact(
+        exported.artifact.document_json, expected_sha256=exported.artifact.sha256
+    )
+
+    expected_residuals = tuple(
+        2.0 * math.tanh(0.2 * 19.5 + 0.1 * elapsed) + 0.1 for elapsed in (1, 2, 3)
+    )
+    expected_temperatures = tuple(19.5 + value for value in expected_residuals)
+    assert replayed.keys == tuple(
+        ("owned-synthetic-development-0", 48, offset) for offset in range(3)
+    )
+    assert replayed.residuals_c == pytest.approx(expected_residuals, abs=1e-12)
+    assert replayed.temperatures_c == pytest.approx(expected_temperatures, abs=1e-12)
+    with pytest.raises(ValueError, match="digest"):
+        replay_artifact(exported.artifact.document_json, expected_sha256="0" * 64)
