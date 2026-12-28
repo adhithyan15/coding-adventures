@@ -34,3 +34,24 @@ positive-only F1 plus four independent negative populations are mandatory;
 final TEST, corpus and application persistence are separate integration slices. Active frozen
 U1/BERT source epochs and models remain unchanged. No experiment launch or
 promotion follows merely from passing these library tests.
+
+## Checkpoint byte-bundle integration
+
+The application journal transfers an immutable, closed five-part byte bundle:
+model.bin, optimizer.bin, rng.bin, metadata.json and COMPLETE.json. Complete
+receipt records exact byte counts/hashes for all four payloads. Metadata is
+bounded canonical JSON for controller binding, position and DEV observations.
+No pickle, archive decompression, object hooks that execute code or native paths
+are accepted. Duplicate/extra/missing keys, oversized payloads, malformed/deep
+JSON, wrong component/hash/position and changed metadata fail closed.
+
+BlobJournal adapts two explicitly scoped application callbacks: read the latest
+complete bundle, and atomically publish one whole bundle. Read errors, malformed
+latest bundles and commit failures propagate; no fallback, retry, scanning or
+partial publication is supplied here. A real filesystem adapter must separately
+prove atomicity, exclusive writers, preservation and process/source checks.
+Serialization itself is pure, has empty OS capability requirements and works
+with in-memory/alternative stores. It does not make hostile providers authentic
+or establish filesystem confinement. Tests must round-trip full trainer state
+and resume through byte bundles, including numerical opaque bytes and all DEV
+observations, and reject fault-injected partial/corrupt stores.

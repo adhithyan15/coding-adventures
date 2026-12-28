@@ -23,6 +23,120 @@ formula is **modelled**. Do not describe it as verified.
 
 There is no serialized IR and no parser yet.
 
+## Execution selection and fault injection
+
+[SAFEX26](../../../specs/SAFEX26-execution-plans-and-simd-compilation.md) starts
+with an explicit selection interface. Today the reference interpreter is the
+only implemented backend. `Auto` selects it, `Reference` requires it, and
+`BulkRequired` / `NativeRequired` return a typed configuration error.
+
+```rust
+use safex_vm::{CheckedPattern, ExecutionBackend, ExecutionMode, Extent, Ir, Limits};
+
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+pattern.set_execution_mode(ExecutionMode::Reference).unwrap();
+assert_eq!(pattern.execution_info().backend(), ExecutionBackend::Reference);
+let error = pattern.set_execution_mode(ExecutionMode::NativeRequired).unwrap_err();
+assert_eq!(error.code(), "SFX-EXEC-001");
+assert_eq!(pattern.execution_info().requested(), ExecutionMode::Reference);
+assert!(pattern.is_match("hello").unwrap());
+```
+
+Implement `BackendSelector` and call `set_execution_mode_with` to inject a
+selection policy or a deliberately faulty proposal. The engine independently
+checks implemented support and the requested mode before updating configuration.
+A refusal leaves the previous selection intact. The callback receives no source
+or input, is not retained, and does not run in the matching loop. Its own work
+and panics are the caller's responsibility, outside match budgets.
+
+`ExecutionInfo` reports configuration, not kernel entry or inspected machine
+instructions. Reference execution includes the existing qualified helpers;
+their compiler-generated vector instructions do not make this a per-pattern
+native backend. No accelerated executor or native compiler is added by this
+selection interface. Results, captures, logical `Usage`, and budget failures
+retain their reference behavior.
+
+## Bounded instruction inspection
+
+`inspect_instructions` visits the actual validated VM instructions in PC order.
+Pass an `InstructionVisitor` to collect records or inject a refusal. Each record
+contains its PC, opcode name, modelled program weight and reference thread charge;
+it contains no literal, class contents, input or capture text.
+
+```rust
+use safex_vm::{CheckedPattern, Extent, InspectionLimits, InspectionRefusal,
+    InstructionVisitor, Ir, Limits, VmInstruction};
+
+struct Counter(usize);
+impl InstructionVisitor for Counter {
+    fn visit(&mut self, instruction: VmInstruction) -> Result<(), InspectionRefusal> {
+        assert_eq!(instruction.pc(), self.0);
+        self.0 += 1;
+        Ok(())
+    }
+}
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+let mut counter = Counter(0);
+let summary = pattern.inspect_instructions(InspectionLimits::default(), &mut counter).unwrap();
+assert_eq!(summary.delivered(), counter.0);
+assert_eq!(summary.instruction_count(), counter.0);
+```
+
+The default cap is 65,536 records. The next record is checked against the cap
+before calling the visitor (`SFX-INSPECT-001`). Visitor refusal stops delivery
+with `SFX-INSPECT-002`; its delivered count includes the refused record.
+Inspection allocates nothing in the core and changes no matching state. The
+visitor is not retained or called while matching; its own allocations, work,
+I/O and panics remain the caller's responsibility outside match budgets.
+
+These are VM instructions and logical charges, not machine-code disassembly,
+hardware instruction counts, an execution trace or evidence of SIMD execution.
+Native artifact inspection and runtime kernel-entry evidence remain future work.
+
+## Checked literal-plan preparation
+
+`prepare_bulk_plan` recognizes a nonempty ASCII literal under `WholeText`,
+without captures or other instructions. It prepares owned literal data and
+immutable metadata from the validated VM program. Different frontend trees
+that lower to the same reference shape receive the same eligibility. The plan
+has no CPU vector width or GPU instructions and does not enable execution.
+
+Admission also requires the reviewed VM ISA 1 header: no auxiliary class,
+switch, scan or look tables, and no history/obligation flags. Dead constructs
+can leave header state even when their instructions disappear; those patterns
+remain valid reference computations and are refused by this initial profile.
+
+```rust
+use safex_vm::{CheckedPattern, Extent, Ir, Limits, PlanLimits};
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+let info = pattern.prepare_bulk_plan(PlanLimits::default()).unwrap();
+assert_eq!(info.literal_bytes(), 5);
+assert_eq!(pattern.bulk_plan_info(), Some(info));
+assert!(pattern.is_match("hello").unwrap());
+```
+
+Use `prepare_bulk_plan_with` to inject a `PlanBuilder` and `PlanStorage`.
+The builder receives counts and VM version, and storage receives a byte count;
+neither receives source/input/capture payloads. The core checks proposals and
+buffer length/capacity before filling private storage. Every refusal preserves
+the previous plan and selection. No provider is retained or used while matching.
+Default preparation caps inspection and retained literal capacity at 65,536
+each. Host provider work, allocations and panics remain outside match budgets;
+the capacity bound excludes allocator metadata and arbitrary provider peak memory.
+Preparation adds no matching speedup or native execution claim.
+
 ## `text up to`
 
 `ir.scan_up_to(&["-->"], include)` consumes up to the first position where a

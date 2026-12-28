@@ -37,11 +37,21 @@
 use crate::ambiguity::{self, AmbiguityAnalysis};
 use crate::class::{self, AsciiSet};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
+use crate::execution::{
+    self, BackendSelector, DefaultBackendSelector, ExecutionError, ExecutionInfo, ExecutionMode,
+};
+use crate::inspection::{
+    self, InspectionError, InspectionLimits, InspectionSummary, InstructionVisitor,
+};
 use crate::ir::MatchPolicy;
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
 use crate::lower::{lower, lower_for_check};
 use crate::memo::Rule;
+use crate::plan::{
+    self, BulkPlan, BulkPlanInfo, DefaultPlanBuilder, PlanBuilder, PlanLimits, PlanStorage,
+    PlanningError, VecPlanStorage,
+};
 use crate::program::Program;
 use crate::skip::{SkipMode, StartSkip};
 use crate::skip_scan::StartScan;
@@ -146,6 +156,10 @@ fn append(to: &mut String, more: &str) -> Result<(), MatchError> {
 #[derive(Debug)]
 pub struct CheckedPattern {
     program: Program,
+    /// Configuration only: no selector or executable plan is retained.
+    execution: ExecutionInfo,
+    /// Target-independent prepared data, with no executor or host provider.
+    bulk_plan: Option<BulkPlan>,
     capture_names: Vec<CapturePath>,
     limits: Limits,
     allowed: AllowedOperations,
@@ -266,9 +280,97 @@ impl CheckedPattern {
                 AllowedOperations::for_extent(program.extent)
             },
             program,
+            execution: ExecutionInfo::AUTO_REFERENCE,
+            bulk_plan: None,
             capture_names: facts.capture_names,
             limits,
         })
+    }
+
+    /// Read the selected backend and its reason, without running the pattern.
+    ///
+    /// This snapshot is not an instruction trace or evidence of SIMD execution.
+    pub fn execution_info(&self) -> ExecutionInfo {
+        self.execution
+    }
+
+    /// Prepare checked target-independent literal data without enabling execution.
+    ///
+    /// # Errors
+    /// Refuses unsupported shapes, preparation limits or provider failures;
+    /// previous plan and execution selection remain unchanged.
+    pub fn prepare_bulk_plan(&mut self, limits: PlanLimits) -> Result<BulkPlanInfo, PlanningError> {
+        self.prepare_bulk_plan_with(limits, &DefaultPlanBuilder, &mut VecPlanStorage)
+    }
+
+    /// Prepare using explicit metadata and storage providers, never retained.
+    /// Provider work, allocations and panics are outside VM match budgets.
+    ///
+    /// # Errors
+    /// Independently rejects invalid proposals or buffers before replacing a plan.
+    pub fn prepare_bulk_plan_with(
+        &mut self,
+        limits: PlanLimits,
+        builder: &dyn PlanBuilder,
+        storage: &mut dyn PlanStorage,
+    ) -> Result<BulkPlanInfo, PlanningError> {
+        let candidate = plan::prepare(&self.program, limits, builder, storage)?;
+        let info = candidate.info();
+        self.bulk_plan = Some(candidate);
+        Ok(info)
+    }
+
+    /// Read preparation metadata; no accelerated executor is enabled by a plan.
+    pub fn bulk_plan_info(&self) -> Option<BulkPlanInfo> {
+        self.bulk_plan.as_ref().map(BulkPlan::info)
+    }
+
+    /// Inspect the actual validated VM program through a caller-owned visitor.
+    ///
+    /// Records contain opcode names and modelled logical charges, not raw
+    /// literals/input/captures or native machine instructions. Inspection never
+    /// changes selection or matching. The visitor is not retained or invoked by
+    /// matching; its work, allocations and panics are the caller's responsibility.
+    ///
+    /// # Errors
+    /// Returns an [`InspectionError`] before exceeding the delivery bound, or
+    /// after a visitor refuses a record. No later callbacks occur on refusal.
+    pub fn inspect_instructions(
+        &self,
+        limits: InspectionLimits,
+        visitor: &mut dyn InstructionVisitor,
+    ) -> Result<InspectionSummary, InspectionError> {
+        inspection::inspect(&self.program, limits, visitor)
+    }
+
+    /// Select an execution mode with the default policy.
+    ///
+    /// Only reference execution exists today. `Auto` and `Reference` succeed;
+    /// required bulk/native modes are refused without changing this pattern.
+    ///
+    /// # Errors
+    /// Returns an [`ExecutionError`] when the requested backend is unavailable.
+    pub fn set_execution_mode(&mut self, mode: ExecutionMode) -> Result<(), ExecutionError> {
+        self.set_execution_mode_with(mode, &DefaultBackendSelector)
+    }
+
+    /// Inject a selection policy, then independently check its proposal.
+    ///
+    /// The callback receives no pattern or input, is called once here, and is
+    /// not retained. Its work/panics are outside matching budgets. Matching
+    /// never calls it. A refused proposal leaves the prior selection intact.
+    ///
+    /// # Errors
+    /// Returns an [`ExecutionError`] for declined, unavailable, or incompatible
+    /// proposals. A policy cannot provide an executor or bypass IR validation.
+    pub fn set_execution_mode_with(
+        &mut self,
+        mode: ExecutionMode,
+        selector: &dyn BackendSelector,
+    ) -> Result<(), ExecutionError> {
+        let selected = execution::select(mode, selector)?;
+        self.execution = selected;
+        Ok(())
     }
 
     /// The same checked program under other run budgets, for tests.
@@ -276,6 +378,8 @@ impl CheckedPattern {
     pub(crate) fn with_limits(&self, limits: Limits) -> Self {
         Self {
             program: self.program.clone(),
+            execution: self.execution,
+            bulk_plan: self.bulk_plan.clone(),
             capture_names: self.capture_names.clone(),
             limits,
             allowed: self.allowed,

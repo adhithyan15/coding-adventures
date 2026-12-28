@@ -38,7 +38,9 @@ mod class;
 pub mod conformance;
 mod cost;
 mod error;
+mod execution;
 pub mod generate;
+mod inspection;
 pub mod ir;
 mod limits;
 mod look;
@@ -46,6 +48,7 @@ mod lower;
 mod memo;
 #[cfg(test)]
 mod memo_tests;
+mod plan;
 mod program;
 mod scan;
 mod skip;
@@ -62,7 +65,19 @@ pub use ambiguity::{Ambiguity, AmbiguityAnalysis, AmbiguousStep, Captures};
 pub use checked::{AllowedOperations, CheckedPattern, Match, TemplatePart};
 pub use cost::{modelled_iteration_step_bound, modelled_step_bound};
 pub use error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
+pub use execution::{
+    BackendSelector, BackendSupport, DefaultBackendSelector, ExecutionBackend, ExecutionError,
+    ExecutionFailure, ExecutionInfo, ExecutionMode, ExecutionReason,
+};
+pub use inspection::{
+    InspectionError, InspectionFailure, InspectionLimits, InspectionRefusal, InspectionSummary,
+    InstructionVisitor, VmInstruction,
+};
 pub use ir::{Extent, Ir, NodeId, NodeKind, Pattern};
 pub use limits::Limits;
+pub use plan::{
+    BulkPlanInfo, BulkProfile, DefaultPlanBuilder, PlanBuilder, PlanFacts, PlanLimits,
+    PlanProposal, PlanRefusal, PlanStorage, PlanningError, PlanningFailure, VecPlanStorage,
+};
 pub use skip_scan::{LeadSet, SafeScan, Scanned, StartScan};
 pub use vm::Usage;

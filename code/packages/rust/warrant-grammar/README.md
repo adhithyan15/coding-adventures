@@ -8,9 +8,10 @@ emitter to a finite branch-fact obligation, with exhaustive Boolean cases,
 bounded integer counterexamples and a compiled generated-kernel mutant. It is
 not a production Twig binding or a complete language implementation.
 
-Canonical Warrant v0/v1 grammar data for [VER04 P006a](../../../specs/VER04-warrant-language.md#11-grammar-artifacts-and-syntax-corpus-staging-p006).
-The existing grammar-tools compiler turns the repository's `.tokens` and
-`.grammar` files into native Rust structures committed in `src/`.
+Canonical Warrant grammar data for [VER04 P006a](../../../specs/VER04-warrant-language.md#11-grammar-artifacts-and-syntax-corpus-staging-p006).
+The grammar-tools compiler turns the repository grammar files into native Rust
+structures committed in this crate. The embedded parser grammar includes the
+[first v2 interface port syntax](../../../grammars/warrant/README.md#v2-interface-ports-ver37-w1).
 
 ```rust
 use coding_adventures_warrant_grammar::{parser_grammar, token_grammar};
@@ -48,7 +49,7 @@ let tokens = capture_layout(&source, LayoutLimits::default()).unwrap();
 ```
 
 The additive [VER04c parser stage](../../../specs/VER04c-guarded-warrant-parser.md)
-constructs a typed, bounded Abstract Syntax Tree (AST) conforming to `warrant.grammar`.
+constructs a typed, bounded Abstract Syntax Tree (AST) for admitted v0 and v1 documents.
 It operates directly on the `&[LayoutToken]` stream and enforces strict quotas:
 maximum call-stack recursion depth (`max_depth: 64`, ceiling `128`) preventing CWE-674,
 maximum AST node budget (`max_nodes: 65,536`, ceiling `1,048,576`), and work limits.
