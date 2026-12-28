@@ -121,7 +121,7 @@ The public experiment issue records module identities, flash layouts, benchmark 
 | Port contracts | [Merged specification](https://github.com/adhithyan15/coding-adventures/pull/23919) |
 | Fake ESP32 links | [Qualification fixture](https://github.com/adhithyan15/coding-adventures/pull/23992) |
 | Capability discovery | [Rust callable selection](https://github.com/adhithyan15/coding-adventures/pull/23993) |
-| Firmware audit | [Embedded boot fixture](https://github.com/adhithyan15/coding-adventures/tree/warehouse/board-vm-esp32-embedded-6bbea530-2c17-45da-9494-806ca6fac083/code/fixtures/board-vm/esp32) · [Native audit fixture](https://github.com/adhithyan15/coding-adventures/tree/warehouse/board-vm-esp32-native-aeb41193-8efa-45da-9494-806ca6fac083/code/fixtures/board-vm/esp32) |
+| Firmware audit | [Embedded boot fixture](https://github.com/adhithyan15/coding-adventures/tree/a518f36edd622d4f5dd938d54291d120183c0219/code/fixtures/board-vm/esp32) · [Native audit fixture](https://github.com/adhithyan15/coding-adventures/tree/4ba2ab9dc98f1778c90068df1262de0e33277947/code/fixtures/board-vm/esp32) |
 
 # Conclusion
 
