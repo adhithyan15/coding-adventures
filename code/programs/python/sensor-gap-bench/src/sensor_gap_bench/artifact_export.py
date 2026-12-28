@@ -27,12 +27,12 @@ def export_to_sink(
     if result.status == "benchmark-only":
         return result
 
+    artifact = result.artifact
+    if artifact is None:
+        raise RuntimeError("exported result from the pure exporter has no artifact")
+
     if authorize(state.metadata, state.development_example) is not True:
         raise PermissionError("artifact export was not authorized")
 
-    artifact = result.artifact
-    assert artifact is not None, (
-        "exported result from the pure exporter has an artifact"
-    )
     sink(artifact.document_json, artifact.sha256)
     return result
