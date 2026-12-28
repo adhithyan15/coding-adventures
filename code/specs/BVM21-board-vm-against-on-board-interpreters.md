@@ -47,8 +47,21 @@ MicroPython has no board for it. Its `renesas-ra` port supports the same
 RA4M1 chip (boards `EK_RA4M1`, `RA4M1_CLICKER`), so we add a board
 definition, `UNO_R4_WIFI`, linked above the Arduino bootloader (flash from
 `0x4000`) and talking over the UART the board's USB bridge serves. Results
-on it are labelled "unofficial port", and the board definition is published
-with the results.
+on it are labelled "unofficial port".
+
+The board is not checked in as a copy: `interp/micropython/uno_r4_board.py`
+derives it from `EK_RA4M1` at build time by exact text replacements, each of
+which must match once, and its header lists every difference. Beyond the
+clock, console, image address and pins, two were found on the hardware:
+FSP 4.4.0 waits at boot for a main-oscillator crystal whenever the PLL's
+source is that oscillator, even with the PLL unused, so the PLL source is
+disabled; and the Arduino bootloader hands over with interrupts masked, so
+the board unmasks them at early init. To fit in the flash the bootloader
+leaves, nine built-in modules the workloads do not import, the frozen SD
+card driver and the unused ROM-filesystem region are dropped, and the GC
+heap is 12,800 bytes (the bench's 528-event trace buffer takes 6.3 KB of
+the 32 KB RAM). The interpreter's own configuration (feature level,
+computed goto, the Thumb emitter) is as on the official ports.
 
 ## Instrumentation must be identical
 
@@ -82,12 +95,17 @@ native C:
 * For MicroPython, a user C module `bvmbench` compiles `bench_core.c`
   unchanged with a port file `bench_port_micropython.c`. The port reads the
   same cycle counter as BVM20 (CCOUNT on the ESP32, the extended SysTick on
-  the Pico, DWT on the RA4M1), drives the pins through the same vendor layer
-  BVM20 uses where the interpreter allows it (ESP-IDF `gpio_set_level`,
-  which Arduino's `digitalWrite` wraps; pico-sdk `gpio_put`; FSP
-  `R_IOPORT`), and uses the interpreter's own console stream as the serial
-  link. The module exposes the six hooks (`gpio_open`, `gpio_write`,
-  `gpio_read`, `gpio_close`, `sleep_ms`, `now_ms`) and `serve(fn, variant)`.
+  the Pico, DWT on the RA4M1), drives the pins with the primitive BVM20's
+  firmware reaches (ESP-IDF `gpio_set_level`, which Arduino's
+  `digitalWrite` wraps; the RP2040's SIO through pico-sdk `gpio_put`; on
+  the RA4M1, one PCNTR3 store, which is what FSP's `R_IOPORT_PinWrite`
+  under Arduino's `digitalWrite` does, rather than MicroPython's PFS path
+  with a write-protect unlock per write), and uses the interpreter's own
+  console stream as the serial link. The module exposes the six hooks
+  (`gpio_open`, `gpio_write`, `gpio_read`, `gpio_close`, `sleep_ms`,
+  `now_ms`) and `serve(fn, name, variant)`. On renesas-ra the console is
+  read from the port's receive ring buffer, because that port's
+  `mp_hal_stdio_poll()` does not report bytes waiting on the REPL UART.
   `serve` answers the BVM20 host commands (`#I`, `#T n`, `#R`) and one more,
   `#X`, which returns to the REPL so the host can upload an edited workload.
 * For Espruino, the same C files form a library (`libs/bvmbench`) with
@@ -100,8 +118,16 @@ native C:
   through MicroPython's raw REPL (`bvm-bench mpy-put`).
 * Every contender runs at the CPU clock the board's BVM20 firmware uses.
   MicroPython's ESP32 build defaults to 160 MHz against Arduino's 240 MHz,
-  so the generated `main.py` sets `machine.freq()` before serving, and the
-  boot chunk reports the clock in force.
+  so the generated `main.py` sets `machine.freq()` before serving when it
+  differs, and the boot chunk reports the clock in force. `sweep.py` fails
+  a cell whose boot chunk reports another clock.
+* `sweep.py` runs a board's nine cells and records the run in `meta.json`
+  (commit, uncommitted files, firmware and host SHA-256, status), as
+  `bench.py` does for BVM20. `compare_interp.py` puts it beside the
+  board's BVM20 run with `analyze.analyse_cell`, the single definition of
+  every measure, and fails closed unless both runs are complete and clean,
+  every trial matched the oracle, and every boot chunk names the same
+  board and clock.
 
 Iteration latency in the interpreters is measured as in BVM20's live mode,
 from saving the edit to the first correct trace: `#X`, upload the edited
@@ -140,6 +166,13 @@ versions"), and pinned:
   `RPI_PICO-20260824-v1.29.0.uf2` and `espruino_2v29_esp32.bin`, with their
   SHA-256 recorded in the run's provenance.
 
+## Status (2026-12-28)
+
+Done: the MicroPython fair tier on all three boards (effect region, call
+region and effect gap). Not yet: Espruino, the quick tier, iteration
+latency and footprint for the interpreters, and the Python and TypeScript
+SDK paths producing the BVM1 modules (the BVM20 modules are the ones run).
+
 ## Risks
 
 * The fair tier changes the interpreters' builds (one added module). That is
@@ -151,4 +184,7 @@ versions"), and pinned:
 * The Uno R4 WiFi MicroPython build is ours, not the project's; a slow
   result there may be our board definition's fault (clock or flash wait
   states set wrongly), so its boot chunk reports the CPU clock it measured
-  and the analysis refuses a clock that does not match the board's.
+  and the analysis refuses a clock that does not match the board's. Its
+  smaller GC heap makes collections more frequent where a workload
+  allocates (`mix` in bytecode and `native` allocates big integers on
+  32-bit ports), which counts against MicroPython there.
