@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "io/wait"
-require "rbconfig"
 require "socket"
 require "uri"
 
@@ -76,7 +75,8 @@ module CodingAdventures
       end
     end
 
-    # Shared byte plumbing for the three stream transports.
+    # Shared byte plumbing for the TCP and Bluetooth stream transports.
+    # A serial port is different; see serial_transport.rb.
     module StreamIO
       # A Board VM frame is tiny; a peer that streams this much without a
       # delimiter is broken, and buffering it further only wastes memory.
@@ -108,86 +108,6 @@ module CodingAdventures
         return if response.bytesize <= MAX_FRAME_BYTES
 
         raise ProtocolError, "Board VM response from #{target} exceeds #{MAX_FRAME_BYTES} bytes without a delimiter"
-      end
-    end
-
-    class SerialTransport
-      include StreamIO
-
-      FRAME_DELIMITER = "\x00".b
-
-      def initialize(port:, baud_rate:, timeout_ms:)
-        @port = port
-        @baud_rate = baud_rate
-        @timeout_ms = timeout_ms
-        @io = nil
-      end
-
-      def transact(frame, timeout_ms: @timeout_ms)
-        write(frame)
-        read_frame(timeout_ms: timeout_ms)
-      end
-
-      def read(timeout_ms: @timeout_ms)
-        read_frame(timeout_ms: timeout_ms)
-      end
-
-      def write(frame)
-        write_all(io, frame.b, @timeout_ms, @port)
-      rescue SystemCallError, IOError => e
-        raise TransportError, "failed to write Board VM frame to #{@port}: #{e.message}"
-      end
-
-      def close
-        @io&.close
-      ensure
-        @io = nil
-      end
-
-      private
-
-      def io
-        @io ||= begin
-          configure_port
-          File.open(@port, "r+b")
-        rescue SystemCallError => e
-          raise TransportError, "failed to open Board VM serial port #{@port}: #{e.message}"
-        end
-      end
-
-      def configure_port
-        flag = RbConfig::CONFIG.fetch("host_os").match?(/darwin|bsd/) ? "-f" : "-F"
-        return if system("stty", flag, @port, @baud_rate.to_s, "raw", "-echo")
-
-        raise TransportError, "failed to configure Board VM serial port #{@port}"
-      end
-
-      def read_frame(timeout_ms:)
-        deadline = monotonic_now + (timeout_ms.to_f / 1000.0)
-        response = +"".b
-
-        loop do
-          remaining = deadline - monotonic_now
-          raise TransportError, "timed out waiting for Board VM response on #{@port}" if remaining <= 0
-
-          readable = IO.select([io], nil, nil, remaining)
-          next if readable.nil?
-
-          byte = io.read_nonblock(1, exception: false)
-          next if byte == :wait_readable
-          raise TransportError, "Board VM serial port #{@port} closed" if byte.nil? || byte.empty?
-
-          response << byte
-          return response if byte == FRAME_DELIMITER
-
-          check_frame_size!(response, @port)
-        end
-      rescue SystemCallError, IOError => e
-        raise TransportError, "failed to read Board VM response from #{@port}: #{e.message}"
-      end
-
-      def monotonic_now
-        Process.clock_gettime(Process::CLOCK_MONOTONIC)
       end
     end
 

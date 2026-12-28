@@ -396,8 +396,8 @@ The start-up synchronisation, console-text filter, per-exchange deadline and
 quiet close are therefore the ones the session program uses; neither SDK
 implements serial behaviour of its own. Each SDK offers the link as a
 `SerialTransport` with the `transact(frame, timeout_ms)` shape its session
-layer already accepts, plus `ping` and `close`. The transport takes the
-function that opens the link as a constructor parameter, so tests pass a fake.
+layer already accepts, plus `ping` and `close`. The transport takes the link
+itself as a constructor parameter, so tests pass a fake.
 Ruby's default serial transport is this one (it replaces an `stty` and
 `File.open` implementation that had never run on a board); Python callers
 pass it as `transport=`.

@@ -1,3 +1,5 @@
+mod serial_link;
+
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr;
 use std::slice;
@@ -2377,6 +2379,8 @@ pub extern "C" fn Init_board_vm_native() {
         native_pico_uf2_mounts as *const c_void,
         1,
     );
+
+    serial_link::define(native);
 
     ruby_bridge::define_alloc_func(session_class, session_alloc);
     ruby_bridge::define_method_raw(
