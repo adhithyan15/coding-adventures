@@ -3,10 +3,10 @@
 //! one out of such a holder, at limits just below, at and past the boundary.
 
 use coding_adventures_html_parser::{
-    parse_html_with_diagnostics_and_options, HtmlParseOptions, HtmlParserLimits, ParseOutput,
-    MAX_TREE_DEPTH,
+    parse_html_with_diagnostics_and_options, BrowserDocument, HtmlParseOptions, HtmlParserLimits,
+    ParseOutput, MAX_TREE_DEPTH,
 };
-use dom_core::Node;
+use dom_core::{Document, Element, Node};
 
 fn parse(source: &str, max_tree_depth: usize) -> ParseOutput {
     let options = HtmlParseOptions {
@@ -110,7 +110,7 @@ fn a_holder_that_overflows_inside_keeps_what_follows_its_end_tags_inert() {
             // A nested holder that is dropped takes its own end tag with it.
             format!("{deep}<{holder}></{holder}>{close}<input name=secret>"),
             // Foreign names are not text-mode elements.
-            format!("{deep}<svg><style></style></svg><math></math>{close}<input name=secret>"),
+            format!("{deep}<svg><style></style></svg><math><style></style></math>{close}<input name=secret>"),
         ] {
             for outer in [0, 2, limit - 4] {
                 let source = format!(
@@ -199,4 +199,30 @@ fn the_drop_is_reported() {
         .filter(|diagnostic| diagnostic.code == "tree-depth-limit")
         .count();
     assert_eq!(reports, 1);
+}
+
+#[test]
+fn a_tree_the_caller_built_past_the_limit_keeps_holder_contents_out() {
+    // The projections flatten a deep tree before reading it, and must not
+    // lift a control out of a holder while doing so.
+    for holder in ["template", "datalist", "div"] {
+        let element = |name: &str, children| {
+            Node::Element(Element {
+                namespace: None,
+                name: name.to_string(),
+                attributes: Vec::new(),
+                children,
+            })
+        };
+        let mut node = element(holder, vec![element("input", Vec::new())]);
+        for _ in 1..MAX_TREE_DEPTH {
+            node = element("div", vec![node]);
+        }
+        let form = element("form", vec![node]);
+        let summary = BrowserDocument::from_document(&Document {
+            children: vec![form],
+        });
+        let controls: usize = summary.forms.iter().map(|form| form.controls.len()).sum();
+        assert_eq!(controls, usize::from(holder == "div"), "{holder}");
+    }
 }

@@ -5358,7 +5358,12 @@ impl HtmlParser {
     ///   drop (here)                        template            <- still inert
     /// ```
     fn close_elements_at_depth(&mut self, depth: usize) -> bool {
-        if self.open_elements.len() < depth && self.current_parent_path().len() < depth {
+        if self
+            .open_elements
+            .len()
+            .max(self.current_parent_path().len())
+            < depth
+        {
             return true;
         }
         if self.has_open_inert_holder() {
