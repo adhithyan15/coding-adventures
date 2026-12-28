@@ -1,0 +1,25 @@
+{
+  "scope": "Superseded static preparation only; no compilation/execution/timing.",
+  "members": [
+    {
+      "path": "README.md",
+      "bytes": 873,
+      "sha256": "ec6420e0f0d2997edaff68dfc7e629f6275712a283e25d5c1213dfc54242a7f3"
+    },
+    {
+      "path": "independent-preparation-review.json",
+      "bytes": 3065,
+      "sha256": "de5ab0633fd91b14108313b9839fd84f278c959491475eab4d998134cc35d358"
+    },
+    {
+      "path": "prepare_pair.py.txt",
+      "bytes": 8793,
+      "sha256": "c47c572fd963574e460d80bfe7f4006233b2d71d98d6cf3b11620d008a636545"
+    },
+    {
+      "path": "prepared.json",
+      "bytes": 55983,
+      "sha256": "f2e1b6d86b35419869b3aa5e20bb2096ddfc6ac4cc73c1359f213409fea5cadc"
+    }
+  ]
+}

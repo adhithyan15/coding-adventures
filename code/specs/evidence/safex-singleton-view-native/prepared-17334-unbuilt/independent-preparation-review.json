@@ -1,0 +1,34 @@
+{
+  "status": "PREPARATION/BUILD-SOURCE REVIEW PASSED; no build or timing acceptance",
+  "script_sha256": "c47c572fd963574e460d80bfe7f4006233b2d71d98d6cf3b11620d008a636545",
+  "prepared_sha256": "f2e1b6d86b35419869b3aa5e20bb2096ddfc6ac4cc73c1359f213409fea5cadc",
+  "variants": {
+    "control": {
+      "commit": "d68851d1bb74c9f9f7caa51a53f5d623c2ee5bf3",
+      "tree": "af1dff38fc1b56a14115421a0f36a6aec8f5d235",
+      "package_tree": "f8c2fc9092a7809ec410cf26d031902f39834a11",
+      "exact_extracted_files": 217
+    },
+    "candidate": {
+      "commit": "17334ec5d364d47bfc42d39b94d71ca986c5e978",
+      "tree": "aa268f845cf388012dca6decf6cd30601e66bb17",
+      "package_tree": "9273efa41645c4c04b3f3ebee196d745509ea908",
+      "exact_extracted_files": 218
+    }
+  },
+  "identical_harness_sha256": "68d970c876163abb30ed1f6a2a5685e4596de398a70bfc60c4f15911f32bdc67",
+  "fixture_sha256": "61777a9647d348e930abb8ded644589912033661b7c8c4f097bb367d6b296882",
+  "compiler_sha256": "5073422953727c9427a76b7fce03aa9404da46315e5a1e4965389512a41e8db0",
+  "dependencies_identical_to_old_frozen_pair": 12,
+  "build_gate_currently_absent": true,
+  "no_built_or_benchmark_artifacts": true,
+  "review_execution": "Only passive file/Git reads, hashes and AST/source inspection. No prepare/build function import/execution, rustc query, compiler or benchmark process by reviewer.",
+  "stage_review": [
+    "prepare verifies source/fixture/harness review pins and frozen inputs, validates historical dependency hashes, checks disk floor and creates a fresh output directory with exist_ok=False. Own committed archive members must be regular, under prefix, relative and without ..; exclusive writes avoid source/history overwrite.",
+    "Current extracted control/candidate package inventories independently match immutable commit blobs, tree IDs and exact member sets. Both copied harnesses are identical to the independently reviewed source. Old dependencies and compiler hashes match; no old source, native, dependency or reference bytes are modified.",
+    "build reads missing qualification-build-gate before the first rustc invocation; exact candidate+true checks+nonempty hash-bound receipts are required. It then rechecks preparation script/compiler/dependencies, per-pair source inventories and copied harness identity. All core and harness flags/relative commands are equal across variants; a new output directory owns generated artifacts and exclusive build logs stop accidental retry overwrite.",
+    "Build uses explicit rustc paths and pinned regex rlib/dependency directory, no shell=True or benchmark invocation. Final manifest is created only after both builds, command equality and final dependency/source checks. Timing stays a separate unstarted stage.",
+    "This is an experiment workflow interlock, not production authorization or exhaustive loader/toolchain attestation. Prepared metadata is a local trusted provenance record, not a signature. Compiler -Vv was queried by preparation; no source compilation or benchmark has yet run."
+  ],
+  "findings": []
+}
