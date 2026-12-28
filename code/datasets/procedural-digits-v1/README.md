@@ -39,6 +39,7 @@ Development family 14 has its own original geometry and uses
 the same module. These entry points accept only authored development families
 and mark every record as development. Earlier rotation and perspective
 experiments used separately versioned fixtures from development roles 14–16.
-Any further assessment of those roles uses previously exposed development
-data. The other five IDs remain reserved. Full corpus qualification and public
+The production specimens have distinct source and image identities. The
+assigned roles remain previously exposed and are suitable for exploratory
+assessment. The other five IDs remain reserved. Full corpus qualification and public
 release remain open under #23849.
