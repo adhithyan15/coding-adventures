@@ -181,6 +181,11 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    path: "code/packages/rust/gc-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/x86-64-gatelevel/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,

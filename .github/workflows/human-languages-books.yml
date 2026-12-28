@@ -158,6 +158,7 @@ jobs:
               'code/packages/rust/flow-matic-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/aarch64-backend/CHANGELOG.d/*.md'
               'code/packages/rust/gc-core-capi/CHANGELOG.d/*.md'
+              'code/packages/rust/gc-core/CHANGELOG.d/*.md'
               'code/packages/rust/x86-64-gatelevel/CHANGELOG.d/*.md'
               'code/packages/rust/interpreter-ir/CHANGELOG.d/*.md'
               'code/packages/rust/iir-to-llvm/CHANGELOG.d/*.md'
@@ -400,6 +401,7 @@ jobs:
             code/packages/rust/flow-matic-iir-compiler/CHANGELOG.md \
             code/packages/rust/aarch64-backend/CHANGELOG.md \
             code/packages/rust/gc-core-capi/CHANGELOG.md \
+            code/packages/rust/gc-core/CHANGELOG.md \
             code/packages/rust/x86-64-gatelevel/CHANGELOG.md \
             code/packages/rust/interpreter-ir/CHANGELOG.md \
             code/packages/rust/iir-to-llvm/CHANGELOG.md \
