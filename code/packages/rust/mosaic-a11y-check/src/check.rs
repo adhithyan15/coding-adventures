@@ -11,12 +11,10 @@
 //! | [`Problem::RepeatedInFocusOrder`] | reached twice in one cycle |
 //! | [`Problem::WrongFocusOrder`] | the right elements, in the wrong order |
 //! | [`Problem::FocusOrderTooLong`] | more entries than the tree has nodes |
-//!
 //! | [`Problem::EmptyText`] | a text with nothing to show: its label is gone |
 //! | [`Problem::EmptyHeading`] | a heading with no text |
 //! | [`Problem::NoHeadingLevel`] | a heading that is at no level |
 //! | [`Problem::SkippedHeadingLevel`] | a heading more than one level below the one before it, such as 1 then 3 |
-//!
 //! | [`Problem::EmptyContainer`] | a group, column or row with nothing in it |
 //! | [`Problem::EmptyGroupName`] | a named group with no name text: its label is gone |
 //! | [`Problem::TooDeeplyNested`] | an element below the depth cap |

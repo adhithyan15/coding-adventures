@@ -12,6 +12,7 @@
 //! | a named group | its name, `group`, then its states; and after its contents, its name, `end of group` |
 //! | an unnamed container or decorative image | nothing |
 //! | an element whose label is gone | its role and states, with no name made up |
+//! | a hidden element or anything inside it | nothing |
 //!
 //! A column, a row and an unnamed group have no name, so they are silent and
 //! their contents are read as if they were not there. A named group says where
@@ -22,7 +23,6 @@
 //!   Street, text field
 //!   Delivery address, end of group
 //! ```
-//! | a hidden element or anything inside it | nothing |
 //!
 //! States come in a fixed order: `dimmed`, `selected`, `checked` /
 //! `not checked` / `mixed`, `expanded` / `collapsed`, `busy`, `invalid`,

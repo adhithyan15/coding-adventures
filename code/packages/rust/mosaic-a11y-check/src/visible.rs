@@ -39,8 +39,8 @@ pub(crate) fn visible_with_depth(tree: &SemanticTree) -> Vec<(NodeId, u32)> {
         .into_iter()
         .map(|id| {
             let parent = tree.parent(id).ok().flatten();
-            let above = parent.and_then(|p| depths.get(&p).copied()).unwrap_or(0);
-            let depth: u32 = above + 1;
+            let above: u32 = parent.and_then(|p| depths.get(&p).copied()).unwrap_or(0);
+            let depth = above.saturating_add(1);
             depths.insert(id, depth);
             (id, depth)
         })
