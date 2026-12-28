@@ -88,8 +88,8 @@ macro_rules! open_flag_table {
 }
 
 open_flag_table! {
-    "linux", ["x86_64", "x86", "riscv64", "s390x", "loongarch64"] => LINUX;
-    "linux", ["aarch64", "arm", "powerpc", "powerpc64"] => LINUX;
+    "linux", ["x86_64", "x86", "riscv64", "s390x", "loongarch64",
+              "aarch64", "arm", "powerpc", "powerpc64"] => LINUX;
     "android", ["x86_64", "x86", "riscv64", "aarch64", "arm"] => LINUX;
     "macos", ["x86_64", "aarch64"] => APPLE;
     "ios", ["x86_64", "x86", "aarch64", "arm"] => APPLE;
