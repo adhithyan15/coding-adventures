@@ -14,6 +14,41 @@ See the design in [`AOT00-T1-precise-gc.md`](../../../specs/AOT00-T1-precise-gc.
 (§3.1 "two heap representations", §11 sequencing) and
 [`LANG16-gc-core.md`](../../../specs/LANG16-gc-core.md).
 
+## Native adapters
+
+`gc-native-contracts` defines stack-bounds and frame-decoder interfaces.
+`gc-core-capi` selects one OS crate and one ABI crate in Cargo's target
+dependencies. Each ABI crate supplies register spills, the entry trampoline,
+and a decoder. The selected OS crate supplies the stopped thread's stack
+bounds. The runtime maps those inputs to precise slots and conservative
+regions for `gc-core`.
+
+| Native target | Stack-bounds crate | ABI crate |
+| --- | --- | --- |
+| Linux x86-64 | `gc-native-os-linux` | `gc-native-abi-x86-64-sysv` |
+| macOS AArch64 | `gc-native-os-macos` | `gc-native-abi-aarch64` |
+| Windows x64 | `gc-native-os-windows` | `gc-native-abi-x86-64-win64` |
+
+To add a target, select the relevant providers in the C ABI manifest and
+adapter selector. Implement a new provider only for a new OS or ABI. Its
+compiler backend supplies compatible stack maps. Test the provider and its
+compiler on the actual target as well as checking the portable contracts.
+
+An unavailable stack-bounds query defers collection. If decoding fails partway
+through a readable stack, the walk reports the failure and conservatively
+scans the remaining span. A moving collection pins objects reachable through
+that span. An invalidation during incremental finish abandons the cycle.
+
+The development-only testkit injects an OS query failure and a frame decode
+failure. The tests verify reachability against a synthetic ABI, report whether
+fallback or deferral occurred, and include controls that show a dropped root
+would change the collection result.
+
+| Fault seam | Injected outcome | Consumer check | Negative control |
+| --- | --- | --- | --- |
+| `StackBounds` | First query returns `Unavailable` | Collection count and heap stay intact. The next valid query allows collection. | A sweep with no roots loses the sole live object. |
+| `FrameDecode` | Second decode returns `FrameUnavailable` | The conservative remainder preserves and pins the undecoded root. A precise root can still move. | Dropping the remainder loses the undecoded root. |
+
 ## Where it fits
 
 ```
