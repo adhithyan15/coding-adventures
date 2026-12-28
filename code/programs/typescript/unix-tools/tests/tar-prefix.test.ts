@@ -98,7 +98,9 @@ describe("the real CLI and long names", () => {
     expect(result.status).toBe(2);
     // pax gives every entry an extension header, "first" included.
     expect(result.stdout).toBe(type === "x" ? "" : "first\n");
-    expect(result.stderr).toContain(`unsupported extension header "${type}"`);
+    expect(result.stderr).toContain(
+      type === "x" ? "pax headers are not supported" : 'unsupported extension header "L"',
+    );
     expect(result.stderr).not.toContain("bbbbbbbbbb");
   }, 40_000);
 
@@ -193,7 +195,7 @@ describe("the joined name is what is checked", () => {
 
   it("hides a pax entry's name even when its header holds only times", () => {
     const entries = listArchive(archive("short-posix"));
-    expect(entries.map((e) => e.problem !== undefined)).toEqual([true, true, true, true]);
+    expect(entries.map((e) => e.problem !== undefined)).toEqual([true]);
   });
 
   it("createArchive refuses a long name rather than cut it", () => {
@@ -221,18 +223,38 @@ describe("extension headers that replace what follows", () => {
   // No record is read, so what a header says it replaces does not matter.
   // GNU takes blanks before a keyword that a stricter pattern would miss.
   it.each<[string, string, string, string[]]>([
-    ["x with a path", "x", "11 path=zz\n", ["later"]],
-    ["x with two blanks before its keyword", "x", "12  path=zz\n", ["later"]],
-    ["x with a length that is wrong", "x", "99 path=zz\n", ["later"]],
-    ["x with no length at all", "x", "path=zz\n", ["later"]],
-    ["x that names no path", "x", "14 comment=hi\n", ["later"]],
-    ["Solaris X", "X", "11 path=zz\n", ["later"]],
+    ["x with a path", "x", "11 path=zz\n", []],
+    ["x with two blanks before its keyword", "x", "12  path=zz\n", []],
+    ["x with a length that is wrong", "x", "99 path=zz\n", []],
+    ["x with no length at all", "x", "path=zz\n", []],
+    ["x that names no path", "x", "14 comment=hi\n", []],
+    ["Solaris X", "X", "11 path=zz\n", []],
     ["GNU L", "L", "zz\0", ["later"]],
     ["GNU K", "K", "zz\0", ["later"]],
     ["g with a comment, as git archive writes", "g", "14 comment=hi\n", []],
     ["g with a path", "g", "11 path=zz\n", []],
   ])("%s", (_case, type, body, names) => {
     expect(listed(entry(type, "ext", body), ...after)).toEqual(names);
+  });
+
+  // pax says "real" holds two blocks; its own header says none. A reader that
+  // believes the header takes those blocks for more headers, and lists
+  // "phantom", which is no member (GNU tar lists "real" and "after").
+  it.each(["x", "X"])("lists no phantom member after a %s that changes a size", (type) => {
+    const data = Buffer.concat([
+      entry(type, "ext", "13 size=1024\n"),
+      entry("0", "real"),
+      entry("0", "phantom"),
+      Buffer.alloc(512),
+      entry("0", "after"),
+      Buffer.alloc(1024),
+    ]);
+    const entries = listArchive(data);
+    expect(entries.map((e) => e.name)).not.toContain("phantom");
+    expect(entries.filter((e) => e.problem === undefined)).toEqual([]);
+    expect(entries.map((e) => e.problem)).toEqual([
+      `pax headers are not supported ("${type}"); the rest of the listing is not shown`,
+    ]);
   });
 
   it("GNU K and L together still withhold the entry they describe", () => {

@@ -553,8 +553,12 @@ export function createArchive(
 //     type      what it is                      names not listed
 //     --------  ------------------------------  -----------------
 //     L, K      GNU long name, long link name   the next entry's
-//     x, X      pax, for one entry              the next entry's
+//     x, X      pax, for one entry              all later ones
 //     g         pax, for the rest               all later ones
+//
+// A pax header can also give the next entry's size, which says where every
+// later header is. Unread, it leaves file data looking like headers, so after
+// any pax header the listing stops.
 
 const EXTENSION_TYPES = new Set(["L", "K", "x", "X", "g"]);
 
@@ -596,12 +600,12 @@ export function listArchive(archiveData: Buffer): TarHeader[] {
     offset += BLOCK_SIZE;
 
     if (EXTENSION_TYPES.has(header.typeflag)) {
-      header.problem = `unsupported extension header ${JSON.stringify(header.typeflag)}`;
-      if (header.typeflag === "g") {
-        header.problem += "; nothing after it is listed";
+      const type = JSON.stringify(header.typeflag);
+      if (header.typeflag !== "L" && header.typeflag !== "K") {
+        header.problem = `pax headers are not supported (${type}); the rest of the listing is not shown`;
         break;
       }
-      header.problem += "; the entry after it is not listed";
+      header.problem = `unsupported extension header ${type}; the entry after it is not listed`;
       replaced = true;
     } else if (replaced) {
       header.problem = "not listing an entry whose name is in an unsupported header";

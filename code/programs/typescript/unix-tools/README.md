@@ -114,10 +114,13 @@ check below to the joined name. A header with something in the prefix field
 but not the ustar magic is refused; GNU's incremental (`-g`) archives are such.
 
 GNU long names (`L`, `K`) and pax headers (`x`, `g`) are not read. `-x` rejects
-the whole archive. `-t` reports each one and exits 2, and, without reading what
-is in it, leaves out the next entry's name (`L`, `K`, `x`) or every later name
-(`g`), rather than print a shortened one. So a GNU pax archive, or one from
-`git archive`, lists few names or none.
+the whole archive. `-t` reports each one and exits 2, without reading what is
+in it: after `L` or `K` it leaves out the next entry's name, and at a pax
+header (`x`, `X`, `g`) the listing stops, since a pax size says where every
+later header is.
+
+**So GNU pax archives (`--format=posix`) and `git archive` tarballs list
+nothing, and do not extract, until #23044.**
 
 `-C DIR` is read as the kernel reads it: with `l -> deep/sub`, `-C l/..` is
 `deep`, not the directory that holds `l` (#24031). `-x` creates `DIR` if it is
