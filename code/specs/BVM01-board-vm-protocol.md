@@ -379,8 +379,11 @@ bytes at the same offset as success.
 program_id: u16
 ```
 
-The board validates length, CRC, and bytecode structure. A successful response
-means the program is ready to run from volatile storage.
+The board validates length, CRC, and bytecode structure. It also refuses, with
+`InvalidBytecode`, a module that calls any capability id the board does
+not both advertise as `bytecode_callable` and support (BVM03, "Callable
+capabilities and admission"). A successful response means the program is ready
+to run from volatile storage.
 
 ### `RunRequest`
 

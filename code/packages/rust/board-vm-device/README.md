@@ -51,6 +51,13 @@ resources in place for an explicit retry. This helper does not add a hardware
 cleanup guarantee; external obligations remain the HAL owner's responsibility
 after device destruction.
 
+## Which capabilities a program may call
+
+A program is admitted only if every capability id it calls is both advertised as
+bytecode-callable in the `DeviceDescriptor` and supported by the HAL. A HAL that
+can do more than the descriptor offers does not widen what bytecode may do. See
+BVM03, "Callable capabilities and admission".
+
 ## PING endpoint behavior
 
 The device answers both legacy empty PING requests and four-byte nonce-bearing

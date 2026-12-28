@@ -261,6 +261,36 @@ Each handler:
 Board ports may omit handlers for unsupported capabilities. The descriptor must
 match the registered handlers.
 
+### Callable capabilities and admission
+
+A capability id is **callable** on a board only if both of these hold:
+
+1. the board's `DeviceDescriptor` advertises it, meaning `capabilities` holds a
+   descriptor with that id and the `bytecode_callable` flag (BVM01
+   `CapsReport`); and
+2. the board's `BoardHal::capabilities()` supports it.
+
+The device MUST refuse a module unless every capability id named by every
+`CALL_U8` and `CALL_U16` instruction in its code is callable, including calls
+that no execution would reach. The descriptor is the promise the host was given,
+so the HAL being able to do more does not widen it; the HAL is what the board
+can do, so the descriptor claiming more does not widen it either.
+
+The check applies wherever a program becomes or stays runnable: at
+`PROGRAM_END`, at `STORE_PROGRAM` before anything is persisted, and again before
+each `RUN` and each background slice. A refusal happens before the program makes
+any HAL call and is answered with `InvalidBytecode` (`0x0201`), the code v1
+devices already use for an unsupported capability, with the message
+`capability not callable on this board` and `bytecode_offset` naming the first
+refused call. The check fails closed: if the
+module cannot be parsed or its code cannot be decoded to the end, the calls are
+unknown and the module is refused with `InvalidBytecode`. An empty descriptor
+list therefore refuses every module that calls anything.
+
+A port that runs an embedded or stored image through `Runtime` directly, without
+the device endpoint, is outside this check and has no `DeviceDescriptor` to
+apply.
+
 ## Handle Table
 
 The handle table maps portable handles to board resources:

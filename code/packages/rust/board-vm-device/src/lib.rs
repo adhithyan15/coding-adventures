@@ -4,20 +4,20 @@
 extern crate std;
 
 use board_vm_ir::{
-    parse_module, validate, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
-    CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN,
-    CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
-    CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP, CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK,
-    CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY, CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE,
-    CAP_NETWORK_DNS_RESPONSE_IPV4, CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE,
-    CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_CONNECTED, CAP_NETWORK_TCP_OPEN, CAP_NETWORK_TCP_READ,
-    CAP_NETWORK_TCP_WRITE, CAP_NETWORK_UDP_AVAILABLE, CAP_NETWORK_UDP_CLOSE, CAP_NETWORK_UDP_OPEN,
-    CAP_NETWORK_UDP_READ, CAP_NETWORK_UDP_READ_BYTES, CAP_NETWORK_UDP_WRITE,
-    CAP_NETWORK_UDP_WRITE_BYTES, CAP_NETWORK_WIFI_ASSOCIATE, CAP_NETWORK_WIFI_DISCONNECT,
-    CAP_NETWORK_WIFI_STATUS, CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN,
-    CAP_SPI_TRANSFER, CAP_STORAGE_READ, CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_NOW_MS,
-    CAP_TIME_SLEEP_MS, CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE,
-    CAP_WATCHDOG_KICK,
+    called_capability, decode_next, parse_module, validate, CapabilitySet, Module, CAP_ADC_READ,
+    CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE, CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN,
+    CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER,
+    CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP,
+    CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK, CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY,
+    CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_RESPONSE_IPV4,
+    CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE, CAP_NETWORK_TCP_CLOSE,
+    CAP_NETWORK_TCP_CONNECTED, CAP_NETWORK_TCP_OPEN, CAP_NETWORK_TCP_READ, CAP_NETWORK_TCP_WRITE,
+    CAP_NETWORK_UDP_AVAILABLE, CAP_NETWORK_UDP_CLOSE, CAP_NETWORK_UDP_OPEN, CAP_NETWORK_UDP_READ,
+    CAP_NETWORK_UDP_READ_BYTES, CAP_NETWORK_UDP_WRITE, CAP_NETWORK_UDP_WRITE_BYTES,
+    CAP_NETWORK_WIFI_ASSOCIATE, CAP_NETWORK_WIFI_DISCONNECT, CAP_NETWORK_WIFI_STATUS,
+    CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN, CAP_SPI_TRANSFER, CAP_STORAGE_READ,
+    CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS, CAP_UART_OPEN,
+    CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE, CAP_WATCHDOG_KICK,
 };
 use core::convert::Infallible;
 
@@ -2044,9 +2044,12 @@ where
         if crc32_ieee(program) != self.upload.expected_crc32 {
             return Err(BoardFault::InvalidProgram);
         }
-        let module = parse_module(program).map_err(|_| BoardFault::InvalidBytecode)?;
-        validate(&module, self.runtime.hal().capabilities(), MAX_STACK as u8)
-            .map_err(|_| BoardFault::InvalidBytecode)?;
+        admit_module(
+            program,
+            self.descriptor.capabilities,
+            self.runtime.hal().capabilities(),
+            MAX_STACK as u8,
+        )?;
         self.program_len = self.upload.expected_len;
         self.program_id = end.program_id;
         self.upload.active = false;
@@ -2068,9 +2071,13 @@ where
         }
 
         let program = &self.program[..self.program_len];
-        let module = parse_module(program).map_err(|_| BoardFault::InvalidBytecode)?;
-        validate(&module, self.runtime.hal().capabilities(), MAX_STACK as u8)
-            .map_err(|_| BoardFault::InvalidBytecode)?;
+        // Persisting is a promise to run later, so it gets the same check.
+        admit_module(
+            program,
+            self.descriptor.capabilities,
+            self.runtime.hal().capabilities(),
+            MAX_STACK as u8,
+        )?;
         self.background = None;
         self.runtime
             .hal_mut()
@@ -2094,6 +2101,14 @@ where
         if run.program_id != self.program_id || self.program_len == 0 {
             return Err(BoardFault::InvalidProgram);
         }
+        // Checked again here, ahead of the optional reset, so that a refused
+        // RUN touches nothing even if the HAL's abilities changed since upload.
+        admit_module(
+            &self.program[..self.program_len],
+            self.descriptor.capabilities,
+            self.runtime.hal().capabilities(),
+            MAX_STACK as u8,
+        )?;
         if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
             self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         }
@@ -2217,8 +2232,12 @@ where
             return Err(BoardFault::InvalidProgram);
         }
 
-        let module = parse_module(&self.program[..self.program_len])
-            .map_err(|_| BoardFault::InvalidBytecode)?;
+        let module = admit_module(
+            &self.program[..self.program_len],
+            self.descriptor.capabilities,
+            self.runtime.hal().capabilities(),
+            MAX_STACK as u8,
+        )?;
         let report = self
             .runtime
             .run_module_slice(&module, &mut background.cursor, instruction_budget)
@@ -2621,7 +2640,9 @@ fn map_device_stream_error<E>(error: DeviceError) -> DeviceStreamError<E> {
 fn map_background_run_error(error: BoardFault) -> BackgroundRunError {
     match error {
         BoardFault::InvalidProgram => BackgroundRunError::InvalidProgram,
-        BoardFault::InvalidBytecode => BackgroundRunError::InvalidBytecode,
+        BoardFault::InvalidBytecode | BoardFault::UnsupportedCapability { .. } => {
+            BackgroundRunError::InvalidBytecode
+        }
         BoardFault::Runtime(error) => BackgroundRunError::Runtime(error),
         _ => BackgroundRunError::InvalidProgram,
     }
@@ -2649,9 +2670,61 @@ enum BoardFault {
     PayloadTooLarge,
     InvalidProgram,
     InvalidBytecode,
+    UnsupportedCapability { ip: usize },
     Hal(HalError),
     Runtime(RuntimeError),
     Cleanup(RuntimeError),
+}
+
+/// Parse a stored module and decide whether this board may run it at all.
+///
+/// Two lists describe a board and neither is enough alone.  The descriptor's
+/// capability list is what the board *told the host* it offers; the HAL's
+/// [`CapabilitySet`] is what the firmware underneath *can do*.  A program may
+/// only call the intersection:
+///
+/// ```text
+///     advertised   supported   callable
+///        yes          yes         yes
+///        yes          no          no   (we could not carry it out)
+///        no           yes         no   (the host was never offered it)
+///        no           no          no
+/// ```
+///
+/// The third row is the security one: a HAL is usually written for a whole
+/// chip, while the descriptor says which parts of it this product exposes.
+///
+/// Every `CALL` in the code is checked, reachable or not, before anything runs,
+/// so a refused program never gets as far as its first hardware operation.  The
+/// walk fails closed: an instruction that cannot be decoded leaves the set of
+/// calls unknown, and an unknown set is refused.  ([`validate`] additionally
+/// guarantees that jumps land on instruction boundaries, so no execution can
+/// see a call that this front-to-back walk did not.)
+fn admit_module<'p>(
+    program: &'p [u8],
+    advertised: &[CapabilityDescriptor<'_>],
+    supported: CapabilitySet,
+    max_stack: u8,
+) -> Result<Module<'p>, BoardFault> {
+    let module = parse_module(program).map_err(|_| BoardFault::InvalidBytecode)?;
+    let mut ip = 0;
+    while ip < module.code.len() {
+        let (op, next_ip) =
+            decode_next(module.code, ip).map_err(|_| BoardFault::InvalidBytecode)?;
+        if let Some(id) = called_capability(op) {
+            // An entry that is only a protocol feature or board metadata does
+            // not offer the id to bytecode.
+            let offered = advertised.iter().any(|capability| {
+                capability.id == id && capability.flags & CAP_FLAG_BYTECODE_CALLABLE != 0
+            });
+            if !(offered && supported.supports(id)) {
+                return Err(BoardFault::UnsupportedCapability { ip });
+            }
+        }
+        ip = next_ip;
+    }
+    validate(&module, supported, max_stack).map_err(|_| BoardFault::InvalidBytecode)?;
+    Ok(module)
 }
 
 impl From<ProtocolError> for BoardFault {
@@ -2668,7 +2741,9 @@ impl BoardFault {
             Self::UnsupportedMessage => ERROR_UNSUPPORTED_MESSAGE,
             Self::PayloadTooLarge => ERROR_PAYLOAD_TOO_LARGE,
             Self::InvalidProgram => ERROR_INVALID_PROGRAM,
-            Self::InvalidBytecode => ERROR_INVALID_BYTECODE,
+            // A capability refusal keeps the code hosts already see for it;
+            // the message and bytecode offset say which refusal this is.
+            Self::InvalidBytecode | Self::UnsupportedCapability { .. } => ERROR_INVALID_BYTECODE,
             Self::Hal(
                 HalError::InvalidPin | HalError::UnsupportedMode | HalError::ResourceBusy,
             ) => ERROR_INVALID_PROGRAM,
@@ -2686,6 +2761,7 @@ impl BoardFault {
     fn bytecode_offset(self) -> u32 {
         match self {
             Self::Runtime(error) => error.ip as u32,
+            Self::UnsupportedCapability { ip } => ip as u32,
             _ => NO_BYTECODE_OFFSET,
         }
     }
@@ -2697,6 +2773,7 @@ impl BoardFault {
             Self::PayloadTooLarge => "payload too large",
             Self::InvalidProgram => "invalid program",
             Self::InvalidBytecode => "invalid bytecode",
+            Self::UnsupportedCapability { .. } => "capability not callable on this board",
             Self::Hal(HalError::InvalidPin) => "invalid program",
             Self::Hal(HalError::UnsupportedMode) => "unsupported mode",
             Self::Hal(HalError::ResourceBusy) => "resource busy",
@@ -5692,7 +5769,7 @@ mod tests {
         assert_eq!(frame.message_type, MessageType::ERROR);
         let error = decode_error_payload(frame.payload).unwrap();
         assert_eq!(error.code, ERROR_INVALID_BYTECODE);
-        assert_eq!(error.message, "invalid bytecode");
+        assert_eq!(error.message, "capability not callable on this board");
     }
 
     fn ping_fixture_row(case: &str) -> Vec<&'static str> {
