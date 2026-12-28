@@ -148,6 +148,7 @@ jobs:
               'code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
               'code/packages/rust/aarch64-backend/CHANGELOG.d/*.md'
+              'code/packages/rust/board-vm-client/CHANGELOG.d/*.md'
               'code/packages/rust/gc-core-capi/CHANGELOG.d/*.md'
               'code/packages/rust/x86-64-gatelevel/CHANGELOG.d/*.md'
               'code/packages/rust/interpreter-ir/CHANGELOG.d/*.md'
@@ -373,6 +374,7 @@ jobs:
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
             code/packages/rust/aarch64-backend/CHANGELOG.md \
+            code/packages/rust/board-vm-client/CHANGELOG.md \
             code/packages/rust/gc-core-capi/CHANGELOG.md \
             code/packages/rust/x86-64-gatelevel/CHANGELOG.md \
             code/packages/rust/interpreter-ir/CHANGELOG.md \
