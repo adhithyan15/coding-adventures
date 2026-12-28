@@ -334,3 +334,20 @@ def test_family_07_binds_ten_original_train_designs() -> None:
         for stroke in design
         for x, y in stroke
     )
+
+
+def test_family_08_is_registered_and_has_ten_original_designs() -> None:
+    family = "geometry-family-08"
+    assert family in AUTHORED_GEOMETRY_FAMILY_IDS
+    assert len(AUTHORED_GEOMETRY_FAMILY_IDS) == 9
+    assert family_split(family) == "train"
+    designs = tuple(family_centerlines(family, label) for label in range(10))
+    assert len({_independent_signature(design) for design in designs}) == 10
+    assert all(
+        0 <= x < 24 and 0 <= y < 24
+        for design in designs
+        for stroke in design
+        for x, y in stroke
+    )
+    assert designs[0][0][0] == (7, 3)
+    assert len(designs[0]) == 2
