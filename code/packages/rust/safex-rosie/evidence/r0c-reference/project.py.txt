@@ -1,0 +1,55 @@
+"""Lossless case projection; retain complete original observations separately."""
+import base64
+import gzip
+import json
+from pathlib import Path
+from host import sha
+
+ROOT=Path(__file__).resolve().parent
+
+
+def main():
+    for frontend,profile in [('rosie','rosie-v1.4.1-r0c-ascii-class-raw-groups'),
+                              ('pomsky','pomsky-v0.12.0-p0c-ascii-set-sequence')]:
+        initial_path=ROOT/(frontend+'-independent-cases.json')
+        observed_path=ROOT/(frontend+'-observations.json')
+        original=json.loads(initial_path.read_bytes())
+        observed=json.loads(observed_path.read_bytes())
+        assert observed['discrepancy_count']==0 and not observed['discrepancies']
+        assert original['pattern_count']==observed['pattern_count']
+        assert original['scope_cells']==observed['scope_cells']
+        assert observed['provenance']['initial_cases_sha256']==sha(initial_path.read_bytes())
+        cases=[]
+        for model,native in zip(original['patterns'],observed['patterns'],strict=True):
+            assert model['id']==native['id'] and model['source']==native['source']
+            assert native['observation']=='matched'
+            cells=[]
+            for authored,actual in zip(model['texts'],native['texts'],strict=True):
+                assert authored['text']==actual['text']
+                assert authored['expected_spans']==actual['observed_spans']
+                cells.append(dict(text=actual['text'],observed_spans=actual['observed_spans']))
+            cases.append(dict(id=model['id'],source=model['source'],atoms=model['atoms'],texts=cells))
+        provenance=dict(observed['provenance'],full_observations_sha256=sha(observed_path.read_bytes()),
+                        projection_script_sha256=sha(Path(__file__).read_bytes()),
+                        projection_scope='Every original pattern/text/scope is present exactly once. Atoms are independently authored raw membership; zero original disagreements. Prefix raw traces remain in full frozen observations.')
+        projection=dict(schema_version=1,profile=profile,pattern_count=len(cases),scope_cells=observed['scope_cells'],native_prefix_queries=observed['native_prefix_queries'],provenance=provenance,patterns=cases)
+        data=(json.dumps(projection,ensure_ascii=True,separators=(',',':'))+'\n').encode()
+        output=ROOT/(frontend+'-parity.json')
+        output.write_bytes(data)
+        originals={}
+        for label,path in [('initial',initial_path),('observed',observed_path)]:
+            compressed=gzip.compress(path.read_bytes(),mtime=0)
+            dest=ROOT/(frontend+'-'+label+'.json.gz');dest.write_bytes(compressed)
+            originals[label]=dict(path=dest.name,compressed_sha256=sha(compressed),original_sha256=sha(path.read_bytes()),expanded_bytes=path.stat().st_size)
+        raw=[]
+        for path in sorted((ROOT/'raw'/frontend).iterdir()):
+            b=path.read_bytes();raw.append(dict(path=path.name,bytes=len(b),sha256=sha(b),base64=base64.b64encode(b).decode()))
+        packed=(json.dumps(dict(schema_version=1,encoding='base64',files=raw),separators=(',',':'))+'\n').encode()
+        archive=gzip.compress(packed,mtime=0)
+        (ROOT/(frontend+'-raw-frames.json.gz')).write_bytes(archive)
+        manifest=dict(schema_version=1,profile=profile,path=output.name,bytes=len(data),sha256=sha(data),patterns=len(cases),scope_cells=projection['scope_cells'],native_prefix_queries=projection['native_prefix_queries'],originals=originals,raw_frames=dict(path=frontend+'-raw-frames.json.gz',bytes=len(archive),expanded_bytes=len(packed),sha256=sha(archive),files=len(raw)))
+        (ROOT/(frontend+'-projection-manifest.json')).write_text(json.dumps(manifest,indent=2)+'\n')
+        print(json.dumps(manifest),flush=True)
+
+
+if __name__=='__main__':main()

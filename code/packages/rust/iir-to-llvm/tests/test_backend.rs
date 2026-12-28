@@ -1999,11 +1999,9 @@ fn symbol_typed_const_validates_and_lowers() {
 // 8. LLVM05 — byte-tape memory + Brainfuck I/O (LANG-MATRIX LM-L Brainfuck)
 // ===========================================================================
 
-/// `alloc_bytes dest <- size` lowers to a zero-filling, GC-tracked
-/// `@__twig_alloc_bytes` call (Twig GC completion round — no longer the raw,
-/// never-freed `@calloc` this used to emit) and declares it.
+/// Byte allocation uses the checked buffer allocator and its native handle.
 #[test]
-fn alloc_bytes_emits_twig_alloc_bytes_and_declare() {
+fn alloc_bytes_emits_checked_buffer_allocation() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2017,26 +2015,19 @@ fn alloc_bytes_emits_twig_alloc_bytes_and_declare() {
     );
     let ll = lower(&module_with(f));
     assert!(
-        ll.contains("declare i64 @__twig_alloc_bytes(i64)"),
+        ll.contains("declare i64 @__twig_alloc_byte_buffer(i64)"),
         "__twig_alloc_bytes declared once; got:\n{ll}"
     );
     assert!(!ll.contains("@calloc"), "calloc must no longer be called; got:\n{ll}");
     assert!(
-        ll.contains("call i64 @__twig_alloc_bytes(i64 30000)"),
-        "alloc_bytes → GC-tracked __twig_alloc_bytes; got:\n{ll}"
+        ll.contains("call i64 @__twig_alloc_byte_buffer(i64 30000)"),
+        "alloc_bytes → GC-tracked __twig_alloc_byte_buffer; got:\n{ll}"
     );
-    assert!(
-        ll.contains("%t = inttoptr i64 ") && ll.contains(" to ptr"),
-        "the i64 handle must be recovered as a ptr for load_byte/store_byte; got:\n{ll}"
-    );
+    assert!(!ll.contains("inttoptr"), "the buffer handle stays a word: {ll}");
 }
 
-/// `load_byte`/`store_byte` index the tape at byte width: zero-extend on load,
-/// truncate on store — the "byte width only at the tape boundary" contract.
 #[test]
-fn load_and_store_byte_zext_and_trunc_at_boundary() {
-    // A single-assignment `base` + `idx` keep the snippet slot-free so the
-    // gep/zext/trunc shapes are easy to eyeball.
+fn load_and_store_byte_call_the_checked_runtime() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2062,11 +2053,11 @@ fn load_and_store_byte_zext_and_trunc_at_boundary() {
         ],
     );
     let ll = lower(&module_with(f));
-    assert!(ll.contains("getelementptr i8, ptr %base, i64 0"), "byte-indexed gep; got:\n{ll}");
-    assert!(ll.contains("trunc i64 65 to i8"), "store truncates to the cell; got:\n{ll}");
-    assert!(ll.contains("store i8"), "store writes one byte; got:\n{ll}");
-    assert!(ll.contains("load i8, ptr"), "load reads one byte; got:\n{ll}");
-    assert!(ll.contains("zext i8"), "load zero-extends to i64; got:\n{ll}");
+    assert!(ll.contains("declare void @__twig_store_byte(i64, i64, i64)"), "{ll}");
+    assert!(ll.contains("declare i64 @__twig_load_byte(i64, i64)"), "{ll}");
+    assert!(ll.contains("call void @__twig_store_byte(i64 %base, i64 0, i64 65)"), "{ll}");
+    assert!(ll.contains("%got = call i64 @__twig_load_byte(i64 %base, i64 0)"), "{ll}");
+    assert!(!ll.contains("getelementptr i8"), "{ll}");
 }
 
 /// `store_byte` with a `dest` is rejected — it produces no value.
@@ -2361,22 +2352,10 @@ fn integer_local_still_gets_i64_slot() {
 // LANG-FULL E5 — bounds-checked arrays (static length-prefixed model)
 // ===========================================================================
 
-/// `alloc_array`/`array_set`/`array_get`/`array_len` lower to a
-/// length-prefixed block with an explicit `icmp uge`/`llvm.trap` bounds
-/// check and a typed `getelementptr`+`load`/`store`. A genuinely scalar
-/// element type (`i64` here) allocates via the plain no-ref
-/// `@__twig_alloc_bytes` — no longer the raw, never-freed `@calloc` this
-/// used to emit, but also NOT the reference-tracing
-/// `@__twig_alloc_ref_array_bytes` allocator, since a scalar array holds no
-/// GC handles for the collector to trace. (See
-/// `array_of_str_elements_emits_twig_alloc_ref_array_bytes` below for the
-/// reference-typed-element case, and `lower_alloc_array`'s doc comment /
-/// `AOT00-T7-array-reference-tracing.md` for why the two must stay
-/// distinct — applying the reference-tracing allocator unconditionally was
-/// found by security review to risk silently corrupting a scalar array's
-/// contents during compaction.)
+/// Scalar arrays use the checked scalar allocator, then typed element accesses
+/// with an explicit index check.
 #[test]
-fn array_ops_emit_twig_alloc_bytes_trap_and_gep() {
+fn array_ops_emit_twig_alloc_array_trap_and_gep() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2398,22 +2377,23 @@ fn array_ops_emit_twig_alloc_bytes_trap_and_gep() {
     // Allocation: length-prefixed, GC-tracked, but the plain no-ref
     // allocator — this instantiation's element type is scalar i64.
     assert!(
-        ll.contains("declare i64 @__twig_alloc_bytes(i64)"),
-        "__twig_alloc_bytes declared; got:\n{ll}"
+        ll.contains("declare i64 @__twig_alloc_array(i64, i64)"),
+        "__twig_alloc_array declared; got:\n{ll}"
     );
     assert!(!ll.contains("@calloc"), "calloc must no longer be called; got:\n{ll}");
     assert!(
-        ll.contains("call i64 @__twig_alloc_bytes(i64"),
-        "alloc_array of a scalar element uses __twig_alloc_bytes"
+        ll.contains("call i64 @__twig_alloc_array(i64 3, i64 8)"),
+        "alloc_array of a scalar element uses __twig_alloc_array"
     );
     assert!(
-        !ll.contains("call i64 @__twig_alloc_ref_array_bytes"),
+        !ll.contains("call i64 @__twig_alloc_ref_array"),
         "a scalar-element array must NOT use the reference-tracing allocator; got:\n{ll}"
     );
     assert!(
         ll.contains("inttoptr i64 ") && ll.contains(" to ptr"),
-        "the i64 handle must be recovered as a ptr for the length store/element GEPs"
+        "the i64 handle must be recovered as a ptr for the length load and element GEPs"
     );
+    assert!(!ll.contains(" = mul i64"), "allocation sizing belongs to the runtime");
     // Trap infra + explicit unsigned bounds check (catches negative + >= len).
     assert!(ll.contains("declare void @llvm.trap()"), "llvm.trap declared");
     assert!(ll.contains("icmp uge i64"), "explicit bounds compare");
@@ -2426,11 +2406,11 @@ fn array_ops_emit_twig_alloc_bytes_trap_and_gep() {
 
 /// A `str`-element array (`array<str>`) carries a GC reference in every
 /// element slot, so `alloc_array` must instead allocate via the
-/// reference-tracing `@__twig_alloc_ref_array_bytes` (registers under
+/// reference-tracing `@__twig_alloc_ref_array` (registers under
 /// `__gc_register_ref_array_kind`, tracing every element slot as a possible
 /// reference) — the precise counterpart to the scalar case proven above.
 #[test]
-fn array_of_str_elements_emits_twig_alloc_ref_array_bytes() {
+fn array_of_str_elements_emits_twig_alloc_ref_array() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2444,12 +2424,12 @@ fn array_of_str_elements_emits_twig_alloc_ref_array_bytes() {
     );
     let ll = lower(&module_with(f));
     assert!(
-        ll.contains("declare i64 @__twig_alloc_ref_array_bytes(i64)"),
-        "__twig_alloc_ref_array_bytes declared; got:\n{ll}"
+        ll.contains("declare i64 @__twig_alloc_ref_array(i64)"),
+        "__twig_alloc_ref_array declared; got:\n{ll}"
     );
     assert!(
-        ll.contains("call i64 @__twig_alloc_ref_array_bytes(i64"),
-        "alloc_array of a str element uses __twig_alloc_ref_array_bytes; got:\n{ll}"
+        ll.contains("call i64 @__twig_alloc_ref_array(i64"),
+        "alloc_array of a str element uses __twig_alloc_ref_array; got:\n{ll}"
     );
 }
 
@@ -3230,18 +3210,10 @@ fn str_cmp_over_params_calls_twig_str_cmp() {
 }
 
 // ===========================================================================
-// 8. E6d-6-LLVM — structural heap ops (alloc / field_store / field_load /
-//    is_null) + special-char function-name quoting.
-//
-//    These give the LLVM column the same word-granular heap model the native
-//    backend uses, so Twig records (and, once the tagged-world int→any
-//    coercion lands, unions) run on LLVM. A heap object is a `__twig_gc_alloc`'d
-//    block; the handle + every field are raw 64-bit words, so a field lives at
-//    byte offset `idx*8` — one `getelementptr i64, ptr, i64 <idx>`.
+// 8. Structural heap operations and special-character function names.
 // ===========================================================================
 
-/// A one-function module that exercises all four heap ops, threading a param
-/// `v` into a freshly-allocated object and reading it back.
+/// A module that uses the shared runtime to access a native cell.
 fn heap_ops_module() -> IIRModule {
     let f = IIRFunction::new(
         "main",
@@ -3271,7 +3243,7 @@ fn heap_ops_module() -> IIRModule {
 /// AOT00-T1y: the default/no-operand `alloc` — every record/union/cons/
 /// closure constructor site — allocates under the MOVABLE `__twig_gc_alloc_pair`
 /// kind, matching `aarch64-backend`/`x86_64-backend`'s identical branch, not
-/// the conservative kind-0 `__twig_gc_alloc`.
+/// the conservative kind-0 `__twig_gc_alloc_cell`.
 #[test]
 fn alloc_default_size_calls_gc_alloc_pair_and_declares_extern() {
     let ll = lower(&heap_ops_module());
@@ -3279,8 +3251,8 @@ fn alloc_default_size_calls_gc_alloc_pair_and_declares_extern() {
     // The extern must be declared exactly once when a default-size `alloc` is used.
     assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_pair()").count(), 1, "{ll}");
     // The conservative allocator must NOT be declared when nothing needs it.
-    assert!(!ll.contains("@__twig_gc_alloc("), "{ll}");
-    assert!(!ll.contains("declare i64 @__twig_gc_alloc(i64)"), "{ll}");
+    assert!(!ll.contains("@__twig_gc_alloc_cell("), "{ll}");
+    assert!(!ll.contains("declare i64 @__twig_gc_alloc_cell(i64)"), "{ll}");
 }
 
 /// AOT00-T1y: an explicit `16` operand is the same shape as the default and
@@ -3301,7 +3273,7 @@ fn alloc_explicit_16_calls_gc_alloc_pair() {
 }
 
 /// AOT00-T1y: any OTHER explicit size still falls back to the conservative,
-/// kind-0 `__twig_gc_alloc` — its layout isn't the known `{0,8}` pair shape,
+/// kind-0 `__twig_gc_alloc_cell` — its layout isn't the known `{0,8}` pair shape,
 /// so a precise ref-map would be unsound. Unchanged behavior from before
 /// this fix.
 #[test]
@@ -3316,8 +3288,8 @@ fn alloc_non_pair_size_still_calls_conservative_gc_alloc() {
         ],
     );
     let ll = lower(&module_with(f));
-    assert!(ll.contains("call i64 @__twig_gc_alloc(i64 24)"), "{ll}");
-    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc(i64)").count(), 1, "{ll}");
+    assert!(ll.contains("call i64 @__twig_gc_alloc_cell(i64 24)"), "{ll}");
+    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_cell(i64)").count(), 1, "{ll}");
     // The pair allocator must NOT be declared when nothing needs it.
     assert!(!ll.contains("__twig_gc_alloc_pair"), "{ll}");
 }
@@ -3339,43 +3311,20 @@ fn alloc_mixed_sizes_declare_both_externs_once_each() {
     );
     let ll = lower(&module_with(f));
     assert!(ll.contains("call i64 @__twig_gc_alloc_pair()"), "{ll}");
-    assert!(ll.contains("call i64 @__twig_gc_alloc(i64 32)"), "{ll}");
+    assert!(ll.contains("call i64 @__twig_gc_alloc_cell(i64 32)"), "{ll}");
     assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_pair()").count(), 1, "{ll}");
-    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc(i64)").count(), 1, "{ll}");
+    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_cell(i64)").count(), 1, "{ll}");
 }
 
 #[test]
-fn field_store_writes_word_at_scaled_offset() {
+fn field_access_calls_the_checked_cell_runtime() {
     let ll = lower(&heap_ops_module());
-    // inttoptr the i64 handle, GEP by the field index (i64-scaled → *8), store the word.
-    assert!(ll.contains("inttoptr i64 %c to ptr"), "{ll}");
-    assert!(ll.contains("getelementptr i64, ptr"), "{ll}");
-    assert!(ll.contains("store i64 %v, ptr"), "{ll}");
-}
-
-/// AOT00-T8 follow-up: `field_store` also calls the generational write barrier,
-/// unconditionally — see `lower_field_store`'s own doc for why no reference/
-/// non-reference discrimination is attempted. Named parameters (`%c` the object
-/// handle, `%v` the stored word) prove it's `(parent, value)`, not swapped.
-#[test]
-fn field_store_calls_the_generational_write_barrier() {
-    let ll = lower(&heap_ops_module());
-    assert!(
-        ll.contains("declare void @__twig_gc_write_barrier(i64, i64)"),
-        "the barrier must be declared whenever any field_store is lowered: {ll}"
-    );
-    assert!(
-        ll.contains("call void @__twig_gc_write_barrier(i64 %c, i64 %v)"),
-        "the barrier call must name the object handle as parent and the stored word as child: {ll}"
-    );
-}
-
-#[test]
-fn field_load_reads_word_at_scaled_offset() {
-    let ll = lower(&heap_ops_module());
-    // field_load[1] → GEP index 1 then load an i64 into the dest.
-    assert!(ll.contains("getelementptr i64, ptr %flp") || ll.contains("getelementptr i64, ptr"), "{ll}");
-    assert!(ll.contains("%r = load i64, ptr"), "{ll}");
+    assert!(ll.contains("declare void @__twig_store_field(i64, i64, i64)"), "{ll}");
+    assert!(ll.contains("declare i64 @__twig_load_field(i64, i64)"), "{ll}");
+    assert!(ll.contains("call void @__twig_store_field(i64 %c, i64 0, i64 %v)"), "{ll}");
+    assert!(ll.contains("%r = call i64 @__twig_load_field(i64 %c, i64 1)"), "{ll}");
+    assert!(!ll.contains("inttoptr i64 %c to ptr"), "{ll}");
+    assert!(!ll.contains("@__twig_gc_write_barrier"), "{ll}");
 }
 
 #[test]

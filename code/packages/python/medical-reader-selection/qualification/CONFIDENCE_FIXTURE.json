@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "scope": "accepted raw-span diagnostic on4already-exposed DEV notes; no model improvement/calibration/final-finisher claim",
+  "notes": 4,
+  "accepted_spans": 5,
+  "max_absolute_decoder_difference": 0.0,
+  "comparison": "frozen decoder threshold1 withheld values; raw source/labels preserved",
+  "parent_weights_sha256": "a2fa0166fd882f04ab1910c3229018a7a6fda6cf7e3ed8eb48274d1055b73173",
+  "input_sha256": "b3b9a57622c1a85a06bb3c1a39967402a53e6e1b3b535c0e8d2a9dca32441408",
+  "helper_sha256": "001c295d407fa90af161a6618fef13e9ae3148b3dd86dc909de9fa7f27b259f2",
+  "decoder_sha256": "63c6dd9f45bbbb6bffec18bf699dfe37cdef84327ebf97f32e5fafdf269f715b",
+  "fresh_test_predictions_opened": false,
+  "candidate_evaluated": false,
+  "decoder_changed": false,
+  "clinical_validation": false
+}

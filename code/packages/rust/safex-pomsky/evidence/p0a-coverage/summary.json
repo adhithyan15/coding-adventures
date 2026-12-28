@@ -1,0 +1,33 @@
+{
+  "source_commit": "fe0334026f947c78a1a4c6bab77081b26544c31e",
+  "source_tree": "7e468a71ff673227a5ec9643a7a2e07a24b32a6b",
+  "source_blob": "3fd82115019333ee2ca31f8b9218706b2c1e183f",
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5",
+  "instrumentation": "RUSTFLAGS=-C instrument-coverage; native unoptimized syntax tests. No SafeX matcher/backend is present; dependency machine instructions are not inspected.",
+  "instrumented_lines": 239,
+  "covered_lines": 239,
+  "coverage_percent": 100.0,
+  "uncovered_lines": [],
+  "scope": "LLVM show count-bearing lines in lib.rs before the inline tests module; includes private cfg(test) stage-fault logic. Generated tables, dependencies, documentation and test bodies excluded. All 239 counted lines covered. Not branch coverage, a pure-production-build metric or a correctness proof.",
+  "show_command": [
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+    "show",
+    "/workspace/safex-work/target-pomsky-coverage/debug/build/safex-pomsky/fcd42e85d83f9090/out/safex_pomsky-fcd42e85d83f9090",
+    "-object",
+    "/workspace/safex-work/target-pomsky-coverage/debug/build/safex-pomsky/99bc613dc4c6c222/out/grammar-99bc613dc4c6c222",
+    "--instr-profile=/workspace/safex-work/pomsky-coverage-final/coverage.profdata",
+    "--show-line-counts-or-regions",
+    "code/packages/rust/safex-pomsky/src/lib.rs"
+  ],
+  "binaries": [
+    {
+      "path": "/workspace/safex-work/target-pomsky-coverage/debug/build/safex-pomsky/fcd42e85d83f9090/out/safex_pomsky-fcd42e85d83f9090",
+      "sha256": "e0f46e3ed0a2092f572c5d8a17e134c467612f9b91849e1f5bd2b54cd9f04e9e"
+    },
+    {
+      "path": "/workspace/safex-work/target-pomsky-coverage/debug/build/safex-pomsky/99bc613dc4c6c222/out/grammar-99bc613dc4c6c222",
+      "sha256": "fcdd3c9215ce69a8e606c4d68eeab50132601195e0036187f6f8d154b0538ef5"
+    }
+  ],
+  "non_test_module_line_boundary_exclusive": 405
+}

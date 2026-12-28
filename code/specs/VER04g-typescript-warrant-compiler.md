@@ -8,6 +8,11 @@ It delivers **VER-P033**: compiling Warrant formal specifications (`.warrant`) i
 
 ---
 
+> The [VER04za draft](VER04za-warrant-generated-parsers.md) specifies the
+> generated TypeScript lexer and parser and their comparison gate before
+> caller adoption. It carries forward VER04c's budgets, ceilings and closed
+> error model.
+
 ## 1. Architecture and Pipeline Placement
 
 ```text
