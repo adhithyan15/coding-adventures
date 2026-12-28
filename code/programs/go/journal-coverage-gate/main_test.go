@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -1794,17 +1795,45 @@ func testChildEnvironment(t testing.TB, goos, goarch, work string) []string {
 
 func testExecutable(t testing.TB, name string) string {
 	t.Helper()
+	path, err := resolveTestExecutable(os.Getenv("JOURNAL_COVERAGE_TEST_PATH"), name)
+	if err != nil {
+		t.Fatalf("launcher PATH does not contain a canonical executable %s: %v", name, err)
+	}
+	return path
+}
+
+func resolveTestExecutable(pathList, name string) (string, error) {
 	if filepath.Ext(name) == "" && os.PathSeparator == '\\' {
 		name += ".exe"
 	}
-	for _, dir := range filepath.SplitList(os.Getenv("JOURNAL_COVERAGE_TEST_PATH")) {
-		candidate := filepath.Join(dir, name)
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate
+	if name == "" || filepath.IsAbs(name) || filepath.Base(name) != name {
+		return "", fmt.Errorf("executable name must be a single path element: %q", name)
+	}
+	if pathList == "" {
+		return "", errors.New("explicit executable path is required")
+	}
+	dirs := filepath.SplitList(pathList)
+	for _, dir := range dirs {
+		if dir == "" || !filepath.IsAbs(dir) {
+			return "", fmt.Errorf("executable path entry must be nonempty and absolute: %q", dir)
 		}
 	}
-	t.Fatalf("launcher PATH does not contain %s", name)
-	return ""
+	for _, dir := range dirs {
+		candidate := filepath.Join(dir, name)
+		resolved, err := filepath.EvalSymlinks(candidate)
+		if err != nil {
+			continue
+		}
+		if !filepath.IsAbs(resolved) {
+			return "", fmt.Errorf("resolved executable path is not absolute: %q", resolved)
+		}
+		info, err := os.Lstat(resolved)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			continue
+		}
+		return resolved, nil
+	}
+	return "", fmt.Errorf("no regular executable named %q in the explicit path", name)
 }
 
 func fixtureDataRootForTest() string {

@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -273,6 +275,54 @@ func TestNativeRunnerSeparatesExecutableAndProbeCleanupErrors(t *testing.T) {
 	}
 	if len(opened) != 2 || opened[0].closeCall != 1 || opened[1].closeCall != 1 {
 		t.Fatalf("executable/probe close counts: %#v", opened)
+	}
+}
+
+func TestTestExecutableCanonicalizesExplicitPathSymlink(t *testing.T) {
+	root := scratchTempDir(t, "test-executable-path-")
+	target := filepath.Join(root, "owned-true")
+	data, err := os.ReadFile(testGoBinary(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	aliasDir := filepath.Join(root, "bin")
+	if err := os.Mkdir(aliasDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(aliasDir, "true")
+	if err := os.Symlink(target, alias); err != nil {
+		t.Fatal(err)
+	}
+	missingDir := filepath.Join(root, "empty-bin")
+	if err := os.Mkdir(missingDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := resolveTestExecutable(missingDir+string(os.PathListSeparator)+aliasDir, "true")
+	if err != nil || resolved != target {
+		t.Fatalf("explicit path did not continue to and canonicalize the valid alias: resolved=%q want=%q err=%v", resolved, target, err)
+	}
+	if _, err := resolveTestExecutable(aliasDir+string(os.PathListSeparator), "true"); err == nil {
+		t.Fatal("empty path-list element accepted")
+	}
+	if _, err := resolveTestExecutable("relative"+string(os.PathListSeparator)+aliasDir, "true"); err == nil {
+		t.Fatal("relative path-list element accepted")
+	}
+	if _, err := InspectExecutable(alias); !errors.Is(err, syscall.ELOOP) {
+		t.Fatalf("production executable inspection followed or otherwise accepted symlink alias: %v", err)
+	}
+	identity, err := InspectExecutable(resolved)
+	if err != nil {
+		t.Fatalf("production executable inspection rejected canonical regular target: %v", err)
+	}
+	wantDigest := sha256.Sum256(data)
+	if identity.Path != target || identity.Size != int64(len(data)) || identity.SHA256 != hex.EncodeToString(wantDigest[:]) {
+		t.Fatalf("canonical executable identity mismatch: got=%#v size=%d digest=%x", identity, len(data), wantDigest)
 	}
 }
 
@@ -723,7 +773,7 @@ func TestChildStatusRequiresCompleteBoundIdentityAndTestAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer run.Close()
-	identity, err := InspectExecutable("/bin/true")
+	identity, err := InspectExecutable(testExecutable(t, "true"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -792,7 +842,7 @@ func TestChildReportedStatusDoesNotOverrideActualProcessExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer run.Close()
-	identity, err := InspectExecutable("/bin/true")
+	identity, err := InspectExecutable(testExecutable(t, "true"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -972,7 +1022,7 @@ func TestStatusReaderAndParentCloseErrorsBothReachConsumer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer run.Close()
-	identity, err := InspectExecutable("/bin/true")
+	identity, err := InspectExecutable(testExecutable(t, "true"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1014,7 +1064,7 @@ func TestStatusPipeResultMappingPreservesReadCloseAndPriorCleanup(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer run.Close()
-	identity, err := InspectExecutable("/bin/true")
+	identity, err := InspectExecutable(testExecutable(t, "true"))
 	if err != nil {
 		t.Fatal(err)
 	}
