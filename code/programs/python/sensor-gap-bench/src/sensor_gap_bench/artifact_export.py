@@ -30,5 +30,9 @@ def export_to_sink(
     if authorize(state.metadata, state.development_example) is not True:
         raise PermissionError("artifact export was not authorized")
 
-    sink(result.artifact.document_json, result.artifact.sha256)
+    artifact = result.artifact
+    assert artifact is not None, (
+        "exported result from the pure exporter has an artifact"
+    )
+    sink(artifact.document_json, artifact.sha256)
     return result
