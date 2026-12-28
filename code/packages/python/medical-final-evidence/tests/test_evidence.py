@@ -33,19 +33,28 @@ class Memory:
             def write(self, chunk):
                 owner.chunks.append(len(chunk))
                 pending.extend(chunk)
-                if owner.fault == "write":
+                if owner.fault == "suppress-interrupt":
+                    raise KeyboardInterrupt("cancelled staged write")
+                if owner.fault in ("write", "suppress-write"):
                     raise OSError("partial")
 
             def commit(self):
                 if part.name in owner.objects:
                     raise FileExistsError("no overwrite")
                 owner.objects[part.name] = bytes(pending)
-                if owner.fault == "commit":
+                if owner.fault in ("commit", "suppress-commit"):
                     raise OSError("lost commit response")
-                return None if owner.fault == "receipt" else describe(part.name, bytes(pending))
+                return (
+                    None
+                    if owner.fault in ("receipt", "suppress-receipt")
+                    else describe(part.name, bytes(pending))
+                )
 
         try:
             yield Upload()
+        except BaseException:
+            if not self.fault or not self.fault.startswith("suppress-"):
+                raise
         finally:
             self.closed += 1
             if self.fault == "exit":
@@ -53,6 +62,27 @@ class Memory:
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_suppressed_write_commit_receipt_or_cancellation_stays_blocked(self):
+        for fault in (
+            "suppress-write",
+            "suppress-commit",
+            "suppress-receipt",
+            "suppress-interrupt",
+        ):
+            with self.subTest(fault=fault):
+                store = Memory(fault)
+                journal = Journal(store)
+                journal.begin(b"claim")
+                with self.assertRaisesRegex(ValueError, "suppressed"):
+                    journal.write("RESULT.json", b"partial")
+                self.assertEqual((journal.phase, store.closed), ("blocked", 1))
+                calls = store.calls
+                with self.assertRaises(ValueError):
+                    journal.write("FAILURE.json", b"retry")
+                with self.assertRaises(ValueError):
+                    journal.begin(b"retry")
+                self.assertEqual(store.calls, calls)
+
     def test_complete_chunked_transactions_independent_scopes(self):
         a, b = Memory(), Memory()
         x, y = Journal(a), Journal(b)

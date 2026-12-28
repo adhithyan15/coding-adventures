@@ -30,3 +30,8 @@ Its actual POSIX interruption/no-overwrite controls remain separate application
 proof, with fsync/link/flock/platform authority and signed approval required.
 This extraction preserves no-retry/one-shot semantics without changing frozen
 F3, any active trainer, heldout, published model or acceptance gate.
+
+A provider context may suppress a write/commit/validation/cancellation exception.
+Therefore normal context exit alone is insufficient: record successful commit
+only after exact receipt validation inside the context, and require that witness
+after exit before reactivation or return. Otherwise remain blocked and raise.

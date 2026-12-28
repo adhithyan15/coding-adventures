@@ -121,11 +121,17 @@ class Journal:
         part = describe(name, payload)
         self._phase = "blocked"
         self._written.add(name)
+        successful_commit = False
         with self._store.stage(part) as upload:
             for start in range(0, len(payload), 65536):
                 upload.write(payload[start : start + 65536])
             receipt = upload.commit()
             if type(receipt) is not Part or receipt != part:
                 raise ValueError("complete immutable publication receipt differs")
+            successful_commit = True
+        # A context may suppress an exception from write/commit/validation.
+        # Successful context exit alone therefore cannot prove publication.
+        if not successful_commit:
+            raise ValueError("staging context suppressed an incomplete publication")
         self._phase = "active"
         return part

@@ -21,3 +21,8 @@ package's cloud durability or model-quality claims. The public core contains no
 host calls. Injected stores have real effects; its empty CORE manifest cannot
 authorize them. Protocols are a manual bridge; independent static/native/runtime
 validation remains required. #23828 tracks full integration; #23929 tracks the signed native adapter/generation gap.
+
+Independent public-slice review #23932 found a suppressing-context completion gap
+that was not attributed to a model. The separate core now requires an explicit
+validated-commit witness after context exit, with owned suppression controls.
+Frozen F3 and the active qualified training application are unchanged.
