@@ -52,8 +52,15 @@ bindings, checks for a live broker and spawns, under the caller's lock.
 `inspect` never commits, and `stop` withdraws the request before anything is
 spawned. The service reconciler makes that later call for every host it still
 wants; a caller without it must do the same. A verification failure is
-returned by the committing `start`. `with_verification_gate` injects a gate
-that can only delay or refuse a verification (tests stall it with that).
+returned by the committing `start`. `with_launch_gate` injects a gate that can
+only delay or refuse (tests stall a verification, or fail a launch late, with
+it).
+
+At most four packages are verified at once
+(`with_max_concurrent_verifications`); other hosts wait, still preparing,
+oldest first. A verification that never returns (a FIFO, a dead mount) keeps
+its slot, and its host name cannot be started again until the daemon restarts.
+Remove the cause, then restart.
 
 Once spawned, its pump does the secure bootstrap, and a launch that fails
 is returned by `inspect` (`launch_failed` then says so). `stop` returns with it

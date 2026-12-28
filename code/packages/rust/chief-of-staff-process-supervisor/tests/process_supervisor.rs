@@ -10,9 +10,9 @@ use chief_of_staff_host_runtime::{
 };
 use chief_of_staff_process_supervisor::{
     DenyHostLaunchBindings, FrameBudget, HostLaunchBindingProvider, HostProgram,
-    LaunchBindingProviderError, MonotonicClock, Pacer, ProcessHostSupervisor,
+    LaunchBindingProviderError, LaunchGate, MonotonicClock, Pacer, ProcessHostSupervisor,
     ProcessSupervisorConfig, ProcessSupervisorError, RequestBudget, SessionIdSource,
-    SystemMonotonicClock, ThreadPacer, VerificationGate,
+    SystemMonotonicClock, ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -22,6 +22,7 @@ use coding_adventures_ed25519::{generate_keypair, sign};
 use coding_adventures_sha256::Sha256Hasher;
 use coding_adventures_x3dh::generate_identity_keypair;
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -2170,7 +2171,7 @@ fn stopping_a_paced_host_ends_it_and_its_pump() {
 /// `release`. It gives up on its own, so that a supervisor that verifies under
 /// its lock fails the assertions instead of hanging the test.
 struct HeldVerification {
-    entered: Mutex<mpsc::Sender<()>>,
+    entered: Mutex<mpsc::Sender<String>>,
     released: Mutex<mpsc::Receiver<()>>,
     admitted: AtomicU64,
     allow: bool,
@@ -2178,7 +2179,7 @@ struct HeldVerification {
 
 struct Held {
     gate: Arc<HeldVerification>,
-    entered: mpsc::Receiver<()>,
+    entered: mpsc::Receiver<String>,
     release: mpsc::Sender<()>,
 }
 
@@ -2198,10 +2199,11 @@ impl Held {
         }
     }
 
-    fn await_entry(&self) {
+    /// Wait for the next admission and return the host it was for.
+    fn await_entry(&self) -> String {
         self.entered
             .recv_timeout(Duration::from_secs(30))
-            .expect("nothing was verified");
+            .expect("nothing was verified")
     }
 
     fn admitted(&self) -> u64 {
@@ -2209,10 +2211,11 @@ impl Held {
     }
 }
 
-impl VerificationGate for HeldVerification {
-    fn admit(&self, _registration: &HostRegistration) -> bool {
+impl LaunchGate for HeldVerification {
+    fn admit_verification(&self, registration: &HostRegistration) -> bool {
         self.admitted.fetch_add(1, Ordering::SeqCst);
-        let _ = self.entered.lock().unwrap().send(());
+        let name = registration.host_name().as_str().to_owned();
+        let _ = self.entered.lock().unwrap().send(name);
         let _ = self
             .released
             .lock()
@@ -2245,7 +2248,7 @@ fn held_supervisor(held: &Held) -> (ProcessHostSupervisor, Arc<LaunchProbe>) {
         Arc::new(ThreadPacer),
         Box::new(CountingSessions(probe.sessions.clone(), TestSessions(0))),
     )
-    .with_verification_gate(held.gate.clone());
+    .with_launch_gate(held.gate.clone());
     (supervisor, probe)
 }
 
@@ -2419,8 +2422,8 @@ fn a_registration_changed_during_verification_is_verified_again() {
 #[test]
 fn a_refused_or_panicking_verification_is_a_start_failure() {
     struct Panics;
-    impl VerificationGate for Panics {
-        fn admit(&self, _registration: &HostRegistration) -> bool {
+    impl LaunchGate for Panics {
+        fn admit_verification(&self, _registration: &HostRegistration) -> bool {
             panic!("verification panicked");
         }
     }
@@ -2428,9 +2431,9 @@ fn a_refused_or_panicking_verification_is_a_start_failure() {
     let registration = package.registration("refused-host");
     // With its release sender gone, the refusing gate does not wait.
     let Held { gate: refuses, .. } = Held::new(false);
-    for gate in [Arc::new(Panics) as Arc<dyn VerificationGate>, refuses] {
+    for gate in [Arc::new(Panics) as Arc<dyn LaunchGate>, refuses] {
         let (supervisor, probe) = held_supervisor(&Held::new(true));
-        let mut supervisor = supervisor.with_verification_gate(gate);
+        let mut supervisor = supervisor.with_launch_gate(gate);
         assert_eq!(
             launch(&mut supervisor, &registration),
             Err(ProcessSupervisorError::PackageVerification)
@@ -2469,7 +2472,7 @@ fn bindings_withdrawn_during_verification_launch_nothing() {
         Duration::from_secs(5),
         Duration::from_secs(1),
     )
-    .with_verification_gate(held.gate.clone());
+    .with_launch_gate(held.gate.clone());
     supervisor.start(&registration).unwrap();
     held.await_entry();
     bindings.0.store(true, Ordering::SeqCst);
@@ -2482,4 +2485,84 @@ fn bindings_withdrawn_during_verification_launch_nothing() {
         supervisor.inspect(&registration).unwrap(),
         SupervisorObservation::Absent
     );
+}
+
+/// Keep asking for `registration` until `done` says so.
+fn start_until(
+    supervisor: &mut ProcessHostSupervisor,
+    registration: &HostRegistration,
+    done: impl Fn(&ProcessHostSupervisor) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done(supervisor) {
+        assert!(Instant::now() < deadline, "never got there");
+        supervisor.start(registration).unwrap();
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Only so many packages are read at once. The rest wait, still preparing,
+/// and take a free slot oldest first, whoever asks.
+#[test]
+fn verifications_are_limited_and_served_in_the_order_asked() {
+    let package = TestPackage::new("queued", None);
+    let [first, second, third] =
+        ["first-host", "second-host", "third-host"].map(|host| package.registration(host));
+    let held = Held::new(true);
+    let (supervisor, _probe) = held_supervisor(&held);
+    let mut supervisor = supervisor.with_max_concurrent_verifications(NonZeroUsize::MIN);
+    for registration in [&first, &second, &third] {
+        supervisor.start(registration).unwrap();
+        assert!(supervisor.is_preparing(registration.host_name()));
+    }
+    assert_eq!(held.await_entry(), "first-host");
+    for _ in 0..3 {
+        supervisor.start(&third).unwrap();
+        supervisor.start(&second).unwrap();
+    }
+    assert_eq!(supervisor.running_verifications(), 1);
+    assert_eq!((held.admitted(), supervisor.pending_launches()), (1, 3));
+
+    // The slot is free. The third host asks, and the second gets it.
+    held.release.send(()).unwrap();
+    start_until(&mut supervisor, &third, |_| held.admitted() == 2);
+    assert_eq!(held.await_entry(), "second-host");
+    assert_eq!(supervisor.running_verifications(), 1);
+    held.release.send(()).unwrap();
+    start_until(&mut supervisor, &third, |_| held.admitted() == 3);
+    assert_eq!(held.await_entry(), "third-host");
+    held.release.send(()).unwrap();
+    for registration in [&first, &second, &third] {
+        launch(&mut supervisor, registration).unwrap();
+    }
+    assert_eq!((held.admitted(), supervisor.pending_launches()), (3, 0));
+}
+
+/// A stopped host leaves no entry behind: at once if it was still waiting,
+/// and as soon as its thread has finished otherwise.
+#[test]
+fn a_withdrawn_launch_is_removed() {
+    let package = TestPackage::new("pruned", None);
+    let running = package.registration("running-host");
+    let waiting = package.registration("waiting-host");
+    let held = Held::new(true);
+    let (supervisor, probe) = held_supervisor(&held);
+    let mut supervisor = supervisor.with_max_concurrent_verifications(NonZeroUsize::MIN);
+    supervisor.start(&running).unwrap();
+    held.await_entry();
+    supervisor.start(&waiting).unwrap();
+    supervisor.stop(waiting.host_name()).unwrap();
+    assert_eq!(supervisor.pending_launches(), 1);
+    supervisor.stop(running.host_name()).unwrap();
+    // Still reading, so still remembered.
+    assert_eq!(supervisor.pending_launches(), 1);
+    held.release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while supervisor.pending_launches() != 0 {
+        assert!(Instant::now() < deadline, "the entry was never removed");
+        // As the reconcile tick does for any registered host.
+        supervisor.inspect(&waiting).unwrap();
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!((held.admitted(), committed(&probe)), (1, (0, 0)));
 }

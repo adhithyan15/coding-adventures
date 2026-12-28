@@ -45,7 +45,7 @@ use chief_of_staff_host_runtime::{
 };
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use chief_of_staff_process_supervisor::{
-    ChannelBrokers, HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError,
+    ChannelBrokers, HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError, LaunchGate,
     MonotonicClock, ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError,
     SessionIdSource, ThreadPacer,
 };
@@ -1333,6 +1333,60 @@ fn a_channel_is_not_handed_on_while_an_old_launch_can_still_abandon_on_it() {
     let none = LaunchBindings::new(vec![], None).unwrap();
     world.bindings.rewire("weather", world.agent.clone(), none);
     launch(&mut supervisor, &registration).unwrap();
+    assert_eq!(
+        launch(&mut supervisor, &other),
+        Err(ProcessSupervisorError::BrokerBusy)
+    );
+    reads.release();
+}
+
+/// Refuses the pump of one host, as a thread that cannot be created would.
+/// It first waits until that host's broker thread is inside the stalled read:
+/// torn down any earlier, the thread would see it was cancelled and finish
+/// without doing anything.
+struct NoPumpFor(&'static str, Arc<StalledReads>);
+
+impl LaunchGate for NoPumpFor {
+    fn admit_verification(&self, _registration: &HostRegistration) -> bool {
+        true
+    }
+
+    fn admit_pump(&self, registration: &HostRegistration) -> bool {
+        if registration.host_name().as_str() != self.0 {
+            return true;
+        }
+        self.1.await_read();
+        false
+    }
+}
+
+/// A launch that fails after its broker's thread was started is torn down,
+/// but that thread may still be abandoning reservations: its claim on the
+/// channel outlives the failed launch.
+#[test]
+fn a_launch_that_fails_late_keeps_its_brokers_claim() {
+    let world = World::new();
+    let registration = world.scratch.package(&[]);
+    let reads = Arc::new(StalledReads::default());
+    let timeout = Duration::from_secs(60);
+    let mut supervisor = world
+        .supervisor_running(
+            gated_program(&world.scratch, Arc::clone(&reads)),
+            &SEED,
+            timeout,
+            timeout,
+        )
+        .with_launch_gate(Arc::new(NoPumpFor("weather", Arc::clone(&reads))));
+    reads.arm();
+    assert_eq!(
+        launch(&mut supervisor, &registration),
+        Err(ProcessSupervisorError::ProcessIo)
+    );
+
+    let other = renamed(&registration, "other");
+    world
+        .bindings
+        .rewire("other", fresh_agent(), launch_bindings());
     assert_eq!(
         launch(&mut supervisor, &other),
         Err(ProcessSupervisorError::BrokerBusy)

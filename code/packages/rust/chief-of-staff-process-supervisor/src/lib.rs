@@ -79,6 +79,7 @@ use core::fmt::{self, Display, Formatter};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -431,16 +432,36 @@ impl ChannelBrokers {
     }
 }
 
-/// Asked on the preparation thread before it reads an agent package.
+/// Asked at two points of a launch, and able only to delay or refuse them.
 ///
-/// It can only delay the verification or refuse it. It never sees or supplies
-/// a byte of the package, so it cannot make one pass: the same rule as the
-/// broker launcher's read gate. Tests use it to hold the verification open.
-/// Without one, verification starts at once.
-pub trait VerificationGate: Send + Sync {
-    /// Return once the package may be read; `false` refuses it.
-    fn admit(&self, registration: &HostRegistration) -> bool;
+/// It never sees or supplies a byte of a package, so it cannot make one pass:
+/// the same rule as the broker launcher's read gate. Tests use it to hold a
+/// verification open, or to fail a launch late. Without one, nothing is asked.
+pub trait LaunchGate: Send + Sync {
+    /// Asked on the preparation thread before it reads the package. Return
+    /// once it may be read; `false` refuses it.
+    fn admit_verification(&self, registration: &HostRegistration) -> bool;
+
+    /// Asked at commit, under the caller's lock, before the host's pump is
+    /// started; `false` fails the launch. A gate in production must not wait
+    /// here.
+    fn admit_pump(&self, _registration: &HostRegistration) -> bool {
+        true
+    }
 }
+
+/// How many packages are verified at once unless
+/// [`ProcessHostSupervisor::with_max_concurrent_verifications`] says
+/// otherwise.
+///
+/// A verification holds its whole package in memory and keeps a disk busy.
+/// At daemon start every wanted host asks at once, so without a bound that is
+/// all of their packages together. Four is enough that one slow package does
+/// not make every other host wait, and small enough to keep the peak modest.
+pub const DEFAULT_MAX_CONCURRENT_VERIFICATIONS: NonZeroUsize = match NonZeroUsize::new(4) {
+    Some(limit) => limit,
+    None => NonZeroUsize::MIN,
+};
 
 /// What verifying a package yields, carried from the preparation thread back to
 /// the control-plane lock. Everything here comes from the package and the
@@ -453,8 +474,10 @@ struct PreparedPackage {
 
 /// One host between its first `start` and its spawn (issue 22681).
 ///
-/// The thread only reads, so there is nothing to undo when its result is not
-/// wanted: the result is dropped. Two flags say what became of the request:
+/// A request first waits for one of the verification slots (`thread` is
+/// `None`), oldest `ticket` first. The thread only reads, so there is nothing
+/// to undo when its result is not wanted: the result is dropped. Two flags say
+/// what became of the request:
 ///
 /// | `wanted` | `stale` | meaning                                        |
 /// |----------|---------|------------------------------------------------|
@@ -463,14 +486,24 @@ struct PreparedPackage {
 /// | yes      | yes     | stopped or changed, then asked again: verify   |
 /// |          |         | afresh once this thread has finished           |
 ///
-/// The entry outlives a `stop` until a later `start` replaces it, so one host
-/// never has two preparation threads at once, however often it is stopped and
-/// started while its storage is slow.
+/// A withdrawn entry is removed once it has no thread running. Until then it
+/// is kept, so one host never has two preparation threads at once, however
+/// often it is stopped and started while its storage is slow.
 struct PendingLaunch {
     registration: HostRegistration,
-    thread: JoinHandle<Result<PreparedPackage, ProcessSupervisorError>>,
+    ticket: u64,
+    thread: Option<JoinHandle<Result<PreparedPackage, ProcessSupervisorError>>>,
     wanted: bool,
     stale: bool,
+}
+
+impl PendingLaunch {
+    /// Whether its thread is still reading, and so holds a slot.
+    fn is_verifying(&self) -> bool {
+        self.thread
+            .as_ref()
+            .is_some_and(|thread| !thread.is_finished())
+    }
 }
 
 /// Verify one package. Runs on the preparation thread, off the control-plane
@@ -483,9 +516,9 @@ struct PendingLaunch {
 fn prepare_package(
     registration: &HostRegistration,
     keyring: &PackageKeyring,
-    gate: Option<&dyn VerificationGate>,
+    gate: Option<&dyn LaunchGate>,
 ) -> Result<PreparedPackage, ProcessSupervisorError> {
-    if gate.is_some_and(|gate| !gate.admit(registration)) {
+    if gate.is_some_and(|gate| !gate.admit_verification(registration)) {
         return Err(ProcessSupervisorError::PackageVerification);
     }
     let package_path = Path::new(registration.package_path().as_str());
@@ -1706,12 +1739,14 @@ pub struct ProcessHostSupervisor {
     max_in_flight: Duration,
     pumps_running: Arc<AtomicUsize>,
     instances: BTreeMap<String, OwnedInstance>,
-    /// Hosts whose package is being verified (issue 22681).
+    /// Hosts whose package is being, or waiting to be, verified (issue 22681).
     launches: BTreeMap<String, PendingLaunch>,
+    next_ticket: u64,
+    max_verifications: NonZeroUsize,
     /// Ended brokers whose relay thread had not finished when their host was
     /// relaunched. Kept so the one-live-broker check still sees them.
     retired_brokers: Vec<OwnedBroker>,
-    verification_gate: Option<Arc<dyn VerificationGate>>,
+    launch_gate: Option<Arc<dyn LaunchGate>>,
 }
 
 impl ProcessHostSupervisor {
@@ -1744,14 +1779,39 @@ impl ProcessHostSupervisor {
             instances: BTreeMap::new(),
             launches: BTreeMap::new(),
             retired_brokers: Vec::new(),
-            verification_gate: None,
+            next_ticket: 0,
+            max_verifications: DEFAULT_MAX_CONCURRENT_VERIFICATIONS,
+            launch_gate: None,
         }
     }
 
-    /// Ask `gate` before each package verification. The default asks nobody.
-    pub fn with_verification_gate(mut self, gate: Arc<dyn VerificationGate>) -> Self {
-        self.verification_gate = Some(gate);
+    /// Ask `gate` at its two points of each launch. The default asks nobody.
+    pub fn with_launch_gate(mut self, gate: Arc<dyn LaunchGate>) -> Self {
+        self.launch_gate = Some(gate);
         self
+    }
+
+    /// Set how many packages may be verified at once; the default is
+    /// [`DEFAULT_MAX_CONCURRENT_VERIFICATIONS`]. Hosts beyond it wait, still
+    /// preparing, oldest first.
+    pub fn with_max_concurrent_verifications(mut self, limit: NonZeroUsize) -> Self {
+        self.max_verifications = limit;
+        self
+    }
+
+    /// How many preparation threads are reading a package now: for the audit
+    /// record and for tests.
+    pub fn running_verifications(&self) -> usize {
+        self.launches
+            .values()
+            .filter(|pending| pending.is_verifying())
+            .count()
+    }
+
+    /// How many hosts have a preparation entry, wanted or not yet removed:
+    /// for the audit record and for tests.
+    pub fn pending_launches(&self) -> usize {
+        self.launches.len()
     }
 
     /// Set the per-host request budget (D18S S-K5). Applies to hosts
@@ -1882,28 +1942,58 @@ impl ProcessHostSupervisor {
         self
     }
 
-    /// Hand `registration`'s package to a preparation thread and return.
-    fn begin_launch(
-        &mut self,
-        registration: &HostRegistration,
-    ) -> Result<(), ProcessSupervisorError> {
-        let keyring = Arc::clone(&self.keyring);
-        let gate = self.verification_gate.clone();
-        let prepare = registration.clone();
-        let thread = thread::Builder::new()
-            .name("host-prepare".into())
-            .spawn(move || prepare_package(&prepare, &keyring, gate.as_deref()))
-            .map_err(|_| ProcessSupervisorError::ProcessIo)?;
+    /// Queue `registration` for verification and return.
+    fn begin_launch(&mut self, registration: &HostRegistration) {
+        self.next_ticket += 1;
         self.launches.insert(
             registration.host_name().as_str().to_owned(),
             PendingLaunch {
                 registration: registration.clone(),
-                thread,
+                ticket: self.next_ticket,
+                thread: None,
                 wanted: true,
                 stale: false,
             },
         );
-        Ok(())
+        self.fill_verification_slots();
+    }
+
+    /// Remove the withdrawn requests that have no thread running: a host
+    /// stopped, and perhaps since deregistered, leaves nothing behind.
+    fn prune_launches(&mut self) {
+        self.launches
+            .retain(|_, pending| pending.wanted || pending.is_verifying());
+    }
+
+    /// Start waiting verifications while slots are free, oldest first. All of
+    /// them are considered, not only the caller's, so a host early in the
+    /// reconciler's walk cannot keep taking the slot a later one waited for.
+    ///
+    /// A thread that cannot be created leaves its host queued for the next
+    /// call.
+    fn fill_verification_slots(&mut self) {
+        while self.running_verifications() < self.max_verifications.get() {
+            let Some(pending) = self
+                .launches
+                .values_mut()
+                .filter(|pending| pending.wanted && pending.thread.is_none())
+                .min_by_key(|pending| pending.ticket)
+            else {
+                return;
+            };
+            let keyring = Arc::clone(&self.keyring);
+            let gate = self.launch_gate.clone();
+            let prepare = pending.registration.clone();
+            let Ok(thread) = thread::Builder::new()
+                .name("host-prepare".into())
+                .spawn(move || prepare_package(&prepare, &keyring, gate.as_deref()))
+            else {
+                return;
+            };
+            pending.thread = Some(thread);
+            // The thread reads the registration as it is now.
+            pending.stale = false;
+        }
     }
 
     /// Ask again for a host that is being prepared. Called by `start`, under
@@ -1918,8 +2008,10 @@ impl ProcessHostSupervisor {
         registration: &HostRegistration,
     ) -> Result<(), ProcessSupervisorError> {
         let name = registration.host_name().as_str();
+        self.prune_launches();
         let Some(pending) = self.launches.get_mut(name) else {
-            return self.begin_launch(registration);
+            self.begin_launch(registration);
+            return Ok(());
         };
         if pending.wanted && pending.registration.package_hash() != registration.package_hash() {
             return Err(ProcessSupervisorError::ActivePackageMismatch);
@@ -1932,18 +2024,21 @@ impl ProcessHostSupervisor {
             pending.stale = true;
         }
         pending.wanted = true;
-        if !pending.thread.is_finished() {
+        if pending.thread.is_none() || pending.is_verifying() {
+            self.fill_verification_slots();
             return Ok(());
         }
         let Some(pending) = self.launches.remove(name) else {
             return Ok(());
         };
-        if pending.stale {
-            return self.begin_launch(registration);
-        }
+        let Some(thread) = pending.thread.filter(|_| !pending.stale) else {
+            self.begin_launch(registration);
+            return Ok(());
+        };
+        // Its thread has finished, so a waiting host may have its slot.
+        self.fill_verification_slots();
         // A preparation that panicked verified nothing.
-        let prepared = pending
-            .thread
+        let prepared = thread
             .join()
             .unwrap_or(Err(ProcessSupervisorError::PackageVerification))?;
         let instance = self.commit_launch(registration, prepared)?;
@@ -2003,8 +2098,24 @@ impl ProcessHostSupervisor {
         }
         // Last, so the pump sees the broker and the worker it hands to. It
         // begins with the secure bootstrap; the host waits for the offer.
-        if let Err(error) = instance.start_pump(&self.pumps_running) {
+        let admitted = self
+            .launch_gate
+            .as_ref()
+            .is_none_or(|gate| gate.admit_pump(registration));
+        let started = if admitted {
+            instance.start_pump(&self.pumps_running)
+        } else {
+            Err(ProcessSupervisorError::ProcessIo)
+        };
+        if let Err(error) = started {
             let _ = instance.hard_kill_and_reap();
+            // The broker's thread may still be abandoning: keep its claim.
+            if let Some(mut broker) = instance.broker.take() {
+                broker.end();
+                if broker.is_live() {
+                    self.retired_brokers.push(broker);
+                }
+            }
             return Err(error);
         }
         Ok(instance)
@@ -2367,6 +2478,7 @@ impl HostSupervisor for ProcessHostSupervisor {
         // A host being prepared has no process yet. Never committed here: a
         // query must not launch anything.
         let name = registration.host_name().as_str();
+        self.prune_launches();
         if let Some(pending) = self.launches.get(name).filter(|pending| pending.wanted) {
             return SupervisorObservation::preparing(*pending.registration.package_hash())
                 .map_err(|_| ProcessSupervisorError::Control);
@@ -2415,6 +2527,8 @@ impl HostSupervisor for ProcessHostSupervisor {
             pending.wanted = false;
             pending.stale = true;
         }
+        self.prune_launches();
+        self.fill_verification_slots();
         let Some(instance) = self.instances.get_mut(host_name.as_str()) else {
             return Ok(());
         };
