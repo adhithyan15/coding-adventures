@@ -1333,6 +1333,22 @@ fn a_system_claim_with_an_invariant_proves_base_and_step_and_cites_them() {
     let mut bad = rep.rows[3].clone();
     bad.cites = vec![INIT.to_string()];
     assert!(bad.render().is_err(), "an invariant must be cited");
+    // An invariant row's iface has no `iinit` and no `K` but 1, and the parts of a system
+    // belong to no other row.
+    let mut bad = rep.rows[0].clone();
+    bad.iface = Some(format!(
+        "{},iinit={}",
+        bad.iface.as_deref().unwrap(),
+        sha256_hex(b"i")
+    ));
+    assert!(bad.render().is_err());
+    let mut bad = rep.rows[0].clone();
+    bad.iface = Some(bad.iface.unwrap().replacen("K=1,", "K=2,", 1));
+    assert!(bad.render().is_err());
+    let mut bad = rep.rows[2].clone();
+    bad.kind = None;
+    bad.label = hw_proof::labels::LABEL_SAT_DRAT.to_string();
+    assert!(bad.render().is_err());
     // The system induction label is for system invariant rows only.
     let mut bad = rep.rows[2].clone();
     bad.label = hw_proof::labels::LABEL_INDUCTION_SYSTEM.to_string();
