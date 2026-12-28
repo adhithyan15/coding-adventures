@@ -1,5 +1,5 @@
-//! The three engines on the same cases (rung: `tested`): the **lowered** circuit (what is
-//! proved about), the **interpreter** (what replays counterexamples) and the **Rust model**.
+//! The three engines on the same cases (rung: `tested`): the **lowered** circuit (what the
+//! miter checks), the **interpreter** (what replays counterexamples) and the **Rust model**.
 //! The miter in `receipt.rs` covers every case; this test is the second witness that the
 //! lowering reading of the record wiring is the document's own meaning.
 

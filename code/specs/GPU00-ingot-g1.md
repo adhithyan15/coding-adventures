@@ -968,7 +968,7 @@ receipts directory (`receipts/blocks.txt`, `receipts/cpu.txt`) and an
 | P6d | **Timing at the pins** (7.5 T-d), brick plus glue | from-reset simulation against the spec (**not a `bmc` claim**: `MAX_BMC_DEPTH` is 32) | 840,000 clocks | any P6a-c sabotage | `tested`; the weakest part of the timing contract is reported as `tested` |
 | P7 | **Shader budget** (7.6) | structural + enumeration | 2^10 values of `h` | group wraps at 15 instead of 16 | `exhaustive` |
 | P8 | **Reset**: every flop reaches its documented value after one reset clock, including `moff = 0`, `done = 0`, `ir = 0x00`, `h = v = f = 0`, `hs = vs = 0` (**sync pins high**) | `reset`, first form (VER18 section 5.3) | all 229 flops | reset `done` to 1; store sync active-low | `checked` |
-| P9 | **Per-lane refinement** (stretch): `ig1_lane` refines the *per-lane* Warrant machine of 7.4 at `K = 1`; the vector result comes from the 7.3 composition lemma | `refine` (VER18 section 5.6) | one lane, about 85 input bits | any P3/P4 sabotage | `checked` (**pending**: see 7.4, as implemented in G1-12) |
+| P9 | **Per-lane refinement** (stretch): `ig1_lane` refines the *per-lane* Warrant machine of 7.4 at `K = 1`; the vector result comes from the 7.3 composition lemma | `refine` (VER18 section 5.6) | one lane, about 85 input bits | any P3/P4 sabotage | **`pending`**: no rung reached; the target is `checked` (see 7.4, as implemented in G1-12) |
 | P10 | **Hostile ROM**: any image, any bytes, runs bounded with no panic; reserved bytes `NOP` | tests + P2 | 2^8 per byte; random images | n/a | `tested` |
 
 Sizing note (M3): `hw-proof`'s enumeration limit is on *words times AND

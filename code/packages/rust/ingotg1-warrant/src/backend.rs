@@ -6,7 +6,7 @@
 //!
 //! ```text
 //!   Warrant model --lower--> Backend calls --DomainBackend--> BvDomain
-//!                                                             |-- Symbolic: an AIG (to be proved)
+//!                                                             |-- Symbolic: an AIG (to be checked)
 //!                                                             '-- Concrete: 64 cases at once
 //! ```
 //!

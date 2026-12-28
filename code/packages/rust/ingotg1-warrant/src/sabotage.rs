@@ -1,6 +1,6 @@
 //! # Sabotage controls: wrong copies of the document
 //!
-//! A proof that cannot fail proves nothing. Each entry below is one edit of the document text
+//! A check that cannot fail checks nothing. Each entry below is one edit of the document text
 //! that breaks one rule of GPU00 section 2; the same pipeline must report it SAT with a
 //! counterexample that the interpreter and the Rust model disagree on.
 //!

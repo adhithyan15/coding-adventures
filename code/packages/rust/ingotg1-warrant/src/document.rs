@@ -5,7 +5,7 @@
 //!
 //! ```text
 //!   lowered:      document --> per-field scalar models --warrant_bitblast::lower--> BvDomain
-//!                 (what is proved about)
+//!                 (what the miter checks)
 //!
 //!   interpreted:  document --> Evaluator (walks the syntax tree, records and all)
 //!                 (the second witness that replays counterexamples)
