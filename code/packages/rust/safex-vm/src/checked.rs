@@ -48,6 +48,10 @@ use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
 use crate::lower::{lower, lower_for_check};
 use crate::memo::Rule;
+use crate::plan::{
+    self, BulkPlan, BulkPlanInfo, DefaultPlanBuilder, PlanBuilder, PlanLimits, PlanStorage,
+    PlanningError, VecPlanStorage,
+};
 use crate::program::Program;
 use crate::skip::{SkipMode, StartSkip};
 use crate::skip_scan::StartScan;
@@ -154,6 +158,8 @@ pub struct CheckedPattern {
     program: Program,
     /// Configuration only: no selector or executable plan is retained.
     execution: ExecutionInfo,
+    /// Target-independent prepared data, with no executor or host provider.
+    bulk_plan: Option<BulkPlan>,
     capture_names: Vec<CapturePath>,
     limits: Limits,
     allowed: AllowedOperations,
@@ -275,6 +281,7 @@ impl CheckedPattern {
             },
             program,
             execution: ExecutionInfo::AUTO_REFERENCE,
+            bulk_plan: None,
             capture_names: facts.capture_names,
             limits,
         })
@@ -285,6 +292,37 @@ impl CheckedPattern {
     /// This snapshot is not an instruction trace or evidence of SIMD execution.
     pub fn execution_info(&self) -> ExecutionInfo {
         self.execution
+    }
+
+    /// Prepare checked target-independent literal data without enabling execution.
+    ///
+    /// # Errors
+    /// Refuses unsupported shapes, preparation limits or provider failures;
+    /// previous plan and execution selection remain unchanged.
+    pub fn prepare_bulk_plan(&mut self, limits: PlanLimits) -> Result<BulkPlanInfo, PlanningError> {
+        self.prepare_bulk_plan_with(limits, &DefaultPlanBuilder, &mut VecPlanStorage)
+    }
+
+    /// Prepare using explicit metadata and storage providers, never retained.
+    /// Provider work, allocations and panics are outside VM match budgets.
+    ///
+    /// # Errors
+    /// Independently rejects invalid proposals or buffers before replacing a plan.
+    pub fn prepare_bulk_plan_with(
+        &mut self,
+        limits: PlanLimits,
+        builder: &dyn PlanBuilder,
+        storage: &mut dyn PlanStorage,
+    ) -> Result<BulkPlanInfo, PlanningError> {
+        let candidate = plan::prepare(&self.program, limits, builder, storage)?;
+        let info = candidate.info();
+        self.bulk_plan = Some(candidate);
+        Ok(info)
+    }
+
+    /// Read preparation metadata; no accelerated executor is enabled by a plan.
+    pub fn bulk_plan_info(&self) -> Option<BulkPlanInfo> {
+        self.bulk_plan.as_ref().map(BulkPlan::info)
     }
 
     /// Inspect the actual validated VM program through a caller-owned visitor.
@@ -341,6 +379,7 @@ impl CheckedPattern {
         Self {
             program: self.program.clone(),
             execution: self.execution,
+            bulk_plan: self.bulk_plan.clone(),
             capture_names: self.capture_names.clone(),
             limits,
             allowed: self.allowed,

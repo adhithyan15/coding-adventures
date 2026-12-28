@@ -41,13 +41,21 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::Literal { value: r#"interface"#.to_string() },
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
                 GrammarElement::Repetition { element: Box::new(GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() }) },
-                GrammarElement::RuleReference { name: r#"interface_port"#.to_string() },
+                GrammarElement::RuleReference { name: r#"interface_declaration"#.to_string() },
                 GrammarElement::Repetition { element: Box::new(GrammarElement::Alternation { choices: vec![
-                        GrammarElement::RuleReference { name: r#"interface_port"#.to_string() },
+                        GrammarElement::RuleReference { name: r#"interface_declaration"#.to_string() },
                         GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
                     ] }) },
             ] },
             line_number: 15,
+        },
+        GrammarRule {
+            name: r#"interface_declaration"#.to_string(),
+            body: GrammarElement::Alternation { choices: vec![
+                GrammarElement::RuleReference { name: r#"interface_port"#.to_string() },
+                GrammarElement::RuleReference { name: r#"interface_error_declaration"#.to_string() },
+            ] },
+            line_number: 16,
         },
         GrammarRule {
             name: r#"interface_port"#.to_string(),
@@ -63,7 +71,7 @@ pub fn parser_grammar() -> ParserGrammar {
                     ] }) },
                 GrammarElement::TokenReference { name: r#"DEDENT"#.to_string() },
             ] },
-            line_number: 16,
+            line_number: 18,
         },
         GrammarRule {
             name: r#"interface_operation"#.to_string(),
@@ -77,8 +85,78 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::RuleReference { name: r#"type"#.to_string() },
                 GrammarElement::Optional { element: Box::new(GrammarElement::Literal { value: r#"async"#.to_string() }) },
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
+                GrammarElement::Optional { element: Box::new(GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"INDENT"#.to_string() },
+                        GrammarElement::RuleReference { name: r#"interface_operation_errors"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"DEDENT"#.to_string() },
+                    ] }) },
             ] },
-            line_number: 17,
+            line_number: 19,
+        },
+        GrammarRule {
+            name: r#"interface_operation_errors"#.to_string(),
+            body: GrammarElement::Sequence { elements: vec![
+                GrammarElement::Literal { value: r#"errors"#.to_string() },
+                GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                    ] }) },
+                GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
+            ] },
+            line_number: 21,
+        },
+        GrammarRule {
+            name: r#"interface_error_declaration"#.to_string(),
+            body: GrammarElement::Sequence { elements: vec![
+                GrammarElement::Literal { value: r#"error"#.to_string() },
+                GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
+                GrammarElement::TokenReference { name: r#"INDENT"#.to_string() },
+                GrammarElement::RuleReference { name: r#"interface_error_row"#.to_string() },
+                GrammarElement::Repetition { element: Box::new(GrammarElement::Alternation { choices: vec![
+                        GrammarElement::RuleReference { name: r#"interface_error_row"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
+                    ] }) },
+                GrammarElement::TokenReference { name: r#"DEDENT"#.to_string() },
+            ] },
+            line_number: 25,
+        },
+        GrammarRule {
+            name: r#"interface_error_row"#.to_string(),
+            body: GrammarElement::Sequence { elements: vec![
+                GrammarElement::RuleReference { name: r#"interface_numbered_error"#.to_string() },
+                GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"interface_numbered_error"#.to_string() }) },
+                GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
+            ] },
+            line_number: 26,
+        },
+        GrammarRule {
+            name: r#"interface_numbered_error"#.to_string(),
+            body: GrammarElement::Sequence { elements: vec![
+                GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                GrammarElement::TokenReference { name: r#"EQUALS"#.to_string() },
+                GrammarElement::TokenReference { name: r#"INT"#.to_string() },
+                GrammarElement::Optional { element: Box::new(GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"LPAREN"#.to_string() },
+                        GrammarElement::RuleReference { name: r#"interface_error_field"#.to_string() },
+                        GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
+                                GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"interface_error_field"#.to_string() },
+                            ] }) },
+                        GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
+                    ] }) },
+            ] },
+            line_number: 27,
+        },
+        GrammarRule {
+            name: r#"interface_error_field"#.to_string(),
+            body: GrammarElement::Sequence { elements: vec![
+                GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
+                GrammarElement::RuleReference { name: r#"type"#.to_string() },
+            ] },
+            line_number: 28,
         },
         GrammarRule {
             name: r#"profile_clause"#.to_string(),
@@ -86,7 +164,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::Literal { value: r#"profile"#.to_string() },
                 GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
             ] },
-            line_number: 19,
+            line_number: 30,
         },
         GrammarRule {
             name: r#"declaration"#.to_string(),
@@ -101,7 +179,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::RuleReference { name: r#"input"#.to_string() },
                 GrammarElement::RuleReference { name: r#"bound"#.to_string() },
             ] },
-            line_number: 20,
+            line_number: 31,
         },
         GrammarRule {
             name: r#"model_declaration"#.to_string(),
@@ -126,7 +204,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         ] },
                     ] }) },
             ] },
-            line_number: 22,
+            line_number: 33,
         },
         GrammarRule {
             name: r#"error_declaration"#.to_string(),
@@ -141,7 +219,7 @@ pub fn parser_grammar() -> ParserGrammar {
                     ] }) },
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
             ] },
-            line_number: 23,
+            line_number: 34,
         },
         GrammarRule {
             name: r#"operation"#.to_string(),
@@ -161,7 +239,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::Optional { element: Box::new(GrammarElement::Literal { value: r#"fresh"#.to_string() }) },
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
             ] },
-            line_number: 24,
+            line_number: 35,
         },
         GrammarRule {
             name: r#"static_parameters"#.to_string(),
@@ -176,7 +254,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::Literal { value: r#"Nat"#.to_string() },
                     ] }) },
             ] },
-            line_number: 25,
+            line_number: 36,
         },
         GrammarRule {
             name: r#"parameters"#.to_string(),
@@ -187,7 +265,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"parameter"#.to_string() },
                     ] }) },
             ] },
-            line_number: 26,
+            line_number: 37,
         },
         GrammarRule {
             name: r#"parameter"#.to_string(),
@@ -200,7 +278,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                     ] }) },
             ] },
-            line_number: 27,
+            line_number: 38,
         },
         GrammarRule {
             name: r#"type"#.to_string(),
@@ -235,7 +313,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 ] },
                 GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
             ] },
-            line_number: 28,
+            line_number: 39,
         },
         GrammarRule {
             name: r#"width"#.to_string(),
@@ -243,7 +321,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"INT"#.to_string() },
                 GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
             ] },
-            line_number: 29,
+            line_number: 40,
         },
         GrammarRule {
             name: r#"example"#.to_string(),
@@ -257,7 +335,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
                 GrammarElement::TokenReference { name: r#"DEDENT"#.to_string() },
             ] },
-            line_number: 31,
+            line_number: 42,
         },
         GrammarRule {
             name: r#"claim"#.to_string(),
@@ -271,7 +349,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
                 GrammarElement::TokenReference { name: r#"DEDENT"#.to_string() },
             ] },
-            line_number: 32,
+            line_number: 43,
         },
         GrammarRule {
             name: r#"assumptions"#.to_string(),
@@ -296,7 +374,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         ] },
                     ] }) },
             ] },
-            line_number: 33,
+            line_number: 44,
         },
         GrammarRule {
             name: r#"platform_rows"#.to_string(),
@@ -310,7 +388,7 @@ pub fn parser_grammar() -> ParserGrammar {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"platform_row"#.to_string() }) },
                 ] },
             ] },
-            line_number: 34,
+            line_number: 45,
         },
         GrammarRule {
             name: r#"platform_row"#.to_string(),
@@ -318,7 +396,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::RuleReference { name: r#"qualified_name"#.to_string() },
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
             ] },
-            line_number: 35,
+            line_number: 46,
         },
         GrammarRule {
             name: r#"environment_rows"#.to_string(),
@@ -332,7 +410,7 @@ pub fn parser_grammar() -> ParserGrammar {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"environment_row"#.to_string() }) },
                 ] },
             ] },
-            line_number: 36,
+            line_number: 47,
         },
         GrammarRule {
             name: r#"environment_row"#.to_string(),
@@ -342,7 +420,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
             ] },
-            line_number: 37,
+            line_number: 48,
         },
         GrammarRule {
             name: r#"labels"#.to_string(),
@@ -356,7 +434,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"label_row"#.to_string() }) },
                 GrammarElement::TokenReference { name: r#"DEDENT"#.to_string() },
             ] },
-            line_number: 38,
+            line_number: 49,
         },
         GrammarRule {
             name: r#"label_row"#.to_string(),
@@ -368,7 +446,7 @@ pub fn parser_grammar() -> ParserGrammar {
                     ] }) },
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
             ] },
-            line_number: 39,
+            line_number: 50,
         },
         GrammarRule {
             name: r#"input"#.to_string(),
@@ -390,7 +468,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
                 GrammarElement::TokenReference { name: r#"DEDENT"#.to_string() },
             ] },
-            line_number: 40,
+            line_number: 51,
         },
         GrammarRule {
             name: r#"rejection"#.to_string(),
@@ -401,7 +479,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"QNAME"#.to_string() },
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
             ] },
-            line_number: 41,
+            line_number: 52,
         },
         GrammarRule {
             name: r#"bound"#.to_string(),
@@ -415,7 +493,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"bound_row"#.to_string() }) },
                 GrammarElement::TokenReference { name: r#"DEDENT"#.to_string() },
             ] },
-            line_number: 42,
+            line_number: 53,
         },
         GrammarRule {
             name: r#"bound_row"#.to_string(),
@@ -425,7 +503,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                 GrammarElement::TokenReference { name: r#"NEWLINE"#.to_string() },
             ] },
-            line_number: 43,
+            line_number: 54,
         },
         GrammarRule {
             name: r#"expression"#.to_string(),
@@ -435,7 +513,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::RuleReference { name: r#"match_expression"#.to_string() },
                 GrammarElement::RuleReference { name: r#"implication"#.to_string() },
             ] },
-            line_number: 45,
+            line_number: 56,
         },
         GrammarRule {
             name: r#"quantified"#.to_string(),
@@ -449,7 +527,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
                 GrammarElement::RuleReference { name: r#"expression"#.to_string() },
             ] },
-            line_number: 46,
+            line_number: 57,
         },
         GrammarRule {
             name: r#"binders"#.to_string(),
@@ -460,7 +538,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"parameter"#.to_string() },
                     ] }) },
             ] },
-            line_number: 47,
+            line_number: 58,
         },
         GrammarRule {
             name: r#"conditional"#.to_string(),
@@ -472,7 +550,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::Literal { value: r#"else"#.to_string() },
                 GrammarElement::RuleReference { name: r#"expression"#.to_string() },
             ] },
-            line_number: 48,
+            line_number: 59,
         },
         GrammarRule {
             name: r#"match_expression"#.to_string(),
@@ -486,7 +564,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"match_arm"#.to_string() },
                     ] }) },
             ] },
-            line_number: 49,
+            line_number: 60,
         },
         GrammarRule {
             name: r#"match_arm"#.to_string(),
@@ -495,7 +573,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                 GrammarElement::RuleReference { name: r#"expression"#.to_string() },
             ] },
-            line_number: 50,
+            line_number: 61,
         },
         GrammarRule {
             name: r#"pattern"#.to_string(),
@@ -520,7 +598,7 @@ pub fn parser_grammar() -> ParserGrammar {
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
             ] },
-            line_number: 51,
+            line_number: 62,
         },
         GrammarRule {
             name: r#"implication"#.to_string(),
@@ -531,7 +609,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                     ] }) },
             ] },
-            line_number: 52,
+            line_number: 63,
         },
         GrammarRule {
             name: r#"disjunction"#.to_string(),
@@ -542,7 +620,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"conjunction"#.to_string() },
                     ] }) },
             ] },
-            line_number: 53,
+            line_number: 64,
         },
         GrammarRule {
             name: r#"conjunction"#.to_string(),
@@ -553,7 +631,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"comparison"#.to_string() },
                     ] }) },
             ] },
-            line_number: 54,
+            line_number: 65,
         },
         GrammarRule {
             name: r#"comparison"#.to_string(),
@@ -564,7 +642,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"sum"#.to_string() },
                     ] }) },
             ] },
-            line_number: 55,
+            line_number: 66,
         },
         GrammarRule {
             name: r#"comparison_operator"#.to_string(),
@@ -576,7 +654,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"LE"#.to_string() },
                 GrammarElement::TokenReference { name: r#"GE"#.to_string() },
             ] },
-            line_number: 56,
+            line_number: 67,
         },
         GrammarRule {
             name: r#"sum"#.to_string(),
@@ -590,7 +668,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"product"#.to_string() },
                     ] }) },
             ] },
-            line_number: 57,
+            line_number: 68,
         },
         GrammarRule {
             name: r#"product"#.to_string(),
@@ -601,7 +679,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"unary"#.to_string() },
                     ] }) },
             ] },
-            line_number: 58,
+            line_number: 69,
         },
         GrammarRule {
             name: r#"unary"#.to_string(),
@@ -615,7 +693,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 ] },
                 GrammarElement::RuleReference { name: r#"primary"#.to_string() },
             ] },
-            line_number: 59,
+            line_number: 70,
         },
         GrammarRule {
             name: r#"primary"#.to_string(),
@@ -629,7 +707,7 @@ pub fn parser_grammar() -> ParserGrammar {
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
             ] },
-            line_number: 60,
+            line_number: 71,
         },
         GrammarRule {
             name: r#"literal"#.to_string(),
@@ -648,7 +726,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"BYTES_LITERAL"#.to_string() },
                 GrammarElement::TokenReference { name: r#"INT"#.to_string() },
             ] },
-            line_number: 61,
+            line_number: 72,
         },
         GrammarRule {
             name: r#"list_literal"#.to_string(),
@@ -663,7 +741,7 @@ pub fn parser_grammar() -> ParserGrammar {
                     ] }) },
                 GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
             ] },
-            line_number: 62,
+            line_number: 73,
         },
         GrammarRule {
             name: r#"reference"#.to_string(),
@@ -686,7 +764,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] }) },
             ] },
-            line_number: 63,
+            line_number: 74,
         },
         GrammarRule {
             name: r#"qualified_name"#.to_string(),
@@ -694,7 +772,7 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::TokenReference { name: r#"QNAME"#.to_string() },
                 GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
             ] },
-            line_number: 64,
+            line_number: 75,
         },
         GrammarRule {
             name: r#"widths"#.to_string(),
@@ -705,7 +783,7 @@ pub fn parser_grammar() -> ParserGrammar {
                         GrammarElement::RuleReference { name: r#"width"#.to_string() },
                     ] }) },
             ] },
-            line_number: 65,
+            line_number: 76,
         },
     ],
         version: 0,
