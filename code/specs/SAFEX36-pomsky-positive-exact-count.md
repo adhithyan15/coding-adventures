@@ -114,6 +114,25 @@ hidden in these frontend ledgers; core expansion is separately charged by the
 normal VM compiler. Exact boundary tests must derive these prices from this
 contract rather than guessed emitted instruction counts.
 
+### Whole-candidate emission admission
+
+For decoded body length L, sizing costs L+3 (two semantic nodes, one edge,
+L literal bytes). After that sizing walk and before constructing any candidate
+IR arena, reserving its nodes/edges, or cloning the literal string, preadmit the
+ENTIRE remaining emission fee L+3 and logical IR storage L+136 (two 64-byte
+node slots, one 8-byte edge and L owned bytes), plus both IR nodes. The new
+independent IR-storage default/hard ceiling is 128 KiB/128 KiB. Checked count
+and expanded-width admission also precede these reservations. A refusal here
+must observe zero candidate arena/edge/string reservations in owned controls.
+
+Successful translation costs exactly 2*(L+3), unchanged from the two-walk
+model. The emission walk consumes its prepaid credit; it does not charge that
+credit again. Admission is one whole-candidate operation, not a succession of
+per-node checks which can allocate before discovering a later shortfall. Test
+exact total and one-under, and a wrong-order fault which allocates before the
+complete remaining work/storage admission. Logical storage is not exact RSS
+or allocator-overhead certification.
+
 Node/storage/traversal failure may not create partial public syntax/IR or a
 negative match. No vectors/strings proportional to N are allocated in the
 frontend. Allocation failure handling and logical budgets are distinct claims.
@@ -172,3 +191,57 @@ establishes no compatibility percentage, coverage outcome, performance gain or
 release readiness. Rosie repetition and fixed-width subtree repetition remain
 separate future proposals because cooked token boundaries and PEG commitment
 require their own semantic contracts.
+
+## 6. Frozen bounded reference-runner contract
+
+Reference execution remains gated on independent review of the exact runner,
+helper bytes, limits, pinned executable, source matrix and matcher bindings.
+No implementation, oracle CLI or capture execution is authorized merely by
+this specification. Reuse the already reviewed bounded concurrent-drain helper
+only after an exact helper-hash and limit rebind recorded LOCAL to the new
+experiment. A helper change requires a fresh review and fault controls.
+
+Per child: source input at most 64 KiB; aggregate matcher payload at most
+1 MiB; wall deadline 5 seconds; hard CPU limit 3 seconds; address space
+512 MiB; stack 8 MiB; 32 open files; file size 1 MiB; core size zero; stdout
+256 KiB and stderr 64 KiB. The emitted-regex semantic limit is additionally
+192 KiB. Every pipe read is at most the smaller of 8 KiB and remaining room
+plus one sentinel byte; crossing either output bound is an incomplete
+observation. Limits apply to compiler and matcher children independently.
+
+One collection: at most 48 sources, 16 texts per source, three explicit scopes
+and 192 sequential children (compiler plus batched scope matchers). Total
+wall deadline 180 seconds; accounted reaped-child user+system CPU at most
+120 seconds; combined admitted stdin at most 2 MiB; retained stdout at most
+8 MiB and stderr at most 1 MiB. Before a child, reserve its full 5-second wall
+and 3-second CPU envelopes and full stdout/stderr caps against remaining total
+budgets; settle actual consumption once, without double accounting. Remaining
+input/output admission and the total deadline are checked before process
+creation. No new child starts when its complete envelope does not fit. These
+ceilings permit early incomplete collection; they do not promise all planned
+cases will run.
+
+Use shell-free argv and exact closed stdin through an admitted regular file,
+explicit executable identity, minimal fixed locale environment, closed
+unrelated descriptors, a new process group/session and OS resource limits.
+Drain stdout and stderr concurrently/nonblocking for the ENTIRE child life,
+including after the leader exits while descendants retain a pipe. Never use
+unbounded communicate/capture_output or wait for exit before draining. At a
+child/global deadline, output/CPU/resource refusal, protocol failure or external
+cancellation, kill the active child's process group, close owned streams and
+reap the leader on every path. Never retry automatically or turn incomplete
+output into no-match. Preserve typed refusal/status and bounded successful
+raw bytes; partial-byte availability on helper exceptions must be documented
+truthfully rather than invented. An outer supervisor tracks the active group
+and total deadline/cancellation. OS descendants, kernel uninterruptible waits
+and loader behavior are not certified sandbox bounds by these counters.
+
+Before reference execution, owned helper/runner controls must cover output
+flood on each pipe, simultaneous output, stdin backpressure, nonzero exit,
+malformed/duplicate output, deadline/cancellation, descendant-held pipes,
+wrong binary/helper identity, total-budget exhaustion and kill/reap cleanup.
+Controls and exact source inputs are frozen and reviewed without claiming
+upstream compatibility or performance from their success. Per-process CPU
+and wall bookkeeping is not API latency evidence. Public summaries contain
+only source identities, numeric outcomes and limitations; operational records,
+private artifact filenames and hashes remain local.
