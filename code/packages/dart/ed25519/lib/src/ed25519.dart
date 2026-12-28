@@ -50,12 +50,21 @@ import 'curve.dart';
 ///
 /// Returns the 64-byte signature (R || S). Signing is deterministic.
 Ed25519Signature sign(List<int> message, Ed25519SecretKey secretKey) {
+  // The seed is the only part of the secret key we read.
   final seed = secretKey.bytes.sublist(0, 32);
-  final publicKey = secretKey.bytes.sublist(32, 64);
 
   final h = sha512(seed);
   final a = _clamp(h);
   final prefix = h.sublist(32, 64);
+
+  // The seed is the ONLY source of truth. The public key A = a*B is derived
+  // from it here, and bytes 32..64 of the secret key are deliberately ignored.
+  // The nonce r depends only on the seed and the message, while the challenge
+  // k also hashes A. If A came from the caller, two calls with one seed and
+  // message but different stored halves would share R with different k, and
+  // so different S: then a = (S1 - S2) / (k1 - k2) mod L, which is the private
+  // scalar. Deriving A costs one more scalar multiplication and closes that.
+  final publicKey = ExtPoint.base().scalarMul(a.toList()).encode().toList();
 
   // r = SHA-512(prefix || message) mod L.
   final rHash = sha512([...prefix, ...message]);

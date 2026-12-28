@@ -409,6 +409,24 @@ void main() {
 
     // --- Lane extras ---
 
+    // If the stored public-key half fed the challenge hash, swapping it would
+    // keep R but change S, and the two signatures together would reveal the
+    // private scalar.
+    test('sign ignores a substituted public-key half', () {
+      final (pub, sec) = generateKeypair(Uint8List(32)..fillRange(0, 32, 1));
+      final (otherPub, _) = generateKeypair(Uint8List(32)..fillRange(0, 32, 2));
+      final substituted = Ed25519SecretKey(
+        Uint8List.fromList([...sec.bytes.sublist(0, 32), ...otherPub.bytes]),
+      );
+
+      final genuine = sign([1, 2, 3], sec);
+      final tampered = sign([1, 2, 3], substituted);
+
+      expect(tampered, equals(genuine));
+      expect(verify([1, 2, 3], tampered, pub), isTrue);
+      expect(verify([1, 2, 3], tampered, otherPub), isFalse);
+    });
+
     test('length validation rejects misshapen inputs', () {
       expect(() => generateKeypair(Uint8List(31)), throwsArgumentError);
       expect(() => generateKeypair(Uint8List(33)), throwsArgumentError);
