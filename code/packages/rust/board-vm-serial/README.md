@@ -24,3 +24,11 @@ Hosts that need CDC-style connection signaling can opt into
 `SerialConfig::dtr_on_open(true)`, and smoke tools can request
 `clear_on_open(true)` plus a short `settle_on_open(...)` delay to drop stale
 bytes before a fresh protocol session.
+
+## Testing without a port
+
+`BoardSerialTransport::open_with` and `touch_bootloader_with` take the port
+opener and the sleeper as arguments, and need only `SerialControl` (clear the
+buffers, set DTR) from the port. `open` and `touch_arduino_bootloader` pass the
+operating system's. `tests/faults.rs` passes a fake that records every step and
+fails whichever one a test asks for.

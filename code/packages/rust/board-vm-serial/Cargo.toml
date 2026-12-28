@@ -10,6 +10,7 @@ board-vm-stream = { path = "../board-vm-stream" }
 serialport = { version = "4", default-features = false }
 
 [dev-dependencies]
+board-vm-link-faults = { path = "../board-vm-link-faults" }
 board-vm-protocol = { path = "../board-vm-protocol" }
 
 [lib]
