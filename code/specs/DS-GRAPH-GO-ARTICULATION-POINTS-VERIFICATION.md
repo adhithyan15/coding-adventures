@@ -70,6 +70,8 @@ this environment, and no solver result or general proof is claimed.
 ## Attribution and status
 
 Independent Luna source review passed before commit. The reviewed source was
-unchanged by the disjoint current-main restack. Candidate commit `5315756b` is
-local pending publication. There is no hosted CI, merge, or package-publication
-claim. The separate Go Bridges PR #23926 was not used as a base or modified.
+unchanged by the disjoint current-main restack. PR #23930 is open at head
+`f43594757637ccf99d39e32d58a50ff5e3614985`; squash auto-merge is enabled, and
+the CI and Human Languages Books workflows are queued. There is no hosted CI
+pass, merge, or package-publication claim. The separate Go Bridges PR #23926
+was not used as a base or modified.
