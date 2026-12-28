@@ -76,9 +76,44 @@ module CodingAdventures
       end
     end
 
-    class TransportError < StandardError; end
+    # Shared byte plumbing for the three stream transports.
+    module StreamIO
+      # A Board VM frame is tiny; a peer that streams this much without a
+      # delimiter is broken, and buffering it further only wastes memory.
+      MAX_FRAME_BYTES = 64 * 1024
+
+      private
+
+      # `IO#write` blocks for as long as the peer refuses to drain, which on a
+      # wedged board is forever.  Write in non-blocking slices against a
+      # deadline instead, so a stalled link becomes an error.
+      def write_all(stream, bytes, timeout_ms, target)
+        deadline = monotonic_now + (timeout_ms.to_f / 1000.0)
+        offset = 0
+        while offset < bytes.bytesize
+          written = stream.write_nonblock(bytes.byteslice(offset, bytes.bytesize - offset), exception: false)
+          if written == :wait_writable
+            remaining = deadline - monotonic_now
+            if remaining <= 0 || IO.select(nil, [stream], nil, remaining).nil?
+              raise TransportError, "timed out writing Board VM frame to #{target}"
+            end
+          else
+            offset += written
+          end
+        end
+        stream.flush
+      end
+
+      def check_frame_size!(response, target)
+        return if response.bytesize <= MAX_FRAME_BYTES
+
+        raise ProtocolError, "Board VM response from #{target} exceeds #{MAX_FRAME_BYTES} bytes without a delimiter"
+      end
+    end
 
     class SerialTransport
+      include StreamIO
+
       FRAME_DELIMITER = "\x00".b
 
       def initialize(port:, baud_rate:, timeout_ms:)
@@ -98,8 +133,7 @@ module CodingAdventures
       end
 
       def write(frame)
-        io.write(frame.b)
-        io.flush
+        write_all(io, frame.b, @timeout_ms, @port)
       rescue SystemCallError, IOError => e
         raise TransportError, "failed to write Board VM frame to #{@port}: #{e.message}"
       end
@@ -145,6 +179,8 @@ module CodingAdventures
 
           response << byte
           return response if byte == FRAME_DELIMITER
+
+          check_frame_size!(response, @port)
         end
       rescue SystemCallError, IOError => e
         raise TransportError, "failed to read Board VM response from #{@port}: #{e.message}"
@@ -156,6 +192,8 @@ module CodingAdventures
     end
 
     class TcpTransport
+      include StreamIO
+
       FRAME_DELIMITER = "\x00".b
 
       attr_reader :endpoint
@@ -177,8 +215,7 @@ module CodingAdventures
       end
 
       def write(frame)
-        io.write(frame.b)
-        io.flush
+        write_all(io, frame.b, @timeout_ms, @endpoint)
       rescue SystemCallError, IOError => e
         raise TransportError, "failed to write Board VM frame to #{@endpoint}: #{e.message}"
       end
@@ -193,10 +230,11 @@ module CodingAdventures
 
       def io
         @io ||= begin
-          socket = TCPSocket.new(@host, @port)
+          # A bare TCPSocket.new waits for the OS default (over a minute).
+          socket = Socket.tcp(@host, @port, connect_timeout: @timeout_ms.to_f / 1000.0)
           socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
           socket
-        rescue SystemCallError => e
+        rescue SystemCallError, SocketError, IOError => e
           raise TransportError, "failed to open Board VM TCP endpoint #{@endpoint}: #{e.message}"
         end
       end
@@ -229,6 +267,8 @@ module CodingAdventures
 
           response << byte
           return response if byte == FRAME_DELIMITER
+
+          check_frame_size!(response, @endpoint)
         end
       rescue SystemCallError, IOError => e
         raise TransportError, "failed to read Board VM response from #{@endpoint}: #{e.message}"
@@ -240,11 +280,16 @@ module CodingAdventures
     end
 
     class BluetoothTransport
+      include StreamIO
+
       FRAME_DELIMITER = "\x00".b
 
       attr_reader :endpoint, :backend, :stream_path
 
-      def initialize(endpoint:, timeout_ms:, backend: nil)
+      # `native_exchange` is the OS radio call, `->(endpoint, frame) { reply }`.
+      # Tests pass a fake radio here.
+      def initialize(endpoint:, timeout_ms:, backend: nil, native_exchange: nil)
+        @native_exchange = native_exchange || BoardVM.method(:bluetooth_transact)
         @endpoint = endpoint.to_s
         @timeout_ms = timeout_ms
         @backend = backend || BoardVM.bluetooth_backend(@endpoint)
@@ -264,7 +309,7 @@ module CodingAdventures
       end
 
       def transact(frame, timeout_ms: @timeout_ms)
-        return BoardVM.bluetooth_transact(@endpoint, frame) if native_transport?
+        return native_transact(frame) if native_transport?
 
         write(frame)
         read_frame(timeout_ms: timeout_ms)
@@ -283,8 +328,7 @@ module CodingAdventures
           raise TransportError, "native Board VM Bluetooth transport requires #transact"
         end
 
-        io.write(frame.b)
-        io.flush
+        write_all(io, frame.b, @timeout_ms, @endpoint)
       rescue SystemCallError, IOError => e
         raise TransportError, "failed to write Board VM frame to #{@endpoint}: #{e.message}"
       end
@@ -296,6 +340,14 @@ module CodingAdventures
       end
 
       private
+
+      # The Rust core reports radio failures as RuntimeError; callers only
+      # have to know about TransportError.
+      def native_transact(frame)
+        @native_exchange.call(@endpoint, frame)
+      rescue RuntimeError, IOError, SystemCallError => e
+        raise TransportError, "Board VM Bluetooth exchange with #{@endpoint} failed: #{e.message}"
+      end
 
       def io
         @io ||= begin
@@ -326,6 +378,8 @@ module CodingAdventures
 
           response << byte
           return response if byte == FRAME_DELIMITER
+
+          check_frame_size!(response, @endpoint)
         end
       rescue SystemCallError, IOError => e
         raise TransportError, "failed to read Board VM response from #{@endpoint}: #{e.message}"

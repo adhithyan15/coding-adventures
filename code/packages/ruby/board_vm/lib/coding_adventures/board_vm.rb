@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "board_vm/version"
+require_relative "board_vm/errors"
+require_relative "board_vm/call_guard"
 require_relative "board_vm/capabilities"
 require_relative "board_vm/command_runner"
 require_relative "board_vm/native"

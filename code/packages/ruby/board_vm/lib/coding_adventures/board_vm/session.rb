@@ -135,6 +135,16 @@ module CodingAdventures
         @host_nonce = host_nonce
         @program_id = program_id
         @instruction_budget = instruction_budget
+        @closed = false
+      end
+
+      def closed?
+        @closed || connection.closed?
+      end
+
+      # End this Session only; the Connection stays usable.
+      def close
+        @closed = true
       end
 
       def hello(host_name: @host_name, host_nonce: @host_nonce)
@@ -1895,6 +1905,143 @@ module CodingAdventures
 
       private
 
+      # The capability each operation needs, by method name.  Methods not listed
+      # (hello, run, stop, module builders, raw uploads) need none.
+      OPERATION_CAPABILITIES = {
+        blink: "gpio.write", upload_blink: "gpio.write",
+        gpio_read: "gpio.read", upload_gpio_read: "gpio.read",
+        gpio_write: "gpio.write", upload_gpio_write: "gpio.write",
+        gpio_high: "gpio.write", gpio_low: "gpio.write",
+        gpio_open: "gpio.open", upload_gpio_open: "gpio.open",
+        gpio_handle_read: "gpio.read", upload_gpio_handle_read: "gpio.read",
+        gpio_handle_write: "gpio.write", upload_gpio_handle_write: "gpio.write",
+        gpio_handle_close: "gpio.close", upload_gpio_handle_close: "gpio.close",
+        pwm_write: "pwm.write", upload_pwm_write: "pwm.write",
+        adc_read: "adc.read", upload_adc_read: "adc.read",
+        dac_write_u12: "dac.write_u12", upload_dac_write_u12: "dac.write_u12",
+        i2c_open: "i2c.open", upload_i2c_open: "i2c.open",
+        i2c_write_u8: "i2c.write_u8", upload_i2c_write_u8: "i2c.write_u8",
+        i2c_write: "i2c.write", upload_i2c_write: "i2c.write",
+        i2c_read_u8: "i2c.read_u8", upload_i2c_read_u8: "i2c.read_u8",
+        i2c_read: "i2c.read", upload_i2c_read: "i2c.read",
+        i2c_transfer: "i2c.transfer", upload_i2c_transfer: "i2c.transfer",
+        spi_open: "spi.open", upload_spi_open: "spi.open",
+        spi_transfer: "spi.transfer", upload_spi_transfer: "spi.transfer",
+        spi_write: "spi.transfer", upload_spi_write: "spi.transfer",
+        spi_read: "spi.transfer", upload_spi_read: "spi.transfer",
+        uart_open: "uart.open", upload_uart_open: "uart.open",
+        uart_write: "uart.write", upload_uart_write: "uart.write",
+        uart_read: "uart.read", upload_uart_read: "uart.read",
+        can_open: "can.open", upload_can_open: "can.open",
+        can_write: "can.write", upload_can_write: "can.write",
+        can_read: "can.read", upload_can_read: "can.read",
+        rtc_now: "rtc.now", upload_rtc_now: "rtc.now",
+        rtc_set: "rtc.set", upload_rtc_set: "rtc.set",
+        watchdog_configure: "watchdog.configure", upload_watchdog_configure: "watchdog.configure",
+        watchdog_kick: "watchdog.kick", upload_watchdog_kick: "watchdog.kick",
+        storage_write: "storage.write", upload_storage_write: "storage.write",
+        storage_read: "storage.read", upload_storage_read: "storage.read",
+        storage_size: "storage.size", upload_storage_size: "storage.size",
+        time_now: "time.now_ms", upload_time_now: "time.now_ms",
+        time_sleep_ms: "time.sleep_ms", upload_time_sleep_ms: "time.sleep_ms",
+        sleep_ms: "time.sleep_ms", matrix_frame: "led_matrix.frame",
+        led_matrix_frame: "led_matrix.frame", upload_led_matrix_frame: "led_matrix.frame",
+        store_program: "program.store"
+      }.freeze
+
+      def guard_call!(name, label, args, kwargs)
+        raise SessionClosedError, "#{label}: Board VM session is closed" if closed?
+
+        CallGuard.check_values!(label, kwargs)
+        check_session_values!(name, label, args, kwargs)
+        require_capability!(label, OPERATION_CAPABILITIES[name])
+      end
+
+      # Checks that need Session's own vocabulary (mode names, presets, ...).
+      def check_session_values!(name, label, args, kwargs)
+        if name == :run_command && !args.first.is_a?(String)
+          raise ArgumentError, "#{label}: command line must be a String, got #{args.first.inspect}"
+        end
+        watchdog = name.to_s.include?("watchdog")
+        %i[timeout_ms run_response_timeout_ms].each do |key|
+          next unless kwargs.key?(key)
+
+          if watchdog && key == :timeout_ms
+            CallGuard.check_integer!(label, key, kwargs[key], 0..0xFFFF_FFFF)
+          else
+            CallGuard.check_host_timeout!(label, key, kwargs[key])
+          end
+        end
+
+        if kwargs.key?(:mode)
+          reads = name.to_s.include?("read")
+          code = reads ? gpio_read_mode(kwargs[:mode]) : gpio_mode(kwargs[:mode])
+          unless (reads ? GPIO_READ_MODES : GPIO_MODES).value?(code)
+            raise ArgumentError, "#{label}: unsupported GPIO mode: #{kwargs[:mode].inspect}"
+          end
+        end
+        gpio_write_value(kwargs[:value]) if kwargs.key?(:value)
+        if kwargs.key?(:boot_policy) && !BOOT_POLICIES.value?(boot_policy_value(kwargs[:boot_policy]))
+          raise ArgumentError, "#{label}: unsupported boot policy: #{kwargs[:boot_policy].inspect}"
+        end
+        if %i[led_matrix_frame upload_led_matrix_frame led_matrix_frame_module matrix_frame].include?(name)
+          self.class.led_matrix_words(**kwargs.slice(:words, :pattern, :preset))
+        end
+        check_run_flags!(label, name, kwargs[:flags]) if kwargs.key?(:flags)
+        rehearse_module!(name, label, kwargs)
+      end
+
+      # Limits such as "at most N bytes on I2C" live in the Rust core, which only
+      # sees them when the module is built, i.e. after HELLO and CAPS_QUERY.  So
+      # when a handshake was asked for, build the module once beforehand.  It is
+      # a pure function: nothing is sent.
+      def rehearse_module!(name, label, kwargs)
+        return unless kwargs[:handshake] || kwargs[:query_caps]
+
+        builder = :"#{name}_module"
+        return unless respond_to?(builder)
+
+        accepted = method(builder).super_method.parameters.map(&:last)
+        send(builder, **kwargs.slice(*accepted))
+      rescue RuntimeError => e
+        raise ArgumentError, "#{label}: #{e.message}"
+      end
+
+      def check_run_flags!(label, name, flags)
+        return if flags.nil?
+
+        if name == :run
+          mask = run_flags(flags: flags, reset_vm: false, keep_handles: false, background: false)
+          CallGuard.check_integer!(label, :flags, mask, 0..0xFF)
+        else
+          CallGuard.check_integer!(label, :flags, flags, 0..0xFF)
+        end
+      end
+
+      # The board's own CAPS_REPORT wins; before one has arrived, the Rust
+      # target registry's description of this board is used.  An unknown board
+      # is left for the board itself to judge.
+      def require_capability!(label, capability)
+        return if capability.nil?
+
+        advertised = connection.advertised_capabilities&.capability_names
+        advertised ||= BoardVM.detect_target(connection.board)&.fetch("capabilities", nil)
+        return if advertised.nil? || advertised.include?(capability)
+
+        raise UnsupportedCapabilityError,
+          "#{label}: board #{connection.board} does not advertise #{capability}"
+      end
+
+      def reject_board_failure!(result)
+        decoded = result.decoded_response
+        return unless decoded
+
+        faulted = decoded["kind"] == "run_report" && decoded.dig("payload", "status") == "faulted"
+        return unless decoded["error"] || decoded["kind"] == "error" || faulted
+
+        raise BoardError.new(result.command, decoded, result)
+      end
+
       def dispatch(command, frame, timeout_ms: nil, allow_timeout: false)
         response, decoded_response = connection.dispatch_protocol_frame(
           frame,
@@ -1904,12 +2051,18 @@ module CodingAdventures
           expected_request_id: current_request_id,
           expected_response_kind: expected_response_kind(command)
         )
-        ProtocolResult.new(
+        result = ProtocolResult.new(
           command: command,
           frame: frame,
           response: response,
           decoded_response: decoded_response
         )
+        # Raising here also stops a multi-frame operation at the first refusal,
+        # so a rejected upload is never followed by RUN of an older program.
+        reject_board_failure!(result)
+        descriptor = result.board_descriptor
+        connection.remember_capabilities(descriptor) if descriptor
+        result
       end
 
       def blink_run_response_timeout_ms(high_ms, low_ms)
@@ -1917,7 +2070,9 @@ module CodingAdventures
       end
 
       def current_request_id
-        native_session.next_request_id - 1
+        # Ids are u16 and skip 0, so the one before 1 is 65535.
+        upcoming = native_session.next_request_id
+        (upcoming <= 1) ? 0xFFFF : upcoming - 1
       end
 
       def default_capabilities_timeout_ms
@@ -2410,10 +2565,11 @@ module CodingAdventures
 
       def gpio_write_value(value)
         return value if value == true || value == false
-        return !value.zero? if value.is_a?(Integer)
+        # Only 0 and 1 are levels.  `value: 255` is a mistake, not "high".
+        return value == 1 if value == 0 || value == 1
 
         text = value.to_s.tr("-", "_")
-        return !Integer(text, 10).zero? if integer_literal?(text)
+        return text == "1" if text == "0" || text == "1"
 
         GPIO_WRITE_VALUES.fetch(text.to_sym) do
           raise ArgumentError, "unsupported GPIO write value: #{value.inspect}"
@@ -2603,5 +2759,10 @@ module CodingAdventures
         raise ArgumentError, "#{command} got unexpected argument: #{words.first}"
       end
     end
+
+    CallGuard.wrap(
+      Session,
+      except: %i[connection native_session host_name host_nonce program_id instruction_budget closed? close]
+    )
   end
 end

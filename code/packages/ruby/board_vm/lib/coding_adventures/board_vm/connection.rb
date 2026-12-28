@@ -4,10 +4,18 @@ module CodingAdventures
   module BoardVM
     class UnsupportedBoardError < ArgumentError; end
     class DeviceSelectionError < ArgumentError; end
+    class UnsupportedCapabilityError < UnsupportedBoardError; end
 
     class Connection
       attr_reader :board, :cargo_workspace, :runner, :transport, :connection_option, :baud_rate, :timeout_ms, :endpoint
       attr_accessor :port
+
+      # What the board itself last said it can do (a BoardDescriptor), or nil.
+      attr_reader :advertised_capabilities
+
+      # More stale frames than this in a row means the peer is babbling; give
+      # up rather than read forever.
+      MAX_STALE_RESPONSES = 16
 
       def initialize(
         board:,
@@ -80,6 +88,25 @@ module CodingAdventures
         @pico_runtime_port_wait_ms = pico_runtime_port_wait_ms
         @pico_runtime_port_poll_ms = pico_runtime_port_poll_ms
         @bluetooth_backend_plan = bluetooth_backend_plan
+        @closed = false
+        @advertised_capabilities = nil
+        @native_session = nil
+      end
+
+      def closed?
+        @closed
+      end
+
+      # Release the link.  Any later operation raises SessionClosedError.
+      def close
+        return if @closed
+
+        @closed = true
+        @transport.close if @transport.respond_to?(:close)
+      end
+
+      def remember_capabilities(descriptor)
+        @advertised_capabilities = descriptor
       end
 
       def led
@@ -150,9 +177,13 @@ module CodingAdventures
         session.smoke(host_name: host_name, host_nonce: host_nonce, query_caps: query_caps)
       end
 
-      def session(**options)
+      def session(**options, &block)
+        # One request-id sequence per connection.  If every Session restarted at
+        # id 1, a reply arriving late from an earlier Session would match the
+        # first request of the next one and be reported as its success.
+        options[:native_session] ||= (@native_session ||= Native::Session.new)
         protocol_session = Session.new(self, **options)
-        return protocol_session unless block_given?
+        return protocol_session unless block
 
         yield protocol_session
         protocol_session
@@ -935,20 +966,34 @@ module CodingAdventures
         expected_request_id: nil,
         expected_response_kind: nil
       )
+        raise SessionClosedError, "Board VM connection is closed" if closed?
+
         response = dispatch_frame(frame, timeout_ms: timeout_ms)
         decoded_response = decode_response(native_session, response)
 
+        stale = 0
         while stale_response?(decoded_response, expected_request_id, expected_response_kind)
+          stale += 1
+          if stale > MAX_STALE_RESPONSES
+            raise ProtocolError, "Board VM sent #{stale} unrelated responses and no answer to request #{expected_request_id}"
+          end
           response = read_response_frame(timeout_ms: timeout_ms)
           decoded_response = decode_response(native_session, response)
         end
 
         [response, decoded_response]
       rescue TransportError => error
-        raise unless allow_timeout && response_timeout?(error)
+        if allow_timeout && response_timeout?(error)
+          reset_active_transport_after_timeout
+          return [nil, nil]
+        end
 
-        reset_active_transport_after_timeout
-        [nil, nil]
+        reset_owned_transport
+        raise
+      rescue IOError, SystemCallError => error
+        # An injected transport that lets a raw I/O error escape.
+        reset_owned_transport
+        raise TransportError, "Board VM transport failed: #{error.class}: #{error.message}"
       end
 
       private
@@ -1084,7 +1129,11 @@ module CodingAdventures
 
       def dispatch_frame(frame, timeout_ms: nil)
         if active_transport.respond_to?(:transact)
-          active_transport.transact(frame, timeout_ms: timeout_ms || self.timeout_ms)
+          response = active_transport.transact(frame, timeout_ms: timeout_ms || self.timeout_ms)
+          # `transact` promises a reply.  nil here used to count as success.
+          raise ProtocolError, "Board VM transport returned no response" if response.nil?
+
+          response
         elsif active_transport.respond_to?(:write)
           active_transport.write(frame)
           nil
@@ -1098,7 +1147,10 @@ module CodingAdventures
           raise TransportError, "Board VM transport cannot discard stale responses without #read"
         end
 
-        active_transport.read(timeout_ms: timeout_ms || self.timeout_ms)
+        response = active_transport.read(timeout_ms: timeout_ms || self.timeout_ms)
+        raise ProtocolError, "Board VM transport returned no response" if response.nil?
+
+        response
       end
 
       def active_transport
@@ -1161,9 +1213,34 @@ module CodingAdventures
       end
 
       def decode_response(session, response)
+        # Only a write-only transport (fire and forget) yields nil.
         return nil if response.nil?
 
-        session.decode_response(response)
+        unless response.is_a?(String) && !response.empty?
+          raise ProtocolError, "Board VM transport returned an unusable response: #{response.class}"
+        end
+
+        decoded = begin
+          session.decode_response(response)
+        rescue RuntimeError, ArgumentError => e
+          raise ProtocolError, "corrupt Board VM response: #{e.message}"
+        end
+        # A looped-back TX/RX pair hands us our own request, whose id and type
+        # both match.  Real replies carry the response flag.
+        if decoded && decoded["response"] == false
+          raise ProtocolError, "Board VM transport echoed a request instead of a response"
+        end
+
+        decoded
+      end
+
+      # Our own stream transports reopen lazily, so dropping a failed one gives
+      # the next call a clean stream with no half-read frame in it.  Injected
+      # custom transports are the caller's to manage.
+      def reset_owned_transport
+        case @transport
+        when SerialTransport, TcpTransport, BluetoothTransport then @transport.close
+        end
       end
 
       def stale_response?(decoded_response, expected_request_id, expected_response_kind)
@@ -1923,6 +2000,34 @@ module CodingAdventures
           slot: slot,
           boot_policy: boot_policy
         )
+      end
+    end
+
+    # Every user-facing operation is checked before it can emit a byte.
+    class Connection
+      private
+
+      def guard_call!(_name, label, _args, _kwargs)
+        raise SessionClosedError, "#{label}: Board VM connection is closed" if closed?
+      end
+    end
+    CallGuard.wrap(
+      Connection,
+      except: %i[
+        board cargo_workspace runner transport connection_option baud_rate timeout_ms endpoint port port=
+        advertised_capabilities closed? close connection_transport serial_connection?
+        wireless_connection? ota_connection? dispatch_protocol_frame remember_capabilities
+      ]
+    )
+
+    [Led, LedMatrix, TimeApi, Gpio, Pwm, Adc, Dac, I2c, Spi, Uart, Can, Rtc, Watchdog, Storage, Ejector].each do |facade|
+      CallGuard.wrap(facade)
+      facade.class_eval do
+        private
+
+        def guard_call!(_name, _label, _args, _kwargs)
+          # Values are checked by the Session method this facade ends up in.
+        end
       end
     end
   end
