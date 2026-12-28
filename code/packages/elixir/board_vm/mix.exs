@@ -20,8 +20,15 @@ defmodule CodingAdventures.BoardVm.MixProject do
       elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
+      # The Erlang interop client lives with the test support code.
+      erlc_paths: erlc_paths(Mix.env()),
       deps: deps(),
-      test_coverage: [summary: [threshold: 95]],
+      # Coverage measures the library only: test helpers (the loopback
+      # server, fixture readers, the Erlang client) are excluded.
+      test_coverage: [
+        summary: [threshold: 95],
+        ignore_modules: [~r/\.Test\./, :board_vm_erlang_client]
+      ],
       description:
         "Board VM SDK for the BEAM: BVM1 bytecode, BVM01 protocol, supervised boards, a compile-time DSL."
     ]
@@ -31,6 +38,9 @@ defmodule CodingAdventures.BoardVm.MixProject do
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
+
+  defp erlc_paths(:test), do: ["test/support"]
+  defp erlc_paths(_), do: []
 
   defp deps do
     [{:coding_adventures_test_bootstrap, path: "../test_bootstrap", only: :test}]

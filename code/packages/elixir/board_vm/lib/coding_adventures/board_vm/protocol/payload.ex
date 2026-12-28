@@ -219,9 +219,16 @@ defmodule CodingAdventures.BoardVm.Payload do
   # Upload: PROGRAM_BEGIN / PROGRAM_CHUNK / PROGRAM_END
   # ---------------------------------------------------------------------------
 
-  @doc "`PROGRAM_BEGIN`: program_id u16, format u8 (1 = BVM1), total_len u32, program_crc32 u32."
-  def encode_program_begin(%{program_id: id, format: format, total_len: len, program_crc32: crc}),
-    do: <<id::little-16, format, len::little-32, crc::little-32>>
+  @doc """
+  `PROGRAM_BEGIN`: program_id u16, format u8 (1 = BVM1), total_len u32,
+  program_crc32 u32. Version 1 defines only format 1; encoding any other
+  raises, so this SDK never sends what its own decoder would refuse.
+  """
+  def encode_program_begin(%{program_id: id, format: 1, total_len: len, program_crc32: crc}),
+    do: <<id::little-16, 1, len::little-32, crc::little-32>>
+
+  def encode_program_begin(%{format: format}),
+    do: raise(ArgumentError, "program format #{inspect(format)} is not 1 (BVM1)")
 
   def decode_program_begin(bytes) do
     with {:ok, id, rest} <- u16(bytes),
