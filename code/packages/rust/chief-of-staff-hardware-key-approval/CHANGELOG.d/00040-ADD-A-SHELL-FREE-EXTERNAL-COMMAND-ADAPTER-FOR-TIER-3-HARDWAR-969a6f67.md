@@ -1,0 +1,1 @@
+- Add a shell-free external command adapter for Tier 3 hardware-key approval.

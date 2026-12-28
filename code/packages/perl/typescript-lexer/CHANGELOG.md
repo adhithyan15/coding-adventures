@@ -6,6 +6,10 @@ All notable changes to this package are documented here.
 
 ### Changed
 
+- Regenerated `_Grammar_ts5_8.pm` from the shared `ts5.8.tokens`, which now
+  declares F10 lexer modes (F12 T3a, #21879). The compiled file records the
+  start mode and the transition rules, but the Perl lexer does not apply
+  them, so tokens are unchanged.
 - `BUILD_windows` now runs the real test suite on Windows through the shared `code/scripts/run-perl-tests-windows.ps1` helper (native Strawberry Perl, absolute `-I` paths for sibling libraries) instead of the previous skip or bare-`perl` recipe.
 
 ## [0.03] — 2026-08-17

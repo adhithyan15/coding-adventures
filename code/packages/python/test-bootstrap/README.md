@@ -16,6 +16,42 @@ Zero-dependency Python test foundation providing the TF01 Level 0 bootstrap harn
 - **Structured Test Evidence & TFV**: In-memory TFV (TF01 §2 format) parser and serializer, along with deterministic JSON/TFV assurance report emission (VER00/VER13).
 - **CWE-400 Hardening**: Strict upper bounds on input sizes (`MAX_INPUT_BYTES`), case counts (`MAX_CASES`), shrink iterations (`MAX_SHRINK_STEPS`), and fuzz iterations (`MAX_ITERATIONS`), with strict input validation on all entrypoints.
 
+## Porting helpers (`testkit`)
+
+Pure, zero-capability helpers for suites that grew up on other runners:
+
+```python
+from coding_adventures_test_bootstrap import (
+    Suite, approx, parametrize, raises, register_namespace, run_main, MonkeyPatch,
+)
+
+def test_close() -> None:
+    assert 0.1 + 0.2 == approx(0.3)
+
+class TestParse:
+    def setup_method(self, method) -> None:
+        self.text = "42"
+
+    def test_bad(self) -> None:
+        with raises(ValueError, match="invalid literal") as info:
+            int("x")
+        assert info.type is ValueError
+
+if __name__ == "__main__":
+    suite = Suite()
+    register_namespace(suite, "demo", globals())          # test_* and Test* classes
+    parametrize(suite, "demo/sq", [(2, 4), (3, 9)], lambda n, sq: None)
+    raise SystemExit(run_main(suite))
+```
+
+`raises(match=...)` takes a substring (`str`) or a compiled pattern you built
+yourself (`re.compile(...)`): the bootstrap never imports `re`, so its capability
+audit stays at zero. `MonkeyPatch` reverses `setattr`/`delattr`/`setitem`/`delitem` patches. Temp
+directories, `chdir`, env patching and skip/xfail are intentionally absent: they
+need host authority or widen the closed TAP vocabulary, so tests import `tempfile`
+/ `os` themselves and return early with a comment when a precondition is missing.
+Spec: `code/specs/TF01c-python-test-bootstrap.md` §8.
+
 ## L0 Bootstrap Harness (`TF01c`)
 
 ```python

@@ -450,7 +450,8 @@ bvm_error_t bvm_decoder_read_slice(bvm_decoder_t *dec, size_t len, const uint8_t
     if (end > dec->input_len) {
         return BVM_ERR_INPUT_TOO_SHORT;
     }
-    *out = dec->input + dec->offset;
+    /* C forbids pointer arithmetic on a null pointer, even for offset zero. */
+    *out = dec->input == NULL ? NULL : dec->input + dec->offset;
     dec->offset = end;
     return BVM_OK;
 }

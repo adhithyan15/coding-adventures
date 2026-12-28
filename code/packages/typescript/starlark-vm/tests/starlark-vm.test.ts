@@ -6,7 +6,7 @@
  * directly (rather than compiling from source) to test the VM in isolation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { CodeObject, Instruction } from "@coding-adventures/virtual-machine";
 import {
   GenericVM,

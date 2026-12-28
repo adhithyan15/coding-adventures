@@ -149,7 +149,7 @@ func a1PublicPrepareExports(t *testing.T, root string) string {
 
 func a1PublicBuildExecutable(t *testing.T) string {
 	t.Helper()
-	binary := filepath.Join(privateTestDir(t), "ca-capability-analyzer")
+	binary := filepath.Join(privateTestDir(t), hostExecutableName("ca-capability-analyzer"))
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	command := exec.CommandContext(ctx, hostGoTool(), "build", "-o", binary, ".")

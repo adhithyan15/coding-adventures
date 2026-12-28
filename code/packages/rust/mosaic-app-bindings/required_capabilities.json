@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mosaic-app-bindings",
+  "capabilities": [],
+  "justification": "Pure computation: platform host/effects templates (Kotlin/Swift/C++/C#/Dart/mjs) embedded at COMPILE time via include_str and stamped with the application id. No runtime file reads. No filesystem, network, process, environment, clock, randomness, thread, FFI, stdin, or stdout access."
+}

@@ -1,0 +1,1 @@
+- Declare the `os_random` capability used for CMKs, ephemeral keys, and nonces.

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 from heap_native import MaxHeap, MinHeap, heap_sort, heapify, nlargest, nsmallest
 
@@ -24,9 +24,9 @@ def test_max_heap_from_iterable() -> None:
 
 
 def test_empty_pop_and_peek_raise_index_error() -> None:
-    with pytest.raises(IndexError):
+    with raises(IndexError):
         MinHeap().pop()
-    with pytest.raises(IndexError):
+    with raises(IndexError):
         MaxHeap().peek()
 
 
@@ -36,3 +36,14 @@ def test_module_level_helpers() -> None:
     assert heap_sort(values) == sorted(values)
     assert nlargest(values, 3) == [9, 6, 5]
     assert nsmallest(values, 3) == [1, 1, 2]
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "heap-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

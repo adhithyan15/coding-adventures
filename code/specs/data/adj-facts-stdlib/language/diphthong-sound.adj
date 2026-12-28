@@ -123,6 +123,8 @@
 % feedback_nothing_human_authored, feedback_adj_only_shipped_artifacts.)
 % ============================================================================
 
+% NOTE (#15199): `silent-e-word.adj`, `syllable-type-alias.adj`, named in comments here,
+% have since been deleted; see git history.
 table diphthong_sound {
     columns diphthong, sound
 

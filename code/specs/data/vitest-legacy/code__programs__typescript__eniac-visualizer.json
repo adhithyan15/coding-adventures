@@ -1,0 +1,10 @@
+{
+  "manifest": "code/programs/typescript/eniac-visualizer/package.json",
+  "legacy_names": [
+    "@testing-library/jest-dom",
+    "@testing-library/react",
+    "@vitest/coverage-v8",
+    "jsdom",
+    "vitest"
+  ]
+}

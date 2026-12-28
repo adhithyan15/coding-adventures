@@ -703,6 +703,7 @@ fn expect_u64(v: &JsonValue, path: &str) -> Result<u64, Error> {
                 Ok(*i as u64)
             }
         }
+        JsonValue::Number(JsonNumber::UInteger(u)) => Ok(*u),
         JsonValue::Number(JsonNumber::Float(_)) => Err(Error::BadInteger {
             reason: "fractional value where integer was expected",
             path: path.to_owned(),

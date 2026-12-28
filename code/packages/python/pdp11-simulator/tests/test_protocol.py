@@ -7,7 +7,7 @@ specified.
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 from simulator_protocol import ExecutionResult, Simulator, StepTrace
 
 from pdp11_simulator import PDP11Simulator, PDP11State
@@ -120,7 +120,7 @@ class TestLoad:
 
     def test_load_raises_on_overflow(self):
         sim = PDP11Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.load(bytes(65536))   # too large
 
     def test_load_returns_state_reflecting_program(self):
@@ -180,7 +180,7 @@ class TestGetState:
         import dataclasses
         sim = PDP11Simulator()
         state = sim.get_state()
-        with pytest.raises((dataclasses.FrozenInstanceError, TypeError)):
+        with raises((dataclasses.FrozenInstanceError, TypeError)):
             state.psw = 0xFF  # type: ignore[misc]
 
     def test_get_state_snapshot_not_mutated_by_step(self):

@@ -1,0 +1,7 @@
+-- expect: W0001
+-- row: VER04y 3.5 set<1+1> is a parse error, as extract<1+1,0> is (no W0811)
+-- phase: parse
+-- message: parse error W0001
+warrant t v1 profile hardware
+  record R(a: Bits<4>, b: Bool)
+  model f(s: R) -> R = set<1+1>(s, true)

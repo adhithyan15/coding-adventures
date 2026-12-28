@@ -112,11 +112,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -125,11 +121,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -159,11 +151,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -172,11 +160,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -275,62 +259,32 @@
     "audit-bool-eq": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -344,60 +298,29 @@
     "audit-bool-false-in-if": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -447,62 +370,32 @@
     "audit-bool-let-false-param": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -588,62 +481,32 @@
     "audit-bool-ne": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -670,60 +533,29 @@
     "audit-bool-not-not": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -737,62 +569,32 @@
     "audit-bool-param-and": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -806,62 +608,32 @@
     "audit-bool-param-not": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -875,62 +647,32 @@
     "audit-bool-param-not-true": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -944,62 +686,32 @@
     "audit-bool-param-or": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1029,11 +741,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n2' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1042,11 +750,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1089,11 +793,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1102,11 +802,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1120,62 +816,32 @@
     "audit-bool-ret-false-if": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1205,11 +871,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1218,11 +880,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1252,11 +910,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1265,11 +919,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1283,62 +933,32 @@
     "audit-bool-ret-true-if": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1352,62 +972,32 @@
     "audit-bool-shortcircuit-call": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1423,62 +1013,32 @@
     "audit-bool-shortcircuit-call-or": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1510,11 +1070,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i1' but expected 'i64'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1523,11 +1079,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1543,64 +1095,43 @@
     "audit-bool-static-assign": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage clr-load: System.InvalidProgramException",
           "issues": [
-            "#21476",
-            "#21479"
+            "#21476"
           ]
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage llvm-clang: <path> error: instructions returning void cannot have a name",
           "issues": [
-            "#21476",
-            "#21478",
-            "#21479"
+            "#21476"
           ]
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage wasm-validate: ValidationError: StackUnderflow: not enough operands",
           "issues": [
-            "#21476",
-            "#21478",
-            "#21479"
+            "#21476"
           ]
         }
       },
@@ -2991,62 +2522,32 @@
     "audit-fn-mixed-type-args": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -5365,11 +4866,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -5418,11 +4915,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -6338,11 +5831,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -6672,11 +6161,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -6685,11 +6170,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -8091,11 +7572,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -8343,11 +7820,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12447,11 +11920,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12490,11 +11959,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12533,11 +11998,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12576,11 +12037,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12619,11 +12076,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12662,11 +12115,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -13928,11 +13377,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -13971,11 +13416,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14014,11 +13455,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14057,11 +13494,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14100,11 +13533,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14143,11 +13572,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14537,11 +13962,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15594,11 +15015,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15637,11 +15054,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15680,11 +15093,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15693,11 +15102,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15727,11 +15132,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15740,11 +15141,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15779,10 +15176,9 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n2' defined with type 'i64' but expected 'i1'",
+          "detail": "stage llvm-clang: <path> error: instructions returning void cannot have a name",
           "issues": [
-            "#21476",
-            "#21478"
+            "#21476"
           ]
         },
         "native": {
@@ -15793,10 +15189,9 @@
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
+          "detail": "stage wasm-validate: ValidationError: StackUnderflow: not enough operands",
           "issues": [
-            "#21476",
-            "#21478"
+            "#21476"
           ]
         }
       },
@@ -15849,62 +15244,29 @@
     "issue21479-bool-let-true": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15918,60 +15280,29 @@
     "issue21479-bool-true-literal": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -16102,11 +15433,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -16943,11 +16270,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17006,11 +16329,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17216,11 +16535,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17275,11 +16590,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17325,11 +16636,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17375,11 +16682,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17425,11 +16728,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17471,11 +16770,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17519,11 +16814,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17702,11 +16993,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17750,11 +17037,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17845,11 +17128,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -18420,11 +17699,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -18897,10 +18172,10 @@
           ]
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         },
         "native": {
@@ -18918,10 +18193,10 @@
           ]
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         }
       },
@@ -18952,11 +18227,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -19182,10 +18453,10 @@
           ]
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         },
         "native": {
@@ -19203,10 +18474,10 @@
           ]
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         }
       },
@@ -19480,59 +18751,35 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage beam-emit: BeamBackendError(\"UnsupportedOp { function: <path> op: <path> many distinct variables (>25...",
           "issues": [
-            "#21479"
+            "#21505"
           ]
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -19614,59 +18861,32 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage beam-emit: BeamBackendError(\"UnsupportedOp { function: <path> op: <path> many distinct variables (>25... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21505"
           ]
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -19681,58 +18901,58 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "clr": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "jit": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "jvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "native": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "vm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         }
       },
@@ -20132,11 +19352,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -20684,62 +19900,29 @@
     "spec-n11-results-03": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21530,11 +20713,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -21570,11 +20749,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -21610,11 +20785,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -21650,11 +20821,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -21690,11 +20857,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -21730,11 +20893,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -21796,62 +20955,36 @@
     "spec-n5-comparisons-and-logic-01": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage llvm-clang: <path> error: '%_n13' defined with type 'i64' but expected 'i1'",
           "issues": [
-            "#21478",
-            "#21479"
+            "#22212"
           ]
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21865,62 +20998,33 @@
     "spec-n5-comparisons-and-logic-02": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage llvm-clang: <path> error: '%__ld4' defined with type 'i64' but expected 'i1'",
           "issues": [
-            "#21478",
-            "#21479"
+            "#22212"
           ]
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21934,62 +21038,29 @@
     "spec-n5-comparisons-and-logic-03": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -22003,62 +21074,32 @@
     "spec-n5-short-circuit-01": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -22074,62 +21115,32 @@
     "spec-n5-short-circuit-02": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -22145,62 +21156,32 @@
     "spec-n5-short-circuit-03": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -22216,62 +21197,32 @@
     "spec-n5-short-circuit-04": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -22746,11 +21697,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -22871,11 +21818,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -22934,59 +21877,36 @@
     "spec-n6-precedence-08": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage llvm-clang: <path> error: '%_n8' defined with type 'i64' but expected 'i1'",
           "issues": [
-            "#21479"
+            "#22212"
           ]
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
           "issues": [
-            "#21479"
+            "#22212"
           ]
         }
       },
@@ -23001,60 +21921,29 @@
     "spec-n6-precedence-09": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -23068,60 +21957,29 @@
     "spec-n6-precedence-10": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -23510,10 +22368,10 @@
           ]
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n12' defined with type 'i1' but expected 'i64' (static observer variant only)",
+          "class": "wrong-result",
+          "detail": "static c differs from the oracle",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         },
         "native": {
@@ -23531,10 +22389,10 @@
           ]
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
+          "class": "wrong-result",
+          "detail": "static c differs from the oracle",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         }
       },

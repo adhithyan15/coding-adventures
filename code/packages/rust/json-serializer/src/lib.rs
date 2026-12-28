@@ -374,6 +374,7 @@ fn serialize_pretty_recursive(
 fn serialize_number(n: &JsonNumber) -> Result<String, JsonSerializerError> {
     match n {
         JsonNumber::Integer(i) => Ok(i.to_string()),
+        JsonNumber::UInteger(u) => Ok(u.to_string()),
         JsonNumber::Float(f) => {
             if f.is_infinite() {
                 return Err(JsonSerializerError::new(

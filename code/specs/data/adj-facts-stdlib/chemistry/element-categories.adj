@@ -63,8 +63,10 @@
 %
 %   nonmetal → poor_conductor
 %     (same LibreTexts page, Nonmetals section)
-%     "They are non-lustrous, brittle and poor conductors of heat and
-%      electricity (except graphite)."
+%     "Elements that tend to gain electrons to form anions during chemical
+%      reactions are called non-metals. These are electronegative elements with
+%      high ionization energies. They are non-lustrous, brittle and poor
+%      conductors of heat and electricity (except graphite)."
 %
 %   metalloid → semiconductor
 %     (same LibreTexts page, Metalloids section)
@@ -72,22 +74,31 @@
 %      conductors under the right conditions, thus they are called
 %      semiconductors."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the LibreTexts statement that
-% fixes the first row (metal → good_conductor). Every OTHER row's per-fact
-% source and verbatim span is listed above, so each property remains
-% independently checkable. The source is Chemistry LibreTexts, a widely used
-% open teaching resource (a course-textbook summary, not a primary standards
-% body), so `trust consensus`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the
+% LibreTexts statement that fixes the first row (metal → good_conductor). Every
+% OTHER row's per-fact source and verbatim span is listed above, so each
+% property remains independently checkable. The source is Chemistry LibreTexts,
+% a widely used open teaching resource (a course-textbook summary, not a
+% primary standards body), so `trust consensus`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
+% ============================================================================
+%
+% The nonmetal row has its own `source` (#15318). "They are non-lustrous ..."
+% alone does not say what "they" are, so the row quotes the three consecutive
+% sentences that begin by naming them. The page spells it "non-metals". Read
+% from the page on 2026-12-22.
 % ============================================================================
 
 table element_category_property {
     columns category, property
 
     row (metal, good_conductor)
-    row (nonmetal, poor_conductor)
+    row (nonmetal, poor_conductor) {
+        source "Elements that tend to gain electrons to form anions during chemical reactions are called non-metals. These are electronegative elements with high ionization energies. They are non-lustrous, brittle and poor conductors of heat and electricity (except graphite)."
+    }
     row (metalloid, semiconductor)
 
     source "Metals are good conductors because they have free electrons."

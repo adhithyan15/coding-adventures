@@ -1,21 +1,22 @@
 """Cross-device tests — same workloads on all architectures."""
 
-import pytest
+from __future__ import annotations
 
-from gpu_core import limm, halt
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite
+from gpu_core import halt, limm
 
 from device_simulator import (
-    NvidiaGPU,
+    AcceleratorDevice,
     AmdGPU,
-    GoogleTPU,
-    IntelGPU,
     AppleANE,
-    KernelDescriptor,
     DeviceConfig,
     DeviceTrace,
-    AcceleratorDevice,
+    GoogleTPU,
+    IntelGPU,
+    KernelDescriptor,
+    NvidiaGPU,
 )
-
 
 # =========================================================================
 # Helpers
@@ -205,3 +206,23 @@ class TestAllTraceFormat:
             formatted = trace.format()
             assert isinstance(formatted, str), f"{name}: format() should return str"
             assert len(formatted) > 0, f"{name}: format() should be non-empty"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all cross-device tests."""
+    register_class_tests(
+        suite,
+        "cross_device",
+        (
+            TestAllStartIdle,
+            TestAllHaveNames,
+            TestAllHaveComputeUnits,
+            TestAllCanStep,
+            TestAllCanReset,
+            TestGPUKernelExecution,
+            TestDataflowExecution,
+            TestAllMemoryOps,
+            TestAllStats,
+            TestAllTraceFormat,
+        ),
+    )

@@ -108,7 +108,13 @@ const SCHEMA = [{ name: WORKSPACE_STORE, keyPath: "id" }];
  */
 export async function openWorkspaceStorage(): Promise<WorkspaceStorageSession> {
   try {
-    const idb = new IndexedDBStorage({ dbName: "task-app", version: 1, stores: SCHEMA });
+    // Application boundary: the browser's IndexedDB factory is injected here.
+    // When it is missing (SSR, Node, private modes) open() rejects and we
+    // fall back to MemoryStorage below.
+    const idb = new IndexedDBStorage(
+      { dbName: "task-app", version: 1, stores: SCHEMA },
+      globalThis.indexedDB,
+    );
     await idb.open();
     return {
       storage: idb,

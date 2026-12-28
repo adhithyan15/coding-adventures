@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Add `tests/hostile_input.rs` (issue #21873, LP-4a): truncation at every prefix, delete/duplicate each token, unterminated delimiters, spliced hostile bytes, 1e5-deep bracket nesting and a 1e5 flat operator chain, built with the new `hostile-input-mutations` dev-dependency. Pass = `Ok` or `Err`, never a panic or stack overflow. Deep nesting (`(`, call `f(`, `if 1 {`, unary `!`/`~`) is asserted to report `is_depth_exceeded()`, run on a 2 MiB-stack thread. No bug was found.
+- Test only (#21479): `parses_true_and_false_literals_in_expression_position`
+  pins that `true` and `false` parse as `primary` nodes in a condition, a `let`
+  initialiser, a call argument and under `!!`.
 
 - `parse_nib` no longer panics on a lexical error (a stray character, a bad byte): it returns it as a `GrammarParseError` (NIB00 N15, `nib.E26-syntax`), so every frontend built on it refuses hostile text cleanly (#21481).
 

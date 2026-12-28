@@ -4,6 +4,9 @@
 # Python docstrings, etc.).
 * text=auto eol=lf
 
+# CI-S16 R7 pins this file's SHA-256, so its bytes must not vary by checkout.
+code/packages/typescript/test-bootstrap/src/dom-preload.host.ts text eol=lf
+
 # LANG84 4c: this Perl corpus case exists to prove that a CR before LF is
 # whitespace, so its CRLF line ends are the test. Without -text, `eol=lf`
 # above would normalize them to LF on commit and the case would test nothing.
@@ -12,10 +15,31 @@ code/grammars/perl/corpus/pl-int-print/crlf_layout.pl -text
 # WPT tree-construction data includes inputs whose trailing spaces are semantic.
 code/packages/rust/html-parser/tests/fixtures/html5lib-tree-construction-smoke.dat whitespace=-trailing-space
 
+# Preserve the exact final blank lines of these migrated historical changelog slices.
+code/specs/data/medical-shorthand/source_curriculum/CHANGELOG.d/_meta.md whitespace=-blank-at-eof
+code/specs/data/medical-shorthand/source_curriculum/CHANGELOG.d/00070-ACCEPT-AN-EXPLICIT-AUDITED-DATASET-ADAPTER-FOR-LAYOUT-REPAIR-baeb49e5.md whitespace=-blank-at-eof
+code/specs/data/medical-shorthand/layout_repair/CHANGELOG.d/_meta.md whitespace=-blank-at-eof
+
 # Markdown document shards retain the inter-section separator at EOF so their
 # ordered concatenation remains byte-identical to the authored monolith.
 code/learning/human-languages/BACKLOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/hindi/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/*/chief-of-staff-*/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/capability-runtime-conformance/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/http1-client/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/embeddable-tcp-server/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/native-event-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/vm-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/jit-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/smart-home-automation-runtime/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/smart-home-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/smart-home-platform-http/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/stream-reactor/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/transport-platform/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/vault-leases/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/image-codec-gif/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/malayalam/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/japanese/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/bengali/CHANGELOG.d/*.md whitespace=-blank-at-eof
@@ -41,6 +65,7 @@ code/learning/human-languages/spanish/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/human-language-data/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/script-ductus/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/typescript/language-ladder/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md whitespace=-blank-at-eof
 
 # Content-addressed evidence must survive checkout without byte normalization.
 code/specs/data/adj-stdlib-provenance/cas/objects/** binary
@@ -48,6 +73,12 @@ code/specs/data/adj-stdlib-provenance/cas/objects/** binary
 # PHY00a TRIG-REF-1 conformance vectors: bit patterns whose bytes are hashed in the
 # manifest; no checkout may rewrite a line ending or normalise a file.
 code/specs/fixtures/trig-reference-v1/** -text whitespace=-trailing-space,-blank-at-eof
+
+# Licensed clinical evidence is hashed and addressed by original UTF-8 bytes.
+# Upstream canonical tables retain empty trailing cells; stripping their spaces
+# would change source identities and invalidate all paragraph maps.
+code/specs/data/medical-shorthand/evidence/clinical-review-pilot-v1/** -text
+code/specs/data/medical-shorthand/evidence/clinical-review-pilot-v1/articles/*.txt whitespace=-trailing-space
 
 # PF-005: mark generated content so GitHub language statistics and diffs reflect
 # hand-written source. linguist-generated collapses these files in PR diffs and
@@ -79,3 +110,36 @@ code/learning/human-languages/core/generated-*-hashes/** linguist-generated=true
 **/Cargo.lock linguist-generated=true
 **/pubspec.lock linguist-generated=true
 **/mix.lock linguist-generated=true
+
+# ING05 K3: the generated brick indexes list one line per brick; two branches that each add a brick
+# add lines at the same place.  `union` keeps both sides' lines, so the merge needs no hand work
+# (`brick-proofs index` sorts the result again).
+code/programs/rust/brick-proofs/src/bricks/mod.rs merge=union
+code/packages/rust/brick-models/src/models/mod.rs merge=union
+# VER04z: Warrant layout fixtures are byte-exact inputs (CRLF, bare CR, NUL,
+# invalid UTF-8, trailing spaces). Normalizing any of them would test nothing.
+code/specs/fixtures/warrant-layout-v1/inputs/** binary
+
+# Small historical audit receipts stay byte-exact in Git.
+code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/** -text
+code/specs/data/medical-shorthand/evidence/showcase-v2-archive-replay.json -text
+
+# Saved draft-rulebook evidence is byte-addressed; label excerpt whitespace is retained.
+code/specs/data/medical-shorthand/evidence/model-knowledge-v1/** -text
+code/specs/data/medical-shorthand/evidence/model-knowledge-v1/corroboration/*-excerpt.txt whitespace=-trailing-space
+code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text
+
+# D21l byte-preserving changelog shards and optional local views.
+code/packages/rust/iir-to-llvm/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/specs/data/medical-shorthand/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/typescript/engram-electron/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/swift/build-tool/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
+
+# Preserve the author-released report binary exactly.
+code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.pdf binary
+code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.md whitespace=-blank-at-eof
+code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/results.png binary

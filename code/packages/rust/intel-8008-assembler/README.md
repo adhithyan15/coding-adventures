@@ -47,7 +47,8 @@ state) up to the new address.
 | Form | Size | Example |
 |------|------|---------|
 | `HLT` | 1 byte | halt |
-| `RFC` / `RET` | 1 byte | return (unconditional) |
+| `RFC` | 1 byte | return if carry clear (`0x03`) |
+| `RET` | 1 byte | unconditional return (`0x3F`) |
 | `RTC/RFZ/RTZ/RFS/RTS/RFP/RTP` | 1 byte | conditional return |
 | `RLC/RRC/RAL/RAR` | 1 byte | rotate accumulator |
 | `MOV dst, src` | 1 byte | register move |
@@ -55,7 +56,7 @@ state) up to the new address.
 | `DCR r` | 1 byte | decrement register |
 | `ADD/ADC/SUB/SBB/ANA/XRA/ORA/CMP r` | 1 byte | ALU reg op |
 | `IN p` | 1 byte | read port p (0–7) |
-| `OUT p` | 1 byte | write port p (0–23) |
+| `OUT p` | 1 byte | write port p; only ports 17 (`0x22`) and 21 (`0x2A`) are encodable, any other port is an error |
 | `RST n` | 1 byte | restart (n = 0–7) |
 | `MVI r, d8` | 2 bytes | move immediate |
 | `ADI/ACI/SUI/SBI/ANI/XRI/ORI/CPI d8` | 2 bytes | ALU immediate |

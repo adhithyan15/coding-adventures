@@ -2,6 +2,15 @@
 
 All notable changes to `coding_adventures_typescript_lexer` will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Regenerated `_grammar_ts5_8.rb` from the shared `ts5.8.tokens`, which now
+  declares F10 lexer modes (F12 T3a, #21879). The Ruby compiler does not
+  yet emit start modes or transitions, so tokens are unchanged until the
+  Ruby port (ports track).
+
 ## [0.2.0] - 2026-04-05
 
 ### Added

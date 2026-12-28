@@ -1,0 +1,28 @@
+-- expect: W0816
+-- row: VER04y 5.4 obs present when the impl has no out
+-- phase: check
+-- message: no `out` row to observe
+warrant t v1 profile machine
+  record AccState(acc: Bits<4>, cy: Bool)
+  record AccIn(add: Bool, b: Bits<4>)
+  model acc_init(s: AccState) -> Bool = s == AccState(bits<4>(0), false)
+  model acc_step(s: AccState, e: AccIn) -> AccState = s
+  model acc_inv(s: AccState) -> Bool = true
+  machine A:
+    state AccState
+    inputs AccIn
+    init acc_init
+    step acc_step
+  machine B:
+    state AccState
+    inputs AccIn
+    init acc_init
+    step acc_step
+  model id_abs(s: AccState) -> AccState = s
+  model obs_x(a: AccState) -> AccState = a
+  refines five:
+    impl A
+    spec B
+    abs id_abs
+    steps 1
+    obs 1 obs_x

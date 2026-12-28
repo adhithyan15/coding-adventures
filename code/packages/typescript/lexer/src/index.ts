@@ -50,5 +50,5 @@ export {
 } from "./token.js";
 export { tokenize, LexerError } from "./tokenizer.js";
 export type { LexerConfig } from "./tokenizer.js";
-export { grammarTokenize, GrammarLexer, LexerContext } from "./grammar-lexer.js";
-export type { OnTokenCallback, GrammarLexerOptions } from "./grammar-lexer.js";
+export { grammarTokenize, GrammarLexer, LexerContext, LEX_ERROR } from "./grammar-lexer.js";
+export type { OnTokenCallback, GrammarLexerOptions, LexerSnapshot, RegionFrame } from "./grammar-lexer.js";

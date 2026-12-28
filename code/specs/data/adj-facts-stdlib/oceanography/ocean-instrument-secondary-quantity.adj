@@ -10,9 +10,10 @@
 % (instrument, secondary_quantity)` table names a SECOND quantity the SAME
 % already-cited NOAA "Sonar" page states sonar determines, decoded from a
 % clause already sitting unused inside that table's own header truth
-% table -- no new WebFetch. That table's schema has room for only ONE
-% quantity per instrument; the already-quoted sonar sentence also carries
-% a second, distinct quantity that never made it into a row:
+% table -- copied, not re-checked against the page at authoring. That table's
+% schema has room for only ONE quantity per instrument; the already-quoted
+% sonar sentence also carries a second, distinct quantity that never made it
+% into a row:
 %
 %   sonar → orientation_of_object
 %     determines "the range and orientation of the object" by measuring
@@ -49,10 +50,11 @@
 % Provenance: reproduces, byte-for-byte, the SAME sonar span already
 % quoted inside `ocean-observing-instruments.adj`'s own header/provenance
 % section, from the SAME National Oceanic and Atmospheric Administration
-% (NOAA) "Sonar" page that table already cites -- no new WebFetch, only a
-% different schema decoding a part of that already-verified quote. `trust
-% authoritative` -- the same tier the parent table already carries for
-% this row (a primary U.S. government .gov source).
+% (NOAA) "Sonar" page that table already cites -- copied and not re-checked
+% against the page at authoring; only the schema differs, decoding a part of
+% that already-verified quote. `trust authoritative` -- the same tier the
+% parent table already carries for this row (a primary U.S. government .gov
+% source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

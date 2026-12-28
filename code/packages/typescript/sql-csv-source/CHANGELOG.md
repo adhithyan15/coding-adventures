@@ -3,6 +3,24 @@
 All notable changes are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking:** `CsvDataSource` no longer reads the filesystem. It takes an
+  injected `CsvTableReader` (`readTable(tableName): string | undefined`) instead
+  of a directory path; the application boundary supplies the real `node:fs`
+  adapter (see README). `node:fs`/`node:path` imports are gone and
+  `required_capabilities.json` now declares no capabilities. No other package in
+  the repository used `CsvDataSource`.
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to
+  `@coding-adventures/test-bootstrap` and native `node --test
+  --experimental-transform-types --experimental-test-coverage` (80% line
+  threshold) with `tests/resolve-ts.mjs`; BUILD and BUILD_windows install and
+  build test-bootstrap first, then run `npm run build` and `npm test`.
+- Tests serve CSV text from an in-memory reader (the `tests/fixtures/*.csv`
+  files are removed) and add three reader-collaboration tests (28 -> 31).
+
 ## [0.1.0] — 2026-03-25
 
 ### Added

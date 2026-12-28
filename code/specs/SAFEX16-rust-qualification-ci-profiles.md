@@ -21,94 +21,9 @@ completed.
 
 ## Existing repository selection and build contract
 
-The first identity table below records the historical design-time audit. Its
-main snapshot and candidate comparison are not the refresh baseline; the
-current private refresh identities and dependency union are recorded in the
-later refresh-candidate section.
-
-The CI design was initially based on a read of `origin/main` at
-`6acb5bb99f6479827db540c04ce48f13a6c6bc29`, not on a workflow copied from the
-qualification branch. At that main snapshot:
-
-| Object | Git blob |
-| --- | --- |
-| `.github/workflows/ci.yml` | `6ee3f041ee8b3a470bfcc556bf764e1fe9336248` |
-| `code/specs/data/ci-gates.json` | `34710da39262e6634ef7d762d25cc54cbe46f98e` |
-| `code/specs/ci-gate-registry.md` | `1b2496bece579e32623105f9ac0e4a8ad9a91fcf` |
-| `code/packages/rust/regex-engine/BUILD` | `d812477577eaf7d73562df8386dc2d0df46ba922` |
-| `mise.toml` | `b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e` |
-| `code/packages/rust/Cargo.toml` | `fbfda68f3836fb79f83e88b1d8cd3260172c605b` |
-| `code/packages/rust/Cargo.lock` | `45f1c961963efbd6387a889915eae664b2f4ca42` |
-| `code/packages/rust/regex-engine/Cargo.toml` | `ad30219ba33f83603832d12c307f4e9094852a97` |
-| root `.cargo/config.toml` | `57747f7c96efdc16c93495218cbea10a14ed3a24` |
-| `code/packages/rust/.cargo/config.toml` | `6d298af820eaedd3d513b7b6998e0c9e87f393dc` |
-| root `.cargo/config.toml` SHA-256 | `81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a` |
-| `code/packages/rust/.cargo/config.toml` SHA-256 | `335950d0f4365ccbedb8ed0b6ebd9f6166f127bf5bec2bf09196d163deba4684` |
-| `code/specs/SAFEX05-rust-language-evidence.md` SHA-256 | `2dbafa350ebeadde90c835031540ab3f40b84dc406558645f2973d67e83e4711` |
-| `code/specs/SAFEX05-rust-language-evidence.md` Git blob | `000f8f85bf34eb53ec89c51dc386970316c61ec3` |
-| `code/specs/fixtures/safex-v0/source_tokens.json` SHA-256 | `32e017999518633362f68b030ffff7321d31e960290c9b543ba18c2604831145` |
-| `code/specs/fixtures/safex-v0/source_tokens.json` Git blob | `30d80969aa55d3957604f66989e8efe598fc135b` |
-
-Historically, the reviewed qualification candidate
-`a30f79a55f4dcbb49e18e688a231913cd73c49cf` used `code/packages/rust/Cargo.lock` blob
-`3904bf2d0f94644dad83ea3e6bd523448b37a68c` and
-`code/packages/rust/regex-engine/Cargo.toml` blob
-`aa9dc2ed2cfe82dc328a887b81ab402db00c3500`. Main instead has the lock and
-engine-manifest blobs listed in the table above. The candidate adds reviewed
-regex-engine test dependencies and their lock entries. At that historical integration point it shared main's workspace `Cargo.toml`
-blob `fbfda68f3836fb79f83e88b1d8cd3260172c605b`, root Cargo config blob `57747f7c96efdc16c93495218cbea10a14ed3a24`, and Rust workspace
-config blob `6d298af820eaedd3d513b7b6998e0c9e87f393dc`. The full profile runs
-against the candidate checkout's exact package manifest and lock; it MUST NOT
-replace them with main's different engine manifest or lock.
-
-Those a30 candidate identities describe the historical design branch only.
-For an integrated candidate, the workspace lock and engine-manifest identities
-MUST be checked against that exact combined tree. If the merged dependency
-union changes either blob, update the expected identities and rerun the profile
-on the combined tree; a future adopter stage is not a substitute for this
-publication check.
-
-The earlier private refresh candidate based on main `270a073790b73404b7c93518df48e0ad2c4e1d80` is historical evidence only. Its selected input identities are not the basis for the modern-parent profile.
-
-The actual-main reconstruction for this specification starts at the verified
-actual main commit `9d7a21be55f0de8dfc21f2acf704d62ce23f672b` (tree
-`ece28b85812cc17e6771daae6f231a5dd7a83ef1`). This is the current fetched main
-base for this reconstruction. The prior private parent at d241 and its Cargo graph are history only;
-none of that private ancestry or its lockfile identity is publishable or a
-requirement. Before implementation, recompute every input pin below directly
-from the verified main Git objects. These identities are the values observed
-at this main snapshot and are refreshed when the actual-main candidate is
-frozen.
-
-The seven guarded source files and current-main Git blobs are:
-
-| Rust source | Current-main Git blob | SHA-256 |
-| --- | --- | --- |
-| `code/packages/rust/regex-engine/src/ast.rs` | `8f0b83621ffe1cc259abaca69ca1f2d37515a764` | `defa660fd090dbce606efb2f04ad815c36ee10296bde13c062812f974eec2eb3` |
-| `code/packages/rust/regex-engine/src/casefold.rs` | `c4e34c7977a53011dd6952a88c116988e45a5a31` | `cea5cea92cf3ec66cd5ee4241bc6f97099d273dcdb4258e7fc66612f590f7f7e` |
-| `code/packages/rust/regex-engine/src/checked.rs` | `6b53cd6d9ef3528fd84858546ad4a6effdb797b3` | `7c84d33c2a00f238193f6b4b2ef2b328ece9cfc000e5c0ddf71b7f22ee74d080` |
-| `code/packages/rust/regex-engine/src/checked/runtime.rs` | `c890fba1b6c980523da1169271ee027255b67485` | `753d526cafb40a53fcdf860ef510ce7c8c7245e6ee00a885edffaa2380057e29` |
-| `code/packages/rust/regex-engine/src/lib.rs` | `6d06c369c1fbe3e26c6b9123dd038d7b0d7d40d0` | `da3d1e3d8de385edfffbe615d11e4b272678eeaecd7a338a6616a1afa655cb18` |
-| `code/packages/rust/regex-engine/src/program.rs` | `b572611ec5db86cc0e119df53567087cee4c1698` | `c3ab3a10204317bd08a97a19ef9644a2fed8fafed671e9b2ea39c012689640ee` |
-| `code/packages/rust/regex-engine/src/unicode_tables.rs` | `403b146de2e53a441117b62a317eadea0d474045` | `446973f7f740038a9c4be4e3460eaade43b85cd926865e9087ed078d2d91a69c` |
-
-The workspace and profile-input identities at current main are:
-
-| Input | Current-main Git blob or content SHA-256 |
-| --- | --- |
-| `code/packages/rust/Cargo.toml` | Git blob `ff2b8da3243bc3b5719d81480bee6d8e57e7d41c`; SHA-256 `79f73908e9de98c0502bb92a273a7353af27802ce25fd1be48e8180f974d4aa3` |
-| `code/packages/rust/Cargo.lock` | Git blob `ea224db2a9d4fa84dd7d392cd2566a5a0ba91213`; SHA-256 `c97e5960140035e28581568c158eb73606320324ab9532da7b40fb37b325ffce` |
-| `code/packages/rust/regex-engine/Cargo.toml` | Git blob `aa9dc2ed2cfe82dc328a887b81ab402db00c3500` |
-| `mise.toml` | Git blob `b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e` |
-| `.cargo/config.toml` | SHA-256 `81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a` |
-| `code/packages/rust/.cargo/config.toml` | SHA-256 `335950d0f4365ccbedb8ed0b6ebd9f6166f127bf5bec2bf09196d163deba4684` |
-| `code/specs/SAFEX05-rust-language-evidence.md` | Git blob `000f8f85bf34eb53ec89c51dc386970316c61ec3`; SHA-256 `2dbafa350ebeadde90c835031540ab3f40b84dc406558645f2973d67e83e4711` |
-| `code/specs/fixtures/safex-v0/source_tokens.json` | Git blob `30d80969aa55d3957604f66989e8efe598fc135b`; SHA-256 `32e017999518633362f68b030ffff7321d31e960290c9b543ba18c2604831145` |
-
-The frozen public-main workspace graph and `Cargo.lock` are normative. This r6 refresh uses fetched public main commit `f8746e690b39e112a7fafb16cf73ce715c4a22a2` (tree `c958dda59f41bea6c46023ff1268231aa701274e`). Programmatic Git-object comparison found exactly two changed members of the 13 fixed helper identities: the workspace `Cargo.toml` and `Cargo.lock`. Their full Git blob IDs and content SHA-256 values are recorded above; the other 11 fixed identities and both Cargo config hashes remain unchanged. Preserve both Cargo files byte-for-byte from this public-main tree. This main advance adds the `game-entity-handles` workspace package; actual metadata remains authoritative. Old private Cargo identities are not candidate requirements unless the actual-main lock independently contains them. No Cargo metadata or build has been run in this reconstruction phase.
-The profile must fail closed if a source, fixture, config, spec, helper, toolchain
-pin or current lock identity differs from the exact frozen candidate. A changed
-identity requires a reviewed spec update before implementation or execution.
+This specification records no Git blob or content digest for any profile
+input other than the two Cargo config files. How inputs are identified is
+defined in [Input identity](#input-identity).
 
 The checked-in CI workflow already performs diff-based planning through the Go
 build tool, publishes one boolean per `scope: job` entry in `ci-gates.json`,
@@ -133,9 +48,68 @@ The design-time candidate tests and
 on reviewed branch `a30f79a55f4dcbb49e18e688a231913cd73c49cf`. At that time,
 the audited main snapshot did not yet contain the checked API or its three
 integration targets, so implementation was ordered after those source/test
-commits. That historical comparison is not a claim about today's mainline;
-the current private integrated candidate and its measured Cargo identities are
-recorded above and must be rechecked at publication.
+commits. That historical comparison is not a claim about today's mainline.
+
+## Input identity
+
+The profile source keeps the **list** of its inputs (`PROFILE_INPUTS`) and no
+hand-maintained fingerprint of them. Identities are computed from the checkout
+on every run:
+
+1. Preflight reads every listed input and records its Git blob ID and content
+   SHA-256 in `preflight.json`. A listed input that is missing fails preflight.
+2. Preflight requires each observed blob ID to equal the blob that the recorded
+   source commit's tree holds for that path (`git ls-tree`), as a regular file.
+   An input that is untracked or edited after checkout fails. So does one that
+   is a symlink, or is reached through a symlinked directory, even when the
+   target holds identical bytes: both preflight and verification require each
+   input to resolve to its own path under the checkout root. Git objects are
+   read with `--no-replace-objects`, so a local replace ref cannot change the
+   recorded tree or the comparison. The recorded commit therefore really does
+   name the bytes that were qualified.
+3. Verification recomputes the same record after Cargo has run and requires it
+   to equal the one preflight wrote, field by field. An input, or the source
+   commit, that changed during the run fails. `summary.json` carries the
+   identities.
+4. Lockfile integrity is Cargo's job: all three fixed commands pass `--locked`,
+   so a `Cargo.lock` that does not satisfy the workspace manifests makes the
+   command, and therefore the profile, fail.
+
+**What changed and why.** Earlier revisions also hard-coded the expected blob
+(and sometimes SHA-256) of 14 inputs, among them the shared workspace
+`Cargo.toml` and `Cargo.lock`, in both the helper and this document. Every
+change to the lockfile by any package had to edit that constant, and two open
+pull requests doing so conflicted with each other each time one merged (pull
+request #21966 needed three extra merges of main for that hunk alone). Those
+constants, their tables and the per-candidate refresh records are removed. Git
+history holds them.
+
+**What this gives up.** A changed input no longer needs a matching edit to the
+helper before the profile will run. Reviewing a change to a source, fixture or
+SAFEX05 model authority is the job of ordinary pull-request review, as for any
+other file. The fixed test-name inventories and domain counts below still fail
+a change that alters what is tested.
+
+In particular the workspace `Cargo.toml` is no longer pinned. A committed
+`[patch.crates-io]` or `[profile]` change there is accepted by preflight. The
+fixed `--config` overrides counter only the profile settings they name. Nor is
+the lockfile's content reviewed by the profile: `--locked` accepts any lock
+that satisfies the manifests, including one that resolves to different
+dependency versions or sources. Pull-request review is what covers those.
+
+**What stays pinned.** The two Cargo config files keep exact reviewed SHA-256
+values. Cargo config can name a compiler wrapper, a linker, a target runner or
+extra compiler flags, so it decides *what runs* rather than *what is
+qualified*, and `--locked` does not constrain it. These files are small and
+rarely change. The reviewed values, which `EXPECTED_CONFIG_SHA256` in the
+helper must equal, are:
+
+| Cargo config | Content SHA-256 |
+| --- | --- |
+| `.cargo/config.toml` | `81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a` |
+| `code/packages/rust/.cargo/config.toml` | `335950d0f4365ccbedb8ed0b6ebd9f6166f127bf5bec2bf09196d163deba4684` |
+
+The Rust and Cargo version pin is likewise unchanged.
 
 ## Profile identity and selection
 
@@ -185,7 +159,9 @@ The normative/test-input paths include
 `code/specs/SAFEX14-rust-unicode-scalar-qualification.md`,
 `code/specs/SAFEX15-rust-bounded-vm-model-checks.md`,
 `code/specs/SAFEX16-rust-qualification-ci-profiles.md`, and
+`code/specs/SAFEX12-bounded-conformance-run-receipts.md`,
 `code/specs/SAFEX18-rust-emitted-program-validation.md`, plus
+`code/packages/rust/regex-engine/tests/support/safex_receipt.rs`,
 `code/packages/rust/regex-engine/tests/support/safex_source.rs`,
 `code/packages/rust/regex-engine/tests/support/safex_model.rs`,
 `code/packages/rust/regex-engine/tests/safex_source_language.rs`,
@@ -262,8 +238,8 @@ repository root, then from `$CARGO_HOME`. From `code/packages/rust`, record the
 presence and content digest of each `.cargo/config` and
 `.cargo/config.toml` at the repository root and at `code/`, `code/packages/`,
 and `code/packages/rust/`. Current candidate/main state has only the root and
-workspace-level `config.toml` files; their Git blobs and SHA-256 values are
-listed above. `code/.cargo/**`, `code/packages/.cargo/**`, all four
+workspace-level `config.toml` files; their reviewed SHA-256 values are listed
+under [Input identity](#input-identity). `code/.cargo/**`, `code/packages/.cargo/**`, all four
 no-extension `config` files, and both `$CARGO_HOME` config forms are absent.
 For every present file, record presence, Git blob when tracked, and SHA-256;
 for every absent path, record explicit absence. Any changed digest, unexpected
@@ -271,11 +247,11 @@ file, or unexpected absence fails preflight. The existing root and workspace
 config files are inputs even though their only current setting is a Windows
 linker selection which is inactive on this Linux lane.
 
-The actual-main workspace lock, workspace manifest, and regex-engine package
-manifest are identity-pinned above. They are the graph inputs to each
-`cargo test --locked` profile and must remain byte-for-byte at those pinned
-identities in the frozen candidate. The candidate retains the complete actual-main
-Cargo graph, including unrelated workspace members and dependencies.
+The workspace lock, workspace manifest, and regex-engine package manifest are
+the graph inputs to each `cargo test --locked` profile. They are identified per
+run as described in [Input identity](#input-identity); the profile runs against
+the checkout's complete Cargo graph, including unrelated workspace members and
+dependencies.
 
 The preflight also requires `CARGO_TERM_COLOR=never` and
 `RUST_TEST_THREADS=1`; any other color mode or thread count fails preflight.
@@ -397,25 +373,28 @@ expected sets on the reviewed candidate:
   `count_guards_stop_before_scanning_unprecharged_output`,
   `checked_emitter_failure_maps_without_a_legacy_string`, and
   `public_group_limit_short_circuits_anchor_derivation`.
-* `TARGET_ARGS_2` / `safex_source_language`: exactly 11 tests, consisting of
+* `TARGET_ARGS_2` / `safex_source_language`: exactly 13 tests, consisting of
   `independent_grammar_agrees_on_every_token_sequence`,
   `escaped_literals_remain_atoms_before_every_greedy_quantifier`,
   `class_escapes_are_single_items_and_raw_bracket_carets_follow_grammar`,
   `directed_source_mutations_keep_independent_error_precedence`,
   `recognizer_resource_limits_are_independent_and_preallocation_bounded`, and
-  the six `safex_model::tests` below.
-* `TARGET_ARGS_2` / `safex_language_conformance`: exactly 10 tests, consisting
+  the six `safex_model::tests` below and the two shared `safex_receipt::tests`.
+* `TARGET_ARGS_2` / `safex_language_conformance`: exactly 13 tests, consisting
   of `checked_api_matches_the_pinned_bounded_domain`,
+  `fixed_semantic_mutants_have_public_api_discriminators`,
   `checked_parser_corpus_pins_supported_and_rejected_constructs`,
   `comparison_control_rejects_a_mutated_candidate_and_lf_is_raw_source`,
-  `checked_compile_limits_remain_typed_rejections`, and the same six
-  `safex_model::tests`.
+  `checked_compile_limits_remain_typed_rejections`, the same six
+  `safex_model::tests`, and the same two `safex_receipt::tests`.
 * Six shared model tests: `denotation_covers_sequence_alternation_classes_anchors_and_dot`,
   `nullable_star_reaches_a_finite_fixed_point`,
   `reference_work_counter_rejects_overflow`,
   `source_rendering_escapes_the_finite_subset_without_losing_literals`,
   `finite_domain_is_pinned_and_includes_all_cost_three_ast_shapes`, and
   `negative_controls_are_killed_by_required_model_cases`.
+* Two shared receipt tests: `safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits` and
+  `safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains`.
 * `TARGET_ARGS_2` / `safex_unicode_qualification`: exactly one ordinary
   passing test, `unicode_scalar_negative_controls_and_boundary_witnesses`,
   plus exactly one ignored test,
@@ -440,7 +419,7 @@ assertions where it does not:
 | --- | --- |
 | `program::` | Exactly 12 named tests: 4 MicroVM tests and 8 checked-program validation tests; 3 checked-compiler graphs × 15 `{a,b}` inputs × 2 modes = **90 tuples**; exact/one-under work, active-state, and workspace controls pass, and all 8 validator tests pass by their pinned statuses |
 | `safex_source_language` | **65,641** attempts and unique sources; **4,204** accepted, **42,563** unsupported, **18,874** invalid; 65,641 compiler comparisons and **479,256** semantic comparisons; zero resource outcomes/mismatches |
-| `safex_language_conformance` | Exactly 10 named tests; **4,329** ASTs × **57** inputs × 2 modes = **493,506** production/model comparisons; all fixed constructor-ID counts pass |
+| `safex_language_conformance` | Exactly 13 named tests; **4,329** ASTs × **57** inputs × 2 modes = **493,506** production/model comparisons; all fixed constructor-ID counts pass |
 | ordinary `safex_unicode_qualification` | Exactly 1 ordinary test passes and exactly 1 full test is ignored; boundary and negative-control witnesses pass |
 | explicit full Unicode target | **1,112,064** scalars complete; UTF-8 widths `[128, 1920, 61440, 1048576]`; **4,448,257** compile attempts, **3,336,193** successes, **1,112,064** typed diagnostic errors, zero resource/unexpected compile errors; **14,456,832** boolean calls complete; **1,112,064** offset checks pass; zero mismatches; `EXHAUSTIVE PASS` marker |
 
@@ -479,12 +458,11 @@ The verifier must reject a missing, malformed, stale, or extended
 `preflight.json`. It must validate the exact required keys and types, reject
 unknown or duplicate JSON fields, and compare the recorded profile ID, true
 selector, current commit/tree, Cargo config presence/digests, enforced
-environment, profile input identities, fixture and SAFEX05 pins, pinned
+environment, profile input identities, pinned
 toolchain output, and fixed command registry against the current checkout and
 job environment. A syntactically valid empty object or `{"errors": []}` is
-never a successful preflight. Fixture and SAFEX05 digests are compared with
-the fixed reviewed pins above; the other dynamic input records must match the
-current preflight recomputation.
+never a successful preflight. Every input record must match the current
+preflight recomputation.
 
 Cargo output capture is bounded while the process runs. The Actions shell
 captures at most 16 MiB plus one sentinel byte using the existing `head`
@@ -539,16 +517,13 @@ change after #21188 stabilizes.
 Every tracked Rust source file under
 `code/packages/rust/regex-engine/src/`, including nested modules, is an
 identity-bearing profile input and must appear individually in `PROFILE_INPUTS`.
-The current source parent has these seven files: `ast.rs`, `casefold.rs`,
-`checked.rs`, `checked/runtime.rs`, `lib.rs`, `program.rs`, and
-`unicode_tables.rs`. Before Cargo runs, preflight uses the fixed Git query
+The source parent before the Range source reconstruction had these seven files: `ast.rs`, `casefold.rs`, `checked.rs`, `checked/runtime.rs`, `lib.rs`, `program.rs`, and `unicode_tables.rs`. The Range source reconstruction adds `scalar.rs`, making the guarded source inventory eight files. Before Cargo runs, preflight uses the fixed Git query
 `git ls-files -z -- code/packages/rust/regex-engine/src` and compares its
 tracked `.rs` paths with the source-file entries in `PROFILE_INPUTS`. A failed
 query, malformed path list, output over the fixed 64 KiB inventory cap, or
 missing entry fails preflight. The same completeness check runs when verifying
 the profile summary. A newly tracked Rust source therefore requires an
-explicit input entry and reviewed identity before the qualification job can
-run.
+explicit input entry before the qualification job can run.
 
 This is a narrow check of Git-tracked Rust source paths under that prefix; it
 is not a general worktree-cleanliness check. Local invocations do not reject
@@ -557,19 +532,10 @@ checkout for that separate condition, and the profile does not claim a
 clean-worktree certificate.
 
 The SAFEX05 model/evidence spec is the source of the bounded API miter's AST
-and count obligations; its currently reviewed SHA-256 is
-`2dbafa350ebeadde90c835031540ab3f40b84dc406558645f2973d67e83e4711` (Git blob
-`000f8f85bf34eb53ec89c51dc386970316c61ec3`). The profile verifier must
-compare this pinned digest as well, so a changed model/count authority requires
-a reviewed spec/profile update.
-
-The source-token fixture is an input to the independent source oracle and is
-therefore an identity-bearing profile input. Its currently reviewed SHA-256 is
-`32e017999518633362f68b030ffff7321d31e960290c9b543ba18c2604831145` (Git blob
-`30d80969aa55d3957604f66989e8efe598fc135b`). The report must record the
-observed digest; the profile verifier must compare it with this pin. An
-intentional fixture change requires a reviewed SAFEX10/SAFEX16 update and a new
-profile pin, not silent fixture drift.
+and count obligations, and the source-token fixture is an input to the
+independent source oracle. Both are identity-bearing profile inputs: their
+observed identities are recorded and checked as described in
+[Input identity](#input-identity).
 
 The evidence means the recorded commands passed on the named GitHub-hosted
 runner with the reported toolchain and checkout. It does not authenticate the
@@ -599,8 +565,8 @@ demonstrate all of these outcomes:
    selects the job even though it maps to no package.
 4. A change only to
    `code/specs/fixtures/safex-v0/source_tokens.json` selects the job even though
-   it maps to no package. Mutating its contents without updating the approved
-   fixture digest fails the profile verifier.
+   it maps to no package. Mutating it in the checkout without committing, or
+   between preflight and verification, fails the profile.
 5. A change only to an unrelated package does not select the job; a null
    changed-file/affected-package snapshot and a forced full build do select it.
 6. Removing the explicit ignored Unicode invocation, changing its target or
@@ -613,12 +579,16 @@ demonstrate all of these outcomes:
 9. A failed, cancelled, timed-out, skipped-selected, or missing command result
    fails the final `CI gate`; a skipped-unselected run is accepted.
 10. A modified root/workspace Cargo config, a config appearing at any path
-   pinned absent, a config under `CARGO_HOME`, a candidate workspace lock or
-   engine manifest differing from its pinned actual-main identity, or a set
-   Rust/Cargo flag/wrapper environment variable or a `RUST_TEST_THREADS` value other than
+   pinned absent, a config under `CARGO_HOME`, or a set Rust/Cargo
+   flag/wrapper environment variable or a `RUST_TEST_THREADS` value other than
    `1` fails preflight.
-11. A wrong profile ID, source/config/fixture hash, toolchain version, duplicate
-   summary, or malformed/incomplete run record fails closed.
+11. A wrong profile ID, config hash, toolchain version, duplicate summary, or
+   malformed/incomplete run record fails closed.
+12. A listed input that is missing, untracked, or differs from the source
+   commit fails preflight; one that changes between preflight and verification
+   fails verification. A lockfile that does not satisfy the manifests is
+   refused by `--locked`.
+13. A committed change to `Cargo.lock` needs no edit to the helper.
 
 These tests exercise profile selection and refusal propagation. They are not
 additional engine semantics evidence and must not replace the actual full
@@ -640,68 +610,72 @@ reviewed actual-main qualification-CI delta; the registered profile input
 closure remains the explicit path set above.
 
 
-## r7 public-main reconciliation
+## Run-receipt profile closure
 
-The normative lock identity for public main `8d009a19adbf71a1e0239e16f0d8975a361c834f` is Git blob `ea224db2a9d4fa84dd7d392cd2566a5a0ba91213` and SHA-256 `c97e5960140035e28581568c158eb73606320324ab9532da7b40fb37b325ffce`. This advances the frozen workspace lock while preserving the previously reviewed profile graph.
+The receipt closure adds two paths to the 43 earlier profile inputs:
+`code/packages/rust/regex-engine/tests/support/safex_receipt.rs`, compiled into
+the source and API integration tests, and
+`code/specs/SAFEX12-bounded-conformance-run-receipts.md`, the normative receipt
+contract. Thus this profile closure has 45 explicit paths. The receipt example
+is not compiled by the three SAFEX16 commands and is not added to this list;
+the runner separately includes and hashes its own source and all selected
+current test/spec inputs.
 
-## r8 public-main reconciliation
+The two helper tests are compiled into both integration-test binaries. The
+exact source test inventory is 13 names and the exact API test inventory is 13
+names. Each target includes
+`safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits` and
+`safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains`.
+These are counted profile tests, not unregistered helper executions. The
+profile runner, this specification, and its tests must all carry the same
+45-path closure and the complete source/API names. Do not relax the CI-path
+preflight for local runs.
 
-For the r8 integration, the normative workspace inputs are taken from public
-main commit `c96cdb47946375573d258a94e68250fde6c3674e` (tree
-`4ed895fa1215eeef1531c2ab6d0ff3f235155d4d`). The exact Git object identities
-and content digests are:
+### Reviewed diagnostic compatibility profile extension
 
-| Input | Git blob | SHA-256 |
-| --- | --- | --- |
-| `code/packages/rust/Cargo.toml` | `f4cfa3753387fc1ffa2b4a2c085c3bd07271c19d` | `7fdcce8af0a461e6b6d69ccd365792205b487e8a6bfc23abc519b861ba1b436b` |
-| `code/packages/rust/Cargo.lock` | `f92bb652a1fdfb54d62f5ed123136db25833dcea` | `6ebb0445dde534e11b5571eafd138c18d6164bf0b03a33f603e3e1871cf7ebdf` |
+The next diagnostic compatibility change is additive to the current combined
+profile. Its tracked integration fixture is the 46th explicit profile input.
+The existing profile inputs, 13-name source-test
+inventory, 13-name API-test inventory, two receipt helper tests, all semantic
+counters, full Unicode domain, configuration checks, resource bounds, workflow
+selection and completion verifier remain in force. The one curated diagnostic
+test is registered separately as one compatibility test; it is not counted as
+a source-language or API-domain test.
 
-The full public-main manifest and lock are normative. This advance adds the
-local `game-grid-nav` workspace package and its lock entry; all 377 registry
-package name/version/source/checksum tuples are unchanged from the preceding
-public lock. Preserve the complete merged Cargo union when publishing this
-profile. The refreshed helper pins for these two Cargo blobs are a separate
-implementation commit that follows this specification update. A local static
-comparison is inventory evidence only; actual Cargo metadata on the frozen
-candidate remains the authority for resolved members, targets, and selected
-closure.
+Keep the profile at three fixed commands. Command 2 adds the dedicated
+`safex_diagnostic_compatibility` integration target to its existing set of
+unfiltered integration targets. The target contains exactly one test function,
+`curated_diagnostics_follow_the_public_safex13_discriminators`. Register its
+Cargo heading and exact expected test event under command 2. The strict parser
+must account for the target's test events and result summary independently,
+require exactly that one passing event, and continue rejecting filtered tests
+for command 2. Do not apply a global test-name filter to command 2 because that
+would suppress tests in its other integration targets. Command 3 continues to
+select the ignored full-Unicode qualification test separately.
 
-## r9 public-main reconciliation
+The one `checked.rs` change in that revision was to the existing
+`#[cfg(test)]` assertion `diagnostics_pin_stable_ids_and_utf8_byte_spans`: the
+expected span for `r"\k<name>"` is the independent normative constant
+`SourceSpan { start_byte: 0, end_byte: 3 }`. SAFEX13 defines the
+named-backreference discriminator as exactly the three ASCII bytes backslash,
+`k`, and `<`; the expected span must remain a literal contract value and must
+not be calculated from the production result.
 
-For the r9 integration, the normative workspace inputs are taken from public
-main commit `4d1188726c019f8061818994ef806b8a6092252a` (tree
-`68e5a8f0bc4d63dfae727e9885077c5e11a21fbe`). The exact Git object identities
-and content digests are:
+### Scalar source-frame receipt input closure
 
-| Input | Git blob | SHA-256 |
-| --- | --- | --- |
-| `code/packages/rust/Cargo.toml` | `f78e729db99268372d9b79fc8c9a6d1f76ced2d5` | `737493b20992f3db81bf687d4776fab07c97b4ff480f7526ca6986a07a049e67` |
-| `code/packages/rust/Cargo.lock` | `c1765616c7aa513227e7e82c408267a88e70605a` | `af5a17b601cad67f895abf914250e991f2f5b6caa05c861e427c4542c37fd29c` |
+The 46-input count and 46th-input wording in the preceding diagnostic-only
+extension describe the prior profile revision and are superseded here.
+The current profile input closure additionally includes
+`code/specs/SAFEX09-source-bound-helper-receipts.md` and
+`code/packages/rust/regex-engine/tests/safex_scalar_receipt.rs`, bringing the
+explicit identity-bearing input count to 48. Source/API/curated diagnostic
+inventories remain 13/13/1 and the fixed command count remains 3. These two added files bind the source-frame
+contract and its native receipt test as profile inputs, but do not add a
+command or selector. The 16 `safex_scalar_receipt` tests are package-BUILD
+evidence and must be reported separately from selected command-1/2/3 profile
+results.
 
-The complete public-main manifest and lock are normative. This advance adds
-`board-vm-tcp-server` and its lock entry while preserving the previously
-integrated `game-grid-nav` package and the full Cargo union. The two refreshed
-helper pins are a separate implementation commit that follows this
-specification update. A local static comparison is inventory evidence only;
-actual Cargo metadata on the frozen candidate remains authoritative for
-resolved members, targets, and selected closure.
-
-## r10 public-main reconciliation
-
-For the r10 integration, the normative workspace inputs are taken from public
-main commit `3d999d79cbc782db2d104aae7d5d05e32aa62228` (tree
-`54c3c15dbe59b3d165107117a1420fde5c2a6539` after the reviewed PR delta is
-merged). The complete public-main workspace manifest and lock are preserved,
-including the full dependency union. The candidate identities are:
-
-| Input | Git blob | SHA-256 |
-| --- | --- | --- |
-| `code/packages/rust/Cargo.toml` | `dbfed4cc3d240f083f401ec456c69c6afcc7aa54` | `cae451fdaf909ca969c9dba14ebf92ae7794e2552a34a1544c8d3fbaf03f290a` |
-| `code/packages/rust/Cargo.lock` | `56f2c0e1861e2635df6fe8fa435ced6356564047` | `1a0c2210d5a33071877e74c214b9520d9cbcfa7472674dbf2f1bf806b7173964` |
-
-Main also advances the CI workflow and gate registry. Those upstream changes
-are retained; the fixed SafeX selection and validation contract remains
-unchanged. The helper identities are refreshed in the implementation that
-follows this spec-first update. Actual locked metadata on the final candidate
-remains authoritative for resolved workspace members, targets, and selected
-closure; validation must run against this exact merged tree.
+The existing SafeX CI gate's `code/packages/rust/regex-engine/**` package path
+already covers the scalar receipt test. Add SAFEX09 to the gate's explicit
+external path list so a change to that normative spec alone also selects the
+existing gate. No workflow or gate-ID change is required.

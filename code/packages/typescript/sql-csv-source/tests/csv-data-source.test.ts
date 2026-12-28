@@ -1,10 +1,10 @@
 /**
  * csv-data-source.test.ts
  * ───────────────────────
- * End-to-end tests for CsvDataSource against real CSV fixture files.
+ * End-to-end tests for CsvDataSource against in-memory CSV text.
  *
  * These tests exercise the full pipeline:
- *   CSV files on disk → CsvDataSource → sql-execution-engine → QueryResult
+ *   CSV text → CsvTableReader → CsvDataSource → sql-execution-engine → QueryResult
  *
  * Fixture data:
  *
@@ -20,29 +20,40 @@
  *     1  | Engineering | 500000
  *     2  | Marketing   | 200000
  *
- * File location strategy:
- *   Tests run in Node.js (ESM) via vitest. We use `import.meta.url` to
- *   find the test file's own location, then navigate to the fixtures
- *   directory relative to it. This is the standard ESM-safe pattern for
- *   test fixtures (no `__dirname` available in ESM).
+ * Table text strategy:
+ *   CsvDataSource takes an injected CsvTableReader, so the tests hand it a
+ *   Map-backed reader. No files, no host filesystem.
  */
 
-import { describe, test, expect } from "vitest";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { describe, test, expect, fn } from "@coding-adventures/test-bootstrap";
 import { execute } from "@coding-adventures/sql-execution-engine";
 import { TableNotFoundError } from "@coding-adventures/sql-execution-engine";
 import { CsvDataSource, coerce } from "../src/index.js";
+import type { CsvTableReader } from "../src/index.js";
 
 // ---------------------------------------------------------------------------
-// Locate fixture files using ESM-compatible __dirname equivalent.
+// In-memory tables served through the injected CsvTableReader.
 // ---------------------------------------------------------------------------
 
-// import.meta.url is the URL of THIS file: file:///…/tests/csv-data-source.test.ts
-// fileURLToPath converts it to a system path.
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const FIXTURES = join(__dirname, "fixtures");
+const TABLES = new Map<string, string>([
+  [
+    "employees",
+    [
+      "id,name,dept_id,salary,active",
+      "1,Alice,1,90000,true",
+      "2,Bob,2,75000,true",
+      "3,Carol,1,95000,false",
+      "4,Dave,,60000,true",
+      "",
+    ].join("\n"),
+  ],
+  [
+    "departments",
+    ["id,name,budget", "1,Engineering,500000", "2,Marketing,200000", ""].join("\n"),
+  ],
+]);
+
+const READER: CsvTableReader = { readTable: (name) => TABLES.get(name) };
 
 // ---------------------------------------------------------------------------
 // Unit tests for the coerce() helper
@@ -99,7 +110,7 @@ describe("coerce()", () => {
 // ---------------------------------------------------------------------------
 
 describe("schema()", () => {
-  const source = new CsvDataSource(FIXTURES);
+  const source = new CsvDataSource(READER);
 
   test("employees columns in header order", () => {
     expect(source.schema("employees")).toEqual([
@@ -125,7 +136,7 @@ describe("schema()", () => {
 // ---------------------------------------------------------------------------
 
 describe("scan()", () => {
-  const source = new CsvDataSource(FIXTURES);
+  const source = new CsvDataSource(READER);
 
   test("employees returns 4 rows", () => {
     expect(source.scan("employees")).toHaveLength(4);
@@ -167,7 +178,7 @@ describe("scan()", () => {
 // ---------------------------------------------------------------------------
 
 describe("SQL queries via CsvDataSource", () => {
-  const source = new CsvDataSource(FIXTURES);
+  const source = new CsvDataSource(READER);
   const run = (sql: string) => execute(sql, source);
 
   // ── Test 1: SELECT * FROM employees ──────────────────────────────────────
@@ -252,5 +263,33 @@ describe("SQL queries via CsvDataSource", () => {
   // ── Test 7: Unknown table ────────────────────────────────────────────────
   test("unknown table throws TableNotFoundError", () => {
     expect(() => run("SELECT * FROM ghosts")).toThrow(TableNotFoundError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Reader collaboration: CsvDataSource asks the injected reader, nothing else.
+// ---------------------------------------------------------------------------
+
+describe("CsvTableReader collaboration", () => {
+  test("schema() and scan() ask the reader for the bare table name", () => {
+    const readTable = fn((name: string) => TABLES.get(name));
+    const source = new CsvDataSource({ readTable });
+    source.schema("employees");
+    source.scan("departments");
+    expect(readTable).toHaveBeenNthCalledWith(1, "employees");
+    expect(readTable).toHaveBeenNthCalledWith(2, "departments");
+    expect(readTable).toHaveBeenCalledTimes(2);
+  });
+
+  test("a reader that returns undefined means TableNotFoundError", () => {
+    const source = new CsvDataSource({ readTable: () => undefined });
+    expect(() => source.schema("any")).toThrow(TableNotFoundError);
+    expect(() => source.scan("any")).toThrow(TableNotFoundError);
+  });
+
+  test("an empty table text has no columns and no rows", () => {
+    const source = new CsvDataSource({ readTable: () => "" });
+    expect(source.schema("blank")).toEqual([]);
+    expect(source.scan("blank")).toEqual([]);
   });
 });

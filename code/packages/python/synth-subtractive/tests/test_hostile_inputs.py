@@ -12,7 +12,12 @@ import math
 from collections import deque
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from synth_subtractive import (
     MAX_BLOCK_FRAMES,
@@ -60,27 +65,27 @@ def test_cwe20_369_400_sample_rate_bool_huge_int_and_block_limits() -> None:
         -(10**500),
         "48000",
     ):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             PolyBlepOscillator(bad_sr, PolyBlepOscConfig())  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             ZdfSvfFilter(bad_sr, ZdfSvfConfig())  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             LadderFilter(bad_sr, LadderFilterConfig())  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             AdsrEnvelope(bad_sr, AdsrConfig())  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             Lfo(bad_sr, LfoConfig())  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             SubtractiveSynth(bad_sr, SubtractiveSynthConfig())  # type: ignore[arg-type]
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         PolyBlepOscillator(0.0, PolyBlepOscConfig())
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "sample_rate_hz"
 
     osc = PolyBlepOscillator(48_000.0, PolyBlepOscConfig())
     too_long = [99.0] * (MAX_BLOCK_FRAMES + 1)
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         osc.process_block(too_long)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_BLOCK_FRAMES"
@@ -92,7 +97,7 @@ def test_cwe20_369_400_sample_rate_bool_huge_int_and_block_limits() -> None:
     empty_r: list[float] = []
     osc.render_stereo_block(empty_l, empty_r)
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         osc.render_stereo_block([1.0] * 16, [2.0] * 15)
     assert exc.value.kind == "ShapeMismatch"
 
@@ -103,19 +108,19 @@ def test_cwe20_hostile_containers_and_aliased_buffers_atomic() -> None:
     snap_phase = osc._voices[0].phase
 
     for bad_buf in (None, (0.0, 0.0), deque([0.0, 0.0]), "ab", b"ab", bytearray(b"ab")):
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             osc.process_block(bad_buf)
         assert exc.value.kind == "ShapeMismatch"
         assert osc._voices[0].phase == snap_phase
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             osc.render_stereo_block(bad_buf, [0.0, 0.0])
         assert exc.value.kind == "ShapeMismatch"
         assert osc._voices[0].phase == snap_phase
 
     # Aliased stereo buffers [buf, buf] rejected before mutating state
     shared = [1.0, 2.0, 3.0, 4.0]
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         osc.render_stereo_block(shared, shared)
     assert exc.value.kind == "ShapeMismatch"
     assert shared == [1.0, 2.0, 3.0, 4.0]
@@ -124,9 +129,9 @@ def test_cwe20_hostile_containers_and_aliased_buffers_atomic() -> None:
     synth = SubtractiveSynth(48_000.0, SubtractiveSynthConfig())
     synth.note_on(0, 60, 0.8)
     for bad_buf in (None, (0.0, 0.0), deque([0.0, 0.0]), bytearray(b"abcd")):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             synth.render_block(bad_buf, [0.0, 0.0])
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         synth.render_block(shared, shared)
     assert shared == [1.0, 2.0, 3.0, 4.0]
     assert synth.active_voices() == 1
@@ -135,28 +140,28 @@ def test_cwe20_hostile_containers_and_aliased_buffers_atomic() -> None:
     svf.process_sample(0.5)
     e_before = svf.total_energy_sq()
     for bad_buf in (None, (0.0, 0.0), deque([0.0, 0.0]), bytearray(b"ab")):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             svf.process_block([0.1, 0.2], bad_buf)
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             svf.process_block_in_place(bad_buf)
     assert svf.total_energy_sq() == e_before
 
 
 def test_cwe20_ftz_before_after_range_checks() -> None:
     # Negative subnormal -5e-324 MUST be rejected on [0.0, ...] before FTZ flush!
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         validate_range("x", -5.0e-324, 0.0, 1.0)
     assert exc.value.kind == "OutOfRange"
 
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         AdsrEnvelope(48_000.0, AdsrConfig(attack_seconds=-5.0e-324))
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         AdsrEnvelope(48_000.0, AdsrConfig(sustain_level=-5.0e-324))
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         Lfo(48_000.0, LfoConfig(rate_hz=-5.0e-324))
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         ZdfSvfFilter(48_000.0, ZdfSvfConfig(resonance=-5.0e-324))
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         PolyBlepOscillator(48_000.0, PolyBlepOscConfig(detune_cents=-5.0e-324))
 
     # -0.0 and positive subnormal 5e-324 canonicalize to +0.0 on [0.0, ...]
@@ -172,7 +177,7 @@ def test_cwe20_ftz_before_after_range_checks() -> None:
         assert math.copysign(1.0, out) > 0.0
     assert validate_finite("f", -0.0) == 0.0
     for bad in (*NON_FINITES, True, 10**500):
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             flush_denormal(bad)  # type: ignore[arg-type]
         assert exc.value.kind == "NonFiniteOutput"
 
@@ -180,7 +185,7 @@ def test_cwe20_ftz_before_after_range_checks() -> None:
 def test_cwe20_oscillator_filter_bounds_and_subnormals() -> None:
     sr = 48_000.0
     for bad_duty in (0.0499, 0.9501, -0.5, 1.5, *NON_FINITES):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             PolyBlepOscillator(sr, PolyBlepOscConfig(duty_cycle=bad_duty))
 
     for ok_duty in (0.05, 0.5, 0.95):
@@ -188,36 +193,36 @@ def test_cwe20_oscillator_filter_bounds_and_subnormals() -> None:
             sr, PolyBlepOscConfig(waveform=OscWaveform.SQUARE, duty_cycle=ok_duty)
         )
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         PolyBlepOscillator(sr, PolyBlepOscConfig(unison_voices=0))
     assert exc.value.kind == "ZeroDimension"
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         PolyBlepOscillator(sr, PolyBlepOscConfig(unison_voices=MAX_UNISON + 1))
     assert exc.value.kind == "LimitExceeded"
 
     for bad_freq in (0.0, -100.0, 0.005, 0.496 * sr, *NON_FINITES):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             PolyBlepOscillator(sr, PolyBlepOscConfig(freq_hz=bad_freq))
 
     for bad_fc in (0.0, -20.0, 19.999, 0.4501 * sr, *NON_FINITES):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             ZdfSvfFilter(sr, ZdfSvfConfig(cutoff_hz=bad_fc))
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             LadderFilter(sr, LadderFilterConfig(cutoff_hz=bad_fc))
 
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         ZdfSvfFilter(40.0, ZdfSvfConfig(cutoff_hz=20.0))
 
     for bad_res in (-0.01, 0.996, 1.0, *NON_FINITES):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             ZdfSvfFilter(sr, ZdfSvfConfig(resonance=bad_res))
     for bad_res in (-0.01, 0.991, 1.0, *NON_FINITES):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             LadderFilter(sr, LadderFilterConfig(resonance=bad_res))
     for bad_drv in (0.0, 0.09, -1.0, 10.01, *NON_FINITES):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             ZdfSvfFilter(sr, ZdfSvfConfig(drive=bad_drv))
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             LadderFilter(sr, LadderFilterConfig(drive=bad_drv))
 
     for test_sr in (45.0, 1_000.0, 48_000.0, 384_000.0):
@@ -276,7 +281,7 @@ def test_cwe190_681_extreme_finite_samples_and_transactional_atomicity() -> None
     svf.process_sample(0.75)
     e_before = svf.total_energy_sq()
     sentinel = [42.5] * 4
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         svf.process_block([0.5, -0.5, float("nan"), 0.25], sentinel)
     assert exc.value.kind == "NonFiniteInput"
     assert sentinel == [42.5] * 4
@@ -286,7 +291,7 @@ def test_cwe190_681_extreme_finite_samples_and_transactional_atomicity() -> None
     lad.process_sample(0.75)
     lad_e = lad.total_energy_sq()
     in_place = [0.5, -0.5, float("inf"), 0.25]
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         lad.process_block_in_place(in_place)
     assert in_place[0] == 0.5
     assert in_place[1] == -0.5
@@ -296,10 +301,10 @@ def test_cwe190_681_extreme_finite_samples_and_transactional_atomicity() -> None
 
 
 def test_voice_allocator_mpe_isolation_and_regressions() -> None:
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         VoiceAllocator(0, StealPolicy.OLDEST)
     assert exc.value.kind == "ZeroDimension"
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         VoiceAllocator(MAX_VOICES + 1, StealPolicy.OLDEST)
     assert exc.value.kind == "LimitExceeded"
 
@@ -318,7 +323,7 @@ def test_voice_allocator_mpe_isolation_and_regressions() -> None:
         lambda: synth.note_on(True, 60, 0.8),  # type: ignore[arg-type]
         lambda: synth.note_on(0, False, 0.8),  # type: ignore[arg-type]
     ):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             bad()
 
     # Velocity 0.0 triggers note_off
@@ -404,7 +409,7 @@ def test_voice_allocator_mpe_isolation_and_regressions() -> None:
             val = hi_lfo.next_sample()
             assert math.isfinite(val) and -1.0 <= val <= 1.0
     svf_mv = ZdfSvfFilter(48_000.0, ZdfSvfConfig())
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         svf_mv.process_block(memoryview(b"abcd"), [0.0] * 4)
 
     # Regression Round-2 #3: validate_range/validate_finite bounds & field validation
@@ -415,7 +420,7 @@ def test_voice_allocator_mpe_isolation_and_regressions() -> None:
         lambda: validate_range(123, 0.5, 0.0, 1.0),  # type: ignore[arg-type]
         lambda: validate_finite(None, 0.5),  # type: ignore[arg-type]
     ):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             bad_Call()
 
 
@@ -432,3 +437,14 @@ def test_cwe1333_674_static_source_cleanliness() -> None:
                 assert node.module.split(".")[0] not in banned_imports
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 assert node.func.id not in {"eval", "exec", "compile"}
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "synth-subtractive/test_hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

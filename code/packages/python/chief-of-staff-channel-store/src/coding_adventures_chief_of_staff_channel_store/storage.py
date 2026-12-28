@@ -28,6 +28,7 @@ from .profile import (
     ChannelProfileError,
     ChannelState,
     MessageHeader,
+    ReservationNotReleasedError,
     _fail,
     channel_state_deserialize,
     channel_state_serialize,
@@ -350,20 +351,89 @@ class ChannelStore:
         channel_master_key: bytes,
         signing_secret_key: bytes,
     ) -> D18Message:
-        """Reserve, encrypt, persist, and finalize one append."""
+        """Reserve, encrypt, persist, and finalize one append.
+
+        The caller never sees the reserved header, so only this call can tidy
+        up after it.  A channel allows one pending append; leaving ours behind
+        after a failed commit would refuse every later append with
+        ``pending_append``.  So a failed commit is settled before returning
+        (D18P, "One-call append"):
+
+        ===============================  =======================  ==============
+        message slot for our sequence    what happens             outcome
+        ===============================  =======================  ==============
+        empty                            abandon our reservation  the error
+        holds our message                clear the pending mark   the message
+        holds other bytes, or unread     nothing                  both failures
+        ===============================  =======================  ==============
+
+        "Both failures" is ``ReservationNotReleasedError``, which is also
+        raised when the abandon or the clear itself fails.  The settlement is
+        attempted once; ``abandon_pending_at``, given the error's
+        ``sequence``, recovers later.
+
+        Think of a numbered ticket at a counter that serves one ticket at a
+        time.  If our turn goes wrong we hand the ticket back, unless our
+        parcel is already on the shelf, in which case the job is done.  If we
+        cannot see the shelf, we touch nothing and say so.
+        """
         header = self.reserve_append(request, plaintext)
-        return self.commit_reserved(
-            header, plaintext, channel_master_key, signing_secret_key
-        )
+        try:
+            return self.commit_reserved(
+                header, plaintext, channel_master_key, signing_secret_key
+            )
+        except Exception as cause:
+            try:
+                stored = self._settle_failed_commit(
+                    header, plaintext, channel_master_key, signing_secret_key
+                )
+            except Exception as release:
+                raise ReservationNotReleasedError(
+                    header.sequence, cause, _storage_error(release)
+                ) from cause
+            if stored is None:
+                raise  # nothing stored: the commit's own failure stands
+            return stored
 
     def abandon_pending(self) -> MessageHeader | None:
         """Clear a pending reservation while permanently consuming its sequence."""
+        return self._abandon_pending_if(lambda _pending: True)
+
+    def abandon_pending_at(self, sequence: int) -> bool:
+        """Abandon the pending reservation only if it is at ``sequence``.
+
+        This is how to recover from ``ReservationNotReleasedError``: pass its
+        ``sequence``.  By then another writer may hold a newer reservation,
+        which ``abandon_pending`` would consume, making that writer's commit
+        fail.  Sequences are never reused, so naming one cannot hit a later
+        reservation::
+
+            pending before   abandon_pending_at(4)   pending after   returns
+            4                                        none            True
+            5                                        5               False
+            none                                     none            False
+
+        Returns whether a reservation was abandoned.
+        """
+        abandoned = self._abandon_pending_if(
+            lambda pending: pending.sequence == sequence
+        )
+        return abandoned is not None
+
+    def _abandon_pending_if(
+        self, matches: Callable[[MessageHeader], bool]
+    ) -> MessageHeader | None:
+        """Abandon the pending reservation only if ``matches`` accepts it.
+
+        The check is repeated after every lost CAS race, so the header that is
+        cleared is always one that was checked.
+        """
         for _ in range(MAX_CHANNEL_CAS_ATTEMPTS):
             record = self._state_record()
             if record is None:
                 _fail("not_initialized")
             current = _decode_state_record(record, self._channel_id)
-            if current.pending_header is None:
+            if current.pending_header is None or not matches(current.pending_header):
                 return None
             try:
                 self._backend.put(
@@ -380,6 +450,51 @@ class ChannelStore:
             except Exception as error:
                 raise _storage_error(error) from None
         _fail("concurrent_update")
+
+    def _settle_failed_commit(
+        self,
+        header: MessageHeader,
+        plaintext: bytes,
+        channel_master_key: bytes,
+        signing_secret_key: bytes,
+    ) -> D18Message | None:
+        """After a failed commit, settle the reservation named by ``header``.
+
+        The commit writes the message first and clears the pending mark
+        second, and either write may report failure after taking effect.  So
+        the error alone does not say how far it got: the message slot does.
+
+        Returns the message if it turned out to be stored, which makes the
+        append a success.  Receivers can already read it, so reporting failure
+        would only invite the caller to publish the payload twice.  Returns
+        ``None`` when nothing of this append is stored or still pending.
+        Raises when the reservation could not be settled.
+        """
+        key = message_record_key(self._channel_id, header.sequence)
+        # If this read fails we cannot tell, so we abandon nothing.
+        record = _storage(lambda: self._backend.get(CHANNEL_STORAGE_NAMESPACE, key))
+        if record is None:
+            # Nothing stored.  Match the whole header, so that a reservation
+            # another writer holds by now is left alone.
+            self._abandon_pending_if(lambda pending: pending == header)
+            return None
+        # Encryption is deterministic, so our message can be rebuilt and
+        # compared byte for byte.
+        message = _create_message(
+            header, plaintext, signing_secret_key, channel_master_key
+        )
+        if (
+            record.content_type != CHANNEL_MESSAGE_CONTENT_TYPE
+            or record.body != message_serialize(message)
+        ):
+            _fail("conflicting_record")
+        try:
+            self._clear_pending(header)
+        except ChannelProfileError as error:
+            # A different reservation pending means ours is already cleared.
+            if error.code != "pending_header_mismatch":
+                raise
+        return message
 
     def read_messages(self, start: int, page_size: int) -> MessagePage:
         """Read completed messages in strict sequence order, skipping gaps."""

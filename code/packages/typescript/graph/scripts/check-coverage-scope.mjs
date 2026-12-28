@@ -1,0 +1,103 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { dirname, relative, resolve, sep } from "node:path";
+import { parseCoverageReport } from "./coverage-report-parser.mjs";
+
+const packageRoot = process.cwd();
+const sourceRoot = resolve(packageRoot, "src");
+const emittedRoot = resolve(packageRoot, "dist-test/src");
+const MIN_LINE_COVERAGE = 95;
+const MIN_BRANCH_COVERAGE = 95;
+const sourceFiles = listFiles(sourceRoot, ".ts");
+const emittedFiles = listFiles(emittedRoot, ".js");
+
+function fail(message) {
+  throw new Error(`graph coverage scope: ${message}`);
+}
+
+function listFiles(directory, suffix) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = resolve(directory, entry.name);
+    if (entry.isDirectory()) return listFiles(path, suffix);
+    return entry.isFile() && entry.name.endsWith(suffix) ? [path] : [];
+  });
+}
+
+function relativeInventory(files, root, suffix) {
+  const values = files.map((file) => relative(root, file));
+  if (values.some((value) => value.includes(sep))) {
+    fail(`nested src paths need explicit coverage-report path parsing: ${values.join(", ")}`);
+  }
+  return values.map((value) => value.slice(0, -suffix.length)).sort();
+}
+
+function assertSourceMapPairs() {
+  const sources = relativeInventory(sourceFiles, sourceRoot, ".ts");
+  const emitted = relativeInventory(emittedFiles, emittedRoot, ".js");
+  if (JSON.stringify(sources) !== JSON.stringify(emitted)) {
+    fail(`TypeScript/emitted JavaScript inventory differs: ${sources.join(", ")} vs ${emitted.join(", ")}`);
+  }
+
+  for (const emittedFile of emittedFiles) {
+    const mapPath = `${emittedFile}.map`;
+    const map = JSON.parse(readFileSync(mapPath, "utf8"));
+    const relativeSource = relative(emittedRoot, emittedFile).replace(/\.js$/, ".ts");
+    const expectedSource = resolve(sourceRoot, relativeSource);
+    const mappedSources = map.sources.map((source) => resolve(dirname(mapPath), map.sourceRoot, source));
+    if (map.file !== relative(emittedRoot, emittedFile) && map.file !== emittedFile.split(sep).at(-1)) {
+      fail(`${relative(emittedRoot, emittedFile)} source map names unexpected emitted file ${map.file}`);
+    }
+    if (mappedSources.length !== 1 || mappedSources[0] !== expectedSource) {
+      fail(`${relative(emittedRoot, emittedFile)} source map does not point only to ${relative(packageRoot, expectedSource)}`);
+    }
+  }
+  return emitted.map((file) => `${file}.js`);
+}
+
+try {
+  const expectedFiles = assertSourceMapPairs();
+  const include = process.env.GRAPH_COVERAGE_INCLUDE ?? "dist-test/src/**";
+  const tests = readdirSync(resolve(packageRoot, "dist-test/tests"))
+    .filter((file) => file.endsWith(".test.js"))
+    .sort()
+    .map((file) => `dist-test/tests/${file}`);
+  if (tests.length === 0) fail("no emitted test files were found");
+
+  const result = spawnSync(process.execPath, [
+    "--experimental-test-coverage",
+    `--test-coverage-include=${include}`,
+    "--test-coverage-exclude=dist-test/tests/**",
+    `--test-coverage-lines=${MIN_LINE_COVERAGE}`,
+    `--test-coverage-branches=${MIN_BRANCH_COVERAGE}`,
+    "--test",
+    ...tests,
+  ], { cwd: packageRoot, encoding: "utf8" });
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  const report = parseCoverageReport(result.stdout ?? "");
+  const actualFiles = report.rows.map((row) => row.file).sort();
+  if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles)) {
+    process.stdout.write(output);
+    fail(`coverage report inventory mismatch; expected graph-owned emitted files [${expectedFiles.join(", ")}] but saw [${actualFiles.join(", ")}]`);
+  }
+  if (report.body.includes("disjoint-set") || report.body.includes("node_modules")) {
+    process.stdout.write(output);
+    fail("coverage report contains a linked dependency path");
+  }
+  if (!/^(?:#|ℹ) fail 0$/m.test(result.stdout ?? "")) {
+    process.stdout.write(output);
+    fail("the full emitted graph test suite did not report zero failures");
+  }
+  if (result.status !== 0) {
+    process.stdout.write(output);
+    process.exit(result.status ?? 1);
+  }
+  if (report.lines < MIN_LINE_COVERAGE || report.branches < MIN_BRANCH_COVERAGE) {
+    process.stdout.write(output);
+    fail(`coverage ${report.lines}% lines / ${report.branches}% branches is below ${MIN_LINE_COVERAGE}% / ${MIN_BRANCH_COVERAGE}%`);
+  }
+  process.stdout.write(output);
+  process.stdout.write(`# graph coverage scope verified: ${expectedFiles.join(", ")} (source-mapped to src; no linked dependency rows)\n`);
+} catch (error) {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+}

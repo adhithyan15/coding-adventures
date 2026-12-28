@@ -1,3 +1,4 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
 cd ../directed-graph && npm ci --silent
@@ -9,6 +10,7 @@ cd ../starlark-lexer && npm ci --silent
 cd ../state-machine && npm ci --silent
 cd ../parser && npm ci --silent
 cd ../bytecode-compiler && npm ci --silent
+npm run build --prefix ../bytecode-compiler
 cd ../starlark-parser && npm ci --silent
 npm ci --silent
-npx vitest run --coverage
+npm test

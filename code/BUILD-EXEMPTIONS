@@ -66,7 +66,6 @@ EXCLUDED code/tests/rust-guest-microbenchmark-consumer  # downstream smoke is bu
 # ---------------------------------------------------------------------------
 
 # Needs a non-Windows host to verify
-PENDING code/packages/rust/jit-loader-macos  # macOS-only mmap/mprotect JIT loader; needs a BUILD gated on `[ "$(uname)" = Darwin ]` and a macOS host to verify — cannot be checked from here
 PENDING code/packages/rust/sir-conformance  # cross-backend conformance harness; test suite is red on a Windows host — needs Linux triage before it can be watched
 
 # Paint VM backends that need a native library present at build time. Their
@@ -103,8 +102,5 @@ PENDING code/packages/python/wave_physics  # owned by python-wave-physics-orphan
 PENDING code/packages/ruby/activation-functions  # owned by ruby-activation-matrix-perceptron-build-front-coverage
 PENDING code/packages/ruby/perceptron  # owned by ruby-activation-matrix-perceptron-build-front-coverage
 PENDING code/packages/typescript/activation-functions  # owned by typescript-activation-matrix-perceptron-build-front-coverage
-PENDING code/packages/typescript/macsyma-compiler  # owned by typescript-macsyma-frontend-build-front-coverage
-PENDING code/packages/typescript/macsyma-parser  # owned by typescript-macsyma-frontend-build-front-coverage
 PENDING code/packages/typescript/matrix  # owned by typescript-activation-matrix-perceptron-build-front-coverage
 PENDING code/packages/typescript/perceptron  # owned by typescript-activation-matrix-perceptron-build-front-coverage
-PENDING code/packages/typescript/symbolic-vm  # owned by typescript-symbolic-vm-build-front-coverage

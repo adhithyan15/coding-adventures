@@ -150,6 +150,16 @@ from coding_adventures_test_bootstrap.self_corpus import (
     check_self_corpus_record,
     evaluate_self_corpus,
 )
+from coding_adventures_test_bootstrap.testkit import (
+    Approx,
+    ExceptionInfo,
+    MonkeyPatch,
+    approx,
+    parametrize,
+    raises,
+    register_namespace,
+    sanitize_test_id,
+)
 from coding_adventures_test_bootstrap.tfv import (
     HEADER as TFV_HEADER,
 )
@@ -192,6 +202,14 @@ from coding_adventures_test_bootstrap.verdict import (
 )
 
 __all__ = [
+    "Approx",
+    "ExceptionInfo",
+    "MonkeyPatch",
+    "approx",
+    "parametrize",
+    "raises",
+    "register_namespace",
+    "sanitize_test_id",
     "Ctx",
     "Expectation",
     "FUZZ_FID_PANIC",

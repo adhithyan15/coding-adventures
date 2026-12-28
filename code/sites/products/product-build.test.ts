@@ -57,7 +57,12 @@ describe("reproducible build", () => {
     const links = checkLinks(resolve(here, "dist"), productsLinkOptions(here));
     expect(links.problems).toEqual([]);
     expect(links.pages).toBeGreaterThan(40);
-  }, 600_000);
+    // Two clean builds of ~2,200 pages plus a full link check. On the Windows
+    // runner the whole products package took ~890s in a passing run and timed
+    // out here at 10 minutes in the next, so a 10-minute budget for this one
+    // test left no margin as the site grows. 20 minutes keeps it a hang guard,
+    // not a performance gate; build speed is tracked separately.
+  }, 1_200_000);
 });
 
 async function cleanBuild(): Promise<Record<string, string>> {

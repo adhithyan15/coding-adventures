@@ -5,8 +5,28 @@ All notable changes to the TypeScript Lexer (TypeScript) package will be documen
 
 ## Unreleased
 
+### Fixed
+
+- An unknown version named after an `Object.prototype` member
+  (`"constructor"`, `"__proto__"`, `"toString"`, ...) is refused with
+  `Unknown TypeScript version "..."` like any other (#21928). The version
+  table was a plain object, so those names found a prototype function,
+  which the lexer then failed on with "grammar.definitions is not
+  iterable". The table is a `Map` now.
+
 ### Changed
 
+- The shared `ts5.8.tokens` now declares F10 lexer modes copied from ES2025
+  (F12 T3a, #21879): a `/` after a value is division
+  (`SLASH`/`SLASH_EQUALS` in the `div` mode), and template literals with
+  substitutions lex as `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`
+  instead of failing. Substitutions containing operators or braces still
+  need F10 regions (#21917), which replace the `template_div` mode in a
+  later change. A bare `}` in the template modes (an unterminated
+  template) switches to `div`, so `` `${ `` followed by n braces lexes in
+  linear time instead of O(n²) (regression test included where the package
+  has one). The compiled `_grammar_ts5_8.ts` is regenerated and now
+  carries `startMode` and the transitions.
 - Exported the compiled TypeScript 5.8 projection as `TOKEN_GRAMMAR_TS5_8`
   for explicitly selected downstream adapters.
 

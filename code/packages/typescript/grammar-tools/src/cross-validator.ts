@@ -100,5 +100,27 @@ export function crossValidate(
     }
   }
 
+  // --- F12 relex rules (errors) ---
+  // Each terminal must be one the lexer can produce, and each mode one of
+  // its pattern groups. A relex rule naming a missing mode would otherwise
+  // only fail when a file first needs it.
+  const modes = new Set<string>(["default", ...Object.keys(tokenGrammar.groups ?? {})]);
+  for (const rule of parserGrammar.relex ?? []) {
+    for (const name of [rule.target, ...rule.from]) {
+      if (!definedTokens.has(name)) {
+        issues.push(
+          `Error: Relex rule (line ${rule.lineNumber}) names token '${name}' ` +
+            `which is not defined in the tokens file`
+        );
+      }
+    }
+    if (!modes.has(rule.mode)) {
+      issues.push(
+        `Error: Relex rule (line ${rule.lineNumber}) names lexer mode ` +
+          `'${rule.mode}' which is not a group in the tokens file`
+      );
+    }
+  }
+
   return issues;
 }

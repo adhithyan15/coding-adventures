@@ -46,6 +46,14 @@ not panic or unwrap when compiling them. `parse` and its validators propagate
 both checked compilation and matching failures through their existing
 `Result<_, ManifestError>` APIs.
 
+At the consumer boundary, a completed non-match remains the existing
+field-specific shape error. If a field exceeds `MatchLimits.max_input_bytes`,
+`parse` must preserve the checked matcher failure as
+`ManifestError::RegexMatchError` with the `InputBytes` resource category; it
+must not relabel exhaustion as an invalid shape or retry through another
+matcher. The exact byte boundary is tested separately from the completed
+non-match case.
+
 ## Resource limits
 
 Use conservative finite production compile limits sized for the six small
@@ -68,3 +76,10 @@ Cover all six existing rules with accepted and rejected values, preserve the
 current behavior for final line feeds using a direct Rust `regex` oracle, assert
 that a clean non-match keeps its original field-specific error, and assert
 that compile and match exhaustion surface their distinct typed error variants.
+For match input bytes, test one byte at the limit, one byte over the limit,
+and a non-matching value that remains within the limit. Also call public
+`parse` with an otherwise valid manifest whose ASCII package name is one byte
+over the production input-byte limit and assert the exact `kebab-case` /
+`InputBytes` `RegexMatchError`. This proves the consumer propagates exhaustion
+without claiming that the input-byte limit bounds TOML decoding or the whole
+manifest.

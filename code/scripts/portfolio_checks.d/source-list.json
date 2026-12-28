@@ -1,0 +1,6 @@
+{
+  "description": "A package's explicit source list is checked against src/: an orphan file or a missing one fails, with planted controls for each.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_check_source_list.py"]
+  ]
+}
