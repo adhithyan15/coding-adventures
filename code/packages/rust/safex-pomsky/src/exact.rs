@@ -1,0 +1,485 @@
+//! SPEC36: one literal, one positive count, independent ownership ledgers.
+//!
+//! Source recognition uses the canonical grammar tools and shared lexer/parser.
+//! The AST has one owned string; its source interior is decoded exactly once.
+//! Lowering has a separate sizing walk and prepays the complete IR emission.
+use crate::{Category, Diagnostic, Phase, Scope, SourceLimits, Translation};
+use lexer::grammar_lexer::GrammarLexer;
+use lexer::lexical::{LexicalLimits, LexicalPieceKind};
+use lexer::token::{Token, TokenType};
+use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode, GrammarParser};
+use safex_vm::ir::{AmbiguityPolicy, MatchPolicy, Node, Policies, ScopePolicy, Span, IR_VERSION};
+use safex_vm::{CheckedPattern, Extent, Limits, MatchError, NodeId, NodeKind, Pattern};
+use std::ops::Range;
+
+pub const EXACT_LITERAL_PROFILE: &str = "pomsky-v0.12.0-exact-ascii";
+const TOKENS: &str = include_str!("../../../../grammars/pomsky/pomsky-exact.tokens");
+const GRAMMAR: &str = include_str!("../../../../grammars/pomsky/pomsky-exact.grammar");
+const STORAGE: usize = 128 << 10;
+
+#[derive(Clone, Copy, Debug)]
+pub struct ExactLiteralLimits {
+    pub max_count: usize,
+    pub max_count_digits: usize,
+    pub max_preparse_work: usize,
+    pub max_cst_visits: usize,
+    pub max_decoding_work: usize,
+    pub max_ast_nodes: usize,
+    pub max_ast_storage_bytes: usize,
+    pub max_expanded_match_bytes: usize,
+    pub max_lowering_work: usize,
+    pub max_ir_nodes: usize,
+    pub max_ir_storage_bytes: usize,
+}
+impl Default for ExactLiteralLimits {
+    fn default() -> Self {
+        Self {
+            max_count: 256,
+            max_count_digits: 3,
+            max_preparse_work: 65536,
+            max_cst_visits: 256,
+            max_decoding_work: STORAGE,
+            max_ast_nodes: 2,
+            max_ast_storage_bytes: STORAGE,
+            max_expanded_match_bytes: 65536,
+            max_lowering_work: 256 << 10,
+            max_ir_nodes: 2,
+            max_ir_storage_bytes: STORAGE,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct ExactLiteralOptions {
+    pub source: SourceLimits,
+    pub vm: Limits,
+    pub scope: Scope,
+    pub limits: ExactLiteralLimits,
+}
+impl Default for ExactLiteralOptions {
+    fn default() -> Self {
+        Self {
+            source: SourceLimits::default(),
+            vm: Limits::default(),
+            scope: Scope::WholeText,
+            limits: ExactLiteralLimits::default(),
+        }
+    }
+}
+/// Read-only syntax, never a prechecked fragment or execution certificate.
+#[derive(Clone, Debug)]
+pub struct ExactLiteralSyntax {
+    body: String,
+    count: u32,
+    literal: Range<usize>,
+    digits: Range<usize>,
+    whole: Range<usize>,
+}
+impl ExactLiteralSyntax {
+    pub fn profile(&self) -> &'static str {
+        EXACT_LITERAL_PROFILE
+    }
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+    pub fn count(&self) -> u32 {
+        self.count
+    }
+    pub fn literal_span(&self) -> Range<usize> {
+        self.literal.clone()
+    }
+    pub fn count_span(&self) -> Range<usize> {
+        self.digits.clone()
+    }
+    pub fn span(&self) -> Range<usize> {
+        self.whole.clone()
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExactLiteralCompileError {
+    Frontend(Diagnostic),
+    Core(safex_vm::CompileError),
+}
+impl std::fmt::Display for ExactLiteralCompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Frontend(e) => e.fmt(f),
+            Self::Core(e) => e.fmt(f),
+        }
+    }
+}
+impl std::error::Error for ExactLiteralCompileError {}
+#[derive(Debug)]
+pub struct ExactLiteralPattern {
+    checked: CheckedPattern,
+    translation: Translation,
+}
+impl ExactLiteralPattern {
+    pub fn checked(&self) -> &CheckedPattern {
+        &self.checked
+    }
+    pub fn translation(&self) -> &Translation {
+        &self.translation
+    }
+    pub fn find(&self, text: &str) -> Result<Option<Range<usize>>, MatchError> {
+        self.checked.find(text).map(|m| m.map(|m| m.span))
+    }
+    pub fn is_match(&self, text: &str) -> Result<bool, MatchError> {
+        self.checked.is_match(text)
+    }
+}
+fn diag(category: Category, phase: Phase, span: Range<usize>) -> Diagnostic {
+    Diagnostic {
+        code: "SFX-POM-EXACT-001",
+        category,
+        phase,
+        span,
+        profile: EXACT_LITERAL_PROFILE,
+        message: "outside exact-literal profile, budget, or consistent stage contract",
+    }
+}
+fn limit(span: Range<usize>) -> Diagnostic {
+    diag(Category::AnalysisLimit, Phase::Admission, span)
+}
+fn broken() -> Diagnostic {
+    diag(Category::CoreRefusal, Phase::Decoding, 0..0)
+}
+fn charge(left: &mut usize, n: usize, span: Range<usize>) -> Result<(), Diagnostic> {
+    *left = left.checked_sub(n).ok_or_else(|| limit(span))?;
+    Ok(())
+}
+fn kind(t: &Token, name: &str) -> bool {
+    t.type_name.as_deref() == Some(name)
+        || matches!(
+            (t.type_, name),
+            (TokenType::LBrace, "LBRACE") | (TokenType::RBrace, "RBRACE") | (TokenType::Eof, "EOF")
+        )
+}
+fn node<'a>(
+    value: &'a ASTNodeOrToken,
+    name: &str,
+    work: &mut usize,
+) -> Result<&'a GrammarASTNode, Diagnostic> {
+    charge(work, 1, 0..0)?;
+    match value {
+        ASTNodeOrToken::Node(n) if n.rule_name == name => Ok(n),
+        _ => Err(broken()),
+    }
+}
+fn token<'a>(
+    value: &'a ASTNodeOrToken,
+    name: &str,
+    work: &mut usize,
+) -> Result<&'a Token, Diagnostic> {
+    charge(work, 1, 0..0)?;
+    match value {
+        ASTNodeOrToken::Token(t) if kind(t, name) => Ok(t),
+        _ => Err(broken()),
+    }
+}
+
+pub fn parse_exact_literal(
+    source: &str,
+    options: &ExactLiteralOptions,
+) -> Result<ExactLiteralSyntax, Diagnostic> {
+    let l = &options.limits;
+    let span = 0..source.len();
+    if source.len() > options.source.max_source_bytes.min(crate::MAX_SOURCE_BYTES) {
+        return Err(limit(span));
+    }
+    // Fixed grammar input is trusted constant source, never user source or host IO.
+    // No generated projection is hand-authored; compile projections are tested later.
+    let grammar =
+        grammar_tools::token_grammar::parse_token_grammar(TOKENS).map_err(|_| broken())?;
+    let snapshot = GrammarLexer::tokenize_source_with_ranges(
+        source,
+        &grammar,
+        LexicalLimits {
+            max_source_bytes: options.source.max_source_bytes.min(crate::MAX_SOURCE_BYTES),
+            max_pieces: options.source.max_pieces.min(crate::MAX_PIECES),
+            max_retained_bytes: options.source.max_descriptor_bytes.min(16 << 20),
+            max_work: options.source.max_coordinate_work.min(8 << 20),
+        },
+    )
+    .map_err(|e| {
+        let mut d = crate::lexical_diagnostic(e, source.len());
+        d.profile = EXACT_LITERAL_PROFILE;
+        d
+    })?;
+    // Four significant grammar terminals plus EOF. This fixed admission ceiling
+    // bounds stack metadata; the shared parser still recognizes every accepted source.
+    if snapshot.tokens().len() > 5 {
+        return Err(diag(Category::NotImplemented, Phase::Parsing, span));
+    }
+    let mut ranges: [Range<usize>; 5] = std::array::from_fn(|_| 0..0);
+    let mut positions = [(0, 0); 5];
+    let mut seen = 0;
+    let mut boundary = 0;
+    let mut pre = l.max_preparse_work.min(131072);
+    let mut count = None;
+    let mut depth = 0usize;
+    for piece in snapshot.pieces() {
+        charge(&mut pre, 1, span.clone())?;
+        let r = piece.range.start.byte_offset..piece.range.end.byte_offset;
+        if r.start != boundary || source.get(r.clone()).is_none() {
+            return Err(broken());
+        }
+        boundary = r.end;
+        if let LexicalPieceKind::Token(i) | LexicalPieceKind::Eof(i) = piece.kind {
+            if i != seen || i >= 5 {
+                return Err(broken());
+            }
+            seen += 1;
+            ranges[i] = r.clone();
+            let t = &snapshot.tokens()[i];
+            positions[i] = (t.line, t.column);
+            if kind(t, "LBRACE") {
+                depth = depth.checked_add(1).ok_or_else(|| limit(r.clone()))?;
+                if depth > 1 {
+                    return Err(limit(r));
+                }
+            }
+            if kind(t, "RBRACE") {
+                depth = depth
+                    .checked_sub(1)
+                    .ok_or_else(|| diag(Category::NotImplemented, Phase::Parsing, r.clone()))?;
+            }
+            if t.type_name.as_deref() == Some("COUNT") {
+                let raw = source.get(r.clone()).ok_or_else(broken)?;
+                if raw.is_empty() || raw.len() > l.max_count_digits.min(3) {
+                    return Err(limit(r));
+                }
+                let mut n = 0usize;
+                for b in raw.bytes() {
+                    charge(&mut pre, 1, r.clone())?;
+                    if !b.is_ascii_digit() {
+                        return Err(broken());
+                    }
+                    n = n
+                        .checked_mul(10)
+                        .and_then(|n| n.checked_add((b - b'0') as usize))
+                        .ok_or_else(|| limit(r.clone()))?;
+                }
+                if raw.starts_with('0') || n == 0 || n > l.max_count.min(256) {
+                    return Err(limit(r));
+                }
+                if count.replace((i, n as u32)).is_some() {
+                    return Err(broken());
+                }
+            }
+        }
+    }
+    if boundary != source.len() {
+        return Err(broken());
+    }
+    let grammar =
+        grammar_tools::parser_grammar::parse_parser_grammar(GRAMMAR).map_err(|_| broken())?;
+    let tree = GrammarParser::new(snapshot.into_tokens(), grammar)
+        .with_max_depth(options.source.max_parser_depth.min(8))
+        .parse()
+        .map_err(|e| {
+            diag(
+                if e.is_depth_exceeded() {
+                    Category::AnalysisLimit
+                } else {
+                    Category::NotImplemented
+                },
+                Phase::Parsing,
+                span.clone(),
+            )
+        })?;
+    let mut visits = l.max_cst_visits.min(1024);
+    charge(&mut visits, 1, span.clone())?;
+    if tree.rule_name != "source" || tree.children.len() != 2 {
+        return Err(broken());
+    }
+    charge(&mut visits, 2, span.clone())?;
+    let literal = node(&tree.children[0], "literal", &mut visits)?;
+    let suffix = node(&tree.children[1], "count_suffix", &mut visits)?;
+    if literal.children.len() != 1 || suffix.children.len() != 3 || seen != 5 {
+        return Err(broken());
+    }
+    charge(&mut visits, 4, span.clone())?;
+    let ASTNodeOrToken::Token(t) = &literal.children[0] else {
+        return Err(broken());
+    };
+    let cooked = if kind(t, "RAW_TEXT") {
+        false
+    } else if kind(t, "COOKED_TEXT") {
+        true
+    } else {
+        return Err(broken());
+    };
+    charge(&mut visits, 1, ranges[0].clone())?;
+    let a = token(&suffix.children[0], "LBRACE", &mut visits)?;
+    let n = token(&suffix.children[1], "COUNT", &mut visits)?;
+    let b = token(&suffix.children[2], "RBRACE", &mut visits)?;
+    for (i, tok) in [t, a, n, b].iter().enumerate() {
+        if (tok.line, tok.column) != positions[i] {
+            return Err(broken());
+        }
+    }
+    let (ordinal, count) = count.ok_or_else(broken)?;
+    if ordinal != 2
+        || n.value.as_bytes() != source[ranges[2].clone()].as_bytes()
+        || a.value != "{"
+        || b.value != "}"
+    {
+        return Err(broken());
+    }
+    let r = ranges[0].clone();
+    let raw = source.get(r.clone()).ok_or_else(broken)?.as_bytes();
+    let supplied = t.value.as_bytes();
+    let quote = if cooked { b'"' } else { b'\'' };
+    if raw.len() < 2
+        || supplied.len() != raw.len()
+        || raw[0] != quote
+        || raw[raw.len() - 1] != quote
+        || supplied[0] != quote
+        || supplied[raw.len() - 1] != quote
+    {
+        return Err(broken());
+    }
+    if raw.len() == 2 {
+        return Err(diag(Category::UnsupportedSemantics, Phase::Decoding, r));
+    }
+    if l.max_ast_nodes.min(2) < 2 || l.max_ast_storage_bytes.min(STORAGE) < 136 {
+        return Err(limit(r));
+    }
+    let mut work = l.max_decoding_work.min(STORAGE);
+    let mut value = String::new();
+    let mut i = 1;
+    while i < raw.len() - 1 {
+        charge(&mut work, 1, r.clone())?;
+        let mut byte = raw[i];
+        if supplied[i] != byte {
+            return Err(broken());
+        }
+        i += 1;
+        if cooked && byte == b'\\' {
+            if i >= raw.len() - 1 {
+                return Err(broken());
+            }
+            charge(&mut work, 1, r.clone())?;
+            byte = raw[i];
+            if supplied[i] != byte || !matches!(byte, b'\\' | b'"') {
+                return Err(broken());
+            }
+            i += 1;
+        }
+        if !(32..=126).contains(&byte) {
+            return Err(diag(Category::UnsupportedSemantics, Phase::Decoding, r));
+        }
+        let next = value.len().checked_add(1).ok_or_else(|| limit(r.clone()))?;
+        if next > options.source.max_literal_bytes.min(65536)
+            || next
+                .checked_add(136)
+                .is_none_or(|n| n > l.max_ast_storage_bytes.min(STORAGE))
+            || next
+                .checked_mul(count as usize)
+                .is_none_or(|n| n > l.max_expanded_match_bytes.min(65536))
+        {
+            return Err(limit(r));
+        }
+        charge(&mut work, 1, r.clone())?;
+        value.try_reserve(1).map_err(|_| broken())?;
+        value.push(byte as char);
+    }
+    Ok(ExactLiteralSyntax {
+        body: value,
+        count,
+        literal: r,
+        digits: ranges[2].clone(),
+        whole: span,
+    })
+}
+
+pub fn translate_exact_literal(
+    source: &str,
+    options: &ExactLiteralOptions,
+) -> Result<Translation, ExactLiteralCompileError> {
+    let syntax =
+        parse_exact_literal(source, options).map_err(ExactLiteralCompileError::Frontend)?;
+    let l = &options.limits;
+    let mut work = l.max_lowering_work.min(256 << 10);
+    let result = (|| {
+        charge(&mut work, 3, syntax.span())?;
+        for b in syntax.body.bytes() {
+            charge(&mut work, 1, syntax.span())?;
+            if !(32..=126).contains(&b) {
+                return Err(broken());
+            }
+        }
+        let fee = syntax.body.len().checked_add(3).ok_or_else(broken)?;
+        charge(&mut work, fee, syntax.span())?;
+        if l.max_ir_nodes.min(2) < 2
+            || syntax
+                .body
+                .len()
+                .checked_add(136)
+                .is_none_or(|n| n > l.max_ir_storage_bytes.min(STORAGE))
+        {
+            return Err(limit(syntax.span()));
+        }
+        // All remaining candidate work/storage is now admitted, before any arena
+        // or candidate String reservation; the emission consumes prepaid credit.
+        let mut nodes = Vec::new();
+        nodes.try_reserve_exact(2).map_err(|_| broken())?;
+        let mut text = String::new();
+        text.try_reserve_exact(syntax.body.len())
+            .map_err(|_| broken())?;
+        text.push_str(&syntax.body);
+        nodes.push(Node {
+            span: Span {
+                start: syntax.literal.start,
+                end: syntax.literal.end,
+            },
+            kind: NodeKind::Literal { text },
+        });
+        nodes.push(Node {
+            span: Span {
+                start: syntax.whole.start,
+                end: syntax.whole.end,
+            },
+            kind: NodeKind::Repeat {
+                child: NodeId(0),
+                min: syntax.count,
+                max: Some(syntax.count),
+                lazy: false,
+            },
+        });
+        let extent = match options.scope {
+            Scope::WholeText => Extent::WholeText,
+            Scope::AtStart => Extent::AtStart,
+            Scope::Search => Extent::Search,
+        };
+        Ok(Translation {
+            pattern: Pattern {
+                ir_version: IR_VERSION,
+                extent,
+                policies: Policies {
+                    match_policy: MatchPolicy::LeftmostFirst,
+                    ambiguity: AmbiguityPolicy::Report,
+                    scope: ScopePolicy::Api,
+                    ..Policies::default()
+                },
+                nodes,
+                root: NodeId(1),
+            },
+            profile: EXACT_LITERAL_PROFILE,
+            scope: options.scope,
+        })
+    })();
+    result.map_err(ExactLiteralCompileError::Frontend)
+}
+pub fn compile_exact_literal(
+    source: &str,
+    options: &ExactLiteralOptions,
+) -> Result<ExactLiteralPattern, ExactLiteralCompileError> {
+    let translation = translate_exact_literal(source, options)?;
+    let checked = CheckedPattern::compile(&translation.pattern, options.vm)
+        .map_err(ExactLiteralCompileError::Core)?;
+    Ok(ExactLiteralPattern {
+        checked,
+        translation,
+    })
+}

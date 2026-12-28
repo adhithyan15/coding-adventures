@@ -1,0 +1,4 @@
+# SPEC36 whole-source exact repetition; mandatory shared-parser EOF.
+source = literal count_suffix ;
+literal = RAW_TEXT | COOKED_TEXT ;
+count_suffix = LBRACE COUNT RBRACE ;

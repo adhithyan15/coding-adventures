@@ -18,7 +18,9 @@ fn model(body: &[u8], count: usize, text: &[u8], scope: Scope) -> Option<Range<u
     match scope {
         Scope::WholeText => (width == text.len() && equal(0)).then_some(0..width),
         Scope::AtStart => equal(0).then_some(0..width),
-        Scope::Search => (0..=text.len()).find(|&at| equal(at)).map(|at| at..at + width),
+        Scope::Search => (0..=text.len())
+            .find(|&at| equal(at))
+            .map(|at| at..at + width),
     }
 }
 
@@ -31,19 +33,36 @@ fn new_profile_keeps_original_body_count_and_spans() {
     assert_eq!(syntax.literal_span(), 0..4);
     assert_eq!(syntax.count_span(), 5..6);
     assert_eq!(syntax.span(), 0..7);
-    assert_eq!(parse_exact_literal(" \t'ab'\r\n{2} ", &ExactLiteralOptions::default()).unwrap().body(), "ab");
-    assert_eq!(parse_exact_literal(r#""a\"b"{2}"#, &ExactLiteralOptions::default()).unwrap().body(), "a\"b");
+    assert_eq!(
+        parse_exact_literal(" \t'ab'\r\n{2} ", &ExactLiteralOptions::default())
+            .unwrap()
+            .body(),
+        "ab"
+    );
+    assert_eq!(
+        parse_exact_literal(r#""a\"b"{2}"#, &ExactLiteralOptions::default())
+            .unwrap()
+            .body(),
+        "a\"b"
+    );
 }
 
 #[test]
 fn literal_child_and_exact_repeat_survive_translation_even_at_one() {
     for count in [1, 2, 256] {
-        let candidate = translate_exact_literal(&format!("'ab'{{{count}}}"), &ExactLiteralOptions::default()).unwrap();
+        let candidate =
+            translate_exact_literal(&format!("'ab'{{{count}}}"), &ExactLiteralOptions::default())
+                .unwrap();
         assert_eq!(candidate.profile, EXACT_LITERAL_PROFILE);
         assert_eq!(candidate.pattern.nodes.len(), 2);
         let root = &candidate.pattern.nodes[candidate.pattern.root.0];
         let child = match root.kind {
-            NodeKind::Repeat { child, min, max, lazy } => {
+            NodeKind::Repeat {
+                child,
+                min,
+                max,
+                lazy,
+            } => {
                 assert_eq!(min, count);
                 assert_eq!(max, Some(count));
                 assert!(!lazy);
@@ -60,17 +79,31 @@ fn literal_child_and_exact_repeat_survive_translation_even_at_one() {
 #[test]
 fn whole_literal_binding_and_selected_scope_match_independent_model() {
     for scope in [Scope::WholeText, Scope::AtStart, Scope::Search] {
-        let options = ExactLiteralOptions { scope, ..ExactLiteralOptions::default() };
+        let options = ExactLiteralOptions {
+            scope,
+            ..ExactLiteralOptions::default()
+        };
         for (body, count) in [("a", 1), ("ab", 2), ("a b", 3), ("abcd", 8)] {
             let source = format!("'{body}'{{{count}}}");
             let compiled = compile_exact_literal(&source, &options).unwrap();
             for text in ["", "a", "abb", "abab", "xabab", "ababx", "abcdabcd"] {
                 let expected = model(body.as_bytes(), count, text.as_bytes(), scope);
-                assert_eq!(compiled.find(text).unwrap(), expected, "{source} {scope:?} {text:?}");
+                assert_eq!(
+                    compiled.find(text).unwrap(),
+                    expected,
+                    "{source} {scope:?} {text:?}"
+                );
                 assert_eq!(compiled.is_match(text).unwrap(), expected.is_some());
-                let direct = CheckedPattern::compile(&compiled.translation().pattern, options.vm).unwrap();
-                assert_eq!(compiled.checked().find_with_usage(text), direct.find_with_usage(text));
-                assert_eq!(compiled.checked().is_match_with_usage(text), direct.is_match_with_usage(text));
+                let direct =
+                    CheckedPattern::compile(&compiled.translation().pattern, options.vm).unwrap();
+                assert_eq!(
+                    compiled.checked().find_with_usage(text),
+                    direct.find_with_usage(text)
+                );
+                assert_eq!(
+                    compiled.checked().is_match_with_usage(text),
+                    direct.is_match_with_usage(text)
+                );
             }
         }
     }
@@ -78,12 +111,35 @@ fn whole_literal_binding_and_selected_scope_match_independent_model() {
 
 #[test]
 fn excluded_counts_bodies_trivia_and_structure_are_never_silently_accepted() {
-    for source in ["'a'{0}", "'a'{257}", "'a'{02}", "'a'{+2}", "'a'{٢}",
-        "'a'{2,2}", "'a'{2}{2}", "'a'{2} lazy", "''{2}", "'é'{2}",
-        "'a\0'{2}", "'a\n'{2}", "'a'{2} #comment", "\u{85}'a'{2}",
-        "('a'){2}", "['a']{2}", "'a' | 'b'{2}", "'ab'{2} 'x'", "'a'{65535}",
-        "'a'{65536}", "'a'{2", "'a'{2}}", "'a'{2}X"] {
-        assert!(parse_exact_literal(source, &ExactLiteralOptions::default()).is_err(), "{source:?}");
+    for source in [
+        "'a'{0}",
+        "'a'{257}",
+        "'a'{02}",
+        "'a'{+2}",
+        "'a'{٢}",
+        "'a'{2,2}",
+        "'a'{2}{2}",
+        "'a'{2} lazy",
+        "''{2}",
+        "'é'{2}",
+        "'a\0'{2}",
+        "'a\n'{2}",
+        "'a'{2} #comment",
+        "\u{85}'a'{2}",
+        "('a'){2}",
+        "['a']{2}",
+        "'a' | 'b'{2}",
+        "'ab'{2} 'x'",
+        "'a'{65535}",
+        "'a'{65536}",
+        "'a'{2",
+        "'a'{2}}",
+        "'a'{2}X",
+    ] {
+        assert!(
+            parse_exact_literal(source, &ExactLiteralOptions::default()).is_err(),
+            "{source:?}"
+        );
         assert!(compile_exact_literal(source, &ExactLiteralOptions::default()).is_err());
     }
 }
@@ -106,7 +162,12 @@ fn whole_candidate_translation_work_and_logical_storage_have_exact_boundaries() 
 fn independent_count_product_source_and_core_limits_remain_mandatory() {
     let mut options = ExactLiteralOptions::default();
     options.limits.max_count = 1;
-    assert_eq!(parse_exact_literal("'ab'{2}", &options).unwrap_err().category, Category::AnalysisLimit);
+    assert_eq!(
+        parse_exact_literal("'ab'{2}", &options)
+            .unwrap_err()
+            .category,
+        Category::AnalysisLimit
+    );
     options.limits.max_count = 2;
     options.limits.max_expanded_match_bytes = 3;
     assert!(parse_exact_literal("'ab'{2}", &options).is_err());
@@ -116,7 +177,10 @@ fn independent_count_product_source_and_core_limits_remain_mandatory() {
     assert!(parse_exact_literal("'ab'{2}", &options).is_err());
     options.source.max_source_bytes = 7;
     options.vm.max_repeat = 1;
-    assert!(matches!(compile_exact_literal("'ab'{2}", &options), Err(ExactLiteralCompileError::Core(_))));
+    assert!(matches!(
+        compile_exact_literal("'ab'{2}", &options),
+        Err(ExactLiteralCompileError::Core(_))
+    ));
 }
 
 #[test]
@@ -169,7 +233,8 @@ fn existing_profiles_do_not_gain_repeat_syntax() {
 
 #[test]
 fn official_finite_observations_are_not_frontend_translation() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!("../fixtures/exact-count-observations.json")).unwrap();
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/exact-count-observations.json")).unwrap();
     assert_eq!(fixture["source_count"], 48);
     assert_eq!(fixture["scope_cells"], 846);
     let mut cells = 0;
@@ -180,19 +245,54 @@ fn official_finite_observations_are_not_frontend_translation() {
             continue;
         }
         for scope in [Scope::AtStart, Scope::WholeText, Scope::Search] {
-            let options=ExactLiteralOptions { scope, ..ExactLiteralOptions::default() };
-            let pattern=compile_exact_literal(source, &options).unwrap();
-            let name=match scope { Scope::AtStart=>"at_start",Scope::WholeText=>"whole_text",Scope::Search=>"search" };
+            let options = ExactLiteralOptions {
+                scope,
+                ..ExactLiteralOptions::default()
+            };
+            let pattern = compile_exact_literal(source, &options).unwrap();
+            let name = match scope {
+                Scope::AtStart => "at_start",
+                Scope::WholeText => "whole_text",
+                Scope::Search => "search",
+            };
             for observation in case["observations"].as_array().unwrap() {
-                let text=observation["text"].as_str().unwrap();
-                let expected=model(case["decoded_body"].as_str().unwrap().as_bytes(), case["count"].as_u64().unwrap() as usize, text.as_bytes(), scope);
-                let observed=&observation["spans"][name];
-                let span=observed.as_array().map(|pair| pair[0].as_u64().unwrap() as usize..pair[1].as_u64().unwrap() as usize);
-                assert_eq!(expected,span);
-                assert_eq!(pattern.find(text).unwrap(),span);
-                cells+=1;
+                let text = observation["text"].as_str().unwrap();
+                let expected = model(
+                    case["decoded_body"].as_str().unwrap().as_bytes(),
+                    case["count"].as_u64().unwrap() as usize,
+                    text.as_bytes(),
+                    scope,
+                );
+                let observed = &observation["spans"][name];
+                let span = observed.as_array().map(|pair| {
+                    pair[0].as_u64().unwrap() as usize..pair[1].as_u64().unwrap() as usize
+                });
+                assert_eq!(expected, span);
+                assert_eq!(pattern.find(text).unwrap(), span);
+                cells += 1;
             }
         }
     }
-    assert_eq!(cells,846);
+    assert_eq!(cells, 846);
+}
+
+#[test]
+fn exact_canonical_grammar_pair_is_valid_and_unknown_tokens_stay_visible() {
+    let tokens = grammar_tools::token_grammar::parse_token_grammar(include_str!(
+        "../../../../grammars/pomsky/pomsky-exact.tokens"
+    ))
+    .unwrap();
+    let grammar = grammar_tools::parser_grammar::parse_parser_grammar(include_str!(
+        "../../../../grammars/pomsky/pomsky-exact.grammar"
+    ))
+    .unwrap();
+    assert!(grammar_tools::token_grammar::validate_token_grammar(&tokens).is_empty());
+    assert!(grammar_tools::parser_grammar::validate_parser_grammar(&grammar, None).is_empty());
+    let issues = grammar_tools::cross_validator::cross_validate(&tokens, &grammar);
+    assert!(
+        issues
+            .iter()
+            .all(|s| s.contains("Warning") && s.contains("OTHER")),
+        "{issues:?}"
+    );
 }

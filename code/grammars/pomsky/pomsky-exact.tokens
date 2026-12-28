@@ -1,0 +1,10 @@
+# SPEC36 positive exact-count literal; legacy profile grammars are separate.
+escapes: none
+skip:
+  SPACE = /[ \t\r\n]+/
+RAW_TEXT = /'[^']*'/
+COOKED_TEXT = /"([^"\\]|\\[\s\S])*"/
+LBRACE = "{"
+RBRACE = "}"
+COUNT = /[0-9]+/
+OTHER = /[\s\S]/

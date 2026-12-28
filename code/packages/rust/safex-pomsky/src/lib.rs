@@ -26,6 +26,7 @@ mod _choice_grammar;
 #[rustfmt::skip]
 mod _choice_tokens;
 mod choices;
+mod exact;
 pub use choices::{
     compile_choices, parse_choices, translate_choices, ChoiceCompileError, ChoiceExpression,
     ChoiceExpressionKind, ChoiceLimits, ChoiceOptions, ChoicePattern, ChoiceSyntax,
@@ -33,6 +34,11 @@ pub use choices::{
 };
 pub use cpu::{
     compile, translate, CompileError, CompiledPattern, Options, Scope, Translation, MATCH_PROFILE,
+};
+pub use exact::{
+    compile_exact_literal, parse_exact_literal, translate_exact_literal, ExactLiteralCompileError,
+    ExactLiteralLimits, ExactLiteralOptions, ExactLiteralPattern, ExactLiteralSyntax,
+    EXACT_LITERAL_PROFILE,
 };
 
 use lexer::grammar_lexer::GrammarLexer;
