@@ -5748,3 +5748,2365 @@ tr
 |             <textarea>
 |               "</br>"
 
+
+#source recovery-paths.dat:248
+#data
+
+#errors
+#document-fragment
+noscript
+#script-on
+#document
+
+#source recovery-paths.dat:249
+#data
+</p>
+#errors
+missing-doctype
+unexpected-p-end-tag-before-body
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:250
+#data
+<A>foo
+#errors
+unexpected-formatting-start-tag-in-table
+unexpected-character-in-table
+eof-in-table
+#document-fragment
+thead
+#script-on
+#document
+| <a>
+|   "foo"
+
+#source recovery-paths.dat:251
+#data
+<a></ >
+#errors
+invalid-first-character-of-tag-name
+unexpected-formatting-start-tag-in-table
+eof-in-table
+#document-fragment
+table
+#script-on
+#document
+| <a>
+|   <!--   -->
+
+#source recovery-paths.dat:252
+#data
+</malignmark>
+#errors
+unexpected-end-tag-in-foreign-content
+#document-fragment
+math ms
+#script-on
+#document
+
+#source recovery-paths.dat:253
+#data
+<a><tr>]]>
+#errors
+unexpected-formatting-start-tag-in-table
+unexpected-character-in-table
+#document-fragment
+table
+#script-on
+#document
+| <a>
+| <tbody>
+|   <tr>
+| <a>
+|   "]]>"
+
+#source recovery-paths.dat:254
+#data
+</body></body>
+#errors
+missing-doctype
+unexpected-token-after-body
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:255
+#data
+<math><mo></x-y>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mo>
+
+#source recovery-paths.dat:256
+#data
+</menuitem>
+#errors
+unexpected-menuitem-end-tag
+#document-fragment
+math ms
+#script-on
+#document
+
+#source recovery-paths.dat:257
+#data
+</button></select>
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+#document-fragment
+math mi
+#script-on
+#document
+
+#source recovery-paths.dat:258
+#data
+<a></ >FOO&#x41ZOO
+#errors
+invalid-first-character-of-tag-name
+missing-semicolon-after-character-reference
+unexpected-formatting-start-tag-in-table
+unexpected-character-in-table
+eof-in-table
+#document-fragment
+table
+#script-on
+#document
+| <a>
+|   <!--   -->
+| <a>
+|   "FOOAZOO"
+
+#source recovery-paths.dat:259
+#data
+<h2>
+#errors
+eof-with-unclosed-elements
+#document-fragment
+caption
+#script-on
+#document
+| <h2>
+
+#source recovery-paths.dat:260
+#data
+<math><mi></p>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-p-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mi>
+|         <p>
+
+#source recovery-paths.dat:261
+#data
+</html></p>
+#errors
+missing-doctype
+unexpected-token-after-html
+unexpected-p-end-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+
+#source recovery-paths.dat:262
+#data
+ <frameset>
+#errors
+eof-with-unclosed-elements
+#document-fragment
+html
+#script-on
+#document
+| <head>
+| <frameset>
+
+#source recovery-paths.dat:263
+#data
+</th>
+#errors
+#document-fragment
+math mn
+#script-on
+#document
+
+#source recovery-paths.dat:264
+#data
+<dt></dt>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <dt>
+
+#source recovery-paths.dat:265
+#data
+</applet>
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-marker-element-end-tag-outside-scope
+#document-fragment
+math ms
+#script-on
+#document
+
+#source recovery-paths.dat:266
+#data
+<image>
+#errors
+unexpected-start-tag-treated-as
+unexpected-img-start-tag-in-table
+#document-fragment
+thead
+#script-on
+#document
+| <img>
+
+#source recovery-paths.dat:267
+#data
+<math><mi></frame>
+#errors
+missing-doctype
+unexpected-void-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mi>
+
+#source recovery-paths.dat:268
+#data
+FOO&#1111111111</tt>	 
+#errors
+character-reference-outside-unicode-range
+missing-semicolon-after-character-reference
+missing-doctype
+unexpected-end-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO�	 "
+
+#source recovery-paths.dat:269
+#data
+<svg><title></script>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg title>
+
+#source recovery-paths.dat:270
+#data
+<template><col>
+
+
+#errors
+missing-doctype
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <col>
+|         "
+
+"
+|   <body>
+
+#source recovery-paths.dat:271
+#data
+</frameset>
+#errors
+unexpected-non-current-end-tag
+#document-fragment
+svg title
+#script-on
+#document
+
+#source recovery-paths.dat:272
+#data
+</html><frameset>
+#errors
+unexpected-fragment-context-end-tag
+eof-with-unclosed-elements
+#document-fragment
+html
+#script-on
+#document
+| <head>
+| <frameset>
+
+#source recovery-paths.dat:273
+#data
+<html></head></body>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:274
+#data
+<svg><tr><title></tr>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg tr>
+|         <svg title>
+
+#source recovery-paths.dat:275
+#data
+<svg><title></span>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg title>
+
+#source recovery-paths.dat:276
+#data
+<svg><font><svg></font>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg font>
+|         <svg svg>
+
+#source recovery-paths.dat:277
+#data
+<option></select>
+#errors
+unexpected-end-tag
+#document-fragment
+math ms
+#script-on
+#document
+| <option>
+
+#source recovery-paths.dat:278
+#data
+</head> <style>
+#errors
+missing-doctype
+unexpected-head-content-start-tag-after-head
+eof-in-text-mode
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|     <style>
+|     " "
+|   <body>
+
+#source recovery-paths.dat:279
+#data
+</h3>
+#errors
+unexpected-heading-end-tag
+#document-fragment
+h1
+#script-on
+#document
+
+#source recovery-paths.dat:280
+#data
+<math><mo></ruby>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mo>
+
+#source recovery-paths.dat:281
+#data
+</form>
+#errors
+unexpected-end-tag-in-foreign-content
+#document-fragment
+math mtext
+#script-on
+#document
+
+#source recovery-paths.dat:282
+#data
+<math><mtext></option></noscript>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mtext>
+
+#source recovery-paths.dat:283
+#data
+]]><head></body><html>]]>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "]]>]]>"
+
+#source recovery-paths.dat:284
+#data
+<math><mi></legend>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mi>
+
+#source recovery-paths.dat:285
+#data
+</selectedcontent>
+#errors
+missing-doctype
+unexpected-end-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:286
+#data
+</head>
+#errors
+unexpected-end-tag
+#document-fragment
+th
+#script-on
+#document
+
+#source recovery-paths.dat:287
+#data
+<math><mo></title>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mo>
+
+#source recovery-paths.dat:288
+#data
+<svg><title></iframe>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg title>
+
+#source recovery-paths.dat:289
+#data
+<frameset></frameset><frameset>
+#errors
+missing-doctype
+unexpected-start-tag-after-frameset
+#script-on
+#document
+| <html>
+|   <head>
+|   <frameset>
+
+#source recovery-paths.dat:290
+#data
+<a id=a>	 <p id=a>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       id="a"
+|       "	 "
+|     <p>
+|       id="a"
+|       <a>
+|         id="a"
+
+#source recovery-paths.dat:291
+#data
+<html></body></html>x<!-- Hi there -->
+#errors
+missing-doctype
+unexpected-end-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "x"
+|     <!--  Hi there  -->
+
+#source recovery-paths.dat:292
+#data
+<script><!--><script></script>
+#errors
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|     <script>
+|       "<!--><script></script>"
+|   <body>
+
+#source recovery-paths.dat:293
+#data
+<svg><nobr size=7><div>
+#errors
+missing-doctype
+unexpected-html-start-tag-in-foreign-content
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|     <nobr>
+|       size="7"
+|       <div>
+
+#source recovery-paths.dat:294
+#data
+<head></head></body><address/>
+#errors
+missing-doctype
+unexpected-token-after-body
+non-void-html-element-self-closing
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <address>
+
+#source recovery-paths.dat:295
+#data
+<template><tr>
+#errors
+eof-in-template
+#document-fragment
+tbody
+#script-on
+#document
+| <template>
+|   content
+|     <tr>
+
+#source recovery-paths.dat:296
+#data
+<html>foo</head><head><?something>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|     <?something ?>
+|   <body>
+|     "foo"
+
+#source recovery-paths.dat:297
+#data
+foo<!doctype html>
+#errors
+missing-doctype
+unexpected-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "foo"
+
+#source recovery-paths.dat:298
+#data
+<svg></li>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+
+#source recovery-paths.dat:299
+#data
+
+
+
+#errors
+#document-fragment
+colgroup
+#script-on
+#document
+| "
+
+"
+
+#source recovery-paths.dat:300
+#data
+<table><br>
+#errors
+missing-doctype
+unexpected-start-tag-in-table
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <br>
+|     <table>
+
+#source recovery-paths.dat:301
+#data
+</html>
+#errors
+#document-fragment
+body
+#script-on
+#document
+
+#source recovery-paths.dat:302
+#data
+</body>
+#errors
+unexpected-end-tag-in-foreign-content
+#document-fragment
+svg title
+#script-on
+#document
+
+#source recovery-paths.dat:303
+#data
+<template></frameset>
+#errors
+unexpected-end-tag
+eof-in-template
+#document-fragment
+table
+#script-on
+#document
+| <template>
+|   content
+
+#source recovery-paths.dat:304
+#data
+<table><a href="blah"><link color=red><!--a
+#errors
+eof-in-comment
+missing-doctype
+unexpected-formatting-start-tag-in-table
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       href="blah"
+|     <link>
+|       color="red"
+|     <table>
+|       <!-- a -->
+
+#source recovery-paths.dat:305
+#data
+<table><i><tr><b>e
+#errors
+unexpected-formatting-start-tag-in-table
+unexpected-formatting-start-tag-in-table
+eof-in-table
+#document-fragment
+td
+#script-on
+#document
+| <i>
+|   <b>
+|     "e"
+| <table>
+|   <tbody>
+|     <tr>
+
+#source recovery-paths.dat:306
+#data
+<svg><desc></p>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-p-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg desc>
+|         <p>
+
+#source recovery-paths.dat:307
+#data
+<table> x </table><path action>
+#errors
+unexpected-character-in-table
+eof-with-unclosed-elements
+#document-fragment
+head
+#script-on
+#document
+| "x "
+| <table>
+| <path>
+|   action=""
+
+#source recovery-paths.dat:308
+#data
+<table><caption size=4><caption>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <caption>
+|         size="4"
+|       <caption>
+
+#source recovery-paths.dat:309
+#data
+<table><template size=4></table>
+#errors
+missing-doctype
+unexpected-end-tag
+eof-in-template
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <template>
+|         size="4"
+|         content
+
+#source recovery-paths.dat:310
+#data
+<select><code class=b><hr>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <code>
+|         class="b"
+|       <hr>
+
+#source recovery-paths.dat:311
+#data
+<b><i><cite><i><div><i></b>
+#errors
+missing-doctype
+unexpected-non-current-formatting-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <i>
+|         <cite>
+|           <i>
+|     <i>
+|       <i>
+|         <div>
+|           <b>
+|             <i>
+
+#source recovery-paths.dat:312
+#data
+<form><table></form>
+#errors
+unexpected-form-end-tag-outside-scope
+eof-in-table
+#document-fragment
+template
+#script-on
+#document
+| <form>
+|   <table>
+
+#source recovery-paths.dat:313
+#data
+<select><option><dir type=hidden><hr>
+#errors
+missing-doctype
+unexpected-hr-start-tag-in-select
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <option>
+|         <dir>
+|           type="hidden"
+|           <hr>
+
+#source recovery-paths.dat:314
+#data
+<html><nobr id=a>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <nobr>
+|       id="a"
+
+#source recovery-paths.dat:315
+#data
+<button><table><button align=center>
+#errors
+missing-doctype
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <button>
+|       <button>
+|         align="center"
+|       <table>
+
+#source recovery-paths.dat:316
+#data
+<rt color=red><math><mi></rt>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <rt>
+|       color="red"
+|       <math math>
+|         <math mi>
+
+#source recovery-paths.dat:317
+#data
+<template><rt a=1 b=2></template>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <rt>
+|           a="1"
+|           b="2"
+|   <body>
+
+#source recovery-paths.dat:318
+#data
+<optgroup href=x><optgroup face=a><p><optgroup/>
+#errors
+unexpected-optgroup-start-tag-in-select
+non-void-html-element-self-closing
+#document-fragment
+select
+#script-on
+#document
+| <optgroup>
+|   href="x"
+| <optgroup>
+|   face="a"
+|   <p>
+|     <optgroup>
+
+#source recovery-paths.dat:319
+#data
+<li action><template color=red><svg></li>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-li-end-tag
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <li>
+|       action=""
+|       <template>
+|         color="red"
+|         content
+|           <svg svg>
+
+#source recovery-paths.dat:320
+#data
+]]><html></html><span>
+#errors
+missing-doctype
+unexpected-token-after-html
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "]]>"
+|     <span>
+
+#source recovery-paths.dat:321
+#data
+<math><annotation-xml encoding="text/html"></noframes>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math annotation-xml>
+|         encoding="text/html"
+
+#source recovery-paths.dat:322
+#data
+<h1><select shadowrootmode=open><math></h2>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-heading-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <h1>
+|       <select>
+|         shadowrootmode="open"
+|         <math math>
+
+#source recovery-paths.dat:323
+#data
+<html></html><base name=x>
+#errors
+missing-doctype
+unexpected-token-after-html
+#script-on
+#document
+| <html>
+|   <head>
+|     <base>
+|       name="x"
+|   <body>
+
+#source recovery-paths.dat:324
+#data
+<svg><template></template>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg template>
+
+#source recovery-paths.dat:325
+#data
+<span><p>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <span>
+|       <p>
+
+#source recovery-paths.dat:326
+#data
+<table><template></tr>
+#errors
+missing-doctype
+unexpected-end-tag
+eof-in-template
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <template>
+|         content
+
+#source recovery-paths.dat:327
+#data
+<form align=center><template><table><form>
+#errors
+missing-doctype
+unexpected-form-start-tag-in-table
+eof-in-template
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       align="center"
+|       <template>
+|         content
+|           <table>
+|             <form>
+
+#source recovery-paths.dat:328
+#data
+<b><i><cite><i><div><div></b>
+#errors
+missing-doctype
+unexpected-non-current-formatting-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <i>
+|         <cite>
+|           <i>
+|     <i>
+|       <i>
+|         <div>
+|           <b>
+|           <div>
+|             <b>
+
+#source recovery-paths.dat:329
+#data
+</x-y>
+#errors
+missing-doctype
+unexpected-end-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:330
+#data
+<template><th><caption size=4></html></p>
+#errors
+missing-doctype
+unexpected-start-tag-in-template-table-mode
+unexpected-token-after-html
+unexpected-p-end-tag
+eof-in-template
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <th>
+|         <body>
+|           <p>
+|   <body>
+
+#source recovery-paths.dat:331
+#data
+<object id=a><template id=foo></object>
+#errors
+missing-doctype
+unexpected-marker-element-end-tag-outside-scope
+eof-in-template
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <object>
+|       id="a"
+|       <template>
+|         id="foo"
+|         content
+
+#source recovery-paths.dat:332
+#data
+<svg><foreignObject><b><marquee></b>
+#errors
+missing-doctype
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg foreignObject>
+|         <b>
+|           <marquee>
+
+#source recovery-paths.dat:333
+#data
+<template></caption>
+#errors
+unexpected-end-tag
+eof-in-template
+#document-fragment
+table
+#script-on
+#document
+| <template>
+|   content
+
+#source recovery-paths.dat:334
+#data
+<svg></body></body><svg>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-token-after-body
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|     <svg svg>
+
+#source recovery-paths.dat:335
+#data
+<math><keygen><mn></keygen>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math keygen>
+|         <math mn>
+
+#source recovery-paths.dat:336
+#data
+<template><caption><tbody>
+#errors
+missing-doctype
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <caption>
+|         <tbody>
+|   <body>
+
+#source recovery-paths.dat:337
+#data
+<math><mn><select></select>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mn>
+|         <select>
+
+#source recovery-paths.dat:338
+#data
+<math><mn><u></math>
+#errors
+missing-doctype
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mn>
+|         <u>
+
+#source recovery-paths.dat:339
+#data
+<select><svg><foreignObject></select>
+#errors
+missing-doctype
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <svg svg>
+|         <svg foreignObject>
+
+#source recovery-paths.dat:340
+#data
+<p><font name=x><hr></font>
+#errors
+missing-doctype
+unexpected-end-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <font>
+|         name="x"
+|     <hr>
+
+#source recovery-paths.dat:341
+#data
+<table><a href="blah"><tr></tr><![CDATA[x]]>
+#errors
+cdata-in-html-content
+missing-doctype
+unexpected-formatting-start-tag-in-table
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       href="blah"
+|     <table>
+|       <tbody>
+|         <tr>
+|         <!-- [CDATA[x]] -->
+
+#source recovery-paths.dat:342
+#data
+<svg><desc></selectedcontent>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg desc>
+
+#source recovery-paths.dat:343
+#data
+<math><annotation-xml><frameset id=foo></annotation-xml>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math annotation-xml>
+|         <math frameset>
+|           id="foo"
+
+#source recovery-paths.dat:344
+#data
+<math><mn><malignmark><button><selectedcontent></button>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mn>
+|         <math malignmark>
+|           <math button>
+|             <math selectedcontent>
+
+#source recovery-paths.dat:345
+#data
+<marquee><table shadowrootmode=open></marquee>
+#errors
+missing-doctype
+unexpected-marker-element-end-tag-outside-scope
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <marquee>
+|       <table>
+|         shadowrootmode="open"
+
+#source recovery-paths.dat:346
+#data
+<template><th><caption size=7></caption>
+#errors
+missing-doctype
+unexpected-start-tag-in-template-table-mode
+unexpected-caption-end-tag-in-template-row
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <th>
+|   <body>
+
+#source recovery-paths.dat:347
+#data
+<svg encoding=text/html><select id=a><foreignObject></select>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       encoding="text/html"
+|       <svg select>
+|         id="a"
+|         <svg foreignObject>
+
+#source recovery-paths.dat:348
+#data
+<a/><div a=1 b=2><li id=foo>
+#errors
+missing-doctype
+non-void-html-element-self-closing
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       <div>
+|         a="1"
+|         b="2"
+|         <li>
+|           id="foo"
+
+#source recovery-paths.dat:349
+#data
+<applet color=red><table action></applet>
+#errors
+missing-doctype
+unexpected-marker-element-end-tag-outside-scope
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <applet>
+|       color="red"
+|       <table>
+|         action=""
+
+#source recovery-paths.dat:350
+#data
+<select id=a><svg><foreignObject><table></select>
+#errors
+missing-doctype
+unexpected-end-tag
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       id="a"
+|       <svg svg>
+|         <svg foreignObject>
+|           <table>
+
+#source recovery-paths.dat:351
+#data
+<template><th><tbody encoding=text/html></table>
+#errors
+missing-doctype
+unexpected-start-tag-in-template-table-mode
+unexpected-table-end-tag-in-template-table-mode
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <th>
+|   <body>
+
+#source recovery-paths.dat:352
+#data
+<aside><svg id=foo><aside><desc size=4></aside>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <aside>
+|       <svg svg>
+|         id="foo"
+|         <svg aside>
+|           <svg desc>
+|             size="4"
+
+#source recovery-paths.dat:353
+#data
+<table><thead><font color=red><i><p></font></i><blockquote></html>
+#errors
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-formatting-end-tag
+#document-fragment
+head
+#script-on
+#document
+| <font>
+|   color="red"
+|   <i>
+| <i>
+| <p>
+|   <i>
+|     <font>
+|       color="red"
+| <table>
+|   <thead>
+| <blockquote>
+
+#source recovery-paths.dat:354
+#data
+<select><optgroup label=Archived disabled><option selected>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <optgroup>
+|         disabled=""
+|         label="Archived"
+|         <option>
+|           selected=""
+
+#source recovery-paths.dat:355
+#data
+<button id=outer><select id=boundary><svg></button>
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-block-end-tag-outside-scope
+eof-with-unclosed-elements
+#document-fragment
+math mi
+#script-on
+#document
+| <button>
+|   id="outer"
+|   <select>
+|     id="boundary"
+|     <svg svg>
+
+#source recovery-paths.dat:356
+#data
+<menuitem encoding=text/html><math><mtext><div align=center></menuitem>
+#errors
+missing-doctype
+unexpected-menuitem-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <menuitem>
+|       encoding="text/html"
+|       <math math>
+|         <math mtext>
+|           <div>
+|             align="center"
+
+#source recovery-paths.dat:357
+#data
+<svg><foreignObject id=boundary></slot>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg foreignObject>
+|         id="boundary"
+
+#source recovery-paths.dat:358
+#data
+</sub>
+#errors
+missing-doctype
+unexpected-end-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:359
+#data
+<form><math><mi></form>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-form-end-tag-outside-scope
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       <math math>
+|         <math mi>
+
+#source recovery-paths.dat:360
+#data
+<form><math><mi></form>
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-form-end-tag-outside-scope
+eof-with-unclosed-elements
+#document-fragment
+template
+#script-on
+#document
+| <form>
+|   <math math>
+|     <math mi>
+
+#source recovery-paths.dat:361
+#data
+<form><mi></form>
+#errors
+unexpected-end-tag-in-foreign-content
+#document-fragment
+math math
+#script-on
+#document
+| <math form>
+|   <math mi>
+
+#source recovery-paths.dat:362
+#data
+<template><th></th></tr>
+#errors
+missing-doctype
+unexpected-row-end-tag-in-template-table-mode
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <th>
+|   <body>
+
+#source recovery-paths.dat:363
+#data
+<svg><menuitem id=f><desc></menuitem>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg menuitem>
+|         id="f"
+|         <svg desc>
+
+#source recovery-paths.dat:364
+#data
+<!DOCTYPE html PUBLIC "-//W3O//DTD W3 HTML Strict 3.0//EN//">
+#errors
+nonconforming-doctype
+#script-on
+#document
+| <!DOCTYPE html "-//W3O//DTD W3 HTML Strict 3.0//EN//" "">
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:365
+#data
+<div itemscope itemref=a><table><b><nobr><table><td><nobr><div><nobr>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-cell-start-tag-in-table-body
+nested-nobr-start-tag
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       itemref="a"
+|       itemscope=""
+|       <b>
+|         <nobr>
+|           <table>
+|             <tbody>
+|               <tr>
+|                 <td>
+|                   <nobr>
+|                   <div>
+|                     <nobr>
+|       <table>
+
+#source recovery-paths.dat:366
+#data
+<dd><object foo=bar><svg></dd>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-description-item-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <dd>
+|       <object>
+|         foo="bar"
+|         <svg svg>
+
+#source recovery-paths.dat:367
+#data
+<svg><foreignObject><svg id=inner><object id=foreign><g></object>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg foreignObject>
+|         <svg svg>
+|           id="inner"
+|           <svg object>
+|             id="foreign"
+|             <svg g>
+
+#source recovery-paths.dat:368
+#data
+<select><option disabled>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <option>
+|         disabled=""
+
+#source recovery-paths.dat:369
+#data
+<dt shadowrootmode=open><math><mn DefinitionUrl="foo"></dt>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-description-item-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <dt>
+|       shadowrootmode="open"
+|       <math math>
+|         <math mn>
+|           definitionURL="foo"
+
+#source recovery-paths.dat:370
+#data
+ 
+#errors
+#document-fragment
+frameset
+#script-on
+#document
+| " "
+
+#source recovery-paths.dat:371
+#data
+<p><p>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|     <p>
+
+#source recovery-paths.dat:372
+#data
+<br>
+#errors
+unexpected-html-start-tag-in-foreign-content
+#document-fragment
+svg svg
+#script-on
+#document
+| <br>
+
+#source recovery-paths.dat:373
+#data
+<select>
+#errors
+unexpected-start-tag-in-select
+#document-fragment
+select
+#script-on
+#document
+
+#source recovery-paths.dat:374
+#data
+<a><td>
+#errors
+eof-with-unclosed-elements
+#document-fragment
+template
+#script-on
+#document
+| <a>
+
+#source recovery-paths.dat:375
+#data
+<a><tr>
+#errors
+eof-with-unclosed-elements
+#document-fragment
+template
+#script-on
+#document
+| <a>
+
+#source recovery-paths.dat:376
+#data
+</p><tr>
+#errors
+unexpected-p-end-tag
+#document-fragment
+template
+#script-on
+#document
+| <p>
+
+#source recovery-paths.dat:377
+#data
+</object>x
+#errors
+unexpected-end-tag-in-foreign-content
+#document-fragment
+math math
+#script-off
+#document
+| "x"
+
+#source recovery-paths.dat:378
+#data
+<i></p></i>
+#errors
+unexpected-html-start-tag-in-foreign-content
+unexpected-p-end-tag
+eof-with-unclosed-elements
+#document-fragment
+svg svg
+#script-on
+#document
+| <i>
+|   <p>
+
+#source recovery-paths.dat:379
+#data
+</html><!--b-->X
+#errors
+#document-fragment
+li
+#script-on
+#document
+| "X"
+
+#source recovery-paths.dat:380
+#data
+<menuitem></menuitem>
+#errors
+#document-fragment
+body
+#script-on
+#document
+| <menuitem>
+
+#source recovery-paths.dat:381
+#data
+start tag `<frameset><ul>
+#errors
+unexpected-start-tag-in-frameset
+eof-with-unclosed-elements
+#document-fragment
+html
+#script-on
+#document
+| <head>
+| <body>
+|   "start tag `"
+
+#source recovery-paths.dat:382
+#data
+<head><h1><math></h2>
+#errors
+unexpected-head-start-tag
+unexpected-end-tag-in-foreign-content
+eof-with-unclosed-elements
+#document-fragment
+thead
+#script-on
+#document
+| <h1>
+|   <math math>
+
+#source recovery-paths.dat:383
+#data
+<b a=1><cite><div></b>x
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       a="1"
+|       <cite>
+|     <div>
+|       <b>
+|         a="1"
+|       "x"
+
+#source recovery-paths.dat:384
+#data
+<tr></tr><td>x</td>
+#errors
+#document-fragment
+template
+#script-on
+#document
+| <tr>
+| <tr>
+|   <td>
+|     "x"
+
+#source recovery-paths.dat:385
+#data
+<a><div name=x>A<!--x--><td>
+#errors
+unexpected-formatting-start-tag-in-table
+unexpected-start-tag-in-table
+unexpected-cell-start-tag-in-table-body
+#document-fragment
+tbody
+#script-on
+#document
+| <a>
+| <div>
+|   name="x"
+|   "A"
+|   <!-- x -->
+| <tr>
+|   <td>
+
+#source recovery-paths.dat:386
+#data
+<i face=a></svg><math><mi></form>
+#errors
+unexpected-end-tag
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#document-fragment
+template
+#script-on
+#document
+| <i>
+|   face="a"
+|   <math math>
+|     <math mi>
+
+#source recovery-paths.dat:387
+#data
+<bdy><br foo="bar"></body><br foo="bar">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-off
+#document
+| <html>
+|   <head>
+|   <body>
+|     <bdy>
+|       <br>
+|         foo="bar"
+|       <br>
+|         foo="bar"
+
+#source recovery-paths.dat:388
+#data
+<!DOCTYPE html PUBLIC "html"><p><table><small size=4>
+#errors
+nonconforming-doctype
+unexpected-formatting-start-tag-in-table
+eof-in-table
+#script-on
+#document
+| <!DOCTYPE html "html" "">
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <small>
+|         size="4"
+|       <table>
+
+#source recovery-paths.dat:389
+#data
+<!doctype html><body>A</body> B<body id=foo>
+#errors
+unexpected-null-character
+unexpected-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-null-character-in-tree-construction
+#document-fragment
+svg svg
+#script-on
+#document
+| "A"
+| "B"
+
+#source recovery-paths.dat:390
+#data
+<!doctype html><template><col><template><template>
+#errors
+unexpected-doctype
+eof-in-template
+eof-in-template
+eof-in-template
+#document-fragment
+colgroup
+#script-on
+#document
+| <template>
+|   content
+|     <col>
+|     <template>
+|       content
+|         <template>
+|           content
+
+#source recovery-paths.dat:391
+#data
+<mtext><form>a<svg><button></form><p>x
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-non-current-form-end-tag
+unexpected-html-start-tag-in-foreign-content
+eof-with-unclosed-elements
+#document-fragment
+math math
+#script-on
+#document
+| <math mtext>
+|   <form>
+|     "a"
+|     <svg svg>
+|       <svg button>
+|   <p>
+|     "x"
+
+#source recovery-paths.dat:392
+#data
+<svg><foreignObject><a id=foreign></a></a><foreignObject>
+#errors
+unexpected-foreign-start-tag-in-table
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#document-fragment
+tbody
+#script-on
+#document
+| <svg svg>
+|   <svg foreignObject>
+|     <a>
+|       id="foreign"
+|     <foreignobject>
+
+#source recovery-paths.dat:393
+#data
+<noscript>&amp;<noscript>x</noscript>y</noscript><span>z
+#errors
+eof-with-unclosed-elements
+#document-fragment
+td
+#script-off
+#document
+| <noscript>
+|   "&"
+|   <noscript>
+|     "x"
+|   "y"
+| <span>
+|   "z"
+
+#source recovery-paths.dat:394
+#data
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2//EN"
+   "http://www.w3.org/TR/html4/strict.dtd"><p><rb face=a>
+#errors
+nonconforming-doctype
+#script-off
+#document
+| <!DOCTYPE html "-//W3C//DTD HTML 3.2//EN" "http://www.w3.org/TR/html4/strict.dtd">
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <rb>
+|         face="a"
+
+#source recovery-paths.dat:395
+#data
+<!DOCTYPE html></fieldset></cite><dialog><basefont href=x><?pi x><table><svg action></dialog>foo</fieldset><tr>
+#errors
+unexpected-end-tag
+unexpected-end-tag
+unexpected-foreign-start-tag-in-table
+unexpected-end-tag-in-foreign-content
+unexpected-block-end-tag-outside-scope
+unexpected-end-tag-in-foreign-content
+eof-in-table
+#script-on
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|   <body>
+|     <dialog>
+|       <basefont>
+|         href="x"
+|       <?pi x?>
+|       <svg svg>
+|         action=""
+|         "foo"
+|         <svg tr>
+|       <table>
+
+#source recovery-paths.dat:396
+#data
+<caption id=foo><!doctype html><table><caption><b>one<col><caption><col name=x><small id=a><table><a b=2>x
+#errors
+unexpected-doctype
+unexpected-html-start-tag-in-foreign-content
+unexpected-token-in-caption
+unexpected-formatting-start-tag-in-table
+unexpected-formatting-start-tag-in-table
+unexpected-character-in-table
+eof-in-table
+#document-fragment
+math math
+#script-on
+#document
+| <math caption>
+|   id="foo"
+| <small>
+|   id="a"
+|   <a>
+|     b="2"
+|     "x"
+|   <table>
+| <table>
+|   <caption>
+|     <b>
+|       "one"
+|   <colgroup>
+|     <col>
+|   <caption>
+|   <colgroup>
+|     <col>
+|       name="x"
+
+#source recovery-paths.dat:397
+#data
+<!doctype html><body><b><nobr><table><tr><td><nobr>cell</nobr></td></tr></table></nobr><i>after</i></b>
+#errors
+#script-on
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <nobr>
+|         <table>
+|           <tbody>
+|             <tr>
+|               <td>
+|                 <nobr>
+|                   "cell"
+|       <i>
+|         "after"
+
+#source recovery-paths.dat:398
+#data
+<div id=p popover>x</div><a encoding=text/html><button commandfor=p>a</button><a href=/x role=button>b</button>X</{boundary_name}></{root_name}>Y</button>
+#errors
+invalid-first-character-of-tag-name
+invalid-first-character-of-tag-name
+unexpected-start-tag-in-table
+unexpected-formatting-start-tag-in-table
+unexpected-formatting-start-tag-in-table
+nested-anchor-start-tag
+formatting-element-not-in-table-scope
+unexpected-character-in-table
+unexpected-end-tag
+unexpected-character-in-table
+unexpected-character-in-table
+unexpected-end-tag
+eof-in-table
+#document-fragment
+tr
+#script-on
+#document
+| <div>
+|   id="p"
+|   popover=""
+|   "x"
+| <a>
+|   encoding="text/html"
+| <button>
+|   commandfor="p"
+|   "a"
+| <a>
+|   href="/x"
+|   role="button"
+|   "b"
+| <a>
+|   href="/x"
+|   role="button"
+|   "X"
+|   <!-- {boundary_name} -->
+|   <!-- {root_name} -->
+| <a>
+|   href="/x"
+|   role="button"
+|   "Y"
