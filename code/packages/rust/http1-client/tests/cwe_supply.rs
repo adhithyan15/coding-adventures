@@ -7,6 +7,14 @@
 //! and fails closed: a shipped dependency it cannot place on disk is reported.
 //! It is handed the way to read a manifest, so that its own controls run on
 //! manifests held in memory.
+//!
+//! Directories are `Path`s, never strings cut at `/`. On Windows
+//! `CARGO_MANIFEST_DIR` is `D:\a\...\http1-client`, which holds no `/` at all:
+//! treated as one `/`-separated part, the first `..` removes the whole of it
+//! and the walk goes looking for `http-core` under the current directory.
+//!
+//! Run with `--nocapture`, as `BUILD` does, the controls print panic messages.
+//! Those are the refusals they ask for; the `test ... ok` line is the result.
 
 // Test code may panic; the library may not (BR10 §3.9).
 #![allow(
@@ -17,6 +25,8 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::{Component, Path, PathBuf};
 
 /// The characters of `text` that are not part of a quoted string, the quotes
 /// themselves left out. In a `"` string a backslash takes the next character
@@ -157,64 +167,127 @@ fn shipped(manifest: &str) -> BTreeMap<String, Option<String>> {
         .collect()
 }
 
-/// `base` followed by `path`, with `.` and `..` resolved.
-fn join(base: &str, path: &str) -> String {
-    let mut parts: Vec<&str> = base.split('/').collect();
-    for part in path.split('/') {
+/// `base` followed by the `path =` of a manifest, with `.` and `..` resolved.
+///
+/// A manifest may be written with `/` or, on Windows, with `\`. Both are read
+/// as separators here, so that one manifest names one directory on every host.
+/// (In a `"` string TOML doubles the backslash; `..\\low` becomes `..//low`,
+/// and a repeated separator means nothing to `Path`.) An absolute `path`
+/// replaces `base`, as it does for Cargo.
+fn join(base: &Path, path: &str) -> PathBuf {
+    let mut out = base.to_path_buf();
+    for part in Path::new(&path.replace('\\', "/")).components() {
         match part {
-            "." | "" => {}
-            ".." => {
-                parts.pop();
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
             }
-            _ => parts.push(part),
+            other => out.push(other),
         }
     }
-    parts.join("/")
+    out
 }
 
-/// The crates of the shipped closure of `root`, and every shipped dependency
-/// that is not one of them, as `directory: name`.
-fn closure(root: &str, read: &dyn Fn(&str) -> String) -> (BTreeSet<String>, Vec<String>) {
+/// What the walk found.
+struct Closure {
+    /// The directory of every crate reached.
+    seen: BTreeSet<PathBuf>,
+    /// Every shipped dependency with no directory, as `(directory, name)`,
+    /// and every manifest that could not be read.
+    foreign: Vec<(PathBuf, String)>,
+}
+
+/// The name standing for a whole manifest that could not be read.
+const UNREAD: &str = "(Cargo.toml not read)";
+
+/// Walk the shipped closure of `root`.
+///
+/// A manifest that cannot be read hides whatever it depends on, so it is
+/// reported beside the foreign dependencies and the answer cannot pass.
+fn closure(root: &Path, read: &dyn Fn(&Path) -> io::Result<String>) -> Closure {
     let mut seen = BTreeSet::new();
     let mut foreign = Vec::new();
-    let mut next = vec![root.to_string()];
+    let mut next = vec![root.to_path_buf()];
     while let Some(directory) = next.pop() {
         if !seen.insert(directory.clone()) {
             continue;
         }
-        for (name, path) in shipped(&read(&format!("{directory}/Cargo.toml"))) {
+        let file = directory.join("Cargo.toml");
+        let manifest = match read(&file) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                eprintln!("cannot read {}: {error}", file.display());
+                foreign.push((directory, UNREAD.to_string()));
+                continue;
+            }
+        };
+        for (name, path) in shipped(&manifest) {
             match path {
                 Some(path) => next.push(join(&directory, &path)),
-                None => foreign.push(format!("{directory}: {name}")),
+                None => foreign.push((directory.clone(), name)),
             }
         }
     }
     foreign.sort();
-    (seen, foreign)
+    Closure { seen, foreign }
+}
+
+/// Where the in-memory workspace has its crate `name`.
+fn at(name: &str) -> PathBuf {
+    Path::new("/w").join(name)
 }
 
 /// A workspace in memory: `(directory, manifest)`.
-fn fixture(crates: &[(&str, &str)]) -> (BTreeSet<String>, Vec<String>) {
-    let files: BTreeMap<String, String> = crates
+fn fixture(crates: &[(&str, &str)]) -> Closure {
+    let files: BTreeMap<PathBuf, String> = crates
         .iter()
-        .map(|&(at, text)| (format!("/w/{at}/Cargo.toml"), text.to_string()))
+        .map(|&(name, text)| (at(name).join("Cargo.toml"), text.to_string()))
         .collect();
-    closure("/w/top", &|path| files[path].clone())
+    closure(&at("top"), &|file| {
+        files
+            .get(file)
+            .cloned()
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
+    })
+}
+
+/// The one finding most controls expect: `name`, in the crate `directory`.
+fn only(directory: &str, name: &str) -> Vec<(PathBuf, String)> {
+    vec![(at(directory), name.to_string())]
+}
+
+/// The directory names of the crates reached, in order.
+fn names(seen: &BTreeSet<PathBuf>) -> Vec<&str> {
+    let mut names: Vec<&str> = seen
+        .iter()
+        .map(|directory| directory.file_name().unwrap().to_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    names
 }
 
 #[test]
 fn cwe_1104_no_dependency_in_the_shipped_closure_comes_from_a_registry() {
-    let root = env!("CARGO_MANIFEST_DIR");
-    let (seen, foreign) = closure(root, &|path| std::fs::read_to_string(path).unwrap());
-    assert_eq!(foreign, Vec::<String>::new());
-    let names: Vec<&str> = seen.iter().map(|d| d.rsplit('/').next().unwrap()).collect();
-    assert_eq!(names, ["http-core", "http1", "http1-client", "tcp-client", "url-parser"]);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let found = closure(root, &|file| std::fs::read_to_string(file));
+    assert_eq!(found.foreign, []);
+    assert_eq!(
+        names(&found.seen),
+        [
+            "http-core",
+            "http1",
+            "http1-client",
+            "tcp-client",
+            "url-parser"
+        ]
+    );
 }
 
 /// Every table form that ships, two crates below the one asked about.
 #[test]
 fn cwe_1104_control_a_registry_dependency_two_crates_down_is_found() {
-    const TOP: &str = "[package]\nname = \"top\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n\n\
+    const TOP: &str =
+        "[package]\nname = \"top\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n\n\
                        [dev-dependencies]\nproptest = \"1\"\n";
     const MID: &str = "[dependencies.low]\npath = \"../low\" # one further\n";
     let forms = [
@@ -235,22 +308,22 @@ fn cwe_1104_control_a_registry_dependency_two_crates_down_is_found() {
     ];
     for form in forms {
         let low = format!("{form}\n");
-        let (seen, foreign) = fixture(&[("top", TOP), ("mid", MID), ("low", &low)]);
-        assert_eq!(foreign, ["/w/low: libc"], "{form}");
-        assert_eq!(seen.len(), 3, "{form}");
+        let found = fixture(&[("top", TOP), ("mid", MID), ("low", &low)]);
+        assert_eq!(found.foreign, only("low", "libc"), "{form}");
+        assert_eq!(found.seen.len(), 3, "{form}");
     }
     // A path dependency in any of those tables is followed, not reported.
     // Its value may run over several lines.
     let low = "[target.'cfg(unix)'.build-dependencies]\nleaf = { features = [\n  \"a\",\n], \
                path = \"../leaf\" }\n";
     let leaf = "[dependencies]\nlibc = \"0.2\"\n";
-    let (_, foreign) = fixture(&[("top", TOP), ("mid", MID), ("low", low), ("leaf", leaf)]);
-    assert_eq!(foreign, ["/w/leaf: libc"]);
+    let found = fixture(&[("top", TOP), ("mid", MID), ("low", low), ("leaf", leaf)]);
+    assert_eq!(found.foreign, only("leaf", "libc"));
     // Dev-dependencies do not ship, wherever they are written.
     let low = "[dev-dependencies]\nlibc = \"0.2\"\n\n[dev-dependencies.rand]\nversion = \"1\"\n\n\
                [target.'cfg(unix)'.dev-dependencies]\nnix = \"0.1\"\n";
-    let (seen, foreign) = fixture(&[("top", TOP), ("mid", MID), ("low", low)]);
-    assert_eq!((seen.len(), foreign), (3, Vec::new()));
+    let found = fixture(&[("top", TOP), ("mid", MID), ("low", low)]);
+    assert_eq!((found.seen.len(), found.foreign), (3, Vec::new()));
 }
 
 /// Brackets in strings and comments hide nothing, and what cannot be read is a
@@ -267,8 +340,8 @@ fn cwe_1104_control_brackets_in_strings_and_comments_hide_nothing() {
         "[features]\nall = [ # ]\n  \"a\", # [\n] # {",
     ] {
         let low = format!("{preamble}{tail}");
-        let (_, foreign) = fixture(&[("top", TOP), ("low", &low)]);
-        assert_eq!(foreign, ["/w/low: libc"], "{preamble}");
+        let found = fixture(&[("top", TOP), ("low", &low)]);
+        assert_eq!(found.foreign, only("low", "libc"), "{preamble}");
     }
     for unreadable in [
         "[features]\nall = [\n",
@@ -279,4 +352,50 @@ fn cwe_1104_control_brackets_in_strings_and_comments_hide_nothing() {
         let read = std::panic::catch_unwind(|| fixture(&[("top", TOP), ("low", &low)]));
         assert!(read.is_err(), "{unreadable}");
     }
+}
+
+/// A checkout or an editor may end lines with `\r\n`. The walk of the real
+/// manifests, and of fixtures whose values and comments span lines, must give
+/// the answer it gives for `\n`.
+#[test]
+fn cwe_1104_crlf_manifests_read_like_lf_ones() {
+    let crlf = |text: &str| text.replace("\r\n", "\n").replace('\n', "\r\n");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let lf = closure(root, &|file| std::fs::read_to_string(file));
+    let cr = closure(root, &|file| {
+        std::fs::read_to_string(file).map(|t| crlf(&t))
+    });
+    assert_eq!((cr.seen, cr.foreign), (lf.seen, lf.foreign));
+
+    let top = "[dependencies]\nlow = { path = \"../low\" } # [\n";
+    let low = "[features]\nall = [ # ]\n  \"a\", # [\n] # {\n\
+               [dependencies]\nlibc = { version = \"0.2\", features = [\n  \"std\",\n] }\n";
+    let found = fixture(&[("top", &crlf(top)), ("low", &crlf(low))]);
+    assert_eq!(found.foreign, only("low", "libc"));
+    assert_eq!(names(&found.seen), ["low", "top"]);
+}
+
+/// `path = "..\\low"` and `path = '..\low'` are the directory `../low`.
+#[test]
+fn cwe_1104_backslash_separators_name_the_same_directory() {
+    const LOW: &str = "[dependencies]\nlibc = \"0.2\"\n";
+    for path in [
+        r#""../low""#,
+        r#""..\\low""#,
+        r"'..\low'",
+        r#"".\\..\\low""#,
+    ] {
+        let top = format!("[dependencies]\nlow = {{ path = {path} }}\n");
+        let found = fixture(&[("top", &top), ("low", LOW)]);
+        assert_eq!(found.foreign, only("low", "libc"), "{path}");
+        assert_eq!(names(&found.seen), ["low", "top"], "{path}");
+    }
+}
+
+/// A `path =` that leads to no manifest is a finding, not an empty crate.
+#[test]
+fn cwe_1104_control_a_manifest_that_cannot_be_read_is_reported() {
+    let top = "[dependencies]\ngone = { path = \"../gone\" }\n";
+    let found = fixture(&[("top", top)]);
+    assert_eq!(found.foreign, only("gone", UNREAD));
 }
