@@ -1,6 +1,6 @@
-//! `<template>` and `<datalist>` contents are never submitted, however deeply
-//! the page nests them: the parser's depth limit may drop them, but never
-//! moves them into the form.
+//! `<template>`, `<datalist>` and disabled `<fieldset>` contents are never
+//! submitted, however deeply the page nests them: at the parser's depth limit
+//! the document ends, and nothing is moved into the form.
 
 mod common;
 use common::*;
@@ -9,19 +9,30 @@ use common::*;
 fn inert_contents_are_not_submitted_around_the_depth_limit() {
     // `html`, `body` and `form` take three of the levels.
     let limit = coding_adventures_html_parser::MAX_TREE_DEPTH;
-    for holder in ["template", "datalist"] {
-        for divs in [limit - 5, limit - 4, limit - 3, limit, limit + 8] {
+    for (open, close) in [
+        ("<template>", "</template>"),
+        ("<datalist>", "</datalist>"),
+        ("<fieldset disabled><div>", "</div></fieldset>"),
+    ] {
+        for divs in limit - 8..=limit + 8 {
             let source = format!(
-                "<form><input type=hidden name=before value=1>{}<{holder}>\
+                "<form><input type=hidden name=before value=1>{}{open}\
                  <input type=hidden name=secret value=s>\
                  <input type=checkbox checked name=box>\
-                 </{holder}><input type=hidden name=after value=2></form>",
+                 {close}<input type=hidden name=after value=2></form>",
                 "<div>".repeat(divs),
             );
+            // The holder's deepest control sits this far below the `div`s.
+            let below = 3 + open.matches('<').count() + 1;
+            let expected: &[(&str, &str)] = if divs + below <= limit {
+                &[("before", "1"), ("after", "2")]
+            } else {
+                &[("before", "1")]
+            };
             assert_eq!(
                 submit(&source).entries,
-                entries(&[("before", "1"), ("after", "2")]),
-                "{holder} under {divs} divs"
+                entries(expected),
+                "{open} under {divs} divs"
             );
         }
     }
