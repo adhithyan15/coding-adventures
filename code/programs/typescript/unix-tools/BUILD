@@ -12,6 +12,8 @@ npx vitest run tests/unix-parser.test.ts
 npx vitest run tests/tar.test.ts tests/tar-security.test.ts
 # Every tool, in-process, with a fake host.
 npx vitest run tests/tool-run.test.ts
+# No option is accepted and then ignored (#23990).
+npx vitest run tests/ignored-flags.test.ts
 # A tool runs because of its command line, never its environment (CWE-489).
 npx vitest run tests/entry.test.ts
 # The sources must type-check.

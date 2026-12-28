@@ -22,13 +22,18 @@
       "type": "boolean"
     },
     {
-      "id": "all_repeated",
+      "id": "all_duplicates",
       "short": "D",
+      "description": "Print all duplicate lines",
+      "type": "boolean"
+    },
+    {
+      "id": "all_repeated",
       "long": "all-repeated",
-      "description": "Print all duplicate lines. Delimiting done with blank lines.",
+      "description": "Like -D; =prepend or =separate marks off each group with an empty line",
       "type": "enum",
       "enum_values": ["none", "prepend", "separate"],
-      "default": "none"
+      "value_name": "METHOD"
     },
     {
       "id": "unique",

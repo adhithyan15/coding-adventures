@@ -50,7 +50,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { asBytes, asText, readStandardInput, type ToolHost } from "./tool-io.js";
+import { asBytes, asText, printable, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -151,7 +151,11 @@ export function parseChecksumLine(
  * @param statusOnly   - Don't print anything; just return success/failure.
  * @param strict       - Fail on improperly formatted lines.
  * @param warn         - Warn about improperly formatted lines.
- * @returns True if all checksums matched, false otherwise.
+ * @param listName     - What to call the list if it has no checksum in it.
+ * @returns True if all checksums matched, false otherwise. A list with no
+ *          properly formatted line at all is false: nothing was verified, and
+ *          an empty or truncated list must not pass for a good one (as GNU,
+ *          which says so even under --status).
  */
 export function verifyChecksums(
   checkContent: string,
@@ -159,24 +163,25 @@ export function verifyChecksums(
   statusOnly: boolean,
   strict: boolean,
   warn: boolean,
-  io: Pick<ToolHost, "stdout" | "stderr">
+  io: Pick<ToolHost, "stdout" | "stderr">,
+  listName: string = "'standard input'"
 ): boolean {
   const lines = checkContent.split("\n");
   let allOk = true;
-  let badFormat = 0;
+  let checked = 0;
 
   for (const line of lines) {
     if (line.trim() === "") continue;
 
     const parsed = parseChecksumLine(line);
     if (!parsed) {
-      badFormat++;
       if (warn && !statusOnly) {
         io.stderr.write(`md5sum: ${line}: improperly formatted MD5 checksum line\n`);
       }
       if (strict) allOk = false;
       continue;
     }
+    checked++;
 
     try {
       const data = fs.readFileSync(parsed.filename);
@@ -200,6 +205,13 @@ export function verifyChecksums(
         );
       }
     }
+  }
+
+  if (checked === 0) {
+    io.stderr.write(
+      `md5sum: ${printable(listName)}: no properly formatted checksum lines found\n`
+    );
+    return false;
   }
 
   return allOk;
@@ -275,7 +287,8 @@ export function run(host: ToolHost): void {
         }
       }
 
-      if (!verifyChecksums(content, quiet, statusOnly, strict, warn, host)) {
+      const name = file === "-" ? undefined : file;
+      if (!verifyChecksums(content, quiet, statusOnly, strict, warn, host, name)) {
         allOk = false;
       }
     }

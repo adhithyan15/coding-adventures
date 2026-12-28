@@ -67,6 +67,28 @@ The rules live in `src/tar-safety.ts`; `tar.ts` supplies the one filesystem
 question they ask through a small `PathInspector` interface (a hand-written
 bridge, to be generated from capability contracts).
 
+### df, uniq, md5sum, sha256sum
+
+```bash
+npx tsx src/df.ts -t ext4 --total -h          # one type, with a total line
+npx tsx src/df.ts -i /                        # inodes instead of blocks
+npx tsx src/uniq.ts --all-repeated=separate f # every duplicate, groups apart
+npx tsx src/sha256sum.ts -c SHA256SUMS        # fails if the list is empty
+```
+
+`df` runs the system `df`, with no shell. `-P` and `-h`/`-H` work everywhere.
+`-a`, `-i`, `-B`, `-l`, `-t`, `-x`, `-T` and `--total` are GNU/BusyBox
+spellings: outside Linux they are refused (exit 1), and where the system `df`
+lacks one, its error is passed on. As in GNU, the last of `-B`, `-h` and `-H`
+wins.
+
+`uniq -D` (`--all-repeated[=none|prepend|separate]`) prints every duplicated
+line. With `-u` it leaves out the last line of each group, and with `-c` it is
+an error, as in GNU.
+
+`md5sum -c` and `sha256sum -c` exit 1 on a list that holds no properly
+formatted checksum line, even under `--status`: nothing was verified.
+
 ## How It Fits in the Stack
 
 ```

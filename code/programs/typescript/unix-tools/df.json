@@ -63,7 +63,8 @@
       "long": "type",
       "description": "Limit listing to file systems of TYPE",
       "type": "string",
-      "value_name": "TYPE"
+      "value_name": "TYPE",
+      "repeatable": true
     },
     {
       "id": "exclude_type",
@@ -71,7 +72,8 @@
       "long": "exclude-type",
       "description": "Limit listing to file systems not of TYPE",
       "type": "string",
-      "value_name": "TYPE"
+      "value_name": "TYPE",
+      "repeatable": true
     },
     {
       "id": "print_type",
@@ -83,7 +85,7 @@
     {
       "id": "total",
       "long": "total",
-      "description": "Elide all entries insignificant to available space, and produce a grand total",
+      "description": "Add a line with the grand total",
       "type": "boolean"
     }
   ],

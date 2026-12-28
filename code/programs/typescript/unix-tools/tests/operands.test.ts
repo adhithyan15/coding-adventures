@@ -811,7 +811,7 @@ describe("df hands a path to df, never to a shell", { timeout: 60_000 }, () => {
       const result = run("df", args, noSearchPath);
 
       expect(result.code).toBe(1);
-      expect(result.err).toBe("df: df: command not found\n");
+      expect(result.err).toBe("df: command not found\n");
     }
   });
 });

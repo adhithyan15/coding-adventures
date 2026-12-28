@@ -28,8 +28,26 @@
  * We shell out to the system `df` command and parse its output. This
  * approach works on all POSIX systems (Linux, macOS, FreeBSD).
  *
- * For specific paths, we can also use `fs.statfsSync()` (Node 18.15+)
- * to get file system statistics without shelling out.
+ * === Options ===
+ *
+ * An option is either honoured or refused; it is never dropped, because a
+ * caller who gets rows back assumes the filter it typed was applied. Most are
+ * the system df's own work, so they are handed to it, each as its own argv
+ * element, and what it prints is laid out here:
+ *
+ * | Typed        | System df | Who formats the numbers and headings        |
+ * |--------------|-----------|---------------------------------------------|
+ * | (nothing)    | -P -k     | here: `1K-blocks ... Use%`                  |
+ * | -P           | -P -k     | here: `1024-blocks ... Capacity`            |
+ * | -h, -H       | -P -k     | here: `Size Used Avail Use%`                |
+ * | -T           | -T        | as above, plus a Type column                |
+ * | -a -l --total| the same  | as above                                    |
+ * | -t X, -x X   | the same  | as above                                    |
+ * | -i           | -i        | the system df (with -h or -H: passed along) |
+ * | -B SIZE      | -B SIZE   | the system df                               |
+ *
+ * As in GNU df, the last of -B, -h and -H wins. All of these but -P mean
+ * something else, or nothing, outside Linux, and are refused there.
  *
  * @module df
  */
@@ -42,7 +60,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, operands } from "./unix-parser.js";
+import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { printable, type ToolHost } from "./tool-io.js";
 
@@ -123,10 +141,41 @@ export function formatSize(kBlocks: number, si: boolean = false): string {
 // Business Logic: Parse system df output.
 // ---------------------------------------------------------------------------
 
+/** Run the system's df on these arguments and return what it printed. */
+export type SystemDf = (args: string[]) => string;
+
+// The system's df is started directly, with no shell, so a path is only ever a
+// path: quoting one into a command string let `$(...)` in a file name run.
+// Its standard error is collected, not inherited, so that it reaches the
+// caller's terminal through `onFailure` like every other message here.
+const execSystemDf: SystemDf = (args) =>
+  execFileSync("df", args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+
+/** What to ask the system's df for, beyond the default listing. */
+export interface DfRequest {
+  /** `-P` was typed. */
+  portability?: boolean;
+  /** Arguments that change what is counted (`-i`, `-B SIZE`). */
+  units?: string[];
+  /** Arguments that choose the file systems (`-a`, `-t TYPE`, `--total`). */
+  select?: string[];
+  systemDf?: SystemDf;
+  /** Told the four column headings df printed over its numbers. */
+  onHeadings?: (headings: string[]) => void;
+}
+
+// One row, anchored on the percentage column so that a name with spaces in it
+// stays whole. A column df cannot fill is a dash. The numbers are kept as df
+// wrote them: with -B or -h they carry suffixes such as `M` or `kB`.
+//
+//   filesystem  [type]  size  used  available  percent  mounted on
+const ROW = /^(.*?\S)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+%|-)\s+(.*)$/;
+const TYPED_ROW = /^(.*?\S)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+%|-)\s+(.*)$/;
+
 /**
  * Run the system `df` command and parse its output.
  *
- * We use `df -Pk` for POSIX-compatible output with 1K-blocks. The
+ * We use `df -P -k` for POSIX-compatible output with 1K-blocks. The
  * output format is:
  *
  *     Filesystem     1024-blocks      Used Available Capacity Mounted on
@@ -141,6 +190,7 @@ export function formatSize(kBlocks: number, si: boolean = false): string {
  *                      is how Linux spells it; `run` refuses it elsewhere).
  * @param onFailure   - Told what the system's df complained about, when it
  *                      failed. It may still have listed some file systems.
+ * @param request     - The other options, and the df to run.
  * @returns Array of FsInfo objects.
  */
 export function getFilesystemInfo(
@@ -148,33 +198,37 @@ export function getFilesystemInfo(
   humanReadable: boolean = false,
   si: boolean = false,
   showType: boolean = false,
-  onFailure: (message: string) => void = () => {}
+  onFailure: (message: string) => void = () => {},
+  request: DfRequest = {}
 ): FsInfo[] {
-  // The system's df is started directly, with no shell, so a path is only ever
-  // a path: quoting one into a command string let `$(...)` in a file name run.
-  // -P: POSIX output format (single-line per filesystem).
-  // -k: 1K-blocks.
+  const { portability, units, select = [], systemDf = execSystemDf } = request;
+
+  // -P keeps one line to a file system. It is left out when df is asked to
+  // count differently and the user did not type it, because it would also
+  // change the heading (`1048576-blocks` for `1M-blocks`); GNU df does not
+  // wrap long lines either way.
   // --: everything after it is a path, even if it begins with a dash.
-  // -T: add a Type column after the device name.
-  //
-  // Its standard error is collected, not inherited, so that it reaches the
-  // caller's terminal through `onFailure` like every other message here.
+  const args = [
+    ...(portability || !units ? ["-P"] : []),
+    ...(units ?? ["-k"]),
+    ...(showType ? ["-T"] : []),
+    ...select,
+    "--",
+    ...(paths ?? []),
+  ];
+
   let output: string;
   try {
-    output = execFileSync(
-      "df",
-      [showType ? "-PkT" : "-Pk", "--", ...(paths ?? [])],
-      { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
-    );
+    output = systemDf(args);
   } catch (err: unknown) {
     const failed = err as Error & {
       code?: string;
       stdout?: string;
       stderr?: string;
     };
-    // No df at all is worth saying.
+    // No df at all is worth saying. `run` puts "df: " in front.
     if (failed.code === "ENOENT") {
-      throw new Error("df: command not found");
+      throw new Error("command not found");
     }
     // One missing path among several makes df exit 1 after listing the
     // others, so keep what it printed and report what it could not do.
@@ -185,38 +239,36 @@ export function getFilesystemInfo(
   const lines = output.trim().split("\n");
   if (lines.length < 2) return [];
 
+  // The heading line: `Filesystem [Type] <4 headings> Mounted on`.
+  const first = showType ? 2 : 1;
+  request.onHeadings?.(lines[0].split(/\s+/).slice(first, first + 4));
+
   const results: FsInfo[] = [];
 
-  // Skip header line (line 0).
-  for (let i = 1; i < lines.length; i++) {
-    const parts = lines[i].split(/\s+/);
-    // With -T the second field is the type; take it out, and the rest of the
-    // row has the same shape either way.
-    const fsType = showType ? parts.splice(1, 1)[0] : undefined;
-    if (parts.length < 6) continue;
+  for (const line of lines.slice(1)) {
+    const match = (showType ? TYPED_ROW : ROW).exec(line);
+    if (!match) {
+      // A row left out without a word would read as a file system that is
+      // not there.
+      onFailure(`df: cannot read this line from df: ${line}`);
+      continue;
+    }
+    const cells = match.slice(1);
+    const filesystem = cells.shift()!;
+    const fsType = showType ? cells.shift() : undefined;
+    const [size, used, available, usePercent, mountedOn] = cells;
+    const format = (value: string): string =>
+      humanReadable && /^\d+$/.test(value) ? formatSize(Number(value), si) : value;
 
-    // The mount point may contain spaces, so rejoin everything after
-    // the 5th field.
-    const filesystem = parts[0];
-    const sizeBlocks = parseInt(parts[1], 10);
-    const usedBlocks = parseInt(parts[2], 10);
-    const availBlocks = parseInt(parts[3], 10);
-    const usePercent = parts[4];
-    const mountedOn = parts.slice(5).join(" ");
-
-    const info: FsInfo = {
+    results.push({
       filesystem,
-      size: humanReadable ? formatSize(sizeBlocks, si) : String(sizeBlocks),
-      used: humanReadable ? formatSize(usedBlocks, si) : String(usedBlocks),
-      available: humanReadable
-        ? formatSize(availBlocks, si)
-        : String(availBlocks),
+      size: format(size),
+      used: format(used),
+      available: format(available),
       usePercent,
       mountedOn,
       ...(fsType === undefined ? {} : { fsType }),
-    };
-
-    results.push(info);
+    });
   }
 
   return results;
@@ -235,11 +287,18 @@ export function getFilesystemInfo(
  *
  * @param infos       - Array of file system info objects.
  * @param humanReadable - Whether sizes are human-readable.
+ * @param headings    - The four headings over the numbers, if not the usual.
  * @returns Formatted table string (with trailing newlines).
  */
 export function formatDfTable(
   infos: FsInfo[],
-  humanReadable: boolean = false
+  humanReadable: boolean = false,
+  headings: string[] = [
+    humanReadable ? "Size" : "1K-blocks",
+    "Used",
+    humanReadable ? "Avail" : "Available",
+    "Use%",
+  ]
 ): string {
   if (infos.length === 0) return "";
 
@@ -248,15 +307,8 @@ export function formatDfTable(
   const withType = (first: string, type: string, rest: string[]): string[] =>
     showType ? [first, type, ...rest] : [first, ...rest];
 
-  const sizeHeader = humanReadable ? "Size" : "1K-blocks";
   const rows = [
-    withType("Filesystem", "Type", [
-      sizeHeader,
-      "Used",
-      humanReadable ? "Avail" : "Available",
-      "Use%",
-      "Mounted on",
-    ]),
+    withType("Filesystem", "Type", [...headings, "Mounted on"]),
     ...infos.map((info) =>
       withType(info.filesystem, info.fsType ?? "", [
         info.size,
@@ -293,7 +345,7 @@ export function formatDfTable(
 // Main: parse args via CLI Builder, then report disk space.
 // ---------------------------------------------------------------------------
 
-export function run(host: ToolHost): void {
+export function run(host: ToolHost, systemDf: SystemDf = execSystemDf): void {
   let result;
 
   try {
@@ -320,20 +372,59 @@ export function run(host: ToolHost): void {
     host.exit(0);
   }
 
-  const flags = (result as { flags: Record<string, unknown> }).flags;
+  const flags = flagValues(result);
   const args = operands(result);
-
-  const humanReadable = !!flags["human_readable"];
-  const si = !!flags["si"];
+  const given = givenFlags(result);
   const showType = !!flags["print_type"];
+  const inodes = !!flags["inodes"];
+  const portability = !!flags["portability"];
 
-  // -T is how GNU and BusyBox df print the type. Elsewhere it means something
-  // else or nothing (macOS takes it as a filter with an argument), so it is
-  // refused: an ignored option would look like an answer.
-  if (showType && host.platform !== "linux") {
-    host.stderr.write(`df: option -T is not supported on ${host.platform}\n`);
-    host.exit(1);
+  // Only -P means here what it means elsewhere. -T and the rest are how GNU
+  // (and mostly BusyBox) df spell these; macOS df takes some of the letters
+  // for other things, so they are refused: an ignored or misread option would
+  // look like an answer.
+  if (host.platform !== "linux") {
+    const linuxOnly: Array<[string, string]> = [
+      ["print_type", "-T"],
+      ["all", "-a"],
+      ["inodes", "-i"],
+      ["block_size", "-B"],
+      ["local", "-l"],
+      ["type", "-t"],
+      ["exclude_type", "-x"],
+      ["total", "--total"],
+    ];
+    const refused = linuxOnly.find(([id]) => given.has(id));
+    if (refused) {
+      host.stderr.write(`df: option ${refused[1]} is not supported on ${host.platform}\n`);
+      host.exit(1);
+    }
   }
+
+  // The options that choose file systems go to df as they are. Each value is
+  // its own argv element after its letter, so it cannot be read as an option.
+  const select = [
+    ...(flags["all"] ? ["-a"] : []),
+    ...(flags["local"] ? ["-l"] : []),
+    ...(flags["type"] as string[]).flatMap((type) => ["-t", type]),
+    ...(flags["exclude_type"] as string[]).flatMap((type) => ["-x", type]),
+    ...(flags["total"] ? ["--total"] : []),
+  ];
+
+  // -B, -h and -H each say how to write a size, and the last one typed wins.
+  const lastSize = [...given]
+    .filter((id) => ["block_size", "human_readable", "si"].includes(id))
+    .pop();
+  const blockSize = lastSize === "block_size" ? ["-B", flags["block_size"] as string] : [];
+  const human = lastSize === "human_readable" ? "-h" : lastSize === "si" ? "-H" : null;
+
+  // Inode counts and -B sizes are df's to format; 1K-blocks are formatted here.
+  const units = inodes
+    ? ["-i", ...(human ? [human] : blockSize)]
+    : blockSize.length > 0
+      ? blockSize
+      : undefined;
+  const scale = units === undefined && human !== null;
 
   let files = args["files"] as string[] | string | undefined;
   if (typeof files === "string") {
@@ -341,11 +432,12 @@ export function run(host: ToolHost): void {
   }
 
   let infos: FsInfo[];
+  let headings: string[] | undefined;
   try {
     infos = getFilesystemInfo(
       files as string[] | undefined,
-      humanReadable,
-      si,
+      scale,
+      human === "-H",
       showType,
       (message) => {
         // A file name is part of the message and may hold control characters.
@@ -353,6 +445,15 @@ export function run(host: ToolHost): void {
           host.stderr.write(`${printable(line)}\n`);
         }
         host.exitCode = 1;
+      },
+      {
+        portability,
+        units,
+        select,
+        systemDf,
+        onHeadings: (printed) => {
+          if (units) headings = printed;
+        },
       }
     );
   } catch (err: unknown) {
@@ -360,7 +461,12 @@ export function run(host: ToolHost): void {
     host.exit(1);
   }
 
-  host.stdout.write(formatDfTable(infos, humanReadable || si));
+  // POSIX words the headings of -P differently.
+  if (!headings && portability && !scale) {
+    headings = ["1024-blocks", "Used", "Available", "Capacity"];
+  }
+
+  host.stdout.write(formatDfTable(infos, scale, headings));
 }
 
 // ---------------------------------------------------------------------------

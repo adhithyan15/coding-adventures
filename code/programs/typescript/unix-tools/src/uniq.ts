@@ -35,6 +35,20 @@
  * - `-u` (unique): Only show lines that appear exactly once.
  * - `-D` (all-repeated): Show ALL duplicate lines (not just one per group).
  *
+ * `-D` takes three forms, and two of them mark the groups off:
+ *
+ *     input       -D    --all-repeated=prepend    =separate
+ *     a a b c c   a     (empty)                   a
+ *                 a     a                         a
+ *                 c     a                         (empty)
+ *                 c     (empty)                   c
+ *                       c                         c
+ *                       c
+ *
+ * As in GNU uniq: `-c` with it is an error; `-d` adds nothing; `-u` leaves out
+ * the last line of each group; and a method is only ever attached with `=`, so
+ * in `--all-repeated separate` the second word is the input file.
+ *
  * === Comparison Options ===
  *
  * - `-i`: Ignore case when comparing.
@@ -53,7 +67,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, operands } from "./unix-parser.js";
+import { Parser, givenFlags, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
 
@@ -137,12 +151,23 @@ function getComparisonKey(
 // ---------------------------------------------------------------------------
 
 /**
- * A group represents a run of adjacent identical lines.
- * We store the first line (for output) and the count of occurrences.
+ * A group represents a run of adjacent identical lines, every one as it was
+ * written: under -i or -f the lines of a group can differ, and -D prints each.
  */
 interface LineGroup {
-  line: string;
-  count: number;
+  lines: string[];
+}
+
+/**
+ * CLI Builder would take the word after a bare `--all-repeated` as its method.
+ * GNU never does, so a bare one is spelled out before parsing. Nothing after
+ * `--` is an option.
+ */
+function attachMethod(argv: string[]): string[] {
+  const end = argv.indexOf("--");
+  return argv.map((word, i) =>
+    word === "--all-repeated" && (end < 0 || i < end) ? "--all-repeated=none" : word
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -155,7 +180,7 @@ export function run(host: ToolHost): void {
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, host.argv);
+    const parser = new Parser(SPEC_FILE, attachMethod(host.argv));
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
@@ -197,6 +222,25 @@ export function run(host: ToolHost): void {
   const ignoreCase = !!flags["ignore_case"];
   const zeroTerminated = !!flags["zero_terminated"];
   const delimiter = zeroTerminated ? "\0" : "\n";
+
+  // -D and --all-repeated are one option to the user: the last one typed
+  // says how the groups are marked off (-D means not at all).
+  const lastAll = [...givenFlags(result)]
+    .filter((id) => id === "all_duplicates" || id === "all_repeated")
+    .pop();
+  const allRepeated =
+    lastAll === undefined
+      ? null
+      : lastAll === "all_repeated"
+        ? (flags["all_repeated"] as string)
+        : "none";
+  if (allRepeated !== null && showCount) {
+    host.stderr.write(
+      "uniq: printing all duplicated lines and repeat counts is meaningless\n" +
+        "Try 'uniq --help' for more information.\n"
+    );
+    host.exit(1);
+  }
 
   const inputFile = args["input"] as string | undefined;
   const outputFile = args["output"] as string | undefined;
@@ -242,11 +286,11 @@ export function run(host: ToolHost): void {
 
     if (
       groups.length > 0 &&
-      getComparisonKey(groups[groups.length - 1].line, skipFields, skipChars, checkChars, ignoreCase) === key
+      getComparisonKey(groups[groups.length - 1].lines[0], skipFields, skipChars, checkChars, ignoreCase) === key
     ) {
-      groups[groups.length - 1].count++;
+      groups[groups.length - 1].lines.push(line);
     } else {
-      groups.push({ line, count: 1 });
+      groups.push({ lines: [line] });
     }
   }
 
@@ -254,16 +298,33 @@ export function run(host: ToolHost): void {
 
   const outputLines: string[] = [];
 
-  for (const group of groups) {
-    // Apply filters.
-    if (repeatedOnly && group.count < 2) continue;
-    if (uniqueOnly && group.count > 1) continue;
+  let printedGroup = false;
 
-    // Format the line.
+  for (const { lines: group } of groups) {
+    const count = group.length;
+
+    if (allRepeated !== null) {
+      if (count < 2) continue;
+      // The empty line is a line like any other: it ends in the delimiter.
+      if (allRepeated === "prepend" || (allRepeated === "separate" && printedGroup)) {
+        outputLines.push("");
+      }
+      printedGroup = true;
+      for (const line of uniqueOnly ? group.slice(0, -1) : group) {
+        outputLines.push(line);
+      }
+      continue;
+    }
+
+    // Apply filters.
+    if (repeatedOnly && count < 2) continue;
+    if (uniqueOnly && count > 1) continue;
+
+    // Format the line. The first of a group stands for it.
     if (showCount) {
-      outputLines.push(`      ${group.count} ${group.line}`);
+      outputLines.push(`      ${count} ${group[0]}`);
     } else {
-      outputLines.push(group.line);
+      outputLines.push(group[0]);
     }
   }
 
