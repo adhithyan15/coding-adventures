@@ -555,5 +555,12 @@ tables. One buffer is reserved lazily and charged by its full retained capacity;
 tight budgets use direct recording. Overflow and search completion flush marks
 in visit order. Only committed dead states can prune subsequent searches.
 
+When memoization is disabled and no memo exists, setup skips the program's
+memo-eligibility walk. Existing memo state and enabled rules retain their
+eligibility/reset behavior. Workspace admission, fallible VM reservations,
+metering, result admission and executor reports follow their existing paths.
+The owned state and forced-probe controls test this narrow setup change; they
+do not establish a timing improvement.
+
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
