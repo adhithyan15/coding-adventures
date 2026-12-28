@@ -120,6 +120,13 @@ staged, base-built file**:
 node --import file:///<work>/code/packages/typescript/kiln-evidence/dist/preload.js … --test …
 ```
 
+**What is recorded is a placeholder, not the URL.** The absolute URL differs
+between machines and work trees, so the plugin's argv, and therefore the action
+definition in a run record and its digest, holds
+`<kiln-evidence-preload>` (and `<never-pass-preload>` for `never-pass`). The
+core expands the placeholder only when it starts the process, as it does
+`{tmp}`. What the placeholder stands for is held by the engine digest.
+
 A bare specifier is not used: `--import @coding-adventures/kiln-evidence/preload`
 is resolved from the package under test, and a package that takes that name can
 answer it with its own file by self-reference. The plugin also **refuses any
@@ -129,9 +136,18 @@ that package's own directory, nested `package.json` files included. The plugin
 already refuses `exports` in the judged package, so this is a second layer. The
 `never-pass` preload of KILN22 §4.2 is passed by absolute URL in the same way.
 
-`--import` runs before any test module, in every test process. Before any
-module of the change loads, the preload reads the evidence directory's path,
-removes it from the environment, **creates and opens its own file**, captures
+`--import` runs before any test module, in every test process, and probably in
+the `node --test` **runner** (parent) process too. The test files run in child
+processes, which inherit the runner's environment, so a preload that removed
+the directory variable in the runner would leave the children with nothing and
+no record would be written. The preload therefore **does not delete the
+variable in a process that still has test processes to spawn**; it may delete
+it in a test file's own process, after capturing it. E0 proves which processes
+load the preload, how they are told apart, and that the records come from the
+child processes (or proves inheritance some other way).
+
+Before any module of the change loads, the preload reads the evidence
+directory's path, **creates and opens its own file**, captures
 the built-ins it writes with, connects both sinks and takes the once-only
 current-test seam of `test-bootstrap`'s runner. It writes through one host
 file. Test code never receives the sink. The package joins the judge: built
@@ -144,7 +160,7 @@ base-built validator that fails closed:
 | Rule | Check |
 |---|---|
 | never published | `"private": true` |
-| nothing new from the registry | every lockfile entry that is not one of the in-repo `file:` links is one of the build-time `devDependencies`, with `resolved` and `integrity` **identical** to the same entry in `test-bootstrap`'s lockfile; a missing field fails |
+| nothing new from the registry | every lockfile entry that is not one of the in-repo `file:` links is in the closure of the build-time `devDependencies`, **transitive entries included** (for example `undici-types`, under `@types/node`), with `resolved` and `integrity` **identical** to the same entry in `test-bootstrap`'s lockfile. An entry outside that closure, one `test-bootstrap`'s lockfile lacks, or a missing field fails |
 | no install-time code | no `preinstall`, `install`, `postinstall` or `prepare` script (and fetches keep `--ignore-scripts`) |
 | least authority | it has a `required_capabilities.json` that grants writes to the evidence directory only, and the one read of the variable that names that directory |
 
@@ -160,6 +176,7 @@ the engines behave as before, and nothing is written.
 | E0 must show | If it fails |
 |---|---|
 | in a staged tree, on all three systems, the `file:` links give the preload and the tests one instance of each engine | the preload design is withdrawn. Proposed instead: `kiln-evidence` re-exports the engines and tests import them from it, so there is one resolution path. That is spiked and §3.2 amended before E2 |
+| with `node --test` and `--import`, on all three systems, records are written by the test files' child processes, which have the directory variable | the preload passes the directory to the children another proven way (for example in the preload URL's query). §3.2 is amended before E2 |
 | under node 22.23.5 the runner seam gives the full name of the running test | proposed instead: `test-bootstrap` wraps every test body, as `never-pass` does, and the wrapper supplies the name. Spiked the same way |
 
 If a fallback fails too, no later step starts: the floors stay advisory, §5's
@@ -200,11 +217,13 @@ not a plain, owned, bounded file in that directory:
 
 | Step | Linux and macOS | Windows |
 |---|---|---|
-| the directory | open with `O_DIRECTORY\|O_NOFOLLOW`; `fstat` for the owner | open with `OPEN_REPARSE_POINT`, not shared for delete, so it cannot be swapped while held |
+| the **directory** | open with `O_DIRECTORY\|O_NOFOLLOW` (a link in its place fails); `fstat` **the handle**: a directory, owned as below | open with `OPEN_REPARSE_POINT`, not shared for delete, so it cannot be swapped while held; **on the handle**: a directory, **not a reparse point** of any kind, and the owner read from the handle, as below |
 | listing | list the open handle | list the open handle |
 | each file | `openat` relative to the handle, with `O_NOFOLLOW\|O_NONBLOCK` (so a FIFO cannot block) | open with `OPEN_REPARSE_POINT` under the held directory |
 | then, on the handle | `fstat`: a regular file, the owner, the size | **every** reparse point is rejected; a regular file, the size, and the owner read **from the handle** |
 
+The directory's checks come first: if one fails, nothing in it is listed or
+opened. The file checks do not stand in for them, nor they for the file checks.
 Nothing is checked by path and then opened by path. Size bounds (§3.4) are
 applied while reading, not from the stated size alone. Duplicate records are
 detected **across all files**, not within one.
@@ -301,8 +320,11 @@ every third-party package, `data:`, `file:` and absolute URLs, and an
 
 **Constructs refused:** `process`, `require`, `createRequire`, `module`,
 `eval`, `Function`, `globalThis`, `global`, and reading a property named
-`constructor` (dotted or by a literal key), which otherwise reaches `Function`
-through `(()=>{}).constructor("…")`.
+`constructor` (dotted, by a literal key, or **destructured**, as in
+`const { constructor: F } = async () => {}`, in a declaration, a parameter or
+an assignment, renamed or not), which otherwise reaches `Function` through
+`(()=>{}).constructor("…")`. A class's own `constructor` declaration is not a
+read and is allowed.
 
 An **allowlist entry** (file, construct or specifier, reason) is a base-built
 exception. It opens that construct **for the whole file**, not for one line or
@@ -313,6 +335,8 @@ one use, and should be read that way when it is added.
 - a computed property key that is not a literal (`x["construc" + "tor"]`,
   `Reflect.get(x, key)`); refusing all computed access would refuse ordinary
   indexing;
+- `Reflect.get(x, "constructor")`, even with the literal: the name is an
+  argument of a call, not a property read in the syntax tree;
 - anything an allowed package exports that reaches the host
   (`test-bootstrap` exports more than its test API), and a defect in one;
 - patching a built-in that base code reads after the change has loaded;
@@ -378,7 +402,8 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
 | each of `import "fs"`, `import("node:vm")`, `export * from "child_process"`, a `data:` import, `require`, `createRequire`, `globalThis.process`, `(()=>{}).constructor("…")`, `\u0065val`, in a test, a helper and `src/` | the D-7 scan fails |
 | a `.js` or `.mjs` module, or a file that does not parse | the scan fails |
 | `kiln-evidence` without `private`, with an install script, or with a lockfile entry that differs | the validator fails |
-| **known gap:** a non-literal computed key that reaches `Function` | **passes** the scan |
+| `const { constructor: F } = async () => {}` | the D-7 scan fails |
+| **known gap:** a non-literal computed key, or `Reflect.get(x, "constructor")`, that reaches `Function` | **passes** the scan |
 | a test imports `node:fs`, and no allowlist entry covers it | the D-7 scan fails (from E7) |
 | an allowlist entry without a reason | the scan fails |
 | a run record without the effective floors, or with lower ones | refused; nothing skipped |
@@ -406,10 +431,10 @@ lz77 change.
 
 A second package later adopts E4's shape directly.
 
-**A cross-system run before E3, E4 and E5 merge.** A pull request runs the
+**A cross-system run before E2, E3, E4 and E5 merge.** A pull request runs the
 pilot on Linux and Windows only, and `main` runs macOS once a day, so a step
 could turn `main` red on a system its pull request never ran. That would
-restart the 5b count (§5). Each of these three steps therefore needs a green
+restart the 5b count (§5). Each of these four steps therefore needs a green
 pilot run on **Linux, macOS and Windows** from its branch before it merges: a
 `workflow_dispatch` of `ci.yml` with `full_build` and `cross_os_full`. The
 branch must then be one commit on top of `main`, because the job takes `HEAD^1`
