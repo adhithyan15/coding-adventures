@@ -38,7 +38,10 @@ The remaining grammar work includes these surfaces:
 The generic parser could not replace the hand-written one, for these reasons. It is a runtime
 packrat interpreter. Its depth cap counts rule calls, not tree depth (lesson #21525), and is
 opt-in in Rust. It has no node or work budget. It builds untyped trees. Its errors echo token
-text. And grammar-tools emits grammar *data*, never parser code.
+text. The current TypeScript [grammar-tools compiler](../packages/typescript/grammar-tools/src/compiler.ts)
+emits typed `TOKEN_GRAMMAR` and `PARSER_GRAMMAR` objects. Those objects are
+input data for a generic lexer or parser. The Warrant front end needs a
+code-generation backend that emits the scanner and parser operations.
 
 ## 2. Decision
 
@@ -176,6 +179,31 @@ but the Rust parser refuses must be refused by the validation pass.
    bundles in `warrant-compiler` and `test-bootstrap`. Remove the hand-written
    parsers after their callers have migrated and record the lessons.
 
+### 5.1 TypeScript build and runtime boundary
+
+1. At build time, read the tracked `warrant.tokens` and `warrant.grammar` pair
+   and parse, validate, and cross-validate it. Run the generator's grammar
+   admission checks before emitting code. Invalid grammars fail the build
+   before any output is accepted.
+2. Generate a TypeScript scanner that produces a token stream and per-rule
+   parser functions that produce a typed AST. Preserve source spans,
+   diagnostic codes, and budget checks.
+   Track the generated sources and check byte-exact regeneration in CI.
+   Type-check the generated output with the consumer's strict TypeScript
+   configuration and bundle the compiled JavaScript.
+3. At runtime, `warrant-compiler` and `test-bootstrap` pass Warrant source to
+   the bundled front end through their existing entry points. The generated
+   front end performs source admission, lexing and layout before parsing,
+   and preserves each entry point's profile restrictions. The final validation pass
+   precedes delivery of the AST to the consumer.
+
+Exercise the built consumer in a clean directory with its packaged files and
+fixtures. Warrant lexing and parsing must work there with only the compiled
+front end and its declared runtime dependencies. Verify that the consumer's
+entry point reaches the generated scanner and parser. A scratch bundle with
+a generated module missing must fail the integration check. Retain the
+current front ends as the differential references during this validation.
+
 ## 6. Acceptance
 
 - **Same verdicts.** Compare every `.warrant` file in the repository and every
@@ -208,6 +236,37 @@ but the Rust parser refuses must be refused by the validation pass.
   repetition is rejected at generation time.
 - **Byte-exact regeneration.** Regenerating every language's output reproduces the committed
   bytes.
+
+### 6.1 TypeScript package verification
+
+Run the normal BUILD, type check, and tests independently for
+[`grammar-tools`](../packages/typescript/grammar-tools/BUILD),
+[`lexer`](../packages/typescript/lexer/BUILD), and
+[`parser`](../packages/typescript/parser/BUILD), as well as for the generated
+front end and each Warrant consumer that will adopt it. Keep the existing
+package suites and add regression coverage at the layer where behavior
+changes.
+
+| Target | Required evidence |
+| --- | --- |
+| Grammar authoring and code generation | Accepted and refused token and parser grammars, including undefined references, unsupported annotations and the progress and lookahead checks in §3. Tests verify deterministic emission, declared output files, and strict compilation. A changed grammar or altered generated file triggers the regeneration check. |
+| Lexer and generated scanner | Golden token streams cover ordered overlapping matches, aliases, skipping, layout and EOF. Check accepted and refused source bytes, original byte spans, and scanning limits where the lexer owns those checks. |
+| Parser and generated parser | Golden ASTs and refusals cover alternatives, repetition, complete-input consumption, and original spans. Check header refusal precedence and depth, work and node limits at the responsible layer. |
+| Warrant consumer | Run the §6 differential corpus through the production entry point with the packaged modules. Check lane-specific verdicts, ASTs and diagnostics, then run the consumer's normal tests. |
+
+Use reproducible property and fuzz cases for the input surfaces each
+component owns, including grammar source at generation time and Warrant
+source at runtime. Record seeds, budgets, coverage, and expected refusal
+classes. A failing run must identify the affected package and boundary.
+Reports include line and branch coverage separately. For a publishable
+TypeScript artifact, apply the existing
+[VER31d release evidence](VER31d-typescript-contract-package-releases.md#42-f2-and-f5-the-release-bar)
+to the shipped packages and the qualified inlined closure as applicable.
+
+Advance a Warrant consumer to the generated TypeScript front end after the
+package checks, regeneration, packaged-consumer check, and per-entry-point
+differential runs all pass. Attach results to the exact grammar inputs and
+generator revision that produced the bundled code.
 
 ## 7. Consumers
 

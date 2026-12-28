@@ -60,14 +60,14 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use adj_lang::lower::LoweredProgram;
-use adj_lang::{compile_with_imports, decide, ImportLimits};
-use adj_lang_cli::{contains_var, esc, payload, query_echo, FsProvider};
+use adj_lang::{compile_with_imports, ImportLimits};
+use adj_lang_cli::{esc, payload, query_echo, query_uses_recall, FsProvider};
 use cli_builder::types::ParserOutput;
 use cli_builder::{load_spec_from_str, Parser};
 use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
-    enumerate_all, enumerate_governing_within, recheck_narrowings, verify_derived, verify_proof,
-    verify_quote, ComputationFailure, ComputationStatus, ContentHash, ContextOrder,
+    differential, enumerate_all, enumerate_governing_within, recheck_narrowings, verify_derived,
+    verify_proof, verify_quote, ComputationFailure, ComputationStatus, ContentHash, ContextOrder,
     DerivedVerification, EvidenceGroup, GovernStatus, KnowledgeBase, LogicFailure, LogicStatus,
     LrAggregateWarning, NarrowingCheck, Proof, QuoteMiss, QuoteStatus, SearchBudget, SnapshotStore,
     StepVerification, TraceVerification, UnverifiedReason,
@@ -693,7 +693,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let provider = FsProvider { root: root_dir };
-    let mut lowered = match compile_with_imports(
+    let lowered = match compile_with_imports(
         &root_id.to_string_lossy(),
         &provider,
         ImportLimits::default(),
@@ -710,7 +710,7 @@ fn main() -> ExitCode {
     };
 
     // Both reasoning paths are re-checked. `enumerate_all` covers the SLD side
-    // (recall, rules, tables, negation); `decide` covers likelihood-ratio
+    // (recall, rules, tables, negation); `differential` covers likelihood-ratio
     // aggregation. Verifying only one would leave half the trail unexamined
     // while the report said "verified".
     let mut per_query: Vec<String> = Vec::new();
@@ -773,20 +773,16 @@ fn main() -> ExitCode {
         record("sld", &text, &dag.proofs, &mut totals);
     }
 
-    // The CLI routes binding queries to SLD recall, not LR aggregation. They
-    // have already been checked above; including them in `decide` would add
-    // empty LR placeholder proofs and incorrectly defeat `fully_verified`.
-    // Ground hypotheses still take the LR verification path below.
-    let ground_queries = lowered
+    // Match the CLI's recall routing. The SLD pass already checked those
+    // queries. The differential only replays the remaining hypotheses.
+    let hypotheses: Vec<_> = lowered
         .queries
         .iter()
-        .filter(|query| !contains_var(query))
-        .cloned()
+        .enumerate()
+        .filter(|(index, _)| !query_uses_recall(&lowered, *index))
+        .map(|(_, query)| query.clone())
         .collect();
-    let all_queries = std::mem::replace(&mut lowered.queries, ground_queries);
-    let diff = decide(&lowered);
-    // Later computation verification must still see the original query list.
-    lowered.queries = all_queries;
+    let diff = differential(&hypotheses, &lowered.kb);
     for r in &diff.ranked {
         let text = format!("{}", r.hypothesis);
         if r.result
@@ -1035,18 +1031,17 @@ fn main() -> ExitCode {
         }
     }
 
-    // Queries about which nothing was verified. All are listed; only a GROUND
-    // one fails the run. An empty answer to a binding query is the result of a
-    // completed search (an honest abstention), while a ground hypothesis
-    // nothing can prove is what a misspelled query looks like.
-    let unproven: Vec<&Term> = lowered
+    // An empty recall result can accompany other verified work after a
+    // completed search. An unsupported differential query fails the verdict.
+    let unproven: Vec<_> = lowered
         .queries
         .iter()
-        .filter(|query| !covered.contains(query))
+        .enumerate()
+        .filter(|(_, query)| !covered.contains(query))
         // `let q = …` followed by `? q` asks for a computation, which was
         // replayed above; it has no proof step of its own. A name that also has
         // likelihood clauses is a hypothesis, and gets no such exemption.
-        .filter(|query| {
+        .filter(|(_, query)| {
             let asked = format!("{query}");
             let hypothesis = lowered.kb.prior_for(query).is_some()
                 || lowered.kb.participates_in_lr_aggregation(query)
@@ -1059,10 +1054,12 @@ fn main() -> ExitCode {
                     .any(|d| d.name == asked)
         })
         .collect();
-    let unproven_ground = unproven.iter().any(|query| !contains_var(query));
+    let unproven_hypothesis = unproven
+        .iter()
+        .any(|(index, _)| !query_uses_recall(&lowered, *index));
     let unproven: Vec<String> = unproven
         .iter()
-        .map(|query| format!("\"{}\"", query_echo(&format!("{query}"))))
+        .map(|(_, query)| format!("\"{}\"", query_echo(&format!("{query}"))))
         .collect();
 
     // §E.5.1: the first reason that applies. A run is `verified` only when none
@@ -1077,7 +1074,7 @@ fn main() -> ExitCode {
         Some("unchecked_constructs")
     } else if totals.steps == 0 && totals.computations == 0 {
         Some("nothing_checked")
-    } else if unproven_ground {
+    } else if unproven_hypothesis {
         Some("unproven_query")
     } else {
         None
