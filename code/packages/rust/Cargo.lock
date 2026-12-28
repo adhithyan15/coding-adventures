@@ -104,6 +104,7 @@ name = "adj-provenance-graph"
 version = "0.1.0"
 dependencies = [
  "adjudication-ir",
+ "cli-builder",
  "coding_adventures_bounded_json",
  "coding_adventures_sha256",
 ]
