@@ -179,6 +179,7 @@ build_output.txt
 /code/packages/rust/gc-core-capi/CHANGELOG.md
 /code/packages/rust/x86-64-gatelevel/CHANGELOG.md
 /code/packages/rust/interpreter-ir/CHANGELOG.md
+/code/packages/rust/iir-to-llvm/CHANGELOG.md
 /code/packages/rust/x86-simulator/CHANGELOG.md
 /code/packages/rust/x86_64-backend/CHANGELOG.md
 /code/packages/rust/algol-iir-compiler/CHANGELOG.md

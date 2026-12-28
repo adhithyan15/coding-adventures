@@ -70,6 +70,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "array_layout.h"
+
 #ifdef _WIN32
 #include <io.h>
 #include <fcntl.h>
@@ -698,6 +700,36 @@ int64_t __twig_alloc_ref_array_bytes(int64_t n) {
         ref_array_kind = __gc_register_ref_array_kind(NULL, 0, 8);
     }
     return __gc_alloc_kind(n, (uint16_t)ref_array_kind);
+}
+
+static void twig_array_heap_limit(void) {
+    fflush(stdout);
+    fputs("HeapLimitExceeded\n", stderr);
+    exit(EXIT_FAILURE);
+}
+
+/* The collector supplies zeroed storage. Publish the length and return a base
+ * only once the entire header and element region have been allocated. */
+static int64_t twig_alloc_array(int64_t count, int64_t width,
+                                int64_t (*allocate)(int64_t)) {
+    if (count < 0) __twig_trap(1); /* Trap.Bounds */
+    int64_t bytes = twig_array_payload_bytes(count, width);
+    if (bytes == 0) twig_array_heap_limit();
+    int64_t base = allocate(bytes);
+    if (base == 0) twig_array_heap_limit();
+    *(int64_t *)(intptr_t)base = count;
+    return base;
+}
+
+int64_t __twig_alloc_array(int64_t count, int64_t width) {
+    if (width != 1 && width != 2 && width != 4 && width != 8) {
+        __twig_trap(8); /* Trap.Type: invalid runtime ABI width */
+    }
+    return twig_alloc_array(count, width, __twig_alloc_bytes);
+}
+
+int64_t __twig_alloc_ref_array(int64_t count) {
+    return twig_alloc_array(count, 8, __twig_alloc_ref_array_bytes);
 }
 
 /* __twig_input_str — read one line from stdin as an E4-dyn runtime string

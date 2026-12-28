@@ -1769,8 +1769,8 @@ const GC_ALLOCATING_BUILTINS: &[&str] =
     &["alloc_bytes", "str_concat", "str_slice", "input_str", "dyn_pair_new"];
 
 /// Does `instr` produce a fresh GC block? The `alloc_bytes` / `alloc_array` /
-/// `alloc_ref_array` ops (lowered to `__twig_alloc_bytes` or, for an array of
-/// references, `__twig_alloc_ref_array_bytes`) and the [`GC_ALLOCATING_BUILTINS`].
+/// `alloc_ref_array` ops (the latter two lower to `__twig_alloc_array` and
+/// `__twig_alloc_ref_array`) and the [`GC_ALLOCATING_BUILTINS`].
 fn allocates_gc_block(instr: &jit_core::cir::CIRInstr) -> bool {
     match instr.op.as_str() {
         "alloc_bytes" | "alloc_array" | "alloc_ref_array" => true,
@@ -2728,23 +2728,12 @@ fn array_elem_is_gc_reference(elem: &str) -> bool {
 /// Choose the allocator of every `alloc_array` while its element type is still
 /// known.
 ///
-/// The native backends lower `alloc_array` to `__twig_alloc_bytes`, a **no-reference
-/// blob** kind: the collector never looks inside it. That is right for `i64` / `f64`
-/// elements and wrong for reference elements. In a BASIC `DIM A$(n)` each element is
-/// a string handle; a string reachable only through the array was invisible to every
-/// collection and freed while the array still held its handle. Each later `A$(i)`
-/// read is then a use-after-free.
+/// Scalar arrays use a no-reference GC kind. Arrays whose elements are handles
+/// use a kind that traces every word after the 8-byte length header.
 ///
-/// The element type is in the IIR `type_hint` (`array<str>`), but `aot_specialise`
-/// erases `array<T>` to `any` before a backend sees it. So this rewrites, at the IIR
-/// level, an `alloc_array` of reference elements to the op `alloc_ref_array`, which
-/// both native backends lower to `__twig_alloc_ref_array_bytes`. That allocator's
-/// kind traces every word past the 8-byte length header (`__gc_register_ref_array_kind(
-/// NULL, 0, 8)`), so the strings are marked, and compaction moves them and rewrites
-/// the elements. Tracing is sound for these arrays because every element word is a
-/// handle or the zero the allocator fills with. A scalar array keeps the blob kind,
-/// where an element that looked like an address would otherwise be rewritten by
-/// compaction (see `__twig_alloc_ref_array_bytes` in `twig_runtime.c`).
+/// Select the reference-array opcode from the IIR type hint before specialization
+/// erases `array<T>`. The runtime will allocate and initialize the same layout for
+/// both opcodes, with separate tracing rules for their element slots.
 fn select_ref_array_allocator(func: &mut IIRFunction) {
     for instr in &mut func.instructions {
         if instr.op != "alloc_array" {
