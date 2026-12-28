@@ -229,11 +229,11 @@ is `[365, 473)` (the parser includes the trailing newline in these AST ranges).
 The adopter MUST compare both AST spans to these literal selector constants
 before lowering or constructing the symbolic model; it may not merely capture
 the parser-produced spans dynamically. The trusted `mod scalar;` declaration
-in `lib.rs` spans `[2746, 2757)`. In `program.rs`, the
-trusted `class_matches_checked` declaration begins at byte 83023, its body
-spans `[83226, 83811)`, and the unique call expression
+in `lib.rs` spans `[2204, 2215)`. In `program.rs`, the
+trusted `class_matches_checked` declaration begins at byte 65416, its body
+spans `[65613, 66198)`, and the unique call expression
 `scalar_range_relation(u32::from(ch), u32::from(range.start),
-u32::from(range.end))` spans `[83459, 83541)`. Whole-file pins for `lib.rs` and
+u32::from(range.end))` spans `[65846, 65928)`. Whole-file pins for `lib.rs` and
 `program.rs` detect source changes around these spans, including comments,
 raw-string decoys, call-before-charge edits, and mapping changes. This is a
 reviewed byte-pinned snapshot check, not a general parser-proven call graph or
@@ -281,6 +281,12 @@ escapes) changed `ast.rs` again. 0.9.0 (#22595, #22626, #22639) changed
 `ast.rs`, `lib.rs` and `program.rs`, and moved the byte offsets as recorded
 below. The table above holds the digests after all three. The text of the helper,
 module declaration, caller body and call expression is unchanged.
+
+At the current source, the trusted selectors are as follows. The `mod scalar;`
+declaration in `lib.rs` spans `[2746, 2757)`. In `program.rs`, the
+`class_matches_checked` declaration begins at byte 83023, its body spans
+`[83226, 83811)`, and the unique `scalar_range_relation` call expression spans
+`[83459, 83541)`.
 
 ## 5. Minimal SafeX adopter candidate and dependency
 
