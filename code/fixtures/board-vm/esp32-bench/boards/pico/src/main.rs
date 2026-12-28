@@ -114,7 +114,10 @@ pub extern "C" fn port_cpu_hz() -> u32 {
 }
 
 #[no_mangle]
-pub extern "C" fn port_pin_mode(pin: u8, mode: u8) {
+pub extern "C" fn port_pin_mode(pin: u8, mode: u8) -> i32 {
+    if mode > 3 {
+        return -1;
+    }
     let n = pin as usize;
     let mask = 1u32 << pin;
     unsafe {
@@ -136,6 +139,7 @@ pub extern "C" fn port_pin_mode(pin: u8, mode: u8) {
             sio.gpio_oe_clr().write(|w| w.bits(mask));
         }
     }
+    0
 }
 
 #[no_mangle]

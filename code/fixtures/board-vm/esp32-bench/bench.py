@@ -60,8 +60,24 @@ def main() -> int:
     raw.mkdir(parents=True, exist_ok=True)
     log = run / "bench.log"
     host = os.environ["BVM_BENCH_HOST"]
+
+    # The source every image in this run is built from, read now: reading it
+    # at the end would name whatever HEAD had become by then. A dirty tree is
+    # recorded, not refused, so a deliberate local experiment stays possible
+    # and visibly labelled.
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(HERE), *args], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
     meta = {
         "board": a.board,
+        "commit": git("rev-parse", "HEAD"),
+        "dirty_files_at_start": len(
+            git(
+                "status", "--porcelain", "--", ".", "../../../packages/rust"
+            ).splitlines()
+        ),
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "trials": a.trials,
         "edits": a.edits,

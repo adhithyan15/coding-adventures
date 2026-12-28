@@ -22,8 +22,12 @@ extern "C" {
 uint32_t port_cycles(void);
 uint32_t port_cpu_hz(void);
 
-/* mode: 0 input, 1 output, 2 input with pull-up, 3 input with pull-down */
-void port_pin_mode(uint8_t pin, uint8_t mode);
+/* mode: 0 input, 1 output, 2 input with pull-up, 3 input with pull-down.
+ * Returns 0, or -1 if this board cannot provide that mode; then nothing is
+ * changed. A port must never substitute a different mode (for example a
+ * floating input for a pull-down it lacks): the program asked for a
+ * specific electrical state, and a silent substitute reads differently. */
+int port_pin_mode(uint8_t pin, uint8_t mode);
 void port_pin_write(uint8_t pin, uint8_t level);
 int port_pin_read(uint8_t pin);
 

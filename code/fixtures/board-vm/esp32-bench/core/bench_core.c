@@ -91,7 +91,12 @@ int32_t bvm_hook_gpio_open(uint16_t pin, uint8_t mode) {
     record(EV_REFUSED, pin, mode, t);
     return -1;
   }
-  port_pin_mode((uint8_t)pin, mode);
+  /* Modes past 3 do not exist; a mode the board lacks is refused by the
+   * port. Either way the open fails and is recorded as refused. */
+  if (mode > 3 || port_pin_mode((uint8_t)pin, mode) != 0) {
+    record(EV_REFUSED, pin, mode, t);
+    return -1;
+  }
   record(EV_OPEN, pin, mode, t);
   return 0;
 }
@@ -209,7 +214,7 @@ static void out_end_chunk(void) {
 static int32_t module_len = -1; /* embedded builds: bytes compiled in */
 
 static void emit_boot(void) {
-  char info[160];
+  char info[256];
   size_t n = port_info(info, sizeof info - 1);
   info[n] = 0;
   out_str("#BVMBOOT board=" BENCH_BOARD " mode=" BVM_BENCH_MODE_NAME " wl=" BVM_BENCH_WORKLOAD);

@@ -15,9 +15,11 @@ extern "C" {
 uint32_t port_cycles(void) { return ESP.getCycleCount(); }
 uint32_t port_cpu_hz(void) { return getCpuFrequencyMhz() * 1000000u; }
 
-void port_pin_mode(uint8_t pin, uint8_t mode) {
+int port_pin_mode(uint8_t pin, uint8_t mode) {
   static const uint8_t modes[4] = {INPUT, OUTPUT, INPUT_PULLUP, INPUT_PULLDOWN};
-  pinMode(pin, modes[mode & 3]);
+  if (mode > 3) return -1;
+  pinMode(pin, modes[mode]);
+  return 0;
 }
 void port_pin_write(uint8_t pin, uint8_t level) { digitalWrite(pin, level ? HIGH : LOW); }
 int port_pin_read(uint8_t pin) { return digitalRead(pin) == HIGH; }

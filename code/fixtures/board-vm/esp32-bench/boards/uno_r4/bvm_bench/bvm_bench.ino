@@ -7,13 +7,17 @@
 #include "bench_core.h"
 #include "bench_config.h"
 
+extern "C" void uno_paint_stack(void);
+extern "C" void uno_run_on_bench_stack(void (*fn)(void));
+
 void setup() {
+  uno_paint_stack(); /* first: see bench_port.cpp */
   /* Start the DWT cycle counter. */
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
   DWT->CYCCNT = 0;
   DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
   Serial.begin(BENCH_BAUD);
-  bench_core_setup();
+  uno_run_on_bench_stack(bench_core_setup); /* see bench_port.cpp */
 }
 
-void loop() { bench_core_loop(); }
+void loop() { uno_run_on_bench_stack(bench_core_loop); }
