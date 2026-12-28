@@ -41,6 +41,12 @@ assert!(!mst.is_empty());
 Graph, node, and edge property bags are cloned on read. The canonical edge
 property `weight` is kept in sync with `edge_weight` and weighted algorithms.
 
+`edges()` returns each undirected edge once as `(smaller_endpoint,
+larger_endpoint, weight)`, including diagonal self-loops. It sorts by weight
+using `f64::total_cmp`, then by both endpoints. This contract is the same for
+both representations, regardless of node insertion order. For example, adding
+`("z", "a", 0.0)` yields `("a", "z", 0.0)` in either representation.
+
 ## Checked shortest paths
 
 Stored weights must be finite and nonnegative for Dijkstra. The legacy

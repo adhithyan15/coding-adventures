@@ -517,11 +517,11 @@ impl Graph {
                 for row in 0..self.node_list.len() {
                     for col in row..self.node_list.len() {
                         if let Some(weight) = self.matrix[row][col] {
-                            result.push((
-                                self.node_list[row].clone(),
-                                self.node_list[col].clone(),
-                                weight,
-                            ));
+                            // Matrix indices follow insertion order, which need not
+                            // match the public edge endpoint order.
+                            let (first, second) =
+                                canonical_endpoints(&self.node_list[row], &self.node_list[col]);
+                            result.push((first, second, weight));
                         }
                     }
                 }

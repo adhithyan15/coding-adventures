@@ -5,6 +5,11 @@ const require = createRequire(import.meta.url);
 const { WasmGraph } = require('./pkg/graph_wasm.js');
 
 for (const repr of ['adjacency_list', 'adjacency_matrix']) {
+  const edges = WasmGraph.withRepresentation(repr);
+  edges.addEdge('z', 'a', 0);
+  edges.addEdge('b', 'b', 1);
+  assert.deepEqual(JSON.parse(edges.edgesJson()), [['a', 'z', 0], ['b', 'b', 1]]);
+
   const overflow = WasmGraph.withRepresentation(repr);
   overflow.addEdge('s', 'a', Number.MAX_VALUE);
   overflow.addEdge('a', 't', Number.MAX_VALUE);
