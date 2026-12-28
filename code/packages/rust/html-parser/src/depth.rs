@@ -19,6 +19,11 @@
 //! Text stays with its element so that the contents of a `<script>` or
 //! `<style>` can never become visible text. Both functions here use a heap
 //! stack, so they are safe on a tree of any depth.
+//!
+//! The one exception is a `<template>` or `<datalist>` at the limit. What it
+//! holds is inert (never rendered, never submitted) only because of where it
+//! is, so moving its element children up would make them live. They are
+//! dropped instead.
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -26,6 +31,14 @@ use std::collections::VecDeque;
 use dom_core::{Document, Element, Node};
 
 use crate::limits::MAX_TREE_DEPTH;
+
+/// Whether what `element` holds is inert because it is inside it.
+///
+/// By name alone, whatever the namespace: that is how the projections decide
+/// what a form submits, and this must protect everything they rely on.
+pub(crate) fn is_inert_holder(element: &Element) -> bool {
+    matches!(element.name.as_str(), "template" | "datalist")
+}
 
 /// Whether any element below `nodes` is deeper than `max` (top level is 1).
 pub(crate) fn exceeds_depth(nodes: &[Node], max: usize) -> bool {
@@ -80,12 +93,16 @@ pub(crate) fn flatten(nodes: &mut Vec<Node>, max: usize) -> bool {
                 });
             }
             Some(Node::Element(mut element)) => {
-                // At the limit: keep the leaves, hoist the elements.
-                let (hoisted, leaves): (Vec<Node>, Vec<Node>) =
+                // At the limit: keep the leaves, hoist the elements - or, out
+                // of an inert holder, drop them.
+                let (mut hoisted, leaves): (Vec<Node>, Vec<Node>) =
                     std::mem::take(&mut element.children)
                         .into_iter()
                         .partition(|child| matches!(child, Node::Element(_)));
                 element.children = leaves;
+                if is_inert_holder(&element) {
+                    hoisted.clear();
+                }
                 frame.placed.push(Node::Element(element));
                 for child in hoisted.into_iter().rev() {
                     frame.pending.push_front(child);

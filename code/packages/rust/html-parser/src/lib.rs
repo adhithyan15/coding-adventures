@@ -4813,6 +4813,11 @@ pub struct HtmlParser {
     cdata_diagnostic_permissions: Vec<bool>,
     current_token_emission_position: Option<SourcePosition>,
     needs_table_cell_fostered_nobr_adoption_repair: bool,
+    /// Elements dropped at the depth limit inside an inert holder and not yet
+    /// closed, counted by name. See [`Self::close_elements_at_depth`].
+    dropped_open: HashMap<String, usize>,
+    /// Whether the token in hand is a start tag that was dropped.
+    start_tag_dropped: bool,
 }
 
 impl Default for HtmlParser {
@@ -4850,6 +4855,8 @@ impl Default for HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
+            dropped_open: HashMap::new(),
+            start_tag_dropped: false,
         }
     }
 }
@@ -4923,6 +4930,8 @@ impl HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
+            dropped_open: HashMap::new(),
+            start_tag_dropped: false,
         }
     }
 
@@ -4979,6 +4988,8 @@ impl HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
+            dropped_open: HashMap::new(),
+            start_tag_dropped: false,
         }
     }
 
@@ -5163,6 +5174,17 @@ impl HtmlParser {
     }
 
     fn dispatch_token(&mut self, token: Token) {
+        self.start_tag_dropped = false;
+        // Once the `<template>` or `<datalist>` that held them has closed, the
+        // dropped elements are over too.
+        if !self.dropped_open.is_empty() && !self.has_open_inert_holder() {
+            self.dropped_open.clear();
+        }
+        // The text of a dropped element goes with it, so that a dropped
+        // `<script>` cannot turn into text of the element around it.
+        if !self.dropped_open.is_empty() && matches!(token, Token::Text(_)) {
+            return;
+        }
         self.bound_pending_formatting();
         self.process_initial_insertion_mode(&token);
         if self.process_document_tail_mode(&token) {
@@ -5182,14 +5204,21 @@ impl HtmlParser {
                         let is_frameset = name == "frameset";
                         // A new element may go at most one level below the
                         // current one, so make room for it first.
-                        self.close_elements_at_depth(self.options.limits.tree_depth());
+                        if !self.close_elements_at_depth(self.options.limits.tree_depth()) {
+                            self.drop_start_tag(name);
+                            return;
+                        }
                         self.append_start_tag(name, attributes, self_closing);
                         if is_frameset && !self.frameset_inserted.get() {
                             self.frameset_inserted
                                 .set(self.has_open_html_element("frameset"));
                         }
                     }
-                    Token::EndTag { name } => self.handle_end_tag(&name),
+                    Token::EndTag { name } => {
+                        if !self.consume_dropped_end_tag(&name) {
+                            self.handle_end_tag(&name);
+                        }
+                    }
                     Token::Comment(comment) => self.append_comment(comment),
                     Token::ProcessingInstruction { target, data } => {
                         self.append_processing_instruction(target, data)
@@ -5315,7 +5344,27 @@ impl HtmlParser {
     /// This bounds the *stack*, which bounds the work each token costs. The
     /// *tree* is bounded again in [`Self::bound_tree`], since formatting
     /// reconstruction and the adoption agency also add levels.
-    fn close_elements_at_depth(&mut self, depth: usize) {
+    ///
+    /// Inside a `<template>` or `<datalist>` nothing is closed to make room.
+    /// What such an element holds is inert — never rendered, never submitted —
+    /// and only its ancestry says so. Closing an element there could close the
+    /// holder itself, or unbalance its end tags, and the content that follows
+    /// would become live page content. So the answer is `false` and the caller
+    /// drops the new element:
+    ///
+    /// ```text
+    ///   limit reached inside <template>    <input>
+    ///   sibling placement (elsewhere)      template, input     <- now live
+    ///   drop (here)                        template            <- still inert
+    /// ```
+    fn close_elements_at_depth(&mut self, depth: usize) -> bool {
+        if self.open_elements.len() < depth && self.current_parent_path().len() < depth {
+            return true;
+        }
+        if self.has_open_inert_holder() {
+            self.report_depth_limit();
+            return false;
+        }
         let mut popped = false;
         while (self.open_elements.len() >= depth || self.current_parent_path().len() >= depth)
             && !self.open_elements.is_empty()
@@ -5326,6 +5375,77 @@ impl HtmlParser {
         if popped {
             self.report_depth_limit();
         }
+        true
+    }
+
+    /// Whether a `<template>` or `<datalist>` is open.
+    fn has_open_inert_holder(&self) -> bool {
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|open| open.element.is_some_and(depth::is_inert_holder))
+    }
+
+    /// Leave a start tag out of the tree. An element that would have stayed
+    /// open is counted, so that its own end tag closes it and not a real
+    /// element of the same name further out. A count per name, not a stack,
+    /// keeps each end tag a constant-time lookup.
+    fn drop_start_tag(&mut self, name: String) {
+        self.start_tag_dropped = true;
+        // Void elements have no end tag to wait for.
+        if !is_void_element(&name) {
+            let open = self.dropped_open.entry(name).or_insert(0);
+            *open = open.saturating_add(1);
+        }
+    }
+
+    /// Whether the end tag `name` goes no further because of the depth limit.
+    /// It does if it closes a dropped element. It also does if, inside a
+    /// `<template>` or `<datalist>`, it could only close something outside:
+    /// once the limit has closed or dropped elements, the one that would have
+    /// stopped such a tag may be gone. The `object` in
+    /// `<div><datalist><object></div>` keeps `</div>` from closing the list;
+    /// drop the `object` and nothing else would.
+    fn consume_dropped_end_tag(&mut self, name: &str) -> bool {
+        if let Some(open) = self.dropped_open.get_mut(name) {
+            *open -= 1;
+            if *open == 0 {
+                self.dropped_open.remove(name);
+            }
+            return true;
+        }
+        // An open element that keeps `</datalist>` from closing the list keeps
+        // doing so when it was dropped.
+        if name == "datalist"
+            && self
+                .dropped_open
+                .keys()
+                .any(|dropped| is_special_scope_boundary_element(dropped))
+        {
+            return true;
+        }
+        if !self.depth_limit_reported || matches!(name, "template" | "datalist") {
+            return false;
+        }
+        let open = self.open_elements.resolve(&self.document);
+        open.iter()
+            .position(|open| open.element.is_some_and(depth::is_inert_holder))
+            .is_some_and(|holder| {
+                !open[holder..]
+                    .iter()
+                    .any(|inside| inside.name() == Some(name))
+            })
+    }
+
+    /// Whether the start tag just dropped still needs the tokenizer switched to
+    /// its text mode. Its content must be read the same way as if it were kept,
+    /// or a `</template>` written inside a script would end the template.
+    /// Inside `<svg>` or `<math>` these names are ordinary elements.
+    fn dropped_html_start_tag(&self) -> bool {
+        self.start_tag_dropped
+            && self.current_namespace().is_none()
+            && !self.dropped_open.contains_key("svg")
+            && !self.dropped_open.contains_key("math")
     }
 
     /// Flatten whatever part of the tree is deeper than the limit.
@@ -5346,7 +5466,7 @@ impl HtmlParser {
             self.diagnostics.push(
                 ParserDiagnostic::new(
                     "tree-depth-limit",
-                    "elements past the depth limit were placed as siblings",
+                    "elements past the depth limit were placed as siblings, or dropped inside template and datalist",
                 )
                 .at_emission(self.current_token_emission_position),
             );
@@ -12250,11 +12370,12 @@ fn drain_parser_tokens(
         let next_context = if entered_cdata_section {
             Some(HtmlLexContext::cdata_section())
         } else if let Some(name) = start_tag_name {
-            (parser.current_namespace().is_none() && parser.current_element_is(&name))
-                .then(|| {
-                    HtmlLexContext::for_element_text_with_scripting(&name, parser.options.scripting)
-                })
-                .flatten()
+            ((parser.current_namespace().is_none() && parser.current_element_is(&name))
+                || parser.dropped_html_start_tag())
+            .then(|| {
+                HtmlLexContext::for_element_text_with_scripting(&name, parser.options.scripting)
+            })
+            .flatten()
         } else if resets_to_data {
             Some(HtmlLexContext::data())
         } else {

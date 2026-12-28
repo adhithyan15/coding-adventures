@@ -1,0 +1,1 @@
+- Past the depth limit, what a `template` or `datalist` holds stays inside it: elements that will not fit are dropped instead of being placed as siblings, so none of it becomes live page content.
