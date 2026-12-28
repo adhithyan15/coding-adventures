@@ -417,8 +417,9 @@ escapes it.
 A new composition package, `code/packages/typescript/test-bootstrap-cli`, on
 `typescript/cli-builder`, depending on `test-bootstrap`, which stays dependency-free (H7). The CLI
 and its whole closure take host interfaces as in-package mirrors (§6.1), and are tested from outside
-(§9.6). `test-bootstrap/bin/cli.mjs`, `src/cli_builder.ts` and `src/cli_spec.ts` (a private copy of
-the parser) are removed; [TF01b](TF01b-typescript-cli-runner.md) is updated then.
+(§9.6). `test-bootstrap` no longer has a command line: `bin/cli.mjs` is gone, and
+`src/cli_builder.ts` and `src/cli_spec.ts` (once a private copy of the parser) are empty modules.
+[TF01b](TF01b-typescript-cli-runner.md) describes the command. The table below maps the old entry.
 
 Three files: `cli.ts` (core: `plan(argv) → Plan`, `execute(plan, ports) → status`), `cli.host.ts`
 (grants and adapters), and the spec object passed to `new Parser(spec, argv)`.
