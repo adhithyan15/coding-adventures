@@ -123,9 +123,7 @@ fn connection_failures_are_typed() {
         Err(TcpTransportError::Connect(_))
     ));
     assert!(matches!(
-        BoardTcpTransport::<_, 96>::connect(
-            &TcpConfig::new(&endpoint).io_timeout(Duration::ZERO)
-        ),
+        BoardTcpTransport::<_, 96>::connect(&TcpConfig::new(&endpoint).io_timeout(Duration::ZERO)),
         Err(TcpTransportError::Configure(_))
     ));
     drop(listener);
@@ -203,8 +201,8 @@ fn a_disconnect_or_reset_is_an_error_and_reconnecting_recovers() {
         // client-facing `TransportError` folds together.
         for id in [1, 2] {
             let mut out = [0; 64];
-            let result = transport
-                .exchange_raw_frame_checked(&raw(FLAG_RESPONSE_REQUIRED, id), &mut out);
+            let result =
+                transport.exchange_raw_frame_checked(&raw(FLAG_RESPONSE_REQUIRED, id), &mut out);
             assert!(
                 matches!(
                     result,
@@ -257,10 +255,12 @@ fn use_after_close_and_oversized_requests_are_typed_errors() {
     })]);
     let mut transport = connect(&endpoint, PEER_PATIENCE);
     assert_eq!(
-        transport.send_raw_frame(&[1; 200]).map_err(|error| match error {
-            TcpTransportError::Stream(error) => error,
-            other => panic!("{other:?}"),
-        }),
+        transport
+            .send_raw_frame(&[1; 200])
+            .map_err(|error| match error {
+                TcpTransportError::Stream(error) => error,
+                other => panic!("{other:?}"),
+            }),
         Err(StreamTransportError::FrameTooLarge)
     );
     let socket = transport.stream_transport_mut().inner_mut();
@@ -331,7 +331,10 @@ fn a_client_session_survives_a_seeded_fault_schedule() {
             BoardVmClient::new(BoardTcpTransport::<_, 768>::from_stream(stream));
         for _ in 0..8 {
             if rng.below(6) == 0 {
-                let fault = [WriteStep::Error(ErrorKind::BrokenPipe), WriteStep::Accept(0)];
+                let fault = [
+                    WriteStep::Error(ErrorKind::BrokenPipe),
+                    WriteStep::Accept(0),
+                ];
                 let socket = client.transport_mut().stream_transport_mut().inner_mut();
                 socket.push_write(WriteStep::Accept(rng.below(6)));
                 socket.push_write(fault[rng.below(2)]);
@@ -359,10 +362,8 @@ fn a_client_session_survives_a_seeded_fault_schedule() {
 fn accepted_replies_always_match_the_request() {
     for case in 0..2_000u64 {
         let seed = SEED.wrapping_add(case);
-        let stream = FaultyStream::new().with_peer(board_peer(
-            SeededRng::new(seed),
-            Rc::new(Cell::new(false)),
-        ));
+        let stream = FaultyStream::new()
+            .with_peer(board_peer(SeededRng::new(seed), Rc::new(Cell::new(false))));
         let mut transport = BoardTcpTransport::<_, 768>::from_stream(stream);
         let mut out = [0; 512];
         for id in 1..=6 {

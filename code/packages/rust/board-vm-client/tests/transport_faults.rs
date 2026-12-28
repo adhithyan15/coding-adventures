@@ -14,6 +14,8 @@ use board_vm_client::{
 use board_vm_link_faults::{mutate, SeededRng};
 use board_vm_loopback::LoopbackBoard;
 
+type IsExpected = fn(&ClientError) -> bool;
+
 const SEED: u64 = 0xB0A2_C11E_0000_0001;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,9 +102,9 @@ fn client(seed: u64) -> Client {
 
 /// A valid module: blink pin 13.
 const BLINK_MODULE: [u8; 36] = [
-    0x42, 0x56, 0x4D, 0x31, 0x01, 0x01, 0x04, 0x00, 0x1A, 0x12, 0x0D, 0x12, 0x01, 0x40, 0x01,
-    0x20, 0x11, 0x40, 0x02, 0x13, 0xFA, 0x00, 0x40, 0x10, 0x20, 0x10, 0x40, 0x02, 0x13, 0xFA,
-    0x00, 0x40, 0x10, 0x30, 0xEC, 0x00,
+    0x42, 0x56, 0x4D, 0x31, 0x01, 0x01, 0x04, 0x00, 0x1A, 0x12, 0x0D, 0x12, 0x01, 0x40, 0x01, 0x20,
+    0x11, 0x40, 0x02, 0x13, 0xFA, 0x00, 0x40, 0x10, 0x20, 0x10, 0x40, 0x02, 0x13, 0xFA, 0x00, 0x40,
+    0x10, 0x30, 0xEC, 0x00,
 ];
 
 const CALLS: usize = 8;
@@ -119,9 +121,7 @@ fn call(client: &mut Client, which: usize) -> Result<(), ClientError> {
         3 => client.reset_vm(),
         4 => done(client.stop()),
         5 => done(client.blink_onboard_led(1, 4)),
-        6 => client
-            .upload_program(1, &BLINK_MODULE)
-            .map(|_| ()),
+        6 => client.upload_program(1, &BLINK_MODULE).map(|_| ()),
         _ => done(client.run(1, 0, 10, 0)),
     }
 }
@@ -131,7 +131,7 @@ fn call(client: &mut Client, which: usize) -> Result<(), ClientError> {
 #[test]
 fn transport_failures_keep_their_type() {
     let mut client = client(SEED);
-    let cases: [(Fault, fn(&ClientError) -> bool); 3] = [
+    let cases: [(Fault, IsExpected); 3] = [
         (Fault::Io, |e| {
             *e == ClientError::Transport(TransportError::Io)
         }),

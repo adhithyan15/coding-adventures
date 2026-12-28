@@ -42,7 +42,8 @@ struct FakeCdc {
 
 impl FakeCdc {
     fn script(&mut self, bytes: &[u8]) {
-        self.reads.extend(bytes.iter().map(|byte| Read::Byte(*byte)));
+        self.reads
+            .extend(bytes.iter().map(|byte| Read::Byte(*byte)));
     }
 
     fn written(&self) -> Vec<u8> {

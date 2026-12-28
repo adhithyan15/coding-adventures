@@ -171,10 +171,7 @@ fn a_full_transmit_buffer_waits_for_space_or_disconnect() {
         disconnect_at: 500,
         ..Default::default()
     });
-    assert_eq!(
-        cdc.write_packet(&[1]),
-        Err(UnoR4UsbCdcError::NotConnected)
-    );
+    assert_eq!(cdc.write_packet(&[1]), Err(UnoR4UsbCdcError::NotConnected));
 }
 
 /// `write` taking nothing, or claiming more than it was offered.

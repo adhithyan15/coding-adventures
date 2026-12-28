@@ -48,7 +48,9 @@ impl SciRegisters for FakeSci {
     }
 
     fn receive_data(&mut self) -> u8 {
-        self.data.pop_front().expect("read an empty receive register")
+        self.data
+            .pop_front()
+            .expect("read an empty receive register")
     }
 
     fn transmit_data(&mut self, byte: u8) {

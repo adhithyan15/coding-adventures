@@ -410,8 +410,9 @@ fn every_frame_in_noise_is_recovered_exactly_once() {
             bytes.extend(wire(&frame));
             sent.push(frame);
         }
-        let mut transport =
-            StreamTransport::<_, 96>::new(FaultyStream::with_read(&bytes).max_read(1 + rng.below(9)));
+        let mut transport = StreamTransport::<_, 96>::new(
+            FaultyStream::with_read(&bytes).max_read(1 + rng.below(9)),
+        );
         let mut received = Vec::new();
         let mut out = [0; 80];
         loop {

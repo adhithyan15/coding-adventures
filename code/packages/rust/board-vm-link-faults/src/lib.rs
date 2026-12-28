@@ -290,8 +290,8 @@ mod tests {
 
     #[test]
     fn writes_follow_their_script_and_the_peer_sees_whole_frames() {
-        let mut stream = FaultyStream::new()
-            .with_peer(|frame| vec![Step::Data(vec![frame.len() as u8])]);
+        let mut stream =
+            FaultyStream::new().with_peer(|frame| vec![Step::Data(vec![frame.len() as u8])]);
         stream.push_write(WriteStep::Accept(1));
         stream.push_write(WriteStep::Error(ErrorKind::BrokenPipe));
         stream.push_write(WriteStep::Accept(0));

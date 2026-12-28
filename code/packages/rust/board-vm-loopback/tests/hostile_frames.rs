@@ -67,7 +67,10 @@ fn damaged_frames_are_refused_and_the_board_keeps_answering() {
             _ => mutate::truncate(&good, at),
         };
         assert!(
-            matches!(handle(&mut board, &damaged), Err(LoopbackError::Protocol(_))),
+            matches!(
+                handle(&mut board, &damaged),
+                Err(LoopbackError::Protocol(_))
+            ),
             "seed {seed:#x}: {damaged:02x?}"
         );
         assert_still_answers(&mut board, "after damage");

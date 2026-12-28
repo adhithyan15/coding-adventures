@@ -22,8 +22,7 @@ use board_vm_protocol::{
     FLAG_RESPONSE_REQUIRED,
 };
 use board_vm_serial::{
-    touch_bootloader_with, BoardSerialTransport, SerialConfig, SerialControl,
-    SerialTransportError,
+    touch_bootloader_with, BoardSerialTransport, SerialConfig, SerialControl, SerialTransportError,
 };
 use board_vm_stream::StreamTransportError;
 
@@ -111,7 +110,9 @@ fn a_boot_banner_costs_at_most_one_exchange() {
         port_line(&mut transport).push(Step::Data(bytes));
         let first = exchange(&mut transport, 1);
         assert!(
-            first.as_ref().map_or(true, |bytes| decode_frame(bytes).is_err()),
+            first
+                .as_ref()
+                .map_or(true, |bytes| decode_frame(bytes).is_err()),
             "banner accepted: {first:?}"
         );
         port_line(&mut transport).push(Step::Data(reply(2)));
@@ -222,11 +223,7 @@ fn open(
     config: &SerialConfig,
     journal: &Journal,
 ) -> Result<BoardSerialTransport<FakePort, 96>, SerialTransportError> {
-    BoardSerialTransport::open_with(
-        config,
-        |_| Ok(FakePort(journal.clone())),
-        journal.sleeper(),
-    )
+    BoardSerialTransport::open_with(config, |_| Ok(FakePort(journal.clone())), journal.sleeper())
 }
 
 /// Control: remove the second `clear_buffers` in `open_with`.
@@ -326,8 +323,7 @@ fn random_port_behaviour_never_panics_and_always_recovers() {
     for case in 0..2_000u64 {
         let seed = SEED.wrapping_add(case);
         let mut rng = SeededRng::new(seed);
-        let mut transport =
-            Transport::from_stream(FaultyStream::new().max_read(1 + rng.below(8)));
+        let mut transport = Transport::from_stream(FaultyStream::new().max_read(1 + rng.below(8)));
         for id in 1..=4u16 {
             for _ in 0..rng.below(4) {
                 let step = match rng.below(4) {

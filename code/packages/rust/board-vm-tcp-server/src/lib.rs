@@ -1160,7 +1160,8 @@ mod adapter_unit_tests {
     fn blocking_adapter_write_enforces_response_bound_and_exact_bytes() {
         let (accepted, mut peer) = connected_pair();
         accepted.set_nonblocking(true).unwrap();
-        peer.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
         let mut stream = TcpDeviceByteStream::new(accepted, TcpServerConfig::default());
         assert_eq!(
             stream.write_all(&[0u8; 1025]),

@@ -36,8 +36,7 @@ fn descriptor() -> DeviceDescriptor<'static> {
 
 fn connect_peer(address: SocketAddr) -> TcpStream {
     let peer = TcpStream::connect_timeout(&address, PATIENCE).unwrap();
-    peer.set_write_timeout(Some(PATIENCE))
-        .unwrap();
+    peer.set_write_timeout(Some(PATIENCE)).unwrap();
     peer.set_read_timeout(Some(PATIENCE)).unwrap();
     peer
 }
@@ -1141,9 +1140,7 @@ mod p1_24_cases_3_4 {
         };
         assert_eq!(poll.background, None);
         assert_eq!(response_wire_bytes, 34);
-        crc_peer
-            .set_read_timeout(Some(PATIENCE))
-            .unwrap();
+        crc_peer.set_read_timeout(Some(PATIENCE)).unwrap();
         let mut crc_response = [0u8; 34];
         crc_peer.read_exact(&mut crc_response).unwrap();
         assert_eq!(

@@ -40,7 +40,10 @@ fn server() -> Server {
 fn next_event(server: &mut Server) -> ConnectionEvent {
     let deadline = Instant::now() + PATIENCE;
     loop {
-        let event = server.poll().expect("the server itself never fails").connection;
+        let event = server
+            .poll()
+            .expect("the server itself never fails")
+            .connection;
         if event != ConnectionEvent::Idle {
             return event;
         }
@@ -185,9 +188,8 @@ fn use_after_shutdown_is_a_typed_error_and_shutdown_repeats_safely() {
     server.shutdown().unwrap();
     server.shutdown().unwrap();
     server.retry_cleanup().unwrap();
-    let not_connected = |error: TcpServerError| {
-        matches!(error, TcpServerError::Listener(ErrorKind::NotConnected))
-    };
+    let not_connected =
+        |error: TcpServerError| matches!(error, TcpServerError::Listener(ErrorKind::NotConnected));
     assert!(not_connected(server.poll().unwrap_err()));
     assert!(not_connected(server.local_addr().unwrap_err()));
     let mut end = [0u8; 1];

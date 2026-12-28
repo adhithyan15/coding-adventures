@@ -31,10 +31,7 @@ fn the_stream_matches_a_bounded_model() {
         let (mut read, mut written) = (0, Vec::new());
         for _ in 0..40 {
             if rng.below(2) == 0 {
-                let expected = input
-                    .get(read)
-                    .copied()
-                    .ok_or(FixedStreamError::EndOfInput);
+                let expected = input.get(read).copied().ok_or(FixedStreamError::EndOfInput);
                 read += usize::from(expected.is_ok());
                 assert_eq!(stream.read_byte(), expected, "seed {seed:#x}");
             } else {
@@ -66,7 +63,10 @@ fn bad_sizes_from_the_caller_are_typed_errors() {
 }
 
 fn device() -> BoardVmDevice<'static, FakeHal, 64, 8, 4> {
-    BoardVmDevice::new(DeviceDescriptor::blink_mvp("fixed-faults", 1), FakeHal::new())
+    BoardVmDevice::new(
+        DeviceDescriptor::blink_mvp("fixed-faults", 1),
+        FakeHal::new(),
+    )
 }
 
 /// A frame cut short ends in `EndOfInput`; a response that does not fit is an
@@ -120,7 +120,11 @@ fn damaged_input_is_never_answered_as_a_ping() {
         }
         assert!(
             damaged.starts_with(&PING_WIRE)
-                || !endpoint.inner().written().windows(10).any(|w| w == PONG_WIRE),
+                || !endpoint
+                    .inner()
+                    .written()
+                    .windows(10)
+                    .any(|w| w == PONG_WIRE),
             "seed {seed:#x}: {damaged:02x?}"
         );
     }

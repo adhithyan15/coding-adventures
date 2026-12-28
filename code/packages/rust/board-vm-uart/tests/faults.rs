@@ -61,7 +61,10 @@ fn setup() -> (Endpoint, Device) {
     };
     (
         DeviceStreamEndpoint::new(UartByteStream::new(uart)),
-        BoardVmDevice::new(DeviceDescriptor::blink_mvp("uart-faults", 1), FakeHal::new()),
+        BoardVmDevice::new(
+            DeviceDescriptor::blink_mvp("uart-faults", 1),
+            FakeHal::new(),
+        ),
     )
 }
 
@@ -83,8 +86,8 @@ fn serve_ping(endpoint: &mut Endpoint, device: &mut Device) -> bool {
 #[test]
 fn a_line_error_is_reported_and_the_link_recovers() {
     for kind in [
-        ErrorKind::Other,       // overrun
-        ErrorKind::InvalidData, // framing
+        ErrorKind::Other,        // overrun
+        ErrorKind::InvalidData,  // framing
         ErrorKind::InvalidInput, // parity
     ] {
         for cut in 0..PING_WIRE.len() {
@@ -148,7 +151,10 @@ fn a_stuck_line_is_bounded_per_poll_and_recovers() {
         for _ in 0..50 {
             let before = line(&mut endpoint).read_calls();
             let result = endpoint.serve_available(&mut device);
-            assert!(line(&mut endpoint).read_calls() - before <= 65, "{result:?}");
+            assert!(
+                line(&mut endpoint).read_calls() - before <= 65,
+                "{result:?}"
+            );
             assert!(!matches!(result, Ok(DeviceStreamPoll::Served(_))) || level == 0);
         }
         *line(&mut endpoint) = FaultyStream::with_read(&[0]);
@@ -193,7 +199,10 @@ fn damaged_and_random_input_never_wedges_the_device() {
             "seed {seed:#x}: {damaged:02x?}"
         );
         let first = serve_ping(&mut endpoint, &mut device);
-        assert!(first || serve_ping(&mut endpoint, &mut device), "seed {seed:#x}");
+        assert!(
+            first || serve_ping(&mut endpoint, &mut device),
+            "seed {seed:#x}"
+        );
     }
 }
 
@@ -208,6 +217,9 @@ fn the_adapter_forwards_bytes_in_both_directions() {
     stream.write_all(&[1, 2, 3]).unwrap();
     stream.flush().unwrap();
     assert_eq!(stream.uart().line.written(), [1, 2, 3]);
-    stream.uart_mut().line.fail_next_flush(ErrorKind::BrokenPipe);
+    stream
+        .uart_mut()
+        .line
+        .fail_next_flush(ErrorKind::BrokenPipe);
     assert_eq!(stream.flush(), Err(ErrorKind::BrokenPipe));
 }
