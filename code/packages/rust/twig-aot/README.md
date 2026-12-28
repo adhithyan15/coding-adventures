@@ -252,3 +252,14 @@ comparison, the literal candidates were absent and the process returned 13.
 See [LANG46c](../../../specs/LANG46c-gc-root-origin-observations.md) for relative
 locations, controls and limits. This locates a retention mechanism in those
 traced invocations; the collector and original assertion are still unchanged.
+
+
+The focused Linux `gc_global_and_buffer_roots` reclamation test keeps its four
+native fixture images under Cargo's canonical target temporary root. It checks
+an unmodified Twig-source `(+ 20 22)` control returning 42, followed by the
+original IIR-built string cases returning 34, 13 and 34. Each retained image is
+validated as x86-64 ELF and compared byte for byte across its collected child
+wait before the result is read. The source control and IIR reclamation checks
+have distinct scopes; this does not establish frontend string reclamation,
+complete source coverage or package qualification. See
+[LANG46f](../../../specs/LANG46f-retained-gc-native-integration.md).
