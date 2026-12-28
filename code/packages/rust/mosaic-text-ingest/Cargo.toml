@@ -1,0 +1,20 @@
+[package]
+name = "mosaic-text-ingest"
+version = "0.1.0"
+edition = "2021"
+description = "One place that turns run-time text into a bounded, tagged value (UI97 brick 6)"
+license = "MIT"
+
+# `Origin` is the semantic tree's provenance tag, and `attaches_to_previous` is
+# its table of marks and joiners. Nothing else, and nothing from outside this
+# repository.
+[dependencies]
+mosaic-semantics = { path = "../mosaic-semantics" }
+
+[dev-dependencies]
+# In-repo property, fuzz and allocation harness (no third-party code).
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# In-repo SAT solver, circuit builder and DRAT checker, for the length bound.
+bit-blaster = { path = "../bit-blaster" }
+cdcl-sat = { path = "../cdcl-sat" }
+drat-check = { path = "../drat-check" }

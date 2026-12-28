@@ -11092,6 +11092,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-text-ingest"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_test_bootstrap",
+ "drat-check",
+ "mosaic-semantics",
+]
+
+[[package]]
 name = "mosaic-vm"
 version = "0.1.0"
 dependencies = [
