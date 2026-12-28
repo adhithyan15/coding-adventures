@@ -555,6 +555,11 @@ tables. One buffer is reserved lazily and charged by its full retained capacity;
 tight budgets use direct recording. Overflow and search completion flush marks
 in visit order. Only committed dead states can prune subsequent searches.
 
+The reference scan borrows its VM from the constructor result for the
+duration of one call. Even a scan that visits several lines keeps that one
+VM. A setup error returns before any visitor runs. The VM is dropped when
+the scan exits, including on visitor failure. Calls share no workspace.
+
 When memoization is disabled and no memo exists, setup skips the program's
 memo-eligibility walk. Existing memo state and enabled rules retain their
 eligibility/reset behavior. Workspace admission, fallible VM reservations,
