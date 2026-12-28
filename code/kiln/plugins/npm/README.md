@@ -267,6 +267,9 @@ Warrant file, no more and no fewer. Failures: `evidence-record`,
 `evidence-missing`, `evidence-below-floor`, `evidence-code-missing`,
 `evidence-code-unknown`. `ContractErrors` lists a contract's codes for the gate,
 and `EvidenceRemoved` says when a change drops the `property` or `fuzz` action
-a property test or a fuzz target. The records are printed by head's test code, so the floors are
+a property test or a fuzz target. It also names each base `property` test found
+in another action, and each base fuzz target found in another action (with or
+without the `fuzz target ` prefix) or left in `fuzz` without it, even when the
+counts are unchanged. Names are compared exactly. The records are printed by head's test code, so the floors are
 advisory, not a trust boundary, until base-built `pbt` and `fuzz` engines emit
 them (tracked follow-up "engine-emitted evidence records", KILN22 section 11).

@@ -1132,7 +1132,9 @@ And it reads **base's declarations** as well as head's:
     that has one is not removed.
 11. An action that carries floors (`property`, `fuzz`) is not removed or given
     another rule, `property` has no fewer tests and `fuzz` no fewer targets than
-    at base, whatever `removed_tests` says (slice 4b).
+    at base, whatever `removed_tests` says. No base `property` test name is in
+    another action at head, and no base fuzz target is in another action, or in
+    `fuzz` without its `fuzz target ` prefix (slice 4b, §8.2).
 12. The marker of a package that has a `property` or `fuzz` action at base is
     not removed (slice 4b).
 
@@ -1660,6 +1662,17 @@ are declared, so `validate` also refuses, in the one change that tries it:
   renamed or replaced target keeps the count;
 - fewer tests in `property` than base has (`evidence-removed`). One moved to
   `unit` counts as gone; a renamed one keeps the count;
+- a base `property` test name found in any other action's tests at head, even
+  with the count unchanged (`evidence-removed`, naming the test and both
+  actions);
+- a base fuzz target found elsewhere at head: in another action, with or
+  without the prefix, or in `fuzz` without it (`evidence-removed`). Names are
+  compared exactly, suites included, after removing that one prefix from the
+  test's own name. Case is not folded; a change of case already drops the base
+  name. Both name rules ask only where head has the name, so such a name lives
+  in one action only, and copying it elsewhere is refused too. A test moved
+  *and* renamed to a new name is not seen (CWE-693 remainder: no stronger than
+  weakening the body);
 - removing the marker of a package that has a `property` or `fuzz` action at
   base, whether or not it raises a floor (`evidence-marker-removed`);
 - removing a marker that has `evidence_floors` (`evidence-floor-lowered`), so

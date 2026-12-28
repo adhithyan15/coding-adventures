@@ -29,6 +29,7 @@ package npm
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -283,9 +284,15 @@ func targets(tests []string) int {
 // longer do.  The floors and the codes are judged only where they are declared,
 // so removing the action, or a fuzz target, would drop them; the gate refuses
 // both.  A removal is refused outright, however it is listed.  The same holds
-// for a property: one dropped, or moved to another action, has no case floor.
+// for a property: fewer of them than base has is refused.
 //
-// A replaced or renamed property or target keeps the count and passes.
+// A count alone is not enough: a test moved to another action, with a
+// placeholder put in its place, keeps the count and loses its floor.  So the
+// names are held too (movedEvidence).
+//
+// What passes is a property or target replaced or renamed where it was, to a
+// name the rules below do not match.  That is no stronger than weakening the
+// test's body, which nothing here can see.
 func (Pack) EvidenceRemoved(base, head map[string]kp.Declared) []string {
 	var out []string
 	for _, name := range evidenceActions {
@@ -300,6 +307,60 @@ func (Pack) EvidenceRemoved(base, head map[string]kp.Declared) []string {
 	}
 	if was, is := targets(base["fuzz"].Tests), targets(head["fuzz"].Tests); is < was {
 		out = append(out, "fuzz targets went from "+strconv.Itoa(was)+" to "+strconv.Itoa(is))
+	}
+	return append(out, movedEvidence(base, head)...)
+}
+
+// unmarked is a test's full name less the one targetPrefix that starts its own
+// name, so that "fuzz > fuzz target x" and "fuzz > x" are the same test.
+func unmarked(test string) string {
+	own := ownName(test)
+	return test[:len(test)-len(own)] + strings.TrimPrefix(own, targetPrefix)
+}
+
+// movedEvidence names each property test and fuzz target of base that head
+// declares somewhere it has no floor:
+//
+//	base has it in       head has it in                       refused
+//	property, "p"        any other action, "p"                 yes
+//	fuzz, "fuzz target t" any other action, either spelling    yes
+//	fuzz, "fuzz target t" fuzz, as plain "t"                   yes
+//	fuzz, "fuzz target t" fuzz, still "fuzz target t"          no
+//
+// Names are compared exactly, suites and all.  Case is not folded here: the
+// gate refuses a base test name that head no longer runs under that spelling.
+//
+// The rule asks only where head has the name, not whether base had it there
+// too.  Excusing that would let one change copy a name to another action and
+// the next one drop the original.  So these names are in one action only.
+func movedEvidence(base, head map[string]kp.Declared) []string {
+	var out []string
+	actions := make([]string, 0, len(head))
+	for action := range head {
+		actions = append(actions, action)
+	}
+	slices.Sort(actions)
+	for _, action := range actions {
+		for _, test := range base["property"].Tests {
+			if action != "property" && contains(head[action].Tests, test) {
+				out = append(out, "the property test "+strconv.Quote(test)+" of the property action is in the "+action+" action")
+			}
+		}
+		there := map[string]bool{}
+		for _, test := range head[action].Tests {
+			if action != "fuzz" || !isTarget(test) {
+				there[unmarked(test)] = true
+			}
+		}
+		for _, test := range base["fuzz"].Tests {
+			if isTarget(test) && there[unmarked(test)] {
+				where := "is in the " + action + " action"
+				if action == "fuzz" {
+					where = `is in the fuzz action without "` + targetPrefix + `"`
+				}
+				out = append(out, "the fuzz target "+strconv.Quote(test)+" of the fuzz action "+where)
+			}
+		}
 	}
 	return out
 }

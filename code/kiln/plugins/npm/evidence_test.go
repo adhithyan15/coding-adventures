@@ -262,11 +262,48 @@ func TestCWE693_RemovedEvidenceIsNamed(t *testing.T) {
 	// A property dropped or moved to another action, however many remain.
 	two := map[string]kp.Declared{"property": test("p", "q")}
 	moved := map[string]kp.Declared{"property": test("p"), "unit": test("q")}
-	if got := (Pack{}).EvidenceRemoved(two, moved); len(got) != 1 || got[0] != "property tests went from 2 to 1" {
+	if got := (Pack{}).EvidenceRemoved(two, moved); len(got) != 2 || got[0] != "property tests went from 2 to 1" {
 		t.Error(got)
 	}
 	// A package that never had them loses nothing.
 	if got := (Pack{}).EvidenceRemoved(nil, base); got != nil {
 		t.Error(got)
 	}
+}
+
+// CWE-693: a placeholder in a moved test's place keeps every count, so the
+// names are held too.
+func TestCWE693_AMovedPropertyOrTargetIsNamed(t *testing.T) {
+	test := func(tests ...string) kp.Declared { return kp.Declared{Rule: ruleTest, Tests: tests} }
+	const real, moving = "s > real property", "fuzz > fuzz target real"
+	base := map[string]kp.Declared{"property": test(real), "fuzz": test(moving, plain), "unit": test("u")}
+	head := func(property, fuzz, unit kp.Declared) map[string]kp.Declared {
+		return map[string]kp.Declared{"property": property, "fuzz": fuzz, "unit": unit}
+	}
+	check := func(got []string, want ...string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("got %q, wanted %q", got, want)
+		}
+	}
+	// A property moved to unit, a placeholder in its place.
+	check(Pack{}.EvidenceRemoved(base, head(test("s > placeholder"), base["fuzz"], test("u", real))),
+		`the property test "s > real property" of the property action is in the unit action`)
+	// Copied there, not yet moved.
+	check(Pack{}.EvidenceRemoved(base, head(base["property"], base["fuzz"], test("u", real))),
+		`the property test "s > real property" of the property action is in the unit action`)
+	// A target renamed without its prefix, moved or left where it was.
+	const named = `the fuzz target "fuzz > fuzz target real" of the fuzz action `
+	for _, spelling := range []string{"fuzz > real", moving} {
+		check(Pack{}.EvidenceRemoved(base, head(base["property"], test("fuzz > fuzz target dummy", plain), test("u", spelling))),
+			named+"is in the unit action")
+	}
+	check(Pack{}.EvidenceRemoved(base, head(base["property"], test("fuzz > fuzz target dummy", "fuzz > real", plain), base["unit"])),
+		named+`is in the fuzz action without "fuzz target "`)
+	// Exactly one prefix is stripped, suites are kept and case is not folded.
+	for _, other := range []string{"real", "fuzz > fuzz target fuzz target real", "fuzz > Real", "S > real property"} {
+		check(Pack{}.EvidenceRemoved(base, head(base["property"], base["fuzz"], test("u", other))))
+	}
+	// A genuinely new property and target, with nothing moved.
+	check(Pack{}.EvidenceRemoved(base, head(test(real, "s > new property"), test(moving, plain, "fuzz > fuzz target new"), test("u", "new unit"))))
 }

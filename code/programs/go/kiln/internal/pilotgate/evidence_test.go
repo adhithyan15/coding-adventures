@@ -197,3 +197,53 @@ func TestCWE693_AMarkerOfAPackageWithEvidenceIsNotRemoved(t *testing.T) {
 	delete(head, markerAt)
 	refused(t, validate(t, head, repository(t)), "evidence-marker-removed", "is not removed")
 }
+
+// swapped moves the first test of an action that starts with prefix to unit
+// under the name as(test), and declares placeholder in its place, so that no
+// count changes.  It returns the test's old name.
+func swapped(t *testing.T, tr tree, action, prefix, placeholder string, as func(string) string) string {
+	t.Helper()
+	var test string
+	redeclare(t, tr, action, func(value map[string]any) {
+		tests := value["tests"].([]any)
+		at := slices.IndexFunc(tests, func(x any) bool { return strings.HasPrefix(x.(string), prefix) })
+		test = tests[at].(string)
+		value["removed_tests"] = append(value["removed_tests"].([]any), test)
+		tests[at] = placeholder
+	})
+	redeclare(t, tr, "unit", func(value map[string]any) {
+		value["tests"] = append(value["tests"].([]any), as(test))
+	})
+	return test
+}
+
+// CWE-693: a move that keeps every count is refused by name.
+func TestCWE693_AMovedPropertyOrTargetIsRefused(t *testing.T) {
+	same := func(s string) string { return s }
+	plain := func(s string) string { return strings.Replace(s, "fuzz target ", "", 1) }
+	for _, c := range []struct {
+		action, prefix, placeholder string
+		as                          func(string) string
+	}{
+		{"property", "weakness emulation > ", "weakness emulation > placeholder", same},
+		{"fuzz", "fuzz campaigns > fuzz target ", "fuzz campaigns > fuzz target placeholder", plain},
+	} {
+		head := repository(t)
+		test := swapped(t, head, c.action, c.prefix, c.placeholder, c.as)
+		v := validate(t, head, repository(t))
+		refused(t, v, "evidence-removed", `"`+test+`" of the `+c.action+" action is in the unit action")
+		for _, f := range v.Failures {
+			if f.Code != "evidence-removed" {
+				t.Error("only the names should be refused:", f)
+			}
+		}
+	}
+	// A new property, with nothing moved, passes.
+	head := repository(t)
+	redeclare(t, head, "property", func(value map[string]any) {
+		value["tests"] = append(value["tests"].([]any), "weakness emulation > a new property")
+	})
+	if v := validate(t, head, repository(t)); len(v.Failures) != 0 {
+		t.Error(v.Failures)
+	}
+}

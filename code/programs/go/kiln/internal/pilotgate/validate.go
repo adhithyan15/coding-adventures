@@ -19,8 +19,8 @@ package pilotgate
 //	      declared test stands for, or an error code base states and head's
 //	      copy does not
 //	 10   an evidence floor lowered or dropped, or a marker with one removed
-//	 11   the property or fuzz action removed, or fewer property tests or fuzz
-//	      targets
+//	 11   the property or fuzz action removed, fewer property tests or fuzz
+//	      targets, or one of them moved elsewhere by name
 //	 12   the marker of a package with such an action removed
 
 import (

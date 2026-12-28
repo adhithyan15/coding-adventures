@@ -37,8 +37,11 @@ starts `fuzz target `, then the class. Kiln's judge holds each property to
 1,000 cases and each target to 20,000 iterations and 1,000 accepted inputs, and
 requires every code of the Warrant file, from records the tests print. The
 gate also refuses fewer property tests or fuzz targets than at base, removing
-either action, and removing this package's Kiln marker
-(CWE-693; KILN22 slice 4b). It cannot tell a false record from a true one, so
+either action, and removing this package's Kiln marker. It refuses a property
+test name or fuzz target that turns up in another action, or a target that
+loses its prefix, even when the counts are unchanged
+(CWE-693; KILN22 slice 4b). It does not see a test moved and renamed at once.
+It cannot tell a false record from a true one, so
 the floors are advisory, not a trust boundary, until base-built `pbt` and
 `fuzz` engines emit the records (tracked follow-up "engine-emitted evidence
 records", KILN22 section 11).

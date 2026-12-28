@@ -330,7 +330,8 @@ actions: `"evidence_floors": {"cases": 2000}` (also `iterations`, `accepted`).
 (`evidence-floor-lowered`), or that takes an error code out of a package's
 Warrant contract (`contract-error-removed`). It also refuses removing the
 `property` or `fuzz` action, a property test or a fuzz target
-(`evidence-removed`), the marker of a package with either action
+(`evidence-removed`), moving a property test or fuzz target to another action
+by name (also `evidence-removed`, whatever the counts), the marker of a package with either action
 (`evidence-marker-removed`), a marker
 with floors (`evidence-floor-lowered`), or the contract from `unit` or
 `property` (`contract-undeclared`) (KILN22 slice 4b).
