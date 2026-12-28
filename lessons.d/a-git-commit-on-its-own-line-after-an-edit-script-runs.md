@@ -33,3 +33,9 @@ traceback showed in the output. The commit was still local, and
    is set. The sibling lesson on `&&` chains covers this.
 3. Read the output before trusting the commit: `git show --stat HEAD` must
    list every file the message claims.
+
+A later investigation filled a generated lesson but left its trailing template
+placeholder. Validation correctly failed; newline-separated commit and warehouse
+push commands still ran. The placeholder was removed in a new commit because
+the first was already public. Gate the commit explicitly on validation, inspect
+newly generated files through their final line, and never amend a pushed mistake.

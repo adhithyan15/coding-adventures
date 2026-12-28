@@ -17,4 +17,3 @@ silently exclude the reformatted rows, call all changed lines covered, or add
 metric-only tests. The corrected offline audit retained the inherited gap and
 independently reconstructed all source row counts and native profile identities.
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
