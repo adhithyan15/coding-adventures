@@ -1,8 +1,9 @@
 # UI97 — The first Mosaic cutover: one small screen, and the bricks under it
 
-**Status:** Draft for owner review, 2026-12-28; revised the same day after an
-independent plan check (§10). Nothing here is implemented. The recommendation
-in §3.5 and the questions in §8 are open.
+**Status:** Accepted, 2026-12-28. The owner approved all six decisions in §8
+("Approve all six"). Specification only: nothing here is implemented. §10
+records the revision made after an independent plan check; §11 lists the
+bricks as issue titles.
 **Number:** UI97, the next free number after
 [UI96](UI96-fake-platforms-and-host-ports.md).
 **Builds on:**
@@ -19,7 +20,7 @@ semantic tree, agents),
 gate).
 **Evidence:** read from `origin/main` at `0e2a2ffcb5b` on 2026-12-28, plus two
 pushed branches that are not on main (§5.1). Nothing was built or run for this
-draft. Where a claim was not checked, the text says so.
+spec. Where a claim was not checked, the text says so.
 
 ---
 
@@ -193,7 +194,9 @@ says "A window stage does not pass without its provider", meaning the
 accessibility provider. So the smallest honest native target is a whole
 stage of UI96, which is why it is stage 2 here and not a rival candidate.
 
-### 3.5 Recommendation: Candidate A, the Code 39 Visualizer, in two stages
+### 3.5 The choice: Candidate A, the Code 39 Visualizer, in two stages
+
+Accepted by the owner on 2026-12-28 (§8, Q1).
 
 Reasons, in order of weight:
 
@@ -239,9 +242,9 @@ committed as an observation; every other row is automated.
 
 | # | Check |
 |---|---|
-| D1 | `code/programs/typescript/code39-visualizer` is deleted, in its own commit, after one green deploy from the new build (Q6). Its history stays in git. |
+| D1 | `code/programs/typescript/code39-visualizer` is deleted, in its own commit, after one green deploy from the new build (decision Q6). Its history stays in git. |
 | D2 | `deploy-code39.yml` builds the page from `code/programs/mosaic/code39-visualizer` and no longer lists any TypeScript package in its path filter. |
-| D3 | The **deploy build** runs no `npm install`, `npm ci` or `npx`, and no `package-lock.json` is in its inputs (238 lock entries today). The step fails if a `node_modules` directory exists when it ends. The deployed page requests no React, no Vite runtime and no Lattice compiler. Test-only tools are counted separately (Q2). |
+| D3 | The **deploy build** runs no `npm install`, `npm ci` or `npx`, and no `package-lock.json` is in its inputs (238 lock entries today). The step fails if a `node_modules` directory exists when it ends. The deployed page requests no React, no Vite runtime and no Lattice compiler. Test-only tools, such as the browser runner of brick 40, are outside D3 (decision Q2). |
 | D4 | `web-app-scaffold-generator` no longer offers the `electron-wrapper` template, and the Electron exit ratchet (UI93 slice 1) is live with today's set. |
 | D5 | The product record and any link to the old page point at the new one. |
 
@@ -428,10 +431,10 @@ publishing needs:
 | 34 | Picture as HTML boxes | Each bar is a positioned `div` sized through `setStyleText`, under a box budget, inside one element that carries the text alternative | `mosaic-kit-dom` | M | 33 | switch |
 | 35 | `mosaic-emit-web` | A printer that writes generated code against the TypeScript kit and imports nothing else (UI96 F1) | new crate `code/packages/rust/mosaic-emit-web`; `mosaic-compile` | M | 32 | switch |
 | 36 | The scene on the wire | The bars cross the `mosaic-app-wasm` JSON wire as a bounded list of rectangles, decoded by a bounded parser | `code39-mosaic-app`, `mosaic-kit-dom` | S | 28, 34 | switch |
-| 37 | JavaScript without npm | The deploy build makes browser-ready modules with no npm step: generated code is emitted as plain ES modules, and the kit's JavaScript is a committed, drift-checked build output (Q2) | `mosaic-emit-web`, the three TypeScript kit packages, their `BUILD` files | M | 33, 35 | switch |
+| 37 | JavaScript without npm | The deploy build makes browser-ready modules with no npm step: generated code is emitted as plain ES modules, and the kit's JavaScript is a committed, drift-checked build output (decision Q2) | `mosaic-emit-web`, the three TypeScript kit packages, their `BUILD` files | M | 33, 35 | switch |
 | 38 | Browser adapter | `DomPort` over a real DOM, at the application boundary (BR04 B6, #22466) | new adapter package beside `dom-port` | M | X8 | switch |
 | 39 | Static web shell | `index.html`, the modules and the wasm core, with a content security policy and no bundler | `code/programs/mosaic/code39-visualizer/host/web` | M | 30, 36, 37, 38 | switch |
-| 40 | Browser lane | The screen vectors and the PF02a geometry gate run against the built page in a real browser, with one pinned, test-only runner (Q2) | the screen package's tests | M | 39 | switch |
+| 40 | Browser lane | The screen vectors and the PF02a geometry gate run against the built page in a real browser, with one pinned, test-only Playwright, reused (decision Q2) | the screen package's tests | M | 39 | switch |
 | 41 | PF02 acceptance | The built route passes PF02 and PF02a | the screen package's `BUILD` | S | 40 | switch |
 | 42 | The switch | Deploy from Mosaic at the same URL; then delete the React app in its own commit; fix links | `deploy-code39.yml`, `code/programs/typescript/code39-visualizer` | S | 2, 26, 31, 41 | switch |
 | 43 | Publish-gate files | Weakness matrix, fault plan, accessibility report and agent-parity report for each new crate and package | each new crate | M | 42 | publish |
@@ -448,8 +451,8 @@ the web leg (32 to 40).
 decision since then is no new global CI checks. So the ratchet runs as a
 package-local test of the policy script, and its repository-wide pass runs in
 the reconciliation step on main builds that PR #23955 adds. That is why brick
-1 needs X5, and it amends UI93 slice 1. Whether a main-only reconciliation
-step counts as a global check is Q5.
+1 needs X5, and it amends UI93 slice 1. The owner decided that a main-only
+reconciliation step is not a global check (decision Q5).
 
 ### 5.3 Stage 2 bricks
 
@@ -496,12 +499,13 @@ Four facts shaped bricks 32 to 40. Each was a mistake in the first draft.
    (brick 35) that builds nodes one by one and never sets markup, which is
    where BR04 B7 is heading anyway.
 3. **`typescript` is an npm package.** D3 is only true if the deploy build
-   needs no compiler from npm (brick 37, Q2).
+   needs no compiler from npm. So the kit's JavaScript is a committed,
+   drift-checked build output (brick 37, decision Q2).
 4. **Only three places have a browser runner.** Playwright is present in
    `code/programs/typescript/todo-app`,
    `code/programs/typescript/visicalc/release-tests` and `code/sites/blog`.
-   Brick 40 must reuse one pinned runner, test-only, and not add another
-   (Q2).
+   Brick 40 reuses one pinned Playwright, test-only, and adds no other
+   runner (decision Q2).
 
 ### 5.5 Contract, showcase and tests for each brick
 
@@ -578,8 +582,8 @@ issue is worked.
 
 ## 6. Gaps this target exposes
 
-None of these issues exists yet. The titles are proposals. No issue was
-created for this draft.
+None of these issues exists yet. The titles are proposals, repeated in §11.
+No issue was created for this spec.
 
 ### 6.1 Mosaic language
 
@@ -627,7 +631,7 @@ created for this draft.
   size L, with its own spec.
 - **Barcode text labels.** The old page already turns them off
   (`includeHumanReadableText: false` in `App.tsx`). Scenes here are
-  rectangles only (Q3).
+  rectangles only (decision Q3).
 - **Engram.** UI93 owns it. This spec changes one line of it (brick 1).
 - **Anything with storage, files, clipboard, navigation or lifecycle.** The
   second target should be chosen to force exactly one of these, most likely
@@ -648,18 +652,24 @@ created for this draft.
 
 ---
 
-## 8. Open questions for the owner
+## 8. Decisions (owner, 2026-12-28)
 
-Most consequential first.
+The owner approved all six recommendations on 2026-12-28 ("Approve all six").
+Each row is now a decision.
 
-| # | Question | Recommendation |
+| # | Decided | Consequence for the bricks |
 |---|---|---|
-| Q1 | **The order of the two stages.** Stage 1 (web, 41 switch-critical bricks) puts none of the Rust `Kit` in front of a real host. Stage 2 (a macOS window, 11 bricks) does. Engine text and input (bricks 49, 50) are needed for any window, so the cost a window adds on top is bricks 51 to 54: three M and one S. Do the web switch first with stage 2 committed behind it, or hold the switch until the window also passes? | Web switch first, stage 2 committed in this spec, with the engine bricks 45 to 48 started in parallel as soon as brick 15 lands. Holding the switch would delay the first removal of an old path by 11 bricks for no gain in what stage 1 itself tests. |
-| Q2 | **What "zero npm" covers.** D3 can be made true for the deploy build. But the kit is TypeScript, whose compiler comes from npm, and a real-browser test needs a runner; Playwright is present in three places only. May (a) the kit's JavaScript be a committed, drift-checked build output, and (b) one pinned, test-only Playwright be reused for the browser lane? | Yes to both. D3 then means: the deploy build and the deployed page use nothing from npm. A repository-owned type stripper and a repository-owned browser driver are filed as gaps (§6.3), not built now. |
-| Q3 | **The barcode on the web.** `DomPort` cannot create SVG or canvas. Draw the bars as positioned HTML boxes now, with no text labels, and treat an SVG subset in `DomPort` as a later security redesign? | Yes. A barcode is rectangles, and the old page already hides the label. |
-| Q4 | **Serde.** A new app core written the usual way would be the seventh that depends on Serde. Make this the first Serde-free core, over `bounded-json`, at the cost of one extra M brick (27)? | Yes. The wire for this app is one string in and a few values out, so it is the cheapest place to prove the seam, and every later core can use it. |
-| Q5 | **Does a main-only reconciliation step count as a "global CI check"?** Brick 1's repository-wide pass, and W1's, run in the reconciliation step on main builds that PR #23955 adds, not on pull requests. | No, it does not count: it blocks no pull request and is the place the standing decision names. If the owner says it does count, brick 1 becomes a package-local test only and loses its repository-wide pass. |
-| Q6 | **The switch itself.** Keep the same GitHub Pages URL? And is rollback "revert the deploy commit", with the React app deleted only after one green deploy from the new build? | Yes to both. The same URL keeps every existing link. Deleting in a second commit keeps a one-step rollback for as long as it is needed. |
+| Q1 | **The web switch goes first, and stage 2 is committed behind it.** The switch does not wait for the macOS window. | Stage 1 is done at brick 42. Engine bricks 45 to 48 start in parallel as soon as brick 15 lands. Stage 2 (bricks 45 to 55) is owed, not optional: it is the first real host for the Rust `Kit`. |
+| Q2 | **"Zero npm" means the deploy build and the deployed page.** The kit's JavaScript is a committed, drift-checked build output, and one pinned, test-only Playwright is reused for the browser lane. | D3 is checked on the deploy build only. Brick 37 commits the JavaScript and checks drift. Brick 40 reuses an existing Playwright and adds no runner. A repository-owned type stripper and browser driver stay as filed gaps (§6.3). |
+| Q3 | **The barcode on the web is positioned HTML boxes, with no text labels.** | Brick 34 draws through `setStyleText`. Scenes are rectangles only (bricks 11, 36). An SVG subset in `DomPort` is a later security redesign, size L, with its own spec (§7). |
+| Q4 | **`code39-mosaic-app` is the first Serde-free app core**, over `bounded-json`. | Brick 27 builds the seam and brick 28 uses it. Brick 28's dependency scan must show no Serde. |
+| Q5 | **A main-only reconciliation step is not a global CI check.** | Brick 1's repository-wide pass runs in the reconciliation step that PR #23955 adds, so brick 1 needs X5. No `ci.yml` step is added, which amends UI93 slice 1. |
+| Q6 | **The page keeps its GitHub Pages URL. Rollback is reverting the deploy commit.** The React app is deleted only after one green deploy from the new build. | Brick 42 is two commits: the deploy change, then the deletion (D1). P1 and P2 must be green before the second. |
+
+Decided in the text and not asked: the screen drops the renderer toggle and
+keeps one "Reset to example" button (§3.5); the two tables use `RecordList`
+and the record slot type is filed as a gap (§6.1); the two unreleased
+Electron wrappers stay under UI93's decisions D5 and D9 (§7).
 
 ---
 
@@ -700,3 +710,98 @@ Most consequential first.
 | A7 has no exception; A2 and A6 are marked manual | an escape hatch in a done row is not a done row |
 | Brick 1 needs X5 | the reconciliation step it uses is added by PR #23955 |
 | Facts corrected: X3 and X4 are pushed; 22 `mosaic-pkg-*` packages; 11 manifests name Serde | stale in the first draft |
+
+---
+
+## 11. Tracking
+
+No issue was created for this spec. These are the titles to file, one per
+brick, then one per gap of §6. Each brick issue should carry the `mosaic`
+label and its size, and link back to this spec.
+
+### 11.1 Bricks
+
+| Issue title | Size | Path |
+|---|---|---|
+| `UI97 brick 1: Electron exit ratchet` | S | switch |
+| `UI97 brick 2: Scaffold without Electron` | S | switch |
+| `UI97 brick 3: MosaicBook Kernel section` | M | switch |
+| `UI97 brick 4: Kit: Text and Heading` | S | switch |
+| `UI97 brick 5: Kit: Column, Row, Group` | S | switch |
+| `UI97 brick 6: mosaic-text-ingest` | S | switch |
+| `UI97 brick 7: Kit: HostInput, one line` | M | switch |
+| `UI97 brick 8: Agent sets text` | M | switch |
+| `UI97 brick 9: Kit: Status and Alert` | S | switch |
+| `UI97 brick 10: Kit: List and ListItem` | S | switch |
+| `UI97 brick 11: Kit: Picture` | M | switch |
+| `UI97 brick 12: Platform profiles` | S | switch |
+| `UI97 brick 13: scene slot and Picture in the roster` | S | switch |
+| `UI97 brick 14: mosaic-emit-native, base` | M | switch |
+| `UI97 brick 15: mosaic-emit-native, widened` | M | switch |
+| `UI97 brick 16: Checker: contrast and large text` | M | switch |
+| `UI97 brick 17: Text atoms` | S | switch |
+| `UI97 brick 18: Button` | S | switch |
+| `UI97 brick 19: Field and Input` | S | switch |
+| `UI97 brick 20: Alert as a status line` | S | switch |
+| `UI97 brick 21: RecordList` | S | switch |
+| `UI97 brick 22: Picture component` | S | switch |
+| `UI97 brick 23: Surface` | M | switch |
+| `UI97 brick 24: Inject the text measurer` | M | switch |
+| `UI97 brick 25: code39 to the bar` | M | publish |
+| `UI97 brick 26: Parity corpus` | S | switch |
+| `UI97 brick 27: A Serde-free core seam` | M | switch |
+| `UI97 brick 28: code39-mosaic-app` | M | switch |
+| `UI97 brick 29: MosaicBook shows screens` | S | switch |
+| `UI97 brick 30: The screen` | S | switch |
+| `UI97 brick 31: Screen vectors` | S | switch |
+| `UI97 brick 32: TypeScript kit contract` | M | switch |
+| `UI97 brick 33: Kit over DomPort` | M | switch |
+| `UI97 brick 34: Picture as HTML boxes` | M | switch |
+| `UI97 brick 35: mosaic-emit-web` | M | switch |
+| `UI97 brick 36: The scene on the wire` | S | switch |
+| `UI97 brick 37: JavaScript without npm` | M | switch |
+| `UI97 brick 38: Browser adapter` | M | switch |
+| `UI97 brick 39: Static web shell` | M | switch |
+| `UI97 brick 40: Browser lane` | M | switch |
+| `UI97 brick 41: PF02 acceptance` | S | switch |
+| `UI97 brick 42: The switch` | S | switch |
+| `UI97 brick 43: Publish-gate files` | M | publish |
+| `UI97 brick 44: Stage 1 report` | S | after |
+| `UI97 brick 45: Engine inventory` | S | stage 2 |
+| `UI97 brick 46: Layout crates toward the bar` | M | stage 2 |
+| `UI97 brick 47: Engine: tree and layout` | M | stage 2 |
+| `UI97 brick 48: Engine: scene and software pixels` | M | stage 2 |
+| `UI97 brick 49: Engine: text` | M | stage 2 |
+| `UI97 brick 50: Engine: input and focus` | M | stage 2 |
+| `UI97 brick 51: Metal drawing` | M | stage 2 |
+| `UI97 brick 52: The window` | M | stage 2 |
+| `UI97 brick 53: NSAccessibility provider` | M | stage 2 |
+| `UI97 brick 54: VoiceOver and the agent in the window` | S | stage 2 |
+| `UI97 brick 55: Stage 2 report` | S | stage 2 |
+
+### 11.2 Gaps
+
+A gap that a brick closes names the brick. A gap with no brick is work this
+spec does not schedule.
+
+| Issue title | Closed by |
+|---|---|
+| `Mosaic: a scene slot type and a Picture kernel primitive for app-supplied drawings` | bricks 11, 13 |
+| `Mosaic: record slot type (list of named, typed fields)` | not scheduled |
+| `Mosaic: Picture and Image require a text alternative at compile time` | bricks 11, 13 |
+| `Mosaic: Status and Alert primitives with live-region semantics` | brick 9 |
+| `Mosaic: HostInput declares a maximum length that every backend enforces` | brick 7 |
+| `mosaic-text-ingest: one bounded, tagged path for run-time text values` | brick 6 |
+| `mosaic-agent: bounded text argument for SetValue, under a grant` | brick 8 |
+| `paint-instructions: a scene budget (node count, finite coordinates, total area)` | brick 11 |
+| `barcode-layout-1d: take the font resolver as a parameter; drop text-native` | brick 24 |
+| `mosaic-app-runtime: a Serde-free core seam over bounded-json` | brick 27 |
+| `DomPort: a reviewed SVG subset for app-supplied drawings (security design)` | not scheduled |
+| `MosaicBook: a Kernel section rendered from the recording kit, one entry per Kit primitive` | brick 3 |
+| `mosaic-platform-profiles: windows-desktop, mac-desktop and qt-desktop` | brick 12 |
+| `Mosaic web: a static shell with no bundler and no npm install` | brick 39 |
+| `TypeScript packages: a browser build that needs no npm compiler` | not scheduled (brick 37 commits the output instead) |
+| `Browser tests: one pinned, test-only runner shared by every package` | not scheduled (brick 40 reuses one) |
+| `mosaic-compile: do not link Cairo unless the paint backend is asked for` | not scheduled |
+| `UI95: where kernel primitive contracts live` | brick 4 proposes a path |
+| `web-app-scaffold-generator: retire the electron-wrapper template` | brick 2 |
