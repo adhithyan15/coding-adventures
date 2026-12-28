@@ -17,15 +17,10 @@ linear-time string scanning.
 from __future__ import annotations
 
 import json
-import os
-import stat
 from collections.abc import Callable, Iterable, Mapping, Sized
 from dataclasses import dataclass, field, replace
-from functools import partial
-from importlib import import_module
 from math import isfinite
 from numbers import Integral, Real
-from pathlib import Path
 from typing import Literal, Protocol
 
 from musical_instruments import (
@@ -70,16 +65,6 @@ MAX_SAMPLE_RATE_HZ: float = 192_000.0
 MAX_SAMPLE_COUNT: int = 16_777_216
 MAX_DURATION_SECONDS: float = 600.0
 MAX_PPQ: int = 100_000
-_WINDOWS_RESERVED_DEVICES: frozenset[str] = frozenset(
-    {
-        "CON",
-        "PRN",
-        "AUX",
-        "NUL",
-        *(f"COM{i}" for i in range(1, 10)),
-        *(f"LPT{i}" for i in range(1, 10)),
-    }
-)
 
 DEFAULT_TEMPO_BPM: float = 120.0
 DEFAULT_METER: str = "4/4"
@@ -579,101 +564,6 @@ def _safe_round_sample(seconds: Real, rate: Real) -> int:
     if val > MAX_SAMPLE_COUNT:
         return MAX_SAMPLE_COUNT
     return int(round(val))
-
-
-# ---------------------------------------------------------------------------
-# The injected host port for score files
-# ---------------------------------------------------------------------------
-#
-# The path loaders ask the host exactly two questions that a test cannot set up
-# portably with real files: "is this path a link?" and "what does the open
-# descriptor look like?".  Both are named in one narrow interface, so a caller
-# (or a test) supplies its own instead of anyone changing ``os`` at runtime.
-
-
-class ScoreFileSystem(Protocol):
-    """The filesystem questions ``parse_score_file`` and friends ask."""
-
-    def is_link(self, path: Path) -> bool: ...
-    def fstat(self, fd: int) -> os.stat_result: ...
-
-
-class HostScoreFileSystem:
-    """``ScoreFileSystem`` backed by the real operating system.
-
-    ``isjunction`` is the Windows junction predicate.  It defaults to
-    ``os.path.isjunction`` where this Python has it.
-    """
-
-    def __init__(self, isjunction: Callable[[Path], bool] | None = None) -> None:
-        self._isjunction = (
-            isjunction
-            if isjunction is not None
-            else getattr(os.path, "isjunction", None)
-        )
-
-    def is_link(self, path: Path) -> bool:
-        if path.is_symlink():
-            return True
-        return bool(self._isjunction is not None and self._isjunction(path))
-
-    def fstat(self, fd: int) -> os.stat_result:
-        return os.fstat(fd)
-
-
-def _validate_file_path(
-    path: str | os.PathLike[str], fs: ScoreFileSystem | None = None
-) -> Path:
-    """Validate path against traversal, ADS, devices, and symlinks (CWE-22)."""
-    if isinstance(path, bool) or not isinstance(path, (str, os.PathLike)):
-        raise ValueError(f"file path must be str or PathLike, got {_safe_repr(path)}")
-    raw = os.fspath(path)
-    if not isinstance(raw, str):
-        raise ValueError(f"file path must resolve to str, got {_safe_repr(raw)}")
-    if len(raw) > MAX_PATH_LENGTH:
-        raise ValueError(
-            f"file path length {len(raw)} exceeds MAX_PATH_LENGTH={MAX_PATH_LENGTH}"
-        )
-    if "\0" in raw:
-        raise ValueError(f"file path contains null byte: {_safe_repr(raw)}")
-    if not raw.strip():
-        raise ValueError("file path must not be empty")
-
-    p = Path(raw)
-    if ".." in p.parts:
-        raise ValueError(
-            f"path traversal ('..') detected in file path: {_safe_repr(raw)}"
-        )
-    non_drive_parts = p.parts[1:] if p.drive else p.parts
-    if ":" in p.name or any(":" in part for part in non_drive_parts):
-        raise ValueError(
-            f"NTFS alternate data stream (':') rejected in file path: {_safe_repr(raw)}"
-        )
-    stem_upper = p.name.split(".")[0].upper()
-    if stem_upper in _WINDOWS_RESERVED_DEVICES:
-        raise ValueError(
-            f"Windows reserved device name {_safe_repr(p.name)} rejected"
-        )
-
-    if fs is None:
-        fs = HostScoreFileSystem()
-    anchored = Path(os.path.abspath(p))
-    if fs.is_link(anchored):
-        raise ValueError(f"symlinks are not permitted: {_safe_repr(raw)}")
-    curr = anchored.parent
-    visited: set[Path] = set()
-    while curr != curr.parent and curr not in visited:
-        visited.add(curr)
-        if fs.is_link(curr):
-            raise ValueError(
-                f"symlinks or junctions are not permitted in ancestor: "
-                f"{_safe_repr(raw)}"
-            )
-        curr = curr.parent
-
-    if not anchored.is_file():
-        raise FileNotFoundError(f"score file not found: {_safe_repr(raw)}")
-    return anchored
 
 
 # =============================================================================
@@ -3376,47 +3266,43 @@ def _transpose_note_text(text: str, semitone_offset: int) -> str:
 # =============================================================================
 
 
-def _read_score_file_bounded(
-    checked_path: Path, limit: int, fs: ScoreFileSystem | None = None
-) -> str:
-    """Open regular file and read at most ``limit`` bytes (CWE-22 / CWE-400)."""
-    if fs is None:
-        fs = HostScoreFileSystem()
-    with checked_path.open("rb") as fh:
-        st = fs.fstat(fh.fileno())
-        if not stat.S_ISREG(st.st_mode):
-            raise ValueError("score path is not a regular file")
-        if st.st_size > limit:
-            raise ValueError(
-                f"score file size {st.st_size} exceeds limit of {limit} bytes"
-            )
-        chunks: list[bytes] = []
-        total = 0
-        while total <= limit:
-            chunk = fh.read(min(65_536, limit + 1 - total))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            total += len(chunk)
-        if total > limit:
-            raise ValueError(f"score file size exceeds limit of {limit} bytes")
-        raw_bytes = b"".join(chunks)
+class ScoreSource(Protocol):
+    """Authority to read one score.  Deliberately a single method.
+
+    ``music_machine.host.score_file_source`` grants it for one file; a test or a
+    browser passes any object with the same method.
+    """
+
+    def read_bytes(self, limit: int) -> bytes:
+        """Return the score's content, reading at most ``limit`` bytes."""
+        ...
+
+
+def _read_score_bounded(source: ScoreSource, limit: int) -> str:
+    """Read at most ``limit`` bytes of UTF-8 from ``source`` (CWE-400 / CWE-20).
+
+    Asking for ``limit + 1`` bytes is how an oversized score is told apart from
+    one that exactly fits.  The answer is checked, not trusted.
+    """
+    raw_bytes = source.read_bytes(limit + 1)
+    if not isinstance(raw_bytes, (bytes, bytearray)):
+        raise TypeError("read_bytes must return bytes or bytearray")
+    if len(raw_bytes) > limit:
+        raise ValueError(f"score file size exceeds limit of {limit} bytes")
     return raw_bytes.decode("utf-8")
 
 
 def parse_score_file(
-    path: str | os.PathLike[str],
+    source: ScoreSource,
     *,
     max_score_length: int = DEFAULT_MAX_SCORE_LENGTH,
     max_line_length: int = DEFAULT_MAX_LINE_LENGTH,
     max_event_count: int = DEFAULT_MAX_EVENT_COUNT,
-    fs: ScoreFileSystem | None = None,
 ) -> TextScore:
-    """Read and parse a text score from disk with strict path validation (CWE-22)."""
+    """Read a text score from an injected source and parse it."""
     score_limit = _non_negative_integer("max_score_length", max_score_length)
     limit = min(score_limit, MAX_SCORE_BYTES)
-    checked_path = _validate_file_path(path, fs)
-    text = _read_score_file_bounded(checked_path, limit, fs)
+    text = _read_score_bounded(source, limit)
     return parse_score(
         text,
         max_score_length=limit,
@@ -3426,18 +3312,16 @@ def parse_score_file(
 
 
 def parse_portable_score_file(
-    path: str | os.PathLike[str],
+    source: ScoreSource,
     *,
     max_score_length: int = DEFAULT_MAX_SCORE_LENGTH,
     max_line_length: int = DEFAULT_MAX_LINE_LENGTH,
     max_event_count: int = DEFAULT_MAX_EVENT_COUNT,
-    fs: ScoreFileSystem | None = None,
 ) -> PortableScore:
-    """Read and parse a portable score from disk with path validation (CWE-22)."""
+    """Read a portable score from an injected source and parse it."""
     score_limit = _non_negative_integer("max_score_length", max_score_length)
     limit = min(score_limit, MAX_SCORE_BYTES)
-    checked_path = _validate_file_path(path, fs)
-    text = _read_score_file_bounded(checked_path, limit, fs)
+    text = _read_score_bounded(source, limit)
     return parse_portable_score(
         text,
         max_score_length=limit,
@@ -3940,30 +3824,21 @@ def render_portable_score_to_pcm(
 
 
 # =============================================================================
-# Playback Helpers (delegating to audio-device-sink lazily)
+# Playback Helpers (the caller injects the audio sink)
 # =============================================================================
 
 PlaybackSink = Callable[[PCMBuffer], object]
 SinkPlayer = PlaybackSink
-# ``importlib.import_module``, or anything shaped like it.
-ModuleLoader = Callable[[str], object]
 
 
-def _default_play_pcm_buffer(
-    buffer: PCMBuffer, load_module: ModuleLoader = import_module
-) -> object:
-    """Import the real audio sink only at the exact moment playback is requested."""
-    sink = load_module("audio_device_sink")
-    play_pcm_buffer = getattr(sink, "play_pcm_buffer", None)
-    if not callable(play_pcm_buffer):
-        raise TypeError("audio_device_sink.play_pcm_buffer must be callable")
-    return play_pcm_buffer(buffer)
-
-
-def _load_default_sink_player(
-    load_module: ModuleLoader = import_module,
-) -> SinkPlayer:
-    return partial(_default_play_pcm_buffer, load_module=load_module)
+def _require_sink(
+    play_pcm_buffer: PlaybackSink | None, player: SinkPlayer | None
+) -> PlaybackSink:
+    """Pick the injected sink.  There is no default audio device."""
+    active = play_pcm_buffer if play_pcm_buffer is not None else player
+    if not callable(active):
+        raise TypeError("a callable play_pcm_buffer (or player) sink is required")
+    return active
 
 
 def play_score(
@@ -3972,16 +3847,13 @@ def play_score(
     play_pcm_buffer: PlaybackSink | None = None,
     player: SinkPlayer | None = None,
     max_sample_count: int = DEFAULT_MAX_SAMPLE_COUNT,
-    load_module: ModuleLoader = import_module,
 ) -> object:
-    """Render a text score and play it through an audio sink."""
+    """Render a text score and play it through the injected audio sink."""
+    active_player = _require_sink(play_pcm_buffer, player)
     rendered_score = render_score_to_pcm(
         score,
         max_sample_count=max_sample_count,
     )
-    active_player = play_pcm_buffer if play_pcm_buffer is not None else player
-    if active_player is None:
-        active_player = _load_default_sink_player(load_module)
     return active_player(rendered_score.pcm_buffer)
 
 
@@ -3994,7 +3866,6 @@ def play_score_text(
     max_line_length: int = DEFAULT_MAX_LINE_LENGTH,
     max_event_count: int = DEFAULT_MAX_EVENT_COUNT,
     max_sample_count: int = DEFAULT_MAX_SAMPLE_COUNT,
-    load_module: ModuleLoader = import_module,
 ) -> object:
     """Parse a text score, render it, and play it through an audio sink."""
     score = parse_score(
@@ -4008,7 +3879,6 @@ def play_score_text(
         play_pcm_buffer=play_pcm_buffer,
         player=player,
         max_sample_count=max_sample_count,
-        load_module=load_module,
     )
 
 
@@ -4018,16 +3888,13 @@ def play_portable_score(
     play_pcm_buffer: PlaybackSink | None = None,
     player: SinkPlayer | None = None,
     max_sample_count: int = DEFAULT_MAX_SAMPLE_COUNT,
-    load_module: ModuleLoader = import_module,
 ) -> object:
-    """Render a portable multi-track score and play it through an audio sink."""
+    """Render a portable multi-track score and play it through the injected sink."""
+    active_player = _require_sink(play_pcm_buffer, player)
     rendered_score = render_portable_score_to_pcm(
         score,
         max_sample_count=max_sample_count,
     )
-    active_player = play_pcm_buffer if play_pcm_buffer is not None else player
-    if active_player is None:
-        active_player = _load_default_sink_player(load_module)
     return active_player(rendered_score.pcm_buffer)
 
 
@@ -4040,7 +3907,6 @@ def play_portable_score_text(
     max_line_length: int = DEFAULT_MAX_LINE_LENGTH,
     max_event_count: int = DEFAULT_MAX_EVENT_COUNT,
     max_sample_count: int = DEFAULT_MAX_SAMPLE_COUNT,
-    load_module: ModuleLoader = import_module,
 ) -> object:
     """Parse a portable score text, render it, and play it through an audio sink."""
     score = parse_portable_score(
@@ -4054,5 +3920,4 @@ def play_portable_score_text(
         play_pcm_buffer=play_pcm_buffer,
         player=player,
         max_sample_count=max_sample_count,
-        load_module=load_module,
     )

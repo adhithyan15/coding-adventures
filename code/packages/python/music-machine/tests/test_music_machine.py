@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ast
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -48,6 +50,7 @@ from music_machine import (
     render_score_to_pcm,
     resolve_instrument_id,
 )
+from music_machine.host import host_play_pcm_buffer, score_file_source
 
 
 def test_duration_symbols_include_dotted_values() -> None:
@@ -482,7 +485,7 @@ def test_play_score_text_delegates_to_injected_sink() -> None:
     assert seen == {"sample_count": 20}
 
 
-def test_play_score_text_imports_default_sink_lazily() -> None:
+def test_play_score_text_through_the_host_adapter_imports_lazily() -> None:
     seen: dict[str, int] = {}
 
     def fake_sink(buffer: PCMBuffer) -> str:
@@ -500,30 +503,85 @@ def test_play_score_text_imports_default_sink_lazily() -> None:
 
         A0/q
         """,
-        load_module=load_module,
+        play_pcm_buffer=partial(host_play_pcm_buffer, load_module=load_module),
     )
 
     assert result == "lazy played"
     assert seen == {"sample_count": 13}
 
 
-def test_play_score_text_rejects_non_callable_default_sink() -> None:
+def test_host_adapter_rejects_non_callable_sink() -> None:
     def load_module(_name: str) -> object:
         return SimpleNamespace(play_pcm_buffer="not callable")
 
-    with raises(ValueError, match="at least one event"):
-        play_score_text("title: empty", load_module=load_module)
-
     with raises(TypeError, match="must be callable"):
-        play_score_text(
-            """
-            tempo: 600
-            sample_rate: 100
+        host_play_pcm_buffer(PCMBuffer((0,), PCMFormat()), load_module)
 
-            A0/q
-            """,
-            load_module=load_module,
-        )
+
+def test_cwe20_play_functions_have_no_default_device() -> None:
+    text = "tempo: 600\nsample_rate: 100\n\nA0/q\n"
+    with raises(TypeError, match="sink is required"):
+        play_score_text(text)
+    with raises(TypeError, match="sink is required"):
+        play_score(parse_score(text))
+    with raises(TypeError, match="sink is required"):
+        play_portable_score_text(PORTABLE_DUET_TEXT)
+    with raises(TypeError, match="sink is required"):
+        play_portable_score(parse_portable_score(PORTABLE_DUET_TEXT))
+
+
+class _MemoryScore:
+    def __init__(self, data: object) -> None:
+        self.limits: list[int] = []
+        self._data = data
+
+    def read_bytes(self, limit: int) -> bytes:
+        self.limits.append(limit)
+        return self._data  # type: ignore[return-value]
+
+
+def test_loaders_read_from_an_injected_source() -> None:
+    source = _MemoryScore(b"A4/q B4/q")
+    assert len(parse_score_file(source, max_score_length=9).events) == 2
+    assert source.limits == [10]
+    portable = _MemoryScore(PORTABLE_DUET_TEXT.encode())
+    assert parse_portable_score_file(portable).title == "Tiny Duet"
+
+
+def test_cwe732_a_score_grant_is_read_only_and_pinned() -> None:
+    with TemporaryDirectory() as tmp_dir:
+        target = Path(tmp_dir).resolve() / "one.txt"
+        target.write_text("A4/q", encoding="utf-8")
+        source = score_file_source(target)
+        assert source.path == target
+        assert not hasattr(source, "write_bytes")
+        assert source.read_bytes(100) == b"A4/q"
+        with raises(ValueError, match="positive int"):
+            source.read_bytes(0)
+        with raises(ValueError, match="exceeds limit of 3 bytes"):
+            source.read_bytes(4)
+
+
+def test_the_library_module_has_no_host_imports() -> None:
+    """Negative control for the boundary: only ``host.py`` may reach the OS."""
+    package = Path(__file__).resolve().parents[1] / "src" / "music_machine"
+    banned = {"os", "pathlib", "stat", "importlib", "shutil", "socket", "host"}
+    for name in ("music_machine.py", "score.py", "__init__.py"):
+        tree = ast.parse((package / name).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                assert not {alias.name for alias in node.names} & banned
+            elif isinstance(node, ast.ImportFrom):
+                assert node.module not in banned
+            elif isinstance(node, ast.Name):
+                assert node.id != "open"
+
+
+def test_cwe20_loaders_check_what_the_source_returns() -> None:
+    with raises(TypeError, match="read_bytes must return"):
+        parse_score_file(_MemoryScore("A4/q"))
+    with raises(ValueError, match="exceeds limit"):
+        parse_score_file(_MemoryScore(b"A4/q B4/q"), max_score_length=8)
 
 
 PORTABLE_DUET_TEXT = """
@@ -1502,26 +1560,26 @@ def _run_file_path_validation_and_cwe22(tmp_path: Path) -> None:
 
     # Null bytes rejection
     with raises(ValueError, match="null byte"):
-        parse_score_file("test\0bad.txt")
+        score_file_source("test\0bad.txt")
     with raises(ValueError, match="null byte"):
-        parse_portable_score_file("test\0bad.txt")
+        score_file_source("test\0bad.txt")
 
     # Non-existent file rejection
     with raises(FileNotFoundError):
-        parse_score_file("nonexistent_score_file_12345.txt")
+        score_file_source("nonexistent_score_file_12345.txt")
     with raises(FileNotFoundError):
-        parse_portable_score_file("nonexistent_score_file_12345.txt")
+        score_file_source("nonexistent_score_file_12345.txt")
 
     # Valid file reading
     temp_dir = Path(str(tmp_path))
     score_file = temp_dir / "valid_score.txt"
     score_file.write_text("A4/q B4/q", encoding="utf-8")
-    loaded = parse_score_file(score_file)
+    loaded = parse_score_file(score_file_source(score_file))
     assert len(loaded.events) == 2
 
     port_file = temp_dir / "valid_port.txt"
     port_file.write_text(PORTABLE_DUET_TEXT, encoding="utf-8")
-    loaded_port = parse_portable_score_file(port_file)
+    loaded_port = parse_portable_score_file(score_file_source(port_file))
     assert loaded_port.title == "Tiny Duet"
 
 
@@ -2463,17 +2521,21 @@ def _run_security_review_fixes(tmp_path: Path) -> None:
 
     if has_symlink:
         with raises(ValueError, match="symlinks are not permitted"):
-            parse_score_file(symlink_file)
+            score_file_source(symlink_file)
         with raises(ValueError, match="symlinks are not permitted"):
-            parse_portable_score_file(symlink_file)
+            score_file_source(symlink_file)
 
     # 2. CWE-400: Bounded file read before read_text
     oversized_file = tmp_path / "large.txt"
     oversized_file.write_text("x" * 200, encoding="utf-8")
     with raises(ValueError, match="exceeds limit"):
-        parse_score_file(oversized_file, max_score_length=50)
+        parse_score_file(
+            score_file_source(oversized_file), max_score_length=50
+        )
     with raises(ValueError, match="exceeds limit"):
-        parse_portable_score_file(oversized_file, max_score_length=50)
+        parse_portable_score_file(
+            score_file_source(oversized_file), max_score_length=50
+        )
 
     # 3. CWE-400 / CWE-20: Missing keys & non-string types in submodel from_dict
     with raises(ValueError, match="missing required keys"):

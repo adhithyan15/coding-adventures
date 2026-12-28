@@ -6,9 +6,9 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "*",
-      "justification": "Reads score files from the filesystem via parse_score_file and parse_portable_score_file."
+      "target": "caller-provided score input path",
+      "justification": "Only the music_machine.host adapter: score_file_source reads the one file a program names. The library takes a ScoreSource."
     }
   ],
-  "justification": "Provides text score and portable multi-track score parsing, deterministic JSON interchange, additive instrument modeling, percussion kit rendering, and PCM buffer generation. Requires filesystem read access solely for the parse_score_file and parse_portable_score_file loader functions."
+  "justification": "Score parsing and synthesis over an injected ScoreSource and playback sink; file and audio-device access are confined to the music_machine.host adapter that programs import."
 }

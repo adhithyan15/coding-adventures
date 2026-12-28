@@ -112,16 +112,17 @@ score = parse_portable_score(score_text)
 rendered = render_portable_score_to_pcm(score)
 ```
 
-Playback is intentionally lazy, because parsing and rendering should work
-without a native audio device package:
+Playback takes an injected sink. The host adapter imports the native audio
+package only when called, so parsing and rendering work without it:
 
 ```python
-from music_machine import play_score_text
+from music_machine import HAPPY_BIRTHDAY_TEXT, play_score_text
+from music_machine.host import host_play_pcm_buffer  # programs only
 
-play_score_text(HAPPY_BIRTHDAY_TEXT)
+play_score_text(HAPPY_BIRTHDAY_TEXT, play_pcm_buffer=host_play_pcm_buffer)
 ```
 
-Portable scores use `play_portable_score_text` for the same lazy playback path.
+Portable scores use `play_portable_score_text` for the same playback path.
 
 The package also ships a reusable four-part portable demo:
 
@@ -226,11 +227,26 @@ Those checks happen before rendering so a huge text file cannot allocate an
 unbounded number of note/rest events before the sample-budget guard has a chance
 to run.
 
-## Injected Ports
+## The library takes capabilities
 
-`parse_score_file` / `parse_portable_score_file` accept `fs`, the `play_*`
-functions accept `load_module` for the lazy default audio sink, and
-`PortableScore.from_json` accepts `decode`. Each defaults to the real host.
+The library never opens a file or an audio device.
+
+- `parse_score_file` / `parse_portable_score_file` take a `ScoreSource`, any
+  object with `read_bytes(limit) -> bytes`.
+- The `play_*` functions require a sink, passed as `play_pcm_buffer=` (or
+  `player=`). There is no default device.
+- `PortableScore.from_json` accepts `decode`, which defaults to `json.loads`.
+
+Programs, and only programs, get the real ones from `music_machine.host`:
+
+```python
+from music_machine import parse_score_file, play_score
+from music_machine.host import host_play_pcm_buffer, score_file_source
+
+# Read access to exactly this file.
+score = parse_score_file(score_file_source("songs/birthday.txt"))
+play_score(score, play_pcm_buffer=host_play_pcm_buffer)
+```
 
 ## How It Fits
 

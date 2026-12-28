@@ -26,7 +26,6 @@ from music_machine import (
     MAX_SCORE_BYTES,
     MAX_TRACKS,
     PORTABLE_FORMAT_VERSION,
-    HostScoreFileSystem,
     InstrumentDeclaration,
     MeterEvent,
     PhraseMotif,
@@ -43,6 +42,11 @@ from music_machine import (
     parse_score,
     render_portable_score_to_pcm,
     render_score_to_pcm,
+)
+from music_machine.host import (
+    HostScoreFileSystem,
+    score_file_source,
+    validate_score_path,
 )
 from music_machine.music_machine import MAX_PPQ, _safe_repr
 from music_machine.score import (
@@ -416,7 +420,6 @@ class TestAdditionalHardeningCoverage:
     def _run_defensive_branches(self, tmp_path: Path) -> None:
         from music_machine.music_machine import (
             _integer_directive,
-            _validate_file_path,
             parse_portable_score_file,
             parse_score_file,
         )
@@ -425,7 +428,7 @@ class TestAdditionalHardeningCoverage:
         with raises(ValueError, match="out of range"):
             _integer_directive("ppq", "1e30")
         with raises(ValueError, match="str or Path"):
-            _validate_file_path(123)  # type: ignore[arg-type]
+            validate_score_path(123)  # type: ignore[arg-type]
 
         # ScoreEvent / TextScore / InstrumentDeclaration / PortableScore checks
         with raises(ValueError, match="duration_symbol"):
@@ -528,9 +531,11 @@ class TestAdditionalHardeningCoverage:
         valid_file = tmp_path / "ok.txt"
         valid_file.write_text("C4/q", encoding="utf-8")
         with raises(ValueError, match="max_score_length"):
-            parse_score_file(valid_file, max_score_length=True)  # type: ignore[arg-type]
+            parse_score_file(score_file_source(valid_file), max_score_length=True)  # type: ignore[arg-type]
         with raises(ValueError, match="max_score_length"):
-            parse_portable_score_file(valid_file, max_score_length=True)  # type: ignore[arg-type]
+            parse_portable_score_file(
+                score_file_source(valid_file), max_score_length=True
+            )  # type: ignore[arg-type]
 
     def test_cwe22_hardened_file_path_and_bounded_read(self) -> None:
         with TemporaryDirectory() as _tmp_dir:
@@ -539,9 +544,6 @@ class TestAdditionalHardeningCoverage:
     def _run_cwe22(self, tmp_path: Path) -> None:
         from music_machine.music_machine import (
             MAX_PATH_LENGTH,
-            _read_score_file_bounded,
-            _validate_file_path,
-            parse_portable_score_file,
             parse_score_file,
         )
 
@@ -550,26 +552,26 @@ class TestAdditionalHardeningCoverage:
 
         # Bool / non-str fspath / empty / oversized path / traversal / ADS / reserved
         with raises(ValueError, match="str or PathLike"):
-            _validate_file_path(True)  # type: ignore[arg-type]
+            validate_score_path(True)  # type: ignore[arg-type]
 
         class BadPathLike:
             def __fspath__(self) -> bytes:
                 return b"abc.txt"
 
         with raises(ValueError, match="resolve to str"):
-            _validate_file_path(BadPathLike())  # type: ignore[arg-type]
+            validate_score_path(BadPathLike())  # type: ignore[arg-type]
         with raises(ValueError, match="MAX_PATH_LENGTH"):
-            _validate_file_path("a" * (MAX_PATH_LENGTH + 1))
+            validate_score_path("a" * (MAX_PATH_LENGTH + 1))
         with raises(ValueError, match="must not be empty"):
-            _validate_file_path("   ")
+            validate_score_path("   ")
         with raises(ValueError, match="path traversal"):
-            _validate_file_path(str(tmp_path / "sub" / ".." / "secret.txt"))
+            validate_score_path(str(tmp_path / "sub" / ".." / "secret.txt"))
         with raises(ValueError, match="alternate data stream"):
-            _validate_file_path(str(secret) + ":stream")
+            validate_score_path(str(secret) + ":stream")
         with raises(ValueError, match="reserved device"):
-            _validate_file_path("CON.txt")
+            validate_score_path("CON.txt")
         with raises(ValueError, match="reserved device"):
-            _validate_file_path(str(tmp_path / "NUL"))
+            validate_score_path(str(tmp_path / "NUL"))
 
         # Ancestor directory symlink or junction
         real_dir = tmp_path / "real_dir"
@@ -584,7 +586,7 @@ class TestAdditionalHardeningCoverage:
             has_dir_sym = False
         if has_dir_sym:
             with raises(ValueError, match="ancestor"):
-                parse_score_file(sym_dir / "s.txt")
+                score_file_source(sym_dir / "s.txt")
 
         if os.name == "nt":
             junc_dir = tmp_path / "junc_dir"
@@ -596,26 +598,31 @@ class TestAdditionalHardeningCoverage:
             )
             if res.returncode == 0:
                 with raises(ValueError, match="ancestor"):
-                    parse_score_file(junc_dir / "s.txt")
+                    score_file_source(junc_dir / "s.txt")
                 with raises(ValueError, match="ancestor"):
-                    parse_portable_score_file(junc_dir / "s.txt")
+                    score_file_source(junc_dir / "s.txt")
 
         # Injected junction predicate on an ancestor (cross-platform coverage)
         junctions = HostScoreFileSystem(
             isjunction=lambda p: p == Path(os.path.abspath(real_dir))
         )
         with raises(ValueError, match="ancestor"):
-            parse_score_file(real_dir / "s.txt", fs=junctions)
+            score_file_source(real_dir / "s.txt", fs=junctions)
 
         # Non-regular file & TOCTOU file growth beyond limit
         with raises(FileNotFoundError):
-            parse_score_file(real_dir)
+            score_file_source(real_dir)
         big_file = real_dir / "big.txt"
         big_file.write_text("C4/q\n" * 20, encoding="utf-8")
         with raises(ValueError, match="exceeds limit"):
-            _read_score_file_bounded(big_file, 10, _FakeStat(0o100644, st_size=5))
+            parse_score_file(
+                score_file_source(big_file, fs=_FakeStat(0o100644, st_size=5)),
+                max_score_length=10,
+            )
         with raises(ValueError, match="not a regular file"):
-            _read_score_file_bounded(big_file, 10, _FakeStat(0o040755, st_size=5))
+            score_file_source(
+                big_file, fs=_FakeStat(0o040755, st_size=5)
+            ).read_bytes(11)
 
     def test_finding2_generators_and_type_checks_in_events_and_capture(self) -> None:
         from music_machine import ArrangementSectionEvent, PhraseMotifEvent
