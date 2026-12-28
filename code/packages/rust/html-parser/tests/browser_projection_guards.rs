@@ -406,3 +406,13 @@ fn nested_and_empty_form_labels() {
     );
     assert_eq!(parsed.forms[0].controls.len(), 2);
 }
+
+/// A scrollbar that says nothing about being disabled is not blocked for it.
+#[test]
+fn an_enabled_scrollbar_can_scroll() {
+    let parsed = document("<div role=scrollbar aria-valuenow=1 aria-controls=x>s</div>");
+    assert!(parsed
+        .scroll_interaction_descriptors
+        .iter()
+        .all(|d| !d.scroll_blocked));
+}

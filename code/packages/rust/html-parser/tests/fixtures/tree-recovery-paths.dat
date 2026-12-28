@@ -8575,3 +8575,86 @@ tr
 |         <rtc>
 |           <rt>
 |             "group2"
+
+#source recovery-paths.dat:427
+#data
+<!doctype html><svg><foreignObject><div><span>A<svg><g></p>X
+#errors
+unexpected-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-p-end-tag
+eof-with-unclosed-elements
+#document-fragment
+caption
+#script-on
+#document
+| <svg svg>
+|   <svg foreignObject>
+|     <div>
+|       <span>
+|         "A"
+|         <svg svg>
+|           <svg g>
+|         <p>
+|         "X"
+
+#source recovery-paths.dat:428
+#data
+<!doctype html><template><col><template>Hello</template><s data-x=1></template>
+#errors
+mismatched-template-end-tag
+#script-on
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <col>
+|         <template>
+|           content
+|             "Hello"
+|         <s>
+|           data-x="1"
+|   <body>
+
+#source recovery-paths.dat:429
+#data
+</p></body><!--b-->X<link rel=mask-icon color=red href=https://a/x><p onclick=x() role=checkbox is=x-y>
+#errors
+unexpected-p-end-tag
+unexpected-token-after-body
+#document-fragment
+html
+#script-on
+#document
+| <head>
+| <body>
+|   <p>
+|   "X"
+|   <link>
+|     color="red"
+|     href="https://a/x"
+|     rel="mask-icon"
+|   <p>
+|     is="x-y"
+|     onclick="x()"
+|     role="checkbox"
+| <!-- b -->
+
+#source recovery-paths.dat:430
+#data
+<!DOCTYPE html><script><select shadowrootmode=open><!-- </script> </script><th aria-label=n role=navigation> EOF
+#errors
+unexpected-end-tag
+unexpected-table-start-tag
+#script-off
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|     <script>
+|       "<select shadowrootmode=open><!-- "
+|     "  "
+|   <body>
+|     "EOF"

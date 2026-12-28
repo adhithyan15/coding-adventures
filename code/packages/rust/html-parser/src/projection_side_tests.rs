@@ -77,7 +77,8 @@ fn inert_and_command_states_reach_the_descriptors() {
 fn a_plain_text_field_needs_no_interaction_descriptor() {
     // The click handler makes each field interactive, so the projections have
     // to look at it, and nothing about it concerns text input.
-    let parsed = document("<textarea id=t onclick=x()></textarea><input id=u onclick=x()>");
+    let parsed =
+        document("<form><textarea id=t onclick=x()></textarea><input id=u onclick=x()></form>");
     assert!(parsed.clipboard_interaction_descriptors.is_empty());
     assert!(parsed.selection_interaction_descriptors.is_empty());
     assert!(parsed.composition_interaction_descriptors.is_empty());
