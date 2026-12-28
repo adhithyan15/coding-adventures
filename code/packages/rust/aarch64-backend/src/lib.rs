@@ -1538,51 +1538,30 @@ fn emit_instr(
 
     // ── LANG-FULL E5 — bounds-checked arrays (static, length-prefixed) ─────────
     //
-    // An array is a single `__twig_alloc_bytes` block laid out as `[i64 length]
+    // An array is a single GC block laid out as `[i64 length]
     // [elem 0][elem 1]…`; the IIR *handle* is the block base. The native target
     // has no managed runtime, so `array_get`/`array_set` emit an EXPLICIT
     // unsigned bounds compare and trap with `udf` — the aarch64 twin of the LLVM
     // `icmp uge`+`llvm.trap` and WASM `i64.ge_u`+`unreachable` lowerings.
 
-    // `alloc_array <count> -> <dest>` (ty = `array<i64>`). Allocate `8 + count*8`
-    // bytes via the shared runtime helper, store the length header, return base.
-    //   x0 = count ; x0 = count<<3 ; x0 += 8 ; bl __twig_alloc_bytes ; [x0]=count
-    //
-    // `alloc_ref_array` is the same block for an array whose elements are GC
-    // references (BASIC `DIM A$(n)`: each element a string handle). It calls
-    // `__twig_alloc_ref_array_bytes`, whose heap kind traces every word past the
-    // 8-byte length header, so a string reachable only through the array is marked
-    // (and, under compaction, moved with the element rewritten). `__twig_alloc_bytes`
-    // is a no-reference blob kind: through it such a string was invisible to every
-    // collection and freed while the array still held its handle. twig-aot picks the
-    // op from the IIR element type, which the specialiser erases before this point.
+    // The runtime checks the signed count, allocates the full block, and writes
+    // the header. Native elements are all 8 bytes wide. twig-aot selects
+    // `alloc_ref_array` before type erasure when the element words need tracing.
     if op == "alloc_array" || op == "alloc_ref_array" {
         let dest = require_dest(instr)?;
         let count_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr(format!("{op}: needs srcs[0]=count"))
         })?;
-        let allocator = if op == "alloc_ref_array" {
-            "__twig_alloc_ref_array_bytes"
-        } else {
-            "__twig_alloc_bytes"
-        };
-        // The AOT specialiser collapses the `array<T>` result type to `any` (it
-        // is not in the scalar allowlist), so `instr.ty` no longer carries the
-        // element type here. The native backend supports 8-byte elements
-        // (`i64`/`u64`/`f64`), so the stride is a fixed 8 — the per-access ops
-        // validate the element width.
-        let elem_size: i32 = 8;
         load_operand(asm, alloc, Reg::X0, count_src)?;
-        // total = count*8 + 8 → count<<3, then +8.
-        asm.mov_imm64(Reg::X1, elem_size.trailing_zeros() as u64); // log2(8)=3
-        asm.lsl_reg(Reg::X0, Reg::X0, Reg::X1);
-        asm.add_imm(Reg::X0, Reg::X0, 8)?;
+        let allocator = if op == "alloc_ref_array" {
+            "__twig_alloc_ref_array"
+        } else {
+            asm.mov_imm64(Reg::X1, 8);
+            "__twig_alloc_array"
+        };
         asm.bl_external(allocator);
-        // dest = base (x0); then write the length header [base+0] = count.
         let slot = alloc.slot_of(dest);
         asm.str_(Reg::X0, Reg::Sp, slot)?;
-        load_operand(asm, alloc, Reg::X1, count_src)?; // reload count (call clobbered regs)
-        asm.str_(Reg::X1, Reg::X0, 0)?;
         return Ok(());
     }
 
@@ -2748,7 +2727,7 @@ mod tests {
     // L3b: the cons heap ops (`alloc`/`field_store`/`field_load`/`is_null`)
     // that `lower_heap_builtins` produces from `cons`/`car`/`cdr`/`null?`.
 
-    // LANG-FULL E5 — bounds-checked arrays lower to a `__twig_alloc_bytes` call,
+    // LANG-FULL E5 — bounds-checked arrays lower to a `__twig_alloc_array` call,
     // an explicit `cmp`+`b.lo`+`udf` bounds trap, and base+idx*8 loads/stores.
     #[test]
     fn array_ops_lower_with_bounds_trap() {
@@ -2773,9 +2752,7 @@ mod tests {
         assert!(!bytes.is_empty() && bytes.len().is_multiple_of(4));
     }
 
-    /// `alloc_ref_array` (an array of GC references, e.g. BASIC `A$`) allocates through
-    /// the reference-tracing `__twig_alloc_ref_array_bytes`; `alloc_array` keeps the
-    /// no-reference `__twig_alloc_bytes`. Otherwise the two lower identically.
+    /// Both array operations call the checked runtime with separate tracing kinds.
     #[test]
     fn alloc_ref_array_uses_the_reference_tracing_allocator() {
         let build = |op: &str| {
@@ -2785,21 +2762,20 @@ mod tests {
                 ret_u64("n"),
             ]
         };
-        let (plain, plain_ext) = compile_with_relocs(&ctx("arr", &[], "u64"), &build("alloc_array"))
+        let (_plain, plain_ext) = compile_with_relocs(&ctx("arr", &[], "u64"), &build("alloc_array"))
             .unwrap_or_else(|e| panic!("alloc_array: {e}"));
-        let (refs, ref_ext) = compile_with_relocs(&ctx("arr", &[], "u64"), &build("alloc_ref_array"))
+        let (_refs, ref_ext) = compile_with_relocs(&ctx("arr", &[], "u64"), &build("alloc_ref_array"))
             .unwrap_or_else(|e| panic!("alloc_ref_array: {e}"));
         let syms = |ext: &[Reloc]| ext.iter().map(|r| r.symbol.clone()).collect::<Vec<_>>();
-        assert_eq!(syms(&plain_ext), ["__twig_alloc_bytes"]);
-        assert_eq!(syms(&ref_ext), ["__twig_alloc_ref_array_bytes"]);
-        assert_eq!(plain.len(), refs.len(), "same instruction sequence, other callee");
+        assert_eq!(syms(&plain_ext), ["__twig_alloc_array"]);
+        assert_eq!(syms(&ref_ext), ["__twig_alloc_ref_array"]);
     }
 
     /// AOT00-T8 follow-up: every `array_set` must also call the generational write
     /// barrier, unconditionally — see `array_set`'s own lowering comment for why
     /// (mirrors `field_store`'s identical fix). One `array_set` must produce exactly
     /// one `__twig_gc_write_barrier` relocation, alongside the store's own allocator
-    /// relocation (`__twig_alloc_bytes`, from the preceding `alloc_array`).
+    /// relocation (`__twig_alloc_array`, from the preceding `alloc_array`).
     #[test]
     fn array_set_calls_the_generational_write_barrier() {
         let cir = vec![

@@ -56,6 +56,7 @@ const HOST_KEYS: &[&str] = &[
 fn main() {
     // Re-run this build script if any C runtime source changes.
     println!("cargo:rerun-if-changed=runtime/twig_runtime.c");
+    println!("cargo:rerun-if-changed=runtime/array_layout.h");
     println!("cargo:rerun-if-changed=runtime/dynval_runtime.c");
     // twig_gc.c has been retired (#118b-2b): the GC now comes from the
     // gc-core-capi crate, built below by a nested `cargo build` whose archive is
