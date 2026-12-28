@@ -19,8 +19,10 @@ graph algorithms.
   `connected_components`, `has_cycle`, `shortest_path` (BFS for unit weights,
   else Dijkstra), `minimum_spanning_tree` (Kruskal + union-find), and
   `minimum_spanning_forest` for disconnected graphs and isolated nodes, plus
-  `bridges`, `articulation_points`, and `is_bipartite` for deterministic
-  connectivity queries.
+  `bridges`, `articulation_points`, `is_bipartite`,
+  `two_edge_connected_components`, `biconnected_components`, and
+  `edge_connectivity` for deterministic connectivity queries, plus
+  `eulerian_trail` for an edge-once route.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -36,6 +38,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "eulerian_trail.hpp"
 #include "two_edge_connected_components.hpp"
 #include "biconnected_components.hpp"
+#include "edge_connectivity.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -51,6 +54,7 @@ auto cut_vertices = g::articulation_points(gr); // sorted node IDs
 bool bipartite = g::is_bipartite(gr);
 auto edge_components = g::two_edge_connected_components(gr);
 auto blocks = g::biconnected_components(gr);
+std::size_t min_cut = g::edge_connectivity(gr);
 auto trail = g::eulerian_trail(gr); // optional<vector<string>>
 
 for (const std::string& node : g::bfs_range(gr, "London")) {
@@ -116,6 +120,12 @@ representable. The implementation uses iterative Tarjan low-link frames and an
 edge stack; endpoint indexing, adjacency/output sorting, and auxiliary storage
 are accounted for in the local complexity rather than presenting a tight
 closed-form bound.
+
+`edge_connectivity(gr)` returns the global minimum number of unit edges crossing
+a nontrivial vertex cut. It uses deterministic Stoer–Wagner phases with ties
+resolved by sorted node IDs. Empty/singleton and disconnected graphs return
+zero; loops and weights are ignored, and parallel edges are not representable.
+The capacity matrix takes O(V²) storage and the algorithm takes O(V³) time.
 
 `eulerian_trail(gr)` returns a deterministic node sequence that consumes every
 undirected edge exactly once, or `std::nullopt` if no trail exists. An edge-free

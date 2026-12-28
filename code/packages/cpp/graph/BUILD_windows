@@ -6,3 +6,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_bipartite.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_eulerian_trail.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_two_edge_connected_components.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_biconnected_components.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_edge_connectivity.ps1
