@@ -613,16 +613,37 @@ where
     minimize_while(input, |candidate| match test_fn(candidate) {
         FuzzOutcome::Crash { kind, frames } => {
             let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
-            crash_signature(&kind, &frame_refs) == target_sig
+            if crash_signature(&kind, &frame_refs) == target_sig {
+                Probe::Fails
+            } else {
+                Probe::Passes
+            }
         }
-        _ => false,
+        _ => Probe::Passes,
     })
+}
+
+/// What the minimizer is told about one candidate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Probe {
+    /// The candidate still fails the same way: keep it and go on shrinking.
+    Fails,
+    /// It does not: discard it and try the next one.
+    Passes,
+    /// The search is over (out of probes, out of time): return what is held
+    /// now and build no further candidate.
+    ///
+    /// Answering `Passes` for ever would give the same result, but the
+    /// minimizer would still build every remaining candidate, and each is a
+    /// copy of the input: about `2 * n * n` bytes copied for an `n`-byte
+    /// input to learn nothing. Seeds are not truncated, so `n` can be large.
+    Stop,
 }
 
 /// The minimizer itself: shrink `input` while `still_fails` holds. A crash, a
 /// timeout and an OOM differ only in what "still fails" means, so they share
 /// the two passes of [`minimize_crashing_input`] and ask in the same order.
-fn minimize_while(input: &[u8], mut still_fails: impl FnMut(&[u8]) -> bool) -> Vec<u8> {
+fn minimize_while(input: &[u8], mut ask: impl FnMut(&[u8]) -> Probe) -> Vec<u8> {
     let mut current = input.to_vec();
     if current.is_empty() {
         return current;
@@ -639,9 +660,13 @@ fn minimize_while(input: &[u8], mut still_fails: impl FnMut(&[u8]) -> bool) -> V
             candidate.extend_from_slice(&current[..offset]);
             candidate.extend_from_slice(&current[offset + actual_len..]);
 
-            if still_fails(&candidate) {
-                current = candidate;
-                continue;
+            match ask(&candidate) {
+                Probe::Fails => {
+                    current = candidate;
+                    continue;
+                }
+                Probe::Passes => {}
+                Probe::Stop => return current,
             }
             offset += chunk_size;
         }
@@ -655,8 +680,13 @@ fn minimize_while(input: &[u8], mut still_fails: impl FnMut(&[u8]) -> bool) -> V
         }
         let original_byte = current[i];
         current[i] = 0;
-        if !still_fails(&current) {
-            current[i] = original_byte;
+        match ask(&current) {
+            Probe::Fails => {}
+            Probe::Passes => current[i] = original_byte,
+            Probe::Stop => {
+                current[i] = original_byte;
+                return current;
+            }
         }
     }
 
@@ -669,6 +699,10 @@ fn minimize_while(input: &[u8], mut still_fails: impl FnMut(&[u8]) -> bool) -> V
 /// a new one is minimized (VER06 §5.3) with `probe`, which re-runs the target
 /// on a candidate, before being stored.
 ///
+/// With `shrink` false ([`Policy::no_shrink`]) a new crash is stored as found
+/// and the minimizer is not entered, so `probe` is never called and no
+/// candidate is built.
+///
 /// Returns `false` if the crash was new but `max_records` distinct crashes are
 /// already held, so it was neither minimized nor stored.
 fn record_crash<P>(
@@ -677,6 +711,7 @@ fn record_crash<P>(
     frames: Vec<String>,
     input: Vec<u8>,
     max_records: Option<NonZeroUsize>,
+    shrink: bool,
     mut probe: P,
 ) -> bool
 where
@@ -692,7 +727,11 @@ where
     } else if max_records.is_some_and(|max| crashes.len() >= max.get()) {
         return false;
     } else {
-        let minimal_input = minimize_crashing_input(&input, &signature, &mut probe);
+        let minimal_input = if shrink {
+            minimize_crashing_input(&input, &signature, &mut probe)
+        } else {
+            input
+        };
         crashes.push(CrashRecord {
             signature,
             kind,
@@ -738,9 +777,9 @@ impl std::fmt::Debug for HangWitness {
 ///
 /// `same` is the outcome being witnessed. `probe` re-runs the target on a
 /// candidate, or returns `None` if the campaign may run nothing more. At most
-/// `probes` candidates are tried; once the search is cut every further
-/// candidate is answered "does not fail" without calling the target, so the
-/// minimizer finishes at once and keeps what it has.
+/// `probes` candidates are tried. When the count is spent, or `probe` answers
+/// `None`, the minimizer is told to stop ([`Probe::Stop`]): it returns what it
+/// holds without building or asking about another candidate.
 ///
 /// ```text
 ///   probes = 3, input = [5; 64], only the full length hangs
@@ -773,19 +812,17 @@ fn keep_hang_witness<P>(
         input
     } else {
         minimize_while(&input, |candidate| {
-            if cut {
-                return false;
-            }
             if left == 0 {
                 cut = true;
-                return false;
+                return Probe::Stop;
             }
             left -= 1;
             match probe(candidate) {
-                Some(outcome) => outcome == *same,
+                Some(outcome) if outcome == *same => Probe::Fails,
+                Some(_) => Probe::Passes,
                 None => {
                     cut = true;
-                    false
+                    Probe::Stop
                 }
             }
         })
@@ -881,6 +918,7 @@ where
     let (mut timeouts, mut ooms) = (0usize, 0usize);
     let mut extras = Extras::default();
     let max_records = policy.max_records;
+    let shrink = !policy.no_shrink;
     let hang_probes = if policy.no_shrink {
         0
     } else {
@@ -913,13 +951,20 @@ where
                 }
             }
             FuzzOutcome::Crash { kind, frames } => {
-                let recorded =
-                    record_crash(&mut crashes, kind, frames, seed, max_records, |data| {
+                let recorded = record_crash(
+                    &mut crashes,
+                    kind,
+                    frames,
+                    seed,
+                    max_records,
+                    shrink,
+                    |data| {
                         // Past the deadline every candidate "passes", which makes
                         // the minimizer finish quickly and keep what it has.
                         probe_once(policy, &mut target, &mut expired, data)
                             .unwrap_or(FuzzOutcome::Pass)
-                    });
+                    },
+                );
                 extras.unrecorded += usize::from(!recorded);
             }
             FuzzOutcome::Timeout => {
@@ -992,11 +1037,18 @@ where
                     }
                 }
                 FuzzOutcome::Crash { kind, frames } => {
-                    let recorded =
-                        record_crash(&mut crashes, kind, frames, candidate, max_records, |data| {
+                    let recorded = record_crash(
+                        &mut crashes,
+                        kind,
+                        frames,
+                        candidate,
+                        max_records,
+                        shrink,
+                        |data| {
                             probe_once(policy, &mut target, &mut expired, data)
                                 .unwrap_or(FuzzOutcome::Pass)
-                        });
+                        },
+                    );
                     extras.unrecorded += usize::from(!recorded);
                 }
                 FuzzOutcome::Timeout => {
@@ -1780,6 +1832,126 @@ mod tests {
             minimize_crashing_input(&[], "any", |_| FuzzOutcome::Pass),
             Vec::<u8>::new()
         );
+    }
+
+    /// Once the predicate says stop, the minimizer asks nothing more and
+    /// builds nothing more: it returns what it held.
+    #[test]
+    fn a_stopped_minimizer_asks_nothing_more() {
+        for stop_at in [1usize, 2, 5, 40] {
+            let mut asked = 0usize;
+            let mut after_stop = 0usize;
+            let input = vec![7u8; 4096];
+            let kept = minimize_while(&input, |candidate| {
+                if asked >= stop_at {
+                    after_stop += 1;
+                }
+                asked += 1;
+                if asked == stop_at {
+                    return Probe::Stop;
+                }
+                // Anything of at least 100 bytes "still fails".
+                if candidate.len() >= 100 {
+                    Probe::Fails
+                } else {
+                    Probe::Passes
+                }
+            });
+            assert_eq!(asked, stop_at);
+            assert_eq!(after_stop, 0, "asked again after the stop");
+            assert!(kept.len() >= 100, "what it held still fails");
+            assert!(kept.iter().all(|&b| b == 7), "no half-applied candidate");
+        }
+        // Control: never stopped, the same predicate is asked far more often
+        // and reaches the smallest failing length.
+        let mut asked = 0usize;
+        let kept = minimize_while(&[7u8; 4096], |candidate| {
+            asked += 1;
+            if candidate.len() >= 100 {
+                Probe::Fails
+            } else {
+                Probe::Passes
+            }
+        });
+        assert_eq!(kept.len(), 100);
+        assert!(asked > 40, "{asked}");
+    }
+
+    /// A stop during the zeroing pass puts the byte it was trying back.
+    #[test]
+    fn a_stop_while_zeroing_restores_the_byte() {
+        let mut asked = 0usize;
+        // Nothing can be deleted from [1, 2]: three deletion probes pass,
+        // then the first zeroing probe is told to stop.
+        let kept = minimize_while(&[1, 2], |_| {
+            asked += 1;
+            if asked <= 3 {
+                Probe::Passes
+            } else {
+                Probe::Stop
+            }
+        });
+        assert_eq!(kept, [1, 2]);
+        assert_eq!(asked, 4);
+    }
+
+    /// With `shrink` off a new crash is stored as found and the probe is
+    /// never called; with it on, the same crash is minimized.
+    #[test]
+    fn record_crash_without_shrink_never_probes() {
+        for (shrink, probed) in [(false, false), (true, true)] {
+            let mut crashes = Vec::new();
+            let mut probes = 0usize;
+            let recorded = record_crash(
+                &mut crashes,
+                "k".into(),
+                vec![],
+                vec![9; 64],
+                None,
+                shrink,
+                |_| {
+                    probes += 1;
+                    FuzzOutcome::Crash {
+                        kind: "k".into(),
+                        frames: vec![],
+                    }
+                },
+            );
+            assert!(recorded);
+            assert_eq!(probes > 0, probed);
+            assert_eq!(crashes[0].minimal_input.len() == 64, !probed);
+        }
+    }
+
+    /// The cap on hang probes ends the search: the probe is called exactly
+    /// `probes` times however large the input is.
+    #[test]
+    fn a_spent_hang_probe_budget_ends_the_search() {
+        let mut slot = None;
+        let mut probes = 0usize;
+        keep_hang_witness(
+            &mut slot,
+            vec![3; 1 << 16],
+            &FuzzOutcome::Timeout,
+            5,
+            |_| {
+                probes += 1;
+                Some(FuzzOutcome::Pass)
+            },
+        );
+        assert_eq!(probes, 5);
+        let witness = slot.expect("witness");
+        assert_eq!(witness.minimal_input.len(), 1 << 16);
+        assert!(!witness.shrink_complete);
+
+        // A probe that may not run (`None`) ends it too, at once.
+        let (mut slot, mut probes) = (None, 0usize);
+        keep_hang_witness(&mut slot, vec![3; 64], &FuzzOutcome::Oom, 99, |_| {
+            probes += 1;
+            None
+        });
+        assert_eq!(probes, 1);
+        assert!(!slot.expect("witness").shrink_complete);
     }
 
     #[test]

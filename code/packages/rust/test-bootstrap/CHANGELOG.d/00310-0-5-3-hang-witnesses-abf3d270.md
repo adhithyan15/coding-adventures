@@ -7,7 +7,8 @@
 - `fuzz::Budgets` gains `hang_shrink_probes`: the most extra executions to
   spend minimizing the first witness of each kind. The default `0` spends
   none, so the target is called exactly as often as before. Probes stop at the
-  wall-clock budget.
+  wall-clock budget, and a search that is cut stops at once without building
+  further candidates.
 - `HangWitness::shrink_complete` is true only if the minimizer stopped by
   itself; a search cut by the probe count or the clock says so.
   `HangWitness`'s `Debug` output redacts the input.
