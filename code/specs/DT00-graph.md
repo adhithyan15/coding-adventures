@@ -385,7 +385,8 @@ The predicate ignores edge weights and properties, including non-finite
 weights: it is about topology only. It checks every connected component,
 uses an iterative two-color breadth-first traversal, and returns a boolean
 without changing the graph. It is independent of node and edge insertion
-order. Expected cost is O(V + E) with adjacency lists and O(V²) with an
+order. Go currently sorts node and neighbor query results, so the cost is
+O((V + E) log V) with adjacency lists and O(V² + E log V) with an
 adjacency matrix; auxiliary color and queue storage is O(V).
 
 Verification compares both representations with an independent brute-force
