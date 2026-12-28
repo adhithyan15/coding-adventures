@@ -1,0 +1,8 @@
+pattern p:
+    at the start of the text
+    capture q: between 1 and 4 of digit, "=", the same text as q
+    capture c: count of "#", at least as many "#" as c
+    a run of the same character, at least 3 long
+    all of:
+        rest of text
+        any character except a line break

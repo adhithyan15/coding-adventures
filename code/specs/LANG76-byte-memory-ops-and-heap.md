@@ -34,7 +34,23 @@ LANG76 introduces three new CIR opcodes and one runtime helper.
 - **Atomic memory ops.**  Concurrency is out of scope.
 - **`mmap` / file-backed memory.**  Process heap only.
 
-## New CIR opcodes
+## Native byte-buffer contract (LANG83 A2)
+
+LANG83 supersedes the V1 behavior below for x86-64, AArch64, and LLVM. The
+`alloc_bytes` opcode and builtin allocate a distinct, zero-initialized byte
+buffer. Zero is a valid buffer length. A negative length raises
+`Trap.Bounds`.
+
+All three backends pass byte reads and writes through the native runtime. It
+checks that the handle is a live byte-buffer base and uses the collector's
+allocation size for the bounds check. A null handle raises `Trap.Null`, a
+non-buffer handle raises `Trap.Type`, and an index outside the buffer
+raises `Trap.Bounds`. The collector validates and accesses the byte under
+the same heap lock. A load zero-extends the byte and a store truncates its
+value to eight bits. The x86 simulator applies the same rules to its own
+byte-buffer allocations.
+
+## Original V1 CIR opcodes and runtime
 
 ### `alloc_bytes <byte_count> -> <ptr>`
 

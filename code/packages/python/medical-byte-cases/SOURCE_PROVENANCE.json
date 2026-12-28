@@ -1,0 +1,18 @@
+{
+  "source_epoch": "standalone-uppercase-u1",
+  "files": [
+    {
+      "name": "data.py",
+      "sha256": "ebd8c5ef530dca1cc1ef2e149179d897f1eb4f7b41997d03df9db14d479549b6"
+    },
+    {
+      "name": "data_revision2.py",
+      "sha256": "3479ca890ab6563e4f2988c47970fbb0c7c30dc29e4964e985239a19d3bc9553"
+    }
+  ],
+  "port_scope": "portable stdlib core, not an exact running optimizer/checkpoint epoch",
+  "issues": [
+    23821,
+    23825
+  ]
+}
