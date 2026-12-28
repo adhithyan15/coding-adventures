@@ -36,15 +36,18 @@ For each crate:
 
 1. Run the existing locked `BUILD` recipe and `cargo test --locked` from the
    Rust workspace.
-2. Build the locked `.crate` artifact offline. Inspect the package file list
-   and archive to verify the license, README, changelog, manifest, and source
-   are present and the manifest preserves the existing name, version, and
-   zero-runtime-dependency contract.
-3. Unpack the built artifact outside the workspace and build a tiny downstream
-   consumer against that unpacked package. This checks what a consumer installs,
-   rather than resolving the source tree through a workspace path.
-4. Read back the packaged README and license from the artifact and compare them
-   byte-for-byte to the committed package files.
+2. Build the locked `.crate` artifact offline in a unique temporary Cargo
+   target directory, leaving the caller's environment unchanged. Derive the
+   package name/version from Cargo metadata. Inspect the private archive to
+   verify license, README, changelog, manifest, and source, and enforce empty
+   runtime and build dependency tables, including target-specific tables.
+3. Safely unpack the private artifact outside the workspace and build a tiny
+   downstream consumer in its own temporary target directory. Reject absolute,
+   parent-traversal, drive, backslash, and resolved symlink-escape archive paths.
+   This checks what a consumer installs, rather than resolving the source tree
+   through a workspace path.
+4. Read back the packaged README, license, and changelog shards from the artifact
+   and compare them byte-for-byte to the committed package files.
 
 These checks are packaging evidence only. VER31's other release floors,
 including current F13 independent capability qualification, remain separate
