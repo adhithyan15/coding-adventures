@@ -15,7 +15,11 @@ fn main() {
     let input = PathBuf::from(env::var_os(MODULE_ENV).expect("set BVM_BENCH_EMBEDDED_MODULE"));
     println!("cargo:rerun-if-changed={}", input.display());
     let bytes = fs::read(&input).expect("read the embedded module");
-    assert!(bytes.len() <= 8192, "embedded module larger than the VM program buffer");
+    // The smallest bench board (Uno R4) has a 4 KiB VM program buffer.
+    assert!(
+        bytes.len() <= 4096,
+        "embedded module larger than the VM program buffer"
+    );
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     fs::write(out.join("embedded-module.bvm"), bytes).expect("stage the module");
 }

@@ -1,0 +1,161 @@
+//! # Collecting trials and the live edit loop
+//!
+//! Board-agnostic: the caller passes the ports, the clock, the line
+//! settings and the name the board must report. Results come back as text
+//! (the raw log the analysis reads); writing files is the caller's job.
+
+use std::fmt::Write as _;
+use std::time::Duration;
+
+use board_vm_client::BoardVmClient;
+use board_vm_protocol::RunStatus;
+
+use crate::link::{chunk_intact, reset_and_sync, Clock, Fallible, LineSettings, Link, SerialPorts};
+use crate::recording::{run_value_code, VM_BUDGET};
+use crate::workloads;
+
+/// What the host needs to know about the board under test: data, not code.
+#[derive(Debug, Clone)]
+pub struct Target {
+    /// The name the firmware reports in its boot chunk ("board=<name>").
+    pub name: String,
+    pub line: LineSettings,
+}
+
+fn exchange<T>(result: Result<T, board_vm_client::ClientError>) -> Fallible<T> {
+    result.map_err(|e| format!("board exchange failed: {e:?}").into())
+}
+
+/// The trace chunk that follows a live RUN, failing at once if the board
+/// restarted instead.
+fn next_trace(link: &mut Link<'_>) -> Fallible<Vec<u8>> {
+    loop {
+        let chunk = link.next_text()?;
+        if chunk.starts_with(b"#BVMTRACE") {
+            return Ok(chunk);
+        }
+        if chunk.starts_with(b"#BVMRESET") {
+            return Err("the board restarted during the run".into());
+        }
+    }
+}
+
+fn text(chunk: &[u8]) -> String {
+    String::from_utf8_lossy(chunk).into_owned()
+}
+
+/// Reset the board, check it runs the expected build, run `trials` trials
+/// and return every chunk it sent, plus the host's own measurements.
+pub fn collect(
+    ports: &dyn SerialPorts,
+    clock: &dyn Clock,
+    target: &Target,
+    port: &str,
+    mode: &str,
+    name: &str,
+    trials: u32,
+) -> Fallible<String> {
+    let module = workloads::by_name(name)
+        .ok_or("unknown workload")?
+        .map_err(|e| format!("{e:?}"))?;
+    let (mut link, boot) = reset_and_sync(ports, clock, port, target.line)?;
+    let boot = text(&boot);
+    let mut log = format!(
+        "#HOSTMETA board={} mode={mode} wl={name} trials={trials} module_len={} baud={}\n",
+        target.name,
+        module.len(),
+        target.line.baud
+    );
+    log.push_str(&boot);
+    if !boot.contains(&format!("board={} mode={mode} ", target.name)) {
+        return Err(format!("board is running a different build: {}", boot.trim_end()).into());
+    }
+
+    if mode == "live" {
+        let mut client: BoardVmClient<Link<'_>, 512, 768, 768> = BoardVmClient::new(link);
+        exchange(client.hello(0xB20_0001))?;
+        let start = clock.now();
+        exchange(client.upload_program(1, &module))?;
+        writeln!(log, "#HOSTUPLOAD us={}", (clock.now() - start).as_micros())?;
+        for trial in 0..trials {
+            let start = clock.now();
+            let report = exchange(client.run(1, 0, VM_BUDGET, 0))?;
+            let host_us = (clock.now() - start).as_micros();
+            let chunk = next_trace(client.transport_mut())?;
+            let (kind, value) = run_value_code(&report.returns);
+            let status = (report.status != RunStatus::Halted) as u8;
+            log.push_str(&text(&chunk));
+            writeln!(
+                log,
+                "#HOST trial={trial} status={status} kind={kind} value={value} insns={} \
+                 host_us={host_us} elapsed_ms={}",
+                report.instructions_executed, report.elapsed_ms
+            )?;
+            clock.sleep(Duration::from_millis(20));
+        }
+    } else {
+        link.send_line(&format!("#T {trials}\n"))?;
+        loop {
+            let chunk = link.next_text()?;
+            if chunk.starts_with(b"#BVMRESET") {
+                return Err("the board restarted during the run".into());
+            }
+            if chunk.starts_with(b"#BVMBOOT") {
+                continue; // a late answer to a repeated "#I"
+            }
+            let done = chunk.starts_with(b"#BVMDONE");
+            log.push_str(&text(&chunk));
+            if done {
+                break;
+            }
+        }
+    }
+    Ok(log)
+}
+
+/// The live edit loop: per edit, assemble a changed program, upload it, run
+/// it and wait for its trace. Returns CSV rows.
+pub fn live_iterate(
+    ports: &dyn SerialPorts,
+    clock: &dyn Clock,
+    target: &Target,
+    port: &str,
+    edits: u16,
+) -> Fallible<String> {
+    let (link, boot) = reset_and_sync(ports, clock, port, target.line)?;
+    if !text(&boot).contains(&format!("board={} mode=live ", target.name)) {
+        return Err("board is not running the live build".into());
+    }
+    let mut client: BoardVmClient<Link<'_>, 512, 768, 768> = BoardVmClient::new(link);
+    exchange(client.hello(0xB20_0002))?;
+    let mut log =
+        String::from("edit,module_bytes,assemble_us,upload_us,run_us,total_us,trace_ok\n");
+    for e in 0..edits {
+        // The edit is "saved" here: everything after is the tool's latency.
+        let t0 = clock.now();
+        let module = workloads::edit(e).map_err(|err| format!("{err:?}"))?;
+        let t1 = clock.now();
+        exchange(client.upload_program(1, &module))?;
+        let t2 = clock.now();
+        exchange(client.run(1, 0, VM_BUDGET, 0))?;
+        let chunk = next_trace(client.transport_mut())?;
+        let t3 = clock.now();
+        // The trace must arrive intact and show exactly the edited number
+        // of writes.
+        let writes = text(&chunk)
+            .lines()
+            .filter(|l| l.starts_with("2 2 "))
+            .count();
+        let ok = chunk_intact(&chunk) && writes == (10 + 2 * e) as usize;
+        writeln!(
+            log,
+            "{e},{},{},{},{},{},{ok}",
+            module.len(),
+            (t1 - t0).as_micros(),
+            (t2 - t1).as_micros(),
+            (t3 - t2).as_micros(),
+            (t3 - t0).as_micros()
+        )?;
+    }
+    Ok(log)
+}

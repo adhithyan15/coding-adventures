@@ -21,3 +21,6 @@ board-vm-runtime = { path = "../../../../packages/rust/board-vm-runtime" }
 serialport = { version = "4", default-features = false }
 
 [workspace]
+
+[dev-dependencies]
+board-vm-device = { path = "../../../../packages/rust/board-vm-device" }

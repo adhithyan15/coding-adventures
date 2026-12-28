@@ -30,6 +30,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-device"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+ "board-vm-protocol",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-eject"
 version = "0.1.0"
 dependencies = [
@@ -44,6 +53,7 @@ version = "0.1.0"
 dependencies = [
  "board-vm-asm",
  "board-vm-client",
+ "board-vm-device",
  "board-vm-eject",
  "board-vm-ir",
  "board-vm-protocol",

@@ -56,7 +56,7 @@ That keeps the expected trace deterministic.
 | Name | Shape | What it isolates |
 | --- | --- | --- |
 | `mix` | 256 iterations: read GPIO4, update a 32-bit state with multiply/add/xor-shift, write the state's top bit to GPIO2. Returns the final state. | Interpretation cost of arithmetic and control flow |
-| `toggle` | 1,000 alternating writes to GPIO2 in a counted loop, no delays | Per-effect dispatch cost |
+| `toggle` | 500 alternating writes to GPIO2 in a counted loop, no delays (1,000 in the ESP32 pilot; halved so the largest trace fits beside the live endpoint in the Uno R4 WiFi's 32 KB of RAM) | Per-effect dispatch cost |
 | `pulse` | Five HIGH/LOW pulses with fixed delays summing to 1,500 ms | Whether interpretation matters when the program mostly waits |
 
 ## Oracles

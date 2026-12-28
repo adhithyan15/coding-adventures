@@ -33,7 +33,10 @@ pub const MIX_ADD: u32 = 1_013_904_223;
 pub const MIX_SHIFT: u8 = 13;
 pub const MIX_ITERATIONS: u16 = 256;
 
-pub const TOGGLE_WRITES: u16 = 1000;
+/// 500, not the pilot's 1000: every workload's trace must fit the bench's
+/// trace buffer on the smallest board (Uno R4 WiFi, 32 KB RAM) beside the
+/// live endpoint. The largest trace is now mix (516 events).
+pub const TOGGLE_WRITES: u16 = 500;
 
 pub const PULSES: u8 = 5;
 pub const PULSE_HIGH_MS: u16 = 100;
@@ -111,7 +114,9 @@ pub fn mix() -> Result<Vec<u8>, AsmError> {
         .op(Op::NezU32)
         .op(call(CAP_GPIO_WRITE));
     count_down(&mut asm, 3, top);
-    asm.op(Op::LocalGet(0)).op(Op::PushFalse).op(call(CAP_GPIO_WRITE));
+    asm.op(Op::LocalGet(0))
+        .op(Op::PushFalse)
+        .op(call(CAP_GPIO_WRITE));
     close(&mut asm, 0);
     close(&mut asm, 1);
     asm.op(Op::LocalGet(2)).op(Op::ReturnTop);
@@ -159,10 +164,16 @@ pub fn pulse() -> Result<Vec<u8>, AsmError> {
     asm.op(Op::PushU8(PULSES)).op(Op::LocalSet(1));
     let top = asm.label();
     asm.bind(top);
-    asm.op(Op::LocalGet(0)).op(Op::PushTrue).op(call(CAP_GPIO_WRITE));
-    asm.op(Op::PushU16(PULSE_HIGH_MS)).op(call(CAP_TIME_SLEEP_MS));
-    asm.op(Op::LocalGet(0)).op(Op::PushFalse).op(call(CAP_GPIO_WRITE));
-    asm.op(Op::PushU16(PULSE_LOW_MS)).op(call(CAP_TIME_SLEEP_MS));
+    asm.op(Op::LocalGet(0))
+        .op(Op::PushTrue)
+        .op(call(CAP_GPIO_WRITE));
+    asm.op(Op::PushU16(PULSE_HIGH_MS))
+        .op(call(CAP_TIME_SLEEP_MS));
+    asm.op(Op::LocalGet(0))
+        .op(Op::PushFalse)
+        .op(call(CAP_GPIO_WRITE));
+    asm.op(Op::PushU16(PULSE_LOW_MS))
+        .op(call(CAP_TIME_SLEEP_MS));
     count_down(&mut asm, 1, top);
     close(&mut asm, 0);
     asm.op(Op::Halt);

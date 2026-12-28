@@ -38,7 +38,7 @@ def mix():
     return events, (4, state)
 
 
-def toggle(count=1000):
+def toggle(count=500):
     events = [(OPEN, LED, 1)]
     for n in range(count, 0, -1):
         events.append((WRITE, LED, 1 if n % 2 == 0 else 0))

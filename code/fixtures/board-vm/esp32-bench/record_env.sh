@@ -1,44 +1,81 @@
 #!/bin/bash
 # Record everything a reader needs to reproduce a run: record_env.sh <run-dir>
 #
-# Writes <run-dir>/environment.txt: source commit and tree state, every
-# toolchain version, the board's identity from its boot chunk, and the
-# SHA-256 of every image and module the run flashed.
+# Writes <run-dir>/environment.txt: source commit and tree state, the
+# toolchain versions for the run's board (from meta.json), the board's
+# identity from its boot chunks, and the SHA-256 of every image and module
+# the run flashed. Toolchains not installed are recorded as "missing", never
+# skipped silently.
 set -uo pipefail
 run=$(cd "$1" && pwd)
-tools="${BVM_ESP32_TOOLS:?}"
-cli="${BVM_ARDUINO_CLI:-arduino-cli}"
 here=$(cd "$(dirname "$0")" && pwd)
-bin="$tools/arduino-data/packages/esp32/tools/esp-x32/2610/bin"
+board=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["board"])' "$run/meta.json")
+cli="${BVM_ARDUINO_CLI:-arduino-cli}"
+
+version() { # <label> <command...>: first line of its version output
+    local label=$1
+    shift
+    local out
+    if out=$("$@" 2>&1); then
+        echo "$label=$(echo "$out" | head -1)"
+    else
+        echo "$label=missing"
+    fi
+}
+
 {
     echo "## source"
     echo "commit=$(git -C "$here" rev-parse HEAD)"
-    echo "fixture_tree=$(git -C "$here" rev-parse HEAD:code/fixtures/board-vm/esp32-bench 2>/dev/null)"
-    echo "dirty_files=$(git -C "$here" status --porcelain -- "$here" ../../../packages/rust | wc -l | tr -d ' ')"
+    echo "fixture_tree=$(git -C "$here" rev-parse "HEAD:$(git -C "$here" rev-parse --show-prefix)" 2>/dev/null)"
+    echo "dirty_files=$(git -C "$here" status --porcelain -- "$here" "$here/../../../packages/rust" | wc -l | tr -d ' ')"
     echo
     echo "## host"
     echo "os=$(uname -srm)"
-    sw_vers 2>/dev/null | sed 's/^/macos_/; s/:\s*/=/'
-    echo "python=$(python3 --version 2>&1)"
-    echo "host_cc=$(cc --version | head -1)"
+    sw_vers 2>/dev/null | sed 's/^/macos_/; s/:[[:space:]]*/=/'
+    version python python3 --version
+    version host_cc cc --version
+    version rustc_host rustc +1.100.0 --version
     echo
-    echo "## toolchains"
-    echo "rustc_host=$(rustc +1.100.0 --version)"
-    (. "$tools/export-esp.sh" >/dev/null 2>&1; echo "rustc_xtensa=$(rustc +bvm-esp --version)")
-    echo "xtensa_gcc=$("$bin/xtensa-esp32-elf-gcc" --version 2>/dev/null | head -1 || "$bin/xtensa-esp-elf-gcc" --version | head -1)"
-    echo "arduino_cli=$("$cli" version 2>&1 | head -1)"
-    echo "esp32_core=$(ls "$tools/arduino-data/packages/esp32/hardware/esp32/")"
-    esptool=$(ls -d "$tools"/arduino-data/packages/esp32/tools/esptool_py/*/esptool | head -1)
-    echo "esptool=$("$esptool" version 2>&1 | tail -1)"
+    echo "## toolchains ($board)"
+    case "$board" in
+    esp32)
+        tools="${BVM_ESP32_TOOLS:?}"
+        bin="$tools/arduino-data/packages/esp32/tools/esp-x32/2610/bin"
+        echo "rustc_xtensa=$(. "$tools/export-esp.sh" >/dev/null 2>&1 && rustc +bvm-esp --version || echo missing)"
+        version xtensa_gcc "$bin/xtensa-esp-elf-gcc" --version
+        version arduino_cli "$cli" version
+        echo "esp32_core=$(ls "$tools/arduino-data/packages/esp32/hardware/esp32/" 2>/dev/null || echo missing)"
+        esptool=$(ls -d "$tools"/arduino-data/packages/esp32/tools/esptool_py/*/esptool 2>/dev/null | head -1)
+        echo "esptool=$("$esptool" version 2>&1 | tail -1)"
+        ;;
+    uno_r4 | pico)
+        data="${BVM_UNO_R4_ARDUINO:?}"
+        version arm_gcc "$data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin/arm-none-eabi-gcc" --version
+        if [[ "$board" == uno_r4 ]]; then
+            version arduino_cli "$cli" version
+            echo "renesas_core=$(ls "$data/packages/arduino/hardware/renesas_uno/" 2>/dev/null || echo missing)"
+            echo "bossac=$(ls "$data/packages/arduino/tools/bossac/" 2>/dev/null || echo missing)"
+        else
+            version picotool picotool version
+            echo "pico_lock_sha256=$(shasum -a 256 "$here/boards/pico/Cargo.lock" | cut -c1-64)"
+        fi
+        ;;
+    esac
+    echo "firmware_lock_sha256=$(shasum -a 256 "$here/firmware/Cargo.lock" | cut -c1-64)"
     echo
     echo "## board"
-    grep -h "^#BVMBOOT" "$run"/raw/*.txt 2>/dev/null | sed 's/ mode=[a-z]* wl=[^ ]*//; s/ built="[^"]*"//; s/ free_heap=[0-9]* min_free_heap=[0-9]*//' | sort -u
+    # Boot chunks, minus what changes per build (mode, workload, heap).
+    grep -h "^#BVMBOOT" "$run"/raw/*.txt 2>/dev/null \
+        | sed 's/ mode=[a-z]* wl=[^ ]*//; s/ free_heap=[0-9]*//; s/ min_free_heap=[0-9]*//; s/ module_len=[0-9]*//' \
+        | sort -u
     echo
     echo "## images (sha256, bytes)"
     for d in "$run"/build/*/; do
         name=$(basename "$d")
-        [[ -f "$d/bvm_bench.ino.bin" ]] || continue
-        echo "$name app=$(shasum -a 256 "$d/bvm_bench.ino.bin" | cut -c1-64) $(wc -c < "$d/bvm_bench.ino.bin" | tr -d ' ')"
+        for image in "$d/bvm_bench.ino.bin" "$d/bvm_bench.bin"; do
+            [[ -f "$image" ]] || continue
+            echo "$name app=$(shasum -a 256 "$image" | cut -c1-64) $(wc -c < "$image" | tr -d ' ')"
+        done
         for m in "$d"/emit/*.bvm; do
             [[ -f "$m" ]] && echo "$name module $(basename "$m")=$(shasum -a 256 "$m" | cut -c1-64) $(wc -c < "$m" | tr -d ' ')"
         done

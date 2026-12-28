@@ -1,6 +1,7 @@
-//! # ESP32 benchmark firmware: the Board VM half
+//! # Benchmark firmware: the Board VM half
 //!
-//! The Arduino sketch owns the hardware and the serial port. This library
+//! The board shell (an Arduino sketch, or the Pico's Rust firmware) and the
+//! shared C bench core own the hardware and the serial port. This library
 //! owns the Board VM. The two meet at the six `bvm_hook_*` functions declared
 //! in `bvm_native.h`: [`BenchHal`] implements the VM's `BoardHal` by calling
 //! exactly those hooks, and native-ejected code calls them too. So whether a
@@ -13,7 +14,9 @@
 //!   native       ejected C function ---------------------------+    (sketch)
 //! ```
 //!
-//! Exactly one of the `live` / `embedded` features is enabled per build.
+//! Exactly one of the `live` / `embedded` features and one `board-*` feature
+//! is enabled per build. The board feature selects the same VM limits and
+//! protocol descriptor that board's production firmware uses.
 
 #![no_std]
 
@@ -25,9 +28,52 @@ use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Value};
 #[cfg(all(feature = "live", feature = "embedded"))]
 compile_error!("enable exactly one of `live` and `embedded`");
 
-/// Must match the ESP32 production VM (board-vm-esp32).
-const MAX_STACK: usize = 32;
-const MAX_HANDLES: usize = 16;
+#[cfg(feature = "board-esp32")]
+mod board {
+    pub use board_vm_esp32::{
+        ESP32_VM_MAX_HANDLES as MAX_HANDLES, ESP32_VM_MAX_PROGRAM_BYTES as MAX_PROGRAM,
+        ESP32_VM_MAX_STACK_VALUES as MAX_STACK,
+    };
+    #[cfg(feature = "live")]
+    pub fn descriptor(nonce: u32) -> board_vm_device::DeviceDescriptor<'static> {
+        board_vm_esp32::esp32_device_descriptor(&board_vm_esp32::ESP32_DEVKIT_V1, nonce)
+    }
+}
+
+#[cfg(feature = "board-uno-r4")]
+mod board {
+    pub use board_vm_uno_r4::{
+        UNO_R4_VM_MAX_HANDLES as MAX_HANDLES, UNO_R4_VM_MAX_PROGRAM_BYTES as MAX_PROGRAM,
+        UNO_R4_VM_MAX_STACK_VALUES as MAX_STACK,
+    };
+    #[cfg(feature = "live")]
+    pub fn descriptor(nonce: u32) -> board_vm_device::DeviceDescriptor<'static> {
+        board_vm_uno_r4::uno_r4_device_descriptor(&board_vm_uno_r4::UNO_R4_WIFI, nonce)
+    }
+}
+
+#[cfg(feature = "board-pico")]
+mod board {
+    pub use board_vm_pico::{
+        PICO_VM_MAX_HANDLES as MAX_HANDLES, PICO_VM_MAX_PROGRAM_BYTES as MAX_PROGRAM,
+        PICO_VM_MAX_STACK_VALUES as MAX_STACK,
+    };
+    #[cfg(feature = "live")]
+    pub fn descriptor(nonce: u32) -> board_vm_device::DeviceDescriptor<'static> {
+        board_vm_pico::pico_device_descriptor(&board_vm_pico::PICO, nonce)
+    }
+}
+
+#[cfg(not(any(
+    feature = "board-esp32",
+    feature = "board-uno-r4",
+    feature = "board-pico"
+)))]
+compile_error!("enable one board-* feature");
+
+#[allow(unused_imports)]
+use board::MAX_PROGRAM;
+use board::{MAX_HANDLES, MAX_STACK};
 
 extern "C" {
     fn bvm_hook_gpio_open(pin: u16, mode: u8) -> i32;
@@ -157,7 +203,10 @@ mod embedded {
     /// this measures interpretation only.
     #[no_mangle]
     pub unsafe extern "C" fn bench_embedded_run(budget: u32, out: *mut BenchResult) {
-        let Some(state) = (&mut *(&raw mut STATE)).as_mut() else {
+        // Through a raw pointer: a reference to a `static mut` is refused
+        // by the compiler. The C core calls in from one thread only.
+        let state_ptr = &raw mut STATE;
+        let Some(state) = (*state_ptr).as_mut() else {
             (*out).status = STATUS_FAULTED;
             return;
         };
@@ -197,10 +246,9 @@ mod live {
     use board_vm_device::{
         BoardVmDevice, DeviceByteStream, DeviceStreamEndpoint, DeviceStreamPoll,
     };
-    use board_vm_esp32::{
-        esp32_device_descriptor, ESP32_DEVKIT_V1, ESP32_VM_MAX_PROGRAM_BYTES,
-    };
 
+    // Provided by the shared C bench core: the serial stream with the bench's
+    // text commands taken out, and the raw write path.
     extern "C" {
         fn bench_serial_read() -> i32;
         fn bench_serial_write(bytes: *const u8, len: usize) -> i32;
@@ -228,7 +276,7 @@ mod live {
         }
     }
 
-    type Device = BoardVmDevice<'static, BenchHal, ESP32_VM_MAX_PROGRAM_BYTES, MAX_STACK, MAX_HANDLES>;
+    type Device = BoardVmDevice<'static, BenchHal, { board::MAX_PROGRAM }, MAX_STACK, MAX_HANDLES>;
 
     struct Live {
         device: Device,
@@ -240,7 +288,7 @@ mod live {
     #[no_mangle]
     pub unsafe extern "C" fn bench_live_init(nonce: u32) {
         STATE = Some(Live {
-            device: BoardVmDevice::new(esp32_device_descriptor(&ESP32_DEVKIT_V1, nonce), BenchHal),
+            device: BoardVmDevice::new(board::descriptor(nonce), BenchHal),
             endpoint: DeviceStreamEndpoint::new(Wire),
         });
     }
@@ -249,7 +297,10 @@ mod live {
     /// 0 if no complete frame was waiting, -1 on a stream error.
     #[no_mangle]
     pub unsafe extern "C" fn bench_live_poll() -> i32 {
-        let Some(state) = (&mut *(&raw mut STATE)).as_mut() else {
+        // Through a raw pointer: a reference to a `static mut` is refused
+        // by the compiler. The C core calls in from one thread only.
+        let state_ptr = &raw mut STATE;
+        let Some(state) = (*state_ptr).as_mut() else {
             return -1;
         };
         match state.endpoint.serve_available(&mut state.device) {

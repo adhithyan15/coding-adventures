@@ -1,0 +1,41 @@
+[package]
+name = "board-vm-bench-pico"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Raspberry Pi Pico (RP2040) port of the BVM20 bench. The Pico has no Arduino
+# core on this bench, so its port layer is Rust; the shared C bench core, the
+# hooks and the workload C are compiled by build.rs with the same GCC the
+# Uno R4 uses, and linked in.
+[[bin]]
+name = "bvm-bench-pico"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+# Only the VM modes link the Board VM: a native or hand-written image holds
+# no VM code at all, as on the Arduino boards.
+live = ["dep:board-vm-bench-firmware", "board-vm-bench-firmware/live"]
+embedded = ["dep:board-vm-bench-firmware", "board-vm-bench-firmware/embedded"]
+native = []
+handwritten = []
+
+[dependencies]
+board-vm-bench-firmware = { package = "board-vm-esp32-bench-firmware", path = "../../firmware", features = ["board-pico"], optional = true }
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+rp2040-boot2 = "0.3"
+rp2040-hal = { version = "0.10", features = ["rt", "critical-section-impl"] }
+usb-device = "0.3"
+usbd-serial = "0.2"
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+codegen-units = 1
+debug = 2
+
+[workspace]

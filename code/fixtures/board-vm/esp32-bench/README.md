@@ -43,7 +43,7 @@ instrument.
 | Name | What it does | What it isolates |
 | --- | --- | --- |
 | `mix` | 256 × (read GPIO4, 32-bit LCG + xorshift, write the top bit to GPIO2); returns the state | Interpretation cost of arithmetic and control flow |
-| `toggle` | 1,000 alternating writes to GPIO2 | Per-effect dispatch cost |
+| `toggle` | 500 alternating writes to GPIO2 | Per-effect dispatch cost |
 | `pulse` | 5 × (HIGH, 100 ms, LOW, 200 ms) | Whether interpretation matters when the program mostly waits |
 
 GPIO2 is the DevKit's blue LED. GPIO4 is configured `INPUT_PULLUP` with
