@@ -2616,7 +2616,8 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
                         name: counter.trim().to_string(),
                         separator: arguments
                             .get(1)
-                            .map(|separator| trim_css_string(separator.trim()))
+                            // Only the quotes come off: `")"` is a separator.
+                            .map(|separator| separator.trim().trim_matches(['\'', '"']).to_string())
                             .unwrap_or_default(),
                         style: arguments
                             .get(2)
@@ -7092,6 +7093,21 @@ mod tests {
         );
         table!(|s: &HtmlComputedStyle| s.flex_container.row_gap;
             "row-gap: 9px; gap: 1px" => 1.0,
+        );
+    }
+
+    /// CSS Lists `counters()`: the separator string is used verbatim, so a
+    /// closing parenthesis in it survives.
+    #[test]
+    fn a_counters_separator_keeps_its_parenthesis() {
+        let value = ["counters(item, \".)\")".to_string()];
+        assert_eq!(
+            parse_generated_content(&value),
+            Some(vec![ContentPart::Counters {
+                name: "item".into(),
+                separator: ".)".into(),
+                style: CounterStyle::Decimal,
+            }])
         );
     }
 }
