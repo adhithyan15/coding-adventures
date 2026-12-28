@@ -14,6 +14,7 @@ fmt.Println(properties["weight"]) // 300
 
 path, _ := graph.ShortestPath(g, "London", "Paris")
 bridges := graph.Bridges(g)
+trail, hasTrail := graph.EulerianTrail(g)
 mst, _ := graph.MinimumSpanningTree(g)
 forest, _ := graph.MinimumSpanningForest(g)
 ```
@@ -50,6 +51,19 @@ Disconnected targets keep the existing empty-path result; a finite alternative
 is returned even when another route overflows. Distance calculations follow
 IEEE-754 `float64` addition semantics.
 
+`EulerianTrail` returns a node walk that uses every undirected edge exactly
+once, with a separate success boolean so an edge-free successful graph has an
+empty walk. It counts a self-loop as degree two and one traversal, ignores
+isolated vertices when edges exist, and rejects disconnected edge-bearing
+components or more than two odd-degree vertices. The lexical start and next
+unused neighbor make results independent of insertion order in either
+representation. Weights do not affect the route. Exhaustive five-node
+loop-inclusive topologies, seeded histories, and native fuzzing check its
+bounded contract; they are not a proof for unbounded graphs. Building the walk
+uses O(V log V + E log E) time for adjacency lists and O(V² + E log E)
+for adjacency matrices because `Edges` and incidence lists are sorted;
+auxiliary storage is O(V + E).
+
 `Bridges` returns the undirected edges whose removal increases the number of
 connected components. Endpoints are canonicalized and results are ordered by
 left endpoint, then right endpoint; each result retains the edge's weight.
@@ -77,6 +91,7 @@ go test -run=^$ -fuzz=FuzzShortestPathDistanceOverflow -fuzztime=5s -parallel=1 
 go test -run=^$ -fuzz=FuzzCheckedEdgeMutationClasses -fuzztime=5s -parallel=1 .
 go test -run=^$ -fuzz=FuzzMinimumSpanningForest -fuzztime=300x -parallel=1 .
 go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .
+go test -run=^$ -fuzz=FuzzEulerianTrailRawEdgeModel -fuzztime=3000x -parallel=1 .
 ```
 
 ## Concurrent use
