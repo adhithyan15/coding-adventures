@@ -50,12 +50,12 @@ correct = 0
       expected_instructions[name] ||= report["instructions_executed"]
       ok = report["status"] == "halted" && returns == expected_returns.fetch(name) &&
         report["instructions_executed"] == expected_instructions[name] &&
-        report["stack_depth"] == returns.length && report["open_handles"] == 0
+        report["stack_depth"] == 0 && report["open_handles"] == 0
       wrong += 1 unless ok
       puts "session #{number} #{name}: bytes=#{bytes.bytesize} status=#{report["status"]} " \
         "returns=#{returns} instructions=#{report["instructions_executed"]} " \
         "stack=#{report["stack_depth"]} handles=#{report["open_handles"]} " \
-        "board_ms=#{report["elapsed_ms"]} host_ms=#{host_ms} ok=#{ok}"
+        "elapsed_ms=#{report["elapsed_ms"]} host_ms=#{host_ms} ok=#{ok}"
     end
     correct += 1 if wrong.zero?
   rescue BoardVM::TransportError, BoardVM::BoardError => e
