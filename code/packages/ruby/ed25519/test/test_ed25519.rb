@@ -223,6 +223,23 @@ class TestEd25519 < Minitest::Test
     end
   end
 
+  # The stored public-key half must not reach the challenge hash. If it did,
+  # swapping it would keep R but change S, and the two signatures together
+  # would reveal the private scalar.
+  def test_sign_ignores_stored_public_key_half
+    public_key, secret_key = CodingAdventures::Ed25519.generate_keypair((0...32).to_a.pack("C*"))
+    other_public_key, _ = CodingAdventures::Ed25519.generate_keypair((1..32).to_a.pack("C*"))
+    substituted = secret_key[0, 32] + other_public_key
+
+    message = "one message, one nonce".b
+    genuine = CodingAdventures::Ed25519.sign(message, secret_key)
+    tampered = CodingAdventures::Ed25519.sign(message, substituted)
+
+    assert_equal genuine, tampered
+    assert CodingAdventures::Ed25519.verify(message, tampered, public_key)
+    refute CodingAdventures::Ed25519.verify(message, tampered, other_public_key)
+  end
+
   def test_deterministic_signature
     seed = hex_to_bytes("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
     _public_key, secret_key = CodingAdventures::Ed25519.generate_keypair(seed)

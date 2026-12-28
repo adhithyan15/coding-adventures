@@ -322,12 +322,20 @@ module CodingAdventures
     # Returns a 64-byte binary string (R || S).
     def self.sign(message, secret_key)
       seed = secret_key[0, 32]
-      public_key = secret_key[32, 32]
 
       hash = CodingAdventures::Sha512.sha512(seed)
       clamped = clamp_scalar(hash)
       a = bytes_to_scalar(clamped)
       prefix = hash[32, 32]
+
+      # The seed is the ONLY source of truth. The public key A = a*B is derived
+      # from it here, and bytes 32..64 of the secret key are deliberately ignored.
+      # The nonce r depends only on the seed and the message, while the challenge
+      # k also hashes A. If A came from the caller, two calls with one seed and
+      # message but different stored halves would share R with different k, and
+      # so different S: then a = (S1 - S2) / (k1 - k2) mod L, which is the private
+      # scalar. Deriving A costs one more scalar multiplication and closes that.
+      public_key = encode_point(scalar_mul(a, BASE_POINT))
 
       # Deterministic nonce
       r_hash = CodingAdventures::Sha512.sha512(prefix + message.b)
