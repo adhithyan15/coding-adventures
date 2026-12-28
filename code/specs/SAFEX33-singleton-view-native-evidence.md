@@ -47,6 +47,10 @@ sizes, execution selection and receipts. Eligible grouped choices should expose
 the same executable program as their direct counterpart; prefix/mixed controls
 must retain their policy gates. Keep diagnostic operations outside timed loops.
 Frozen-source independent review and full affected qualification precede timing.
+Public instruction inspection exposes only PC, opcode and logical charges;
+record its instruction count without representing it as complete operand,
+target, table or program-byte identity. Stronger full-program comparisons come
+from the separately reviewed private core tests, not this public listing.
 
 ## Separate measurement cohorts
 
