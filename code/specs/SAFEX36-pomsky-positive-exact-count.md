@@ -11,8 +11,10 @@ unchanged. No new dependency, host capability or execution backend is proposed.
 
 The new profile admits an entire source consisting of one quoted, nonempty,
 decoded printable ASCII literal followed by one exact-count suffix `{N}`.
-`N` is canonical ASCII decimal 1 through 256. Permitted existing trivia may
-surround tokens. The decoded body is limited to U+0020 through U+007E. Existing
+`N` is canonical ASCII decimal 1 through 256. Only SPACE (U+0020), TAB,
+CR and LF trivia may surround tokens; comments and every other trivia kind
+are refused even if shared lexical tooling recognizes them. The decoded body
+is limited to U+0020 through U+007E. Existing
 single-quoted/raw and double-quoted/cooked literal rules remain authoritative;
 an escape which decodes outside that repertoire is refused by this profile.
 
@@ -32,6 +34,11 @@ its general brace-number ceiling is 65,535. `parse/parser.rs` lines 177–188
 performs bounded numeric conversion. `lexer/tokenize.rs` lines 133–140 rejects
 multi-digit leading zeroes and recognizes ASCII digits. These are source
 anchors, not fresh executable observations. Stable URLs use the commit above.
+The same pin's `pomsky-lib/src/exprs/repetition.rs` compiles the whole child,
+groups it when needed, emits equal bounds as `{N}` and omits `{1}`. Its
+`regex/optimize.rs` also simplifies exact-one repetition. These source reads
+do not establish emitted-output or matching parity; fresh captures remain
+mandatory and shipping translation retains its own Repeat node.
 
 The existing retained official compiler binary may be used only after its
 actual bytes and acquisition identity are rebound in a PRIVATE inventory.
@@ -82,7 +89,8 @@ Admission stages remain independent and ordered:
    ceilings; they do not grant broader source or host authority.
 2. An independently priced pre-CST token traversal admits token ranges and
    punctuation nesting before GrammarParser. Each visit is charged before its
-   work. Count tokens have an independent digit bound at most three; quoted
+   work. Whitespace eligibility is checked as part of this charged token
+   visit. Count tokens have an independent digit bound at most three; quoted
    digit/brace contents are not punctuation/count tokens. Decimal accumulation
    is checked and bounded. A very long digit token is refused before integer,
    AST or diagnostic allocation; errors use bounded static text and exact
@@ -90,8 +98,10 @@ Admission stages remain independent and ordered:
 3. CST-to-AST conversion validates each expected rule, ordinal, kind and exact
    source range. Admit AST nodes, child-slot/storage bytes, decoded literal
    bytes and conversion work BEFORE allocation/copy. The admitted AST has one
-   literal plus one exact-repeat node. Count must be positive and at most the
-   caller's `max_count`, attenuated by hard 256; caller zero refuses all counts.
+   literal plus one exact-repeat node. Printable-ASCII eligibility and decoded
+   width are accumulated within the charged decoding walk, not a second
+   unpriced scan. Digit accumulation uses the already charged digit visits.
+   Count must be positive and at most the caller's `max_count`, attenuated by hard 256; caller zero refuses all counts.
 4. Independently check decoded body length times N, with checked arithmetic,
    against a configurable expanded-match-byte ceiling (proposed default/hard
    64 KiB for this slice). This ledger does not replace written/decoded source
