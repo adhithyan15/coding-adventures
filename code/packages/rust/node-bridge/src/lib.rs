@@ -32,6 +32,11 @@
 use std::ffi::{c_char, c_void, CString};
 use std::ptr;
 
+/// Limits on values whose size JavaScript chooses (CWE-770).
+pub mod bounded;
+use bounded::BoundedError;
+pub use bounded::{integer_in_range, MAX_JS_ARRAY_LEN};
+
 // ---------------------------------------------------------------------------
 // Opaque types — N-API uses opaque pointer types for everything
 // ---------------------------------------------------------------------------
@@ -578,12 +583,22 @@ pub fn str_to_js(env: napi_env, s: &str) -> napi_value {
 }
 
 pub fn str_from_js(env: napi_env, val: napi_value) -> Option<String> {
+    try_str_from_js(env, val).ok().flatten()
+}
+
+/// [`str_from_js`], keeping "not a string" (`Ok(None)`) apart from running out
+/// of memory (`Err`), so that array conversions can throw for the latter rather
+/// than silently skip an element.
+fn try_str_from_js(env: napi_env, val: napi_value) -> Result<Option<String>, &'static str> {
     let mut len: usize = 0;
     let status = unsafe { napi_get_value_string_utf8(env, val, ptr::null_mut(), 0, &mut len) };
     if status != NAPI_OK {
-        return None;
+        return Ok(None);
     }
-    let mut buf = vec![0u8; len + 1];
+    // Fallible: a huge JS string must not abort the process.
+    let Some(mut buf) = bounded::string_buffer(len) else {
+        return Err("out of memory copying a string");
+    };
     let mut actual_len: usize = 0;
     let status = unsafe {
         napi_get_value_string_utf8(
@@ -595,10 +610,10 @@ pub fn str_from_js(env: napi_env, val: napi_value) -> Option<String> {
         )
     };
     if status != NAPI_OK {
-        return None;
+        return Ok(None);
     }
     buf.truncate(actual_len);
-    String::from_utf8(buf).ok()
+    Ok(String::from_utf8(buf).ok())
 }
 
 // ---------------------------------------------------------------------------
@@ -647,15 +662,77 @@ pub fn vec_str_to_js(env: napi_env, items: &[String]) -> napi_value {
     arr
 }
 
-pub fn vec_str_from_js(env: napi_env, val: napi_value) -> Vec<String> {
-    let len = array_len(env, val);
-    let mut result = Vec::with_capacity(len as usize);
-    for i in 0..len {
-        if let Some(s) = str_from_js(env, array_get(env, val, i)) {
-            result.push(s);
-        }
+/// Read element `index`, or `Err` if that threw (a getter or a Proxy trap can).
+///
+/// Unlike [`array_get`] this never panics; the JS exception stays pending.
+fn try_array_get(env: napi_env, array: napi_value, index: u32) -> Result<napi_value, ()> {
+    let mut result: napi_value = ptr::null_mut();
+    match unsafe { napi_get_element(env, array, index, &mut result) } {
+        NAPI_OK => Ok(result),
+        _ => Err(()),
     }
-    result
+}
+
+/// Convert a JS array under the limits in [`bounded`], throwing on refusal.
+///
+/// `None` means a JavaScript exception is pending: return to JavaScript.
+fn vec_from_js<T>(
+    env: napi_env,
+    val: napi_value,
+    max: u32,
+    mut element: impl FnMut(napi_value) -> Result<Option<T>, &'static str>,
+) -> Option<Vec<T>> {
+    let converted = bounded::collect_bounded(
+        array_len(env, val),
+        max,
+        bounded::try_reserve,
+        |i| match try_array_get(env, val, i) {
+            Ok(item) => element(item).map_err(Some),
+            Err(()) => Err(None), // already thrown
+        },
+    );
+    match converted {
+        Ok(values) => Some(values),
+        Err(BoundedError::TooLong { len, max }) => {
+            throw_error(env, &format!("array length {len} exceeds the limit of {max}"));
+            None
+        }
+        Err(BoundedError::OutOfMemory) => {
+            throw_error(env, "out of memory converting an array");
+            None
+        }
+        Err(BoundedError::Element(Some(message))) => {
+            throw_error(env, message);
+            None
+        }
+        Err(BoundedError::Element(None)) => None,
+    }
+}
+
+/// Read a JS array of strings, skipping elements that are not strings.
+///
+/// Returns `None`, with a JS exception pending, if `val` is not an array, is
+/// longer than [`MAX_JS_ARRAY_LEN`], cannot be read, or memory runs out.
+pub fn vec_str_from_js(env: napi_env, val: napi_value) -> Option<Vec<String>> {
+    if !is_array(env, val) {
+        throw_error(env, "expected an array");
+        return None;
+    }
+    vec_from_js(env, val, MAX_JS_ARRAY_LEN, |item| try_str_from_js(env, item))
+}
+
+/// Like [`vec_str_from_js`] with a tighter cap, and every element must be a
+/// string: for settings where silently losing one would be wrong.
+pub fn strict_vec_str_from_js(env: napi_env, val: napi_value, max: u32) -> Option<Vec<String>> {
+    if !is_array(env, val) {
+        throw_error(env, "expected an array");
+        return None;
+    }
+    vec_from_js(env, val, max, |item| {
+        try_str_from_js(env, item)?
+            .map(Some)
+            .ok_or("every array element must be a string")
+    })
 }
 
 pub fn vec_vec_str_to_js(env: napi_env, items: &[Vec<String>]) -> napi_value {
@@ -1320,7 +1397,13 @@ pub fn buffer_from_js(env: napi_env, value: napi_value) -> Option<Vec<u8>> {
     // frame.  We copy into a fresh Vec before returning so the result
     // outlives any subsequent ArrayBuffer detachment.
     let slice = unsafe { std::slice::from_raw_parts(data as *const u8, len) };
-    Some(slice.to_vec())
+    let mut copy = Vec::new();
+    if copy.try_reserve_exact(len).is_err() {
+        throw_error(env, "out of memory copying a Buffer");
+        return None;
+    }
+    copy.extend_from_slice(slice);
+    Some(copy)
 }
 
 /// Return `true` iff `value` is a JS `Buffer`.  Convenience wrapper over
@@ -1348,19 +1431,16 @@ pub fn vec_buf_to_js(env: napi_env, items: &[Vec<u8>]) -> napi_value {
 /// Read a JS `Array<Buffer>` into a `Vec<Vec<u8>>`.  Each entry is
 /// extracted via [`buffer_from_js`] (copy-in for detachment safety).
 /// Returns `None` if `value` is not an array, or if any element is not a
-/// Buffer — caller is responsible for throwing a precise JS error.
+/// Buffer — caller is responsible for throwing a precise JS error.  A length
+/// over [`MAX_JS_ARRAY_LEN`] also returns `None`, with an exception already
+/// thrown.
 pub fn vec_buf_from_js(env: napi_env, value: napi_value) -> Option<Vec<Vec<u8>>> {
     if !is_array(env, value) {
         return None;
     }
-    let len = array_len(env, value);
-    let mut out = Vec::with_capacity(len as usize);
-    for i in 0..len {
-        let item = array_get(env, value, i);
-        {
-            let bytes = buffer_from_js(env, item)?;
-            out.push(bytes)
-        }
-    }
-    Some(out)
+    vec_from_js(env, value, MAX_JS_ARRAY_LEN, |item| {
+        buffer_from_js(env, item)
+            .map(Some)
+            .ok_or("every array element must be a Buffer")
+    })
 }

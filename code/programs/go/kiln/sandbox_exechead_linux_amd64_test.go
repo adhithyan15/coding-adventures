@@ -368,8 +368,8 @@ func TestSandboxExecHeadSignalInterrupted(t *testing.T) {
 	f := newSandboxFixture(t)
 	// The processor is slow (300 ms per item), so the first notification of the
 	// probe's exec is still unanswered when a signal interrupts it: the kernel
-	// restarts the call (ERESTARTNOINTR) with a NEW notification.  The old one is
-	// no longer valid, is dropped and leaves no line.
+	// restarts the call (ERESTARTSYS; KILN04 D52) with a NEW notification.  The
+	// old one is no longer valid, is dropped and leaves no line.
 	r := f.ehScript(t, `{bin} `+execHeadProbeCommand+` signal`, ehOpt{timing: exechead.Timing{ProcessDelay: 300 * time.Millisecond}})
 	r.clean()
 	if n := len(r.byPath("/nonexistent/sig")); n != 1 {
@@ -378,10 +378,12 @@ func TestSandboxExecHeadSignalInterrupted(t *testing.T) {
 	r.none(exechead.StatusTainted)
 	if r.file.Header.WaitKillable {
 		// SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV (Linux 5.19): a signal cannot
-		// interrupt an unanswered notification at all, so there is no restart and
-		// nothing to drop.  The restart path (ERESTARTNOINTR, a second notification,
-		// the first no longer valid) exists only on a kernel that refuses the flag;
-		// it is exercised there, and this branch pins that the flag removes it.
+		// interrupt a notification the supervisor has RECEIVED, so nothing is
+		// dropped.  The drop path (ERESTARTSYS, a second notification, the first
+		// no longer valid) exists only on a kernel that refuses the flag; it is
+		// exercised there, and this branch pins that the flag removes it.  (A
+		// signal BEFORE the receive still restarts the call, but the supervisor
+		// never saw that notification: KILN04 D52.)
 		if r.res.Dropped != 0 {
 			t.Errorf("a killable listener dropped %d notifications", r.res.Dropped)
 		}
@@ -517,15 +519,20 @@ func TestSandboxExecHeadLostHandover(t *testing.T) {
 
 func TestSandboxExecHeadSupervisorKilledMidStep(t *testing.T) {
 	f := newSandboxFixture(t)
-	// The listener closes at 700 ms: the exec of /bin/true, later, fails (a dead
-	// listener makes notified calls fail with ENOSYS), and the step is unclean.
-	r := f.ehScript(t, `echo before; sleep 1.5; /bin/true; echo after=$?`, ehOpt{abortAt: 700 * time.Millisecond})
+	// b stays behind its inherited completion gate until its executable has
+	// been confirmed. Abort first; only then permit b's next exec.
+	target, gate := f.tmp+"/b", f.tmp+"/abort-completion"
+	r := f.ehScript(t, `cp {bin} {tmp}/a && cp {bin} {tmp}/b && {tmp}/a `+execHeadProbeCommand+` chain-completion {tmp}/b {tmp}/abort-completion 0 /bin/true`, ehOpt{
+		abortBeforeRelease: target,
+		afterLine: func(line exechead.Line) error {
+			return completeExecHeadFixture(line, target, gate)
+		},
+	})
 	r.unclean(exechead.UncleanFailed)
-	if !strings.Contains(r.stdout, "before\n") {
-		t.Errorf("stdout %q", r.stdout)
-	}
-	if strings.Contains(r.stdout, "after=0") {
-		t.Errorf("an exec after the listener died succeeded: %q", r.stdout)
+	for _, want := range []string{"completion-ready=0 ", "completion-done=0\n", "completion-exec-errno=38\n"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("missing %q in stdout %q", want, r.stdout)
+		}
 	}
 }
 

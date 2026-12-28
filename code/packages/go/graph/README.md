@@ -13,6 +13,7 @@ properties, _ := g.EdgeProperties("Paris", "London")
 fmt.Println(properties["weight"]) // 300
 
 path, _ := graph.ShortestPath(g, "London", "Paris")
+bridges := graph.Bridges(g)
 mst, _ := graph.MinimumSpanningTree(g)
 ```
 
@@ -40,6 +41,12 @@ Disconnected targets keep the existing empty-path result; a finite alternative
 is returned even when another route overflows. Distance calculations follow
 IEEE-754 `float64` addition semantics.
 
+`Bridges` returns the undirected edges whose removal increases the number of
+connected components. Endpoints are canonicalized and results are ordered by
+left endpoint, then right endpoint; each result retains the edge's weight.
+The graph stores one edge per endpoint pair, so parallel edges are not
+representable. Self-loops are supported and are never bridges.
+
 The package tests also exhaust all 729 four-node graphs whose edges are absent,
 weight 1, or weight 2 against an independent simple-path oracle for both
 representations and every endpoint pair. The native Go fuzz target bounds input
@@ -47,6 +54,9 @@ graphs to four nodes and runs for five seconds in `BUILD` and `BUILD_windows`.
 These are bounded tests, not a proof for arbitrary graph sizes or float64
 distance overflow. A second bounded model property and native fuzz target cover
 overflow versus reachability using both graph representations.
+The bridge tests exhaust all 1,024 simple graphs on five labeled vertices in
+both representations against a component-count oracle that removes each edge;
+the replayable bridge fuzz encoding is limited to five vertices.
 
 From this module directory, run the fuzz target manually with:
 
@@ -56,6 +66,7 @@ go test -run=^$ -fuzz=FuzzConcurrentGraphModelHistories -fuzztime=5s -parallel=1
 go test -run=^$ -fuzz=FuzzEdgeIdentityModel -fuzztime=5s -parallel=1 .
 go test -run=^$ -fuzz=FuzzShortestPathDistanceOverflow -fuzztime=5s -parallel=1 .
 go test -run=^$ -fuzz=FuzzCheckedEdgeMutationClasses -fuzztime=5s -parallel=1 .
+go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .
 ```
 
 ## Concurrent use
