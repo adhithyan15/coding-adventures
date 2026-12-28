@@ -1,0 +1,27 @@
+{
+  "result": "HARNESS SOURCE PREFLIGHT PASSED \u2014 no security finding or baked-data mismatch.",
+  "scope": "Read-only independent static Rust-data decode and API/measurement review. No producer import, compilation, linking, native execution or timing.",
+  "spec_commit": "205c9704a43b7ef0a8fb89be254f077753791275",
+  "harness_sha256": "68d970c876163abb30ed1f6a2a5685e4596de398a70bfc60c4f15911f32bdc67",
+  "freeze_sha256": "7c087bfeb6b690d50f539321be1580d2fe1de32e0029a8864fa695c41ba697f1",
+  "fixture_sha256": "61777a9647d348e930abb8ded644589912033661b7c8c4f097bb367d6b296882",
+  "patterns": 72,
+  "scope_text_cells": 432,
+  "decoded_postorder_nodes": 906,
+  "api_source_reference": "17334ec5d364d47bfc42d39b94d71ca986c5e978",
+  "measurement": [
+    "default mode only preflights; timing requires explicit timed argument",
+    "borrowed preconstructed IR compile+drop isolated from matching precompiled patterns",
+    "preflight checks ordinary/reported/same-operation Usage/model/regex outside batches",
+    "ordinary find/is_match only receive regex comparison; six SafeX APIs remain separate",
+    "seven samples, alternating paired ordinary-backend order, calibration and each batch bounded1..100000",
+    "setup, IR construction, checks and output outside the measured loops; process supervision and source/loader binding still require a separate reviewed runner"
+  ],
+  "precision": [
+    "public inspection records only pc/opcode/weight/thread-charge, not operands or complete program-byte identity",
+    "different-program Usage is not asserted equal",
+    "compile constructor uses default Auto/Reference selection; match patterns explicitly require Reference and actual reports confirm it",
+    "timed reported APIs consume the full outcome without in-loop assertions; preflight validates success separately. This is finite immutable normal-operation measurement, not injected-fault qualification."
+  ],
+  "findings": []
+}

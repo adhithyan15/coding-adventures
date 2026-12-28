@@ -1,6 +1,11 @@
 {
-  "stage": "Input/source freeze only. Native harness not compiled, executed or timed. Synthetic model and reviewed432cells; harness independent source review pending. Historical source inputs inert, not shipping frontend/VM modules.",
+  "stage": "Input/model/harness freeze independently reviewed. Native harness not compiled, executed or timed. Initial manifest/source versions remain in Git history; source/fixture bytes unchanged. README clarifies limited public inspection, and reviews bind exact artifacts. No shipping acceptance.",
   "members": [
+    {
+      "path": "README.md",
+      "sha256": "b03efe048195b56073e2d3452386116a9969a6ad98e4d501726c56d14b3a8959",
+      "bytes": 1628
+    },
     {
       "path": "benchmark-template.rs.txt",
       "sha256": "fbbf351e13afc7ccdd475ca511a33bf4150a48dc059d0dc0a87beee1b5ee2935",
@@ -45,6 +50,11 @@
       "path": "independent-fixture-review.json",
       "sha256": "b55a89691d9c4e0a605dedc3e59adc7c0f037a5ee8317873c3998db03f4c8016",
       "bytes": 1320
+    },
+    {
+      "path": "independent-harness-review.json",
+      "sha256": "1723e1b3699bdbb30dd74345a1d2338e88acc25344eb7ffb362ecc61705e2fea",
+      "bytes": 1937
     },
     {
       "path": "model-and-encoding-tests-final.log",
