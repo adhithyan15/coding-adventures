@@ -40,7 +40,8 @@ hard ceilings. Conversion charges each CST node/token and decoded ASCII byte.
 Diagnostics expose static identifiers `SFX-ROS-001` through `-010`, a phase,
 category, profile and half-open source byte span. Messages never echo source or
 provider messages. Shared-provider allocator exhaustion is not claimed
-recoverable; bounded admission is not an allocator or sandbox guarantee.
+recoverable, nor is exhaustion during standard token/tree allocations. Bounded
+admission is not an allocator or sandbox guarantee.
 
 ## Source evidence and development
 

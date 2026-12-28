@@ -1,0 +1,104 @@
+{
+  "scope": "Finite native syntax coverage diagnostic; no upstream oracle, datasets or performance measurement. Binaries/profiles remain local.",
+  "source_commit": "0c379496dd34909ce282399fba41a73469bedc5e",
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5\n",
+  "llvm_cov": "LLVM (http://llvm.org/):\n  LLVM version 23.1.5-rust-1.100.0-stable\n  Optimized build.\n",
+  "RUSTFLAGS": "-C instrument-coverage",
+  "build_command": [
+    "cargo",
+    "test",
+    "--manifest-path",
+    "code/packages/rust/Cargo.toml",
+    "--locked",
+    "-p",
+    "safex-rosie",
+    "--tests",
+    "--message-format=json",
+    "--config",
+    "profile.test.package.safex-rosie.opt-level=2",
+    "--config",
+    "profile.test.package.safex-rosie.debug-assertions=true",
+    "--config",
+    "profile.test.package.safex-rosie.overflow-checks=true"
+  ],
+  "method": "Fresh LLVM_PROFILE_FILE directory; two native compiler-artifact executables; merge -sparse; llvm-cov show/export --summary-only restricted to lib.rs. No branch instrumentation requested.",
+  "profile_files": 2,
+  "show_command": [
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+    "show",
+    "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/b95f1ed25e0e6be6/out/grammar-b95f1ed25e0e6be6",
+    "-object",
+    "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/c4ccc33d112ffd8d/out/safex_rosie-c4ccc33d112ffd8d",
+    "-instr-profile=/workspace/safex-work/rosie-syntax-coverage/final.profdata",
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-syntax/code/packages/rust/safex-rosie/src/lib.rs"
+  ],
+  "export_command": [
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+    "export",
+    "--summary-only",
+    "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/b95f1ed25e0e6be6/out/grammar-b95f1ed25e0e6be6",
+    "-object",
+    "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/c4ccc33d112ffd8d/out/safex_rosie-c4ccc33d112ffd8d",
+    "-instr-profile=/workspace/safex-work/rosie-syntax-coverage/final.profdata",
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-syntax/code/packages/rust/safex-rosie/src/lib.rs"
+  ],
+  "binaries": [
+    {
+      "path": "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/b95f1ed25e0e6be6/out/grammar-b95f1ed25e0e6be6",
+      "sha256": "9d5343f319829e62e309386394d3810dffb98ced4eecf457367246ee97033c55"
+    },
+    {
+      "path": "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/c4ccc33d112ffd8d/out/safex_rosie-c4ccc33d112ffd8d",
+      "sha256": "9b833bff03d34fdc69b1e5037f222e1889e677120b37a75c8bd5b242cc74f255"
+    }
+  ],
+  "source_files": [
+    {
+      "path": "code/packages/rust/safex-rosie/src/lib.rs",
+      "sha256": "ff3126732005eee426259c7cba19171b7ff12ddad9d5d80d585cf6e7d1cfd4b4"
+    },
+    {
+      "path": "code/packages/rust/safex-rosie/src/tests.rs",
+      "sha256": "dfa25017884d812854444f83b6cadd19164191a9bfe34388be5f0f6b0d2c7218"
+    },
+    {
+      "path": "code/packages/rust/safex-rosie/tests/grammar.rs",
+      "sha256": "c9be80be7d535a11fb9545e664eee149e61a61681d75a21a3ac54d4961fd664e"
+    },
+    {
+      "path": "code/packages/rust/safex-rosie/src/_tokens.rs",
+      "sha256": "4a7a53ee22b515395111eac37c5b1080873fbffe5c9b8b8574238c70df4e7911"
+    },
+    {
+      "path": "code/packages/rust/safex-rosie/src/_grammar.rs",
+      "sha256": "1309f1ec2a11e87c7fc340379794407a410c2dfebb7e52a7ec13576599f8f2aa"
+    },
+    {
+      "path": "code/grammars/rosie/rosie.tokens",
+      "sha256": "030312fc5fab2eefc2256f8275cebb0e65ceb951f926261cb12fb37d1f1abb69"
+    },
+    {
+      "path": "code/grammars/rosie/rosie.grammar",
+      "sha256": "68aa4cb9d3fcedbfe0b3ff78064248a067baa8d02de15818e064e9b54519ccbe"
+    },
+    {
+      "path": "code/packages/rust/safex-rosie/fixtures/r0a.json",
+      "sha256": "1dd49829e2e1023a23525c30428204045b65259eb68f54ee0c93be1ee67377b5"
+    },
+    {
+      "path": "code/packages/rust/Cargo.lock",
+      "sha256": "c69e1340f3afa9810662a88cc4d1944e02891f247ada5364fdd96a3a72e28650"
+    }
+  ],
+  "files": [
+    {
+      "path": "summary.json",
+      "sha256": "2fae5866fc251c4440e1ec21dcc9ee12f74c3f66a2fa99237fbf361979bfc526"
+    },
+    {
+      "path": "lib-lines.txt.gz",
+      "sha256": "b11a673c81f67fdaf955fa5fee608818d665b0c3e221601474cd1bfcd21ee5ce"
+    }
+  ],
+  "uncompressed_report_sha256": "f9004225c4afaeb64f02221efcb28b6b7fb2f398fdd783ab98a96fe4eafe0716"
+}

@@ -1,6 +1,8 @@
 # Rosie R0a syntax: qualification scope
 
-SAFEX28 amendment `5e40157154` preceded implementation. This slice recognizes
+SAFEX28 amendment `5e40157154` preceded implementation `40b606fc9f`; additional
+owned-stage controls are at `0c379496dd34909ce282399fba41a73469bedc5e`.
+This slice recognizes
 only a solitary printable-ASCII literal or explicit raw brace groups, preserving
 structure and exact source byte intervals. It exposes no matcher or checked IR.
 Source inspection is not official Rosie executable conformance.
@@ -8,13 +10,13 @@ Source inspection is not official Rosie executable conformance.
 ## Executed checks
 
 Rust 1.100.0, Linux x86-64: package `bash -e BUILD`, formatting and all-target
-Clippy with warnings denied passed. BUILD executes 8 unit, 2 grammar/ledger
+Clippy with warnings denied passed. The final BUILD executes 9 unit, 2 grammar/ledger
 integration and 1 documentation test. This crate's test profile uses opt-level 2
 with debug assertions and overflow checks enabled. Windows BUILD contains the
 same commands but was not executed locally.
 
-The capability analyzer reports PASS over 4 source files (31,920 bytes at that
-check), with no detected direct host/unsafe/FFI operations. G-1 warnings leave
+The final capability analyzer reports PASS over 4 source files (35,193 bytes),
+with no detected direct host/unsafe/FFI operations. G-1 warnings leave
 `grammar-tools`, `lexer` and `parser` unanalyzed; this is not a transitive
 capability certificate. No new dependency exception or allowance was added.
 Cargo dependency inventory matches 71 approved names across 1,896 materialized
@@ -40,10 +42,24 @@ trivia, raw versus cooked syntax, every caller limit, hard source/nesting caps
 and EOF. The first run exposed builtin brace token kinds with no custom name;
 the guard and converter were corrected before the passing suite.
 
-## Remaining evidence boundaries
+Owned copies of actual shared CSTs also test unexpected rule labels, node/token
+substitution, missing ordinals and invalid decode ranges. This is consumer
+refusal evidence, not proof that the shared provider never produces bad output.
+Scoped monkey-patch policy passed with zero findings; no allowlist grew.
 
-Coverage is collected separately before delivery; no unmeasured percentage is
-claimed here. Allocations in shared parsing/token/tree handling are not a
+## Measured coverage and remaining evidence boundaries
+
+A fresh instrumented run at `0c379496dd34909ce282399fba41a73469bedc5e` passed
+9 unit and 2 integration tests. LLVM coverage for `src/lib.rs` reports 348/356
+lines (97.75%), 353/376 regions (93.88%) and 25/28 functions (89.29%). Private
+`cfg(test)` fault logic is included; generated tables, dependencies and the
+separate test module/integration files are excluded. This is not branch coverage
+or a pure-production-build metric. Source/binary/compiler identities, exact
+commands, full summary and compressed annotated lines are retained in
+`evidence/r0a-coverage/`; native binaries/profiles remain local. The finishing
+documentation commit does not change those compiled source files.
+
+Allocations in shared parsing/token/tree handling are not a
 recoverable-OOM guarantee. Finite tests and fault controls do not prove provider
 correctness or arbitrary-input safety. There are no upstream subprocess results,
 matching semantics, regex task coverage, readability, speed, SIMD or GPU claims.
