@@ -960,6 +960,118 @@ class TestEdgeCases:
         assert g.has_edge("A", "A")
         assert "A" in g.neighbors("A")
 
+    def test_all_three_node_edge_states_match_with_loops_and_zero_weights(self) -> None:
+        """Exhaust all 3^6 edge states, including loops and zero weights."""
+        nodes = (0, 1, 2)
+        pairs = tuple(itertools.combinations_with_replacement(nodes, 2))
+        choices: tuple[float | None, ...] = (None, 0.0, 2.0)
+        for weights in itertools.product(choices, repeat=len(pairs)):
+            expected = frozenset(
+                (u, v, weight)
+                for (u, v), weight in zip(pairs, weights, strict=True)
+                if weight is not None
+            )
+            graphs = [Graph[int](repr=kind) for kind in GraphRepr]
+            for graph in graphs:
+                for node in nodes:
+                    graph.add_node(node)
+            for (u, v), weight in zip(pairs, weights, strict=True):
+                if weight is not None:
+                    for graph in graphs:
+                        graph.add_edge(u, v, weight=weight)
+            for graph in graphs:
+                assert graph.edges() == expected
+                for (u, v), weight in zip(pairs, weights, strict=True):
+                    assert graph.has_edge(u, v) is (weight is not None)
+                    if weight is None:
+                        with _raises(KeyError):
+                            graph.edge_weight(u, v)
+                    else:
+                        assert graph.edge_weight(u, v) == weight
+                        assert graph.neighbors_weighted(u)[v] == weight
+
+    def test_same_repr_nodes_keep_canonical_edge_and_property_identity(self) -> None:
+        """Equal repr strings use insertion order and preserve unordered identity."""
+
+        class SameReprNode:
+            def __repr__(self) -> str:
+                return "same"
+
+        first, second = SameReprNode(), SameReprNode()
+        for kind in GraphRepr:
+            graph: Graph[SameReprNode] = Graph(repr=kind)
+            graph.add_node(first)
+            graph.add_node(second)
+            graph.add_edge(first, second, weight=0.0, properties={"marker": "kept"})
+            assert graph.edges() == frozenset({(first, second, 0.0)})
+            assert graph.edge_properties(second, first)["marker"] == "kept"
+            graph.add_edge(second, first, weight=2.0)
+            assert graph.edges() == frozenset({(first, second, 2.0)})
+            assert graph.edge_properties(first, second)["marker"] == "kept"
+            graph.remove_edge(second, first)
+            assert graph.edges() == frozenset()
+
+    def test_zero_weight_node_removal_clears_parallel_matrix_slots(self) -> None:
+        """Removing and re-adding a node cannot revive stale matrix edges."""
+        for kind in GraphRepr:
+            graph: Graph[int] = Graph(repr=kind)
+            graph.add_edge(0, 1, weight=0.0)
+            graph.add_edge(1, 2, weight=2.0)
+            graph.remove_node(1)
+            graph.add_node(1)
+            assert graph.edges() == frozenset()
+            assert not graph.has_edge(0, 1)
+            assert not graph.has_edge(1, 2)
+            graph.add_edge(0, 1, weight=0.0)
+            assert graph.edges() == frozenset({(0, 1, 0.0)})
+
+    def test_zero_weight_byte_action_history_matches_independent_model(self) -> None:
+        """Replay a fixed 2048-action stream against a simple edge-map oracle."""
+        nodes = tuple(range(3))
+        graphs = [Graph[int](repr=kind) for kind in GraphRepr]
+        for graph in graphs:
+            for node in nodes:
+                graph.add_node(node)
+        expected: dict[tuple[int, int], float] = {}
+        actions_path = (
+            Path(__file__).resolve().parents[4]
+            / "specs"
+            / "DS-GRAPH-PY-ZERO-WEIGHT-ACTIONS.bin"
+        )
+        actions = actions_path.read_bytes()
+        assert len(actions) == 4 * 2048
+        for offset in range(0, len(actions), 4):
+            u, v = sorted((actions[offset] % 3, actions[offset + 1] % 3))
+            operation, raw_weight = actions[offset + 2] % 3, actions[offset + 3] % 3
+            if operation == 0:
+                weight = float(raw_weight)
+                expected[(u, v)] = weight
+                for graph in graphs:
+                    graph.add_edge(u, v, weight=weight)
+            elif operation == 1:
+                if (u, v) in expected:
+                    del expected[(u, v)]
+                    for graph in graphs:
+                        graph.remove_edge(u, v)
+                else:
+                    for graph in graphs:
+                        with _raises(KeyError):
+                            graph.remove_edge(u, v)
+            elif (u, v) in expected:
+                expected[(u, v)] = float(raw_weight)
+                for graph in graphs:
+                    graph.set_edge_property(u, v, "weight", float(raw_weight))
+            else:
+                for graph in graphs:
+                    with _raises(KeyError):
+                        graph.set_edge_property(u, v, "weight", float(raw_weight))
+            expected_edges = frozenset((a, b, w) for (a, b), w in expected.items())
+            for graph in graphs:
+                assert graph.edges() == expected_edges
+                for (a, b), weight in expected.items():
+                    assert graph.has_edge(a, b)
+                    assert graph.edge_weight(a, b) == weight
+
 
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
     """Adapt a plain assertion test method to a ``Suite`` callback."""

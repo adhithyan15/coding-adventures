@@ -25,11 +25,8 @@
 //!    lowest address of live stack. Everything the mutator can still reach lives
 //!    between `sp` and the top of the stack.
 //!
-//! 3. **Find the thread's stack base** (the high end, since every supported
-//!    target grows the stack downward) via the platform thread API — declared
-//!    here as bare `extern` bindings to the system libraries, no third-party
-//!    crate: `pthread_get_stackaddr_np` (macOS), `pthread_getattr_np` +
-//!    `pthread_attr_getstack` (Linux), `GetCurrentThreadStackLimits` (Windows).
+//! 3. **Validate the live stack range.** The OS provider supplies this thread's
+//!    stack bounds. The consumer runs only when the captured SP is in that span.
 //!
 //! 4. **Hand `[sp, base)` to [`FlatHeap::collect_mixed`].** That span contains
 //!    the spill buffer (it lives in this frame, above `sp`) and every caller
@@ -48,383 +45,11 @@
 //! object one extra cycle — the defining, intended imprecision of a conservative
 //! scan, never unsound.
 //!
-//! ## Supported targets
-//!
-//! The native-AOT columns are aarch64 (macOS) and x86_64 (Linux, Windows); the
-//! crate's host tests also run on exactly those. Each is implemented precisely.
-//! Any other `(arch, os)` is a hard `compile_error!` rather than a silent unsafe
-//! fallback — an unsound "free everything" default is worse than not compiling.
+//! Target selection lives in the native ABI and stack-bounds modules.
 
+use crate::native_abi::{anchor_trampoline, spill_and_sp, HostStackBounds, FRAME_DECODER, SPILL_SLOTS};
+use crate::stack_bounds::with_stack;
 use crate::with_heap;
-
-// ── 1 + 2. Register spill + stack-pointer read ─────────────────────────────
-//
-// `spill_and_sp(buf)` stores every callee-saved register that could hold a
-// managed pointer — **both integer and floating-point/SIMD** — into `buf`, then
-// returns the current stack pointer. `buf` must hold at least [`SPILL_SLOTS`]
-// words. The register list is ABI-specific.
-//
-// **Why the FP/SIMD registers too.** A managed reference is normally kept in an
-// integer register or on the stack, so the callee-saved *integer* set is the
-// obvious thing to spill. But a runtime that **NaN-boxes** its values keeps them
-// as `f64`s, and a compiler may legitimately hold a boxed reference in a
-// callee-saved FP register (`d8`–`d15` on AArch64; `xmm6`–`xmm15` on Win64) across
-// a call. If such a reference were the *only* live copy at a safepoint/alloc, a
-// scan that spilled only integer registers would miss it and free the object —
-// a use-after-free. `twig_gc.c`'s `setjmp` saved those FP registers on exactly
-// these ABIs; we match that. (System V x86-64 has **no** callee-saved xmm — all
-// are caller-saved, so the mutator has already spilled any live one to the stack
-// before the call, and there is nothing extra to save there.) A false positive
-// from a stale FP register only retains a dead object one cycle — the intended
-// conservative imprecision, never unsound.
-//
-// The buffer pointer and the SP output are pinned to caller-saved scratch
-// registers (`x8`/`x9`, `r10`/`r11`) so the register allocator can never place
-// them on top of a register we are trying to read — those scratch registers are
-// not in any saved-register list below, so overwriting them loses nothing.
-
-/// Size of the spill buffer, in words: the largest callee-saved register set
-/// (integer **and** FP) across supported ABIs. Counts:
-///
-/// | ABI            | callee-saved integer | callee-saved FP | total words |
-/// |----------------|----------------------|-----------------|-------------|
-/// | AArch64 AAPCS  | x19–x28 = 10         | d8–d15 = 8      | **18**      |
-/// | Win64          | rbx,rbp,rdi,rsi,r12–r15 = 8 | xmm6–xmm15 = 10 | **18** |
-/// | System V x86-64| rbx,rbp,r12–r15 = 6 | none            | 6           |
-///
-/// 18 words (144 bytes) is the max, so that is the buffer size every
-/// `spill_and_sp` below must fit into. Getting this too small is an
-/// out-of-bounds stack write on **every** collect that passes tests by UB luck
-/// (see the git history of this constant); ABIs that spill fewer registers leave
-/// the extra slots zero (read as null candidates, ignored).
-const SPILL_SLOTS: usize = 18;
-
-// The `spill_and_sp` asm blocks write FIXED BYTE offsets (up to byte 143), but the
-// buffer is sized as `SPILL_SLOTS` *words*. Those agree only when a word is 8
-// bytes. On a 32-bit-pointer variant of a supported arch (e.g. aarch64 `arm64_32`,
-// x86-64 `x32`) the buffer would be `18 * 4 = 72` bytes while the asm still writes
-// 144 — a stack overflow. Every native-AOT target is LP64/LLP64, so this holds;
-// the assert turns any future non-LP64 target into a build error, not an OOB.
-const _: () = assert!(
-    core::mem::size_of::<usize>() == 8,
-    "spill buffer offsets assume an 8-byte usize (LP64/LLP64); a 32-bit-pointer \
-     target would write past the SPILL_SLOTS-word buffer",
-);
-
-#[cfg(target_arch = "aarch64")]
-#[inline(never)]
-unsafe fn spill_and_sp(buf: *mut usize) -> usize {
-    // AAPCS64 callee-saved registers: integer x19–x28 (10, bytes 0..80) then
-    // floating-point d8–d15 (8, bytes 80..144). x29 = frame pointer, x30 = link
-    // register; neither carries a mutator GC value. 18 words total = SPILL_SLOTS.
-    // `stp d,d` stores a 64-bit FP pair; a NaN-boxed reference is the full 64-bit
-    // value, so the low-64 `d` view captures it.
-    let sp: usize;
-    core::arch::asm!(
-        "stp x19, x20, [x8, #0]",
-        "stp x21, x22, [x8, #16]",
-        "stp x23, x24, [x8, #32]",
-        "stp x25, x26, [x8, #48]",
-        "stp x27, x28, [x8, #64]",
-        "stp d8,  d9,  [x8, #80]",
-        "stp d10, d11, [x8, #96]",
-        "stp d12, d13, [x8, #112]",
-        "stp d14, d15, [x8, #128]",
-        "mov x9, sp",
-        in("x8") buf,
-        out("x9") sp,
-        // No options(nomem): the stores through x8 must be visible as memory
-        // writes so the compiler materialises `buf` and does not reorder past it.
-        options(nostack),
-    );
-    sp
-}
-
-#[cfg(all(target_arch = "x86_64", not(target_os = "windows")))]
-#[inline(never)]
-unsafe fn spill_and_sp(buf: *mut usize) -> usize {
-    // System V AMD64 callee-saved integer registers: rbx, rbp, r12–r15 (6).
-    let sp: usize;
-    core::arch::asm!(
-        "mov [r10 + 0],  rbx",
-        "mov [r10 + 8],  rbp",
-        "mov [r10 + 16], r12",
-        "mov [r10 + 24], r13",
-        "mov [r10 + 32], r14",
-        "mov [r10 + 40], r15",
-        "mov r11, rsp",
-        in("r10") buf,
-        out("r11") sp,
-        options(nostack, preserves_flags),
-    );
-    sp
-}
-
-#[cfg(all(target_arch = "x86_64", target_os = "windows"))]
-#[inline(never)]
-unsafe fn spill_and_sp(buf: *mut usize) -> usize {
-    // Win64 callee-saved registers: integer rbx,rbp,rdi,rsi,r12–r15 (8, bytes
-    // 0..64) then FP xmm6–xmm15 (10, bytes 64..144). `movsd` stores the low 64
-    // bits of each xmm — a NaN-boxed reference is a scalar `f64` living there, so
-    // the low-64 view captures it (the high lanes never hold a mutator reference).
-    // 18 words total = SPILL_SLOTS.
-    let sp: usize;
-    core::arch::asm!(
-        "mov [r10 + 0],  rbx",
-        "mov [r10 + 8],  rbp",
-        "mov [r10 + 16], rdi",
-        "mov [r10 + 24], rsi",
-        "mov [r10 + 32], r12",
-        "mov [r10 + 40], r13",
-        "mov [r10 + 48], r14",
-        "mov [r10 + 56], r15",
-        "movsd [r10 + 64],  xmm6",
-        "movsd [r10 + 72],  xmm7",
-        "movsd [r10 + 80],  xmm8",
-        "movsd [r10 + 88],  xmm9",
-        "movsd [r10 + 96],  xmm10",
-        "movsd [r10 + 104], xmm11",
-        "movsd [r10 + 112], xmm12",
-        "movsd [r10 + 120], xmm13",
-        "movsd [r10 + 128], xmm14",
-        "movsd [r10 + 136], xmm15",
-        "mov r11, rsp",
-        in("r10") buf,
-        out("r11") sp,
-        options(nostack, preserves_flags),
-    );
-    sp
-}
-
-// ── 2b. The walk's anchor: a frame record built by a trampoline ────────────
-//
-// The precise walk (`precise_walk::build_precise_roots`) unwinds a frame-pointer
-// chain, so it needs one trustworthy **frame record** to start from: an address
-// `fp` where
-//
-// ```text
-//   [fp]      = the caller's frame pointer
-//   [fp + 8]  = the return address into the caller's code
-// ```
-//
-// The first version read that anchor straight out of the frame-pointer register
-// (`rbp` / `x29`) inside each Rust collect entry. That only works if the compiler
-// built a classic frame record for the entry, and it does not always:
-//
-// | target                  | compiler-maintained frame record?                    |
-// |-------------------------|------------------------------------------------------|
-// | aarch64 (Apple)         | yes — the ABI mandates the `x29` chain               |
-// | x86-64 SysV, `--release`| no — `rbp` still holds the *caller's* frame pointer  |
-// | x86-64 SysV + `-Cforce-frame-pointers=yes` | yes (`push rbp; mov rbp, rsp`)    |
-// | x86-64 Win64, any flags | no — LLVM sets `rbp` with `lea rbp, [rsp+N]`, so      |
-// |                         | `[rbp]` is a local, not a saved frame pointer         |
-//
-// A wrong anchor is harmless while no stack maps are registered (every frame then
-// becomes a conservative region tiling `[sp, base)`), but once maps exist it is
-// load-bearing: a garbage `[fp + 8]` that happens to alias a mapped return address
-// could make the walk treat a span precisely and miss a live reference.
-//
-// So every precise entry point is now a **naked trampoline** that builds the
-// record itself, in a handful of instructions whose layout no compiler flag can
-// change, and passes its address to the Rust body as an ordinary argument:
-//
-// ```text
-//   x86-64 SysV            x86-64 Win64             AArch64
-//   push rbp               push rbp                 stp  x29, x30, [sp, #-16]!
-//   mov  rbp, rsp          mov  rbp, rsp            mov  x29, sp
-//   mov  rdi, rbp          sub  rsp, 32  (shadow)   mov  x0, x29
-//   call body              mov  rcx, rbp            bl   body
-//   pop  rbp               call body                ldp  x29, x30, [sp], #16
-//   ret                    add  rsp, 32             ret
-//                          pop  rbp
-//                          ret
-// ```
-//
-// After `push rbp` (or `stp x29, x30`) the stack holds exactly `[saved fp, return
-// address]`, the record the walk expects, with the return address pointing into
-// whichever code called the entry point. The body (`*_from(anchor)`) runs below
-// that record, so its own frame, the spilled callee-saved registers and
-// everything it calls lie inside the walk's collector region `[sp, anchor)`.
-//
-// Stack alignment is preserved on every ABI: on x86-64 the `call` that entered
-// the trampoline left `rsp ≡ 8 (mod 16)`, `push rbp` restores 16-byte alignment,
-// and Win64's 32-byte shadow space keeps it; AArch64's `sp` stays 16-aligned
-// throughout. The `-Cforce-frame-pointers=yes` flag `twig-aot/build.rs` passes is
-// kept: the anchor no longer depends on it, but it keeps the rest of the chain
-// (frames *between* the trampoline's caller and the Twig code, if any) walkable.
-//
-// A naked function gets no unwind info from the compiler, so each variant writes its
-// own: `.cfi_*` directives (DWARF CFI, which Mach-O folds into compact unwind) on
-// SysV x86-64 and AArch64, `.seh_*` directives (`.pdata`/`.xdata`) on Win64. The
-// collector never needs them (its walk follows the frame records), but debuggers,
-// profilers, crash dumps and SEH do, and without them a backtrace stops at the
-// trampoline.
-
-/// The naked trampoline body shared by every precise entry point: build a classic
-/// frame record and call `$body(anchor)` with the record's address (see the
-/// section comment above for the per-ABI instruction sequences and why).
-/// `$entry` names the naked function itself; only the Win64 variant uses it, to
-/// open its unwind-info procedure.
-#[cfg(all(target_arch = "x86_64", not(windows)))]
-macro_rules! anchor_trampoline {
-    ($entry:path, $body:path) => {
-        core::arch::naked_asm!(
-            ".cfi_startproc",
-            "push rbp",
-            ".cfi_def_cfa_offset 16",
-            ".cfi_offset rbp, -16",
-            "mov rbp, rsp",
-            ".cfi_def_cfa_register rbp",
-            "mov rdi, rbp",
-            "call {body}",
-            "pop rbp",
-            ".cfi_def_cfa rsp, 8",
-            "ret",
-            ".cfi_endproc",
-            body = sym $body,
-        )
-    };
-}
-
-/// Win64 variant: the first argument travels in `rcx`, and the caller must
-/// reserve 32 bytes of shadow space below the return address.
-///
-/// Win64 also wants every function that touches `rsp` to carry unwind info
-/// (`.pdata`/`.xdata`): debuggers, crash dumps and SEH walk the stack with it,
-/// not with `rbp`. A naked function gets none from the compiler, so the
-/// `.seh_*` directives describe the prologue by hand, one directive after each
-/// instruction it explains:
-///
-/// ```text
-///   push rbp        .seh_pushreg rbp      UWOP_PUSH_NONVOL   rbp
-///   mov  rbp, rsp   .seh_setframe rbp, 0  UWOP_SET_FPREG     (rbp = rsp + 0)
-///   sub  rsp, 32    .seh_stackalloc 32    UWOP_ALLOC_SMALL   32
-/// ```
-///
-/// Unwinding replays them backwards: `rsp = rbp`, then pop `rbp`, then `ret`.
-#[cfg(all(target_arch = "x86_64", windows))]
-macro_rules! anchor_trampoline {
-    ($entry:path, $body:path) => {
-        core::arch::naked_asm!(
-            ".seh_proc {entry}",
-            "push rbp",
-            ".seh_pushreg rbp",
-            "mov rbp, rsp",
-            ".seh_setframe rbp, 0",
-            "sub rsp, 32",
-            ".seh_stackalloc 32",
-            ".seh_endprologue",
-            "mov rcx, rbp",
-            "call {body}",
-            "add rsp, 32",
-            "pop rbp",
-            "ret",
-            ".seh_endproc",
-            entry = sym $entry,
-            body = sym $body,
-        )
-    };
-}
-
-/// AArch64 variant (AAPCS64 and Apple): `x29`/`x30` form the record.
-#[cfg(target_arch = "aarch64")]
-macro_rules! anchor_trampoline {
-    ($entry:path, $body:path) => {
-        core::arch::naked_asm!(
-            ".cfi_startproc",
-            "stp x29, x30, [sp, #-16]!",
-            ".cfi_def_cfa_offset 16",
-            ".cfi_offset x30, -8",
-            ".cfi_offset x29, -16",
-            "mov x29, sp",
-            ".cfi_def_cfa w29, 16",
-            "mov x0, x29",
-            "bl {body}",
-            "ldp x29, x30, [sp], #16",
-            ".cfi_def_cfa sp, 0",
-            ".cfi_restore x30",
-            ".cfi_restore x29",
-            "ret",
-            ".cfi_endproc",
-            body = sym $body,
-        )
-    };
-}
-pub(crate) use anchor_trampoline;
-
-// ── 3. Thread stack base (the high end of the down-growing stack) ───────────
-
-/// macOS: `pthread_get_stackaddr_np` returns the base (highest address) directly.
-#[cfg(target_os = "macos")]
-unsafe fn stack_base() -> usize {
-    // Opaque `pthread_t` handled as a raw pointer for FFI; we never dereference it.
-    extern "C" {
-        fn pthread_self() -> *mut core::ffi::c_void;
-        fn pthread_get_stackaddr_np(thread: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
-    }
-    pthread_get_stackaddr_np(pthread_self()) as usize
-}
-
-/// Linux: `pthread_getattr_np` fills a `pthread_attr_t`, from which
-/// `pthread_attr_getstack` yields the *lowest* address + size; base = low + size.
-#[cfg(target_os = "linux")]
-unsafe fn stack_base() -> usize {
-    // `pthread_attr_t` is an opaque fixed-size blob: 56 bytes on x86_64 glibc,
-    // 64 on aarch64. An 8-word (64-byte), 16-aligned buffer covers both. We only
-    // ever pass its address to the pthread calls, never interpret its contents.
-    #[repr(C, align(16))]
-    struct PthreadAttr([u64; 8]);
-
-    extern "C" {
-        fn pthread_self() -> usize;
-        fn pthread_getattr_np(thread: usize, attr: *mut PthreadAttr) -> i32;
-        fn pthread_attr_getstack(
-            attr: *const PthreadAttr,
-            stackaddr: *mut *mut core::ffi::c_void,
-            stacksize: *mut usize,
-        ) -> i32;
-        fn pthread_attr_destroy(attr: *mut PthreadAttr) -> i32;
-    }
-
-    let mut attr = PthreadAttr([0; 8]);
-    let mut addr: *mut core::ffi::c_void = core::ptr::null_mut();
-    let mut size: usize = 0;
-    if pthread_getattr_np(pthread_self(), &mut attr) != 0 {
-        return 0; // caller treats 0 base as "no scan"; never frees live objects
-    }
-    let ok = pthread_attr_getstack(&attr, &mut addr, &mut size) == 0;
-    pthread_attr_destroy(&mut attr);
-    if !ok {
-        return 0;
-    }
-    (addr as usize).wrapping_add(size)
-}
-
-/// Windows: `GetCurrentThreadStackLimits` returns [low, high]; base = high.
-#[cfg(target_os = "windows")]
-unsafe fn stack_base() -> usize {
-    extern "system" {
-        fn GetCurrentThreadStackLimits(low: *mut usize, high: *mut usize);
-    }
-    let mut low: usize = 0;
-    let mut high: usize = 0;
-    GetCurrentThreadStackLimits(&mut low, &mut high);
-    high
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-compile_error!(
-    "gc-core-capi conservative stack scan supports only macOS, Linux, and Windows \
-     (the native-AOT host targets); no unsound fallback is provided"
-);
-
-#[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
-compile_error!(
-    "gc-core-capi conservative stack scan supports only aarch64 and x86_64 \
-     (the native-AOT code-generation targets)"
-);
-
-// ── 4. The exported entry point ────────────────────────────────────────────
 
 /// Run a full conservative collection rooted at **this thread's live C stack and
 /// callee-saved registers** — no caller-supplied roots.
@@ -447,24 +72,21 @@ compile_error!(
 pub unsafe extern "C" fn __gc_collect() -> i64 {
     // Spill callee-saved registers into a stack buffer, then capture SP.
     let mut regs = [0usize; SPILL_SLOTS];
-    let sp = spill_and_sp(regs.as_mut_ptr());
+    let sp = spill_and_sp(&mut regs);
 
-    let base = stack_base();
 
     // Every supported target grows the stack downward, so a valid scan needs
     // sp < base. If stack-base detection failed (base == 0) or anything looks
     // wrong, scan nothing — freeing on an empty root set would be a
     // use-after-free, so we bias to leaking this cycle instead.
-    let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
+    let freed = with_stack(&HostStackBounds, sp, |base| {
         // The registered global slots (#18765) are outside `[sp, base)`, so they go in
         // as precise root slots beside the stack region. With none registered this is
         // exactly `collect_region(sp, base - sp)`.
         let globals = crate::global_roots::slots();
         let stack = [(sp as *const u8, base - sp)];
         with_heap(|h| h.collect_mixed(&globals, &stack).freed as i64)
-    } else {
-        0
-    };
+    }).unwrap_or(0);
 
     // Keep `regs` materialised across the scan: its address is what makes the
     // spilled register values part of `[sp, base)`. Without this the optimiser
@@ -489,17 +111,14 @@ pub unsafe extern "C" fn __gc_collect() -> i64 {
 #[inline(never)]
 pub unsafe extern "C" fn __gc_collect_minor() -> i64 {
     let mut regs = [0usize; SPILL_SLOTS];
-    let sp = spill_and_sp(regs.as_mut_ptr());
-    let base = stack_base();
-    let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
+    let sp = spill_and_sp(&mut regs);
+    let freed = with_stack(&HostStackBounds, sp, |base| {
         // Globals are roots of a minor cycle too (#18765): a global store has no write
         // barrier, so a young object only a global names is found only this way.
         let globals = crate::global_roots::slots();
         let stack = [(sp as *const u8, base - sp)];
         with_heap(|h| h.collect_minor_mixed(&globals, &stack).freed as i64)
-    } else {
-        0
-    };
+    }).unwrap_or(0);
     core::hint::black_box(&regs);
     freed
 }
@@ -571,7 +190,7 @@ pub unsafe extern "C" fn __gc_safepoint() -> i64 {
 }
 
 /// The body of [`__gc_safepoint`]: runs below the frame record its trampoline built
-/// at `fp`, which is the precise walk's anchor (see section 2b).
+/// at `fp`, which is the precise walk's anchor (see `native_abi`).
 #[inline(never)]
 pub(crate) unsafe extern "C" fn safepoint_from(fp: usize) -> i64 {
     if !with_heap(|h| h.should_collect()) {
@@ -613,7 +232,7 @@ pub(crate) unsafe extern "C" fn safepoint_from(fp: usize) -> i64 {
 /// this degrades exactly to `__gc_collect`. As backends register maps, matching
 /// frames shed their floating garbage; at that point a *valid* anchor becomes
 /// load-bearing for safety, which is why the trampoline builds it itself instead of
-/// trusting the frame-pointer register (see section 2b, "The walk's anchor"). An unwalkable stack
+/// trusting the frame-pointer register (see `native_abi`). An unwalkable stack
 /// still degrades to a conservative scan; if the stack base cannot be established,
 /// it collects **nothing** this cycle rather than risk freeing a live object — the
 /// same bias-to-leak as `__gc_collect`.
@@ -630,22 +249,21 @@ pub unsafe extern "C" fn __gc_collect_precise() -> i64 {
 }
 
 /// The body of [`__gc_collect_precise`]: runs below the frame record its trampoline built
-/// at `fp`, which is the precise walk's anchor (see section 2b).
+/// at `fp`, which is the precise walk's anchor (see `native_abi`).
 #[inline(never)]
 pub(crate) unsafe extern "C" fn collect_precise_from(fp: usize) -> i64 {
     // Spill callee-saved registers into a stack buffer (in this frame), then SP.
     let mut regs = [0usize; SPILL_SLOTS];
-    let sp = spill_and_sp(regs.as_mut_ptr());
-    let base = stack_base();
+    let sp = spill_and_sp(&mut regs);
 
     // Only collect when the stack range is trustworthy. As in `__gc_collect`, a
     // failed base detection (base == 0) or an absurd span means we cannot enumerate
     // all roots — collecting then could free a live object, so we leak this cycle.
-    let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
+    let freed = with_stack(&HostStackBounds, sp, |base| {
         let mut slots: Vec<usize> = Vec::new();
         let mut regions: Vec<(*const u8, usize)> = Vec::new();
         // Walk the frame-pointer chain into precise slots + conservative regions.
-        crate::precise_walk::build_precise_roots(fp, sp, base, &mut slots, &mut regions);
+        crate::precise_walk::build_precise_roots(&FRAME_DECODER, fp, sp, base, &mut slots, &mut regions);
         // The program's globals (`_twig_globals` and the like) are not on the stack,
         // so no stack map names them: add every registered global slot as a precise
         // root too, read and (when compacting) rewritten like a stack-map slot (#18765).
@@ -656,9 +274,7 @@ pub(crate) unsafe extern "C" fn collect_precise_from(fp: usize) -> i64 {
             SPILL_SLOTS * core::mem::size_of::<usize>(),
         ));
         with_heap(|h| h.collect_mixed(&slots, &regions).freed as i64)
-    } else {
-        0
-    };
+    }).unwrap_or(0);
 
     // Keep `regs` materialised across the collect: its address is what makes the
     // spilled registers part of the scanned roots.
@@ -710,7 +326,7 @@ pub unsafe extern "C" fn __gc_collect_minor_precise() -> i64 {
 }
 
 /// The body of [`__gc_collect_minor_precise`]: runs below the frame record its trampoline built
-/// at `fp`, which is the precise walk's anchor (see section 2b).
+/// at `fp`, which is the precise walk's anchor (see `native_abi`).
 #[inline(never)]
 pub(crate) unsafe extern "C" fn collect_minor_precise_from(fp: usize) -> i64 {
     if !with_heap(|h| h.auto_minor()) {
@@ -718,23 +334,20 @@ pub(crate) unsafe extern "C" fn collect_minor_precise_from(fp: usize) -> i64 {
     }
     // Spill callee-saved registers into a stack buffer (in this frame), then SP.
     let mut regs = [0usize; SPILL_SLOTS];
-    let sp = spill_and_sp(regs.as_mut_ptr());
-    let base = stack_base();
+    let sp = spill_and_sp(&mut regs);
 
     // Same trustworthy-range gate as every other precise entry (bias-to-leak).
-    let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
+    let freed = with_stack(&HostStackBounds, sp, |base| {
         let mut slots: Vec<usize> = Vec::new();
         let mut regions: Vec<(*const u8, usize)> = Vec::new();
-        crate::precise_walk::build_precise_roots(fp, sp, base, &mut slots, &mut regions);
+        crate::precise_walk::build_precise_roots(&FRAME_DECODER, fp, sp, base, &mut slots, &mut regions);
         crate::global_roots::extend_slots(&mut slots); // globals (#18765)
         regions.push((
             regs.as_ptr() as *const u8,
             SPILL_SLOTS * core::mem::size_of::<usize>(),
         ));
         with_heap(|h| h.collect_minor_mixed(&slots, &regions).freed as i64)
-    } else {
-        0
-    };
+    }).unwrap_or(0);
 
     core::hint::black_box(&regs);
     freed
@@ -776,19 +389,18 @@ pub unsafe extern "C" fn __gc_collect_incremental_start() {
 }
 
 /// The body of [`__gc_collect_incremental_start`]: runs below the frame record its trampoline built
-/// at `fp`, which is the precise walk's anchor (see section 2b).
+/// at `fp`, which is the precise walk's anchor (see `native_abi`).
 #[inline(never)]
 pub(crate) unsafe extern "C" fn collect_incremental_start_from(fp: usize) {
     // Spill callee-saved registers into a stack buffer (in this frame), then SP.
     let mut regs = [0usize; SPILL_SLOTS];
-    let sp = spill_and_sp(regs.as_mut_ptr());
-    let base = stack_base();
+    let sp = spill_and_sp(&mut regs);
 
-    if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
+    let _status = with_stack(&HostStackBounds, sp, |base| {
         let mut slots: Vec<usize> = Vec::new();
         let mut regions: Vec<(*const u8, usize)> = Vec::new();
         // Walk the frame-pointer chain into precise slots + conservative regions.
-        crate::precise_walk::build_precise_roots(fp, sp, base, &mut slots, &mut regions);
+        crate::precise_walk::build_precise_roots(&FRAME_DECODER, fp, sp, base, &mut slots, &mut regions);
         crate::global_roots::extend_slots(&mut slots); // globals (#18765)
         // Always scan the spilled callee-saved registers (a ref live only in one is named by
         // no stack map). Valid here because `incremental_start` greys these roots NOW, while
@@ -798,7 +410,7 @@ pub(crate) unsafe extern "C" fn collect_incremental_start_from(fp: usize) {
             SPILL_SLOTS * core::mem::size_of::<usize>(),
         ));
         with_heap(|h| h.incremental_start(&slots, &regions));
-    }
+    });
     // else: untrustworthy stack → don't enter a phase (see the bias-to-leak note above).
 
     core::hint::black_box(&regs);
@@ -861,13 +473,12 @@ pub(crate) unsafe extern "C" fn collect_incremental_finish_from(fp: usize) -> i6
         return 0; // no phase → nothing collected (no sweep)
     }
     let mut regs = [0usize; SPILL_SLOTS];
-    let sp = spill_and_sp(regs.as_mut_ptr());
-    let base = stack_base();
+    let sp = spill_and_sp(&mut regs);
 
-    let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
+    let freed = with_stack(&HostStackBounds, sp, |base| {
         let mut slots: Vec<usize> = Vec::new();
         let mut regions: Vec<(*const u8, usize)> = Vec::new();
-        crate::precise_walk::build_precise_roots(fp, sp, base, &mut slots, &mut regions);
+        crate::precise_walk::build_precise_roots(&FRAME_DECODER, fp, sp, base, &mut slots, &mut regions);
         crate::global_roots::extend_slots(&mut slots); // globals (#18765)
         regions.push((
             regs.as_ptr() as *const u8,
@@ -877,12 +488,12 @@ pub(crate) unsafe extern "C" fn collect_incremental_finish_from(fp: usize) -> i6
             h.incremental_rescan_roots(&slots, &regions);
             h.incremental_finish().freed as i64
         })
-    } else {
+    }).unwrap_or_else(|_| {
         // Cannot enumerate today's roots: freeing on the start-of-cycle snapshot alone could
         // drop an object the mutator moved into a root. Leak this cycle instead.
         with_heap(|h| h.incremental_abandon());
         0
-    };
+    });
 
     core::hint::black_box(&regs);
     freed
@@ -908,7 +519,7 @@ pub(crate) unsafe extern "C" fn collect_incremental_finish_from(fp: usize) -> i6
 /// frame becomes a conservative region tiling all of `[sp, base)`, so nothing is movable and
 /// this degrades to exactly [`__gc_collect_precise`] / `__gc_collect` — no relocation, no
 /// risk. As backends register maps a *valid* anchor becomes load-bearing; the trampoline
-/// builds it on every ABI (see section 2b, "The walk's anchor"), identical to `__gc_collect_precise`.
+/// builds it on every ABI (see `native_abi`), identical to `__gc_collect_precise`.
 /// A failed stack-base detection collects nothing this cycle (bias-to-leak), never freeing
 /// or moving a live object.
 ///
@@ -928,22 +539,21 @@ pub unsafe extern "C" fn __gc_collect_compacting() -> i64 {
 }
 
 /// The body of [`__gc_collect_compacting`]: runs below the frame record its trampoline built
-/// at `fp`, which is the precise walk's anchor (see section 2b).
+/// at `fp`, which is the precise walk's anchor (see `native_abi`).
 #[inline(never)]
 pub(crate) unsafe extern "C" fn collect_compacting_from(fp: usize) -> i64 {
     // Spill callee-saved registers into a stack buffer (in this frame), then SP.
     let mut regs = [0usize; SPILL_SLOTS];
-    let sp = spill_and_sp(regs.as_mut_ptr());
-    let base = stack_base();
+    let sp = spill_and_sp(&mut regs);
 
     // Only collect when the stack range is trustworthy (identical gate to
     // __gc_collect_precise): a failed base detection or absurd span means we cannot
     // enumerate all roots, so we leak this cycle rather than move/free a live object.
-    let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
+    let freed = with_stack(&HostStackBounds, sp, |base| {
         let mut slots: Vec<usize> = Vec::new();
         let mut regions: Vec<(*const u8, usize)> = Vec::new();
         // Walk the frame-pointer chain into precise slots + conservative regions.
-        crate::precise_walk::build_precise_roots(fp, sp, base, &mut slots, &mut regions);
+        crate::precise_walk::build_precise_roots(&FRAME_DECODER, fp, sp, base, &mut slots, &mut regions);
         crate::global_roots::extend_slots(&mut slots); // globals (#18765)
         // Always scan the spilled callee-saved registers as a conservative region: a
         // reference live only in such a register is named by no stack map yet, so it must
@@ -953,9 +563,7 @@ pub(crate) unsafe extern "C" fn collect_compacting_from(fp: usize) -> i64 {
             SPILL_SLOTS * core::mem::size_of::<usize>(),
         ));
         with_heap(|h| h.collect_compacting(&slots, &regions).freed as i64)
-    } else {
-        0
-    };
+    }).unwrap_or(0);
 
     // Keep `regs` materialised across the collect: its address is what makes the
     // spilled registers part of the scanned roots.
@@ -1009,7 +617,7 @@ pub unsafe extern "C" fn __gc_collect_minor_compacting() -> i64 {
 }
 
 /// The body of [`__gc_collect_minor_compacting`]: runs below the frame record its trampoline built
-/// at `fp`, which is the precise walk's anchor (see section 2b).
+/// at `fp`, which is the precise walk's anchor (see `native_abi`).
 #[inline(never)]
 pub(crate) unsafe extern "C" fn collect_minor_compacting_from(fp: usize) -> i64 {
     if !with_heap(|h| h.auto_minor()) {
@@ -1017,34 +625,24 @@ pub(crate) unsafe extern "C" fn collect_minor_compacting_from(fp: usize) -> i64 
     }
     // Spill callee-saved registers into a stack buffer (in this frame), then SP.
     let mut regs = [0usize; SPILL_SLOTS];
-    let sp = spill_and_sp(regs.as_mut_ptr());
-    let base = stack_base();
+    let sp = spill_and_sp(&mut regs);
 
     // Same trustworthy-range gate as every other precise entry (bias-to-leak).
-    let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
+    let freed = with_stack(&HostStackBounds, sp, |base| {
         let mut slots: Vec<usize> = Vec::new();
         let mut regions: Vec<(*const u8, usize)> = Vec::new();
-        crate::precise_walk::build_precise_roots(fp, sp, base, &mut slots, &mut regions);
+        crate::precise_walk::build_precise_roots(&FRAME_DECODER, fp, sp, base, &mut slots, &mut regions);
         crate::global_roots::extend_slots(&mut slots); // globals (#18765)
         regions.push((
             regs.as_ptr() as *const u8,
             SPILL_SLOTS * core::mem::size_of::<usize>(),
         ));
         with_heap(|h| h.collect_minor_compacting(&slots, &regions).freed as i64)
-    } else {
-        0
-    };
+    }).unwrap_or(0);
 
     core::hint::black_box(&regs);
     freed
 }
-
-/// Upper bound on how many bytes of stack a single conservative scan will walk
-/// (256 MiB). A corrupt or absurd `base` (far above `sp`) would otherwise make
-/// `collect_region` read hundreds of GB and appear to hang — an
-/// algorithmic-complexity DoS. Real thread stacks are single-digit MiB, so this
-/// ceiling never truncates a legitimate scan; it only fences off a bogus range.
-const MAX_STACK_SCAN: usize = 256 * 1024 * 1024;
 
 #[cfg(test)]
 #[path = "stack_scan_tests.rs"]

@@ -23,10 +23,10 @@ series must have distinct seeds and distinct complete building parameter
 vectors. No hidden series, seed or building configuration is chosen for the
 caller.
 
-The first fixture is newly owned synthetic data only. `REAL_NOT_INGESTED` is
-the status for UCI Appliances Energy Prediction data in this package. Its
-primary UCI page states CC BY 4.0, but original archive/CSV bytes and included
-notices are not pinned or audited here. This task does not ingest UCI data,
+The package includes a bounded loader for the first 8,640 indoor rows from the
+canonical UCI Appliances Energy Prediction CSV member. The data itself is not
+bundled. Its UCI page states CC BY 4.0; citation, member identity, provenance
+and transformation notes travel in the returned profile. This package does not
 train a model, establish real-building quality, or publish weights.
 
 ## Quick start
@@ -112,9 +112,42 @@ from input but is not a prediction label. Replay checks simulator consistency;
 the content digest is not external provenance or authentication.
 The immutable manifest rejects altered feature lists, horizons or limits.
 
+## UCI 374 indoor profile
+
+The source is UCI Appliances Energy Prediction, dataset 374, cited as
+Candanedo (2017), DOI 10.24432/C5VC8G; article DOI
+10.1016/j.enbuild.2017.01.083. Its UCI page states CC BY 4.0. The caller
+passes the already-extracted canonical member bytes to the pure loader; the
+package does not open archives, paths or network connections. It checks the
+16 MiB input cap, exact member byte count and full-member SHA-256 before
+decoding or parsing. The archive SHA-256 is retained as provenance only.
+The loader validates timestamps and all finite numeric cells across all 19,735
+source rows, but constructs sensor rows only for the first 8,640 in order. The
+profile preserves nominal ten-minute steps and exact first and last timestamp
+strings. The source timezone is recorded as
+`UNKNOWN`. T6 and RH_6 are validated and omitted from the sensor channel slots;
+weather, appliance, lights and date fields do not become model inputs. One
+chronological split yields train `[0,5184)`, validation `[5184,6912)` and test
+`[6912,8640)`, with 36-step purge starts 36, 5220 and 6948.
+
+```python
+from sensor_gap_task import load_uci374_indoor_v1
+
+# The caller obtains these bytes through its own authorized data binding.
+profile = load_uci374_indoor_v1(canonical_member_bytes)
+print(profile.rows[0])
+print(profile.assignments)
+```
+
+The profile describes one house over one source interval. It does not show
+actual sensor failures, multi-building performance, model quality or weight
+release rights.
+
 ## Bounds and CSV behavior
 
-The package caps CSV text at 2 MiB and 10,000 rows. A generated series is at
+The existing fixture CSV parser caps text at 2 MiB and 10,000 rows. The UCI
+member loader has its separate 16 MiB exact-member bound and returns at most
+8,640 rows. A generated series is at
 most 2,000 rows; pulse/dropout records and expanded event applications have
 explicit limits. Eighteen channel values across five 2,000-row series total
 180,000 logical channel cells, below the 200,000 cap. Truth and observed views

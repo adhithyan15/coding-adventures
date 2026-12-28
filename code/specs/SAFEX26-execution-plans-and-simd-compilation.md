@@ -1,0 +1,269 @@
+# SAFEX26: Checked execution plans and SIMD compilation
+
+## 0. Status, scope, and authority
+
+The reference-only selection interface in §2.1 and bounded VM instruction
+inspection in §7.1 are implemented as initial M1 slices. The execution-plan
+optimizer, bulk executors and native compiler remain proposed; no new general
+safety or performance claim is live.
+It extends [SAFEX21](SAFEX21-pattern-vm.md), preserving its checked-construction
+boundary, matching policies, operations, and evidence distinctions. The
+implementation sequence is [SAFEX30](SAFEX30-simd-frontends-implementation-plan.md).
+Paper claims and experiments are governed by
+[SAFEX29](SAFEX29-paper-evidence-and-corpus-study.md).
+
+The existing `safex-vm` owns a public tree IR, private instructions, validation,
+lowering, a Pike interpreter, and optimized helpers. Its start scanner already
+uses compiler-vectorizable chunk loops. It has no general pattern-specific
+native-code backend. Merely finding vector instructions in that helper is not
+evidence that this specification is implemented.
+
+## 1. Architecture and invariants
+
+Every frontend supplies `safex_vm::Pattern`; raw native code, unchecked bytecode,
+and frontend claims of SIMD eligibility are not execution authority. The engine
+validates the IR and constructs the reference program as today. After semantic
+admission, a VM-owned planner MAY construct an additional execution plan.
+
+```text
+source -> frontend -> Pattern -> existing checked construction
+                             -> reference Program + checked ExecutionPlan
+                             -> reference / bulk routines / native backend
+```
+
+Equivalent validated computations with the same policies, limits, and target
+capabilities MUST have the same optimization eligibility regardless of source
+language. Planning MAY use facts retained from the validated tree while lowering;
+it MUST NOT depend on a source-language name or unvalidated annotation. Ordinary
+frontend changes are unnecessary when a new execution backend is added.
+
+`Program`, its semantics, and its accounting remain the reference. The initial
+plan is private; no serialized public bytecode ABI is introduced. Existing IR
+versioning remains authoritative. Expansion into general parsing, new regex
+semantics, automatic fallback to another regex engine, and a JIT are outside
+the initial scope.
+
+## 2. Plan contract
+
+A plan records its version, reference-program identity, policies, target feature
+requirements, operations, entry/exit correspondence, source/IR origins, scratch
+admission, and eligibility/refusal reasons. Implementation MUST establish these
+fields through checked constructors or a plan validator. A plan for a different
+program, policy, or incompatible target MUST be refused before execution.
+
+The planner has finite work, node, emitted-operation, table-byte, and scratch
+limits. Running out while planning selects the reference backend under `Auto`;
+an explicit native-compilation request returns `PlanLimit`. This optional
+optimization failure MUST NOT turn a previously accepted pattern into a semantic
+refusal. Malformed internal plans are typed invariant errors, never silently
+accepted. Plan storage MUST be included in a stated admission model before
+allocation; it MUST NOT consume the match workspace invisibly.
+
+Initial planner defaults are 1,000,000 planning steps, 65,536 plan operations,
+4 MiB of retained plan/table bytes, and 1 MiB of emitted native code per pattern.
+Each limit is separately configurable only within a documented ceiling. K1/K2
+require no additional input-sized scratch; fixed scratch is priced explicitly
+against the existing workspace admission. Checked arithmetic is required before
+pricing or allocation. A future profile needing different storage must amend
+this contract and supply exact/one-under admission tests.
+
+Requested modes are `Reference`, `Auto`, `BulkRequired`, and `NativeRequired`.
+These are proposed API semantics, not existing exported names. Required modes
+refuse unsupported eligibility/targets; they never claim to run native code
+after falling back. `explain` records selected mode, eligibility reasons, target,
+and whether execution was reference, precompiled bulk, or emitted native code.
+Tracing initially uses reference execution and reports that choice explicitly.
+
+### 2.1 First implementation slice: selection without accelerated execution
+
+M1a adds `ExecutionMode`, `ExecutionBackend`, immutable `ExecutionInfo`, and a
+`BackendSelector` interface. `CheckedPattern::set_execution_mode` uses the
+default selector; `set_execution_mode_with` accepts a caller-supplied selector
+for policy and fault tests. The selector sees only the requested mode and a
+read-only description of implemented backends, never the program or input.
+Its proposal is independently checked against implemented support and the
+request's requirement before configuration changes. Refusal leaves the previous
+selection intact. The callback is used during configuration, is not retained,
+and never runs in the per-character matching loop; caller-provided callback
+work/panics are outside the VM's match budget, just as other host callbacks
+require their own contract.
+
+Initially only `Reference` exists as an executable backend. Legacy compilation
+uses `Auto` and reports `Reference`; explicit `Reference` also succeeds.
+`BulkRequired` and `NativeRequired` return a typed unavailable-backend error.
+A selector that declines, proposes an unavailable backend, or violates the
+request is refused; a selector cannot add code or authorize an executor.
+Stable error codes are `SFX-EXEC-001` (unavailable), `SFX-EXEC-002` (requirement
+not met), and `SFX-EXEC-003` (selector declined).
+
+`execution_info` is a snapshot of configuration, not an executable plan,
+instruction trace, measured speed result, or proof of kernel entry. Reference
+execution includes the existing qualified helpers, including the starting-byte
+scan; it does not claim every underlying machine instruction is scalar.
+This slice adds no program identity token, target feature detector, allocated
+plan, fake SIMD provider, optimizer budget, or changes to logical `Usage`.
+Full plan validation and native execution remain later M1/M2–M6 work.
+
+## 3. Initial compilation profiles
+
+K0 is the unchanged interpreter. K1 admits a nonempty ASCII literal under
+`WholeText`, exact case, with no captures, context, equality, or extra branches.
+K2 adds `WholeText` repetition of one ASCII set, minimum at least one, no internal
+captures or other nodes, and an admitted finite or unbounded maximum. These are
+narrow initial profiles, not a claim about broad coverage. Their exact reference
+instruction shapes and charge schedules MUST be asserted before activation.
+
+K1 compares bounded blocks and identifies the first differing byte. K2 classifies
+blocks and identifies the first nonmember, while enforcing length bounds.
+ASCII is an established region property; non-ASCII input follows a specified
+reference exit or refusal-equivalent path. No vector load may read outside the
+supplied slice or permitted budget window. Tails and small inputs use bounded
+scalar execution. Empty-capable patterns are initially ineligible.
+
+Later profiles MAY include search, boundary captures, keyword sets, delimiter
+scans, and mixed regions. Each requires a committed amendment establishing
+branch competition, entry/exit shape, nullable behavior, capture reads/writes,
+input direction, assertions, line semantics, and memo effects. Advancing one
+thread in bulk while another can win is not an admissible shortcut.
+
+## 4. Three distinct execution implementations
+
+1. The scalar reference establishes semantics and logical accounting.
+2. Precompiled bulk routines select efficient implementations using plan data.
+   Safe compiler-vectorizable Rust is the initial implementation route.
+3. An AOT backend emits pattern-specific native code. Initial target: x86-64
+   with an explicitly declared SSE2 baseline for K1/K2; wider ISAs are separate
+   optional profiles. Assembly/disassembly must establish actual vector
+   instructions. Selecting a precompiled routine is not described as emitted
+   per-pattern SIMD code.
+
+The AOT backend MUST first inventory the repository's assembler/backend tools.
+Scalar floating-point SSE support alone is not packed-byte SIMD support. A
+separate narrow emitter is permitted only through the repository's spec-first,
+dependency, host-capability, and review rules. Generated code size, generation
+work, relocation/table bytes, and artifact compatibility are bounded.
+
+The portable core retains `forbid(unsafe_code)` and zero runtime dependencies.
+Native invocation, target discovery, compiler subprocesses, filesystem output,
+or executable memory belong to explicitly scoped adapters, with the smallest
+declared authority. This specification grants no dependency exception or host
+capability. The initial AOT demonstration links generated kernels into a test
+artifact through a reviewed adapter; new runtime patterns remain on portable
+paths unless compiled ahead of time. Dynamic code loading and JIT execution
+require a separate specification and are not implied by AOT acceptance.
+
+## 5. Observable equivalence and budgets
+
+For every admitted profile, accelerated/reference execution MUST agree on:
+result versus no match; complete spans/captures; match priority; allowed
+operations; UTF-8 and empty-match behavior; logical `Usage`; and the first typed
+resource failure, including its priority relative to other failures. Native
+instruction count is not the logical work unit.
+
+Input windows and scratch/output storage are admitted before access/allocation.
+A block crossing a logical failure boundary MUST use an established method,
+such as a bounded reference tail, to reproduce the reference failure. It is
+insufficient to charge a whole block and report a later failure.
+
+Conformance compares ordered resource-event prefixes, not only final sums.
+Moving a decode charge ahead of a work charge can change the first failing
+resource even if totals agree. Bulk/native profiles must establish the same
+failure order, including near-boundary exit before observable block effects.
+
+The existing start skip is a precedent for constant-cost skipped positions.
+Whole-prefix filtering can bypass partial matches with varying work; candidate
+completeness alone does not establish accounting equivalence. Altering public
+accounting is a versioned semantic change, outside this specification.
+
+## 6. Required evidence and release gates
+
+Before enabling each profile: an independent finite semantic model; asserted
+reference instruction/charge schedules; exhaustive small-domain checks; seeded
+differentials; exact/one-under limits; short inputs/tails; Unicode boundaries;
+mode and target incompatibility controls; and negative controls that the tests
+demonstrably detect. Native results, scalar oracles, and emitted-code inspection
+are recorded as different evidence levels. Proofs, when supplied, name their
+domain, assumptions, and implementation correspondence.
+
+Existing VM BUILD configurations, fuzz/trace checks, formatting, Clippy, policy,
+and independent security review remain required for runtime release. Native
+profiles also require native/reference conformance on the actual target.
+An unavailable target is `not run`, never a native pass.
+
+Performance evidence includes enabled/disabled ablations, preparation and AOT
+costs, code size, scratch memory, eligible/ineligible populations, short/long and
+sparse/dense benign inputs, hits/misses, and both existing frontends where their
+computations agree. No fixed speed threshold is specified. Regressions are
+published and can keep a profile disabled. Capture-allocation and context costs
+are investigated separately; scanner improvements cannot be credited with
+removing those costs.
+
+## 7. Interfaces, faults, and execution evidence
+
+Planning/eligibility, backend selection, execution, target description,
+instruction inspection, and measurement have separate narrow interfaces.
+Default implementations are supplied at the composition boundary. Pure core
+logic does not acquire filesystem, clocks, process execution, or CPU-probing
+authority to make inspection convenient. Per-byte kernels may remain statically
+specialized; interfaces do not require virtual dispatch inside their hot loops.
+
+Fault injection uses explicit owned test providers and constructor/configuration
+arguments, not monkey patching or global process mutation. Tests cover declined
+selection, inconsistent backend proposals, unavailable target/adapter, stale
+artifact identity, resource refusal, and invalid reported bounds. Faulty native
+machine code is not executed to test metadata refusal. Trusted execution is
+enabled only after the relevant conformance and admission obligations pass.
+
+Evidence has explicit levels: configuration selected; executor entry observed;
+artifact bytes emitted; instructions independently inspected; actual target
+execution measured. A selected label or disassembled unused function does not
+prove that its SIMD instructions ran. Observations bind program/plan/artifact
+identity, target, mode, entry/fallback reason and instrumentation method. An
+injected fake observer or executor is labeled simulated test evidence.
+
+The host-side instruction-inspection interface accepts an artifact identity and
+bounded bytes/handles, and returns instruction offsets, lengths, mnemonics,
+operands and required ISA features, or an explicit unavailable/error result.
+Native artifact manifests expose expected kernels/entry ranges for comparison.
+Disassembly and actual entry/trace measurements are separate records. No raw
+input or capture text is needed in an execution event.
+
+Instruction optimality is an experimental question: compare alternatives under
+equivalent contracts, record code size and actual cycles/throughput and available
+hardware counters, and explain target-specific tradeoffs. Fewer instructions or
+wider vectors alone do not establish optimality. Missing counters/inspection
+tools are reported as not measured; they are not zero or passing results.
+
+### 7.1 Initial VM instruction-inspection interface
+
+The next inspection slice exposes `CheckedPattern::inspect_instructions` with
+an injected `InstructionVisitor` and `InspectionLimits`. It visits the actual
+validated VM program in increasing program-counter order, returning an
+immutable `VmInstruction` containing PC, opcode name, modelled program weight,
+and reference thread charge. It exposes no raw literal, class contents, input,
+capture text, mutable instruction, or executable-code constructor. Thread charge
+is not a hardware instruction count, and context/scan costs can be charged
+elsewhere during execution. The VM ISA version and total/visited counts are
+reported separately from those per-instruction values.
+
+The default inspection cap is 65,536 delivered records. Limits are checked
+before the next callback; zero and one-under limits produce
+`SFX-INSPECT-001`. An owned visitor can return `InspectionRefusal`, producing
+`SFX-INSPECT-002` with no later callbacks. Error metadata records the PC, total
+instruction count and delivered count (including the refused record for a
+visitor refusal, excluding an undelivered record for a cap). A successful result
+means the complete VM instruction sequence was delivered.
+
+Inspection is explicit, readonly and allocation-free in the core. Visitors are
+not retained, not called by matching, and responsible for their own allocations,
+work, I/O and panics. Finite caller limits cap core visits; they do not meter
+arbitrary host callback work. Inspection success/refusal cannot alter pattern
+selection, matching, captures or `Usage`. These are VM instructions, not native
+machine-code disassembly or proof of kernel entry. A native-artifact inspector
+remains a separate interface when that backend exists.
+
+Required tests cover order and exact metadata, repeatability across modes,
+zero/exact/one-under limits, each refusal position, no later callbacks, and
+unchanged matching/usage after inspection. No raw payload should appear in the
+instruction records or errors. This inspection slice does not complete checked
+plan identity, accelerated execution, or actual native observation.
