@@ -94,6 +94,19 @@ a line of board facts. Adding a board means writing those and nothing else.
 The ESP32 pilot run used 1,000 toggles; the trace of 1,000 did not fit
 beside the live VM in the Uno R4's 32 KB, so every board now uses 500.
 
+## Against on-board interpreters (BVM21)
+
+`interp/` runs the same workloads under MicroPython
+([`interp/micropython/`](interp/micropython/README.md), all three boards) and
+Espruino ([`interp/espruino/`](interp/espruino/README.md), ESP32 only), with
+the same bench core recording every effect. `interp/sweep_common.py` holds
+what the two sweeps share, and `compare_interp.py` puts them beside a
+board's BVM20 run:
+
+```sh
+python3 compare_interp.py <bvm20-run-dir> <bvm21-run-dir>... [--out table.md]
+```
+
 ## Wire format
 
 Everything the board sends is a chunk ending in one 0x00 byte: either a
