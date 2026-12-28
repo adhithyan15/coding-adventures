@@ -234,3 +234,23 @@ Compare the ten new designs against earlier geometry and one another for
 ordered affine equivalence. Earlier images, source payloads and smoke
 records keep their identities. The 14/3/3 assignment stays fixed and the
 remaining six family slots stay reserved.
+
+## Bounded DEVELOPMENT style-shard API
+
+`iter_development_style_shard(family_id, style_id)` lazily emits 100
+label-major records for one authored development family and one of the
+existing five styles. `regenerate_development_shard_record(item_id)` takes
+the same canonical ID format as the TRAIN path and regenerates one record.
+Each record reports its development split. Derive membership from the fixed
+family registry and reject any other role before loading geometry or rendering.
+Malformed arguments use the existing type, length and canonical-ID guards.
+The TRAIN entry points remain restricted to TRAIN, with existing bytes and IDs.
+
+The first production development family, 14, adds ten original integer
+centerlines. Its 500 opaque 24×24 rasters must be unique across styles and
+disjoint from the 7,000 retained TRAIN rasters. Check source distinctness and
+bind this increment separately from the earlier rotation and perspective
+experimental fixtures assigned to development slots 14–16. Those fixtures
+already exposed those development roles. This production increment does not
+establish a fresh blind assessment. Families 15–19 stay reserved, and no
+test geometry or rasters are generated or read.
