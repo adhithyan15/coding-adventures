@@ -39,7 +39,9 @@ silently treated as matchers. Source outside R0 is refused with a spanned reason
 R0 may admit ordered choices and repetitions only after a committed eligibility
 checker establishes all of the following for their actual call sites:
 
-- Alternatives consume input and their first-character sets are disjoint.
+- Alternatives consume input and their first-character sets are disjoint,
+  unless the separate recursively equal-width R0d contract in section 2.4
+  establishes equivalence instead. That contract may admit overlapping arms.
 - Repeated bodies consume input, have an established unique decomposition,
   and cannot consume a first character needed by a following expression.
 - Follow facts include enclosing continuations and the entry scope; checking
@@ -218,6 +220,110 @@ membership/endpoints, canonical ordering, omitted class budgets, work admission
 and class storage refusal. Providers and other frontends are never patched.
 No foreign/snippet compiler path, new third-party dependency or host runner is
 introduced. SIMD, performance and general Rosie compatibility remain unclaimed.
+
+### 2.4 R0d: explicitly selected, fixed-width raw choices
+
+R0d is a new opt-in profile. Existing R0c `parse`, `translate`, `compile`,
+options/defaults and choice refusals remain intact. New `parse_choices` takes
+source, `SourceLimits` and `ChoiceLimits`; `ChoiceOptions` combines existing CPU
+`Options` with those choice limits for `translate_choices`/`compile_choices`.
+Distinct syntax/match profile identifiers appear in outputs and diagnostics.
+A narrow choice-error wrapper preserves the typed underlying frontend/core
+refusal, source span and code while identifying the requested profile. The
+same `CompiledPattern` offers Boolean/span operations; compilation still calls
+`CheckedPattern::compile` and has no implicit compatibility fallback.
+
+Pinned upstream `doc/rpl.md` lines 510–531 states that adjacency and `/` have
+equal precedence and associate right. Therefore `a b / c d` must not be read as
+the regex-like choice `(a b) | (c d)`. New canonical `rosie-choice.tokens` and
+`rosie-choice.grammar` use the shared language tools and factored grammar:
+
+```ebnf
+source = item ;
+item = literal | ascii_class | raw_group ;
+raw_group = LBRACE item raw_tail RBRACE ;
+raw_tail = SLASH item { SLASH item } | { item } ;
+```
+
+Each choice arm is one item; a multi-item arm needs its own raw braces.
+`{"ab" / "cd"}`, `{{"a" [bc]} / {[de] "f"}}` and
+`{"x" {"a" / [bc]} "y"}` are eligible syntax candidates. The ungrouped mixed
+form `{"a" "b" / "c" "d"}` is conservatively refused rather than reinterpreted.
+No bare choice, cooked group, nullable/empty arm, repetition, predicate, name,
+capture, import, comment or new literal/class data is admitted. A slash inside
+a literal/class stays token data and never becomes a branch delimiter. The
+original R0c canonical grammar/tokens and generated projections stay unchanged;
+shared bounded stage/conversion helpers take an owned profile/table selection.
+No hand-written alternative source recognizer is introduced.
+
+The new inert AST records a choice's original ordered arms and whole brace byte
+range. Width analysis is recursive: a literal has its nonzero ASCII byte
+length, a class has width one, sequence adds widths with checked arithmetic,
+and choice requires all child widths to be identical and positive. No capture,
+predicate, boundary insertion or mutable semantic action is allowed. At a fixed
+start, every successful child therefore ends at the same byte offset; a
+continuation cannot distinguish PEG commitment from retrying another successful
+arm. This is a capture-free Boolean/selected-full-span equivalence argument,
+not equivalence of captures, resource accounting or general PEG behavior.
+`{{"a" / "ab"} "c"}` on `abc` demonstrates the boundary: PEG fails after
+committing to `a`, while ordinary regex retry can succeed. R0d refuses the
+unequal-width choice before executable construction.
+
+Each raw choice lowers to one ordered public `NodeKind::Choice`, with the
+existing leftmost-first VM policy and original source span. Sequence/raw-group
+spans remain preserved. Do not distribute branches, enumerate a Cartesian
+language, normalize source or silently deduplicate arms. Duplicate/overlapping
+equal-width arms may be admitted; their order is checked structurally because
+Boolean/span observations alone cannot reveal which successful arm ran.
+AtStart remains the default; WholeText/Search retain explicit existing scope
+contracts. The checked VM still independently enforces its own program,
+ambiguity, operation, input, workspace, decode, work, live and result limits.
+Frontend/VM refusals never become successful no-match observations.
+
+`ChoiceLimits` has independently attenuated defaults/hard ceilings of 16 arms
+per choice, 256 aggregate arm edges and 64 choice nodes across the source.
+The existing raw nesting cap of 32 includes choice braces. Before shared parser
+recursion, a flat typed-token budget guard counts braces and direct slash tokens:
+the first slash within a group charges two arm edges and one choice node;
+later slashes charge one edge each. It cannot recognize or accept source; the
+shared grammar remains authoritative. Quoted/class data never counts. Global
+arm/node counts do not reset at nested groups. All existing source, lexical,
+descriptor, parser, AST, decoded-byte, class-item and work limits remain active.
+
+Conversion charges each recognized node/token/arm before new owned vector
+reservations; it independently enforces global branch budgets and uses fallible
+storage with owned refusal controls. A bounded sizing walk separately charges
+nodes, edges, literal/class data and width checks, proves common widths and
+admits the complete lowering work before final IR arena/link/range allocation.
+The IR node limit governs that final arena; earlier syntax buffers are bounded
+by their own stage budgets. Integer overflow is a typed analysis refusal.
+There is no resource-meter or safety-policy bypass, new VM executor, host
+process/FFI service or dependency exception.
+
+Before implementation, independently frozen model/source/text recipes at
+`71bfa4ed551c7a99e9358f7fcd0edeb648a3a5f3` established 21 finite authored
+trees per frontend. A separately reviewed bounded reference collector observed
+all 21 unchanged Rosie sources and 9,546 scope/text cells, including 7,341
+native prefix queries, with no refusals/discrepancies. Initial Rosie input SHA256
+is `d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4`;
+the complete observation SHA256 is
+`197bbbb854a843dd6e20c5bf806b6e83aa967b30d29930a77fcf605944b316b1`.
+These finite capture-free observations and independent raw-protocol/projection
+audits are separate from later SafeX implementation parity. Retain their full
+initial/observed bytes, raw frames, tool identities and scoped host adapters.
+Do not repair inputs after observing output or claim representative coverage.
+
+Qualification preserves all prior fixtures/refusals and adds independent
+model/checked-IR/native-output comparisons in every scope, original arm/group
+spans, grouped precedence, overlap/duplicates/nesting, Unicode/NUL input and
+every ASCII input byte. Test global/per-choice/choice-node/depth and work/node
+limits at exact/one-under boundaries, malformed CST/provider output, EOF and
+storage refusals. Owned faults must expose unequal-width admission, dropped
+arms/continuations, wrong order via AST/IR inspection, wrong scope/span/child,
+omitted aggregate charges and refused arm/IR storage. Runtime and old evidence
+remain frozen during coverage; new native/profile/export files use private
+paths. No full-language, capture-tree, readability, performance or SIMD claim
+follows from this slice.
 
 ## 3. Boundary, policies, and refusal
 
