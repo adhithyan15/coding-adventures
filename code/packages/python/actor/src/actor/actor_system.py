@@ -362,10 +362,13 @@ class ActorSystem:
             # at most one turn before the snapshot is revisited.
             pass_processed = 0
             for actor_id, actor in list(self._actors.items()):
-                if actor.status == IDLE and actor.mailbox_size > 0:
-                    if self.process_next(actor_id):
-                        messages_processed += 1
-                        pass_processed += 1
+                if (
+                    actor.status == IDLE
+                    and actor.mailbox_size > 0
+                    and self.process_next(actor_id)
+                ):
+                    messages_processed += 1
+                    pass_processed += 1
 
             if pass_processed == 0:
                 break

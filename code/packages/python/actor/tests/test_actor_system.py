@@ -603,8 +603,12 @@ class TestRoundRobinScheduling:
                 observed: list[str] = []
                 system = ActorSystem()
 
-                def hot(state: int, message: Message) -> ActorResult:
-                    observed.append(f"A:{message.payload_text}")
+                def hot(
+                    state: int,
+                    message: Message,
+                    events: list[str] = observed,
+                ) -> ActorResult:
+                    events.append(f"A:{message.payload_text}")
                     next_state = state + 1
                     outgoing = (
                         [("A", Message.text("A", f"a{next_state}"))]
@@ -613,8 +617,12 @@ class TestRoundRobinScheduling:
                     )
                     return ActorResult(next_state, messages_to_send=outgoing)
 
-                def cold(state: tuple[str, ...], message: Message) -> ActorResult:
-                    observed.append(f"B:{message.payload_text}")
+                def cold(
+                    state: tuple[str, ...],
+                    message: Message,
+                    events: list[str] = observed,
+                ) -> ActorResult:
+                    events.append(f"B:{message.payload_text}")
                     return ActorResult(state + (message.payload_text,))
 
                 for actor_id in order:
@@ -639,9 +647,7 @@ class TestRoundRobinScheduling:
         for run_method in ("run_until_idle", "run_until_done"):
             system = ActorSystem()
 
-            def child_behavior(
-                state: tuple[str, ...], message: Message
-            ) -> ActorResult:
+            def child_behavior(state: tuple[str, ...], message: Message) -> ActorResult:
                 return ActorResult(state + (message.payload_text,))
 
             def spawner(state: int, message: Message) -> ActorResult:
