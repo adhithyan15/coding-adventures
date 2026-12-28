@@ -1,0 +1,12 @@
+# Rosie v1.4.1, R0a syntax-only profile (SAFEX28 section 2.1).
+# Preserve quotes and escapes for separate profile decoding after recognition.
+escapes: none
+
+skip:
+  SPACE = /[ \t\r\n]+/
+
+TEXT = /"([^"\\]|\\[\s\S])*"/
+LBRACE = "{"
+RBRACE = "}"
+# Unsupported input is never silently discarded by the full-input check.
+OTHER = /[\s\S]/
