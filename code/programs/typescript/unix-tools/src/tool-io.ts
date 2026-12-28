@@ -27,6 +27,43 @@ export interface ToolIo {
   umask(): number;
 }
 
+/**
+ * What the other tools need from the process: `run(host)` touches the command
+ * line, the terminal, the environment and the exit status only through this.
+ * `node-io.ts` builds the real one; a test passes a fake.
+ *
+ * Their file and subprocess calls still go straight to `node:fs` and
+ * `node:child_process`. That gap is deliberate for now; it is what remains to
+ * be moved behind capabilities.
+ */
+export interface ToolHost {
+  argv: string[];
+  platform: string;
+  env: Record<string, string | undefined>;
+  cwd(): string;
+  stdout: {
+    write(chunk: string | Uint8Array): boolean;
+    on(event: "error", listener: (err: NodeJS.ErrnoException) => void): unknown;
+    once(event: "drain", listener: () => void): unknown;
+  };
+  stderr: { write(text: string): unknown };
+  stdin: { isTTY?: boolean };
+  /** All of descriptor 0. */
+  readStdin(): Buffer;
+  /** All of `/dev/stdin`, which opens it afresh. */
+  readDevStdin(): Buffer;
+  getgroups?(): number[];
+  on(event: "SIGINT", listener: () => void): unknown;
+  /** Call `then` once, `ms` from now. */
+  after(ms: number, then: () => void): void;
+  /** Call `tick` every `ms`, for as long as the process lives. */
+  every(ms: number, tick: () => void): void;
+  /** Leave now. Does not return. */
+  exit(status?: number): never;
+  /** The status to leave with, once the work in hand is done. */
+  exitCode?: number | string | null;
+}
+
 export type OpenFs = () => SafeFs;
 
 /** Show control characters as \xNN, so a file name cannot drive the terminal. */

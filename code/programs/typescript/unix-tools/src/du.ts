@@ -42,7 +42,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
-import { isEntry } from "./node-io.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -253,31 +254,31 @@ export function diskUsage(
 // Main: parse args via CLI Builder, then estimate disk usage.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`du: ${error.message}\n`);
+        host.stderr.write(`du: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   const flags = (result as { flags: Record<string, unknown> }).flags;
@@ -318,13 +319,13 @@ function main(): void {
 
     for (const entry of entries) {
       const size = formatDuSize(entry.sizeBytes, opts.humanReadable, opts.si);
-      process.stdout.write(`${size}\t${entry.path}${lineEnd}`);
+      host.stdout.write(`${size}\t${entry.path}${lineEnd}`);
     }
   }
 
   if (opts.total) {
     const size = formatDuSize(grandTotal, opts.humanReadable, opts.si);
-    process.stdout.write(`${size}\ttotal${lineEnd}`);
+    host.stdout.write(`${size}\ttotal${lineEnd}`);
   }
 }
 
@@ -332,8 +333,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-// Only when this file is the program: decided by the command line, never by
-// the environment (see `isEntry`).
-if (isEntry(import.meta.url, process.argv[1])) {
-  main();
-}
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

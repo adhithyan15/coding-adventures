@@ -70,7 +70,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, flagValues, operands } from "./unix-parser.js";
-import { isEntry } from "./node-io.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 import {
   assertNoSymlink,
   assertAllowedType,
@@ -784,31 +785,31 @@ const UNIMPLEMENTED_FLAGS: ReadonlyArray<[string, string]> = [
 // Main: parse args via CLI Builder, then run tar.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`tar: ${error.message}\n`);
+        host.stderr.write(`tar: ${error.message}\n`);
       }
-      process.exit(2);
+      host.exit(2);
     }
     throw err;
   }
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // The accessors know this is a real invocation; the compiler cannot.
@@ -819,8 +820,8 @@ function main(): void {
     const value = flags[id];
     // A repeatable flag that was not given is an empty list.
     if (Array.isArray(value) ? value.length > 0 : value) {
-      process.stderr.write(`tar: ${spelling} is not supported\n`);
-      process.exit(2);
+      host.stderr.write(`tar: ${spelling} is not supported\n`);
+      host.exit(2);
     }
   }
 
@@ -830,8 +831,8 @@ function main(): void {
   else if (flags.extract) operation = "extract";
   else if (flags.list) operation = "list";
   else {
-    process.stderr.write("tar: You must specify one of -c, -x, or -t\n");
-    process.exit(2);
+    host.stderr.write("tar: You must specify one of -c, -x, or -t\n");
+    host.exit(2);
     return;
   }
 
@@ -842,7 +843,7 @@ function main(): void {
     Array.isArray(args.files) ? args.files : args.files ? [args.files] : []
   ) as string[];
 
-  const baseDir = directory || process.cwd();
+  const baseDir = directory || host.cwd();
 
   try {
     switch (operation) {
@@ -851,11 +852,11 @@ function main(): void {
         if (archiveFile) {
           fs.writeFileSync(archiveFile, result.buffer);
         } else {
-          process.stdout.write(result.buffer);
+          host.stdout.write(result.buffer);
         }
         if (verbose) {
           for (const entry of result.entries) {
-            process.stderr.write(entry + "\n");
+            host.stderr.write(entry + "\n");
           }
         }
         break;
@@ -864,15 +865,15 @@ function main(): void {
       case "list": {
         const data = archiveFile
           ? fs.readFileSync(archiveFile)
-          : fs.readFileSync("/dev/stdin");
+          : host.readDevStdin();
         const entries = listArchive(data);
         for (const entry of entries) {
           if (verbose) {
             const modeStr = (entry.mode & 0o7777).toString(8).padStart(4, "0");
             const sizeStr = entry.size.toString().padStart(7, " ");
-            process.stdout.write(`${modeStr} ${entry.uid}/${entry.gid} ${sizeStr} ${entry.name}\n`);
+            host.stdout.write(`${modeStr} ${entry.uid}/${entry.gid} ${sizeStr} ${entry.name}\n`);
           } else {
-            process.stdout.write(entry.name + "\n");
+            host.stdout.write(entry.name + "\n");
           }
         }
         break;
@@ -881,8 +882,8 @@ function main(): void {
       case "extract": {
         const data = archiveFile
           ? fs.readFileSync(archiveFile)
-          : fs.readFileSync("/dev/stdin");
-        const outputDir = directory || process.cwd();
+          : host.readDevStdin();
+        const outputDir = directory || host.cwd();
         const extracted = extractArchive(data, outputDir, {
           preservePermissions: flags.preserve_permissions || false,
           keepOldFiles: flags.keep_old_files || false,
@@ -892,7 +893,7 @@ function main(): void {
         });
         if (verbose) {
           for (const name of extracted) {
-            process.stderr.write(name + "\n");
+            host.stderr.write(name + "\n");
           }
         }
         break;
@@ -900,9 +901,9 @@ function main(): void {
     }
   } catch (err: unknown) {
     if (err instanceof Error) {
-      process.stderr.write(`tar: ${err.message}\n`);
+      host.stderr.write(`tar: ${err.message}\n`);
     }
-    process.exit(2);
+    host.exit(2);
   }
 }
 
@@ -910,8 +911,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-// Only when this file is the program: decided by the command line, never by
-// the environment (see `isEntry`).
-if (isEntry(import.meta.url, process.argv[1])) {
-  main();
-}
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

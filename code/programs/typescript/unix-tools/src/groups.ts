@@ -42,7 +42,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
-import { isEntry } from "./node-io.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -115,31 +116,31 @@ function resolveIdCommand(): string | null {
 // Main: parse args via CLI Builder, then print groups.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`groups: ${error.message}\n`);
+        host.stderr.write(`groups: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   const args = operands(result);
@@ -148,7 +149,7 @@ function main(): void {
   if (!users || (Array.isArray(users) && users.length === 0)) {
     // No arguments: print current user's groups.
     const groups = getCurrentGroups();
-    process.stdout.write(groups.join(" ") + "\n");
+    host.stdout.write(groups.join(" ") + "\n");
   } else {
     if (typeof users === "string") {
       users = [users];
@@ -157,10 +158,10 @@ function main(): void {
     for (const user of users) {
       const groups = getUserGroups(user);
       if (groups === null) {
-        process.stderr.write(`groups: '${user}': no such user\n`);
-        process.exitCode = 1;
+        host.stderr.write(`groups: '${user}': no such user\n`);
+        host.exitCode = 1;
       } else {
-        process.stdout.write(`${user} : ${groups.join(" ")}\n`);
+        host.stdout.write(`${user} : ${groups.join(" ")}\n`);
       }
     }
   }
@@ -170,8 +171,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-// Only when this file is the program: decided by the command line, never by
-// the environment (see `isEntry`).
-if (isEntry(import.meta.url, process.argv[1])) {
-  main();
-}
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

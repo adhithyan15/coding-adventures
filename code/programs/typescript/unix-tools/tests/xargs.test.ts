@@ -26,6 +26,7 @@ function defaultOpts(overrides: Partial<XargsOptions> = {}): XargsOptions {
     replaceStr: null,
     verbose: false,
     noRunIfEmpty: false,
+    warn: () => {},
     ...overrides,
   };
 }

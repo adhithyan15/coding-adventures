@@ -59,6 +59,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -191,21 +193,21 @@ function interpretEscapes(input: string): string {
  * 5. If -n is NOT set, append a newline.
  * 6. Write to stdout.
  */
-function main(): void {
+export function run(host: ToolHost): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`echo: ${error.message}\n`);
+        host.stderr.write(`echo: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
@@ -214,14 +216,14 @@ function main(): void {
 
   if ("text" in result) {
     // HelpResult -- user asked for --help.
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
     // VersionResult -- user asked for --version.
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Business logic ----------------------------------------------
@@ -248,11 +250,13 @@ function main(): void {
     output += "\n";
   }
 
-  process.stdout.write(output);
+  host.stdout.write(output);
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-main();
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

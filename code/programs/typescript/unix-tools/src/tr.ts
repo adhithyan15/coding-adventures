@@ -47,6 +47,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -254,21 +256,21 @@ function squeezeChars(input: string, set: string[]): string {
 // Main: parse args via CLI Builder, then translate/delete characters.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`tr: ${error.message}\n`);
+        host.stderr.write(`tr: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
@@ -276,13 +278,13 @@ function main(): void {
   // --- Step 2: Dispatch on result type -------------------------------------
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Extract flags and arguments ---------------------------------
@@ -317,7 +319,7 @@ function main(): void {
 
   let input: string;
   try {
-    input = fs.readFileSync(0, "utf-8");
+    input = host.readStdin().toString("utf-8");
   } catch {
     return;
   }
@@ -339,11 +341,13 @@ function main(): void {
     output = input;
   }
 
-  process.stdout.write(output);
+  host.stdout.write(output);
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-main();
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

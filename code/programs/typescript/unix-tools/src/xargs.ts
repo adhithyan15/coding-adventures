@@ -98,7 +98,8 @@ import { execFileSync } from "node:child_process";
 // ---------------------------------------------------------------------------
 
 import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
-import { isEntry } from "./node-io.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -144,7 +145,7 @@ export interface XargsOptions {
    */
   inheritOutput?: boolean;
   /** Where diagnostics go; standard error unless a caller says otherwise. */
-  warn?: (message: string) => void;
+  warn: (message: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -380,7 +381,7 @@ export function executeCommand(
   command: readonly string[],
   opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "warn">
 ): { stdout: string; exitCode: number; stop: boolean } {
-  const warn = opts.warn ?? ((message: string) => process.stderr.write(message));
+  const warn = opts.warn;
   if (opts.verbose) {
     warn(command.join(" ") + "\n");
   }
@@ -472,7 +473,7 @@ export function runXargs(
   try {
     items = parseItems(input, opts);
   } catch (err: unknown) {
-    const warn = opts.warn ?? ((message: string) => process.stderr.write(message));
+    const warn = opts.warn;
     warn(`xargs: ${(err as Error).message}\n`);
     return { output: "", exitCode: 1 };
   }
@@ -522,31 +523,31 @@ export function runXargs(
 // Main: parse args via CLI Builder, then run xargs.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`xargs: ${error.message}\n`);
+        host.stderr.write(`xargs: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // These are in the spec but not implemented. Running without them would do
@@ -562,8 +563,8 @@ function main(): void {
     ["exit", "-x (--exit)"],
   ]) {
     if (given.has(id)) {
-      process.stderr.write(`xargs: ${name} is not supported\n`);
-      process.exitCode = 2;
+      host.stderr.write(`xargs: ${name} is not supported\n`);
+      host.exitCode = 2;
       return;
     }
   }
@@ -581,6 +582,7 @@ function main(): void {
     verbose: flags.verbose || false,
     noRunIfEmpty: flags.no_run_if_empty || false,
     inheritOutput: true,
+    warn: (message) => void host.stderr.write(message),
   };
 
   // Read from stdin or arg-file.
@@ -588,23 +590,21 @@ function main(): void {
   if (flags.arg_file) {
     input = fs.readFileSync(flags.arg_file as string, "utf-8");
   } else {
-    input = fs.readFileSync("/dev/stdin", "utf-8");
+    input = host.readDevStdin().toString("utf-8");
   }
 
   const { output, exitCode } = runXargs(input, baseCommand, opts);
   if (output) {
-    process.stdout.write(output);
+    host.stdout.write(output);
   }
   // Not process.exit(), which can drop output still on its way down a pipe.
-  process.exitCode = exitCode;
+  host.exitCode = exitCode;
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-// Only when this file is the program: decided by the command line, never by
-// the environment (see `isEntry`).
-if (isEntry(import.meta.url, process.argv[1])) {
-  main();
-}
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

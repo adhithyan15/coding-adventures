@@ -45,6 +45,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -132,21 +134,21 @@ function unexpandLine(
 // Main: parse args via CLI Builder, then convert spaces to tabs.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`unexpand: ${error.message}\n`);
+        host.stderr.write(`unexpand: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
@@ -154,13 +156,13 @@ function main(): void {
   // --- Step 2: Dispatch on result type -------------------------------------
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Extract flags and arguments ---------------------------------
@@ -187,7 +189,7 @@ function main(): void {
 
     if (file === "-") {
       try {
-        content = fs.readFileSync(0, "utf-8");
+        content = host.readStdin().toString("utf-8");
       } catch {
         continue;
       }
@@ -196,8 +198,8 @@ function main(): void {
         content = fs.readFileSync(file, "utf-8");
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
-        process.stderr.write(`unexpand: ${file}: ${message}\n`);
-        process.exitCode = 1;
+        host.stderr.write(`unexpand: ${file}: ${message}\n`);
+        host.exitCode = 1;
         continue;
       }
     }
@@ -208,9 +210,9 @@ function main(): void {
     for (let i = 0; i < lines.length; i++) {
       const converted = unexpandLine(lines[i], tabSize, convertAll);
       if (i < lines.length - 1) {
-        process.stdout.write(converted + "\n");
+        host.stdout.write(converted + "\n");
       } else if (lines[i] !== "") {
-        process.stdout.write(converted);
+        host.stdout.write(converted);
       }
     }
   }
@@ -220,4 +222,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-main();
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

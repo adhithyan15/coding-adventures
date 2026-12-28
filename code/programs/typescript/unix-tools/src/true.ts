@@ -41,6 +41,8 @@ import { fileURLToPath } from "node:url";
 // package.
 
 import { Parser } from "./unix-parser.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -77,45 +79,47 @@ const SPEC_FILE = path.resolve(__dirname, "..", "true.json");
  * still catch and report them, matching GNU coreutils behavior where
  * `true --help` works but invalid long flags are ignored.
  */
-function main(): void {
+export function run(host: ToolHost): void {
   // --- Step 1: Parse arguments ---------------------------------------------
   // Hand the spec file and process.argv to CLI Builder.
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     // For `true`, even parse errors result in exit 0.
     // GNU coreutils `true` ignores everything. But we still handle
     // --help and --version if parsing succeeds.
-    process.exit(0);
+    host.exit(0);
   }
 
   // --- Step 2: Dispatch on result type -------------------------------------
 
   if ("text" in result) {
     // HelpResult -- user asked for --help.
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
     // VersionResult -- user asked for --version.
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Business logic ----------------------------------------------
   // The entire business logic of `true`: exit successfully.
   // No flags to check, no output to produce. Just success.
 
-  process.exit(0);
+  host.exit(0);
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-main();
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

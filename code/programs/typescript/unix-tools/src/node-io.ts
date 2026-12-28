@@ -6,11 +6,11 @@
  * @module node-io
  */
 
-import { existsSync, fstatSync, readSync, realpathSync } from "node:fs";
+import { existsSync, fstatSync, readFileSync, readSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createNodeFs } from "./node-safe-fs.js";
 import type { SplitIo } from "./split.js";
-import type { Exit, OpenFs } from "./tool-io.js";
+import type { Exit, OpenFs, ToolHost } from "./tool-io.js";
 
 /** The parts of `process` a tool is connected to. */
 export interface Process {
@@ -120,4 +120,48 @@ export function runAsProgram(
       host.exitCode = status;
     },
   );
+}
+
+/** The parts of `process` that become a `ToolHost`. */
+export type HostProcess = Omit<ToolHost, "readStdin" | "readDevStdin" | "after" | "every">;
+
+/**
+ * A `ToolHost` over a process. The streams are getters because merely asking
+ * Node for `process.stdin` changes how descriptor 0 behaves.
+ */
+export function createToolHost(
+  host: HostProcess,
+  read: (path: 0 | "/dev/stdin") => Buffer = (path) => readFileSync(path),
+): ToolHost {
+  return Object.freeze({
+    get argv() { return host.argv; },
+    get platform() { return host.platform; },
+    get env() { return host.env; },
+    get stdout() { return host.stdout; },
+    get stderr() { return host.stderr; },
+    get stdin() { return host.stdin; },
+    get exitCode() { return host.exitCode; },
+    set exitCode(status) { host.exitCode = status; },
+    cwd: () => host.cwd(),
+    readStdin: () => read(0),
+    readDevStdin: () => read("/dev/stdin"),
+    getgroups: host.getgroups && (() => host.getgroups!()),
+    on: (event: "SIGINT", listener: () => void) => host.on(event, listener),
+    exit: (status?: number) => host.exit(status),
+    after: (ms: number, then: () => void) => void setTimeout(then, ms),
+    every: (ms: number, tick: () => void) => void setInterval(tick, ms),
+  });
+}
+
+/**
+ * The guard of every tool that is run with a `ToolHost`: call `run` if the
+ * module is the program, and do nothing if it was imported.
+ */
+export function runAsTool(
+  moduleUrl: string,
+  run: (host: ToolHost) => unknown,
+  host: HostProcess = process,
+): void {
+  if (!isEntry(moduleUrl, host.argv[1])) return;
+  run(createToolHost(host));
 }

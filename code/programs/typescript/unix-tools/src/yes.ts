@@ -42,7 +42,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
-import { isEntry } from "./node-io.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -102,21 +103,21 @@ export function yesOutput(line: string, maxLines: number): string[] {
  * pipe, causing a SIGPIPE signal. Node.js handles this by emitting an
  * 'error' event on stdout with code 'EPIPE'.
  */
-function main(): void {
+export function run(host: ToolHost): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`yes: ${error.message}\n`);
+        host.stderr.write(`yes: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
@@ -124,13 +125,13 @@ function main(): void {
   // --- Step 2: Dispatch on result type -------------------------------------
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Determine the line to output --------------------------------
@@ -155,21 +156,21 @@ function main(): void {
   // stdin (e.g., `yes | head -5`), Node.js will emit an error on stdout.
   // We catch it and exit cleanly.
 
-  process.stdout.on("error", (err: NodeJS.ErrnoException) => {
+  host.stdout.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EPIPE") {
-      process.exit(0);
+      host.exit(0);
     }
-    process.exit(1);
+    host.exit(1);
   });
 
   // Write in a loop. This will run until SIGPIPE or the process is killed.
   const lineWithNewline = line + "\n";
   const writeLoop = (): void => {
-    while (process.stdout.write(lineWithNewline)) {
+    while (host.stdout.write(lineWithNewline)) {
       // The write succeeded synchronously; keep going.
     }
     // The write returned false (backpressure). Wait for 'drain' to resume.
-    process.stdout.once("drain", writeLoop);
+    host.stdout.once("drain", writeLoop);
   };
 
   writeLoop();
@@ -178,8 +179,6 @@ function main(): void {
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
-// Only when this file is the program: decided by the command line, never by
-// the environment (see `isEntry`).
-if (isEntry(import.meta.url, process.argv[1])) {
-  main();
-}
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

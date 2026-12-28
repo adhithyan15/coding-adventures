@@ -16,60 +16,60 @@ import { getUserInfo, formatIdDefault, IdInfo } from "../src/id.js";
 
 describe("getUserInfo", () => {
   it("should return a non-null object", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     expect(info).toBeTruthy();
   });
 
   it("should have a numeric uid", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     expect(typeof info.uid).toBe("number");
     expect(info.uid).toBeGreaterThanOrEqual(0);
   });
 
   it("should have a numeric gid", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     expect(typeof info.gid).toBe("number");
     expect(info.gid).toBeGreaterThanOrEqual(0);
   });
 
   it("should have a non-empty username", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     expect(info.username).toBeTruthy();
     expect(typeof info.username).toBe("string");
   });
 
   it("should match os.userInfo().username", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     expect(info.username).toBe(os.userInfo().username);
   });
 
   it("should have a non-empty groupName", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     expect(info.groupName).toBeTruthy();
     expect(typeof info.groupName).toBe("string");
   });
 
   it("should have a non-empty groups array", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     expect(Array.isArray(info.groups)).toBe(true);
     expect(info.groups.length).toBeGreaterThan(0);
   });
 
   it("should have all numeric group IDs", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     for (const gid of info.groups) {
       expect(typeof gid).toBe("number");
     }
   });
 
   it("should have a non-empty groupNames array", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     expect(Array.isArray(info.groupNames)).toBe(true);
     expect(info.groupNames.length).toBeGreaterThan(0);
   });
 
   it("should have all string group names", () => {
-    const info = getUserInfo();
+    const info = getUserInfo(process);
     for (const name of info.groupNames) {
       expect(typeof name).toBe("string");
       expect(name.length).toBeGreaterThan(0);

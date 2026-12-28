@@ -56,6 +56,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -145,21 +147,21 @@ function formatUnnumberedLine(line: string, width: number): string {
 // Main: parse args via CLI Builder, then number lines.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`nl: ${error.message}\n`);
+        host.stderr.write(`nl: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
@@ -167,13 +169,13 @@ function main(): void {
   // --- Step 2: Dispatch on result type -------------------------------------
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Extract flags and arguments ---------------------------------
@@ -220,7 +222,7 @@ function main(): void {
 
     if (file === "-") {
       try {
-        content = fs.readFileSync(0, "utf-8");
+        content = host.readStdin().toString("utf-8");
       } catch {
         continue;
       }
@@ -229,8 +231,8 @@ function main(): void {
         content = fs.readFileSync(file, "utf-8");
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
-        process.stderr.write(`nl: ${file}: ${message}\n`);
-        process.exitCode = 1;
+        host.stderr.write(`nl: ${file}: ${message}\n`);
+        host.exitCode = 1;
         continue;
       }
     }
@@ -250,7 +252,7 @@ function main(): void {
         if (!noRenumber) {
           lineNumber = startingLineNumber;
         }
-        process.stdout.write("\n");
+        host.stdout.write("\n");
         continue;
       }
       if (line === bodyDelim) {
@@ -258,22 +260,22 @@ function main(): void {
         if (!noRenumber) {
           lineNumber = startingLineNumber;
         }
-        process.stdout.write("\n");
+        host.stdout.write("\n");
         continue;
       }
       if (line === footerDelim) {
         currentStyle = footerNumbering;
-        process.stdout.write("\n");
+        host.stdout.write("\n");
         continue;
       }
 
       // Number this line if the current style says so.
       if (shouldNumber(line, currentStyle)) {
         const numStr = formatNumber(lineNumber, numberFormat, numberWidth);
-        process.stdout.write(numStr + numberSeparator + line + "\n");
+        host.stdout.write(numStr + numberSeparator + line + "\n");
         lineNumber += lineIncrement;
       } else {
-        process.stdout.write(formatUnnumberedLine(line, numberWidth) + "\n");
+        host.stdout.write(formatUnnumberedLine(line, numberWidth) + "\n");
       }
     }
   }
@@ -283,4 +285,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-main();
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

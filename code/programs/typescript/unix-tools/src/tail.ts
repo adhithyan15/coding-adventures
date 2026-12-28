@@ -48,6 +48,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -148,21 +150,21 @@ function tailBytes(
 // Main: parse args via CLI Builder, then output last part of files.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`tail: ${error.message}\n`);
+        host.stderr.write(`tail: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
@@ -170,13 +172,13 @@ function main(): void {
   // --- Step 2: Dispatch on result type -------------------------------------
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Extract flags and arguments ---------------------------------
@@ -213,15 +215,15 @@ function main(): void {
     const file = files[i];
 
     if (showHeaders) {
-      if (i > 0) process.stdout.write("\n");
+      if (i > 0) host.stdout.write("\n");
       const label = file === "-" ? "standard input" : file;
-      process.stdout.write(`==> ${label} <==\n`);
+      host.stdout.write(`==> ${label} <==\n`);
     }
 
     let content: string;
     if (file === "-") {
       try {
-        content = fs.readFileSync(0, "utf-8");
+        content = host.readStdin().toString("utf-8");
       } catch {
         continue;
       }
@@ -230,16 +232,16 @@ function main(): void {
         content = fs.readFileSync(file, "utf-8");
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
-        process.stderr.write(`tail: ${file}: ${message}\n`);
-        process.exitCode = 1;
+        host.stderr.write(`tail: ${file}: ${message}\n`);
+        host.exitCode = 1;
         continue;
       }
     }
 
     if (byteMode && bytesParsed) {
-      process.stdout.write(tailBytes(content, bytesParsed.value, bytesParsed.fromStart));
+      host.stdout.write(tailBytes(content, bytesParsed.value, bytesParsed.fromStart));
     } else {
-      process.stdout.write(tailLines(content, linesParsed.value, linesParsed.fromStart, delimiter));
+      host.stdout.write(tailLines(content, linesParsed.value, linesParsed.fromStart, delimiter));
     }
   }
 
@@ -265,7 +267,7 @@ function main(): void {
     }
 
     // Poll for changes every second.
-    setInterval(() => {
+    host.every(1000, () => {
       for (const file of realFiles) {
         try {
           const stat = fs.statSync(file);
@@ -275,14 +277,14 @@ function main(): void {
             const buf = Buffer.alloc(stat.size - prevSize);
             fs.readSync(fd, buf, 0, buf.length, prevSize);
             fs.closeSync(fd);
-            process.stdout.write(buf.toString("utf-8"));
+            host.stdout.write(buf.toString("utf-8"));
             sizes.set(file, stat.size);
           }
         } catch {
           // File may have been removed; ignore.
         }
       }
-    }, 1000);
+    });
   }
 }
 
@@ -290,4 +292,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-main();
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

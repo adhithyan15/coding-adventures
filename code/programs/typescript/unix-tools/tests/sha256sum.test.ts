@@ -151,6 +151,7 @@ describe("parseChecksumLine", () => {
 // ---------------------------------------------------------------------------
 
 describe("verifyChecksums", () => {
+  const quiet = { stdout: { write: () => true, on: () => {}, once: () => {} }, stderr: { write: () => true } };
   let tmpDir: string;
 
   beforeEach(() => {
@@ -167,7 +168,7 @@ describe("verifyChecksums", () => {
     const hash = computeSha256(Buffer.from("hello world"));
 
     const checkContent = `${hash}  ${filePath}\n`;
-    const result = verifyChecksums(checkContent, false, false, false, false);
+    const result = verifyChecksums(checkContent, false, false, false, false, quiet);
     expect(result).toBe(true);
   });
 
@@ -177,7 +178,7 @@ describe("verifyChecksums", () => {
 
     const badHash = "0".repeat(64);
     const checkContent = `${badHash}  ${filePath}\n`;
-    const result = verifyChecksums(checkContent, false, false, false, false);
+    const result = verifyChecksums(checkContent, false, false, false, false, quiet);
     expect(result).toBe(false);
   });
 
@@ -185,7 +186,7 @@ describe("verifyChecksums", () => {
     const hash =
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     const checkContent = `${hash}  /nonexistent/file.txt\n`;
-    const result = verifyChecksums(checkContent, false, false, false, false);
+    const result = verifyChecksums(checkContent, false, false, false, false, quiet);
     expect(result).toBe(false);
   });
 
@@ -195,7 +196,7 @@ describe("verifyChecksums", () => {
     const hash = computeSha256(Buffer.from(""));
 
     const checkContent = `\n${hash}  ${filePath}\n\n`;
-    const result = verifyChecksums(checkContent, false, false, false, false);
+    const result = verifyChecksums(checkContent, false, false, false, false, quiet);
     expect(result).toBe(true);
   });
 });

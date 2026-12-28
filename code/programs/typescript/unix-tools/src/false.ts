@@ -35,6 +35,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser } from "./unix-parser.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -55,18 +57,18 @@ const SPEC_FILE = path.resolve(__dirname, "..", "false.json");
  * The --help and --version flags still exit 0 (they succeeded at their
  * task of showing help/version info), matching GNU coreutils behavior.
  */
-function main(): void {
+export function run(host: ToolHost): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     // For `false`, even parse errors result in exit 1.
     // GNU coreutils `false` always fails, regardless of arguments.
-    process.exit(1);
+    host.exit(1);
   }
 
   // --- Step 2: Dispatch on result type -------------------------------------
@@ -74,26 +76,28 @@ function main(): void {
   if ("text" in result) {
     // HelpResult -- user asked for --help.
     // Note: --help exits 0 even for `false`. The help request succeeded.
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
     // VersionResult -- user asked for --version.
     // Same reasoning: the version request succeeded, so exit 0.
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Business logic ----------------------------------------------
   // The entire business logic of `false`: exit unsuccessfully.
   // The mirror image of `true` -- always returns failure.
 
-  process.exit(1);
+  host.exit(1);
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-main();
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

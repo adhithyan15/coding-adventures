@@ -60,7 +60,8 @@ import { execFileSync } from "node:child_process";
 // ---------------------------------------------------------------------------
 
 import { Parser, flagValues, operands } from "./unix-parser.js";
-import { isEntry } from "./node-io.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -251,31 +252,31 @@ export function formatEnvironment(
 // Main: parse args via CLI Builder, then run env.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`env: ${error.message}\n`);
+        host.stderr.write(`env: ${error.message}\n`);
       }
-      process.exit(125);
+      host.exit(125);
     }
     throw err;
   }
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   const flags = flagValues(result);
@@ -289,12 +290,12 @@ function main(): void {
   };
 
   const { assignments, command } = parseArgs(rawArgs);
-  const env = buildEnvironment(process.env, opts, assignments);
+  const env = buildEnvironment(host.env, opts, assignments);
 
   if (command.length === 0) {
     // Print mode: just output the environment.
-    process.stdout.write(formatEnvironment(env, opts.nullSeparator));
-    process.exit(0);
+    host.stdout.write(formatEnvironment(env, opts.nullSeparator));
+    host.exit(0);
   }
 
   // Run mode: execute the command with the modified environment.
@@ -305,17 +306,17 @@ function main(): void {
   try {
     execFileSync(command[0], command.slice(1), {
       env,
-      cwd: opts.chdir || process.cwd(),
+      cwd: opts.chdir || host.cwd(),
       stdio: "inherit",
     });
   } catch (err: unknown) {
     // POSIX: 127 if the command was not found, 126 if it could not be run.
     const { code, status } = err as { code?: string; status?: number | null };
     if (code === "ENOENT") {
-      process.stderr.write(`env: '${command[0]}': No such file or directory\n`);
-      process.exit(127);
+      host.stderr.write(`env: '${command[0]}': No such file or directory\n`);
+      host.exit(127);
     }
-    process.exit(status ?? 126);
+    host.exit(status ?? 126);
   }
 }
 
@@ -323,8 +324,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-// Only when this file is the program: decided by the command line, never by
-// the environment (see `isEntry`).
-if (isEntry(import.meta.url, process.argv[1])) {
-  main();
-}
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

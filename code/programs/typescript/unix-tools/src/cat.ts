@@ -54,6 +54,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -104,12 +106,14 @@ interface CatOptions {
  * @param content    The file content as a string.
  * @param options    The display options.
  * @param lineNum    The current line number (for numbering across files).
+ * @param stdout     Where the lines go.
  * @returns          The new line number after processing this file.
  */
 function processContent(
   content: string,
   options: CatOptions,
-  lineNum: number
+  lineNum: number,
+  stdout: ToolHost["stdout"]
 ): number {
   // Split into lines. We use a regex that preserves the line endings
   // so we can handle the last line correctly (it may or may not have
@@ -177,7 +181,7 @@ function processContent(
       lineNum++;
     }
 
-    process.stdout.write(line + "\n");
+    stdout.write(line + "\n");
   }
 
   return lineNum;
@@ -247,21 +251,21 @@ function showNonprinting(line: string): string {
  * 3. Extract flags into a CatOptions object.
  * 4. Process each file in order, maintaining a global line counter.
  */
-function main(): void {
+export function run(host: ToolHost): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`cat: ${error.message}\n`);
+        host.stderr.write(`cat: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
@@ -269,13 +273,13 @@ function main(): void {
   // --- Step 2: Dispatch on result type -------------------------------------
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Extract flags -----------------------------------------------
@@ -312,8 +316,8 @@ function main(): void {
       // Read from stdin. In a synchronous context, we read all of stdin
       // at once using fs.readFileSync on fd 0.
       try {
-        const content = fs.readFileSync(0, "utf-8");
-        lineNum = processContent(content, options, lineNum);
+        const content = host.readStdin().toString("utf-8");
+        lineNum = processContent(content, options, lineNum, host.stdout);
       } catch {
         // stdin may not be available (e.g., in certain test environments).
         // Silently continue to the next file.
@@ -322,12 +326,12 @@ function main(): void {
       // Read from a file.
       try {
         const content = fs.readFileSync(file, "utf-8");
-        lineNum = processContent(content, options, lineNum);
+        lineNum = processContent(content, options, lineNum, host.stdout);
       } catch (err: unknown) {
         const message =
           err instanceof Error ? err.message : String(err);
-        process.stderr.write(`cat: ${file}: ${message}\n`);
-        process.exitCode = 1;
+        host.stderr.write(`cat: ${file}: ${message}\n`);
+        host.exitCode = 1;
       }
     }
   }
@@ -337,4 +341,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-main();
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

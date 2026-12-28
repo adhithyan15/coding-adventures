@@ -69,7 +69,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
-import { isEntry } from "./node-io.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -860,31 +861,31 @@ export function diffDirectories(
 // Main: parse args via CLI Builder, then diff files.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`diff: ${error.message}\n`);
+        host.stderr.write(`diff: ${error.message}\n`);
       }
-      process.exit(2);
+      host.exit(2);
     }
     throw err;
   }
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   const flags = flagValues(result);
@@ -925,10 +926,10 @@ function main(): void {
     if (statA.isDirectory() && statB.isDirectory()) {
       const output = diffDirectories(file1, file2, opts);
       if (output) {
-        process.stdout.write(output + "\n");
-        process.exit(1);
+        host.stdout.write(output + "\n");
+        host.exit(1);
       }
-      process.exit(0);
+      host.exit(0);
     }
 
     const contentA = fs.readFileSync(file1, "utf-8");
@@ -939,16 +940,16 @@ function main(): void {
     const output = diffLines(linesA, linesB, opts, file1, file2);
 
     if (output) {
-      process.stdout.write(output);
-      process.exit(1);
+      host.stdout.write(output);
+      host.exit(1);
     }
 
-    process.exit(0);
+    host.exit(0);
   } catch (err: unknown) {
     if (err instanceof Error) {
-      process.stderr.write(`diff: ${err.message}\n`);
+      host.stderr.write(`diff: ${err.message}\n`);
     }
-    process.exit(2);
+    host.exit(2);
   }
 }
 
@@ -956,8 +957,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-// Only when this file is the program: decided by the command line, never by
-// the environment (see `isEntry`).
-if (isEntry(import.meta.url, process.argv[1])) {
-  main();
-}
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

@@ -144,6 +144,7 @@ describe("parseChecksumLine", () => {
 // ---------------------------------------------------------------------------
 
 describe("verifyChecksums", () => {
+  const quiet = { stdout: { write: () => true, on: () => {}, once: () => {} }, stderr: { write: () => true } };
   let tmpDir: string;
 
   beforeEach(() => {
@@ -160,7 +161,7 @@ describe("verifyChecksums", () => {
     const hash = computeMd5(Buffer.from("hello world"));
 
     const checkContent = `${hash}  ${filePath}\n`;
-    const result = verifyChecksums(checkContent, false, false, false, false);
+    const result = verifyChecksums(checkContent, false, false, false, false, quiet);
     expect(result).toBe(true);
   });
 
@@ -169,14 +170,14 @@ describe("verifyChecksums", () => {
     fs.writeFileSync(filePath, "hello world");
 
     const checkContent = `00000000000000000000000000000000  ${filePath}\n`;
-    const result = verifyChecksums(checkContent, false, false, false, false);
+    const result = verifyChecksums(checkContent, false, false, false, false, quiet);
     expect(result).toBe(false);
   });
 
   it("should handle missing files", () => {
     const checkContent =
       "d41d8cd98f00b204e9800998ecf8427e  /nonexistent/file.txt\n";
-    const result = verifyChecksums(checkContent, false, false, false, false);
+    const result = verifyChecksums(checkContent, false, false, false, false, quiet);
     expect(result).toBe(false);
   });
 
@@ -186,7 +187,7 @@ describe("verifyChecksums", () => {
     const hash = computeMd5(Buffer.from(""));
 
     const checkContent = `\n${hash}  ${filePath}\n\n`;
-    const result = verifyChecksums(checkContent, false, false, false, false);
+    const result = verifyChecksums(checkContent, false, false, false, false, quiet);
     expect(result).toBe(true);
   });
 });

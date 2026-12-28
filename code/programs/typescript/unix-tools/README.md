@@ -81,7 +81,9 @@ Each tool has a corresponding `.json` spec file (e.g., `pwd.json`) that declarat
 ## Adding a New Tool
 
 1. Create a JSON spec file (e.g., `ls.json`) describing the CLI interface.
-2. Create a TypeScript source file (e.g., `src/ls.ts`) with the business logic.
+2. Create a TypeScript source file (e.g., `src/ls.ts`) that exports `run(host)`
+   and ends with `runAsTool(import.meta.url, run);`. Add it to the list in
+   `tests/entry.test.ts`.
 3. Add a script entry in `package.json`.
 4. Update the BUILD file to run the new tool.
 
@@ -141,6 +143,20 @@ and `-f`, rather than ignore them.
 
 `env` and `xargs` start programs directly, without a shell, so on Windows they
 cannot run shell built-ins or `.cmd` files (`xargs` still handles `echo`).
+
+## Running a tool in-process
+
+Every other tool exports `run(host)`. `host` is a `ToolHost` (`src/tool-io.ts`):
+the command line, the terminal, standard input, the environment, the working
+directory, timers and the exit status. `tests/tool-run.test.ts` runs each tool
+with a fake one. Their file and subprocess calls still use `node:fs` and
+`node:child_process` directly.
+
+The last line of each tool is `runAsTool(import.meta.url, run)` (or
+`runAsProgram` for the five above), which runs it only if it is the program
+named on the command line. Importing a tool does nothing. `tests/entry.test.ts`
+reads each file's syntax tree and rejects anything else that acts on load, or
+any mention of `process`.
 
 ## Reading the command line
 

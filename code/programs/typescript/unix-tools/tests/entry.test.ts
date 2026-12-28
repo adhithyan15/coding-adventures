@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { entryProblems } from "./entry-check.js";
 
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const at = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url));
@@ -52,30 +53,43 @@ describe("CWE-489: the environment cannot switch a tool off", () => {
   }, 40_000);
 
   /**
-   * The tools that decide whether to run. Written out, so that a tool cannot
-   * drop off the list (and out of these tests) unnoticed. The rest call
-   * `main()` unconditionally and have no guard to get wrong.
+   * Every tool decides whether to run. Written out, so that a tool cannot
+   * drop off the list (and out of these tests) unnoticed.
    */
   const GUARDED = [
-    "chmod", "chown", "cmp", "comm", "cp", "cut", "df", "diff", "du", "env",
-    "grep", "groups", "id", "join", "logname", "ls", "md5sum", "mv", "nproc",
-    "paste", "sha256sum", "sleep", "sort", "split", "tar", "tty", "uname",
-    "whoami", "xargs", "yes",
+    "basename", "cat", "chmod", "chown", "cmp", "comm", "cp", "cut", "df",
+    "diff", "dirname", "du", "echo", "env", "expand", "false", "fold",
+    "grep", "groups", "head", "id", "join", "ln", "logname", "ls", "md5sum",
+    "mkdir", "mv", "nl", "nproc", "paste", "printenv", "pwd", "realpath",
+    "rev", "rm", "rmdir", "seq", "sha256sum", "sleep", "sort", "split",
+    "tail", "tar", "tee", "touch", "tr", "true", "tty", "uname", "unexpand",
+    "uniq", "wc", "whoami", "xargs", "yes",
   ];
   const source = (file: string) => fs.readFileSync(at(`src/${file}`), "utf-8");
 
-  it("guards exactly these tools, and never by the environment", () => {
-    const guarded = tools.filter((tool) => /(isEntry|runAsProgram)\(import\.meta\.url/.test(source(`${tool}.ts`)));
-    expect(guarded.sort()).toEqual(GUARDED);
+  it("guards exactly these tools", () => {
+    expect([...tools].sort()).toEqual(GUARDED);
+  });
+
+  it.each(GUARDED)("%s acts on load only through the guard", (tool) => {
+    expect(entryProblems(source(`${tool}.ts`))).toEqual([]);
+  });
+
+  it("no source file mentions the test runner's variables", () => {
     for (const file of fs.readdirSync(at("src"))) {
       expect(source(file), file).not.toMatch(/VITEST|NODE_ENV/);
-      expect(source(file), file).not.toMatch(/^\s*if\s*\(.*process\.env/m);
     }
   });
 
   // tsx runs `cp.ts` when asked for `cp.js`, which must not then be a no-op.
   it.each(GUARDED)("%s runs when started by its .js name", (tool) => {
     expect(help(at(`src/${tool}.js`))).toMatchObject(answers(tool));
+  }, 40_000);
+
+  // The same goes for `.jsx`. One tool shows the loader doing it; `isEntry`
+  // treats them all alike.
+  it("cp runs when started by its .jsx name", () => {
+    expect(help(at("src/cp.jsx"))).toMatchObject(answers("cp"));
   }, 40_000);
 
   // The same file, loaded but not the program, is mute.
@@ -88,4 +102,37 @@ describe("CWE-489: the environment cannot switch a tool off", () => {
     );
     expect(child).toMatchObject({ status: 0, stdout: "", stderr: "" });
   }, 40_000);
+});
+
+/** The check must be able to fail, or passing it means nothing. */
+describe("entryProblems", () => {
+  const HEAD = 'import { runAsTool } from "./node-io.js";\nfunction run() {}\n';
+  const GUARD = "runAsTool(import.meta.url, run);\n";
+
+  it("accepts a tool in the expected shape", () => {
+    expect(entryProblems(`${HEAD}const A = new Set([1]);\n${GUARD}`)).toEqual([]);
+  });
+
+  it.each([
+    ["a guard over several lines", "if (\n  !process.env.CI\n) {\n  run();\n}\n"],
+    ["a bare call", "run();\n"],
+    ["a second call beside the guard", `run();\n${GUARD}`],
+    ["no guard at all", ""],
+    ["a conditional guard", `if (Math.random()) ${GUARD}`],
+    ["other arguments", "runAsTool(import.meta.url, other);\n"],
+    ["a call in an initialiser", `const done = run();\n${GUARD}`],
+    ["a function invoked on load", `const x = (() => run())();\n${GUARD}`],
+    ["a static block", `class A { static { run(); } }\n${GUARD}`],
+    ["an import for effect", `import "./other.js";\n${GUARD}`],
+    ["the environment under another name", `const e = globalThis.process;\n${GUARD}`],
+    ["the environment from its module", `import p from "node:process";\n${GUARD}`],
+    ["the environment inside run", `function f() { return process.env.X; }\n${GUARD}`],
+    ["statements after the guard", `${GUARD}const later = 1;\n${GUARD}`],
+  ])("rejects %s", (_, body) => {
+    expect(entryProblems(HEAD + body)).not.toEqual([]);
+  });
+
+  it("rejects a guard that is not the one from node-io", () => {
+    expect(entryProblems(`function runAsTool() {}\nfunction run() {}\n${GUARD}`)).not.toEqual([]);
+  });
 });

@@ -47,7 +47,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser } from "./unix-parser.js";
-import { isEntry } from "./node-io.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -98,7 +99,7 @@ export interface IdInfo {
  *
  * @returns A populated IdInfo object.
  */
-export function getUserInfo(): IdInfo {
+export function getUserInfo(host: Pick<ToolHost, "getgroups">): IdInfo {
   const userInfo = os.userInfo();
   const uid = userInfo.uid;
   const gid = userInfo.gid;
@@ -107,7 +108,7 @@ export function getUserInfo(): IdInfo {
   // Get supplementary group IDs.
   let groups: number[] = [];
   try {
-    groups = process.getgroups ? process.getgroups() : [gid];
+    groups = host.getgroups ? host.getgroups() : [gid];
   } catch {
     groups = [gid];
   }
@@ -162,31 +163,31 @@ export function formatIdDefault(info: IdInfo): string {
 // Main: parse args via CLI Builder, then print identity info.
 // ---------------------------------------------------------------------------
 
-function main(): void {
+export function run(host: ToolHost): void {
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`id: ${error.message}\n`);
+        host.stderr.write(`id: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   const flags = (result as { flags: Record<string, unknown> }).flags;
@@ -198,25 +199,25 @@ function main(): void {
   const useZero = !!flags["zero"];
   const separator = useZero ? "\0" : " ";
 
-  const info = getUserInfo();
+  const info = getUserInfo(host);
 
   if (showUser) {
     // Print effective user ID (or name with -n).
     const value = showName ? info.username : String(info.uid);
-    process.stdout.write(value + "\n");
+    host.stdout.write(value + "\n");
   } else if (showGroup) {
     // Print effective group ID (or name with -n).
     const value = showName ? info.groupName : String(info.gid);
-    process.stdout.write(value + "\n");
+    host.stdout.write(value + "\n");
   } else if (showGroups) {
     // Print all group IDs (or names with -n).
     const values = showName
       ? info.groupNames
       : info.groups.map(String);
-    process.stdout.write(values.join(separator) + "\n");
+    host.stdout.write(values.join(separator) + "\n");
   } else {
     // Default: print full identity string.
-    process.stdout.write(formatIdDefault(info) + "\n");
+    host.stdout.write(formatIdDefault(info) + "\n");
   }
 }
 
@@ -224,8 +225,6 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-// Only when this file is the program: decided by the command line, never by
-// the environment (see `isEntry`).
-if (isEntry(import.meta.url, process.argv[1])) {
-  main();
-}
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);

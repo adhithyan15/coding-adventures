@@ -45,7 +45,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
-import { isEntry } from "./node-io.js";
+import { runAsTool } from "./node-io.js";
+import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -146,21 +147,21 @@ export function parseDuration(s: string): number {
  * 3. Parse each duration argument and sum them.
  * 4. Sleep for the total duration using setTimeout wrapped in a Promise.
  */
-async function main(): Promise<void> {
+export async function run(host: ToolHost): Promise<void> {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
 
   try {
-    const parser = new Parser(SPEC_FILE, process.argv);
+    const parser = new Parser(SPEC_FILE, host.argv);
     result = parser.parse();
   } catch (err: unknown) {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        process.stderr.write(`sleep: ${error.message}\n`);
+        host.stderr.write(`sleep: ${error.message}\n`);
       }
-      process.exit(1);
+      host.exit(1);
     }
     throw err;
   }
@@ -168,13 +169,13 @@ async function main(): Promise<void> {
   // --- Step 2: Dispatch on result type -------------------------------------
 
   if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
+    host.stdout.write(result.text + "\n");
+    host.exit(0);
   }
 
   if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
+    host.stdout.write(result.version + "\n");
+    host.exit(0);
   }
 
   // --- Step 3: Parse durations and compute total ---------------------------
@@ -193,8 +194,8 @@ async function main(): Promise<void> {
       totalSeconds += parseDuration(dur);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      process.stderr.write(`sleep: ${message}\n`);
-      process.exit(1);
+      host.stderr.write(`sleep: ${message}\n`);
+      host.exit(1);
     }
   }
 
@@ -204,7 +205,7 @@ async function main(): Promise<void> {
 
   if (totalSeconds > 0) {
     await new Promise<void>((resolve) => {
-      setTimeout(resolve, totalSeconds * 1000);
+      host.after(totalSeconds * 1000, resolve);
     });
   }
 }
@@ -212,8 +213,6 @@ async function main(): Promise<void> {
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
-// Only when this file is the program: decided by the command line, never by
-// the environment (see `isEntry`).
-if (isEntry(import.meta.url, process.argv[1])) {
-  main();
-}
+// Run only when this file is the program: decided by the command line, never
+// by the environment (see `isEntry`). An import does nothing.
+runAsTool(import.meta.url, run);
