@@ -1,0 +1,101 @@
+{
+  "base_commit": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "source_commit": "bdf6f657dd3f8be9e4e6f21702edc8ede6525269",
+  "warehouse_parent": "d003dc92549a7cffe21e8d4f7d66ed39441020f6",
+  "warehouse_branch": "warehouse/safex-report-helper-only-6c647e9a-dfee-48be-a3dc-f91d42cd3fbc",
+  "variants": [
+    {
+      "name": "control",
+      "commit": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+      "tree": "a401e68e76fff05bbf2aad9c1255fd5ca5a47af0",
+      "source_tree": "f8c2fc9092a7809ec410cf26d031902f39834a11"
+    },
+    {
+      "name": "helper-only",
+      "commit": "bdf6f657dd3f8be9e4e6f21702edc8ede6525269",
+      "tree": "16536daf582dd184345f6afe08b7c36a742e5dd4",
+      "source_tree": "d25a5f61f154a1abc5cc44bf1e94f6c68ed341eb"
+    }
+  ],
+  "dependencies": [
+    {
+      "path": "deps/libaho_corasick-28f66866f79cb7da.rlib",
+      "sha256": "4a66b91803fe125f78fc8cdd8bbf33a90bf00f19fb5753d8e7c7ff6d2cc9ebc8"
+    },
+    {
+      "path": "deps/libaho_corasick-28f66866f79cb7da.rmeta",
+      "sha256": "d4253f69d857681bdded3f743d25a46b996e9880d242675790d6f464b075e1bd"
+    },
+    {
+      "path": "deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rlib",
+      "sha256": "8c0ac610a3abf55f21907a04d295dceeec661c53fdb6ccb3025c2311b499ed58"
+    },
+    {
+      "path": "deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rmeta",
+      "sha256": "5d1b67797ae790397067b573912bb0d5e99840b583900698003f0df4735f2c5f"
+    },
+    {
+      "path": "deps/libmemchr-a4a7fcf649f99fb9.rlib",
+      "sha256": "b41113857267630e74925b68c4ee85e9e8b17ed098187d0f438759ec5ad805c8"
+    },
+    {
+      "path": "deps/libmemchr-a4a7fcf649f99fb9.rmeta",
+      "sha256": "4cf2a4f2cb12ae4d843fd11d6c842ce63d3d70cecfd455a4c9539bd8541767b4"
+    },
+    {
+      "path": "deps/libregex-1f74bd7959a565f7.rlib",
+      "sha256": "3505a40e02f243488aaad2571b68683df60548b130d9b2889bde0dc7667a7154"
+    },
+    {
+      "path": "deps/libregex-1f74bd7959a565f7.rmeta",
+      "sha256": "a32f5c89e801ed859c8a50a316f43ee1229af7ea77385390e470ca3f2cd2523a"
+    },
+    {
+      "path": "deps/libregex_automata-dfab2ac464cca8ad.rlib",
+      "sha256": "4e8136258b639e6c5aaab9cf255f690f35c3f6a1242533fa50a58d22adbf9bae"
+    },
+    {
+      "path": "deps/libregex_automata-dfab2ac464cca8ad.rmeta",
+      "sha256": "49efb93e66ba1ebf77a301711e68da60bdbcab7d69c003b51dc17f0a7de8d899"
+    },
+    {
+      "path": "deps/libregex_syntax-de51a334c1360aaf.rlib",
+      "sha256": "0558f02ff7c71f5c7628cc89f8f524bd78376b1898f4d9ee79e24049b0b37af9"
+    },
+    {
+      "path": "deps/libregex_syntax-de51a334c1360aaf.rmeta",
+      "sha256": "146f0920be213a06c07bea4bd98ca669c81a4c3985ee121bf0e436ba688321bc"
+    }
+  ],
+  "dependency_manifest": "/workspace/safex-research/cpu-kernel-probe/report-specialization-20261228/build-manifest.json",
+  "dependency_manifest_sha256": "44040aecd443c08625e721c3d014593c07291dded7a7595d751fcba63502c103",
+  "harnesses": {
+    "benchmark.rs": "781464790b91f70e6434833c93177e29202ddf2a1c746138c336aea8a7bbdebe",
+    "differential.rs": "db05a5c44815ec0172ec1177f5571293cc81b812f36947e4e589061a82519146"
+  },
+  "actual_main_closure_proof": {
+    "code/packages/rust/safex-vm": {
+      "baseline": "f8c2fc9092a7809ec410cf26d031902f39834a11",
+      "new_main": "f8c2fc9092a7809ec410cf26d031902f39834a11",
+      "equal": true
+    },
+    "code/packages/rust/test-bootstrap": {
+      "baseline": "635f6179c6ae8f5a7dd1b9acd88336637b3f971b",
+      "new_main": "635f6179c6ae8f5a7dd1b9acd88336637b3f971b",
+      "equal": true
+    },
+    "code/packages/rust/Cargo.toml": {
+      "baseline": "f88a9fa3c6f83522056c9c5504b48d3961d0059c",
+      "new_main": "f88a9fa3c6f83522056c9c5504b48d3961d0059c",
+      "equal": true
+    },
+    "code/packages/rust/Cargo.lock": {
+      "baseline": "b4d33ab883f2a292d0cefaa597281538a6c9f655",
+      "new_main": "b4d33ab883f2a292d0cefaa597281538a6c9f655",
+      "equal": true
+    }
+  },
+  "frozen_previous_manifest": "/workspace/safex-research/cpu-kernel-probe/report-specialization-20261228/build-manifest.json",
+  "frozen_previous_manifest_sha256": "44040aecd443c08625e721c3d014593c07291dded7a7595d751fcba63502c103",
+  "scope": "Independent main-based helper-only experiment. Current entire VM/bootstrap/Cargo manifest/lock exactly match40bd baseline. Freshly compile both control and candidate with identical direct-rustc commands/flags and unchanged six-API/tiny/non-K1 harnesses. No f156 code ancestry, workspace cache, forced inline, length shortcut or default change. No timing run."
+}

@@ -1,0 +1,28 @@
+{
+  "libsafex_vm.rlib": {
+    "frozen_control_sha256": "7322a94a32f59284dc2a8e4d42b63b255fbc2cd81ba031352be72fd8e1f240c1",
+    "fresh_control_sha256": "2d6ead8065e4e2c8cff5c015d68ebdc0b16a88f7cd9c333ffc62ad276ac62c8f",
+    "byte_equal": false
+  },
+  "benchmark": {
+    "frozen_control_sha256": "85133f5ad4a70a4db5cb04190d7448a3b1d0f3e9a6c902a1040feaf1e6c1e1d6",
+    "fresh_control_sha256": "85133f5ad4a70a4db5cb04190d7448a3b1d0f3e9a6c902a1040feaf1e6c1e1d6",
+    "byte_equal": true
+  },
+  "differential": {
+    "frozen_control_sha256": "86bd86ae05ec75fdb0bbac370c74a6c5235752b4057517703444d36290b1a98c",
+    "fresh_control_sha256": "86bd86ae05ec75fdb0bbac370c74a6c5235752b4057517703444d36290b1a98c",
+    "byte_equal": true
+  },
+  "focused-tests": {
+    "frozen_control_sha256": "421766a7ad66cdf3ab0813d67bb566f5e8f74dbc3f6da8d614e6751af710ab04",
+    "fresh_control_sha256": "421766a7ad66cdf3ab0813d67bb566f5e8f74dbc3f6da8d614e6751af710ab04",
+    "byte_equal": true
+  },
+  "differential.txt": {
+    "frozen_control_sha256": "32e98dedbedbe4fe619d1a0ef68dd77f192dde54865b2eaa1096d7bde71c608e",
+    "fresh_control_sha256": "32e98dedbedbe4fe619d1a0ef68dd77f192dde54865b2eaa1096d7bde71c608e",
+    "byte_equal": true
+  },
+  "scope": "Fresh control source/commands/flags/harness/dependency artifacts match the first experiment. Exact byte comparison is artifact identity, not cross-pair timing equivalence."
+}

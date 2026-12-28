@@ -1,0 +1,113 @@
+{
+  "same_member_names": true,
+  "members": [
+    {
+      "name": "lib.rmeta",
+      "byte_equal": false,
+      "frozen_sha256": "d8d91df6fa5278c2e32e365d2d540ca517e26c59d506ee8eeb717c01b3277c87",
+      "fresh_sha256": "f9050c2112cb4c78476306b862979d79b32ea4b2db5e14a968bb59002afeb8da"
+    },
+    {
+      "name": "lib.rmeta-link",
+      "byte_equal": true,
+      "frozen_sha256": "1d2afa18a14464aa52b1a03e0481daa71f07d3c4feaed024a0b9abc63a88f4b7",
+      "fresh_sha256": "1d2afa18a14464aa52b1a03e0481daa71f07d3c4feaed024a0b9abc63a88f4b7"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.00.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "628f5588fdb3a22588f576027ff2a91b152c387955bf7c0f5a49219ca319dfad",
+      "fresh_sha256": "628f5588fdb3a22588f576027ff2a91b152c387955bf7c0f5a49219ca319dfad"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.01.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "760af7142ef45b8f46dd6a81127415574e067f5a6931e2c1d154a4ee0cc23154",
+      "fresh_sha256": "760af7142ef45b8f46dd6a81127415574e067f5a6931e2c1d154a4ee0cc23154"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.02.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "2176891f3cb8ed5f5188906a08010365b38f0846d4c3b4217289abf9b7e364ac",
+      "fresh_sha256": "2176891f3cb8ed5f5188906a08010365b38f0846d4c3b4217289abf9b7e364ac"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.03.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "b5665481a6f8b1e61bce7f46367ca348c1c150105e0cd45615346a580b48e342",
+      "fresh_sha256": "b5665481a6f8b1e61bce7f46367ca348c1c150105e0cd45615346a580b48e342"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.04.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "c93e1153cc1feb21db483bebc93c43cdf9fcf2891b73a64d9cb945d63a8a2f34",
+      "fresh_sha256": "c93e1153cc1feb21db483bebc93c43cdf9fcf2891b73a64d9cb945d63a8a2f34"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.05.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "774dfa6c4863f18a4a999a52f08c0be2123aa446a10d50bbae654faa73db331f",
+      "fresh_sha256": "774dfa6c4863f18a4a999a52f08c0be2123aa446a10d50bbae654faa73db331f"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.06.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "62cd63433ec1f007a636fbe3c8d437ced37e301baab487e34256e840dd111e6d",
+      "fresh_sha256": "62cd63433ec1f007a636fbe3c8d437ced37e301baab487e34256e840dd111e6d"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.07.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "761ba7e8f1617ef8da644c2acfba930d5ee110d5be03d025fbf33750596a976a",
+      "fresh_sha256": "761ba7e8f1617ef8da644c2acfba930d5ee110d5be03d025fbf33750596a976a"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.08.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "1eaf9e735e3d451b294ad2f356968c5072159d766fb52e6568c1497dd2916ce2",
+      "fresh_sha256": "1eaf9e735e3d451b294ad2f356968c5072159d766fb52e6568c1497dd2916ce2"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.09.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "6ad493315a811dfd6525d4886089b51c982daf2509e27e53ae1e3388f2e866b4",
+      "fresh_sha256": "6ad493315a811dfd6525d4886089b51c982daf2509e27e53ae1e3388f2e866b4"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.10.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "e43f62f6235c747f65159a66771971b8303db6b7d673a2ee67d0a5449bce082f",
+      "fresh_sha256": "e43f62f6235c747f65159a66771971b8303db6b7d673a2ee67d0a5449bce082f"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.11.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "8ac75bf9c5063b73040bdf83ecb78e5dd2a9cec35eea438aac8b14e96ebc32e4",
+      "fresh_sha256": "8ac75bf9c5063b73040bdf83ecb78e5dd2a9cec35eea438aac8b14e96ebc32e4"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.12.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "4875b97a3886e6b9ad2d0cdd0bd335aff6c523fe894d54ef536c899f6aaa2172",
+      "fresh_sha256": "4875b97a3886e6b9ad2d0cdd0bd335aff6c523fe894d54ef536c899f6aaa2172"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.13.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "a1178c93908167db35c2f29da9ca6047709f4b0be2198cfcd84640679b8c25a3",
+      "fresh_sha256": "a1178c93908167db35c2f29da9ca6047709f4b0be2198cfcd84640679b8c25a3"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.14.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "1564d750372fea6b1bda7fe699d938a4378d3422f6f951f25ff3a34ffa693d13",
+      "fresh_sha256": "1564d750372fea6b1bda7fe699d938a4378d3422f6f951f25ff3a34ffa693d13"
+    },
+    {
+      "name": "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.15.rcgu.o",
+      "byte_equal": true,
+      "frozen_sha256": "d3b8f213261a1c8f6980a3d7d224218196ab3f8c5c7c1789813c3d798bd67c3b",
+      "fresh_sha256": "d3b8f213261a1c8f6980a3d7d224218196ab3f8c5c7c1789813c3d798bd67c3b"
+    }
+  ]
+}

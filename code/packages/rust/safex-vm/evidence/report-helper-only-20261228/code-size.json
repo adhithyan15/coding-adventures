@@ -1,0 +1,24 @@
+{
+  "control": {
+    "binary_sha256": "85133f5ad4a70a4db5cb04190d7448a3b1d0f3e9a6c902a1040feaf1e6c1e1d6",
+    "size_output": "   text\t   data\t    bss\t    dec\t    hex\tfilename\n2363077\t 260440\t   4224\t2627741\t 28189d\t/workspace/safex-research/cpu-kernel-probe/report-helper-only-20261228/control/benchmark\n",
+    "symbols": "00000000001ac1a0 0000000000000102 t <safex_vm::checked::CheckedPattern>::find_reported::{closure#0}::{closure#0}\n00000000001ac5d0 0000000000000033 t <safex_vm::checked::CheckedPattern>::is_match_within::{closure#0}\n00000000001ac680 000000000000019a t <safex_vm::checked::CheckedPattern>::find_admitted\n00000000001ac820 0000000000000223 T <safex_vm::checked::CheckedPattern>::find_reported\n00000000001aca50 000000000000004c T <safex_vm::checked::CheckedPattern>::find_with_usage\n00000000001acaa0 0000000000000134 T <safex_vm::checked::CheckedPattern>::is_match_reported\n00000000001acdd0 0000000000000128 T <safex_vm::checked::CheckedPattern>::is_match_with_usage\n00000000001acf00 00000000000000a8 T <safex_vm::checked::CheckedPattern>::find\n00000000001acfb0 0000000000000c14 t <safex_vm::checked::CheckedPattern>::scan\n00000000001af0c0 000000000000010c T <safex_vm::checked::CheckedPattern>::is_match\n00000000001ec540 00000000000002dd t safex_vm::vm::workspace_bytes\n00000000001eca20 000000000000037c t safex_vm::literal::run\n"
+  },
+  "helper-only": {
+    "binary_sha256": "fd8d35d27c2ca0a4160fa8596aa7b6664e4a2585c41199dc720cb9a274c2b7d9",
+    "size_output": "   text\t   data\t    bss\t    dec\t    hex\tfilename\n2363329\t 260392\t   4032\t2627753\t 2818a9\t/workspace/safex-research/cpu-kernel-probe/report-helper-only-20261228/helper-only/benchmark\n",
+    "symbols": "00000000001ac190 0000000000000102 t <safex_vm::checked::CheckedPattern>::find_reported::{closure#0}::{closure#0}\n00000000001ac5c0 0000000000000033 t <safex_vm::checked::CheckedPattern>::is_match_within::{closure#0}\n00000000001ac600 0000000000000198 t <safex_vm::checked::CheckedPattern>::find_admitted\n00000000001ac7a0 0000000000000221 T <safex_vm::checked::CheckedPattern>::find_reported\n00000000001ac9d0 000000000000004c T <safex_vm::checked::CheckedPattern>::find_with_usage\n00000000001aca20 0000000000000132 T <safex_vm::checked::CheckedPattern>::is_match_reported\n00000000001acd50 0000000000000126 T <safex_vm::checked::CheckedPattern>::is_match_with_usage\n00000000001ace80 00000000000000a8 T <safex_vm::checked::CheckedPattern>::find\n00000000001acf30 0000000000000c0d t <safex_vm::checked::CheckedPattern>::scan\n00000000001af030 000000000000010a T <safex_vm::checked::CheckedPattern>::is_match\n00000000001eb2c0 00000000000002dd t safex_vm::vm::workspace_bytes\n00000000001eb7a0 000000000000063e t safex_vm::literal::run\n"
+  },
+  "helper_entry_selection": [
+    "  1eb7d5:\t80 7c 24 78 00       \tcmpb   $0x0,0x78(%rsp)",
+    "  1eb7e3:\te8 d8 fa ff ff       \tcall   1eb2c0 <safex_vm::vm::workspace_bytes>",
+    "  1eb8aa:\t41 c6 44 24 08 01    \tmovb   $0x1,0x8(%r12)",
+    "  1eb8b3:\te8 08 fa ff ff       \tcall   1eb2c0 <safex_vm::vm::workspace_bytes>",
+    "  1ebaa4:\t48 0f 42 f0          \tcmovb  %rax,%rsi",
+    "  1ebab1:\t4c 0f 42 c5          \tcmovb  %rbp,%r8",
+    "  1ebc21:\t4d 0f 45 cb          \tcmovne %r11,%r9",
+    "  1ebc48:\t48 0f 42 f0          \tcmovb  %rax,%rsi",
+    "  1ebc61:\t4d 0f 42 c6          \tcmovb  %r14,%r8",
+    "  1ebd8f:\tc6 43 08 00          \tmovb   $0x0,0x8(%rbx)"
+  ]
+}

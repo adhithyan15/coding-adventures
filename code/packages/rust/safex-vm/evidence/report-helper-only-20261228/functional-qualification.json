@@ -1,0 +1,69 @@
+{
+  "source_commit": "bdf6f657dd3f8be9e4e6f21702edc8ede6525269",
+  "repository_tree": "16536daf582dd184345f6afe08b7c36a742e5dd4",
+  "warehouse_parent": "d003dc92549a7cffe21e8d4f7d66ed39441020f6",
+  "baseline": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "logs": {
+    "build.log": {
+      "path": "/workspace/safex-work/report-helper-only-build.log",
+      "sha256": "dee6ffb6d5cfbb6ee7e4df31152338d95660305d51e25fc99d11929d1ceff97c"
+    },
+    "focused-enum.log": {
+      "path": "/workspace/safex-work/report-helper-only-focused-enum.log",
+      "sha256": "b0358c92a89efcaaa479fa56f9312c00d7b826d310a4df34efae832e5d241095"
+    },
+    "red.log": {
+      "path": "/workspace/safex-work/report-helper-only-red.log",
+      "sha256": "fbcb9a2d5cffb2d12c4819f1adeb5c3b98b5d16ebf3ad96fdb929f0cb1760645"
+    },
+    "fmt.log": {
+      "path": "/workspace/safex-work/report-helper-only-fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "clippy.log": {
+      "path": "/workspace/safex-work/report-helper-only-clippy.log",
+      "sha256": "7cf733089853127c22afc6d8c297b871a9799601f4df6fea778b3f08b24c003d"
+    },
+    "frontends.log": {
+      "path": "/workspace/safex-work/report-helper-only-frontends.log",
+      "sha256": "1a682a99dd5a2f9bdd754664fc91b36f8e0194fa611fe53818ec406f713d14fb"
+    },
+    "cargo-policy.log": {
+      "path": "/workspace/safex-work/report-helper-only-cargo-policy.log",
+      "sha256": "8e1195b67afe5977d7801858ca063d011e9fa7c7260188b0885c501788fe787e"
+    },
+    "ci-s17.log": {
+      "path": "/workspace/safex-work/report-helper-only-ci-s17.log",
+      "sha256": "ffcfb84f6ee7d4277cbe4dbe792c3f25254b6f5dccfec890903395ff68c977c7"
+    },
+    "monkey.log": {
+      "path": "/workspace/safex-work/report-helper-only-monkey.log",
+      "sha256": "c16bc2afaa0881cb4a666909fbbe797b48ac41c19655c080672718b4d3edcc83"
+    },
+    "lessons.log": {
+      "path": "/workspace/safex-work/report-helper-only-lessons.log",
+      "sha256": "c145f68f151ff6eec65aae605f249b8e3be0e147d4b39b684d743a7ffa51eec3"
+    }
+  },
+  "status": "FUNCTIONAL_SOURCE_QUALIFIED_PERFORMANCE_HELD",
+  "full_BUILD_exit": 0,
+  "trace_units": 175,
+  "nontrace_units": 173,
+  "docs": 14,
+  "final_bounded_fuzz_pass": 11,
+  "existing_long_fuzz_ignored": 5,
+  "native_observations": 1604,
+  "native_compile_refusals": 20,
+  "native_public_tests_per_variant": 8,
+  "timing_rows": 9632,
+  "timing_cells": 344,
+  "independent_audits": {
+    "source-review-bdf6.json": "dee138603a088a91596da05f702ea48503f2aabe9fd0bd6754e71edb5ba6fae0",
+    "timing-audit.json": "10aa622e74a56c53dc0dfc9c1188821ece1ba2bc7e893f585f23e8c525672737",
+    "coverage-audit.json": "dfddcccd137ce0ee29946741f98b4dd49973b1860bcd71a0d0b64b4f4ac7bceb",
+    "coverage_audit.py": "3f523741e1045774cdd04ef2954c7765e3d8f10c7d501f3ec235192752565de5",
+    "audit.py": "0d633624444fe9b144e77194d7773546af083d8593192d93805675754815e98e"
+  },
+  "additional_capability_analyzer": "FAIL32; complete baseline/current output identical; unresolved/no waiver",
+  "scope": "No PR, Ready/default change or performance qualification. Both audits retain their exact original manifest hashes; modeled instruction profiling will be a separate harness/artifact family."
+}

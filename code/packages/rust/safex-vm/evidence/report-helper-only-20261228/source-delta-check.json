@@ -1,0 +1,7 @@
+{
+  "baseline": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "candidate": "bdf6f657dd3f8be9e4e6f21702edc8ede6525269",
+  "check": "Literal run_rule signature/body text, after removing generic parameter and flattening only the two exact REPORT guards, is whitespace-normalized identical to baseline.",
+  "same_non_metadata_body": true,
+  "scope": "Narrow source audit assertion only; not a behavioral/resource/machine-code proof. Dispatch, scan and public route choices are separately reviewed and tested."
+}

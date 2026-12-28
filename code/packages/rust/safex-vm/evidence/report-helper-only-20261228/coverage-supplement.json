@@ -1,0 +1,26 @@
+{
+  "coverage_manifest_sha256": "5022d52dbe71fa9e2a325eb86e127c59bc4d6a11ad6967ea2edca768f0686f59",
+  "collector_script_sha256": "70a7054ee6745faa45b54da5982308197a60ad8b46ec35e10812b77ac259719a",
+  "compiler_build_diagnostics_bytes": 0,
+  "compiler_build_diagnostics_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "independent_coverage_audit_sha256": "dfddcccd137ce0ee29946741f98b4dd49973b1860bcd71a0d0b64b4f4ac7bceb",
+  "source_rows": [
+    6646,
+    7152
+  ],
+  "checked_rows": [
+    676,
+    741
+  ],
+  "literal_rows": [
+    67,
+    67
+  ],
+  "uncovered_reflow_rows": [
+    939,
+    940,
+    941,
+    942
+  ],
+  "scope": "Original coverage manifest/profile/binary are unchanged after independent audit. Pre-inline-test unique rows include private hooks. No blanket added-hunk, branch or proof claim."
+}
