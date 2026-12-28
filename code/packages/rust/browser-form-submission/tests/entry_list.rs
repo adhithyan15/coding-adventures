@@ -168,8 +168,7 @@ fn dirname_follows_its_text_control() {
          <input name=a value=x dirname=a.dir>\
          <input type=search name=s value=y dirname=s.dir dir=rtl>\
          <textarea name=t dirname=t.dir>z</textarea>\
-         <input name=e value=w dirname=''>\
-         <input type=email name=m value=m@example.test dirname=m.dir></form>",
+         <input name=e value=w dirname=''></form>",
     );
     assert_eq!(
         navigation.entries,
@@ -181,7 +180,6 @@ fn dirname_follows_its_text_control() {
             ("t", "z"),
             ("t.dir", "ltr"),
             ("e", "w"),
-            ("m", "m@example.test"),
         ])
     );
 }

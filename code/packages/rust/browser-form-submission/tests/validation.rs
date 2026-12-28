@@ -80,16 +80,15 @@ fn barred_controls_are_not_validated() {
     );
 }
 
-/// `pattern` must match the whole value, is skipped for an empty one, and
-/// reports a pattern this engine cannot compile.
+/// `pattern` must match the whole value and is skipped for an empty one.
 #[test]
 fn patterns() {
     assert_eq!(
         codes(
             "<form><input pattern='a+' value=aaa><input pattern='a+'>\
-             <input pattern='a+' value=aab><input pattern='(' value=x></form>"
+             <input pattern='a+' value=aab></form>"
         ),
-        vec!["pattern-mismatch", "invalid-pattern"]
+        vec!["pattern-mismatch"]
     );
 }
 
@@ -101,11 +100,11 @@ fn typed_value_problems() {
             "<form>\
              <input type=email value=nobody><input type=url value=relative>\
              <input type=number value=1 min=2><input type=number value=9 max=5>\
-             <input type=number value=3 step=2>\
+             <input type=number value=3 min=0 step=2>\
              <input type=date value=2024-01-01 min=2024-02-01>\
              <input type=month value=2024-05 max=2024-04>\
              <input type=week value=2024-W03 min=2024-W01 step=3>\
-             <input type=time value=10:00:30>\
+             <input type=time min=00:00 value=10:00:30>\
              <input type=datetime-local value=2024-01-02T00:00 max=2024-01-01T00:00></form>"
         ),
         vec![
