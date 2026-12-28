@@ -3,6 +3,7 @@
 
 use dom_core::{Document, Element};
 
+use crate::open_stack::work;
 use crate::projection::{
     self, DatalistIndex, IdTextIndex, LabelIndex, ProjectionBudget, FREE_BYTES,
 };
@@ -193,13 +194,37 @@ fn a_deep_fieldset_chain_is_paid_for_before_it_is_walked() {
 }
 
 #[test]
+fn a_refused_fieldset_list_is_not_walked() {
+    let source = page(&format!(
+        "<form id=f>{}<input>",
+        "<fieldset id=s>".repeat(100)
+    ));
+    let budget = ProjectionBudget::new(DEFAULT_MAX_COPY_BYTES);
+    let labels = LabelIndex::new(&source.children, &budget);
+    let id_texts = IdTextIndex::new(&source.children, &budget);
+    let body = BodyIndex::new(&source.children, &budget);
+    let form = element(&source, "f");
+    let (form, around) = browser_form(&body, form, &labels, &id_texts, None, None);
+    let relations = FormRelations::new(&form, &around);
+    work::take();
+    assert_eq!(relations.fieldsets(0, &budget).0.len(), 100);
+    // Each link, then each id added up.
+    assert_eq!(work::take(), 200);
+    assert!(relations
+        .fieldsets(0, &ProjectionBudget::new(0))
+        .0
+        .is_empty());
+    assert_eq!(work::take(), 0, "paid for before the walk");
+}
+
+#[test]
 fn nested_fieldsets_do_not_each_list_every_control_below() {
     let controls: String = (0..300)
         .map(|i| format!("<input id=control-{i:0>60}>"))
         .collect();
     let facts = facts(&format!(
         "<form>{}{controls}</form>",
-        "<fieldset>".repeat(100)
+        "<fieldset>".repeat(200)
     ));
     let fieldsets = &facts.forms[0].fieldsets;
     assert_eq!(

@@ -27454,6 +27454,7 @@ impl<'f> FormRelations<'f> {
         }
         let mut fieldsets: Vec<&BrowserFormFieldset> = Vec::new();
         while let Some(chain) = link {
+            projection::work(1);
             if std::ptr::eq(chain.form, self.around.form) {
                 fieldsets.extend(self.form.fieldsets.get(chain.position));
             }
