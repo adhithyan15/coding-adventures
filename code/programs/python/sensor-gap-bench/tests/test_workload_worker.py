@@ -279,3 +279,29 @@ def test_short_workload_response_write_is_an_explicit_failure():
             workload_runner=lambda member, *, clock: _payload(),
         )
     assert len(sink.getvalue()) == READY_BYTES
+
+
+def test_omitted_restore_and_empty_warm_lanes_cannot_pass_as_a_measurement():
+    report = _payload(warm_lanes={"preprocessing": [], "prediction": {}, "end_to_end": {}})
+    report.pop("restore_ns", None)
+    worker = _Wire([ready_record(256), encode_workload(report), b""])
+    with pytest.raises(ValueError, match="measurement"):
+        observe_workload(b"member", worker.launch, clock=_clock())
+    assert worker.trace[-1] == "cleanup"
+
+
+def test_rss_is_never_sampled_after_direct_child_is_reaped():
+    class ExitedWire(_Wire):
+        reaped = False
+
+        def wait(self, timeout_s):
+            result = super().wait(timeout_s)
+            self.reaped = True
+            return result
+
+        def rss_kib(self):
+            assert not self.reaped, "sample after direct child reap"
+            return super().rss_kib()
+
+    worker = ExitedWire([ready_record(256), encode_workload(_payload()), b""])
+    assert observe_workload(b"member", worker.launch, clock=_clock())["fit_ns"] == 100
