@@ -189,6 +189,21 @@ const ALL_FORMS: &[Form] = &[
     Form::InvBase,
     Form::InvStep,
 ];
+/// The rows that read `I.init`, the next state, and the outputs.
+const READS_INIT: &[Form] = &[Form::Init, Form::InvBase];
+const READS_NEXT: &[Form] = &[Form::InvStep, Form::Refine];
+const READS_OUT: &[Form] = &[Form::Refine];
+
+/// The candidate named `M-warrant-<name>`.
+fn candidate(name: &str, what: String, forms: &'static [Form], built: Rc<Built>) -> Candidate {
+    let id = format!("M-warrant-{name}");
+    Candidate {
+        id,
+        what,
+        forms,
+        built,
+    }
+}
 
 /// The implementation machine as a [`TransitionSystem`].
 pub struct WarrantSystem<'r> {
@@ -218,46 +233,29 @@ impl<'r> WarrantSystem<'r> {
             // A mutant the blaster itself refuses (a broken precondition) keeps its place,
             // as the unbroken machine, so that the others do not move.
             let built = build(p, limits, Some(m)).unwrap_or(real.clone());
-            broken.push(Candidate {
-                id: format!("M-warrant-{}", m.name()),
-                what: format!("lowering with the `{}` backend mutant", m.name()),
-                forms: ALL_FORMS,
-                built: Rc::new(built),
-            });
+            let what = format!("lowering with the `{}` backend mutant", m.name());
+            broken.push(candidate(m.name(), what, ALL_FORMS, Rc::new(built)));
         }
-        let mut edit =
-            |id: String, what: String, forms: &'static [Form], f: &dyn Fn(&mut Built)| {
-                let mut b = real.clone();
-                f(&mut b);
-                broken.push(Candidate {
-                    id,
-                    what,
-                    forms,
-                    built: Rc::new(b),
-                });
-            };
+        let edited = |f: &dyn Fn(&mut Built)| {
+            let mut b = real.clone();
+            f(&mut b);
+            Rc::new(b)
+        };
         // `TRUE` is the negation of the constant false edge.
-        edit(
-            "M-warrant-init-freed".to_string(),
-            "I.init replaced by true".to_string(),
-            &[Form::Init, Form::InvBase],
-            &|b| b.init = !Edge::FALSE,
-        );
+        let freed = edited(&|b| b.init = !Edge::FALSE);
+        let what = "I.init replaced by true".to_string();
+        broken.push(candidate("init-freed", what, READS_INIT, freed));
         for k in 0..real.d.len().min(MAX_EDITED_BITS) {
-            edit(
-                format!("M-warrant-next-inverted-{k}"),
-                format!("next-state bit {k} inverted"),
-                &[Form::InvStep, Form::Refine],
-                &|b| b.d[k] = !b.d[k],
-            );
+            let built = edited(&|b| b.d[k] = !b.d[k]);
+            let what = format!("next-state bit {k} inverted");
+            let id = format!("next-inverted-{k}");
+            broken.push(candidate(&id, what, READS_NEXT, built));
         }
         for k in 0..real.o.len().min(MAX_EDITED_BITS) {
-            edit(
-                format!("M-warrant-out-inverted-{k}"),
-                format!("output bit {k} inverted"),
-                &[Form::Refine],
-                &|b| b.o[k] = !b.o[k],
-            );
+            let built = edited(&|b| b.o[k] = !b.o[k]);
+            let what = format!("output bit {k} inverted");
+            let id = format!("out-inverted-{k}");
+            broken.push(candidate(&id, what, READS_OUT, built));
         }
         Ok(WarrantSystem {
             t,

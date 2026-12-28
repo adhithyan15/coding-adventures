@@ -161,6 +161,9 @@ fn check_sizes(
     Ok(())
 }
 
+const RESERVED: &str =
+    "a document model has a reserved conjunct name (`__boundary_conjunct`, `__inv_conjunct`)";
+
 /// Materialise `claim` of `checked` and run `f` on it.
 pub fn with_prepared<R>(
     file: &WarrantFile<'_>,
@@ -209,9 +212,7 @@ pub fn with_prepared<R>(
         })
         .collect();
     if names.iter().any(|n| all.contains_key(n.as_str())) {
-        return Err(engine(
-            "a document model has a reserved `__boundary_conjunct` or `__inv_conjunct` name",
-        ));
+        return Err(engine(RESERVED));
     }
     let mut copy: WarrantFile<'_> = file.clone();
     let mut boundary = Vec::new();
