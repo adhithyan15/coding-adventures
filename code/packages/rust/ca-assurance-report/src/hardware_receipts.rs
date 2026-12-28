@@ -1147,7 +1147,8 @@ struct DerivedRow {
 /// Re-derive every `brick-claim` of a brick receipt (ING05 2.2), with code of its own: the rows of
 /// a key share one module digest and one contract; the claim lists what its kind requires
 /// (`comb`: only block rows, `<P>/miter` as a `sat-drat` row, and `<P>/exhaustive` when the
-/// receipt has it, plus every further `<P>/.../miter` and `<P>/.../exhaustive` row; `seq`: a reset row, a functional step row, every invariant base paired by
+/// receipt has it, plus every further `<P>/.../miter` (again `sat-drat`) and
+/// `<P>/.../exhaustive` row; `seq`: a reset row, a functional step row, every invariant base paired by
 /// exact id with its step, every step row citing a reset and **every base and its step**); it
 /// lists only rows of its key; and `claim-sha` is the SHA-256 of the preimage
 /// `brick-claim-sha 1\n`, `kind <comb|seq>\n`, then the listed rows' lines in id order, each
@@ -1204,6 +1205,16 @@ fn derive_brick_claims(file: &str, r: &Receipt) -> Result<Vec<Derived>, HwError>
             }
             // Further properties of the same module, `<P>/<property>/...`, are required too.
             let under = format!("{prefix}/");
+            // As in `hw-proof` (the two readers mirror each other): a `/miter` row of any
+            // property must be a SAT row, the same rule as for `<P>/miter`.
+            if let Some(weak) = mine.iter().find(|row| {
+                row.id.starts_with(&under) && row.id.ends_with("/miter") && row.method != "sat-drat"
+            }) {
+                return bad(format!(
+                    "{key}: the required obligation {} is missing",
+                    weak.id
+                ));
+            }
             need.extend(
                 mine.iter()
                     .filter(|row| {

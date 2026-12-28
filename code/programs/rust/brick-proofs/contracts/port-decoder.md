@@ -23,7 +23,8 @@ sel[i] = en AND (addr == base of record i)
 hit    = OR of all sel
 ```
 
-So at most one `sel` is high.
+So at most one `sel` is high.  The `select` values of a table of `n` records must be exactly
+`0..n-1`, with exactly one table record per select line.
 
 ## Defined but unused
 

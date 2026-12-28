@@ -2045,3 +2045,59 @@ fn a_comb_claim_must_list_the_rows_of_every_property() {
     let (m, set) = brick_set(ADDER_FILE, &forged);
     refused(&m, &set, "width4/disjoint/miter is not listed");
 }
+
+/// The `/miter` row of a further property must be a SAT row, as `<P>/miter` must.  Both receipts
+/// below list the row and carry a recomputed `claim-sha`, so they differ only in its method.
+/// The check is `cross_check`, the reader that re-derives brick claims.
+#[test]
+fn a_property_miter_row_must_be_sat_drat() {
+    let text = fixture(ADDER_FILE);
+    let listed = "width4/disjoint/miter";
+    let claim_sha = |receipt: &str| {
+        let line = receipt.lines().find(|l| l.starts_with("brick-claim "));
+        line.unwrap().split(' ').nth(12).unwrap().to_string()
+    };
+    // Add a copy of the row holding `needle` under the second property's id and list it on the
+    // claim line (`disjoint/...` sorts before `exhaustive`, and the list is strictly
+    // ascending).  The chip's citation and the manifest are moved to the new `claim-sha`, so
+    // nothing but the row's method can be wrong.
+    let check = |needle: &str, from: &str| {
+        let row = text.lines().find(|l| l.contains(needle)).unwrap();
+        let second = row.replacen(from, &format!("{listed} "), 1);
+        assert_ne!(row, second);
+        let forged = text.replacen(row, &format!("{row}\n{second}"), 1);
+        let forged = reclaim(&forged.replacen(
+            "requires ",
+            &format!("requires gate/brick/ripple-adder/{listed},"),
+            1,
+        ));
+        let (old, new) = (claim_sha(&text), claim_sha(&forged));
+        let (mut manifest, mut set) = with_receipt(ADDER_FILE, &forged);
+        for (name, body) in &mut set {
+            if name == "receipts/chip.txt" {
+                let chip = body.replace(&old, &new);
+                manifest =
+                    manifest.replace(&sha256_hex(body.as_bytes()), &sha256_hex(chip.as_bytes()));
+                *body = chip;
+            }
+        }
+        // The manifest also states how many rows the adder's claim requires: now one more.
+        let (before, after) = (
+            r#""label": "pinned", "requires": 2"#,
+            r#""label": "pinned", "requires": 3"#,
+        );
+        assert!(manifest.contains(before));
+        let manifest = manifest.replace(&old, &new).replace(before, after);
+        cross_check(&manifest, &set)
+    };
+    // The valid form: a copy of the `sat-drat` miter row.
+    check("/miter ", "width4/miter ").expect("a sat-drat row");
+    // The same id on an enumeration row is refused.
+    let e = check("/exhaustive ", "width4/exhaustive ")
+        .expect_err("an enumerated miter row")
+        .0;
+    assert!(
+        e.contains(&format!("{listed} is missing")),
+        "unexpected refusal: {e}"
+    );
+}

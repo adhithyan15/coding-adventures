@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A property's `/miter` row must be `sat-drat` (ING05 B5 review, #21581).** A comb brick claim
+  now refuses a `<P>/<property>/miter` row of any other method, as it already did for
+  `<P>/miter`, so an enumeration row cannot stand in for the SAT proof. Mirrors `hw-proof`.
+
 - **Every property of a comb brick is required (ING05 B5, #21581).** A comb brick claim now requires every `<P>/.../miter` and `<P>/.../exhaustive` row, so a
   second property of one module (`<P>/disjoint/miter`, ING05 B5) is inside `requires` and
   `claim-sha`.

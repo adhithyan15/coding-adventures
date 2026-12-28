@@ -5,6 +5,8 @@
 - Bricks `port-decoder` (real `addr_w=8`, twin `addr_w=3`) and `mmio-decoder` (real `addr_w=16`,
   twin `addr_w=4`), each with three claims (total and exact, disjoint, `hit == OR(sel)`),
   contracts, receipts and lock rows.
+- After review: both decoder contracts state that `select` values are exactly `0..n-1`, one table
+  record per select line.
 
 ## Unreleased (B-cbus, #23301)
 

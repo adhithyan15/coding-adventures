@@ -1239,7 +1239,8 @@ pub struct VerifiedClaim {
 ///   or refine row); the functional row `<P>/miter` (a `sat-drat` block row) must exist;
 ///   `<P>/exhaustive` is required exactly when the receipt has it ("when the enumerable domain
 ///   fits"); so is every further `<P>/.../miter` and `<P>/.../exhaustive` row (a second or third
-///   property of the same module).
+///   property of the same module).  Each of those `.../miter` rows must be `sat-drat`, like
+///   `<P>/miter` itself.
 /// * `Seq`: at least one `reset` row and one functional step row (a `step-equiv` row, or a block
 ///   `.../miter` row); every `reset`, `step-equiv`, `invariant-base`, `invariant-step` row and
 ///   every block `miter`/`exhaustive` row; each invariant base has its step and the other way
@@ -1283,6 +1284,15 @@ pub fn required_ids(
             // `<P>/<property>` (ING05 4.1, the decoders).  Their rows are required too, so a
             // pinned `claim-sha` covers them and none can be left off the line.
             let under = format!("{prefix}/");
+            // A `/miter` row is a proof by SAT of one property, so the rule that holds for
+            // `<P>/miter` holds for each of them.  A row that carries the name but another
+            // method (an enumeration, say) is not that proof, and accepting it would let the
+            // property's obligation be met by weaker evidence.
+            if let Some(weak) = rows.iter().find(|r| {
+                r.id.starts_with(&under) && r.id.ends_with("/miter") && r.method != "sat-drat"
+            }) {
+                return Err(BrickError::MissingObligation(echo(&weak.id)));
+            }
             need.extend(
                 rows.iter()
                     .filter(|r| {

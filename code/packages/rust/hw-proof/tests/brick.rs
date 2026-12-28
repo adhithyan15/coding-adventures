@@ -1863,3 +1863,28 @@ fn a_comb_claim_requires_the_rows_of_every_property() {
     assert!(need.contains(&second.id) && need.contains(&third.id));
     assert!(!need.contains(&other.id));
 }
+
+/// The `/miter` row of a further property is held to the rule of `<P>/miter`: it must be a SAT
+/// row.  The same key with the row as `sat-drat` is accepted, so the method is the only reason.
+#[test]
+fn a_property_miter_row_must_be_sat_drat() {
+    let (text, _) = adder_brick();
+    let rows = rows_of(&text);
+    let miter = rows.iter().find(|r| r.id.ends_with("/miter")).unwrap();
+    let mut second = miter.clone();
+    second.id = format!("{ADDER}/disjoint/miter");
+    let key: Vec<&hw_proof::brick::RowLine> = rows.iter().chain([&second]).collect();
+    assert!(required_ids(BrickKind::Comb, ADDER, &key)
+        .unwrap()
+        .contains(&second.id));
+    for method in ["exhaustive", "enumerated", "bdd", ""] {
+        let mut weak = second.clone();
+        weak.method = method.to_string();
+        let key: Vec<&hw_proof::brick::RowLine> = rows.iter().chain([&weak]).collect();
+        assert_eq!(
+            required_ids(BrickKind::Comb, ADDER, &key),
+            Err(BrickError::MissingObligation(weak.id.clone())),
+            "{method}"
+        );
+    }
+}

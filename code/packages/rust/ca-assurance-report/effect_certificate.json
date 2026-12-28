@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/ca-assurance-report",
-  "source_digest": "5d55bda4935b9b5f9924e53672444abad6fb42040fc76cd6cff24b4d5db1aa01",
+  "source_digest": "038cb04a5952a2038505698b82fb072da50e9388a24a332d3a1076e924de95d2",
   "manifest_digest": "874a634833b7b76a24fd69730688c171e85352da46dfcd488aa4957d3b190867",
   "declared_effects": [
     "fs:read:*",
