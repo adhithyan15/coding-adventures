@@ -96,8 +96,20 @@ paired diagnostic and compact per-model coverage and error summaries.
 Failed numeric lanes cannot qualify a horizon. No model fitting occurs.
 
 Owned fixtures verify this replay path. The caller owns trust in the
-prefix and pins. Real-source loading and replay, synthetic recipes and
-downstream training remain subsequent steps.
+prefix and pins. Real-source loading and installed replay remain subsequent
+steps.
+
+`sensor_gap_comparison.stress_recipes.produce_paired_stress_recipe` checks
+development coverage and ranking, then emits a canonical recipe and SHA-256
+for one train pair and two validation pairs. Each pair consists of an
+unchanged generator control and a single T5 pulse at the selected horizon's
+gap start. The selected training bias determines the pulse sign. The
+recipe declares each group's role, fixed seed, offsets, event parameters
+and generator-produced source identities. Recreate a member with those
+fields in `GeneratorConfig`, call `generate_fixture`, and compare its
+source identity. The recipe omits observations. Ineligible valid
+diagnostics produce no recipe. Production provenance, publication and
+downstream training remain separate.
 
 ## Calling with explicit collaborators
 

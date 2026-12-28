@@ -15,9 +15,9 @@ from sensor_gap_task import (
     mask_gap,
     task_manifest,
 )
+from test_cases import _records
 
 from sensor_gap_comparison.cases import diagnose_development
-from test_cases import _records
 
 
 def _diagnostic(selected=12, bias=-0.5, *, outcome=None):
@@ -326,3 +326,8 @@ def test_rejects_nonfinite_or_inconsistent_diagnostic_metrics(change):
     invalid = replace(first, metrics=replace(first.metrics, **change))
     with pytest.raises(ValueError):
         _produce(replace(diagnostic, horizons=(invalid, *remaining)))
+
+
+def test_rejects_non_diagnostic_inputs():
+    with pytest.raises(ValueError, match="diagnostic"):
+        _produce(object())
