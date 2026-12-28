@@ -15389,7 +15389,9 @@ fn collect_element_browser_facts(
         "table" => {
             let table_index = summary.tables.len() + 1;
             let table = BrowserTable {
-                caption: find_first_element_in_nodes(&element.children, "caption")
+                // A table's caption is its own child; a table nested in a
+                // cell has its own.
+                caption: first_direct_child_element_named(element, "caption")
                     .map(|found| id_texts.budget().element_text(found)),
                 row_count: browser_table_rows(element).len(),
                 column_count: browser_table_column_count(element),
@@ -18053,7 +18055,9 @@ fn browser_details_summary_text(element: &Element, texts: &ProjectionBudget) -> 
         return None;
     }
 
-    find_first_element_in_nodes(&element.children, "summary")
+    // The summary of a `<details>` is its first `summary` child. Searching
+    // further down would give one summary to every disclosure around it.
+    first_direct_child_element_named(element, "summary")
         .map(|summary| collapse_html_whitespace(&texts.visible_text(&summary.children)))
         .filter(|text| !text.is_empty())
 }
@@ -25655,7 +25659,8 @@ fn browser_accessible_name(
             .or_else(|| element.attribute("title"))
             .unwrap_or_default()
             .to_string(),
-        "form_group" => find_first_element_in_nodes(&element.children, "legend")
+        // As for `<summary>`: only a fieldset's own legend names it.
+        "form_group" => first_direct_child_element_named(element, "legend")
             .map(|found| id_texts.budget().element_text(found))
             .unwrap_or_default(),
         _ => String::new(),
@@ -29221,7 +29226,7 @@ fn browser_table_cells(
     id_texts: &IdTextIndex<'_>,
 ) -> Vec<BrowserTableCell> {
     let table_id = table.attribute("id").map(ToOwned::to_owned);
-    let table_caption = find_first_element_in_nodes(&table.children, "caption")
+    let table_caption = first_direct_child_element_named(table, "caption")
         .map(|found| id_texts.budget().element_text(found));
     // Every cell repeats the table's id and caption.
     let repeated = projection::strings_cost(table_id.iter().chain(&table_caption));
