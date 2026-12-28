@@ -726,7 +726,8 @@ epsilon moves and rejects such a transition.
 
 `matcher` belongs to transducers. A DFA, NFA or PDA transition that carries one
 is rejected in both formats, because those machines read `on` alone and would
-take the edge for an epsilon move. Their serializers write `on` only.
+take the edge for an epsilon move. Their serializers write `on` only, and their
+`from_definition` importers reject it too.
 
 One legacy case is accepted, and it is not fail-closed. An old TOML document
 that declares `"epsilon"` in its alphabet and used `on = "epsilon"` to mean an

@@ -308,6 +308,7 @@ impl DFA {
         for transition in &definition.transitions {
             ensure_transition_states(&states, transition)?;
             reject_guard(transition)?;
+            reject_matcher(transition)?;
             reject_stack_effects("DFA", transition)?;
             let event = transition.on.clone().ok_or_else(|| {
                 "DFA definitions must not contain epsilon transitions".to_string()
@@ -369,6 +370,7 @@ impl NFA {
         for transition in &definition.transitions {
             ensure_transition_states(&states, transition)?;
             reject_guard(transition)?;
+            reject_matcher(transition)?;
             reject_stack_effects("NFA", transition)?;
             if transition.to.is_empty() {
                 return Err(format!(
@@ -446,6 +448,7 @@ impl PushdownAutomaton {
         for transition in &definition.transitions {
             ensure_transition_states(&states, transition)?;
             reject_guard(transition)?;
+            reject_matcher(transition)?;
             let target = single_target("PDA", transition)?;
             if let Some(event) = &transition.on {
                 ensure_known_event(&alphabet, event)?;
@@ -491,6 +494,19 @@ fn reject_guard(transition: &TransitionDefinition) -> Result<(), String> {
             guard: guard.clone(),
         }
         .into()),
+        None => Ok(()),
+    }
+}
+
+/// DFAs, NFAs and PDAs read the event in `on` and have no matchers. Ignoring a
+/// `matcher` would leave an edge with no `on`, which an NFA or PDA takes as an
+/// epsilon move: a free step where the author asked for input to be consumed.
+fn reject_matcher(transition: &TransitionDefinition) -> Result<(), String> {
+    match &transition.matcher {
+        Some(_) => Err(format!(
+            "Transition from '{}' must not contain a matcher, which only transducers run",
+            transition.from
+        )),
         None => Ok(()),
     }
 }

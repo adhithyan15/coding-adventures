@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use state_machine::{
-    MachineKind, PDATransition, PushdownAutomaton, StateMachineDefinition, TransitionDefinition,
-    DFA, EPSILON, NFA,
+    MachineKind, MatcherDefinition, PDATransition, PushdownAutomaton, StateMachineDefinition,
+    TransitionDefinition, DFA, EPSILON, NFA,
 };
 
 fn set(values: &[&str]) -> HashSet<String> {
@@ -453,4 +453,51 @@ fn state(id: &str, initial: bool, accepting: bool) -> state_machine::StateDefini
     state.initial = initial;
     state.accepting = accepting;
     state
+}
+
+/// Without its matcher an edge with no `on` would be a free epsilon move, so a
+/// recognition machine refuses the matcher instead of ignoring it.
+#[test]
+fn dfa_nfa_and_pda_imports_reject_a_matcher() {
+    for kind in [MachineKind::Dfa, MachineKind::Nfa, MachineKind::Pda] {
+        for on in [None, Some("a")] {
+            let mut definition = match kind {
+                MachineKind::Pda => minimal_pda_definition(),
+                _ => minimal_definition(kind.clone()),
+            };
+            definition.alphabet = vec!["a".to_string()];
+            let mut edge = TransitionDefinition::new(
+                "start",
+                on.map(str::to_string),
+                vec!["start".to_string()],
+            );
+            if kind == MachineKind::Pda {
+                edge.stack_pop = Some("$".to_string());
+                edge.stack_push = vec!["$".to_string()];
+            }
+            let import = |definition: &StateMachineDefinition| match definition.kind {
+                MachineKind::Dfa => DFA::from_definition(definition).map(drop),
+                MachineKind::Nfa => NFA::from_definition(definition).map(drop),
+                _ => PushdownAutomaton::from_definition(definition).map(drop),
+            };
+
+            // The same edge without a matcher is accepted whenever it names an
+            // event, and as an epsilon move by an NFA or PDA.
+            definition.transitions = vec![edge.clone()];
+            if on.is_some() || kind != MachineKind::Dfa {
+                assert_eq!(import(&definition), Ok(()), "{kind:?} {on:?}");
+            }
+
+            edge.matcher = Some(MatcherDefinition::Literal("a".to_string()));
+            definition.transitions = vec![edge];
+            assert_eq!(
+                import(&definition),
+                Err(
+                    "Transition from 'start' must not contain a matcher, which only transducers run"
+                        .to_string()
+                ),
+                "{kind:?} {on:?}"
+            );
+        }
+    }
 }
