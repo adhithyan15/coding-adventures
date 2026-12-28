@@ -1,0 +1,619 @@
+{
+  "schema_version": 1,
+  "upstream_commit": "24dd25e12e650595bb9d37e2d4d12eb45408487a",
+  "version_file": "1.4.1\n",
+  "executable_sha256": "29154aa80c8213d607ab5d8e26ee253c236db8e493ba875a9b9f0656e9776754",
+  "library_sha256": "e949652689d86bfa4b8d73de5bea1be6df65cbe843f49af855a4412e3bf8bebb",
+  "driver_source_sha256": "d514f39683210b698d66c0437032e0414ea5ac4d6da10405764482d178232ba2",
+  "build_script_sha256": "1b48b84f461ea2262f1e042fafb4560bd8a8a78e3c0438776191aa5144b8de7f",
+  "acquisition_sha256": "3339ce9eb6cec79fdf1b619048f693d54f0b82eb9c335fa41c8c33d154f7826c",
+  "build_log_sha256": "234c5c572c5b783499cf44a02b397d2401ee818ee0894b18058636f671cc7d4e",
+  "compiler_version": "gcc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "driver_compile_argv": [
+    "/usr/bin/gcc",
+    "-std=c99",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-I",
+    "/workspace/safex-research/rosie-official-v1.4.1/source-complete/src/librosie",
+    "/workspace/safex-research/rosie-official-v1.4.1/driver.c",
+    "-L",
+    "/workspace/safex-research/rosie-official-v1.4.1/source-complete/build/lib",
+    "-Wl,-rpath,/workspace/safex-research/rosie-official-v1.4.1/source-complete/build/lib",
+    "-lrosie",
+    "-o",
+    "/workspace/safex-research/rosie-official-v1.4.1/rosie-prefix-driver"
+  ],
+  "runtime_files": [
+    {
+      "path": "VERSION",
+      "bytes": 6,
+      "sha256": "7d072b48526b023950e4c48db01e8c273554a6401119f5691e7589ba9bc65d9d"
+    },
+    {
+      "path": "extra/WSL/rosie_install.sh",
+      "bytes": 1653,
+      "sha256": "92a86388a808836245428b4435e1bdeb68f27a2e3c03ae6aa74cc0038ebc676d"
+    },
+    {
+      "path": "extra/docker/.gitignore",
+      "bytes": 115,
+      "sha256": "6ce30fd796521c1b26a20711faa521f822e2b12551e77a0fac91fcd6bc8d3679"
+    },
+    {
+      "path": "extra/docker/README.md",
+      "bytes": 283,
+      "sha256": "30b1d2b055436a80b08b8a84e2b96c58f4d246cb76faadf7c5ee0cd4d25c5b93"
+    },
+    {
+      "path": "extra/docker/arch",
+      "bytes": 754,
+      "sha256": "df2e13df5c7ae84d28293f1ab6d1ff0a0209d6ebace5bba83dd999c0e5a9e8fb"
+    },
+    {
+      "path": "extra/docker/centos",
+      "bytes": 1002,
+      "sha256": "4259055ec55c800e471f782c217045243502f9a398f591a9f7172c6547a981df"
+    },
+    {
+      "path": "extra/docker/debian",
+      "bytes": 644,
+      "sha256": "0af637f0a5282b86259a4209d9d9dd93a1c37752da67fa91b1fc0bef114212e1"
+    },
+    {
+      "path": "extra/docker/elementary",
+      "bytes": 660,
+      "sha256": "816596b7fd60665099c1fdf5f24ed8cd0a51616e50c7bf4bc70879956241c3d8"
+    },
+    {
+      "path": "extra/docker/fedora",
+      "bytes": 642,
+      "sha256": "a62d03352357ca7745919c76b9127cda30ea0d1bae2ab35bdc3ad58a71fbaa37"
+    },
+    {
+      "path": "extra/docker/nixos",
+      "bytes": 376,
+      "sha256": "74443cab4b82e8d4669c3049c88f3cafb6cc4e9bc9ba4102f09eb4600c8f1c05"
+    },
+    {
+      "path": "extra/docker/run",
+      "bytes": 552,
+      "sha256": "cdbbbb5e171f9de886dba0085c4aba1b85f5080d878dec51f45e3353e154cab6"
+    },
+    {
+      "path": "extra/docker/syslog-2018-09-05.rpl",
+      "bytes": 237,
+      "sha256": "75c4adbf662c31e60787deac8e0dc8570a62e4846e4ac5f9018517b8c5fc389d"
+    },
+    {
+      "path": "extra/docker/ubuntu",
+      "bytes": 643,
+      "sha256": "316c89d61d375ef0e3e92eef9d3cce2c4dcbd00dc982ed9a027ed34f03cddd45"
+    },
+    {
+      "path": "extra/docker/valgrind-fedora",
+      "bytes": 1231,
+      "sha256": "885ec51cabca044fa0198ab07116a77355930d00e6f7aeaf0f04348be45f82ad"
+    },
+    {
+      "path": "extra/emacs/rpl-mode.el",
+      "bytes": 12090,
+      "sha256": "a520f98e7f7aba383487af5ec7aa3256cc79d1c0c66994b1cafefc523fbdca17"
+    },
+    {
+      "path": "extra/examples/.gitignore",
+      "bytes": 9,
+      "sha256": "54c2eac10d7d0187b02c271ac7a3767bb3d365d562cfb8c1548efb4e84f7b2d5"
+    },
+    {
+      "path": "extra/examples/README.md",
+      "bytes": 5098,
+      "sha256": "7c7151c3c3bfdecc4d88ff8303c91a946514a832883c358dd1318a239b04fd9b"
+    },
+    {
+      "path": "extra/examples/aibjakbm.rpl",
+      "bytes": 1524,
+      "sha256": "1e0c32791a6af315a44e5e6158614a823703ddb676cebca0392376ebd63a1af6"
+    },
+    {
+      "path": "extra/examples/anbmcndm.rpl",
+      "bytes": 1450,
+      "sha256": "cdfe7cff06dd3fc3d3ce78c9bd5ecc34d8b0170537b995fe082646c3a3a3a5dd"
+    },
+    {
+      "path": "extra/examples/anbn.rpl",
+      "bytes": 963,
+      "sha256": "2eaf03a55a5762c702cad6925273ba74151a3efba3a67df1bbff1321b0f1fc5e"
+    },
+    {
+      "path": "extra/examples/anbncn.rpl",
+      "bytes": 1490,
+      "sha256": "6436b37fbb9caa954db65b670ea089460c656643e670b133b041c5f079dc7924"
+    },
+    {
+      "path": "extra/examples/anbncndn.rpl",
+      "bytes": 455,
+      "sha256": "9bb41646cfedbbe51f06c49707ba4f83385d4185708a96188d0f63209add11dd"
+    },
+    {
+      "path": "extra/examples/backref.rpl",
+      "bytes": 2447,
+      "sha256": "9e61abc0a2617b9b8983edc5679747b1bfae0c5579138c224719f674e67e00a6"
+    },
+    {
+      "path": "extra/examples/distinct.rpl",
+      "bytes": 356,
+      "sha256": "befa96b40f0484ae9c05ddbf5e0e937ef7c56153b6f7de3d00d97eea242edb77"
+    },
+    {
+      "path": "extra/examples/dyck.rpl",
+      "bytes": 1837,
+      "sha256": "18f1e69f67d4b8a3beb89b58703ec21f9afc77403a9c4eea2c8e1c2eed4ab173"
+    },
+    {
+      "path": "extra/examples/html.rpl",
+      "bytes": 3137,
+      "sha256": "80a702ace6dfc61046b1b58fdbdd04d5bcaea525731be7e1f4ec92461cf6aec2"
+    },
+    {
+      "path": "extra/examples/images/p1.gif",
+      "bytes": 187234,
+      "sha256": "c4a44c3b1acea5f33cc98ab341ea2971db205414130aaa1b5f05105e7dc79c94"
+    },
+    {
+      "path": "extra/examples/images/readme-fig1.png",
+      "bytes": 177619,
+      "sha256": "50e6d08ca725501c6d2a5769f79af5ea77c4c6610c971780722afe50e6f3310d"
+    },
+    {
+      "path": "extra/examples/images/readme-fig2.png",
+      "bytes": 100552,
+      "sha256": "2ee2facb1b43493c110235ea05d0f65ce5fb8223195acdf3f7fd729ce92008a7"
+    },
+    {
+      "path": "extra/examples/images/readme-fig3.png",
+      "bytes": 181212,
+      "sha256": "eafebf845f80d52f03adec9f5e0f7471f2726f2aa56b77f728e55f394ed2529d"
+    },
+    {
+      "path": "extra/examples/images/readme-fig4.png",
+      "bytes": 108370,
+      "sha256": "94932c537432fcc21fd4e942f20a4e5ad11c6e33723ddc054504e16f7e47529e"
+    },
+    {
+      "path": "extra/examples/images/readme-fig5.png",
+      "bytes": 234614,
+      "sha256": "c7835c030c76de89e67e45878791b046393accc5597948d12ce040c7adcaa707"
+    },
+    {
+      "path": "extra/examples/ipv4.py",
+      "bytes": 336,
+      "sha256": "7c58faf7ba3f2690dba4624468e399c9de2d95fd61db378745a63b5a4aa1195e"
+    },
+    {
+      "path": "extra/examples/sloc.py",
+      "bytes": 1459,
+      "sha256": "8dbca095eefbd73c4bbb260f71fe1d856bc9ef0b9e27eb6820fdae145ae1df9c"
+    },
+    {
+      "path": "extra/examples/sloc_C.sh",
+      "bytes": 197,
+      "sha256": "1f274c982efbf36669a5f8b06c7e9892e19a858d121146d295811295709c168d"
+    },
+    {
+      "path": "extra/examples/sloc_lua.sh",
+      "bytes": 60,
+      "sha256": "33db6dc9914568443120c55c31e3cddc7baf58ec8bc8ceaff37a310955a4bfe9"
+    },
+    {
+      "path": "extra/vim/ftdetect/rosie.vim",
+      "bytes": 49,
+      "sha256": "c722f32b7ad68a5feb963487a8f5b72c5dffd8f14cec6764c7944a196f8972fb"
+    },
+    {
+      "path": "extra/vim/syntax/rosie.vim",
+      "bytes": 2448,
+      "sha256": "2a8501009294a2f02bbc1cbfb34dbcca8187243a2f930068a47cb31eaa7038e4"
+    },
+    {
+      "path": "lib/BUILTINS-macro-cff.luac",
+      "bytes": 6399,
+      "sha256": "244d4727ca10507f5d81f92c711e1d389298005af450bdbad0a5a5beebc1c9ca"
+    },
+    {
+      "path": "lib/BUILTINS-macro-cfs.luac",
+      "bytes": 6098,
+      "sha256": "dfc85c9f2aed5e92ff7573bc943e277d5f40d7efcad966777efba2626e2af50b"
+    },
+    {
+      "path": "lib/BUILTINS-macro-ci.luac",
+      "bytes": 5404,
+      "sha256": "7d59838e53d0d576e0650bdbf52e54565bb2cd0007f17a216e47674ec4a3e122"
+    },
+    {
+      "path": "lib/UNICODE-basic-case-table.luac",
+      "bytes": 144880,
+      "sha256": "3d565028f83f9b60abb1f55e8a59f8934f8afeb0df02348d0be5fa17bfe855bc"
+    },
+    {
+      "path": "lib/UNICODE-case-folding-table-C.luac",
+      "bytes": 65825,
+      "sha256": "f97668743df52c8f00dc270907dd8d047d880332ee25f8d0c9320972431c13c0"
+    },
+    {
+      "path": "lib/UNICODE-case-folding-table-F.luac",
+      "bytes": 4232,
+      "sha256": "6b7faf2ee7655ed39fb897dbb0155b8a07686b0edf267ad4b8a5acc1b96ce58c"
+    },
+    {
+      "path": "lib/UNICODE-case-folding-table-S.luac",
+      "bytes": 1247,
+      "sha256": "8b22cc5338c5eea120265dc6c0972a507fa068b2564b9051d2456ac80e284b88"
+    },
+    {
+      "path": "lib/UNICODE-reverse-case-folding-table-CF.luac",
+      "bytes": 70067,
+      "sha256": "3f09d8b4cfb385c664615f313c738919f34724348bff0b0f2420ae91293f4688"
+    },
+    {
+      "path": "lib/UNICODE-reverse-case-folding-table-CS.luac",
+      "bytes": 66610,
+      "sha256": "95d2ba0801e4242783912b2885e9af2fbbcc201798768fd265927e27be974af3"
+    },
+    {
+      "path": "lib/argparse.luac",
+      "bytes": 47001,
+      "sha256": "3153b6aef70bfc9edd797c757a3e32116aa08981f7e03fb680abf5c4ebbca998"
+    },
+    {
+      "path": "lib/ast.luac",
+      "bytes": 44603,
+      "sha256": "85fe4d766212a6f2a0faf53b756cb832da70483b96b793d59063965cb58ff35f"
+    },
+    {
+      "path": "lib/boot.luac",
+      "bytes": 1287,
+      "sha256": "8471300877d3de594a5b5f783eacca729f7f0a34dd421ab69bdbd886b03884c1"
+    },
+    {
+      "path": "lib/builtins.luac",
+      "bytes": 13285,
+      "sha256": "2c592a50bfebbaeef33a1262749624f9e18da8537260b9108ae4553f50995023"
+    },
+    {
+      "path": "lib/cli-common.luac",
+      "bytes": 6014,
+      "sha256": "219c2c435d5c6280a9ea2f8ad748ed6a2b59af67ece3c8fde168936f995239a2"
+    },
+    {
+      "path": "lib/cli-match.luac",
+      "bytes": 3138,
+      "sha256": "ffd6111a0a99c013cb8dd964e7ce45e2622dd901ace1f070828dd2bd23269ca0"
+    },
+    {
+      "path": "lib/cli-parser.luac",
+      "bytes": 6388,
+      "sha256": "a3ac8effcc41c8076f49a8277417af091d9510d897fe004ec91d428970db35aa"
+    },
+    {
+      "path": "lib/cli.luac",
+      "bytes": 8083,
+      "sha256": "8868817a9b29d836d41fd4f5f4f134d3edba60236daf0461e08e575f059945a7"
+    },
+    {
+      "path": "lib/color.luac",
+      "bytes": 7623,
+      "sha256": "767a9bc167be27721116d6207e7ce9c4e8615bd769fd4330ee72a4ff00968aa1"
+    },
+    {
+      "path": "lib/common.luac",
+      "bytes": 19589,
+      "sha256": "0c8826d0fe42ab2d7558e08b4acba5e80271ad0f88c8808a16fb86fbc322a969"
+    },
+    {
+      "path": "lib/compile.luac",
+      "bytes": 31565,
+      "sha256": "3c1dc7befa74f665ee0b850a2092d43248b2eef05aa58fe29b520840e4f45eba"
+    },
+    {
+      "path": "lib/engine_module.luac",
+      "bytes": 28171,
+      "sha256": "34d0791bd7516694d1d668354fc89eaa0ae8e3c0749f06176c898364e12d356a"
+    },
+    {
+      "path": "lib/environment.luac",
+      "bytes": 5896,
+      "sha256": "d14f4b5e408b6cf93378d100ae831beee77fd8ad8c14011f131591974744c34c"
+    },
+    {
+      "path": "lib/expand.luac",
+      "bytes": 23381,
+      "sha256": "00785a9698effa81ad74693b6c337896ed6589191f1758b02963c6b5f0177bb9"
+    },
+    {
+      "path": "lib/expr.luac",
+      "bytes": 696,
+      "sha256": "1c5ee710dc38f636a4df96f7543b773a0a90d531ebd16addf02a24162c05c6ea"
+    },
+    {
+      "path": "lib/infix.luac",
+      "bytes": 12767,
+      "sha256": "9200e8cd106fe979e1290ae598bcbda2fd6832ca15e3d33bece98c688b8a7e75"
+    },
+    {
+      "path": "lib/init.luac",
+      "bytes": 12784,
+      "sha256": "7750221e13303c5a58d360969affa792dc51637e0d3707727700c5780bd1cfd3"
+    },
+    {
+      "path": "lib/list.luac",
+      "bytes": 8996,
+      "sha256": "a03e95102124e72adf9298ce3e0f858bdce6802f570deb859b72ef9b15d2e565"
+    },
+    {
+      "path": "lib/loadpkg.luac",
+      "bytes": 15213,
+      "sha256": "c8596c3dbba93b084df632a1bbfc558c5af8b2e29612bff0be0573a1a3573e96"
+    },
+    {
+      "path": "lib/parse.luac",
+      "bytes": 5681,
+      "sha256": "eaa95b684bbea08620a60153900b8ec020dcf5eebbe02c16ca807a241730a4a7"
+    },
+    {
+      "path": "lib/parse_core.luac",
+      "bytes": 11428,
+      "sha256": "e56528d4c76ed8530733a53596f6928af0a8326cdba14d26e05ccae07672b553"
+    },
+    {
+      "path": "lib/rcfile.luac",
+      "bytes": 3818,
+      "sha256": "64a4659aa3ca453bb31df84b0f01ff0783d8e9439bf89b129b1e4128f65c05c4"
+    },
+    {
+      "path": "lib/recordtype.luac",
+      "bytes": 11456,
+      "sha256": "303a634f872445f203eebebe01d8813e5e2e83938e1d55f2934862a6718bd073"
+    },
+    {
+      "path": "lib/repl.luac",
+      "bytes": 11103,
+      "sha256": "4e3bd928dca5d716183c2701b48479f2a7849054db4c5ac5632377b0453077da"
+    },
+    {
+      "path": "lib/strict.luac",
+      "bytes": 1561,
+      "sha256": "08e508399905247377374c86eb889c7176abacad68a8ac5dea6d8aa83cf51940"
+    },
+    {
+      "path": "lib/submodule.luac",
+      "bytes": 8513,
+      "sha256": "35d3b02594ea889c8d286dd28fd02b592610dfb39df83ba3d53f8fc53f26b406"
+    },
+    {
+      "path": "lib/thread.luac",
+      "bytes": 3143,
+      "sha256": "dc92315de35716b7ff06c728feba8270b61a935da00c8d09bf78bf46d2e1bc4b"
+    },
+    {
+      "path": "lib/trace.luac",
+      "bytes": 25726,
+      "sha256": "d835ad041483d506eec01a139780fc68d5f4cfd418360ae6a082626799aed8cc"
+    },
+    {
+      "path": "lib/ui.luac",
+      "bytes": 5725,
+      "sha256": "02303ab999b2f8bb02202ec3299e76f75121ee968f04f6cc7ce442d7ed0f75c0"
+    },
+    {
+      "path": "lib/unicode-util.luac",
+      "bytes": 1667,
+      "sha256": "0b44919641f53a670ed7e22d233004f01f0f94b064f20d232ed525548cb6c072"
+    },
+    {
+      "path": "lib/unittest.luac",
+      "bytes": 14404,
+      "sha256": "799cb5d540efdcd01e31b38433846870a0410c96a701f3d5df4e35497b935375"
+    },
+    {
+      "path": "lib/ustring.luac",
+      "bytes": 10941,
+      "sha256": "eb3af4d58ab842492bd9d6c6f8655ea2f50f145f20b6f818cf680a8ebfbf7ba0"
+    },
+    {
+      "path": "lib/util.luac",
+      "bytes": 17568,
+      "sha256": "db5591fa353fa4751043242fd3e3c8eac633181894b3ba78ac279afe26eaea93"
+    },
+    {
+      "path": "lib/violation.luac",
+      "bytes": 4745,
+      "sha256": "4872f308364302ce070a8928fd17226f825b9b64649b4f45369729f26f1239a8"
+    },
+    {
+      "path": "lib/writer.luac",
+      "bytes": 23695,
+      "sha256": "d7657293ac99aafea8ffd37e7d40d28fe3295195eba3eb708c5460df4213ffcd"
+    },
+    {
+      "path": "rpl/Unicode/Ascii.rpl",
+      "bytes": 1052,
+      "sha256": "3737cb1dc51b33f0324cd7a40f851a6fe94a2c55b9ee1802492b57b3ced61401"
+    },
+    {
+      "path": "rpl/Unicode/Block.rpl",
+      "bytes": 19765,
+      "sha256": "ad777d6d985ed4a12791b129ccd21098b402e4bbc935633ea52528332c5dc809"
+    },
+    {
+      "path": "rpl/Unicode/Category.rpl",
+      "bytes": 110470,
+      "sha256": "a7acfe54ccb835d44659d1037ee5f863418e20e1ca8939a26e842b94011b5743"
+    },
+    {
+      "path": "rpl/Unicode/GraphemeBreak.rpl",
+      "bytes": 44523,
+      "sha256": "56dfd9df520f24aa6248caa95fff6b67ec1f59814d69a8327cc7dd6946f4fec4"
+    },
+    {
+      "path": "rpl/Unicode/LineBreak.rpl",
+      "bytes": 104378,
+      "sha256": "85d13e5c30e24f1f5fd9b4221dedfcac182dddc38dfd5e645f6c7effa96cb20c"
+    },
+    {
+      "path": "rpl/Unicode/NumericType.rpl",
+      "bytes": 7414,
+      "sha256": "902f7cd836c0d192b9fbc50919ab708e181b350df3f076a29ec58ffcddc8021b"
+    },
+    {
+      "path": "rpl/Unicode/Property.rpl",
+      "bytes": 44585,
+      "sha256": "01dac054f6f44830de632838c8af60900e749c096e30acaf5a6298345a943f68"
+    },
+    {
+      "path": "rpl/Unicode/Script.rpl",
+      "bytes": 64733,
+      "sha256": "15879d8315bd2936c65a7245f350322a3cc4a4760ad02f5dd319438800bc71a5"
+    },
+    {
+      "path": "rpl/Unicode/SentenceBreak.rpl",
+      "bytes": 73747,
+      "sha256": "f5f89eb88f2bc2b75c1c6cf82c0d84455a478871abb57e868cfbca027a1353ad"
+    },
+    {
+      "path": "rpl/Unicode/WordBreak.rpl",
+      "bytes": 41311,
+      "sha256": "4a55bf908ceff034c2e6b7f0e98659c9d2af143baa80720d47b710a06d08948d"
+    },
+    {
+      "path": "rpl/all.rpl",
+      "bytes": 1411,
+      "sha256": "5ef9469e1cfa0ac88b45410958a4f9f008a250ee098e26d5a2f8d9f8260d461c"
+    },
+    {
+      "path": "rpl/builtin/prelude.rpl",
+      "bytes": 3905,
+      "sha256": "ee1a21306a1e0a09fe6bfdf68edacbc600165fd4d0b8e7360e39cf10047707fa"
+    },
+    {
+      "path": "rpl/char.rpl",
+      "bytes": 696,
+      "sha256": "24ce34ea06781eeeb9afefcae7d8891c021702ad5f147881bc5f0cd8f601b812"
+    },
+    {
+      "path": "rpl/csv.rpl",
+      "bytes": 2320,
+      "sha256": "99b5aa80ce2ec3c259fe43699db3697f4ac323d8b9be2e4945164efaa3e0f11c"
+    },
+    {
+      "path": "rpl/date.rpl",
+      "bytes": 4508,
+      "sha256": "ed25c29f6f9aa27ff79904b4bb0eba8f94c21ab2211bf81d34ccc456c5270f76"
+    },
+    {
+      "path": "rpl/id.rpl",
+      "bytes": 1768,
+      "sha256": "6533bf39ecab0869841ddfd2c8dc735682f0ce8f494e52819b5fd66bb966643e"
+    },
+    {
+      "path": "rpl/json.rpl",
+      "bytes": 4677,
+      "sha256": "850515486cc0951c02e2b166e640f3729605504dd1a1b4ae3bd01f4b9dd91b9c"
+    },
+    {
+      "path": "rpl/net.rpl",
+      "bytes": 14620,
+      "sha256": "9b77271322e82cb4112abbf3466ca802eec288656de166e445181b3495d0766d"
+    },
+    {
+      "path": "rpl/num.rpl",
+      "bytes": 2802,
+      "sha256": "7197639d5566e65fdac0e7488c86f1b46477c44d91fc48e54481c1a6d3b8f276"
+    },
+    {
+      "path": "rpl/os.rpl",
+      "bytes": 706,
+      "sha256": "808d6573551e195b58adf24a0db2999a1afb6b72d18c503418991170d1dd371a"
+    },
+    {
+      "path": "rpl/re.rpl",
+      "bytes": 1886,
+      "sha256": "fe7e1a5b3e74666819655b21bf70a6694da286e35763e723609fe837de8ec983"
+    },
+    {
+      "path": "rpl/rosie/rcfile.rpl",
+      "bytes": 1174,
+      "sha256": "a8a8b97b4ca4d51c787ea5897d1f5b6fbec83d6576e6b2227cce34500c230d55"
+    },
+    {
+      "path": "rpl/rosie/rpl_1_1.rpl",
+      "bytes": 8633,
+      "sha256": "3abfb13f68c47a2497ac582c2a0c4bd2ff3f473fe726b3b152ddef92af69c16e"
+    },
+    {
+      "path": "rpl/rosie/rpl_1_2.rpl",
+      "bytes": 9139,
+      "sha256": "ca8db38a6140e54e5f5ace09697340acbd64538c65049c6091167745af50cfad"
+    },
+    {
+      "path": "rpl/rosie/rpl_1_3.rpl",
+      "bytes": 9285,
+      "sha256": "222d99f6d8e6c0de220d21adc78da75840b9e9d29b6a0a856a1e2ba55ab59caa"
+    },
+    {
+      "path": "rpl/time.rpl",
+      "bytes": 4511,
+      "sha256": "7c99e2f1cdec493b7154e26cf6d0a6a6de261bcc31c7e96843566ec97f9ccea1"
+    },
+    {
+      "path": "rpl/ts.rpl",
+      "bytes": 3904,
+      "sha256": "48e1682a404cd55c6e5d21858fe5cce6a0bde34e7558a7a7705cd3e3eb0b4ce9"
+    },
+    {
+      "path": "rpl/ver.rpl",
+      "bytes": 2336,
+      "sha256": "11eaaca7700ef96883380bdedea0a809ca95cd522c2ed2f2a9ad6a368c47000a"
+    },
+    {
+      "path": "rpl/word.rpl",
+      "bytes": 2133,
+      "sha256": "3e376c50f57a11192189cf0a77df966a3abdbb22d02e25f785ef47abcb6734a5"
+    }
+  ],
+  "selected_system_library_files": [
+    {
+      "path": "/lib64/ld-linux-x86-64.so.2",
+      "resolved": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "bytes": 225672,
+      "sha256": "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libc.so.6",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "bytes": 1995216,
+      "sha256": "9792e3cbb541c8f44c7acf5f14f4022ea62998ecc787d326bed4d8b6547dfd92"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libm.so.6",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+      "bytes": 977112,
+      "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libdl.so.2",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libdl.so.2",
+      "bytes": 14408,
+      "sha256": "295fa521a03cd2faa99974f378c9e23dd622021ec7d32bcad4f8ea61aec8a872"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libpthread.so.0",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libpthread.so.0",
+      "bytes": 14408,
+      "sha256": "85e21f7dba0394411d00959176fd18b470e575b0b05f1f4f41e5636802ce0500"
+    }
+  ],
+  "scope": "Local source build, CLI disabled. Selected library identities are not an exhaustive loader audit or independent upstream authenticity proof."
+}

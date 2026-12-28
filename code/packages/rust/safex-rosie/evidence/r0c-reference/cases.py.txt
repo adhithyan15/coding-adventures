@@ -1,0 +1,136 @@
+"""Freeze independent finite class models before running either reference.
+
+The initial model uses authored class membership, not either SafeX frontend or
+generated regex. In particular CR singleton cases retain raw CR expectations;
+any upstream code-generation discrepancy must remain visible in observations.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+def quoted(value):
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def lit(value):
+    return {'literal': value}
+
+
+def members(value):
+    return {'members': sorted(set(value if not isinstance(value, str) else value.encode('ascii')))}
+
+
+def at(atoms, data, start):
+    cursor = start
+    for atom in atoms:
+        if 'literal' in atom:
+            value = atom['literal'].encode('utf8')
+            if data[cursor:cursor+len(value)] != value:
+                return None
+            cursor += len(value)
+        else:
+            if cursor >= len(data) or data[cursor] not in atom['members']:
+                return None
+            cursor += 1
+    return [start, cursor]
+
+
+def expected(atoms, text):
+    data = text.encode('utf8')
+    prefix = at(atoms, data, 0)
+    boundaries, cursor = [0], 0
+    for char in text:
+        cursor += len(char.encode('utf8'))
+        boundaries.append(cursor)
+    search = next((value for start in boundaries if (value := at(atoms, data, start)) is not None), None)
+    return dict(at_start=prefix, whole_text=prefix if prefix and prefix[1] == len(data) else None, search=search)
+
+
+def with_texts(pattern):
+    atoms = pattern['atoms']
+    samples = [''.join(a['literal'] if 'literal' in a else chr(a['members'][pick % len(a['members'])]) for a in atoms)
+               for pick in [0, 1, -1]]
+    texts = ['', *map(chr, range(128)), 'é', 'λ', '🙂', '漢', '\u0085', '\u00a0']
+    for sample in samples:
+        texts.extend([sample, 'x'+sample, sample+'x', 'xx'+sample+'xx', sample+sample,
+                      '\x00'+sample+'\x00', '🙂'+sample+'é', '\n'+sample+'\r\n', sample[:-1]])
+    # Prefix/suffix fixtures exercise interior choices in composed patterns.
+    for value in range(128):
+        if len(atoms) > 1:
+            text = ''.join(a['literal'] if 'literal' in a else chr(value) for a in atoms)
+            texts.append(text)
+    pattern['texts'] = [dict(text=text, expected_spans=expected(atoms, text)) for text in dict.fromkeys(texts)]
+    assert len(pattern['texts']) <= 512
+    return pattern
+
+
+def build():
+    rosie, pomsky = [], []
+    def add(out, name, source, atoms):
+        assert atoms and any('members' in a for a in atoms)
+        assert all(a.get('literal', True) for a in atoms)
+        out.append(with_texts(dict(id=name, source=source, atoms=atoms)))
+    for c in '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz':
+        add(rosie, 'single-'+str(ord(c)), '['+c+']', [members(c)])
+    for name, source, values in [
+        ('list-abc','[abc]','abc'), ('list-reversed','[cba]','abc'),
+        ('list-mixed','[_A9]','9A_'), ('list-identifier','[aZ0_]','0Z_a'),
+        ('range-digit','[0-9]',range(48,58)), ('range-upper','[A-Z]',range(65,91)),
+        ('range-lower','[a-z]',range(97,123)), ('range-A-z','[A-z]',range(65,123)),
+        ('range-Z-a','[Z-a]',range(90,98)), ('range-one-step','[a-b]','ab'),
+    ]:
+        add(rosie,name,source,[members(values)])
+    for name, source, atoms in [
+        ('raw-suffix','{[0-9] "!"}',[members('0123456789'),lit('!')]),
+        ('raw-prefix','{"id:" [A-Z]}',[lit('id:'),members(range(65,91))]),
+        ('raw-pair','{[a-f] [0-9]}',[members('abcdef'),members('0123456789')]),
+        ('raw-nested','{"x" {[a-f] [0-9]}}',[lit('x'),members('abcdef'),members('0123456789')]),
+        ('raw-trivia',' \t{[abc] " " [Z-a]}\r\n',[members('abc'),lit(' '),members(range(90,98))]),
+        ('raw-multi','{{[A-z]} "-" {[0-9]}}',[members(range(65,123)),lit('-'),members('0123456789')]),
+    ]:
+        add(rosie,name,source,atoms)
+    for n in range(128):
+        add(pomsky,f'single-{n:03}', '['+quoted(chr(n))+']', [members([n])])
+    for name, first, last in [('digit',48,57),('upper',65,90),('lower',97,122),
+                               ('A-z',65,122),('all-ascii',0,127),('LF-CR',10,13),('punctuation',34,92)]:
+        source='['+quoted(chr(first))+'-'+quoted(chr(last))+']'
+        add(pomsky,'range-'+name,source,[members(range(first,last+1))])
+    for name, value in [('abc','abc'),('duplicates','aabca'),('reversed','cba'),
+                         ('duplicate-CR','\r\r'),('CR-LF','\r\n'),('CR-X','\rX'),
+                         ('punctuation','[]^-\\"'),('NUL-X','\x00X'),('all-controls',''.join(map(chr,range(32))))]:
+        add(pomsky,'list-'+name,'['+quoted(value)+']',[members(value)])
+    for name, source, atoms in [
+        ('mixed-id',"'id:' ['A'-'Z' '0'-'9' '_']",[lit('id:'),members('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_')]),
+        ('mixed-pair',"['a'-'f'] ['0'-'9']",[members('abcdef'),members('0123456789')]),
+        ('mixed-suffix',"['0'-'9'] '!'",[members('0123456789'),lit('!')]),
+        ('mixed-unicode','"λ" [\'a\'-\'z\']',[lit('λ'),members('abcdefghijklmnopqrstuvwxyz')]),
+        ('singleton-CR-suffix','['+quoted('\r')+"] 'x'",[members([13]),lit('x')]),
+        ('singleton-CR-LF-literal','['+quoted('\r')+'] '+quoted('\n'),[members([13]),lit('\n')]),
+        ('literal-LF-singleton-CR',quoted('\n')+' ['+quoted('\r')+']',[lit('\n'),members([13])]),
+        ('mixed-control-set','['+quoted('\rX')+'] '+quoted('\n'),[members([13,88]),lit('\n')]),
+        ('overlap',"['a'-'f' 'd'-'z' 'abc']",[members('abcdefghijklmnopqrstuvwxyz')]),
+        ('trivia'," #head\n [ 'a' - 'z' ]\t'!' #tail",[members('abcdefghijklmnopqrstuvwxyz'),lit('!')]),
+    ]:
+        add(pomsky,name,source,atoms)
+    return {'rosie':rosie,'pomsky':pomsky}
+
+
+def main():
+    manifest = []
+    for frontend, patterns in build().items():
+        assert len({p['id'] for p in patterns}) == len(patterns)
+        result=dict(schema_version=1,profile=frontend+'-ascii-class-sequence-initial-membership',
+                    expectation_scope='Initial independently authored raw membership; codegen discrepancies retained separately, never silently repaired.',
+                    pattern_count=len(patterns),scope_cells=sum(len(p['texts'])*3 for p in patterns),patterns=patterns)
+        path=ROOT/(frontend+'-independent-cases.json')
+        if path.exists():raise RuntimeError('immutable fixture already exists')
+        data=(json.dumps(result,ensure_ascii=True,indent=2)+'\n').encode();path.write_bytes(data)
+        manifest.append(dict(path=path.name,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),patterns=len(patterns),scope_cells=result['scope_cells']))
+    (ROOT/'cases-manifest.json').write_text(json.dumps(dict(generator_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),files=manifest),indent=2)+'\n')
+    print(json.dumps(manifest,indent=2))
+
+
+if __name__ == '__main__':main()
