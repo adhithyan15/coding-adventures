@@ -1,0 +1,19 @@
+safex 1
+
+# Hexadecimal colour notation: CSS Color Module Level 4, section 5.2,
+# https://www.w3.org/TR/css-color-4/#hex-notation
+#
+#     #rgb   #rgba   #rrggbb   #rrggbbaa        3, 4, 6 or 8 hex digits
+#
+# Either case. Nothing else CSS calls a colour: no names, no rgb().
+
+snippet hex_colour:
+    "#"
+    either:
+        exactly 3 of hex digit
+    or:
+        exactly 4 of hex digit
+    or:
+        exactly 6 of hex digit
+    or:
+        exactly 8 of hex digit

@@ -1,0 +1,5 @@
+REM # build-tool: deps=python/csv-parser,python/rank-statistics,python/sensor-gap-task,python/test-bootstrap
+uv venv --quiet --clear --python 3.12
+uv pip install --python .venv\Scripts\python.exe pytest pytest-cov ruff --quiet
+set "PYTHONPATH=src;..\sensor-gap-task\src;..\csv-parser\src;..\rank-statistics\src;..\test-bootstrap\src"&& .venv\Scripts\python.exe -m pytest tests\ -v --cov=sensor_gap_baseline --cov-branch --cov-fail-under=95 --cov-report=term-missing
+set "PYTHONPATH=src;..\sensor-gap-task\src;..\csv-parser\src;..\rank-statistics\src;..\test-bootstrap\src"&& .venv\Scripts\python.exe -m ruff check src\ tests\

@@ -4,6 +4,9 @@ Paper: A. M. Turing, "On Computable Numbers, with an application to the
 Entscheidungsproblem". Received 28 May 1936, read 12 November 1936.
 (Year for the wayback card: 1936.)
 
+The [Adj corpus and provenance ledger](../../specs/data/papers/PROVENANCE-LEDGER.md)
+make the paper's 26 extracted claims queryable with their source spans.
+
 ## What the paper does
 
 Turing asks what it means for a number to be calculable "by finite
