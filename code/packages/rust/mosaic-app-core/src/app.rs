@@ -1,4 +1,4 @@
-//! The app core trait, and the two steps a host takes through it.
+//! The app core trait, and the steps a host takes through it.
 //!
 //! A core is a value holding the application's state. It is given events and
 //! returns slots; it is given nothing else, so it can reach no file, clock or
@@ -18,12 +18,33 @@
 //!              (any "no" on the way drops the draft)
 //! ```
 //!
-//! So a core is `Clone`, and `clone` must copy its state: a core that shares
-//! state between clones through `Rc` or `Arc` cells would defeat this.
+//! So a core is `Clone`, and `clone` must copy **all** of its state: a core
+//! that shares state between clones through `Rc` or `Arc` cells would defeat
+//! this.
+//!
+//! # Panics
+//!
+//! The seam does not catch a panic. If a step panics, only the copy has been
+//! touched, so the original core is unchanged, but the panic carries on to the
+//! caller. On `wasm32`, and in any build with `panic = "abort"`, that ends the
+//! program. A core must answer with a [`SeamError`] rather than panic.
+//!
+//! # Which caps each step judges
+//!
+//! [`start`] and [`dispatch`] take and return values, so they judge depth,
+//! values and text, not `max_bytes`. [`start_bytes`] and [`dispatch_bytes`]
+//! judge the byte caps as well.
 
 use crate::{Caps, Event, SeamError, Slots};
 
 /// Application behaviour, with no Serde and no host.
+///
+/// Two obligations the compiler cannot check:
+///
+/// - `clone` must copy **all** state. `Rc` or `Arc` cells shared between
+///   clones defeat the rollback of a refused step.
+/// - No method should panic. The seam does not catch it: the original core is
+///   left unchanged, but on `wasm32` a panic is an abort.
 pub trait AppCore: Clone {
     /// The slots of a newly created app.
     fn start(&mut self) -> Result<Slots, SeamError>;

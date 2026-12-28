@@ -6,9 +6,9 @@ mod counter;
 
 use counter::Counter;
 use mosaic_app_core::{
-    check_value, decode_event, decode_slots, decode_value, dispatch, dispatch_bytes, encode_slots,
-    encode_value, start, start_bytes, AppCore, Caps, Event, JsonNumber, JsonValue, Limits,
-    SeamError, Slots, DEPTH_CEILING,
+    check_value, decode_event, decode_slots, decode_value, dispatch, dispatch_bytes, encode_event,
+    encode_slots, encode_value, start, start_bytes, AppCore, Caps, Event, JsonNumber, JsonValue,
+    Limits, SeamError, Slots, DEPTH_CEILING,
 };
 
 const ADD: &[u8] = br#"{"name":"onAdd","payload":{"value":"41"}}"#;
@@ -236,6 +236,63 @@ fn numbers_without_a_canonical_form_cannot_be_sent() {
         decode_slots(b"1", &Limits::SLOTS),
         Err(SeamError::NotAnObject)
     );
+}
+
+/// A value nested far past any cap, built in memory. Anything that recursed
+/// through it before judging its depth (a clone, say) would overflow the
+/// test thread's stack and abort the run.
+fn very_deep() -> JsonValue {
+    (0..1_000_000).fold(JsonValue::Null, |inner, _| JsonValue::Array(vec![inner]))
+}
+
+#[test]
+fn a_very_deep_value_built_in_memory_is_too_deep_not_a_crash() {
+    let event = Event::new("onReset", very_deep()).unwrap();
+    assert_eq!(event.check(&Limits::EVENT), Err(SeamError::TooDeep));
+    assert_eq!(
+        encode_event(&event, &Limits::EVENT),
+        Err(SeamError::TooDeep)
+    );
+    assert_eq!(
+        dispatch(&mut Counter::default(), &event, &Caps::default()),
+        Err(SeamError::TooDeep)
+    );
+    let mut slots = Slots::new();
+    slots.set("deep", very_deep()).unwrap();
+    assert_eq!(slots.check(&Limits::SLOTS), Err(SeamError::TooDeep));
+    assert_eq!(
+        encode_slots(&slots, &Limits::SLOTS),
+        Err(SeamError::TooDeep)
+    );
+    // `JsonValue` drops recursively, so these two are leaked on purpose.
+    std::mem::forget(event);
+    std::mem::forget(slots);
+}
+
+#[test]
+fn encoding_an_object_by_reference_matches_encoding_it_as_a_value() {
+    let mut slots = Slots::new();
+    slots.set("b", vec!["\"\n", "é"]).unwrap();
+    slots.set("a", 1.5).unwrap();
+    let as_value = JsonValue::Object(vec![
+        ("a".into(), 1.5.into()),
+        ("b".into(), vec!["\"\n", "é"].into()),
+    ]);
+    for max_bytes in 0..64 {
+        for max_depth in 0..4 {
+            let limits = Limits {
+                max_bytes,
+                max_depth,
+                ..Limits::SLOTS
+            };
+            assert_eq!(
+                encode_slots(&slots, &limits),
+                encode_value(&as_value, &limits),
+                "{limits:?}"
+            );
+        }
+    }
+    assert_eq!(encode_slots(&Slots::new(), &Limits::SLOTS).unwrap(), b"{}");
 }
 
 /// A core that mutates first and fails afterwards, or answers with more than

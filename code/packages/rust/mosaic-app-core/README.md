@@ -67,8 +67,17 @@ impl AppCore for Counter {
 - **Caps.** `Limits::EVENT` (16 KiB, depth 8) and `Limits::SLOTS` (256 KiB,
   depth 16), with value and text budgets. The application boundary may pass
   others; depth never exceeds 64.
+- **Byte caps.** `start_bytes`, `dispatch_bytes` and the `decode_`/`encode_`
+  functions judge `max_bytes`. `start` and `dispatch` take values and do not.
 - **Atomic steps.** A step runs on a clone of the core, kept only if the step
-  succeeds and its slots are within the caps. `clone` must copy the state.
+  succeeds and its slots are within the caps. `clone` must copy all state:
+  `Rc` or `Arc` cells shared between clones defeat the rollback.
+- **Panics are not caught.** A panicking step leaves the original core
+  unchanged, but the panic reaches the caller, and on `wasm32` it is an abort.
+  Answer with a `SeamError` instead.
+- **Names.** The name rule covers event and slot names only. Keys nested
+  inside a value, `__proto__` included, are accepted, so a web host that
+  copies objects by assignment must guard against them.
 - **Errors quote nothing.** `SeamError` is a closed list; a core's own refusal
   is a `&'static str`.
 

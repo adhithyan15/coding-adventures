@@ -34,6 +34,14 @@ fn unquote(key: &str) -> String {
     key.trim().trim_matches(['"', '\'']).to_owned()
 }
 
+/// Whether a TOML key names a table of shipped dependencies.
+fn is_table(key: &str) -> bool {
+    matches!(
+        unquote(key).as_str(),
+        "dependencies" | "build-dependencies" | "build_dependencies"
+    )
+}
+
 /// Read the shipped dependencies out of a manifest. This reads the subset of
 /// TOML that manifests use; an entry written some other way has no `path`
 /// here and so fails rule 2 rather than slipping through.
@@ -43,6 +51,9 @@ fn dependencies(manifest: &str) -> Vec<Dependency> {
     // `Some(true)`: inside `[dependencies]`. `Some(false)`: inside
     // `[dependencies.<key>]`, whose lines describe the last entry.
     let mut section: Option<bool> = None;
+    // Before the first header, or under `[target...]`, a dotted key can name
+    // a dependency table by itself.
+    let mut open_table = true;
     for line in manifest.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -50,12 +61,8 @@ fn dependencies(manifest: &str) -> Vec<Dependency> {
         if let Some(header) = line.strip_prefix('[') {
             let header = header.split(']').next().unwrap_or_default();
             let parts: Vec<&str> = header.split('.').map(str::trim).collect();
-            let table = parts.iter().position(|part| {
-                matches!(
-                    *part,
-                    "dependencies" | "build-dependencies" | "build_dependencies"
-                )
-            });
+            open_table = parts.first() == Some(&"target");
+            let table = parts.iter().position(|part| is_table(part));
             section = table.map(|index| match parts.get(index + 1) {
                 None => true,
                 Some(key) => {
@@ -71,6 +78,16 @@ fn dependencies(manifest: &str) -> Vec<Dependency> {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
+        // `dependencies.serde = "1"` and `dependencies = { ... }` are legal
+        // TOML that no manifest here uses, so they are refused outright: an
+        // entry with no path fails rule 2 whatever it names.
+        if section.is_none() && open_table && key.split('.').any(|part| is_table(part.trim())) {
+            found.push(Dependency {
+                key: unquote(key),
+                ..Dependency::default()
+            });
+            continue;
+        }
         match section {
             Some(true) => found.push(Dependency {
                 key: unquote(key.split('.').next().unwrap_or_default()),
@@ -165,6 +182,11 @@ fn negative_control_the_scan_sees_serde_however_it_is_written() {
         "[target.'cfg(unix)'.dependencies]\nserde = \"1\"\n",
         "[build-dependencies]\n\"serde\" = \"1\"\n",
         "[dependencies]\nlibc = \"0.2\"\n",
+        "dependencies.serde = \"1\"\n",
+        "dependencies = { serde = { version = \"1\", path = \"../x\" } }\n",
+        "build-dependencies.serde.version = \"1\"\n",
+        "target.'cfg(unix)'.dependencies.serde = \"1\"\n",
+        "[target.'cfg(unix)']\ndependencies.serde = \"1\"\n",
     ] {
         let found = dependencies(manifest);
         assert_eq!(found.len(), 1, "{manifest:?}");

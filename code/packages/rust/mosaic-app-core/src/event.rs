@@ -6,7 +6,8 @@
 //!   {"name": "onChange", "payload": {"value": "CODE39"}}
 //! ```
 
-use crate::wire::{decode_value, encode_value};
+use crate::limits::check_object;
+use crate::wire::{decode_value, encode_object};
 use crate::{is_name, Limits, SeamError};
 use coding_adventures_bounded_json::JsonValue;
 
@@ -75,19 +76,13 @@ impl Event {
         Ok(text)
     }
 
-    /// The wire form as a value: the envelope is what the caps apply to, so
-    /// an event is within them exactly when its bytes are.
-    fn to_value(&self) -> JsonValue {
-        JsonValue::Object(vec![
-            ("name".to_owned(), JsonValue::String(self.name.clone())),
-            ("payload".to_owned(), self.payload.clone()),
-        ])
-    }
-
     /// Judge the event against the depth, value and text caps without
-    /// serializing it: for a host that hands over values, not bytes.
+    /// serializing or copying it: for a host that hands over values, not
+    /// bytes. The caps apply to the envelope, so an event is within them
+    /// exactly when its bytes are. `max_bytes` is not judged.
     pub fn check(&self, limits: &Limits) -> Result<(), SeamError> {
-        crate::check_value(&self.to_value(), limits)
+        let name = JsonValue::String(self.name.clone());
+        check_object([("name", &name), ("payload", &self.payload)], limits)
     }
 }
 
@@ -114,5 +109,6 @@ pub fn decode_event(bytes: &[u8], limits: &Limits) -> Result<Event, SeamError> {
 
 /// Write an event in its wire form.
 pub fn encode_event(event: &Event, limits: &Limits) -> Result<Vec<u8>, SeamError> {
-    encode_value(&event.to_value(), limits)
+    let name = JsonValue::String(event.name.clone());
+    encode_object([("name", &name), ("payload", &event.payload)], limits)
 }

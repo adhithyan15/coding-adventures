@@ -106,6 +106,35 @@ pub fn check_value(value: &JsonValue, limits: &Limits) -> Result<(), SeamError> 
     walk(value, 0, &mut budget)
 }
 
+/// [`check_value`] for an object whose members the caller holds by reference:
+/// the envelope of an event, or a slot map. The object is charged here and its
+/// values are walked at depth 1, so nothing has to be copied into a
+/// [`JsonValue`] first. A copy would recurse through the whole value before
+/// its depth had been judged (CWE-674).
+///
+/// The caller guarantees that the member names are distinct.
+pub(crate) fn check_object<'a>(
+    members: impl IntoIterator<Item = (&'a str, &'a JsonValue)>,
+    limits: &Limits,
+) -> Result<(), SeamError> {
+    let mut budget = Budget {
+        values: limits.max_values,
+        text: limits.max_text_bytes,
+        depth: limits.depth(),
+    };
+    budget.values = budget
+        .values
+        .checked_sub(1)
+        .ok_or(SeamError::TooManyValues)?;
+    if budget.depth == 0 {
+        return Err(SeamError::TooDeep);
+    }
+    members.into_iter().try_for_each(|(name, member)| {
+        budget.text(name.len())?;
+        walk(member, 1, &mut budget)
+    })
+}
+
 fn walk(value: &JsonValue, depth: usize, budget: &mut Budget) -> Result<(), SeamError> {
     budget.values = budget
         .values

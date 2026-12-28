@@ -9,3 +9,6 @@ The Serde-free seam for Mosaic app cores.
   so a refusal leaves it unchanged.
 - A test scans the manifests and fails if Serde, or any dependency without a
   path, enters the closure.
+- Byte caps hold on the byte forms; `start` and `dispatch` judge depth, values
+  and text. Encoding and checking walk by reference, so a very deep value built
+  in memory is `TooDeep` and is not copied first. Panics are not caught.

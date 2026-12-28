@@ -6,7 +6,8 @@
 //!   {"encoded-text": "*AB*", "has-error": false}
 //! ```
 
-use crate::wire::{decode_value, encode_value};
+use crate::limits::check_object;
+use crate::wire::{decode_value, encode_object};
 use crate::{is_name, Limits, SeamError};
 use coding_adventures_bounded_json::JsonValue;
 use std::collections::BTreeMap;
@@ -41,20 +42,16 @@ impl Slots {
         self.0.iter().map(|(name, value)| (name.as_str(), value))
     }
 
-    /// The wire form as a value.
-    fn to_value(&self) -> JsonValue {
-        JsonValue::Object(
-            self.0
-                .iter()
-                .map(|(name, value)| (name.clone(), value.clone()))
-                .collect(),
-        )
+    /// The members of the wire object, by reference.
+    fn members(&self) -> impl Iterator<Item = (&str, &JsonValue)> + Clone {
+        self.0.iter().map(|(name, value)| (name.as_str(), value))
     }
 
     /// Judge the slots against the depth, value and text caps without
-    /// serializing them: for a host that takes values, not bytes.
+    /// serializing or copying them: for a host that takes values, not bytes.
+    /// `max_bytes` is not judged.
     pub fn check(&self, limits: &Limits) -> Result<(), SeamError> {
-        crate::check_value(&self.to_value(), limits)
+        check_object(self.members(), limits)
     }
 }
 
@@ -72,5 +69,5 @@ pub fn decode_slots(bytes: &[u8], limits: &Limits) -> Result<Slots, SeamError> {
 
 /// Write slots in their wire form.
 pub fn encode_slots(slots: &Slots, limits: &Limits) -> Result<Vec<u8>, SeamError> {
-    encode_value(&slots.to_value(), limits)
+    encode_object(slots.members(), limits)
 }
