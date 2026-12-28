@@ -2512,7 +2512,7 @@
         "path": "code/packages/rust/test-bootstrap/src/fuzz.rs",
         "historical_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
         "comparison_base_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
-        "reviewed_current_blob_oid": "cd28e52c4f94079912b5bb9048016739c691cd6f",
+        "reviewed_current_blob_oid": "2af3f0da64c33791116a75917af89bc99f854420",
         "reason": "#22882 Rust fuzz engine: guarded budgets (iteration/time/input-size caps) for IIR pipeline fuzzing; #22650 adds hang witnesses and private inputs to the same guarded runner"
       },
       {
@@ -2645,14 +2645,14 @@
         "path": "code/packages/rust/test-bootstrap/src/pbt.rs",
         "historical_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
         "comparison_base_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
-        "reviewed_current_blob_oid": "01791253b978f2d1686ca452fef6b3d57b2e3d9e",
+        "reviewed_current_blob_oid": "980d1dbb5fbda9b7945232ba03963ceb9b872033",
         "reason": "VER05 section 5.3: Rust property budgets honoured by every entry point, and check_property_with step and deadline timeouts (#22650)"
       },
       {
         "path": "code/scripts/validate_dsp_filter_assurance_inventory.py",
         "historical_blob_oid": null,
         "comparison_base_blob_oid": "d209f13418af5fb17b582b7c78989dc5416a84f9",
-        "reviewed_current_blob_oid": "5cb5493732ae68b7b25e63c206c3003bfa068311",
+        "reviewed_current_blob_oid": "9fb3ab8216071429950c9ff81639313a781e08d4",
         "reason": "AF-04c1 committed-HEAD source-drift checker"
       }
     ]

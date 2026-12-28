@@ -26,7 +26,7 @@ EXPECTED_SOURCE_MIGRATIONS = {
     "code/packages/rust/test-bootstrap/src/fuzz.rs": (
         "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
         "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
-        "cd28e52c4f94079912b5bb9048016739c691cd6f",
+        "2af3f0da64c33791116a75917af89bc99f854420",
         "#22882 Rust fuzz engine: guarded budgets (iteration/time/input-size caps) for IIR pipeline fuzzing; #22650 adds hang witnesses and private inputs to the same guarded runner",
     ),
     "code/packages/python/test-bootstrap/src/coding_adventures_test_bootstrap/fuzz.py": (
@@ -140,7 +140,7 @@ EXPECTED_SOURCE_MIGRATIONS = {
     "code/packages/rust/test-bootstrap/src/pbt.rs": (
         "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
         "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
-        "01791253b978f2d1686ca452fef6b3d57b2e3d9e",
+        "980d1dbb5fbda9b7945232ba03963ceb9b872033",
         "VER05 section 5.3: Rust property budgets honoured by every entry point, and check_property_with step and deadline timeouts (#22650)",
     ),
 }
