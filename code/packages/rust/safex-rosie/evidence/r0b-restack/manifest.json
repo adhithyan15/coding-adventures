@@ -1,0 +1,199 @@
+{
+  "source_commit": "58207bfa240d572f9b2fb946d589c535251ca0c0",
+  "source_tree": "905b6336a1f56148ecaa45c1ea5bfb89805ce073",
+  "scope": "Finite restack source and functional qualification; historical coverage untouched, no new coverage/native timing claim. Scripts retained as inert text.",
+  "files": [
+    {
+      "path": "restack-proof.json",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/restack-proof.json",
+      "sha256": "8be4049815be05e0d85943570100eb75aec601bfba906ad0b4c3a3c02d199a16",
+      "bytes": 1842,
+      "expanded_sha256": "8be4049815be05e0d85943570100eb75aec601bfba906ad0b4c3a3c02d199a16",
+      "expanded_bytes": 1842
+    },
+    {
+      "path": "restack-started.json",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/restack-started.json",
+      "sha256": "264e0210272c48cfbdbeb6b6efc7a10c4ca0eb395b870efaac57b817c2d58a9e",
+      "bytes": 1547,
+      "expanded_sha256": "264e0210272c48cfbdbeb6b6efc7a10c4ca0eb395b870efaac57b817c2d58a9e",
+      "expanded_bytes": 1547
+    },
+    {
+      "path": "qualification-identity.json",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/qualification-identity.json",
+      "sha256": "95551d7766dbe7688b340d9a08bccf581e02f49cfbfab5471394a87a263c392a",
+      "bytes": 5229,
+      "expanded_sha256": "95551d7766dbe7688b340d9a08bccf581e02f49cfbfab5471394a87a263c392a",
+      "expanded_bytes": 5229
+    },
+    {
+      "path": "historical-coverage-preservation.json",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/historical-coverage-preservation.json",
+      "sha256": "6de11e7b22794263f93a11a522a4c0d397154a2e88e1561ce8896a99ec086297",
+      "bytes": 5045,
+      "expanded_sha256": "6de11e7b22794263f93a11a522a4c0d397154a2e88e1561ce8896a99ec086297",
+      "expanded_bytes": 5045
+    },
+    {
+      "path": "parent-latest.json",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/parent-latest.json",
+      "sha256": "d064d6f8a52e3608cdbdc468c5d5e4582213b6723183f7b3f4f7530a1f80f3d5",
+      "bytes": 1283,
+      "expanded_sha256": "d064d6f8a52e3608cdbdc468c5d5e4582213b6723183f7b3f4f7530a1f80f3d5",
+      "expanded_bytes": 1283
+    },
+    {
+      "path": "current-head-leaf-checks.json",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/current-head-leaf-checks.json",
+      "sha256": "900657d899fb4d40a408d4340623cc1ec757f5646f7351bda6c6a666765db186",
+      "bytes": 13302,
+      "expanded_sha256": "900657d899fb4d40a408d4340623cc1ec757f5646f7351bda6c6a666765db186",
+      "expanded_bytes": 13302
+    },
+    {
+      "path": "child-own-before.diff.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/child-own-before.diff",
+      "sha256": "bae26bedfc7179c3ca5d7324acf0308916382e8b980d30cd1ebe9915874668d8",
+      "bytes": 245494,
+      "expanded_sha256": "69c421f1759ead6e735dec267f7c5f38e733906fa1be345a4c38dd7c84cd1d78",
+      "expanded_bytes": 3001003
+    },
+    {
+      "path": "child-own-after.diff.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/child-own-after.diff",
+      "sha256": "16e2854e7ca18ba8ef7e0d4404cb8f356b556679f66aa9dcf3826f892285a0d6",
+      "bytes": 245496,
+      "expanded_sha256": "ae487bd35c99d48a2f0033b1c3fc33ec6d8958cfc4708605b2c4f517be7242a9",
+      "expanded_bytes": 3001003
+    },
+    {
+      "path": "apply.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/apply.log",
+      "sha256": "2740dbc33facce80c246482f1db10a783b9ba1ca0ff7342f8a73e73c357b8514",
+      "bytes": 1066,
+      "expanded_sha256": "e26fa56c6c74068c1b76ad2d11242e21a60817c32636bac61be83406b8fefee2",
+      "expanded_bytes": 2206
+    },
+    {
+      "path": "apply-initial-snapshot.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/apply-initial-snapshot.log",
+      "sha256": "c3d3aa90985a2a4e9902d058a2751b2258111817247a6723346ae9e11776310a",
+      "bytes": 228,
+      "expanded_sha256": "7d3af309e1c3332a33c4e05d6b1e7390e871058478085e69b7cdfe08795e346f",
+      "expanded_bytes": 487
+    },
+    {
+      "path": "build.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/build.log",
+      "sha256": "8a77e73ac1c6a281ed4dea174fafd74d011015b9cb49c96ef37e5a358c6553b0",
+      "bytes": 1533,
+      "expanded_sha256": "bcd18e4ea4b9f70a3020e407f48b389007dbebd505902065553938d2034742d5",
+      "expanded_bytes": 4999
+    },
+    {
+      "path": "fmt.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/fmt.log",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "bytes": 20,
+      "expanded_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expanded_bytes": 0
+    },
+    {
+      "path": "fmt-initial-workspace-partial.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/fmt-initial-workspace-partial.log",
+      "sha256": "02f83d26578e14e4ea5a9d6e240562da68e7e8d5c35dc3d10fd68ddadd86c174",
+      "bytes": 795633,
+      "expanded_sha256": "cc967a638e22ec5ce9c2a5d7701a60e8fb55a18f80c9e63d14cccba578449b44",
+      "expanded_bytes": 5760615
+    },
+    {
+      "path": "clippy.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/clippy.log",
+      "sha256": "0a48725973b50afe9c07872a7fafc48568c0ead78aff6304bf8d33c317017854",
+      "bytes": 386,
+      "expanded_sha256": "12e8527d8d047675b9bf7ea7795de51dbfc0d8aedc683d763cdb92d81c0b8190",
+      "expanded_bytes": 1598
+    },
+    {
+      "path": "shipping-lib.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/shipping-lib.log",
+      "sha256": "73afbe12207d248e994df78888cf66c122b90f51f01eeead7432aa418381beed",
+      "bytes": 251,
+      "expanded_sha256": "713f407c739b396c9402b7125545fb5b5e42d3045a4ea5a73b2b052775e8b008",
+      "expanded_bytes": 1050
+    },
+    {
+      "path": "dependencies.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/dependencies.log",
+      "sha256": "6622ba14dbd172ebc725476ad71a80741fecc8a0f25b5f184b5e823a5aa74518",
+      "bytes": 121,
+      "expanded_sha256": "578616cd0073a83c364561c002dd4cf22e6e65733ca1deb7563ccad039cf3f7c",
+      "expanded_bytes": 125
+    },
+    {
+      "path": "ci-s17.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/ci-s17.log",
+      "sha256": "6a3e611072978ec0254e00974fcfa51b73e09598db52862adb915d8d75043e65",
+      "bytes": 73,
+      "expanded_sha256": "ffcfb84f6ee7d4277cbe4dbe792c3f25254b6f5dccfec890903395ff68c977c7",
+      "expanded_bytes": 57
+    },
+    {
+      "path": "monkey.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/monkey.log",
+      "sha256": "b9de866c9a919fe06402b2018b241a9f07f784c08ca20476465f644b30668f4d",
+      "bytes": 95,
+      "expanded_sha256": "4d082a0e418299ba3a80506d011de996ab0d66d4304ec1283eee93a60dcda28f",
+      "expanded_bytes": 79
+    },
+    {
+      "path": "lessons.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/lessons.log",
+      "sha256": "42e14d6b8ccdd3e756252a6264b23464f2fdb8c159d42e8d9a181c58d20da943",
+      "bytes": 55,
+      "expanded_sha256": "cc2b1fb20085d1f2e6375e5053e7c12b76de62bf307c54a120fafa02e9e367f3",
+      "expanded_bytes": 35
+    },
+    {
+      "path": "source-scan.log.gz",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/source-scan.log",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "bytes": 20,
+      "expanded_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expanded_bytes": 0
+    },
+    {
+      "path": "restack.py.txt",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/restack.py",
+      "sha256": "822f5ea08ad1efde9607853ca1a275db8b8f2c609a279c2d1f1e552c78bcb01a",
+      "bytes": 9781,
+      "expanded_sha256": "822f5ea08ad1efde9607853ca1a275db8b8f2c609a279c2d1f1e552c78bcb01a",
+      "expanded_bytes": 9781
+    },
+    {
+      "path": "leaf-watch.py.txt",
+      "original_path": "/workspace/safex-work/rosie-r0b-restack/leaf-watch.py",
+      "sha256": "af0cec99c8508f95c4dc35f5dec28cedceed0746e27528646585df931b8702a2",
+      "bytes": 2275,
+      "expanded_sha256": "af0cec99c8508f95c4dc35f5dec28cedceed0746e27528646585df931b8702a2",
+      "expanded_bytes": 2275
+    },
+    {
+      "path": "independent-source-review.json",
+      "original_path": "/workspace/safex-research/rosie-r0b-restack-review/source-review-58207bfa.json",
+      "sha256": "6916c96ff1f61f448d9a2a605aa89c43f593e8b3ebd8ed5c39e65bbd34edacc6",
+      "bytes": 2255,
+      "expanded_sha256": "6916c96ff1f61f448d9a2a605aa89c43f593e8b3ebd8ed5c39e65bbd34edacc6",
+      "expanded_bytes": 2255
+    },
+    {
+      "path": "README.md",
+      "original_path": "Owned restack qualification explanation",
+      "sha256": "d5ffedc31dfb384e5f60cab41f9497c786d5f6a48bf79be582177a33bf34cfbe",
+      "bytes": 2684,
+      "expanded_sha256": "d5ffedc31dfb384e5f60cab41f9497c786d5f6a48bf79be582177a33bf34cfbe",
+      "expanded_bytes": 2684
+    }
+  ]
+}

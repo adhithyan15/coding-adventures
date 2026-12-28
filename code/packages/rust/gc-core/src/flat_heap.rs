@@ -134,8 +134,19 @@ struct FlatHeader {
     /// arena is freed together (on heap drop, or when a future compaction re-moves its
     /// live objects). Every `dealloc` site (`sweep`, `Drop`) skips arena-backed blocks.
     arena_backed: bool,
+    /// Opaque allocation class supplied by the embedding runtime.
+    class: u8,
     /// Explicit tail padding to reach exactly 32 bytes.
-    _pad: [u8; 8],
+    _pad: [u8; 7],
+}
+
+/// Metadata for a live, exact-base allocation lookup.
+///
+/// The payload pointer can be invalidated by collection or heap destruction.
+pub struct FlatAllocation {
+    pub payload: *mut u8,
+    pub size: usize,
+    pub class: u8,
 }
 
 /// Generation tag for a freshly-allocated object: the **young** generation, where
@@ -591,6 +602,12 @@ impl FlatHeap {
     ///
     /// The returned pointer is 16-byte aligned (payload alignment invariant).
     pub fn alloc(&mut self, n: usize, kind: u16) -> *mut u8 {
+        self.alloc_with_class(n, kind, 0)
+    }
+
+    /// Allocate with an opaque class that follows the object through compaction.
+    /// The class is independent of the tracing layout identified by `kind`.
+    pub fn alloc_with_class(&mut self, n: usize, kind: u16, class: u8) -> *mut u8 {
         if n == 0 {
             return ptr::null_mut();
         }
@@ -623,6 +640,7 @@ impl FlatHeap {
             // it (it is reclaimed next cycle if it dies). Outside a mark this is `false`.
             (*block).marked = self.mark_in_progress;
             (*block).kind = kind;
+            (*block).class = class;
             (*block).generation = GEN_YOUNG; // new objects are born young
         }
         self.all = block;
@@ -899,6 +917,11 @@ impl FlatHeap {
     /// validated against the live-block list before any header is read, so a
     /// bogus address yields `None` and never a read.
     pub fn payload_size_at_base(&self, addr: usize) -> Option<usize> {
+        self.allocation_at_base(addr).map(|allocation| allocation.size)
+    }
+
+    /// Resolve an exact payload address to its live allocation and class.
+    pub fn allocation_at_base(&self, addr: usize) -> Option<FlatAllocation> {
         let h = self.find_header(addr);
         // The exact-base test is the same one `classify_precise_word` uses to
         // tell a genuine reference from an interior one: the payload begins
@@ -906,8 +929,15 @@ impl FlatHeap {
         if h.is_null() || h as usize + HEADER_SIZE != addr {
             return None;
         }
-        // SAFETY: `find_header` returned a live block we own; its header is valid.
-        Some(unsafe { (*h).size })
+        // SAFETY: `find_header` returned a live block we own. Its header and the
+        // payload immediately after it belong to the same allocation.
+        Some(unsafe {
+            FlatAllocation {
+                payload: h.cast::<u8>().add(HEADER_SIZE),
+                size: (*h).size,
+                class: (*h).class,
+            }
+        })
     }
 
     /// Whether the live set has reached the threshold — i.e. a collection is due.

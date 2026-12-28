@@ -195,6 +195,12 @@
       "input": "python-version",
       "value": "3.12.16",
       "reason": "Python ABI matrix, ubuntu-latest cells: each supported CPython minor at the newest patch actions/python-versions builds for Ubuntu 26.04. Windows/macOS have no build of these security-only patches, so their cells use the last binary release (see the other entries)."
+    },
+    {
+      "file": ".github/workflows/mycin-session.yml",
+      "input": "python-version",
+      "value": "3.12.16",
+      "reason": "The pinned CPU JAX 0.4.38 / NumPy 2.2.6 medical extraction pipeline and replay fixtures were qualified on Python 3.12. Keep this experiment on its reviewed Python minor; a move to the repository Python 3.13 default needs separate numeric and replay validation."
     }
   ]
 }

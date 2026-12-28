@@ -1,0 +1,1 @@
+- Add `deregister --corrupt-revision` and `register --replace-corrupt` to repair a corrupt host record shown by `agents` (D18R R2d, #12138).

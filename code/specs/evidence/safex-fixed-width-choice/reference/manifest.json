@@ -1,0 +1,380 @@
+{
+  "schema_version": 1,
+  "source_freeze_commit": "71bfa4ed551c7a99e9358f7fcd0edeb648a3a5f3",
+  "observations": {
+    "rosie": "197bbbb854a843dd6e20c5bf806b6e83aa967b30d29930a77fcf605944b316b1",
+    "pomsky": "1a13609980dfb205cba9d584a06f3789f51c2721a06cf164f7b1a94f71c35603"
+  },
+  "files": [
+    {
+      "path": "rosie-parity.json",
+      "sha256": "c1386fa4bc3e4a10d4ed54d0b2c1a414231d5542ff1e38391f43b68ed8d58834",
+      "bytes": 267190,
+      "logical_source": "rosie-parity.json",
+      "original_sha256": "c1386fa4bc3e4a10d4ed54d0b2c1a414231d5542ff1e38391f43b68ed8d58834",
+      "original_bytes": 267190,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "pomsky-parity.json",
+      "sha256": "12ec71465269abc21de71c77b066b7ba1e5f4e107af0ed61218f8a8e2166153f",
+      "bytes": 267282,
+      "logical_source": "pomsky-parity.json",
+      "original_sha256": "12ec71465269abc21de71c77b066b7ba1e5f4e107af0ed61218f8a8e2166153f",
+      "original_bytes": 267282,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "rosie-projection-manifest.json",
+      "sha256": "74f015b680041adec8973b8ca6ff631c7d978254e91d729fdcf4890e20a619fc",
+      "bytes": 1088,
+      "logical_source": "rosie-projection-manifest.json",
+      "original_sha256": "74f015b680041adec8973b8ca6ff631c7d978254e91d729fdcf4890e20a619fc",
+      "original_bytes": 1088,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "pomsky-projection-manifest.json",
+      "sha256": "76046e22002e6b7bb8f6b3b895c85e3efe41cd35da7044c61aef48e3d8846665",
+      "bytes": 1089,
+      "logical_source": "pomsky-projection-manifest.json",
+      "original_sha256": "76046e22002e6b7bb8f6b3b895c85e3efe41cd35da7044c61aef48e3d8846665",
+      "original_bytes": 1089,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "collection-source-manifest.json",
+      "sha256": "e0c7cbfcdbc692cf2c1ac30fe4f6d899785a614a3086edf4da535a6955b2bf66",
+      "bytes": 1423,
+      "logical_source": "collection-source-manifest.json",
+      "original_sha256": "e0c7cbfcdbc692cf2c1ac30fe4f6d899785a614a3086edf4da535a6955b2bf66",
+      "original_bytes": 1423,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "collector-independent-source-review.json",
+      "sha256": "82bcf62cfd7e99045460cd330079039f2d16e426d38ca03573de169c1c096b57",
+      "bytes": 1400,
+      "logical_source": "collector-independent-source-review.json",
+      "original_sha256": "82bcf62cfd7e99045460cd330079039f2d16e426d38ca03573de169c1c096b57",
+      "original_bytes": 1400,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "reference-identities.json",
+      "sha256": "dbcebf88a0cb90a41a92db92354f2e0d6ba7e27094c9986c4a032156fe8bea50",
+      "bytes": 1460,
+      "logical_source": "reference-identities.json",
+      "original_sha256": "dbcebf88a0cb90a41a92db92354f2e0d6ba7e27094c9986c4a032156fe8bea50",
+      "original_bytes": 1460,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "matcher-identity.json",
+      "sha256": "1bbd661daf49d718bf026e2a0aa5044ed86ed9217c78f4bfa40fa0c85fc48ff8",
+      "bytes": 2317,
+      "logical_source": "matcher-identity.json",
+      "original_sha256": "1bbd661daf49d718bf026e2a0aa5044ed86ed9217c78f4bfa40fa0c85fc48ff8",
+      "original_bytes": 2317,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "cases-manifest.json",
+      "sha256": "d2af24f576d7c27952816e33cea9148d8209841ea8064ef01e2af3b901dcb844",
+      "bytes": 725,
+      "logical_source": "cases-manifest.json",
+      "original_sha256": "d2af24f576d7c27952816e33cea9148d8209841ea8064ef01e2af3b901dcb844",
+      "original_bytes": 725,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "postflight.json",
+      "sha256": "9a129ca25163e3a2ff1d6d31a7c1bf046efbfeb603ff516d17499e50b5a4cb1a",
+      "bytes": 767,
+      "logical_source": "postflight.json",
+      "original_sha256": "9a129ca25163e3a2ff1d6d31a7c1bf046efbfeb603ff516d17499e50b5a4cb1a",
+      "original_bytes": 767,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "preflight.json",
+      "sha256": "7eaec22093768d23330d493c0d991d91ec894ed239a3d76ab54aed19da44f784",
+      "bytes": 358,
+      "logical_source": "preflight.json",
+      "original_sha256": "7eaec22093768d23330d493c0d991d91ec894ed239a3d76ab54aed19da44f784",
+      "original_bytes": 358,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "collection-handoff.json",
+      "sha256": "7c693539496d047736713dea08a2520f721052985342986df2161ab53f8169cf",
+      "bytes": 2459,
+      "logical_source": "collection-handoff.json",
+      "original_sha256": "7c693539496d047736713dea08a2520f721052985342986df2161ab53f8169cf",
+      "original_bytes": 2459,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "RESULTS.md",
+      "sha256": "00992c97724c5dba9c9f4e222dd937977693be2ea43d1ddc9e2e6c8abaeac3bc",
+      "bytes": 2481,
+      "logical_source": "RESULTS.md",
+      "original_sha256": "00992c97724c5dba9c9f4e222dd937977693be2ea43d1ddc9e2e6c8abaeac3bc",
+      "original_bytes": 2481,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "COLLECTION-PREP.md",
+      "sha256": "b4a84ec21de7f5aa949481f9c48ee2029ddaed596df00b82cb7ef2f487f3058d",
+      "bytes": 3133,
+      "logical_source": "COLLECTION-PREP.md",
+      "original_sha256": "b4a84ec21de7f5aa949481f9c48ee2029ddaed596df00b82cb7ef2f487f3058d",
+      "original_bytes": 3133,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "rosie-initial.json.gz",
+      "sha256": "68140e2e28f03b5fa9e5384447547ac2ef046c8b41adffd3a52e7cd1a12d2a97",
+      "bytes": 8906,
+      "logical_source": "rosie-initial.json.gz",
+      "original_sha256": "68140e2e28f03b5fa9e5384447547ac2ef046c8b41adffd3a52e7cd1a12d2a97",
+      "original_bytes": 8906,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "pomsky-initial.json.gz",
+      "sha256": "d403db4da8d07f27887ee5121561f03ef1e0da5d37ab5fd0166232f7c1def29f",
+      "bytes": 8932,
+      "logical_source": "pomsky-initial.json.gz",
+      "original_sha256": "d403db4da8d07f27887ee5121561f03ef1e0da5d37ab5fd0166232f7c1def29f",
+      "original_bytes": 8932,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "rosie-observed.json.gz",
+      "sha256": "e7b6b356830da0ade6c0c06e6d983887ad76326a2a79ab82a0ec7987c10ccfcc",
+      "bytes": 51202,
+      "logical_source": "rosie-observed.json.gz",
+      "original_sha256": "e7b6b356830da0ade6c0c06e6d983887ad76326a2a79ab82a0ec7987c10ccfcc",
+      "original_bytes": 51202,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "pomsky-observed.json.gz",
+      "sha256": "2a32d3c056e4e3b243691641e73be7d74813453e93eb799026a824f436a9bb44",
+      "bytes": 13626,
+      "logical_source": "pomsky-observed.json.gz",
+      "original_sha256": "2a32d3c056e4e3b243691641e73be7d74813453e93eb799026a824f436a9bb44",
+      "original_bytes": 13626,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "rosie-raw-frames.json.gz",
+      "sha256": "1eca3f6cf6df60a6710042d131428c2f243e4cb769fee625c89a715df02a2cf9",
+      "bytes": 22127,
+      "logical_source": "rosie-raw-frames.json.gz",
+      "original_sha256": "1eca3f6cf6df60a6710042d131428c2f243e4cb769fee625c89a715df02a2cf9",
+      "original_bytes": 22127,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "pomsky-raw-frames.json.gz",
+      "sha256": "9c638473b24819d5165f568f859f3ee10cc9b029467037bdcb2b05307067fc5c",
+      "bytes": 8867,
+      "logical_source": "pomsky-raw-frames.json.gz",
+      "original_sha256": "9c638473b24819d5165f568f859f3ee10cc9b029467037bdcb2b05307067fc5c",
+      "original_bytes": 8867,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "historical-source/collect_choice.py.gz",
+      "sha256": "f20e84cc02f46317c36ebf341993aefa61cb15b87f74220d6999bc992484cc91",
+      "bytes": 6340,
+      "logical_source": "collect_choice.py",
+      "original_sha256": "6677e0fc46eb46474e4aae52d699afa00f8b09eccf5fcc7fe29e05cc23b56867",
+      "original_bytes": 23380,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/host.py.gz",
+      "sha256": "2d48901d5cd2d32151a6c54cdbc21d326dfe15b2e517ca7e7eab15eaa6a2f205",
+      "bytes": 1304,
+      "logical_source": "host.py",
+      "original_sha256": "fa6cadef1b462fd3484332d487705d98f84303f40c0a133859ec0c8357ec481a",
+      "original_bytes": 3337,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/project_choice.py.gz",
+      "sha256": "6a026e94e6aa425089951f6b22cf0aca9c5b56ba3308153a5221d8f0f4443be4",
+      "bytes": 2169,
+      "logical_source": "project_choice.py",
+      "original_sha256": "98de7ea5c86eae6f42ba626eb70f9c83623f6f7511b1188800629164db27ee55",
+      "original_bytes": 7265,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/matcher.rs.gz",
+      "sha256": "33800301db33892e58c5bb1aa6c9b7a9013adb50f582ba61442bd52c15918484",
+      "bytes": 1052,
+      "logical_source": "matcher.rs",
+      "original_sha256": "5f822bd9dced786de7b92a55af247d9fccf189262f2e30e4a331a6cd04975160",
+      "original_bytes": 2489,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/collector-v2-source.diff.gz",
+      "sha256": "398a20f8a38f5ab65526e706b68a095ef8aff1c9e0d17ef46edde7f87d53f793",
+      "bytes": 9009,
+      "logical_source": "collector-v2-source.diff",
+      "original_sha256": "8a372157961faadd84440cbfe4d2a0fb6b80be9f615b0893c47a39c8eef7ffc5",
+      "original_bytes": 36127,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/collection.stdout.log.gz",
+      "sha256": "20a426f078f5bd7804b03dcf3ff1c5772c013312bc664955c21a3e47794bad87",
+      "bytes": 714,
+      "logical_source": "collection.stdout.log",
+      "original_sha256": "e52dcc61ce46e8fbca86fe1ade6b984902e74aed708199e2663cbaab8423a3ed",
+      "original_bytes": 1386,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/collection.stderr.log.gz",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "bytes": 20,
+      "logical_source": "collection.stderr.log",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "original_bytes": 0,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/projection.stdout.log.gz",
+      "sha256": "855449e1b8a53410c84397d96dc75bca3dee4944f1acd414f8677e1b9175ad7e",
+      "bytes": 839,
+      "logical_source": "projection.stdout.log",
+      "original_sha256": "d0dbfb6c4de56b53ece003cf7157a16d2fc0ed65c4bedaa542c7290044d449c3",
+      "original_bytes": 1941,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/projection.stderr.log.gz",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "bytes": 20,
+      "logical_source": "projection.stderr.log",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "original_bytes": 0,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/collector-ruff.log.gz",
+      "sha256": "47f394a1497b1873bc6e6d6f9bb92aa51b990821f1ddd7770a933ffd29c456cd",
+      "bytes": 39,
+      "logical_source": "collector-ruff.log",
+      "original_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "original_bytes": 19,
+      "encoding": "gzip"
+    },
+    {
+      "path": "historical-source/collector-ruff-format.log.gz",
+      "sha256": "cbf2503f00b68a2268f9fa2069e038bafe4ce570d7224ef53044ed62613db8f5",
+      "bytes": 45,
+      "logical_source": "collector-ruff-format.log",
+      "original_sha256": "fd2299c9f1c6dc869070883e281051bfe93aacf66c1a3b0069f45b4aa410ca50",
+      "original_bytes": 25,
+      "encoding": "gzip"
+    },
+    {
+      "path": "independent-audit.py.gz",
+      "sha256": "4257030a917a58aea5d61571b1e1adc2c821faba8dd08c5a4413ee8410ecdc0d",
+      "bytes": 4145,
+      "logical_source": "audit.py",
+      "original_sha256": "c8661257b6f8657236ace6a89fa1c0ab47c5270a78a7e7b5a8159c9ce82d50a8",
+      "original_bytes": 13430,
+      "encoding": "gzip"
+    },
+    {
+      "path": "independent-raw-audit.json",
+      "sha256": "880bda338ff7ade3f8328a0c18d1824f581632ff969d370f5d488122bcee295a",
+      "bytes": 23112,
+      "logical_source": "raw-audit.json",
+      "original_sha256": "880bda338ff7ade3f8328a0c18d1824f581632ff969d370f5d488122bcee295a",
+      "original_bytes": 23112,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "source-notes/rosie-PROPOSAL.md.gz",
+      "sha256": "5987aff6263007efd8f5d403804cb0ebdc18288ffd49f6d88c8a19ab870dbec9",
+      "bytes": 4376,
+      "logical_source": "PROPOSAL.md",
+      "original_sha256": "70afc7c8d02f55e927fc013331d793137530a43035027848cfb19de87ac9fdfb",
+      "original_bytes": 9964,
+      "encoding": "gzip"
+    },
+    {
+      "path": "source-notes/rosie-source-manifest.json.gz",
+      "sha256": "829c5d770d4f8127f18397d61d3083b099da84e5e4f8e1f5764a939e6d75d2db",
+      "bytes": 773,
+      "logical_source": "source-manifest.json",
+      "original_sha256": "d5f8923cb766ec58b6b3689313f52fcef4faa8b0172bb125930d544e6925aee5",
+      "original_bytes": 2684,
+      "encoding": "gzip"
+    },
+    {
+      "path": "source-notes/pomsky-REPORT.md.gz",
+      "sha256": "4643f541127071c6812757fe1142406fa4b77c5545cdc9987c2ff976687f27b7",
+      "bytes": 4400,
+      "logical_source": "REPORT.md",
+      "original_sha256": "6de0ff0b36d1294b21b93b7be7f6a82beb33e14c886c22dcc6379ab9bb64cd58",
+      "original_bytes": 9604,
+      "encoding": "gzip"
+    },
+    {
+      "path": "source-notes/pomsky-implementation-bindings.json.gz",
+      "sha256": "bce17b6bee8feb52b22924024097b86e65d59cc9ab624be474b1c99f96191db9",
+      "bytes": 414,
+      "logical_source": "implementation-bindings.json",
+      "original_sha256": "a0ee980923dbe180185ce86519c61bf109ebbd2c8592e7161f79d1966cc61b28",
+      "original_bytes": 805,
+      "encoding": "gzip"
+    },
+    {
+      "path": "source-notes/pomsky-source-manifest.json.gz",
+      "sha256": "5715c5d8da5e8102e081bfe7d3670541f685e9b64ec5f0c2e6a798a893fcaa4a",
+      "bytes": 810,
+      "logical_source": "source-manifest.json",
+      "original_sha256": "aa62491bba353b9545d67177f48386586b52cd89e8249bf109e7f63abfc98989",
+      "original_bytes": 2428,
+      "encoding": "gzip"
+    },
+    {
+      "path": "tool-metadata/0-build-identity.json",
+      "sha256": "a9d99774bc210a10ad7950ae0b7109d5c62464ff114a6aaff4650d970b7e13e0",
+      "bytes": 20189,
+      "logical_source": "/workspace/safex-research/rosie-official-v1.4.1/build-identity.json",
+      "original_sha256": "a9d99774bc210a10ad7950ae0b7109d5c62464ff114a6aaff4650d970b7e13e0",
+      "original_bytes": 20189,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "tool-metadata/3-acquisition.json",
+      "sha256": "e10ebd0e2b1f27599d91f9ccffacb2dae0df422b281aabbc37c689ea3cc41abd",
+      "bytes": 1638,
+      "logical_source": "/workspace/safex-research/pomsky-official-v0.12.0/acquisition.json",
+      "original_sha256": "e10ebd0e2b1f27599d91f9ccffacb2dae0df422b281aabbc37c689ea3cc41abd",
+      "original_bytes": 1638,
+      "encoding": "unchanged"
+    },
+    {
+      "path": "tool-metadata/4-matcher-identity.json",
+      "sha256": "1bbd661daf49d718bf026e2a0aa5044ed86ed9217c78f4bfa40fa0c85fc48ff8",
+      "bytes": 2317,
+      "logical_source": "/workspace/safex-research/nonliteral-parity/matcher-identity.json",
+      "original_sha256": "1bbd661daf49d718bf026e2a0aa5044ed86ed9217c78f4bfa40fa0c85fc48ff8",
+      "original_bytes": 2317,
+      "encoding": "unchanged"
+    }
+  ],
+  "scope": "Finite synthetic upstream reference and independent raw/projection audit. Historical executed source bytes are inert gzip members; no native executable/library/rlib/profiler binary is shipped. No SafeX choice implementation, full-language/capture-tree/usage/performance/safety-proof/publication claim."
+}
