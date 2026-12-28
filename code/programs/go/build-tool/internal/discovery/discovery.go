@@ -46,6 +46,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/buildfile"
 )
 
 // Package represents a discovered package in the monorepo. Each package has
@@ -70,7 +72,31 @@ type Package struct {
 	// under packages/rust/** whose own tests shell out to a `java`/`javac`
 	// process needs the Java CI toolchain even though its own bucket
 	// language is "rust".
+	Root string // Directory BUILD files are confined to; "" means Path
 }
+
+// ReadBuildFile reads one of the package's BUILD files through the shared,
+// confined and bounded reader.
+func (p Package) ReadBuildFile(path string) ([]byte, error) {
+	root := p.Root
+	if root == "" {
+		root = p.Path
+	}
+	return buildfile.ReadPath(root, path)
+}
+
+// BuildFileError reports a BUILD file that could not be read. Path is the
+// stable repository-relative identity.
+type BuildFileError struct {
+	Path string
+	Err  error
+}
+
+func (e *BuildFileError) Error() string {
+	return "reading BUILD file " + e.Path + ": " + e.Err.Error()
+}
+
+func (e *BuildFileError) Unwrap() error { return e.Err }
 
 // DuplicatePackageIdentityError reports two or more package directories that
 // normalize to one graph identity. Paths are stable repository-relative
@@ -159,12 +185,16 @@ func IsSkippedDirectory(name string) bool {
 // inert lines here — once, for every platform — is safe (they did nothing
 // on Unix) and fixes Windows without editing the 20+ BUILD files that carry
 // this leftover convention.
-func readLines(filepath string) []string {
-	data, err := os.ReadFile(filepath)
+func readLines(path string) []string {
+	data, err := buildfile.ReadPath(filepath.Dir(path), path)
 	if err != nil {
 		return nil
 	}
+	return ParseLines(data)
+}
 
+// ParseLines returns the command lines of a BUILD file's content.
+func ParseLines(data []byte) []string {
 	var lines []string
 	for _, line := range strings.Split(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -476,32 +506,36 @@ func fileExists(path string) bool {
 // The recursion stops at BUILD files: once we find a package, we don't
 // look inside it for sub-packages. This keeps the model simple — a
 // package is a leaf in the directory tree.
-func walkDirs(directory string, packages *[]Package) {
-	walkDirsForPlatform(directory, runtime.GOOS, packages)
+func walkDirs(directory string, packages *[]Package) error {
+	return walkDirsForPlatform(directory, directory, runtime.GOOS, packages)
 }
 
 // walkDirsForPlatform is walkDirs as seen from the named OS: a directory is a
 // package when GetBuildFileForPlatform(directory, goos) finds a file.
-func walkDirsForPlatform(directory, goos string, packages *[]Package) {
+//
+// root is where the walk started: no BUILD file may lead outside it. A BUILD
+// file that cannot be read is an error, so that no package is silently empty.
+func walkDirsForPlatform(root, directory, goos string, packages *[]Package) error {
 	// Check if this directory's name is in the skip list.
 	dirName := filepath.Base(directory)
 	if skipDirs[dirName] {
-		return
+		return nil
 	}
 
 	buildFile := GetBuildFileForPlatform(directory, goos)
 
 	if buildFile != "" {
 		// This directory is a package. Read the BUILD commands and register it.
-		commands := readLines(buildFile)
+		data, err := buildfile.ReadPath(root, buildFile)
+		if err != nil {
+			return &BuildFileError{Path: repositoryPackagePath(root, buildFile), Err: err}
+		}
+		commands := ParseLines(data)
 		language := inferLanguage(directory)
 		name := inferPackageName(directory, language)
 
 		// Read raw BUILD content for Starlark detection.
-		rawContent := ""
-		if data, err := os.ReadFile(buildFile); err == nil {
-			rawContent = string(data)
-		}
+		rawContent := string(data)
 
 		*packages = append(*packages, Package{
 			Name:            name,
@@ -510,22 +544,26 @@ func walkDirsForPlatform(directory, goos string, packages *[]Package) {
 			Language:        language,
 			BuildContent:    rawContent,
 			ExtraToolchains: parseExtraToolchains(rawContent),
+			Root:            root,
 		})
-		return
+		return nil
 	}
 
 	// Not a package — list all subdirectories and recurse into each one.
 	entries, err := os.ReadDir(directory)
 	if err != nil {
-		return
+		return nil
 	}
 
 	for _, entry := range entries {
 		if entry.IsDir() {
 			subdirPath := filepath.Join(directory, entry.Name())
-			walkDirsForPlatform(subdirPath, goos, packages)
+			if err := walkDirsForPlatform(root, subdirPath, goos, packages); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 // DiscoverPackages recursively walks the directory tree starting from root,
@@ -536,7 +574,9 @@ func walkDirsForPlatform(directory, goos string, packages *[]Package) {
 // parameter should typically be the "code/" directory inside the repo.
 func DiscoverPackages(root string) ([]Package, error) {
 	var packages []Package
-	walkDirs(root, &packages)
+	if err := walkDirs(root, &packages); err != nil {
+		return nil, err
+	}
 	return finishDiscovery(root, packages)
 }
 
@@ -557,7 +597,9 @@ func DiscoverPackagesAllPlatforms(root string) ([]Package, error) {
 	var packages []Package
 	for _, goos := range order {
 		var found []Package
-		walkDirsForPlatform(root, goos, &found)
+		if err := walkDirsForPlatform(root, root, goos, &found); err != nil {
+			return nil, err
+		}
 		for _, pkg := range found {
 			if !seen[pkg.Path] {
 				seen[pkg.Path] = true

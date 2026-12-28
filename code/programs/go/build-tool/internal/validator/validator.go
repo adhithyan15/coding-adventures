@@ -27,6 +27,7 @@ import (
 	"strings"
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/buildfile"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 )
@@ -1226,7 +1227,7 @@ func luaBuildFiles(pkgPath string) []string {
 }
 
 func readBuildLines(path string) []string {
-	data, err := os.ReadFile(path)
+	data, err := buildfile.ReadPath(filepath.Dir(path), path)
 	if err != nil {
 		return nil
 	}

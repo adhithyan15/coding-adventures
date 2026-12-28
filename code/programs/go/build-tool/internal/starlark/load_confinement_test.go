@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/buildfile"
 )
 
 // confinedRepo makes <tmp>/repo, with secret.star beside it, outside.
@@ -123,7 +125,7 @@ func TestReadRepositoryFileRefusals(t *testing.T) {
 		"missing file":   {root, "none.star", "none.star"},
 		"missing root":   {filepath.Join(root, "none"), "a.star", "none"},
 	} {
-		if _, err := readRepositoryFile(c.root, c.label, 10); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := buildfile.Read(c.root, c.label, 10); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

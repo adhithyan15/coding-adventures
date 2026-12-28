@@ -89,7 +89,7 @@ func ValidateNegctlUsersDeclarePython(repoRoot string, packages []discovery.Pack
 				continue
 			}
 			path := filepath.Join(pkg.Path, name)
-			data, err := os.ReadFile(path)
+			data, err := pkg.ReadBuildFile(path)
 			if err != nil {
 				findings = append(findings, fmt.Sprintf("%s (cannot read: %v)", rel(path), err))
 				continue

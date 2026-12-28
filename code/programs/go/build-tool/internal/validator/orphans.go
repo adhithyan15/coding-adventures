@@ -79,6 +79,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/buildfile"
 )
 
 // ExemptionsFile is the repo-relative path of the exemption ledger.
@@ -507,7 +509,7 @@ func emptyBuildIn(dir string) (string, error) {
 // hasRunnableLine reports whether a BUILD file contains at least one line that
 // is neither blank nor a comment — mirroring how discovery reads it.
 func hasRunnableLine(path string) (bool, error) {
-	data, err := os.ReadFile(path)
+	data, err := buildfile.ReadPath(filepath.Dir(path), path)
 	if err != nil {
 		return false, fmt.Errorf("reading %s: %w", path, err)
 	}

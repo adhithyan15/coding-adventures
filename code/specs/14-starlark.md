@@ -1162,9 +1162,17 @@ error.
 load cycle are errors. A module does not re-export what it loaded. Loaded values
 are shared and frozen. A label must be a clean path (no `./`, `..` segments that
 collapse, doubled, trailing or backward slashes), so that one file has one cache
-key. The build tool opens a label through `os.Root`, so that neither the text
-nor a symlink can leave the repository; it reads only regular files, and at most
-the source size limit.
+key.
+
+**Reading BUILD files.** The build tool reads BUILD files and `load()`ed files
+through one reader (`internal/buildfile`): it opens through `os.Root`, so that
+neither the text nor a symlink can leave the tree; it reads only regular files,
+and at most 1 MiB. Discovery confines a BUILD file to the tree it walks and the
+evaluator to the repository. A BUILD file that cannot be read stops the run.
+
+**Shell fallback.** Only a file that does not parse as Starlark falls back to
+being read as shell. Valid Starlark whose `_targets` is not a list of dicts
+stops the run.
 
 **Resource limits** (CWE-674, CWE-834). Source size, token count, syntax and
 value nesting depth, call depth, execution steps (loop turns, calls, jumps and

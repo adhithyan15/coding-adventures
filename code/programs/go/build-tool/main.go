@@ -284,7 +284,7 @@ func overlayPlatformBuildFiles(packages []discovery.Package, goos string, strict
 		if buildFile == "" {
 			continue
 		}
-		data, err := os.ReadFile(buildFile)
+		data, err := pkg.ReadBuildFile(buildFile)
 		if err != nil {
 			if strict {
 				return nil, fmt.Errorf("reading %s BUILD file %s: %w", goos, buildFile, err)
@@ -296,7 +296,7 @@ func overlayPlatformBuildFiles(packages []discovery.Package, goos string, strict
 			map[string]string{filepath.Base(buildFile): pkg.BuildContent},
 			goos,
 		)
-		if commands := discovery.ReadLines(buildFile); len(commands) > 0 {
+		if commands := discovery.ParseLines(data); len(commands) > 0 {
 			pkg.BuildCommands = commands
 		}
 	}
@@ -1855,6 +1855,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					IsStarlark:    pe.IsStarlark,
 					DeclaredSrcs:  pe.DeclaredSrcs,
 					DeclaredDeps:  pe.DeclaredDeps,
+					Root:          repoRoot,
 				}
 
 				// Re-read the platform-appropriate BUILD file for this package.
@@ -1871,7 +1872,12 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 				if !packages[i].IsStarlark {
 					platformBuild := discovery.GetBuildFileForPlatform(packages[i].Path, runtime.GOOS)
 					if platformBuild != "" {
-						platformCmds := discovery.ReadLines(platformBuild)
+						data, err := packages[i].ReadBuildFile(platformBuild)
+						if err != nil {
+							io.WriteString(os.Stderr, "Error: "+logtext.Inert("reading BUILD file of "+packages[i].Name+": "+err.Error())+"\n")
+							return 1
+						}
+						platformCmds := discovery.ParseLines(data)
 						if len(platformCmds) > 0 {
 							packages[i].BuildCommands = platformCmds
 						}
@@ -1885,9 +1891,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 						// a comment before commands are even extracted). Re-read
 						// the platform file's raw bytes here so plan-file mode
 						// behaves identically to the normal discovery walk.
-						if data, err := os.ReadFile(platformBuild); err == nil {
-							packages[i].BuildContent = string(data)
-						}
+						packages[i].BuildContent = string(data)
 					}
 				}
 			}

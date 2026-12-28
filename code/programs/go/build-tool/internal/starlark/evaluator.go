@@ -38,14 +38,11 @@ package starlark
 import (
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 
 	interpreter "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-interpreter"
 	starlarkvm "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-vm"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/buildfile"
 )
 
 // Target represents a single build target declared in a Starlark BUILD file.
@@ -118,7 +115,7 @@ func IsStarlarkBuild(content string) bool {
 }
 
 // PanicError is a Starlark failure that must stop the run: the BUILD file, or a
-// rule it loads, could not be evaluated correctly. Value is untrusted (it can
+// rule it loads, could not be read, evaluated or understood. Value is untrusted (it can
 // quote the file): escape it before printing.
 type PanicError struct{ Value string }
 
@@ -133,53 +130,6 @@ func panicText(value any) string {
 		return v.Error()
 	}
 	return "unprintable panic value"
-}
-
-// readRepositoryFile reads one load()ed file. The label comes from a file a
-// pull request author controls, so it is confined in three ways:
-//
-//   - The file is opened through os.Root, which refuses a path that leaves the
-//     repository, lexically or through a symlink. (filepath.IsLocal alone only
-//     looks at the text: a committed "up -> .." walks straight out.)
-//   - It must be a regular file. A device never ends and a FIFO never starts.
-//   - At most maxBytes are read, however large the file claims to be.
-func readRepositoryFile(repoRoot, label string, maxBytes int) ([]byte, error) {
-	name := filepath.FromSlash(label)
-	if !filepath.IsLocal(name) {
-		return nil, errors.New("label must stay inside the repository")
-	}
-	root, err := os.OpenRoot(repoRoot)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-
-	// Looked at before opening, because opening some things has effects, and
-	// again on the open file, which may have been swapped in between.
-	notRegular := errors.New("not a regular file")
-	if info, err := root.Stat(name); err != nil {
-		return nil, err
-	} else if !info.Mode().IsRegular() {
-		return nil, notRegular
-	}
-	file, err := root.OpenFile(name, os.O_RDONLY|openNonBlocking, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil {
-		return nil, err
-	} else if !info.Mode().IsRegular() {
-		return nil, notRegular
-	}
-	data, err := io.ReadAll(io.LimitReader(file, int64(maxBytes)+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxBytes {
-		return nil, errors.New("file is larger than " + strconv.Itoa(maxBytes) + " bytes")
-	}
-	return data, nil
 }
 
 // BuildContext is the _ctx dict BUILD files and rules read (spec 15). The
@@ -221,9 +171,10 @@ func evaluateBuildFile(buildFilePath, repoRoot string, buildContext map[string]i
 		}
 	}()
 
-	content, err := os.ReadFile(buildFilePath)
+	// A BUILD file that cannot be read safely is not one to run as shell.
+	content, err := buildfile.ReadPath(repoRoot, buildFilePath)
 	if err != nil {
-		return nil, fmt.Errorf("reading BUILD file: %w", err)
+		return nil, &PanicError{Value: "reading BUILD file: " + err.Error()}
 	}
 
 	source := string(content)
@@ -231,9 +182,8 @@ func evaluateBuildFile(buildFilePath, repoRoot string, buildContext map[string]i
 	// Create a file resolver that resolves load() paths relative to repoRoot.
 	// load("code/packages/starlark/library-rules/python_library.star", "py_library")
 	// resolves to <repoRoot>/code/packages/starlark/library-rules/python_library.star
-	maxBytes := starlarkvm.DefaultLimits().MaxSourceBytes
 	fileResolver := func(label string) (string, error) {
-		data, err := readRepositoryFile(repoRoot, label, maxBytes)
+		data, err := buildfile.Read(repoRoot, label, buildfile.MaxBytes)
 		return string(data), err
 	}
 
@@ -256,9 +206,11 @@ func evaluateBuildFile(buildFilePath, repoRoot string, buildContext map[string]i
 	}
 
 	// Extract _targets from the result's variables.
+	// The file is good Starlark that declares its targets wrongly: running it
+	// as shell would hide that.
 	targets, err := extractTargets(result.Variables)
 	if err != nil {
-		return nil, fmt.Errorf("extracting targets from %s: %w", buildFilePath, err)
+		return nil, &PanicError{Value: "extracting targets from " + buildFilePath + ": " + err.Error()}
 	}
 
 	return &BuildResult{Targets: targets}, nil

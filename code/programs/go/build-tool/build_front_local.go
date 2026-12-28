@@ -23,7 +23,6 @@ package main
 // internal/pkgmeta ("BUILD fronts") and code/specs/12-build-system.md.
 
 import (
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -73,7 +72,7 @@ func clearedBuildFronts(changed []string, statuses gitdiff.ChangeStatuses, packa
 	for _, pkg := range packages {
 		entry := pkgmeta.PackageFronts{Name: pkg.Name, Dir: filepath.Base(pkg.Path), Fronts: map[string]string{}}
 		for _, name := range pkgmeta.BuildFrontNames {
-			if data, err := os.ReadFile(filepath.Join(pkg.Path, name)); err == nil {
+			if data, err := pkg.ReadBuildFile(filepath.Join(pkg.Path, name)); err == nil {
 				entry.Fronts[name] = string(data)
 			}
 		}

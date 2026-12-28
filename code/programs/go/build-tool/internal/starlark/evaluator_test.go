@@ -177,11 +177,18 @@ func TestExtractTargets(t *testing.T) {
 }
 
 func TestEvaluateTypeScriptLibraryNodeRunner(t *testing.T) {
-	repoRoot, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "..", ".."))
+	sourceRoot, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	buildFile := filepath.Join(t.TempDir(), "BUILD")
+	// A BUILD file is only read inside its repository, so this one gets a
+	// temporary repository holding a copy of the real rules.
+	repoRoot := t.TempDir()
+	rules := filepath.Join("code", "packages", "starlark")
+	if err := os.CopyFS(filepath.Join(repoRoot, rules), os.DirFS(filepath.Join(sourceRoot, rules))); err != nil {
+		t.Fatal(err)
+	}
+	buildFile := filepath.Join(repoRoot, "BUILD")
 	content := `load("code/packages/starlark/library-rules/typescript_library.star", "ts_library")
 _targets = [ts_library(name = "example", test_runner = "node")]
 `

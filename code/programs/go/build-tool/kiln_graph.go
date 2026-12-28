@@ -264,7 +264,7 @@ func kilnPackagesForPlatform(packages []discovery.Package, goos string) []discov
 		if buildFile == "" {
 			continue
 		}
-		data, err := os.ReadFile(buildFile)
+		data, err := pkg.ReadBuildFile(buildFile)
 		if err != nil {
 			continue
 		}
@@ -278,7 +278,7 @@ func kilnPackagesForPlatform(packages []discovery.Package, goos string) []discov
 		pkg.IsStarlark = false
 		pkg.DeclaredSrcs, pkg.DeclaredDeps = nil, nil
 		pkg.BuildContent = content
-		if commands := discovery.ReadLines(buildFile); len(commands) > 0 {
+		if commands := discovery.ParseLines(data); len(commands) > 0 {
 			pkg.BuildCommands = commands
 		}
 	}
