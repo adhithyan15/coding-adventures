@@ -24,6 +24,22 @@ class ValidatedCheckpoint:
     document_json: bytes
 
 
+@dataclass(frozen=True, slots=True)
+class ValidatedArtifactEnvelope:
+    """Trusted canonical envelope bytes and its checked checkpoint records."""
+
+    document_json: bytes
+    sha256: str
+    checkpoints: tuple[ValidatedCheckpoint, ValidatedCheckpoint, ValidatedCheckpoint]
+
+
+def read_validated_artifact(
+    data: bytes, *, expected_sha256: str
+) -> ValidatedArtifactEnvelope:
+    """Read one fully validated artifact after checking its outer identity."""
+    raise NotImplementedError
+
+
 def validate_checkpoint_triplet(
     checkpoints: object,
     *,

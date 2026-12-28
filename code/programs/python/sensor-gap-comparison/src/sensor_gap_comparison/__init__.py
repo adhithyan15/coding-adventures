@@ -9,9 +9,11 @@ from neural_framework import DenseNetwork
 
 from sensor_gap_comparison.artifact import (
     MAX_ARTIFACT_BYTES,
+    ValidatedArtifactEnvelope,
     ValidatedCheckpoint,
     encode_artifact,
     read_artifact,
+    read_validated_artifact,
     validate_checkpoint_triplet,
 )
 from sensor_gap_comparison.uci import run_uci374_comparison_v1
@@ -302,6 +304,7 @@ __all__ = [
     "ScoreInput",
     "ScoreSummary",
     "SeriesPlan",
+    "ValidatedArtifactEnvelope",
     "ValidatedCheckpoint",
     "UciArmReport",
     "UciCandidateAttempt",
@@ -312,6 +315,7 @@ __all__ = [
     "create_native_candidate",
     "encode_artifact",
     "read_artifact",
+    "read_validated_artifact",
     "run_panel",
     "run_uci374_comparison_v1",
     "score_errors",

@@ -10,9 +10,11 @@ import pytest
 
 from sensor_gap_comparison.artifact import (
     MAX_ARTIFACT_BYTES,
+    ValidatedArtifactEnvelope,
     ValidatedCheckpoint,
     encode_artifact,
     read_artifact,
+    read_validated_artifact,
     validate_checkpoint_triplet,
 )
 
@@ -83,6 +85,115 @@ def _accepted_wire_triplet() -> tuple[list[dict], tuple[str, str, str]]:
         envelope_bytes, expected_sha256=hashlib.sha256(envelope_bytes).hexdigest()
     )
     return envelope["checkpoints"], expected
+
+
+def _owned_envelope() -> dict:
+    """Build a small fully owned example with no source observation values."""
+    checkpoints, _ = _owned_checkpoint_triplet()
+    series_id = "owned-synthetic-development-0"
+    anchor_temperatures = [20.0, 21.0, 22.0, 19.5, 23.0, 24.0, 25.0, 26.0, 27.0]
+    anchor_humidities = [30.0, 31.0, 32.0, 33.0, 34.0, 35.0, 36.0, 37.0, 38.0]
+    neighbors = [20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 30.0, 31.0, 32.0, 33.0, 34.0, 35.0, 36.0]
+    return {
+        "artifact_version": 1,
+        "source": {
+            "comparison_identity": "uci-374/indoor-v1/real-synthetic-mixed-v1",
+            "preprocessing_identity": "sensor-gap-baseline/features-v1/population-v1/residual-v1",
+            "source_sha256": "0" * 64,
+            "wheel_sha256": "1" * 64,
+        },
+        "dataset": {
+            "dataset_id": 374,
+            "member_name": "energydata_complete.csv",
+            "member_bytes": 11_979_363,
+            "member_sha256": "2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25d",
+            "archive_sha256": "2fccf354445d886e7917620b0195db1f3e3e34d5a067a93b844694a4c561255a",
+            "citation": "Candanedo (2017), UCI DOI 10.24432/C5VC8G",
+            "article_doi": "10.1016/j.enbuild.2017.01.083",
+            "source_uri": "https://archive.ics.uci.edu/dataset/374/appliances+energy+prediction",
+            "license_uri": "https://creativecommons.org/licenses/by/4.0/",
+            "timezone": "UNKNOWN",
+            "modifications": [
+                "Canonical CSV member bytes verified before parsing.",
+                "Loaded source rows [0, 8640) in original order without rounding.",
+                "Excluded outdoor T6 and RH_6 from indoor sensor rows.",
+                "Excluded weather, appliance and lights columns from task features.",
+                "Source timestamps are naive text; timezone is unknown.",
+            ],
+        },
+        "split": {
+            "training": "train",
+            "selection": "validation",
+            "development": "development",
+        },
+        "generator": {
+            "identity": "sensor-gap-task/synthetic-v1/panel-v1",
+            "version": 1,
+        },
+        "masked_channels": ["T4", "RH_4"],
+        "feature_order": [
+            "preceding_T4",
+            "elapsed_steps",
+            "median_temperature_change",
+            "median_humidity_change",
+            "T5_change",
+            "T3_change",
+            "RH_5_change",
+            "temperature_change_mad",
+        ],
+        "feature_units": ["degC", "steps", "degC", "percent", "degC", "degC", "percent", "degC"],
+        "scaler": {"means": [0.0] * 8, "scales": [1.0] * 8},
+        "residual": {
+            "formula": "T4 - preceding_T4",
+            "anchor": "preceding_T4",
+            "unit": "degC",
+        },
+        "specimen": {
+            "family": "tanh4",
+            "arm": "synthetic",
+            "seed": 7,
+            "widths": [8, 4, 1],
+            "activations": ["tanh", "linear"],
+        },
+        "comparison": {
+            "specimen_mae_c": 0.25,
+            "family_mean_mae_c": 0.3,
+            "strongest_simple_baseline": {
+                "family": "neighbor-change",
+                "mae_c": 0.4,
+            },
+        },
+        "evaluation": {
+            "identity": "owned-synthetic-development-v1",
+            "split": "development",
+        },
+        "development_example": {
+            "series_id": series_id,
+            "gap_start_step": 48,
+            "gap_steps": 3,
+            "masked_channels": ["T4", "RH_4"],
+            "anchor": {
+                "series_id": series_id,
+                "step": 47,
+                "temperatures_c": anchor_temperatures,
+                "humidities_percent": anchor_humidities,
+            },
+            "features": [
+                {
+                    "neighbors": neighbors,
+                    "preceding_t4_c": 19.5,
+                    "elapsed_steps": index + 1,
+                }
+                for index in range(3)
+            ],
+        },
+        "checkpoints": checkpoints,
+    }
+
+
+def _owned_envelope_wire(document: dict) -> tuple[bytes, str]:
+    encoded = encode_artifact(document)
+    return encoded, hashlib.sha256(encoded).hexdigest()
 
 
 def test_encoding_is_canonical_and_readback_uses_independent_digest():
@@ -412,3 +523,37 @@ def test_tanh4_triplet_checks_numeric_types_and_step_types():
     invalid_step[0]["checkpoint"]["step"] = True
     with pytest.raises(ValueError, match="step"):
         validate_checkpoint_triplet(invalid_step, expected_sha256s=expected)
+
+
+def test_read_validated_artifact_accepts_owned_envelope_after_outer_digest():
+    encoded, digest = _owned_envelope_wire(_owned_envelope())
+    validated = read_validated_artifact(encoded, expected_sha256=digest)
+
+    assert type(validated) is ValidatedArtifactEnvelope
+    assert validated.document_json == encoded
+    assert validated.sha256 == digest
+    assert tuple(record.step for record in validated.checkpoints) == (0, 128, 256)
+
+
+def test_read_validated_artifact_rejects_outer_digest_and_schema_drift():
+    encoded, _ = _owned_envelope_wire(_owned_envelope())
+    with pytest.raises(ValueError, match="digest"):
+        read_validated_artifact(encoded, expected_sha256="0" * 64)
+
+    wrong_order = _owned_envelope()
+    wrong_order["feature_order"][0] = "elapsed_steps"
+    encoded, digest = _owned_envelope_wire(wrong_order)
+    with pytest.raises(ValueError, match="feature_order"):
+        read_validated_artifact(encoded, expected_sha256=digest)
+
+    invalid_scale = _owned_envelope()
+    invalid_scale["scaler"]["scales"][0] = 0.0
+    encoded, digest = _owned_envelope_wire(invalid_scale)
+    with pytest.raises(ValueError, match="scale"):
+        read_validated_artifact(encoded, expected_sha256=digest)
+
+    labeled_example = _owned_envelope()
+    labeled_example["development_example"]["targets"] = [19.0, 19.1, 19.2]
+    encoded, digest = _owned_envelope_wire(labeled_example)
+    with pytest.raises(ValueError, match="fields"):
+        read_validated_artifact(encoded, expected_sha256=digest)
