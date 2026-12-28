@@ -4673,3 +4673,1083 @@ eof-in-table
 |             id="outer-input"
 |       <table>
 
+#source recovery-paths.dat:228
+#data
+<!DOCTYPE x PUBLIC "-//W3C//DTD HTML 4.01 Frameset//"><TABLE>
+<TR><TR><u><CENTER></font><CENTER><TD></TD></TR><popovertarget>
+<FONT>
+<TABLE><tr></tr></TABLE>
+</P>
+<a><!--c--><font></a>
+This page contains an insanely badly-nested tag sequence.</br><area>
+#errors
+nonconforming-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-end-tag
+unexpected-p-end-tag
+unexpected-non-current-end-tag
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+unexpected-br-end-tag
+eof-in-table
+#script-on
+#document
+| <!DOCTYPE x "-//W3C//DTD HTML 4.01 Frameset//" "">
+| <html>
+|   <head>
+|   <body>
+|     <u>
+|       <center>
+|         <center>
+|     <popovertarget>
+|       <u>
+|         "
+"
+|         <font>
+|           "
+"
+|           <table>
+|             <tbody>
+|               <tr>
+|           "
+"
+|       <p>
+|         <u>
+|           <font>
+|       <u>
+|         <font>
+|           "
+"
+|           <a>
+|             <!-- c -->
+|             <font>
+|           <font>
+|             "
+This page contains an insanely badly-nested tag sequence."
+|             <br>
+|             <area>
+|     <table>
+|       "
+"
+|       <tbody>
+|         <tr>
+|         <tr>
+|           <td>
+
+#source recovery-paths.dat:229
+#data
+<tr></template><div><table><?xml version<fedistantlight><svg named-anchor="a.png 1x, b.png 2x" zoomAndPan="shipping street-address" storage-event-listener="preload" draggable/><?xml version<main><div align=center></datalist></div><frameset open><storage-event-listener><template><missing-height>
+#errors
+disallowed-processing-instruction-target
+disallowed-processing-instruction-target
+unexpected-table-start-tag
+unexpected-template-end-tag
+unexpected-foreign-start-tag-in-table
+unexpected-start-tag-in-table
+unexpected-end-tag
+unexpected-end-tag-in-table
+unexpected-start-tag-in-frameset
+unexpected-start-tag-in-frameset
+unexpected-start-tag-in-frameset
+eof-in-table
+#script-off
+#form-ancestor
+#document-fragment
+html
+#document
+| <head>
+| <frameset>
+|   open=""
+| <table>
+|   <!-- ?xml version<fedistantlight -->
+|   <!-- ?xml version<main -->
+
+#source recovery-paths.dat:230
+#data
+<p></canvas></isindex></ms><!doctype html><foreignObject></isindex>
+<td><math><mtext></kbd><p><i>
+</button><datalist><tr><td>X</div><p id=secret hidden contenteditable onselect=selectSecret()><track><div align=center></menuitem></ins></thead><hr><selectedcontent><button></h2><tbody><main id=surface onselect=selectSurface()>Surface
+#errors
+unexpected-html-start-tag-in-foreign-content
+unexpected-end-tag
+unexpected-end-tag
+unexpected-end-tag
+unexpected-doctype
+unexpected-end-tag
+unexpected-table-start-tag
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+unexpected-end-tag
+unexpected-table-start-tag
+unexpected-table-start-tag
+unexpected-end-tag
+unexpected-menuitem-end-tag
+unexpected-end-tag
+unexpected-end-tag
+unexpected-heading-end-tag
+unexpected-table-start-tag
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+svg path
+#document
+| <p>
+|   <foreignobject>
+|     "
+"
+|     <math math>
+|       <math mtext>
+|         <p>
+|           <i>
+|             "
+"
+|             <datalist>
+|               "X"
+|         <p>
+|           contenteditable=""
+|           hidden=""
+|           id="secret"
+|           onselect="selectSecret()"
+|           <track>
+|         <div>
+|           align="center"
+|           <hr>
+|           <i>
+|             <selectedcontent>
+|               <button>
+|                 <main>
+|                   id="surface"
+|                   onselect="selectSurface()"
+|                   "Surface"
+
+#source recovery-paths.dat:231
+#data
+</applet>
+</a><s>Hello
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+unexpected-html-start-tag-in-foreign-content
+eof-with-unclosed-elements
+#script-on
+#document-fragment
+svg path
+#document
+| "
+"
+| <s>
+|   "Hello"
+
+#source recovery-paths.dat:232
+#data
+<?p d><frameset></br><li> 
+	<!--tail--><dt><frameset><?pi?>
+#errors
+unexpected-html-start-tag-in-foreign-content
+unexpected-frameset-start-tag
+#script-off
+#document-fragment
+svg path
+#document
+| <?p d?>
+| <br>
+| <li>
+|   " 
+	"
+|   <!-- tail -->
+|   <dt>
+|     <?pi ?>
+
+#source recovery-paths.dat:233
+#data
+<!doctype html><math><mn DefinitionUrl="foo"></dt><table></template><div><tr></datalist></div><frameset open><storage-event-listener><template><!doctype html><missing-height>
+#errors
+unexpected-doctype
+unexpected-description-item-end-tag
+unexpected-template-end-tag
+unexpected-start-tag-in-table
+unexpected-end-tag
+unexpected-end-tag-in-table
+unexpected-end-tag
+unexpected-start-tag-in-frameset
+unexpected-start-tag-in-frameset
+unexpected-doctype
+unexpected-start-tag-in-frameset
+eof-in-table
+#script-off
+#form-ancestor
+#document-fragment
+html
+#document
+| <head>
+| <frameset>
+|   open=""
+| <table>
+|   <tbody>
+|     <tr>
+
+#source recovery-paths.dat:234
+#data
+a.png 100w<head><video controls><body>12:00<?p d></div>
+            <p id=hidden role=status aria-hidden=true aria-atomic=true>Muted</p>
+        </body></video><?pi?><?p d><!--é--><?p d><?p d></br><aria-valuemin>
+#errors
+missing-doctype
+unexpected-end-tag
+shell-end-tag-with-unclosed-elements
+unexpected-token-after-body
+unexpected-non-current-end-tag
+unexpected-br-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "a.png 100w"
+|     <video>
+|       controls=""
+|       <body>
+|         "12:00"
+|         <?p d?>
+|         "
+            "
+|         <p>
+|           aria-atomic="true"
+|           aria-hidden="true"
+|           id="hidden"
+|           role="status"
+|           "Muted"
+|         "
+        "
+|     <?pi ?>
+|     <?p d?>
+|     <!-- é -->
+|     <?p d?>
+|     <?p d?>
+|     <br>
+|     <aria-valuemin>
+
+#source recovery-paths.dat:235
+#data
+</optgroup><table><thead><font color=red><i><p></font></i><blockquote>Red. <i></p><b> 
+ </font></p></font> I should not be red. Red.
+<b><sub><b class=x>Italic and red.</p>
+</base>Italic and red. Italic and red. <!--é-->
+<mn><frame>
+#errors
+unexpected-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-formatting-end-tag
+unexpected-p-end-tag
+unexpected-end-tag
+unexpected-end-tag
+unexpected-p-end-tag
+unexpected-end-tag
+unexpected-end-tag
+unexpected-p-end-tag
+unexpected-end-tag
+unexpected-void-end-tag
+unexpected-frame-start-tag
+eof-with-unclosed-elements
+#script-off
+#form-ancestor
+#document-fragment
+head
+#document
+| <font>
+|   color="red"
+|   <i>
+| <i>
+| <p>
+|   <i>
+|     <font>
+|       color="red"
+| <table>
+|   <thead>
+| <blockquote>
+| "Red. "
+| <i>
+| <p>
+| <b>
+| " 
+ "
+| <p>
+| " I should not be red. Red.
+"
+| <b>
+| <sub>
+| <b>
+|   class="x"
+| "Italic and red."
+| <p>
+| "
+Italic and red. Italic and red. "
+| <!-- é -->
+| "
+"
+| <mn>
+
+#source recovery-paths.dat:236
+#data
+<a><a><svg></tt><dir><foreignObject><table><table><td><colgroup autofill-metadata onpopstate="treeitem"><a><section><a></colgroup><td><foreignObject><p><table></table></table><a></tr><a><a></table><<a> Plain
+<a><a>I should not be red. <a>
+#errors
+invalid-first-character-of-tag-name
+missing-doctype
+nested-anchor-start-tag
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+unexpected-table-start-tag-in-table
+unexpected-cell-start-tag-in-table-body
+unexpected-formatting-start-tag-in-table
+nested-anchor-start-tag
+formatting-element-not-in-table-scope
+unexpected-start-tag-in-table
+nested-anchor-start-tag
+unexpected-cell-start-tag-in-table-body
+nested-anchor-start-tag
+unexpected-end-tag
+nested-anchor-start-tag
+nested-anchor-start-tag
+unexpected-end-tag
+nested-anchor-start-tag
+nested-anchor-start-tag
+nested-anchor-start-tag
+nested-anchor-start-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|     <a>
+|       <svg svg>
+|         <svg dir>
+|           <svg foreignObject>
+|             <table>
+|             <a>
+|             <section>
+|               <a>
+|             <table>
+|               <tbody>
+|                 <tr>
+|                   <td>
+|               <colgroup>
+|                 autofill-metadata=""
+|                 onpopstate="treeitem"
+|               <tbody>
+|                 <tr>
+|                   <td>
+|                     <foreignobject>
+|                       <p>
+|                         <table>
+|             <a>
+|             <a>
+|             <a>
+|               "<"
+|             <a>
+|               " Plain
+"
+|             <a>
+|             <a>
+|               "I should not be red. "
+|             <a>
+
+#source recovery-paths.dat:237
+#data
+<!doctype html><frameset></frameset></html>Italic and Red </font><i> Red.<frameset><p> Italic only.</i> Plain
+<p>I should not be red. <font color=red>Red. <i>Italic and red.</p>
+</base><!--é-->
+<mn><frame><mn><aside>region<frameset></option><pre>switch
+#errors
+unexpected-doctype
+unexpected-char-after-frameset
+unexpected-end-tag
+unexpected-start-tag-after-frameset
+unexpected-char-after-frameset
+unexpected-frameset-start-tag
+unexpected-start-tag-after-frameset
+unexpected-char-after-frameset
+unexpected-end-tag
+unexpected-char-after-frameset
+unexpected-start-tag-after-frameset
+unexpected-char-after-frameset
+unexpected-start-tag-after-frameset
+unexpected-char-after-frameset
+unexpected-start-tag-after-frameset
+unexpected-char-after-frameset
+unexpected-p-end-tag
+unexpected-start-tag-after-frameset
+unexpected-end-tag
+unexpected-void-end-tag
+unexpected-start-tag-after-frameset
+unexpected-start-tag-after-frameset
+unexpected-start-tag-after-frameset
+unexpected-start-tag-after-frameset
+unexpected-char-after-frameset
+unexpected-frameset-start-tag
+unexpected-end-tag
+unexpected-start-tag-after-frameset
+unexpected-char-after-frameset
+#script-off
+#form-ancestor
+#document-fragment
+head
+#document
+| "       
+        
+
+"
+
+#source recovery-paths.dat:238
+#data
+<!DOCTYPE x PUBLIC "-//W3C//DTD HTML 4.01 Frameset//"><TABLE>
+�<TR><TR><u><CENTER></font><CENTER><TD></audio></TD></TR><popovertarget>
+<FONT>
+<TABLE><tr></tr></TABLE>
+This page contains an insanely badly-nested tag sequence.</P>
+<!--c--><font></a>
+<!--c--><script>
+#errors
+nonconforming-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-end-tag
+unexpected-end-tag
+unexpected-p-end-tag
+unexpected-non-current-end-tag
+unexpected-end-tag
+eof-in-text-mode
+eof-in-table
+#script-on
+#document
+| <!DOCTYPE x "-//W3C//DTD HTML 4.01 Frameset//" "">
+| <html>
+|   <head>
+|   <body>
+|     <u>
+|       <center>
+|         <center>
+|     <popovertarget>
+|       <u>
+|         "
+"
+|         <font>
+|           "
+"
+|           <table>
+|             <tbody>
+|               <tr>
+|           "
+This page contains an insanely badly-nested tag sequence."
+|       <p>
+|         <u>
+|           <font>
+|       <u>
+|         <font>
+|           "
+"
+|           <!-- c -->
+|           <font>
+|             "
+"
+|             <!-- c -->
+|             <script>
+|     <table>
+|       "
+"
+|       <tbody>
+|         <tr>
+|         <tr>
+|           <td>
+
+#source recovery-paths.dat:239
+#data
+<td></p></b><div bar="ZZ&gt0YY"><i><nobr>2<nobr></i>3<nobr a=1></rtc><thead multiple="color" stddeviation="alert">
+<onmouseout> <h2><nobr><a></p><div bar="ZZ&gt0YY"><nobr><canvas empty-navigation-group="status" shape="link" fullscreen-change="auto" oncopy="progressbar"><!doctype html></output><summary><div><mtext>group 
+#errors
+unexpected-null-character
+unexpected-table-start-tag-in-fragment
+unexpected-p-end-tag
+unexpected-end-tag
+nested-nobr-start-tag
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+nested-nobr-start-tag
+unexpected-end-tag
+unexpected-table-start-tag-in-fragment
+unexpected-null-character-in-tree-construction
+nested-nobr-start-tag
+unexpected-p-end-tag
+nested-nobr-start-tag
+unexpected-doctype
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+th
+#document
+| <p>
+| <div>
+|   bar="ZZ&gt0YY"
+|   <i>
+|     <nobr>
+|       "2"
+|     <nobr>
+|   <nobr>
+|     "3"
+|   <nobr>
+|     a="1"
+|     "
+"
+|     <onmouseout>
+|       <h2>
+|   <nobr>
+|     <a>
+|       <p>
+|   <a>
+|     <div>
+|       bar="ZZ&gt0YY"
+|       <nobr>
+|       <nobr>
+|         <canvas>
+|           empty-navigation-group="status"
+|           fullscreen-change="auto"
+|           oncopy="progressbar"
+|           shape="link"
+|           <summary>
+|             <div>
+|               <mtext>
+|                 <a>
+|                   "group "
+
+#source recovery-paths.dat:240
+#data
+<!doctype html></progress><template><progress id=indeterminate max=1><template><math><div><slot><template><!DOCTYPE html><thead><option selected>X<a></table>Y<template><center><select id=marker name=choice><optgroup label=group><select>A<tt for=a></option><option><tr>B<tr></select><tbody><tr><tr>�webauthnX<p id=inner><!doctype html><form id=outer>off</source>timer-1
+#errors
+unexpected-end-tag
+unexpected-html-start-tag-in-foreign-content
+unexpected-doctype
+unexpected-end-tag
+unexpected-start-tag-in-select
+unexpected-character-in-table
+unexpected-formatting-start-tag-in-table
+unexpected-end-tag
+unexpected-row-start-tag-in-template-body
+unexpected-row-start-tag-in-template-body
+unexpected-end-tag
+unexpected-table-start-tag-in-template-body
+unexpected-character-in-table
+unexpected-start-tag-in-table
+unexpected-doctype
+unexpected-form-start-tag-in-table
+unexpected-character-in-table
+unexpected-void-end-tag
+unexpected-character-in-table
+eof-in-template
+eof-in-template
+eof-in-template
+#script-on
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <progress>
+|           id="indeterminate"
+|           max="1"
+|           <template>
+|             content
+|               <math math>
+|               <div>
+|                 <slot>
+|                   <template>
+|                     content
+|                       <thead>
+|                         <option>
+|                           selected=""
+|                           "X"
+|                           <a>
+|                             "Y"
+|                             <template>
+|                               content
+|                                 <center>
+|                                   <select>
+|                                     id="marker"
+|                                     name="choice"
+|                                     <optgroup>
+|                                       label="group"
+|                       "A"
+|                       <tt>
+|                         for="a"
+|                         <option>
+|                           "B"
+|                       <tbody>
+|                         <tr>
+|                         <tr>
+|                           <form>
+|                             id="outer"
+|                       "webauthnX"
+|                       <p>
+|                         id="inner"
+|                       "offtimer-1"
+|   <body>
+
+#source recovery-paths.dat:241
+#data
+<!doctype html><main><table><font><table><td><template spellcheck="close" onvisibilitychange missing-fragment-target tr="date"><span home="img" pathlength eof-in-text-mode="file"></font><table><center><search><font>A<image xmp="option" diffuseconstant="lazy" feimage="tab" part-target></center><img id=reconstructed></wbr><tbody></table><label>xX</table></main></em>plaintext-only
+#errors
+unexpected-doctype
+unexpected-table-start-tag-in-fragment
+unexpected-table-start-tag-in-fragment
+unexpected-table-start-tag-in-fragment
+unexpected-table-start-tag-in-fragment
+unexpected-table-start-tag-in-fragment
+unexpected-end-tag
+unexpected-start-tag-in-table
+unexpected-start-tag-treated-as
+unexpected-end-tag-in-table
+unexpected-non-current-end-tag
+unexpected-img-start-tag-in-table
+unexpected-void-end-tag
+unexpected-fragment-context-end-tag
+unexpected-end-tag
+unexpected-end-tag
+eof-in-template
+#script-off
+#document-fragment
+colgroup
+#document
+| <template>
+|   missing-fragment-target=""
+|   onvisibilitychange=""
+|   spellcheck="close"
+|   tr="date"
+|   content
+|     <span>
+|       eof-in-text-mode="file"
+|       home="img"
+|       pathlength=""
+|       <center>
+|         <search>
+|           <font>
+|             "A"
+|             <img>
+|               diffuseconstant="lazy"
+|               feimage="tab"
+|               part-target=""
+|               xmp="option"
+|       <img>
+|         id="reconstructed"
+|       <table>
+|         <tbody>
+|       <font>
+|         <label>
+|           "xXplaintext-only"
+
+#source recovery-paths.dat:242
+#data
+<!doctype html><input id=after><template><option><input id=after><svg><form id=inner><foreignObject id=boundary><menuitem><p><dir><{boundary_start} id=boundary><noscript></form></svg>Y</template></foreignObject><option><!--é--><option><{root_name}><samp multiple></body><datalist><embed><!--c--></foreignObject></slot><i><s><!DOCTYPE html>X<asdf></menuitem><thead><p> 
+ <kbd><menuitem>
+#errors
+invalid-first-character-of-tag-name
+invalid-first-character-of-tag-name
+unexpected-doctype
+unexpected-token-after-body
+unexpected-non-current-end-tag
+unexpected-non-current-end-tag
+unexpected-doctype
+unexpected-menuitem-end-tag
+unexpected-table-start-tag-in-template-body
+eof-in-template
+eof-with-unclosed-elements
+#script-off
+#form-ancestor
+#document-fragment
+html
+#document
+| <head>
+|   <template>
+|     content
+|       <option>
+|         <input>
+|           id="after"
+|         <svg svg>
+|           <svg form>
+|             id="inner"
+|             <svg foreignObject>
+|               id="boundary"
+|               <menuitem>
+|                 <p>
+|                 <dir>
+|                   "<{boundary_start} id=boundary>"
+|                   <noscript>
+|                     "Y"
+|                   <option>
+|                     <!-- é -->
+|                   <option>
+|                     "<{root_name}>"
+|                     <samp>
+|                       multiple=""
+|                       <datalist>
+|                         <embed>
+|                         <!-- c -->
+|                         <i>
+|                           <s>
+|                             "X"
+|                             <asdf>
+|               <p>
+|                 " 
+ "
+|                 <kbd>
+|                   <menuitem>
+| <body>
+|   <input>
+|     id="after"
+
+#source recovery-paths.dat:243
+#data
+<listing></body>
+<table><svg/>X<em class=carry>A<!doctype html><ol><li id=block>B</em><b class=x><summary><samp><!--c--><button id=outer><select id=boundary></button></button><!--c--><nobr dfn="new-password" spinbutton="search"><svg><picture face="width=device-width, initial-scale=1" blank-slot-name="section-x billing home email" contenteditable="assertive"><colgroup><data></button><!--c--></button>
+#errors
+unexpected-foreign-start-tag-in-table
+unexpected-character-in-table
+unexpected-formatting-start-tag-in-table
+unexpected-doctype
+unexpected-li-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+unexpected-button-end-tag-outside-scope
+unexpected-button-end-tag-outside-scope
+unexpected-end-tag-in-foreign-content
+unexpected-block-end-tag-outside-scope
+unexpected-end-tag-in-foreign-content
+unexpected-block-end-tag-outside-scope
+eof-with-unclosed-elements
+#script-on
+#document-fragment
+head
+#document
+| <listing>
+| "
+"
+| <svg svg>
+| "X"
+| <em>
+|   class="carry"
+|   "A"
+| <ol>
+|   <em>
+|     class="carry"
+|   <b>
+|     class="x"
+|     <summary>
+|       <samp>
+|         <button>
+|           id="outer"
+|           <select>
+|             id="boundary"
+|             <nobr>
+|               dfn="new-password"
+|               spinbutton="search"
+|               <svg svg>
+|                 <svg picture>
+|                   blank-slot-name="section-x billing home email"
+|                   contenteditable="assertive"
+|                   face="width=device-width, initial-scale=1"
+|                   <svg colgroup>
+|                     <svg data>
+| <li>
+|   id="block"
+|   "B"
+| <table>
+| <!-- c -->
+| <!-- c -->
+| <!-- c -->
+
+#source recovery-paths.dat:244
+#data
+<!doctype html><template><table> <mark><a><p><a><picture></embed><x-el font-face-name="application" menuitemcheckbox></a><table shadowrootmode animation-cancel="heading"> <tr><object><td><base><nav><colgroup><font><x-el></header><link rel=preload href=fonts/site.woff2 as=font fetchpriority=high blocking=render><article draggable=true><h6><article draggable=true></div><!--é--><article draggable=true><select><sub><basefont href=#a></legend></font>
+<b><p><i>
+#errors
+unexpected-doctype
+unexpected-character-in-table
+nested-anchor-start-tag
+unexpected-void-end-tag
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-end-tag
+unexpected-end-tag-in-table
+unexpected-end-tag
+unexpected-end-tag
+unexpected-non-current-formatting-end-tag
+eof-in-template
+#script-off
+#form-ancestor
+#document-fragment
+tbody
+#document
+| <template>
+|   content
+|     " "
+|     <mark>
+|       <a>
+|       <p>
+|         <a>
+|         <a>
+|           <picture>
+|             <x-el>
+|               font-face-name="application"
+|               menuitemcheckbox=""
+|       <object>
+|       <font>
+|         <x-el>
+|           <link>
+|             as="font"
+|             blocking="render"
+|             fetchpriority="high"
+|             href="fonts/site.woff2"
+|             rel="preload"
+|       <article>
+|         draggable="true"
+|         <font>
+|           <h6>
+|             <article>
+|               draggable="true"
+|               <!-- é -->
+|               <article>
+|                 draggable="true"
+|                 <select>
+|                   <sub>
+|                     <basefont>
+|                       href="#a"
+|         "
+"
+|         <b>
+|           <p>
+|             <i>
+|       <table>
+|         animation-cancel="heading"
+|         shadowrootmode=""
+|         " "
+|         <tbody>
+|           <tr>
+|             <td>
+|               <base>
+|               <nav>
+|         <colgroup>
+|     <table>
+
+#source recovery-paths.dat:245
+#data
+<pointsAtY><!doctype html><template> <a><annotation-xml autofocus><a></embed><x-el font-face-name="application" menuitemcheckbox></a><table shadowrootmode animation-cancel="heading"> <dt size=4><tr><object><td>bar<nav><colgroup><font><x-el></header><link rel=preload href=fonts/site.woff2 as=font fetchpriority=high blocking=render><basefont href=#a></legend>fetch</font>heading
+<b><p><i>Bold and Italic</b> Italic</p></legend></abbr> <tr repeatCount="x" embed feMerge>
+#errors
+missing-doctype
+unexpected-doctype
+nested-anchor-start-tag
+unexpected-void-end-tag
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-end-tag
+unexpected-end-tag
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+unexpected-character-in-table
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+unexpected-end-tag
+unexpected-end-tag
+unexpected-row-start-tag-in-template-body
+eof-in-template
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <pointsaty>
+|       <template>
+|         content
+|           " "
+|           <a>
+|             <annotation-xml>
+|               autofocus=""
+|           <a>
+|             <x-el>
+|               font-face-name="application"
+|               menuitemcheckbox=""
+|           <dt>
+|             size="4"
+|           <object>
+|           <font>
+|             <x-el>
+|               <link>
+|                 as="font"
+|                 blocking="render"
+|                 fetchpriority="high"
+|                 href="fonts/site.woff2"
+|                 rel="preload"
+|               <basefont>
+|                 href="#a"
+|               "fetch"
+|           "heading
+"
+|           <b>
+|           <p>
+|             <b>
+|               <i>
+|                 "Bold and Italic"
+|             <i>
+|               " Italic"
+|           <table>
+|             animation-cancel="heading"
+|             shadowrootmode=""
+|             " "
+|             <tbody>
+|               <tr>
+|                 <td>
+|                   "bar"
+|                   <nav>
+|             <colgroup>
+|     <i>
+|     " "
+
+#source recovery-paths.dat:246
+#data
+</aside>x.js<div>show-modalx<wbr><table></slot><span><slot name="   "><mglyph><b class=x>Bad mode�</param><dt attributeName="http://h/p"></span></template>show-modalxFallback<a name=legacy></section><p id=dup><samp id=a></tr></p></slot><tt><div>preconnect<!--c--></main><span slot="   ">foo<section required></nobr><a><source><select fullscreen="text/javascript" requiredExtensions="manifest" touch-scroll-target="password" fullscreen-policy-change><option value=air selected>Air
+#errors
+unexpected-end-tag
+unexpected-character-in-table
+unexpected-start-tag-in-table
+unexpected-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-void-end-tag
+unexpected-end-tag-in-table
+unexpected-template-end-tag
+unexpected-end-tag
+unexpected-end-tag
+unexpected-non-current-end-tag
+unexpected-non-current-end-tag
+unexpected-end-tag
+unexpected-end-tag
+nested-anchor-start-tag
+eof-in-table
+#script-off
+#document-fragment
+tbody
+#document
+| "x.js"
+| <div>
+|   "show-modalx"
+|   <wbr>
+|   <span>
+|     <slot>
+|       name="   "
+|       <mglyph>
+|         <b>
+|           class="x"
+|           "Bad mode�"
+|           <dt>
+|             attributename="http://h/p"
+|             "show-modalxFallback"
+|             <a>
+|               name="legacy"
+|             <p>
+|               id="dup"
+|               <a>
+|                 name="legacy"
+|                 <samp>
+|                   id="a"
+|             <tt>
+|               <div>
+|                 <a>
+|                   name="legacy"
+|                   "preconnect"
+|                   <!-- c -->
+|                   <span>
+|                     slot="   "
+|                     "foo"
+|                     <section>
+|                       required=""
+|                       <a>
+|                         <source>
+|                         <select>
+|                           fullscreen="text/javascript"
+|                           fullscreen-policy-change=""
+|                           requiredextensions="manifest"
+|                           touch-scroll-target="password"
+|                           <option>
+|                             selected=""
+|                             value="air"
+|                             "Air"
+|   <table>
+
+#source recovery-paths.dat:247
+#data
+show-modalx<table></slot><span>show-modalx<mglyph><section required>Bad mode�</link></span></template><slot name="   ">Fallback<small b="reset" animatecolor="--custom" command-target="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x"><tbody><table>preconnect<hgroup></main><span slot="   ">foo<b class=x><!doctype html><tt></nobr><a><selectedcontent><tr><mn><slot name="   ">barbar<textarea></br>
+#errors
+unexpected-character-in-table
+unexpected-table-start-tag-in-fragment
+unexpected-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-void-end-tag
+unexpected-template-end-tag
+unexpected-table-start-tag-in-fragment
+unexpected-table-start-tag-in-fragment
+unexpected-character-in-table
+unexpected-start-tag-in-table
+unexpected-end-tag
+unexpected-doctype
+unexpected-end-tag
+unexpected-table-start-tag-in-fragment
+eof-in-text-mode
+eof-with-unclosed-elements
+#script-on
+#document-fragment
+tr
+#document
+| "show-modalx"
+| <span>
+|   "show-modalx"
+|   <mglyph>
+|     <section>
+|       required=""
+|       "Bad mode�"
+|       <slot>
+|         name="   "
+|         "Fallback"
+|         <small>
+|           animatecolor="--custom"
+|           b="reset"
+|           command-target="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x"
+| <span>
+|   "preconnect"
+| <hgroup>
+|   <span>
+|     slot="   "
+|     "foo"
+|     <b>
+|       class="x"
+|       <tt>
+|         <a>
+|           <selectedcontent>
+| <mn>
+|   <slot>
+|     name="   "
+|     <span>
+|       slot="   "
+|       <b>
+|         class="x"
+|         <tt>
+|           <a>
+|             "barbar"
+|             <textarea>
+|               "</br>"
+
