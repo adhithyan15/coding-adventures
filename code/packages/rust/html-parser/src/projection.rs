@@ -79,6 +79,8 @@ struct Measure {
     raw: usize,
     /// Whether the visible text is anything but whitespace.
     has_text: bool,
+    /// What the datalist option records below would hold.
+    options: usize,
 }
 
 impl Measure {
@@ -86,6 +88,7 @@ impl Measure {
         self.visible = self.visible.saturating_add(other.visible);
         self.raw = self.raw.saturating_add(other.raw);
         self.has_text |= other.has_text;
+        self.options = self.options.saturating_add(other.options);
     }
 }
 
@@ -150,6 +153,7 @@ impl ProjectionBudget {
                     visible: text.data.len().saturating_add(1),
                     raw: text.data.len().saturating_add(1),
                     has_text: !text.data.chars().all(char::is_whitespace),
+                    options: 0,
                 }),
                 _ => total.add(Measure {
                     visible: 1,
@@ -171,11 +175,25 @@ impl ProjectionBudget {
         if crate::is_browser_invisible_element(&element.name) {
             measure = Measure {
                 raw: measure.raw,
+                // A datalist is not shown, but its options are still listed.
+                options: measure.options,
                 ..Measure::default()
             };
         }
         measure.visible = measure.visible.saturating_add(1);
         measure.raw = measure.raw.saturating_add(1);
+        if element.name == "option" {
+            // One record, its value, label and display text. Options inside
+            // an option are not listed, so what is below does not add more.
+            let attributes: usize = ["value", "label"]
+                .iter()
+                .filter_map(|name| element.attribute(name))
+                .map(str::len)
+                .sum();
+            measure.options = size_of::<BrowserDatalistOption>()
+                .saturating_add(attributes)
+                .saturating_add(measure.visible.saturating_mul(2));
+        }
         self.measures.borrow_mut().insert(key, measure);
         measure
     }
@@ -438,50 +456,83 @@ impl<'d> IdTextIndex<'d> {
 
 /// The options of each `<datalist>`, built once and shared by every control
 /// that names it.
+///
+/// The standard's suggestions are all `<option>` descendants of the datalist,
+/// those inside a nested datalist included, so a nested list repeats options of
+/// the one around it. Lists with no datalist around them are disjoint and cost
+/// nothing; a nested list is charged to the budget before it is built.
 pub(crate) struct DatalistIndex<'d> {
-    /// The first `<datalist>` with each id.
-    elements: HashMap<&'d str, &'d Element>,
+    budget: &'d ProjectionBudget,
+    /// The first `<datalist>` with each id, and whether it is nested.
+    elements: HashMap<&'d str, (&'d Element, bool)>,
     items: RefCell<HashMap<&'d str, Arc<[BrowserDatalistOption]>>>,
     values: RefCell<HashMap<&'d str, Arc<[String]>>>,
 }
 
 impl<'d> DatalistIndex<'d> {
-    pub(crate) fn new(nodes: &'d [Node]) -> Self {
+    pub(crate) fn new(nodes: &'d [Node], budget: &'d ProjectionBudget) -> Self {
         let mut by_id = HashMap::new();
-        for element in elements(nodes).filter(|element| element.name == "datalist") {
-            if let Some(id) = element.attribute("id") {
-                by_id.entry(id).or_insert(element);
+        // Each node still to visit, and whether a datalist is around it.
+        let mut stack: Vec<(&Node, bool)> = nodes.iter().rev().map(|node| (node, false)).collect();
+        while let Some((node, nested)) = stack.pop() {
+            let Node::Element(element) = node else {
+                continue;
+            };
+            work(1);
+            let is_datalist = element.name == "datalist";
+            if is_datalist {
+                if let Some(id) = element.attribute("id") {
+                    by_id.entry(id).or_insert((element, nested));
+                }
             }
+            stack.extend(
+                element
+                    .children
+                    .iter()
+                    .rev()
+                    .map(|child| (child, nested || is_datalist)),
+            );
         }
         Self {
+            budget,
             elements: by_id,
             items: RefCell::default(),
             values: RefCell::default(),
         }
     }
 
+    /// Whether the list may be built.
+    fn affords(&self, element: &Element, nested: bool) -> bool {
+        !nested
+            || self
+                .budget
+                .copy(self.budget.measure(&element.children).options)
+    }
+
     pub(crate) fn items(&self, id: &str) -> Arc<[BrowserDatalistOption]> {
-        let Some((&id, element)) = self.elements.get_key_value(id) else {
+        let Some((&id, &(element, nested))) = self.elements.get_key_value(id) else {
             return Arc::default();
         };
-        Arc::clone(
-            self.items
-                .borrow_mut()
-                .entry(id)
-                .or_insert_with(|| crate::collect_datalist_option_items(&element.children).into()),
-        )
+        Arc::clone(self.items.borrow_mut().entry(id).or_insert_with(|| {
+            if self.affords(element, nested) {
+                crate::collect_datalist_option_items(&element.children).into()
+            } else {
+                Arc::default()
+            }
+        }))
     }
 
     pub(crate) fn values(&self, id: &str) -> Arc<[String]> {
-        let Some((&id, element)) = self.elements.get_key_value(id) else {
+        let Some((&id, &(element, nested))) = self.elements.get_key_value(id) else {
             return Arc::default();
         };
-        Arc::clone(
-            self.values
-                .borrow_mut()
-                .entry(id)
-                .or_insert_with(|| crate::collect_datalist_options(&element.children).into()),
-        )
+        Arc::clone(self.values.borrow_mut().entry(id).or_insert_with(|| {
+            if self.affords(element, nested) {
+                crate::collect_datalist_options(&element.children).into()
+            } else {
+                Arc::default()
+            }
+        }))
     }
 }
 

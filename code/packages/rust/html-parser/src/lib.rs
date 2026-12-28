@@ -4414,7 +4414,7 @@ impl BrowserContentTree {
             &labels,
             &id_texts,
         );
-        attach_content_datalist_options(&mut children, &DatalistIndex::new(nodes));
+        attach_content_datalist_options(&mut children, &DatalistIndex::new(nodes, &budget));
         Self {
             children,
             diagnostics: budget.diagnostics(),
@@ -26715,7 +26715,7 @@ impl<'d> BodyIndex<'d> {
         let mut index = Self {
             budget,
             by_id,
-            datalists: DatalistIndex::new(nodes),
+            datalists: DatalistIndex::new(nodes, budget),
             invokers,
             forms: HashMap::new(),
             subtree_costs: RefCell::default(),

@@ -3,7 +3,9 @@
 
 use dom_core::{Document, Element};
 
-use crate::projection::{self, IdTextIndex, LabelIndex, ProjectionBudget, FREE_BYTES};
+use crate::projection::{
+    self, DatalistIndex, IdTextIndex, LabelIndex, ProjectionBudget, FREE_BYTES,
+};
 use crate::*;
 
 fn page(source: &str) -> Document {
@@ -83,6 +85,57 @@ fn every_image_source_set_candidate_is_counted() {
     assert!(refused(&facts.diagnostics));
     let set = facts.resources[0].resolved_imagesrcset.as_deref();
     assert!(set.expect("the set is kept").len() <= candidates.len() * 2);
+}
+
+#[test]
+fn a_nested_datalist_is_charged_before_it_is_built() {
+    let long = "v".repeat(400);
+    let source = page(&format!(
+        "<datalist id=outer><datalist id=inner><option value={long}></datalist></datalist>\
+         <datalist id=plain><option value={long}></datalist>"
+    ));
+    let budget = ProjectionBudget::new(0);
+    let index = DatalistIndex::new(&source.children, &budget);
+    // Lists with no list around them are disjoint, so they cost nothing.
+    assert_eq!(index.items("outer").len(), 1);
+    assert_eq!(index.values("plain").len(), 1);
+    assert!(budget.diagnostics().is_empty());
+    assert!(index.items("inner").is_empty());
+    assert!(index.values("inner").is_empty());
+    assert!(refused(&budget.diagnostics()));
+}
+
+#[test]
+fn a_small_nested_datalist_is_still_listed() {
+    let source = page("<datalist><datalist id=inner><option value=v></datalist></datalist>");
+    let budget = ProjectionBudget::new(0);
+    let index = DatalistIndex::new(&source.children, &budget);
+    assert_eq!(index.values("inner").as_ref(), ["v".to_string()]);
+    assert!(budget.diagnostics().is_empty());
+}
+
+#[test]
+fn nested_datalists_do_not_multiply_option_records() {
+    let lists = 100;
+    let mut source = String::new();
+    for list in 0..lists {
+        source += &format!("<datalist id=d{list}>");
+    }
+    source += &format!("<option value={}>", "v".repeat(200)).repeat(200);
+    source += &"</datalist>".repeat(lists);
+    source += "<form>";
+    for list in 0..lists {
+        source += &format!("<input list=d{list}>");
+    }
+    let facts = facts(&source);
+    assert_eq!(facts.forms[0].datalists[0].options.len(), 200);
+    assert!(refused(&facts.diagnostics));
+    let records: usize = facts.forms[0]
+        .datalists
+        .iter()
+        .map(|list| list.options.len())
+        .sum();
+    assert!(records < 200 * lists / 2, "{records}");
 }
 
 /// The fieldset ids each control of the first form reports.
