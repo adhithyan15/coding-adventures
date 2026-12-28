@@ -76,11 +76,19 @@ run_id, probe_set_id)` creates the bounded ring. `append(step_id,
 success_bitmap)` records one full probe-set result. `iter_entries()` yields
 `(step_id, success_bitmap_bytes)` pairs oldest-to-newest. `encode_into(buffer)`
 writes the canonical representation and returns the number of bytes written.
-`decode(data)` returns a validated ring. It checks input length and fixed
-header fields before allocating the owned ring buffer, then validates the
-canonical image. The input wire image (`W`) plus new owned ring buffer (`W`)
-fits the reserved `2W`. Copy directly into the new buffer without an
-intermediate wire-sized object, including an implicit copy from a
+`decode(data, *, max_budget_bytes=None)` returns a validated ring. The
+optional `max_budget_bytes` is a strict integer in u32 range; bools and values
+outside that range fail. When supplied, it is an independent reader admission
+ceiling on the image's declared logical budget `B`: an otherwise valid image
+with `B` above the ceiling is rejected before constructing or copying the
+owned ring buffer. Equality is accepted. Omitting the ceiling preserves the
+existing behavior. It does not change the v1 wire format or the ring's
+declared budget. It limits restart allocation admission for the logical ring
+budget only; hard total interpreter memory remains open. Decode checks input
+length and fixed header fields before allocating the owned ring buffer, then
+validates the canonical image. The input wire image (`W`) plus new owned ring
+buffer (`W`) fits the reserved `2W`. Copy directly into the new buffer without
+an intermediate wire-sized object, including an implicit copy from a
 `memoryview`. Reset clears the existing slot region using fixed-size zeroing
 scratch independent of capacity, with each clearing chunk at most 1,024 bytes.
 These storage rules leave the v1 image, validation, capacity and reservation
