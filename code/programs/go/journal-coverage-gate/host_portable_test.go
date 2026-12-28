@@ -228,9 +228,12 @@ func FuzzChildArtifactStatusDecoder(f *testing.F) {
 	f.Add([]byte(`{"schema":1,"schema":1}`))
 	f.Add([]byte(`{"schema":1,"unknown":true}`))
 	f.Add(make([]byte, (16<<10)+1))
+	identity := ExecutableIdentity{Path: filepath.Join(f.TempDir(), "test-binary"), SHA256: strings.Repeat("c", 64), Size: 1}
+	if !filepath.IsAbs(identity.Path) {
+		f.Fatalf("test fixture executable identity is not host-absolute: %q", identity.Path)
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		run := &statusValidationRun{runID: "fuzz-status"}
-		identity := ExecutableIdentity{Path: "/absolute/test-binary", SHA256: strings.Repeat("c", 64), Size: 1}
 		binding, err := NewRunArtifactBinding(run, run.runID, strings.Repeat("a", 64), "linux/amd64", "go1.26.1", identity)
 		if err != nil {
 			t.Fatalf("construct valid baseline binding: %v", err)
@@ -238,6 +241,9 @@ func FuzzChildArtifactStatusDecoder(f *testing.F) {
 		got, validateErr := ValidateChildArtifactStatus(CommandResult{
 			Started: true, ExitCode: 0, ArtifactStatus: append([]byte(nil), data...),
 		}, binding)
+		if bytes.Equal(data, canonical) && validateErr != nil {
+			t.Fatalf("canonical baseline status rejected: %v", validateErr)
+		}
 		if len(data) > 16<<10 && validateErr == nil {
 			t.Fatalf("oversized status accepted: %d bytes", len(data))
 		}
