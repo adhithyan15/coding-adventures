@@ -11763,19 +11763,14 @@ impl HtmlParser {
     }
 
     fn current_empty_select_is_nested_in_option(&self) -> bool {
-        let Some(select_path) = self.open_elements.last() else {
-            return false;
-        };
-        let Some(select) = element_ref_at_path(&self.document, select_path) else {
-            return false;
-        };
-        if select.name != "select" || !select.children.is_empty() {
-            return false;
-        }
-        let Some((_child_index, parent_path)) = select_path.split_last() else {
-            return false;
-        };
-        element_at_path(&self.document, parent_path).is_some_and(|name| name == "option")
+        self.open_elements.last().is_some_and(|select_path| {
+            let is_empty_select = element_ref_at_path(&self.document, select_path)
+                .is_some_and(|select| select.name == "select" && select.children.is_empty());
+            let parent_name = select_path
+                .split_last()
+                .and_then(|(_, parent_path)| element_at_path(&self.document, parent_path));
+            is_empty_select && parent_name == Some("option")
+        })
     }
 
     fn has_open_element_before_namespace_boundary(&self, name: &str) -> bool {
@@ -13455,7 +13450,7 @@ impl DocumentShellBuilder {
             Node::Comment(_) | Node::ProcessingInstruction(_) if self.seen_body_content => {
                 self.trailing_html_children.push(node);
             }
-            Node::Comment(_) | Node::ProcessingInstruction(_) if !self.seen_body_content => {
+            Node::Comment(_) | Node::ProcessingInstruction(_) => {
                 if !self.seen_head_element && self.head_children.is_empty() {
                     self.pre_head_html_children.push(node);
                 } else if !self.seen_head_element {
