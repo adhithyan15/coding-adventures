@@ -12,6 +12,9 @@ license = "MIT"
 authors = [{name = "Adhithya Rajasekaran"}]
 readme = "README.md"
 
+[tool.uv.sources]
+coding-adventures-medical-artifact-transport = { path = "../medical-artifact-transport" }
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/medical_expert_paging"]
 
