@@ -1607,6 +1607,13 @@ through S-I3 before two weeks are spent on Windows.
          host's hello and its Ready (issue 22138).
      - Length bounds already exist on every frame and field, and are
        unchanged.
+     - The request budget does not bound the CPU a host can cost: heartbeats
+       are not requests, and a refusal is still a decryption and an
+       encryption. Since issue 22506 every frame is also charged to a frame
+       budget (256 at once, 128 a second), and the host's pump waits, rather
+       than refusing, until it has a token. D18R (**Frame budget**) describes
+       it. It supersedes the 64-records-per-`refresh` bound above, which went
+       when the pump took over from `refresh`.
    - **P2.6c, beneath-resolution (S-K5).** It lives in
      `chief-of-staff-broker-roots`. No brokered `fs:*` operation exists
      yet; when one does, it must go through this crate.
@@ -2224,6 +2231,51 @@ through S-I3 before two weeks are spent on Windows.
         holds the supervisor: another host's requests and heartbeats are
         served meanwhile (tested with a dispatcher that blocks until
         released).
+
+        **Tool deadlines (#22545).** A tool handler is synchronous and
+        cannot be stopped from outside, so a hung one used to hold its
+        host's dispatch worker for ever. The daemon, the application
+        boundary that may own threads, enforces each tool's timeout:
+        - **Deadline.** Every model-tool call, smart-home and agent tools
+          alike, carries `deadline_at = requested_at + timeout_seconds *
+          1000` (saturating, Unix ms). A definition with no
+          `timeout_seconds` gets 60 s, which is above every timeout declared
+          by a tool the daemon offers (the longest is `net.fetch`'s 45 s).
+          Handlers see it as `ToolExecutionContext::deadline_at`, and
+          `net.fetch` takes the earlier of it and its own 45 s (D18V V-R5).
+        - **Bounded pool.** The call runs on one of a fixed number of tool
+          workers, shared by all hosts: `[data_plane] tool_workers`, 16 by
+          default, 1 to 256. The dispatch worker waits for it no longer than
+          the timeout.
+        - **Abandoned results.** A call still running at its deadline is
+          answered `ToolTimeout` (`details.reason = "deadline_exceeded"`).
+          The handler keeps running and what it returns is dropped, never
+          delivered. Its worker rejoins the pool when it returns.
+        - **Refusal when full.** With every worker busy, a new call is
+          refused at once and never run: `ToolConflict`
+          (`details.reason = "tool_workers_busy"`), the kind already used
+          when a bounded resource such as the lease table is full. Not
+          `ToolTimeout`, which would leave open whether the call happened.
+          Nothing is queued and no thread is added.
+        - **Panics.** A handler that panics gives the host an internal
+          failure for that call, and the worker survives. (The host is no
+          longer ended for it: the panic is no longer on its dispatch
+          worker.)
+
+        **Residuals, recorded.**
+        - `ToolTimeout` does not mean nothing happened. A call with side
+          effects may complete after it, and records its handler writes
+          itself (the smart-home authorization audit) then show the late
+          outcome.
+        - `CancellationToken` is a plain copied flag that nothing outside
+          the handler can set, so a timed-out handler is not asked to stop.
+        - The system DNS lookup in `net.fetch` cannot be interrupted. The
+          caller gets its answer on time, but a hung resolver keeps one tool
+          worker occupied until the operating system gives up.
+        - The pool has no per-host share. One host whose calls hang can fill
+          it, after which every host's tool calls are refused until a
+          handler returns. The same holds for handlers queued on one lock,
+          such as the smart-home controller's.
 7. **macOS Seatbelt** (Tier A). macOS has none of the three things the
    Linux applier (steps 4 and 5) is built on:
    - there is no `execveat`, so every exec is by path;

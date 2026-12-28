@@ -149,9 +149,17 @@ describe("slim_chunks", () => {
   });
 });
 
+// Loaded at module top level on purpose. Node 22's `node:test` reports a
+// `describe` callback that throws as `not ok` yet counts `fail 0` and exits 0,
+// so a missing or broken fixture read inside one silently drops its tests. A
+// throw during import fails the whole file instead.
+const raggedSuite = loadRagged();
+const raggedFile = fromHex(ragged.chunk_file_hex) as Uint8Array;
+const raggedRows = readChunkFile(raggedFile, raggedSuite);
+
 describe("the chunk file", () => {
-  const suite = loadRagged();
-  const file = fromHex(ragged.chunk_file_hex) as Uint8Array;
+  const suite = raggedSuite;
+  const file = raggedFile;
   const text = new TextDecoder().decode(file);
   const read = (edit: (lines: string[]) => string): string => code(() => readChunkFile(new TextEncoder().encode(edit(text.slice(0, -1).split("\n"))), suite));
 
@@ -200,9 +208,8 @@ describe("the chunk file", () => {
 });
 
 describe("enumeration", () => {
-  const suite = loadRagged();
-  const file = fromHex(ragged.chunk_file_hex) as Uint8Array;
-  const rows = readChunkFile(file, suite);
+  const suite = raggedSuite;
+  const rows = raggedRows;
 
   it("chunk c alone equals the sequential walk, and the file's line", () => {
     for (const c of [0, 1, 5, 15, 16]) {

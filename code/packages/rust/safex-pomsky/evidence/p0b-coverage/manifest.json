@@ -1,0 +1,28 @@
+{
+  "scope": "Native finite CPU module coverage, includes cfg(test) fault controls; test bodies are in a separate excluded file. Full LLVM export/profiles and native binaries remain local. Not branch coverage, a pure-production-build metric or a complete archive.",
+  "files": [
+    {
+      "path": "cpu-file-record.json.gz",
+      "bytes": 2300,
+      "sha256": "fde90fc84c7aa49a31dea95c45674c51418598e4b203c10b267758388b1b2d54"
+    },
+    {
+      "path": "cpu-lines.txt.gz",
+      "bytes": 7975,
+      "sha256": "180fccb638e0dc01d9406dcae5dcc5bbfcca22680249b464d72ad052e0f24bf3"
+    },
+    {
+      "path": "function-records.json.gz",
+      "bytes": 3576,
+      "sha256": "b62d0940b0391f7cc4f44dd69f45fce198acd4546dd16e652fee56a9d560a145"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 3622,
+      "sha256": "982c6723821b31e0971ac89d567e612d320858d49b65c3347911dd7500f34bec"
+    }
+  ],
+  "source_commit": "ae137a7ea11d0c92c08e67dfc0164190753a7138",
+  "metric": "LLVM file summary, not a unique annotated-line recount",
+  "full_export_sha256": "b6935d3f127d982b48bd9596e251214da431d06b31309af62d995be9023468c8"
+}

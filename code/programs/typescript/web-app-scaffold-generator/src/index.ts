@@ -78,6 +78,15 @@ function workflowPath(repoRoot: string, template: AppTemplate, slug: string): st
   return path.join(repoRoot, ".github", "workflows", `release-${slug}.yml`);
 }
 
+// Free text that ends up in a generated config file must stay on one line.
+// A newline in `--product-name` could otherwise add keys (such as a build hook)
+// to electron-builder.yml.
+function assertSingleLine(value: string, label: string): void {
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) {
+    throw new Error(`${label} must not contain control characters or line breaks`);
+  }
+}
+
 function repoRelative(absPath: string, repoRoot: string): string {
   return path.relative(repoRoot, absPath).replaceAll(path.sep, "/");
 }
@@ -169,9 +178,52 @@ export async function resolve(specifier, context, nextResolve) {
 register("data:text/javascript," + encodeURIComponent(hook));
 `;
 
+// ---------------------------------------------------------------------------
+// Styles are compiled at build time
+// ---------------------------------------------------------------------------
+//
+// A generated app writes its styles in Lattice, and Vite turns them into plain
+// CSS while building.  The browser receives CSS only: no lexer, no parser, no
+// transformer.  (Earlier templates compiled the stylesheet on every page load,
+// which shipped the whole Lattice toolchain to every visitor.)
+//
+//   src/styles/app.lattice --> vite-plugin-lattice (Node) --> CSS in the bundle
+//
+// The plugin and the compiler it loads are source packages in this repository,
+// so whoever runs `vite build` must install them first.  They are listed leaf
+// to root: every entry depends only on entries above it.
+
+const LATTICE_BUILD_CHAIN = [
+  "directed-graph",
+  "state-machine",
+  "grammar-tools",
+  "lexer",
+  "parser",
+  "lattice-lexer",
+  "lattice-parser",
+  "lattice-ast-to-css",
+  "lattice-transpiler",
+  "vite-plugin-lattice",
+];
+
+/** The Lattice chain followed by the app's own packages, without repeats. */
+function withLatticeChain(packageDeps: string[]): string[] {
+  return [...new Set([...LATTICE_BUILD_CHAIN, ...packageDeps])];
+}
+
+/**
+ * Install lines for a workflow `run: |` block.  Every line of such a block
+ * shares one shell, so each `cd` is kept inside a subshell; otherwise the
+ * second relative `cd` would start from the first package and fail.
+ */
+function workflowInstalls(packageDeps: string[], flags = ""): string {
+  return withLatticeChain(packageDeps)
+    .map((dep) => `          (cd code/packages/typescript/${dep} && npm install${flags})`)
+    .join("\n");
+}
+
 function rendererPackageJson(name: string, description: string, packageDeps: string[]): string {
   const deps = [
-    `"@coding-adventures/lattice-transpiler": "file:../../../packages/typescript/lattice-transpiler"`,
     `"react": "^19.0.0"`,
     `"react-dom": "^19.0.0"`,
     ...packageDeps.map((dep) => `"@coding-adventures/${dep}": "file:../../../packages/typescript/${dep}"`),
@@ -195,6 +247,7 @@ function rendererPackageJson(name: string, description: string, packageDeps: str
   },
   "devDependencies": {
     "@coding-adventures/test-bootstrap": "file:${TEST_BOOTSTRAP_PATH}",
+    "@coding-adventures/vite-plugin-lattice": "file:../../../packages/typescript/vite-plugin-lattice",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",
@@ -241,9 +294,10 @@ function rendererViteEnv(): string {
 function rendererViteConfig(pagesSlug: string): string {
   return `import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { latticePlugin } from "../../../packages/typescript/vite-plugin-lattice/src/plugin.ts";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [latticePlugin(), react()],
   base: "/coding-adventures/${pagesSlug}/",
 });
 `;
@@ -269,38 +323,13 @@ function rendererMainTsx(): string {
   return `import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.js";
-import { installLatticeStyles } from "./styles/installLatticeStyles.js";
-
-installLatticeStyles();
+import "./styles/app.lattice";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
   </StrictMode>,
 );
-`;
-}
-
-function rendererLatticeInstaller(): string {
-  return `import { transpileLatticeInBrowser } from "@coding-adventures/lattice-transpiler/src/browser.js";
-import latticeSource from "./app.lattice?raw";
-
-const STYLE_ELEMENT_ID = "coding-adventures-lattice-styles";
-
-export function installLatticeStyles(): void {
-  if (document.getElementById(STYLE_ELEMENT_ID) !== null) {
-    return;
-  }
-
-  try {
-    const style = document.createElement("style");
-    style.id = STYLE_ELEMENT_ID;
-    style.textContent = transpileLatticeInBrowser(latticeSource);
-    document.head.append(style);
-  } catch (error) {
-    console.error("Failed to install Lattice styles", error);
-  }
-}
 `;
 }
 
@@ -467,19 +496,26 @@ function rendererBuild(name: string, packageDeps: string[]): string {
     "# build-tool: deps=typescript/test-bootstrap",
     `npm ci --prefix ${TEST_BOOTSTRAP_PATH} --silent`,
     `npm run build --prefix ${TEST_BOOTSTRAP_PATH}`,
-    "cd ../../../packages/typescript/lattice-transpiler && npm install",
+    ...LATTICE_BUILD_CHAIN.map((dep) => `cd ../../../packages/typescript/${dep} && npm ci`),
   ];
-  lines.push(...packageDeps.map((dep) => `cd ../../../packages/typescript/${dep} && npm install`));
+  lines.push(
+    ...packageDeps
+      .filter((dep) => !LATTICE_BUILD_CHAIN.includes(dep))
+      .map((dep) => `cd ../../../packages/typescript/${dep} && npm install`),
+  );
   lines.push(`cd ../../../programs/typescript/${name} && npm install`);
   lines.push("npm run build");
+  // Fails if the Lattice compiler ended up in what was just built.
+  lines.push("node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist");
   lines.push("npm test");
   return `${lines.join("\n")}\n`;
 }
 
 function visualizationWorkflow(name: string, pagesSlug: string, packageDeps: string[]): string {
-  const dependencyPaths = [...new Set(["lattice-transpiler", ...packageDeps])];
+  const dependencyPaths = withLatticeChain(packageDeps);
   const pathLines = dependencyPaths.map((dep) => `      - "code/packages/typescript/${dep}/**"`).join("\n");
-  const installLines = dependencyPaths.map((dep) => `          cd code/packages/typescript/${dep} && npm install`).join("\n");
+  // This job holds a write token, so no dependency may run an install script.
+  const installLines = workflowInstalls(packageDeps, " --ignore-scripts");
 
   return `name: Deploy ${titleFromKebab(name)}
 
@@ -500,6 +536,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -513,7 +551,7 @@ ${installLines}
       - name: Install app dependencies
         run: |
           cd code/programs/typescript/${name}
-          npm install
+          npm install --ignore-scripts
 
       - name: Build
         run: |
@@ -530,6 +568,16 @@ ${installLines}
 `;
 }
 
+// Security floors for the generated wrapper's dependencies.
+//
+// "electron" and "electron-builder" are direct, so their ranges name the floor.
+// The packages under "overrides" arrive only through other packages, where a
+// parent's own range can hold them on a vulnerable release.  npm "overrides"
+// replaces that range.  A selector such as "minimatch@>=7.0.0 <11.0.10" touches
+// only the affected versions; "tar" is replaced wherever it appears, because
+// electron-builder still asks for tar 7.
+//
+// Change these together and check the result with "npm audit".
 function electronPackageJson(name: string, description: string): string {
   return `{
   "name": "${name}",
@@ -548,9 +596,24 @@ function electronPackageJson(name: string, description: string): string {
   "devDependencies": {
     "@types/node": "^22.0.0",
     "cross-env": "^7.0.0",
-    "electron": "^35.7.5",
-    "electron-builder": "^26.8.1",
+    "electron": "^43.10.1",
+    "electron-builder": "^26.15.3",
     "typescript": "~5.7.0"
+  },
+  "overrides": {
+    "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
+    "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
+    "semver@>=7.0.0 <7.8.6": "^7.8.6",
+    "tar": "^8.0.4",
+    "@electron/universal": {
+      "minimatch": "^11.0.10",
+      "@electron/asar": {
+        "minimatch": "^3.1.5"
+      },
+      "dir-compare": {
+        "minimatch": "^3.1.5"
+      }
+    }
   },
   "repository": {
     "type": "git",
@@ -620,8 +683,10 @@ app.on("window-all-closed", () => {
 }
 
 function electronBuilderYaml(appId: string, productName: string): string {
-  return `appId: ${appId}
-productName: ${productName}
+  // A JSON string is also a YAML double-quoted scalar, so quotes, ":" and "#"
+  // in these free-text values stay part of the value.
+  return `appId: ${JSON.stringify(appId)}
+productName: ${JSON.stringify(productName)}
 
 directories:
   output: release
@@ -659,25 +724,64 @@ npm run build:main
 `;
 }
 
+// ---------------------------------------------------------------------------
+// The release workflow of an Electron wrapper
+// ---------------------------------------------------------------------------
+//
+// Two kinds of job, split by what they are allowed to do:
+//
+//   build (mac, linux, win)            release
+//   contents: read                     contents: write
+//   runs npm install and the build --> downloads the files, runs `gh`
+//
+// Dependency code therefore never runs next to a token that can change a
+// release.  The publishing job uses no third-party action: an action there
+// could alter what users download.  It runs the runner's preinstalled `gh`
+// with the workflow's own token.  Generated apps may live outside this
+// repository, so the script is inline rather than a file of ours.
+//
+// No `run:` block contains a `${{ }}` expression.  GitHub pastes those into the
+// script text before the shell parses it, so values arrive through `env:`.
+//
+// The publish script covers a first run and a re-run:
+//
+//   release for the tag         what happens
+//   --------------------------  ------------------------------------------
+//   does not exist              create it with the files
+//   exists (a re-run)           replace same-named files, publish a draft
+//   published and immutable     fail before changing anything
+//   lookup failed otherwise     fail; an error is not "does not exist"
+//
+// With no files it fails before calling `gh`: publishing an empty release would
+// use up the tag when releases are immutable.
+//
+// GitHub renames asset names with special characters or leading or trailing
+// periods, without documenting the exact mapping.  Files are therefore renamed
+// first to letters, digits, "_", "-" and single inner dots, which GitHub keeps,
+// so a re-run's `--clobber` finds the asset it uploaded before.
+//
+// The tag filter asks for a digit after "-v", so the prefix "code39" does not
+// also match "code39-visualizer-v1.0.0".
+
 function electronWorkflow(
   name: string,
   tagPrefix: string,
   rendererApp: string,
   rendererPackageDeps: string[],
 ): string {
-  const rendererDepInstalls = rendererPackageDeps.length === 0
-    ? `          echo "No renderer package deps"`
-    : rendererPackageDeps.map((dep) => `          cd code/packages/typescript/${dep} && npm install`).join("\n");
+  // The renderer's `vite build` needs the Lattice chain even when the app links
+  // no packages of its own.
+  const rendererDepInstalls = workflowInstalls(rendererPackageDeps);
 
   return `name: Release ${titleFromKebab(name)}
 
 on:
   push:
     tags:
-      - "${tagPrefix}-v*"
+      - "${tagPrefix}-v[0-9]*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -697,6 +801,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -733,9 +839,9 @@ ${rendererDepInstalls}
       - name: Package with electron-builder
         working-directory: code/programs/typescript/${name}
         shell: bash
-        run: npx electron-builder --\${{ matrix.platform }} --publish never
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          PLATFORM: \${{ matrix.platform }}
+        run: npx electron-builder "--$PLATFORM" --publish never
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
@@ -754,6 +860,8 @@ ${rendererDepInstalls}
   release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v8
@@ -762,11 +870,61 @@ ${rendererDepInstalls}
           merge-multiple: true
 
       - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: artifacts/*
+        shell: bash
         env:
-          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: \${{ github.token }}
+          GH_REPO: \${{ github.repository }}
+          RELEASE_TAG: \${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob extglob
+          export LC_ALL=C
+
+          files=()
+          for path in artifacts/*; do
+            [ -f "$path" ] || continue
+            # GitHub renames special characters in asset names, and gh reads "#"
+            # as a label. Keep only letters, digits, "_", "-" and single dots,
+            # so the stored name is ours and a re-run replaces the same asset.
+            name="\${path##*/}"
+            safe="\${name//+([^[:alnum:]_-])/.}"
+            safe="\${safe#.}"
+            safe="\${safe%.}"
+            if [ -z "$safe" ]; then
+              echo "::error::no usable asset name for a file in artifacts/"
+              exit 1
+            fi
+            if [ "$safe" != "$name" ]; then
+              if [ -e "artifacts/$safe" ]; then
+                echo "::error::two files would become the asset $safe"
+                exit 1
+              fi
+              mv -- "$path" "artifacts/$safe"
+            fi
+            files+=("artifacts/$safe")
+          done
+          if [ "\${#files[@]}" -eq 0 ]; then
+            echo "::error::no files found in artifacts/; nothing was published"
+            exit 1
+          fi
+
+          errors="$(mktemp)"
+          if state="$(gh release view "$RELEASE_TAG" --json isDraft,isImmutable \\
+              --jq '[.isDraft, .isImmutable] | map(tostring) | join(" ")' 2>"$errors")"; then
+            if [ "$state" = "false true" ]; then
+              echo "::error::the release is published and immutable; push a new tag"
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" --clobber "\${files[@]}"
+            if [[ "$state" == "true "* ]]; then
+              gh release edit "$RELEASE_TAG" --verify-tag --draft=false
+            fi
+          elif [ "$(cat "$errors")" = "release not found" ]; then
+            gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes "" "\${files[@]}"
+          else
+            cat "$errors" >&2
+            exit 1
+          fi
 `;
 }
 
@@ -815,7 +973,6 @@ export async function generateVisualizationApp(options: GenerateVisualizationOpt
     "src/main.tsx": rendererMainTsx(),
     "src/App.tsx": rendererAppTsx(),
     "src/styles/app.lattice": rendererLatticeStyles(),
-    "src/styles/installLatticeStyles.ts": rendererLatticeInstaller(),
   };
 
   await writeFiles(programRoot, files, force);
@@ -832,6 +989,10 @@ export async function generateElectronWrapper(options: GenerateElectronWrapperOp
   const productName = options.productName ?? titleFromKebab(options.name);
   const appId = options.appId ?? `com.codingadventures.${joinedLower(options.name)}`;
   const tagPrefix = options.tagPrefix ?? options.name;
+  assertSingleLine(productName, "product name");
+  assertSingleLine(appId, "app id");
+  // Spliced into the workflow's file name and its tag trigger.
+  assertKebab(tagPrefix, "tag prefix");
   const rendererPackageDeps = [...new Set(options.rendererPackageDeps)].sort();
   for (const dep of rendererPackageDeps) assertKebab(dep, "renderer package dependency");
 

@@ -1,0 +1,10 @@
+[package]
+name = "gc-native-os-linux"
+version = "0.1.0"
+edition = "2021"
+description = "Current-thread stack bounds for Linux native GC"
+license = "MIT"
+
+[dependencies]
+gc-native-contracts = { path = "../gc-native-contracts" }
+libc = "0.2"
