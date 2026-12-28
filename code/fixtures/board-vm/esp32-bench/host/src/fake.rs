@@ -96,6 +96,9 @@ pub struct Faults {
     /// noise chunk each time the host reads an empty line, one second of
     /// board time apart, forever.
     pub chatty_after_trials: bool,
+    /// From every boot on, send a sealed noise chunk each time the host reads
+    /// an empty line, one second of board time apart, and never answer "#I".
+    pub chatty_from_boot: bool,
 }
 
 type FakeDevice = BoardVmDevice<'static, RecordingHal, 8192, 32, 16>;
@@ -176,6 +179,7 @@ impl State {
         self.at_boundary = true;
         self.live_trials = 0;
         self.device = new_device();
+        self.chatty = self.faults.chatty_from_boot;
         if !self.faults.vanish_after_reset.is_zero() {
             self.vanish(self.faults.vanish_after_reset);
         }
@@ -227,7 +231,7 @@ impl State {
         match line.first() {
             Some(b'I') => {
                 self.info_requests += 1;
-                if self.info_requests > self.faults.ignore_info {
+                if self.info_requests > self.faults.ignore_info && !self.faults.chatty_from_boot {
                     self.boot_chunk();
                 }
             }

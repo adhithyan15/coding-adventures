@@ -56,6 +56,10 @@ uno_r4)
     }
     dev=$("$host" resolve "$port" 15)
     swd_set_stay_and_reset 0x07738135
+    # From here on, leaving by any path (bootloader silent, upload failed,
+    # port gone) must clear the value too, or the board stays in its
+    # bootloader and the next run cannot reach it.
+    trap 'swd_set_stay_and_reset 0 || true' EXIT
     ready=0
     for _ in $(seq 1 40); do
         if "$bossac" --port="${dev#/dev/}" -U -i 2>/dev/null | grep -q "SAM-BA"; then
@@ -70,6 +74,7 @@ uno_r4)
         "${BVM_ARDUINO_CLI:-arduino-cli}" upload -p "$dev" --fqbn arduino:renesas_uno:unor4wifi \
         --upload-property upload.use_1200bps_touch=false --input-dir "$out" >&2
     "$host" resolve "$port" 15 >/dev/null
+    trap - EXIT
     swd_set_stay_and_reset 0
     "$host" resolve "$port" 15 >/dev/null
     ;;

@@ -216,8 +216,18 @@ impl<'c> Link<'c> {
     /// converted with, so a damaged one is skipped like noise, never used:
     /// one wrong digit in `cpu_hz` would rescale a whole run. The caller asks
     /// again (`reset_and_sync` repeats "#I").
-    pub fn wait_boot(&mut self) -> io::Result<Vec<u8>> {
+    ///
+    /// `deadline` is on the link's clock. The per-chunk timeout alone cannot
+    /// end the wait: a board that keeps sending other text never lets it
+    /// expire, so the deadline is checked before every chunk.
+    pub fn wait_boot(&mut self, deadline: Duration) -> io::Result<Vec<u8>> {
         loop {
+            if self.clock.now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "no intact #BVMBOOT chunk before the deadline",
+                ));
+            }
             let chunk = self.next_text()?;
             if chunk.starts_with(b"#BVMBOOT") && chunk_intact(&chunk) {
                 return Ok(chunk);
@@ -254,7 +264,7 @@ pub fn reset_and_sync<'c>(
                 if link.send_line("#I\n").is_err() {
                     break;
                 }
-                match link.wait_boot() {
+                match link.wait_boot(deadline) {
                     Ok(boot) => {
                         link.timeout = Duration::from_secs(30);
                         return Ok((link, boot));

@@ -81,6 +81,7 @@ a line of board facts. Adding a board means writing those and nothing else.
 | `record_env.sh` | Toolchain versions, board identity and image hashes for a run |
 | `analyze.py` | Checks every trial against the oracle and writes `summary.md` and `summary.json` |
 | `compare.py` | Puts several boards' runs side by side, from their summaries only |
+| `publish_copy.py` | A copy of a run fit to publish: board MAC addresses and unique IDs, USB serial numbers, the host's home directory and name removed, and checked to analyse exactly as the original |
 
 ## Workloads
 
@@ -122,7 +123,8 @@ boot chunk carries the CPU clock that every timing is converted with), it
 ends a collection if a board line starts with `#HOST` (the prefix of its
 own lines in the log), and it gives each collection a deadline and a size
 limit, so a board that never stops sending fails the run instead of
-hanging it.
+hanging it. Waiting for the boot chunk after a reset has its own deadline,
+checked before every chunk, for the same reason.
 
 ## Running it
 
@@ -214,8 +216,11 @@ resets it. Then it waits until bossac sees the SAM-BA bootloader and uploads
 with arduino-cli's touch turned off. Finally it writes the register back to 0
 over SWD and resets the RA4M1 into the new sketch: once in about a dozen
 flashes the value was still set when bossac reset the board, which then
-stayed in its bootloader instead of starting the sketch. One reflash takes
-about 13 seconds.
+stayed in its bootloader instead of starting the sketch. If anything fails
+after the bootloader entry (the bootloader stays silent, the upload fails),
+the same reset to 0 runs on the way out, so a failed flash leaves the board
+running its previous sketch rather than stuck in the bootloader. One reflash
+takes about 13 seconds.
 
 ### The Uno R4's stack
 
@@ -233,6 +238,19 @@ bench_stack_bytes=2048 bench_stack_used=1164
 `stack_overflow_bytes` counts bytes written below the main stack's limit. It
 must be 0. Measured: native 728, embedded 876 and live 1,164 bytes of the
 bench stack.
+
+## Publishing a run
+
+A run directory identifies the hardware and the host it ran on: the ESP32's
+boot line carries its MAC address, the Uno R4's its RA4M1 unique ID, port
+names carry USB serial numbers, and logs carry the host's paths. Publish a
+copy made by `publish_copy.py <run> <dest>`, never the run itself. It
+replaces those values, seals the affected chunks again (a boot chunk is used
+only if its sum verifies), leaves out `build/` (images embed host paths; their
+hashes are in `environment.txt`), and refuses to finish unless the copy
+parses exactly as the original on every trial, event and verdict and no
+original identifier remains anywhere in it. `REDACTIONS.md` in the copy
+lists what changed.
 
 ## Evidence class
 

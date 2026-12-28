@@ -400,6 +400,21 @@ fn a_board_that_never_stops_talking_fails_at_the_deadline() {
 }
 
 #[test]
+fn a_board_that_talks_but_never_boots_fails_at_the_sync_deadline() {
+    let faults = Faults {
+        chatty_from_boot: true,
+        ..Faults::default()
+    };
+    let (clock, board) = board("native", "toggle", faults);
+    let err = collect(&board, &*clock, &target(), FAKE_PATH, "native", "toggle", 1)
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("did not answer #I"), "{err}");
+    // 1.5 s after the reset, then 20 s to answer, then at most one chunk.
+    assert!(clock.now() < Duration::from_secs(30), "{:?}", clock.now());
+}
+
+#[test]
 fn collect_refuses_a_board_running_another_build() {
     let (clock, board) = board("embedded", "mix", Faults::default());
     let err = collect(&board, &*clock, &target(), FAKE_PATH, "native", "mix", 1)
