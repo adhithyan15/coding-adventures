@@ -31,6 +31,8 @@ fn rpc_rs_claims_replay_but_eviction_limits_the_generalization() {
     let ordered = [
         "observe baseline_rs_effects(2)",
         "observe cached_rs_effects(1)",
+        "observe baseline_rs_result(2)",
+        "observe cached_rs_result(1)",
         "? rs_avoids_one_increment",
         "? every_duplicate_has_one_effect",
     ];
@@ -68,9 +70,23 @@ fn rpc_rs_claims_replay_but_eviction_limits_the_generalization() {
     assert_eq!(one["derivation"]["operands"][0]["value"], 2);
     assert_eq!(one["derivation"]["operands"][1]["value"], 1);
     assert_eq!(one["computation"]["status"], "rechecked");
-    let report: Value =
-        serde_json::from_slice(&fs::read(base.join("report.json")).expect("synthetic report"))
-            .unwrap();
+    let report_bytes = fs::read(base.join("report.json")).expect("synthetic report");
+    let snapshot_digest = source
+        .split("snapshot \"")
+        .nth(1)
+        .and_then(|tail| tail.split('"').next())
+        .expect("the query's evidence snapshot digest");
+    assert_eq!(snapshot_digest.len(), 64);
+    assert!(
+        snapshot_digest
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    );
+    assert_eq!(
+        report_bytes,
+        fs::read(snapshots.join(snapshot_digest)).expect("the addressed report snapshot")
+    );
+    let report: Value = serde_json::from_slice(&report_bytes).unwrap();
     let capacity_one = &report["retention"]["capacity_one"];
     let capacity_two = &report["retention"]["capacity_two"];
     assert_eq!(capacity_one["a_initial_result"], 1);

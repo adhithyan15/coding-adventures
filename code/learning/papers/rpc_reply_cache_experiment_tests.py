@@ -138,18 +138,20 @@ def serialized_controls_and_identity_coordinates_are_checked(_ctx):
         lost["counter_before_restart"],
         lost["cache_entries_before_restart"],
         lost["cache_entries_after_restart"],
+        lost["cache_end_entries"],
         lost["committed_increments"],
         lost["retry_result"],
         lost["replay_hits"],
-    ) == (1, 1, 0, 2, 2, 0)
+    ) == (1, 1, 0, 1, 2, 2, 0)
     assert (
         restored["counter_before_restart"],
         restored["cache_entries_before_restart"],
         restored["cache_entries_after_restart"],
+        restored["cache_end_entries"],
         restored["committed_increments"],
         restored["retry_result"],
         restored["replay_hits"],
-    ) == (1, 1, 1, 1, 1, 1)
+    ) == (1, 1, 1, 1, 1, 1, 1)
     collision = document["payload_collision"]
     assert collision["same_identity"] is True and collision["payload_changed"] is True
     assert collision["rejected"] is True and collision["old_result_returned"] is False
@@ -161,11 +163,14 @@ def serialized_controls_and_identity_coordinates_are_checked(_ctx):
     scope = document["identity_scope"]
     assert scope == run_identity_scope_controls()
     assert set(scope) == {"client_incarnation", "activity", "sequence"}
-    assert all(item["distinct_request_invokes_handler"] for item in scope.values())
-    assert all(item["correct_key_replays"] is False for item in scope.values())
-    assert all(
-        item["key_with_coordinate_omitted_replays"] is True for item in scope.values()
-    )
+    for item in scope.values():
+        assert item["same_identity"] is False
+        assert item["correct_key_status"] == "executed"
+        assert item["correct_handler_invocations"] == 2
+        assert item["correct_committed_increments"] == 2
+        assert item["key_with_coordinate_omitted_status"] == "replay"
+        assert item["weakened_handler_invocations"] == 1
+        assert item["weakened_committed_increments"] == 1
 
     def check_claims(report):
         rows = {row["schedule"]: row for row in report["schedules"]}
@@ -255,12 +260,16 @@ def restart_and_identity_limits_are_explicit(_ctx):
     assert lost_cache["counter_before_restart"] == 1
     assert lost_cache["cache_entries_before_restart"] == 1
     assert lost_cache["cache_entries_after_restart"] == 0
+    assert lost_cache["cache_end_entries"] == 1
     assert lost_cache["committed_increments"] == 2
+    assert lost_cache["handler_invocations"] == 2
     assert lost_cache["retry_result"] == 2
     assert lost_cache["client_outcome"] == "returned"
     assert restored_cache["counter_before_restart"] == 1
     assert restored_cache["cache_entries_after_restart"] == 1
+    assert restored_cache["cache_end_entries"] == 1
     assert restored_cache["committed_increments"] == 1
+    assert restored_cache["handler_invocations"] == 1
     assert restored_cache["retry_result"] == 1
     assert restored_cache["replay_hits"] == 1
 
@@ -345,9 +354,64 @@ def adj_trace_uses_only_the_scoped_rs_observation(_ctx):
     assert "== 1" in rulebook
     assert "rs_avoids_one_increment" in query
     assert "every_duplicate_has_one_effect" in query
+    assert "baseline_rs_result(2)" in query and "cached_rs_result(1)" in query
     for output in (dictionary, rulebook, query):
         assert digest in output
     assert 'snapshot "' in rulebook and 'snapshot "' in query
+
+    document = json.loads(report.decode("utf-8"))
+
+    def rejects(mutator):
+        changed = copy.deepcopy(document)
+        mutator(changed)
+        changed_bytes = (
+            json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+        with raises(ValueError):
+            render_from(changed_bytes)
+
+    rejects(
+        lambda value: value["schedules"].append(
+            copy.deepcopy(
+                next(row for row in value["schedules"] if row["schedule"] == "RS")
+            )
+        )
+    )
+    rejects(
+        lambda value: next(
+            row for row in value["schedules"] if row["schedule"] == "RS"
+        )["baseline"].__setitem__("policy", "retained-result-capacity-1")
+    )
+    rejects(
+        lambda value: next(
+            row for row in value["schedules"] if row["schedule"] == "RS"
+        )["baseline"].__setitem__("handler_invocations", True)
+    )
+    rejects(
+        lambda value: next(
+            row for row in value["schedules"] if row["schedule"] == "RS"
+        )["baseline"].__setitem__("client_outcome", "unknown")
+    )
+    rejects(
+        lambda value: next(
+            row for row in value["schedules"] if row["schedule"] == "RS"
+        )["baseline"].__setitem__("client_result", 1)
+    )
+    rejects(
+        lambda value: next(
+            row for row in value["schedules"] if row["schedule"] == "RS"
+        )["capacity_one"].__setitem__("committed_increments", 2)
+    )
+    rejects(
+        lambda value: next(
+            row for row in value["schedules"] if row["schedule"] == "RS"
+        )["capacity_one"].__setitem__("client_result", "1")
+    )
+    rejects(
+        lambda value: next(
+            row for row in value["schedules"] if row["schedule"] == "RS"
+        )["capacity_one"]["events"][3].__setitem__("result", 2)
+    )
     return PASS
 
 

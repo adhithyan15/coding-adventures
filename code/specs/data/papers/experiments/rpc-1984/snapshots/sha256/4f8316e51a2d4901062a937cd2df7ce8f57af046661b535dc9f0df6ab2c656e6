@@ -7,9 +7,10 @@
   },
   "identity_scope": {
     "activity": {
-      "correct_key_replays": false,
-      "distinct_request_invokes_handler": true,
-      "key_with_coordinate_omitted_replays": true,
+      "correct_committed_increments": 2,
+      "correct_handler_invocations": 2,
+      "correct_key_status": "executed",
+      "key_with_coordinate_omitted_status": "replay",
       "original_identity": [
         "client-1",
         "activity-1",
@@ -20,12 +21,15 @@
         "client-1",
         "activity-2",
         1
-      ]
+      ],
+      "weakened_committed_increments": 1,
+      "weakened_handler_invocations": 1
     },
     "client_incarnation": {
-      "correct_key_replays": false,
-      "distinct_request_invokes_handler": true,
-      "key_with_coordinate_omitted_replays": true,
+      "correct_committed_increments": 2,
+      "correct_handler_invocations": 2,
+      "correct_key_status": "executed",
+      "key_with_coordinate_omitted_status": "replay",
       "original_identity": [
         "client-1",
         "activity-1",
@@ -36,12 +40,15 @@
         "client-2",
         "activity-1",
         1
-      ]
+      ],
+      "weakened_committed_increments": 1,
+      "weakened_handler_invocations": 1
     },
     "sequence": {
-      "correct_key_replays": false,
-      "distinct_request_invokes_handler": true,
-      "key_with_coordinate_omitted_replays": true,
+      "correct_committed_increments": 2,
+      "correct_handler_invocations": 2,
+      "correct_key_status": "executed",
+      "key_with_coordinate_omitted_status": "replay",
       "original_identity": [
         "client-1",
         "activity-1",
@@ -52,7 +59,9 @@
         "client-1",
         "activity-1",
         2
-      ]
+      ],
+      "weakened_committed_increments": 1,
+      "weakened_handler_invocations": 1
     }
   },
   "payload": {
@@ -62,6 +71,7 @@
   "payload_collision": {
     "client_outcome": "rejected",
     "committed_increments": 1,
+    "first_result": 1,
     "handler_invocations": 1,
     "old_result_returned": false,
     "payload_changed": true,
@@ -70,21 +80,27 @@
   },
   "restart": {
     "cache_lost": {
+      "cache_end_entries": 1,
       "cache_entries_after_restart": 0,
       "cache_entries_before_restart": 1,
       "client_outcome": "returned",
       "committed_increments": 2,
       "counter_before_restart": 1,
+      "first_result": 1,
+      "handler_invocations": 2,
       "persist_cache": false,
       "replay_hits": 0,
       "retry_result": 2
     },
     "cache_restored": {
+      "cache_end_entries": 1,
       "cache_entries_after_restart": 1,
       "cache_entries_before_restart": 1,
       "client_outcome": "returned",
       "committed_increments": 1,
       "counter_before_restart": 1,
+      "first_result": 1,
+      "handler_invocations": 1,
       "persist_cache": true,
       "replay_hits": 1,
       "retry_result": 1
