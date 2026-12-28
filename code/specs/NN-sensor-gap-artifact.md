@@ -58,6 +58,57 @@ independently by the consumer is the expected digest; recomputing a digest
 from received bytes is necessary but is not a substitute for comparing it to
 that expected value.
 
+## Tanh4 checkpoint triplet v1
+
+The pure checkpoint validator accepts the `checkpoints` array from already
+accepted artifact wire data and a separate ordered tuple of three expected
+SHA-256 digests. It returns an immutable tuple of validated checkpoint records
+with `step`, `sha256`, and canonical `document_json` bytes. The
+`expected_sha256s` argument is an explicit trust-boundary input for this
+isolated validator. In the eventual full artifact API, readback may supply
+that tuple from the envelope only after the envelope has passed its own
+independently supplied outer digest check; this contract does not impose a
+second out-of-band trust source on that future API. Slot digest equality is
+checkpoint identity within the authenticated envelope, not release
+provenance. The validator checks data only and does not instantiate or execute
+a model.
+
+The array contains exactly three slot objects in step order `0`, `128`, `256`.
+Each slot has exactly these fields and types:
+
+| Field | Type | Contract |
+|---|---|---|
+| `checkpoint` | JSON object | One DenseNetwork checkpoint document described below. |
+| `sha256` | lowercase 64-character hexadecimal string | SHA-256 of the exact canonical bytes of `checkpoint`, alone. |
+| `step` | JSON integer | Must equal both the ordered slot step and the document step. |
+
+Each checkpoint document has exactly `format`, `version`, `step`, and
+`layers`. `format` is the string `coding-adventures-dense`; `version` is the
+JSON integer `1`; `step` is the matching integer `0`, `128`, or `256`; `layers`
+is an array of exactly two layer objects. Every layer object has exactly
+`activation`, `weights`, and `biases`. These are the standalone fields emitted
+by `DenseNetwork.to_checkpoint()`; `DenseNetwork.from_checkpoint()` accepts
+that data-only document shape.
+
+Layer zero uses activation `tanh`, eight input rows and four output columns in
+`weights` (an 8 by 4 array in `[input][output]` order), and four `biases`.
+Layer one uses activation `linear`, four input rows and one output column in
+`weights` (a 4 by 1 array in the same order), and one `biases` value. Each
+weight and bias is a finite JSON number; booleans are not numbers for this
+contract. The array and row lengths, exact fields, field types, activation
+names, format, version, and repeated step values are all checked.
+
+For each slot, the validator canonicalizes only its `checkpoint` document with
+the artifact wire encoder, hashes those exact standalone bytes, and requires
+the result to match both the slot `sha256` and the corresponding independently
+supplied expected digest. A digest that is correct for a malformed shape does
+not make that shape valid. The outer artifact digest remains a separate
+envelope identity and is not substituted for any slot digest.
+
+This slice fixes the checkpoint record contract only. Artifact-wide field
+schema, specimen selection, provenance, source and wheel bindings, example
+projection, and replay remain separate work.
+
 ## Export contract
 
 Export is a pure operation over the completed comparison result plus explicit
