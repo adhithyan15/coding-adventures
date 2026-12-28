@@ -182,7 +182,13 @@ def require_payloads(ci: str) -> None:
 def require_metadata_binding(ci: str, catalogue: object) -> None:
     contracts = job(ci, "contracts")
     header = contracts.split("    steps:\n", 1)[0]
-    admitted = {"name", "needs", "runs-on", "timeout-minutes", "permissions"}
+    admitted = {"name", "needs", "runs-on", "timeout-minutes", "permissions", "if", "env"}
+    assert [line for line in header.splitlines() if line.startswith("    if:")] == [
+        "    if: needs.detect.outputs.contracts_required == 'true'"
+    ], "metadata job suppression/header differs"
+    assert header.count("\n    env:\n") == 1 and header.endswith(
+        "    env:\n      BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}\n"
+    ), "metadata benchmark scope binding differs"
     for line in header.splitlines():
         if line.startswith("    ") and not line.startswith("     ") and not line.lstrip().startswith("#"):
             assert line.strip().split(":", 1)[0] in admitted, "metadata job suppression/header differs"

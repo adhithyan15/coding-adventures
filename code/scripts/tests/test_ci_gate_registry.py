@@ -322,11 +322,14 @@ class CIGateRegistryTests(unittest.TestCase):
         self.assertIn("forme-release-platform", final_gate)
         self.assertIn("forme-release-verdict", final_gate)
 
-    def test_neutral_oracles_run_in_unconditional_contracts_step(self) -> None:
+    def test_neutral_oracles_run_whenever_contracts_are_selected(self) -> None:
         body = self._job_body("contracts")
         self.assertIn("\n    steps:\n", body)
         job_header = body.split("\n    steps:\n", 1)[0]
-        self.assertNotRegex(job_header, r"(?m)^    if:")
+        self.assertEqual(
+            re.findall(r"(?m)^    if:.*$", job_header),
+            ["    if: needs.detect.outputs.contracts_required == 'true'"],
+        )
 
         marker = "      - name: Verify repo-wide metadata contracts\n"
         self.assertEqual(body.count(marker), 1, "metadata step must be unique")

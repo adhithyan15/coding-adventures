@@ -53,17 +53,19 @@ contracts job. The other scheduled runs still build the full package
 matrix, including package-owned checks.
 
 For incremental PRs and pushes, plan against the checked-out tree using
-the PR base SHA or the existing main push catch-up base. A change made
-solely to the contents of existing top-level Markdown specifications
-may skip the contracts job. Workflow and checker changes, machine data,
-file additions, removals, type changes and renames all select it.
+the PR base SHA or the existing main push catch-up base. A change that
+only adds or edits top-level prose specifications may skip the contracts
+job. Workflow and checker changes, machine data, removals, type changes
+and renames all select it.
 Specifications read by metadata validators, including assumption and
 release ledgers, Windows/toolchain policy and workflow contract specs,
 are metadata inputs. Declare those document paths in the selector. If
 the change set cannot be classified, run the full job.
 
-The lightweight path still runs the benchmark content guard on the
-changed documents. The required CI gate checks that the contracts
+The benchmark content guard checks the changed files on incremental runs,
+including on the lightweight prose path. A policy input change or an
+unreliable changed-file scope selects the full scan. Reconciliation also
+runs the full scan. The required CI gate checks that the contracts
 job result matches a valid selector, including when it was skipped.
 For selected runs keep the full commit/tree history and working tree
 with `fetch-depth: 0` and `filter: blob:none`. Barcode evidence and

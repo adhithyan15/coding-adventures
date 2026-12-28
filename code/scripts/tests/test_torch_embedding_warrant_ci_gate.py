@@ -300,6 +300,7 @@ raise SystemExit(not result.wasSuccessful())
         )
         env.update(
             EVENT_NAME="workflow_dispatch",
+            CONTRACTS_REQUIRED="true",
             PR_SHARDED="false",
             WINDOWS_PR_SHARDED="false",
             NEURAL_FRAMEWORK_REQUIRED="false",

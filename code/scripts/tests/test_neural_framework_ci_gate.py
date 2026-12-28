@@ -168,6 +168,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         )
         env.update(
             EVENT_NAME="workflow_dispatch",
+            CONTRACTS_REQUIRED="true",
             PR_SHARDED="false",
             WINDOWS_PR_SHARDED="false",
             ADJ_CONSUMER_REQUIRED="false",
@@ -303,6 +304,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         )
         env.update(
             EVENT_NAME="workflow_dispatch",
+            CONTRACTS_REQUIRED="true",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
@@ -387,6 +389,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         )
         env.update(
             EVENT_NAME="workflow_dispatch",
+            CONTRACTS_REQUIRED="true",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
@@ -398,6 +401,36 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             PR_SHARDED="false",
             WINDOWS_PR_SHARDED="false",
         )
+        scope_cases = (
+            ("true", "success", True),
+            ("false", "skipped", True),
+            ("true", "skipped", False),
+            ("true", "cancelled", False),
+            ("false", "failure", False),
+            ("false", "success", False),
+            ("", "skipped", False),
+        )
+        for required, result, accepted in scope_cases:
+            with self.subTest(contracts_required=required, contracts_result=result):
+                completed = subprocess.run(
+                    ["bash", "-euo", "pipefail", "-c", script],
+                    env={
+                        **env,
+                        "ADJ_CONSUMER_REQUIRED": "false",
+                        "BUILD_TOOL_CONFORMANCE_REQUIRED": "false",
+                        "BUILD_TOOL_SOURCE_REGISTRY_REQUIRED": "false",
+                        "CONSUMER_VALIDATION_RESULT": "skipped",
+                        "CONTRACTS_REQUIRED": required,
+                        "CONTRACTS_RESULT": result,
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(
+                    completed.returncode == 0, accepted, completed.stdout + completed.stderr
+                )
         # (adj, conformance, source registry, consumer result, accepted)
         cases = (
             ("false", "false", "false", "skipped", True),

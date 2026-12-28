@@ -227,7 +227,11 @@ class MetadataConsumerSplitTests(unittest.TestCase):
                              f"required {pattern} needs one plain unsuppressed invocation")
         self.assertNotRegex(commands, r"(?m)^\s*(?:if|case|while|until)\b")
         job_header = self.contracts.split("\n    steps:\n", 1)[0]
-        self.assertNotRegex(job_header, r"(?m)^    (?:if|continue-on-error):")
+        self.assertEqual(
+            re.findall(r"(?m)^    if:.*$", job_header),
+            ["    if: needs.detect.outputs.contracts_required == 'true'"],
+        )
+        self.assertNotRegex(job_header, r"(?m)^    continue-on-error:")
 
     def test_torch_guard_oracle_rejects_missing_or_suppressed_registration(self) -> None:
         # This checker already runs independently in required metadata. Mutate
