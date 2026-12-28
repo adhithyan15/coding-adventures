@@ -93,8 +93,8 @@ the byte count and the number of intact stale frames); or answered but never
 quiet. When more bytes arrived than the baud rate can carry, the message says
 the host's serial driver is replaying old input.
 
-A board answers the leading `00` with an "invalid frame" ERROR whose request
-id is `0xFFFF`. That answer is among the discarded frames on every start.
+A board answers the leading `00` with an "invalid frame" ERROR whose frame
+request id is 0 and whose payload's request id is `0xFFFF`. That answer is among the discarded frames on every start.
 
 **Close.** The port is closed only after the line has been silent for 50 ms,
 waiting at most 1000 ms. This applies to `quit`, end of input, a failed

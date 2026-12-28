@@ -13,7 +13,7 @@
       "category": "time",
       "action": "read",
       "target": "*",
-      "justification": "The monotonic clock behind the `clock` request (std::time::Instant), for hosts with no sub-second clock; Session::with_clock replaces it. start.rs also passes a monotonic clock and wall-clock-seeded HELLO nonces (std::time::SystemTime) to sync.rs, which receives both as parameters and reads no clock itself."
+      "justification": "The monotonic clock behind the `clock` request (std::time::Instant), for hosts with no sub-second clock; Session::with_clock replaces it. link.rs also passes a monotonic clock and wall-clock-seeded HELLO nonces (std::time::SystemTime) to sync.rs, which receives both as parameters and reads no clock itself."
     },
     {
       "category": "stdin",
