@@ -746,6 +746,10 @@ pub fn parse_html(source: &str) -> Result<Document, ParseError> {
     Ok(parse_html_with_diagnostics(source)?.document)
 }
 
+/// The [`BrowserFormControl::validation_barred_reason`] of a control inside a
+/// `<datalist>`. Such a control is also left out of the form data set.
+pub const DATALIST_ANCESTOR_BARRED: &str = "datalist-ancestor";
+
 /// The diagnostic code of a projection that left a form value empty, because
 /// it could not be given whole. A form of such a page must not be submitted.
 pub const FORM_VALUE_UNAVAILABLE: &str = "form-value-unavailable";
@@ -2230,6 +2234,12 @@ pub struct BrowserContentTree {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserContentNode {
+    /// The element's preorder index among the elements of the parsed source;
+    /// `None` for text and for records built by hand. Projections of one
+    /// document give one element the same number.
+    pub source_node: Option<usize>,
+    /// For a `form` element, its index in [`BrowserDocument::forms`].
+    pub form_index: Option<usize>,
     pub role: String,
     pub authored_role: Option<String>,
     pub name: Option<String>,
@@ -2428,6 +2438,12 @@ pub struct BrowserRenderTree {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserRenderNode {
     pub display: String,
+    /// The element's preorder index among the elements of the parsed source;
+    /// `None` for text and for records built by hand. Projections of one
+    /// document give one element the same number.
+    pub source_node: Option<usize>,
+    /// For a `form` element, its index in [`BrowserDocument::forms`].
+    pub form_index: Option<usize>,
     pub role: String,
     pub authored_role: Option<String>,
     pub name: Option<String>,
@@ -4065,6 +4081,8 @@ pub struct BrowserFormImageControl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserFormControl {
     pub id: Option<String>,
+    /// The control's element, as [`BrowserRenderNode::source_node`].
+    pub source_node: Option<usize>,
     pub control_type: String,
     pub name: Option<String>,
     pub form_owner: Option<String>,
@@ -4263,7 +4281,8 @@ impl BrowserDocument {
 
         // The budget, and with it the base URL, is settled before anything is
         // resolved, the head's links included.
-        let budget = ProjectionBudget::for_tree(copy_bytes, &document.children);
+        let mut budget = ProjectionBudget::for_tree(copy_bytes, &document.children);
+        budget.number_sources(&document.children, body_children);
         // A base too long to repeat into every link is reported as written but
         // not resolved against.
         let authored_base = (summary.base_href.clone(), summary.base_target.clone());
@@ -4407,6 +4426,7 @@ impl BrowserContentTree {
             .map(|element| element.children.as_slice())
             .unwrap_or(document.children.as_slice());
         Self::from_nodes_with_base(
+            &document.children,
             body_children,
             base_href,
             base_target,
@@ -4424,6 +4444,7 @@ impl BrowserContentTree {
             .map(|element| element.children.as_slice())
             .unwrap_or(document.children.as_slice());
         Self::from_nodes_with_base(
+            &document.children,
             body_children,
             browser_authored_base_href(document),
             browser_authored_base_target(document),
@@ -4433,17 +4454,20 @@ impl BrowserContentTree {
 
     pub fn from_nodes(nodes: &[Node]) -> Self {
         let nodes = &*depth::bounded_nodes(nodes);
-        Self::from_nodes_with_base(nodes, None, None, limits::DEFAULT_MAX_COPY_BYTES)
+        Self::from_nodes_with_base(nodes, nodes, None, None, limits::DEFAULT_MAX_COPY_BYTES)
     }
 
+    /// Project `nodes`, a part of `source`.
     fn from_nodes_with_base(
+        source: &[Node],
         nodes: &[Node],
         base_href: Option<&str>,
         base_target: Option<&str>,
         copy_bytes: usize,
     ) -> Self {
         let mut children = Vec::new();
-        let budget = ProjectionBudget::for_tree(copy_bytes, nodes);
+        let mut budget = ProjectionBudget::for_tree(copy_bytes, nodes);
+        budget.number_sources(source, nodes);
         let labels = LabelIndex::new(nodes, &budget);
         let id_texts = IdTextIndex::new(nodes, &budget);
         let (base_href, base_target) =
@@ -4514,6 +4538,8 @@ impl BrowserRenderNode {
     fn shallow_from_content_node(content_node: &BrowserContentNode) -> Self {
         Self {
             display: browser_render_display(&content_node.role).to_string(),
+            source_node: content_node.source_node,
+            form_index: content_node.form_index,
             role: content_node.role.clone(),
             authored_role: content_node.authored_role.clone(),
             name: content_node.name.clone(),
@@ -14978,7 +15004,8 @@ fn collect_element_browser_facts(
             summary.base_href.as_deref(),
             id_texts.budget(),
         )),
-        "form" => {
+        // A form in a `<template>` is not in the document.
+        "form" if id_texts.budget().form_index(element).is_some() => {
             let (form, around) = browser_form(
                 body,
                 element,
@@ -17969,6 +17996,8 @@ fn browser_content_node_for_text(
         return None;
     }
     Some(BrowserContentNode {
+        source_node: None,
+        form_index: None,
         role: "text".to_string(),
         authored_role: None,
         name: None,
@@ -18362,6 +18391,8 @@ fn browser_content_node_for_element(
     let accessible_description = browser_accessible_description(element, id_texts);
 
     Some(BrowserContentNode {
+        source_node: labels.budget().source_node(element),
+        form_index: labels.budget().form_index(element),
         role: role.to_string(),
         authored_role: browser_authored_role(element),
         name: Some(element.name.clone()),
@@ -26111,15 +26142,26 @@ fn selected_option_value(nodes: &[Node], texts: &ProjectionBudget) -> Option<Str
     selected_option_value_in(nodes, &mut first, texts).or(first)
 }
 
+/// The values a `<select>` has selected as written, by the standard's
+/// selectedness setting algorithm: one that takes a single value keeps the
+/// last option marked `selected`, and only a drop-down (display size 1) falls
+/// back to its first option when none is marked.
 fn selected_option_values(element: &Element, texts: &ProjectionBudget) -> Vec<String> {
     let mut first = None;
     let mut selected = Vec::new();
     collect_selected_option_values(&element.children, &mut first, &mut selected, texts);
-    if selected.is_empty() && !browser_multiple(element) {
-        first.into_iter().collect()
-    } else {
-        selected
+    if browser_multiple(element) {
+        return selected;
     }
+    let list_box = element
+        .attribute("size")
+        .and_then(|size| size.trim().parse::<usize>().ok())
+        .is_some_and(|size| size > 1);
+    selected
+        .pop()
+        .or_else(|| first.filter(|_| !list_box))
+        .into_iter()
+        .collect()
 }
 
 fn collect_selected_option_values(
@@ -26344,6 +26386,8 @@ struct BodyIndex<'d> {
     datalists: DatalistIndex<'d>,
     /// By the id each element's `popovertarget=` or `commandfor=` names.
     invokers: HashMap<String, Vec<&'d Element>>,
+    /// The form controls that have a `<datalist>` ancestor.
+    datalist_controls: HashSet<*const Element>,
     forms: HashMap<*const Element, FormMembers<'d>>,
     referenced_costs: RefCell<HashMap<*const Element, usize>>,
     no_members: FormMembers<'d>,
@@ -26379,6 +26423,9 @@ struct FormContext {
     label_text: Option<Rc<str>>,
     disabled: bool,
     fieldsets: FieldsetAncestors,
+    /// Whether a `<datalist>` is around it, which bars a control from
+    /// submission and validation.
+    in_datalist: bool,
 }
 
 /// A `<label>` waiting for every control to have found its form.
@@ -26392,10 +26439,20 @@ impl<'d> BodyIndex<'d> {
     fn new(nodes: &'d [Node], budget: &'d ProjectionBudget) -> Self {
         let mut by_id = HashMap::new();
         let mut invokers: HashMap<String, Vec<&Element>> = HashMap::new();
-        for element in projection::elements(nodes) {
+        // Ids name elements of the document: `<template>` contents are not.
+        let mut pending: Vec<&Node> = nodes.iter().rev().collect();
+        while let Some(node) = pending.pop() {
+            let Node::Element(element) = node else {
+                continue;
+            };
             if let Some(id) = element.attribute("id") {
                 by_id.entry(id).or_insert(element);
             }
+            if element.name != "template" {
+                pending.extend(element.children.iter().rev());
+            }
+        }
+        for element in projection::elements(nodes) {
             let target = browser_popover_target(element);
             let command_for = browser_command_for(element);
             if let Some(command_for) = command_for.filter(|id| Some(id) != target.as_ref()) {
@@ -26410,6 +26467,7 @@ impl<'d> BodyIndex<'d> {
             by_id,
             datalists: DatalistIndex::new(nodes, budget),
             invokers,
+            datalist_controls: HashSet::new(),
             forms: HashMap::new(),
             referenced_costs: RefCell::default(),
             no_members: FormMembers::default(),
@@ -26473,6 +26531,10 @@ impl<'d> BodyIndex<'d> {
             let Node::Element(element) = node else {
                 continue;
             };
+            // What is in a `<template>` is not in the document: no form has it.
+            if element.name == "template" {
+                continue;
+            }
             let form = if element.name == "form" {
                 Some(element as *const Element)
             } else {
@@ -26503,6 +26565,9 @@ impl<'d> BodyIndex<'d> {
                         context.disabled,
                         context.fieldsets.clone(),
                     ));
+                    if context.in_datalist {
+                        self.datalist_controls.insert(element);
+                    }
                 }
             }
             let mut fieldsets = context.fieldsets.clone();
@@ -26554,6 +26619,7 @@ impl<'d> BodyIndex<'d> {
                         label_text: label_text.clone(),
                         disabled: context.disabled || (disables && !in_first_legend),
                         fieldsets: fieldsets.clone(),
+                        in_datalist: context.in_datalist || element.name == "datalist",
                     },
                 ));
             }
@@ -26663,7 +26729,7 @@ fn browser_form(
         if body.budget.copy(form_bytes) {
             around.described += 1;
         }
-        controls.push(browser_form_control(
+        let mut record = browser_form_control(
             control,
             labels,
             id_texts,
@@ -26671,7 +26737,17 @@ fn browser_form(
             label_text.as_deref(),
             disabled,
             body,
-        ));
+        );
+        if body
+            .datalist_controls
+            .contains(&(control as *const Element))
+        {
+            record.successful = false;
+            record.submission_values = Vec::new();
+            record.will_validate = false;
+            record.validation_barred_reason = Some(DATALIST_ANCESTOR_BARRED.to_string());
+        }
+        controls.push(record);
         around.controls.push(fieldsets.clone());
     }
     let fieldsets = members
@@ -28728,6 +28804,7 @@ fn browser_form_control(
     let accept = browser_control_accept(element);
 
     BrowserFormControl {
+        source_node: body.budget.source_node(element),
         id: element.attribute("id").map(ToOwned::to_owned),
         control_type,
         name: element.attribute("name").map(ToOwned::to_owned),

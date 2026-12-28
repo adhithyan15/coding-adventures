@@ -113,6 +113,20 @@ impl Measure {
     }
 }
 
+/// Where an element sits in the source it was parsed from.
+///
+/// The browser projections are built apart: one lists a form's controls, the
+/// other what is rendered. Each records this position, so that a consumer can
+/// tell that two records describe one element without comparing what the page
+/// wrote on it, which need not be unique.
+#[derive(Clone, Copy)]
+struct SourcePosition {
+    /// The element's index among all elements, in preorder.
+    node: usize,
+    /// For a `<form>` of the document, its index among those forms.
+    form: Option<usize>,
+}
+
 /// Label texts and their [`strings_cost`].
 type CostedTexts = (Rc<[String]>, usize);
 
@@ -131,6 +145,8 @@ pub(crate) struct ProjectionBudget {
     refused: Cell<bool>,
     /// The leaf texts already read once, by the address of their nodes.
     claimed: RefCell<HashSet<*const Node>>,
+    /// See [`SourcePosition`].
+    positions: HashMap<*const Element, SourcePosition>,
     /// [`Measure`] of each element asked about. The keys are addresses in the
     /// one tree being projected, which outlives the budget.
     measures: RefCell<HashMap<*const Element, Measure>>,
@@ -146,8 +162,52 @@ impl ProjectionBudget {
             text_allowance: Cell::new(0),
             refused: Cell::new(false),
             claimed: RefCell::default(),
+            positions: HashMap::new(),
             measures: RefCell::default(),
         }
+    }
+
+    /// Give every element under `source` its position, and every `<form>`
+    /// under `forms_in` its form index.
+    ///
+    /// `source` is the whole tree a caller passed, so that projections of
+    /// different parts of one document agree. `forms_in` is the part whose
+    /// forms are listed. A `<template>`'s contents are not in the document, so
+    /// a form written there is not one of its forms.
+    pub(crate) fn number_sources(&mut self, source: &[Node], forms_in: &[Node]) {
+        for (node, element) in elements(source).enumerate() {
+            self.positions
+                .insert(element, SourcePosition { node, form: None });
+        }
+        let mut forms = 0;
+        let mut stack: Vec<&Node> = forms_in.iter().rev().collect();
+        while let Some(node) = stack.pop() {
+            let Node::Element(element) = node else {
+                continue;
+            };
+            if element.name == "template" {
+                continue;
+            }
+            if element.name == "form" {
+                if let Some(position) = self.positions.get_mut(&(element as *const Element)) {
+                    position.form = Some(forms);
+                    forms += 1;
+                }
+            }
+            stack.extend(element.children.iter().rev());
+        }
+    }
+
+    pub(crate) fn source_node(&self, element: &Element) -> Option<usize> {
+        self.positions
+            .get(&(element as *const Element))
+            .map(|position| position.node)
+    }
+
+    pub(crate) fn form_index(&self, element: &Element) -> Option<usize> {
+        self.positions
+            .get(&(element as *const Element))
+            .and_then(|position| position.form)
     }
 
     /// A budget for projecting `nodes`, with the text allowance their size

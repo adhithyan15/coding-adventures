@@ -4,6 +4,7 @@ use coding_adventures_html_parser::{
     BrowserDatalistOption, BrowserRenderNode, BrowserRenderTree, FORM_VALUE_UNAVAILABLE,
 };
 use layout_controls::{ControlAppearance, ControlKind, ControlState};
+use std::collections::{HashMap, HashSet};
 use text_flow::{first_strong_direction, graphemes, Direction};
 use url_parser::Url;
 
@@ -781,7 +782,12 @@ pub struct BrowserControlModel {
     initial_live_values: Vec<LiveValueState>,
     dirty_values: Vec<bool>,
     dirty_checkedness: Vec<bool>,
-    document_controls: Vec<DocumentControlBinding>,
+    /// Where each key is in `controls`, `bindings` and `editors`, which are
+    /// parallel and never change length. Callers ask for controls one key at
+    /// a time, so a scan per lookup would be quadratic over a form.
+    key_index: HashMap<String, usize>,
+    /// The first control with each authored id.
+    id_index: HashMap<String, usize>,
     custom_elements: CustomElementInternalsRegistry,
     focused_key: Option<String>,
     /// The render tree left a form value empty rather than cut it short.
@@ -838,31 +844,17 @@ pub struct ControlBinding {
     pub direction: ControlTextDirection,
     pub direction_auto: bool,
     pub document_order: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct DocumentControlBinding {
-    id: Option<String>,
-    name: Option<String>,
-    control_type: String,
-    form_owner: Option<String>,
-    form_index: Option<usize>,
-    document_order: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct FormAutocompleteBinding {
-    id: Option<String>,
-    form_index: usize,
-    enabled: bool,
+    /// The control's element, as `BrowserRenderNode::source_node`. A consumer
+    /// holding another projection of the same document pairs its records with
+    /// these by this number, never by anything the page wrote.
+    pub source_node: Option<usize>,
 }
 
 impl BrowserControlModel {
     pub fn from_render_tree(tree: &BrowserRenderTree) -> Self {
-        let form_autocomplete = collect_form_autocomplete_bindings(&tree.children);
+        let form_autocomplete = collect_form_autocomplete(&tree.children);
         let mut controls = Vec::new();
         let mut bindings = Vec::new();
-        let mut document_controls = Vec::new();
         let mut control_index = 0;
         let mut form_index = 0;
         let mut document_order = 0;
@@ -871,7 +863,6 @@ impl BrowserControlModel {
             &mut ModelCollection {
                 states: &mut controls,
                 bindings: &mut bindings,
-                document_controls: &mut document_controls,
                 control_index: &mut control_index,
                 next_form_index: &mut form_index,
                 document_order: &mut document_order,
@@ -915,6 +906,14 @@ impl BrowserControlModel {
             .collect();
         let dirty_values = vec![false; bindings.len()];
         let dirty_checkedness = vec![false; bindings.len()];
+        let mut bindings_by_key = HashMap::new();
+        let mut bindings_by_id = HashMap::new();
+        for (index, binding) in bindings.iter().enumerate() {
+            bindings_by_key.entry(binding.key.clone()).or_insert(index);
+            if let Some(id) = &binding.id {
+                bindings_by_id.entry(id.clone()).or_insert(index);
+            }
+        }
         let mut live_values = Vec::new();
         let mut live_index = 0;
         let mut live_form_index = 0;
@@ -939,7 +938,8 @@ impl BrowserControlModel {
             live_values,
             dirty_values,
             dirty_checkedness,
-            document_controls,
+            key_index: bindings_by_key,
+            id_index: bindings_by_id,
             custom_elements: CustomElementInternalsRegistry::from_render_tree(tree),
             focused_key,
             values_unavailable: tree
@@ -1024,10 +1024,9 @@ impl BrowserControlModel {
             .iter()
             .map(|dependency| {
                 let control = self
-                    .bindings
-                    .iter()
-                    .position(|binding| binding.id.as_deref() == Some(&dependency.id))
-                    .and_then(|index| self.controls.get(index).map(|control| (index, control)));
+                    .id_index
+                    .get(&dependency.id)
+                    .and_then(|&index| self.controls.get(index).map(|control| (index, control)));
                 OutputDependencyValue {
                     id: dependency.id.clone(),
                     key: control.map(|(_, control)| control.key.clone()),
@@ -1083,12 +1082,17 @@ impl BrowserControlModel {
         Some(effect)
     }
 
+    /// The position of the control with `key`.
+    fn index_of(&self, key: &str) -> Option<usize> {
+        self.key_index.get(key).copied()
+    }
+
     pub fn bindings(&self) -> &[ControlBinding] {
         &self.bindings
     }
 
     pub fn binding(&self, key: &str) -> Option<&ControlBinding> {
-        self.bindings.iter().find(|binding| binding.key == key)
+        self.index_of(key).map(|index| &self.bindings[index])
     }
 
     pub fn form_associated_custom_elements(&self) -> &[FormAssociatedCustomElementState] {
@@ -1206,45 +1210,9 @@ impl BrowserControlModel {
         self.custom_elements.take_lifecycle_events()
     }
 
-    /// Where in the document one of a form's controls sits.
-    ///
-    /// A form's source controls are listed in tree order, and so are the
-    /// controls here, including those that are not rendered and have no live
-    /// state. Asking for them in turn, passing the positions already taken,
-    /// therefore pairs each source control with itself: `id`, `name` and type
-    /// must all agree, and among controls alike in all three the earliest
-    /// untaken one is the next in tree order. Matching on less would hand a
-    /// control the position, and so the value, of a same-named sibling.
-    pub fn form_control_document_order(
-        &self,
-        form_id: Option<&str>,
-        form_index: usize,
-        id: Option<&str>,
-        name: Option<&str>,
-        control_type: &str,
-        used_orders: &[usize],
-    ) -> Option<usize> {
-        self.document_controls
-            .iter()
-            .filter(|binding| !used_orders.contains(&binding.document_order))
-            .filter(|binding| match binding.form_owner.as_deref() {
-                Some(owner) => form_id == Some(owner),
-                None => binding.form_index == Some(form_index),
-            })
-            .find(|binding| {
-                binding.id.as_deref() == id
-                    && binding.name.as_deref() == name
-                    && binding.control_type == control_type
-            })
-            .map(|binding| binding.document_order)
-    }
-
     /// Resolve the live directionality used by HTML's `dirname` form entry.
     pub fn directionality(&self, key: &str) -> Option<ControlTextDirection> {
-        let index = self
-            .bindings
-            .iter()
-            .position(|binding| binding.key == key)?;
+        let index = self.index_of(key)?;
         let binding = &self.bindings[index];
         if binding.direction_auto {
             Some(control_text_direction(&self.controls[index].value).unwrap_or(binding.direction))
@@ -1254,18 +1222,15 @@ impl BrowserControlModel {
     }
 
     pub fn editor(&self, key: &str) -> Option<&ControlEditorState> {
-        self.editors.iter().find(|editor| editor.key == key)
+        self.index_of(key).map(|index| &self.editors[index])
     }
 
     pub fn control(&self, key: &str) -> Option<&ControlState> {
-        self.controls.iter().find(|control| control.key == key)
+        self.index_of(key).map(|index| &self.controls[index])
     }
 
     pub fn default_state(&self, key: &str) -> Option<ControlDefaultState> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         Some(ControlDefaultState {
             key: key.to_string(),
             default_value: self.initial_controls[index].value.clone(),
@@ -1360,9 +1325,10 @@ impl BrowserControlModel {
     pub fn restore_state(&mut self, snapshot: &ControlStateSnapshot) -> Vec<ControlEffect> {
         let mut effects = Vec::new();
         for entry in snapshot.controls.iter().take(FORM_STATE_CONTROL_LIMIT) {
-            let Some(index) = self.bindings.iter().position(|binding| {
-                binding.key == entry.key && binding.control_type == entry.control_type
-            }) else {
+            let Some(index) = self
+                .index_of(&entry.key)
+                .filter(|&index| self.bindings[index].control_type == entry.control_type)
+            else {
                 continue;
             };
             if matches!(
@@ -1434,11 +1400,7 @@ impl BrowserControlModel {
                 });
                 continue;
             }
-            let Some(index) = self
-                .controls
-                .iter()
-                .position(|control| control.key == descriptor.key)
-            else {
+            let Some(index) = self.index_of(&descriptor.key) else {
                 continue;
             };
             if !apply_autofill_value(
@@ -1478,10 +1440,7 @@ impl BrowserControlModel {
     }
 
     pub fn suggestion_state(&self, key: &str) -> Option<&ControlSuggestionState> {
-        let index = self
-            .bindings
-            .iter()
-            .position(|binding| binding.key == key)?;
+        let index = self.index_of(key)?;
         (!self.bindings[index].datalist_options.is_empty()).then_some(&self.suggestions[index])
     }
 
@@ -1498,10 +1457,7 @@ impl BrowserControlModel {
         query: &str,
         limit: usize,
     ) -> Option<ControlEffect> {
-        let index = self
-            .bindings
-            .iter()
-            .position(|binding| binding.key == key)?;
+        let index = self.index_of(key)?;
         if !suggestions_enabled(&self.controls[index], &self.bindings[index]) {
             return None;
         }
@@ -1515,10 +1471,7 @@ impl BrowserControlModel {
         key: &str,
         action: ControlSuggestionPickerAction,
     ) -> Option<ControlEffect> {
-        let index = self
-            .bindings
-            .iter()
-            .position(|binding| binding.key == key)?;
+        let index = self.index_of(key)?;
         match action {
             ControlSuggestionPickerAction::MovePrevious => self.move_suggestion_at(index, false),
             ControlSuggestionPickerAction::MoveNext => self.move_suggestion_at(index, true),
@@ -1592,19 +1545,13 @@ impl BrowserControlModel {
     }
 
     pub fn selected_files(&self, key: &str) -> Option<&[HostFileSelection]> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         (self.controls[index].kind == ControlKind::File)
             .then_some(self.file_selections[index].as_slice())
     }
 
     pub fn file_picker_request(&self, key: &str) -> Option<ControlFilePickerRequest> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         let control = &self.controls[index];
         if control.kind != ControlKind::File || control.disabled {
             return None;
@@ -1617,10 +1564,7 @@ impl BrowserControlModel {
     }
 
     pub fn file_state(&self, key: &str) -> Option<ControlFileState> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         let control = &self.controls[index];
         if control.kind != ControlKind::File {
             return None;
@@ -1650,10 +1594,7 @@ impl BrowserControlModel {
         key: &str,
         selections: Vec<HostFileSelection>,
     ) -> Option<ControlEffect> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         if self.controls[index].kind != ControlKind::File || self.controls[index].disabled {
             return None;
         }
@@ -1800,7 +1741,7 @@ impl BrowserControlModel {
 
     pub fn focused(&self) -> Option<&ControlState> {
         let key = self.focused_key.as_deref()?;
-        self.controls.iter().find(|control| control.key == key)
+        self.index_of(key).map(|index| &self.controls[index])
     }
 
     pub fn focus(&mut self, key: &str) -> Option<ControlEffect> {
@@ -1847,12 +1788,13 @@ impl BrowserControlModel {
 
     /// Move focus through a host-projected subset while preserving model order.
     pub fn focus_next_in(&mut self, keys: &[String], reverse: bool) -> Option<ControlEffect> {
+        let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
         let enabled = self
             .controls
             .iter()
             .enumerate()
             .filter_map(|(index, control)| {
-                (!control.disabled && keys.contains(&control.key)).then_some(index)
+                (!control.disabled && keys.contains(control.key.as_str())).then_some(index)
             })
             .collect::<Vec<_>>();
         if enabled.is_empty() {
@@ -2014,10 +1956,7 @@ impl BrowserControlModel {
         anchor: usize,
         focus: usize,
     ) -> Option<ControlEffect> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         if !self.controls[index].kind.supports_selection() {
             return None;
         }
@@ -2311,10 +2250,7 @@ impl BrowserControlModel {
     }
 
     pub fn value_state(&self, key: &str) -> Option<ControlValueState> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         Some(control_value_state(
             &self.controls[index],
             &self.bindings[index],
@@ -2322,10 +2258,7 @@ impl BrowserControlModel {
     }
 
     pub fn choice_state(&self, key: &str) -> Option<ControlChoiceState> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         choice_state(&self.controls[index], &self.bindings[index])
     }
 
@@ -2358,10 +2291,7 @@ impl BrowserControlModel {
         extend: bool,
         toggle: bool,
     ) -> Option<ControlEffect> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         let control = &self.controls[index];
         if control.disabled
             || control.kind != ControlKind::Select
@@ -2433,10 +2363,7 @@ impl BrowserControlModel {
         bounds: ControlRect,
         metrics: ControlTextMetrics,
     ) -> Option<ControlEditorPresentation> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         if !self.controls[index].kind.accepts_text() {
             return None;
         }
@@ -2453,7 +2380,7 @@ impl BrowserControlModel {
 
     fn focused_index(&self) -> Option<usize> {
         let key = self.focused_key.as_deref()?;
-        self.controls.iter().position(|control| control.key == key)
+        self.index_of(key)
     }
 
     fn replace_focused_selection(&mut self, text: &str) -> Option<ControlEffect> {
@@ -3005,6 +2932,13 @@ pub fn project_control(node: &BrowserRenderNode, key: impl Into<String>) -> Cont
         .enumerate()
         .filter_map(|(index, option)| option.selected.then_some(index))
         .collect();
+    // The selectedness setting algorithm: a select that takes one value keeps
+    // the last option marked `selected`.
+    if kind == ControlKind::Select && !state.multiple && state.selected_indices.len() > 1 {
+        state
+            .selected_indices
+            .drain(..state.selected_indices.len() - 1);
+    }
     state.selected_index = state
         .selected_indices
         .first()
@@ -3015,7 +2949,18 @@ pub fn project_control(node: &BrowserRenderNode, key: impl Into<String>) -> Cont
                 .and_then(|value| state.options.iter().position(|option| option == value))
         })
         .unwrap_or_else(|| enabled_boundary_option(&state, true).unwrap_or(0));
-    if kind == ControlKind::Select && state.selected_indices.is_empty() && !state.multiple {
+    // Only a drop-down (display size 1) picks an option when none is marked. A
+    // list box starts with nothing selected.
+    let list_box = node
+        .size
+        .as_deref()
+        .and_then(|size| size.trim().parse::<usize>().ok())
+        .is_some_and(|size| size > 1);
+    if kind == ControlKind::Select
+        && state.selected_indices.is_empty()
+        && !state.multiple
+        && !list_box
+    {
         state.selected_indices.push(state.selected_index);
     }
     // A select with nothing selected has the empty string as its value, not
@@ -3034,9 +2979,11 @@ pub fn project_control(node: &BrowserRenderNode, key: impl Into<String>) -> Cont
         .as_deref()
         .and_then(positive_count)
         .unwrap_or(if kind == ControlKind::TextArea { 2 } else { 1 });
-    state.disabled = node.disabled || node.aria_disabled.as_deref() == Some("true");
+    // ARIA describes a control to assistive technology and changes nothing
+    // about what it does: only the HTML attributes disable or require.
+    state.disabled = node.disabled;
     state.readonly = node.readonly;
-    state.required = node.required || node.aria_required.as_deref() == Some("true");
+    state.required = node.required;
     state.checked = node.checked;
     state.focused = node.control_focused;
     state.appearance = ControlAppearance::Auto;
@@ -3106,11 +3053,10 @@ fn disabled_fieldset_first_legend(node: &BrowserRenderNode) -> Option<usize> {
 struct ModelCollection<'a> {
     states: &'a mut Vec<ControlState>,
     bindings: &'a mut Vec<ControlBinding>,
-    document_controls: &'a mut Vec<DocumentControlBinding>,
     control_index: &'a mut usize,
     next_form_index: &'a mut usize,
     document_order: &'a mut usize,
-    form_autocomplete: &'a [FormAutocompleteBinding],
+    form_autocomplete: &'a FormAutocomplete,
 }
 
 fn collect_model_nodes(
@@ -3125,26 +3071,10 @@ fn collect_model_nodes(
         *collection.document_order += 1;
         let (node_direction, direction_auto) = node_direction(node, inherited_direction);
         let containing_form = if node.name.as_deref() == Some("form") {
-            let index = *collection.next_form_index;
-            *collection.next_form_index += 1;
-            Some(index)
+            Some(form_index_of(node, collection.next_form_index))
         } else {
             containing_form
         };
-        if node.role == "control" {
-            let control_type = node
-                .control_type
-                .clone()
-                .unwrap_or_else(|| node.name.clone().unwrap_or_else(|| "text".into()));
-            collection.document_controls.push(DocumentControlBinding {
-                id: node.id.clone(),
-                name: node.control_name.clone(),
-                control_type: control_type.clone(),
-                form_owner: node.form_owner.clone(),
-                form_index: containing_form,
-                document_order: node_order,
-            });
-        }
         if node.role == "control" && node.control_type.as_deref() != Some("hidden") && !node.hidden
         {
             let key = control_key(node, *collection.control_index);
@@ -3191,6 +3121,7 @@ fn collect_model_nodes(
                 },
                 direction_auto,
                 document_order: node_order,
+                source_node: node.source_node,
             });
         }
         let first_legend = disabled_fieldset_first_legend(node);
@@ -3463,44 +3394,58 @@ fn normalized_progress_state(base: &LiveValueState, value: Option<&str>) -> Live
     state
 }
 
-fn collect_form_autocomplete_bindings(nodes: &[BrowserRenderNode]) -> Vec<FormAutocompleteBinding> {
+/// Which forms turn autocomplete off, by form id and by form index. The first
+/// form with an id answers for it.
+#[derive(Default)]
+struct FormAutocomplete {
+    by_id: HashMap<String, bool>,
+    by_index: HashMap<usize, bool>,
+}
+
+fn collect_form_autocomplete(nodes: &[BrowserRenderNode]) -> FormAutocomplete {
     fn collect(
         nodes: &[BrowserRenderNode],
-        bindings: &mut Vec<FormAutocompleteBinding>,
+        forms: &mut FormAutocomplete,
         next_form_index: &mut usize,
     ) {
         for node in nodes {
             if node.name.as_deref() == Some("form") {
-                let form_index = *next_form_index;
-                *next_form_index += 1;
-                bindings.push(FormAutocompleteBinding {
-                    id: node.id.clone(),
-                    form_index,
-                    enabled: !autocomplete_is_off(node.autocomplete.as_deref()),
-                });
+                let form_index = form_index_of(node, next_form_index);
+                let enabled = !autocomplete_is_off(node.autocomplete.as_deref());
+                if let Some(id) = &node.id {
+                    forms.by_id.entry(id.clone()).or_insert(enabled);
+                }
+                forms.by_index.entry(form_index).or_insert(enabled);
             }
-            collect(&node.children, bindings, next_form_index);
+            collect(&node.children, forms, next_form_index);
         }
     }
 
-    let mut bindings = Vec::new();
+    let mut forms = FormAutocomplete::default();
     let mut next_form_index = 0;
-    collect(nodes, &mut bindings, &mut next_form_index);
-    bindings
+    collect(nodes, &mut forms, &mut next_form_index);
+    forms
+}
+
+/// The index of the form at `node`: its place in `BrowserDocument::forms`,
+/// which the projection records because it omits forms that are not rendered.
+/// A tree built by hand records none, and its forms are counted here.
+pub(crate) fn form_index_of(node: &BrowserRenderNode, counted: &mut usize) -> usize {
+    let index = node.form_index.unwrap_or(*counted);
+    *counted += 1;
+    index
 }
 
 fn effective_form_autocomplete(
-    forms: &[FormAutocompleteBinding],
+    forms: &FormAutocomplete,
     form_owner: Option<&str>,
     form_index: Option<usize>,
 ) -> bool {
-    forms
-        .iter()
-        .find(|form| match form_owner {
-            Some(owner) => form.id.as_deref() == Some(owner),
-            None => Some(form.form_index) == form_index,
-        })
-        .is_none_or(|form| form.enabled)
+    match form_owner {
+        Some(owner) => forms.by_id.get(owner),
+        None => form_index.and_then(|index| forms.by_index.get(&index)),
+    }
+    .is_none_or(|&enabled| enabled)
 }
 
 fn autocomplete_tokens(value: Option<&str>) -> Vec<String> {
@@ -3999,11 +3944,9 @@ fn sync_nodes(
                 node.control_focused = control.focused;
                 if control.kind == ControlKind::Select {
                     let mut option_index = 0;
-                    sync_choice_option_nodes(
-                        &mut node.children,
-                        &control.selected_indices,
-                        &mut option_index,
-                    );
+                    let selected: HashSet<usize> =
+                        control.selected_indices.iter().copied().collect();
+                    sync_choice_option_nodes(&mut node.children, &selected, &mut option_index);
                 }
                 if let Some(editor) = editors.get(*index) {
                     node.aria_invalid = editor.invalid_message.as_ref().map(|_| "true".into());
@@ -4143,7 +4086,7 @@ fn collect_choice_options(nodes: &[BrowserRenderNode]) -> Vec<ChoiceOption> {
 
 fn sync_choice_option_nodes(
     nodes: &mut [BrowserRenderNode],
-    selected_indices: &[usize],
+    selected_indices: &HashSet<usize>,
     option_index: &mut usize,
 ) {
     for node in nodes {

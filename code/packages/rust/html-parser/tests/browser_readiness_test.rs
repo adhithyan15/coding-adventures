@@ -5152,7 +5152,7 @@ fn browser_readiness_cases_extract_browser_document_facts() {
     assert!(!suite.cases.is_empty(), "fixture should contain cases");
 
     for case in suite.cases {
-        let actual = parse_browser_document(&case.input)
+        let mut actual = parse_browser_document(&case.input)
             .unwrap_or_else(|error| panic!("{} should parse: {error}", case.id));
         let tracks_aria_name_descriptors = case.expected.aria_name_descriptors.is_some();
         let tracks_aria_description_descriptors =
@@ -5238,6 +5238,7 @@ fn browser_readiness_cases_extract_browser_document_facts() {
             expected.aria_collection_descriptors = actual.aria_collection_descriptors.clone();
         }
 
+        actual.forms = unnumbered(actual.forms);
         assert_eq!(
             actual, expected,
             "{} extracted browser facts should match",
@@ -6572,7 +6573,7 @@ fn browser_form_validation_metadata_tracks_constraint_candidates() {
         .expect("form accessibility fixture should parse into browser document facts");
 
     assert_eq!(
-        actual.forms,
+        unnumbered(actual.forms),
         case.expected.into_browser_document().forms,
         "form controls should preserve validation candidate metadata",
     );
@@ -6593,7 +6594,7 @@ fn browser_form_validation_descriptor_metadata_tracks_constraint_attributes_and_
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms), expected.forms,
         "form controls should preserve validation attributes and barred validation reasons",
     );
 }
@@ -6950,7 +6951,7 @@ fn browser_form_fieldset_metadata_disables_descendant_controls() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms), expected.forms,
         "form controls should reflect disabled fieldset ancestry",
     );
 }
@@ -6970,7 +6971,7 @@ fn browser_form_fieldset_group_metadata_tracks_legends_disabled_state_and_contro
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms), expected.forms,
         "form summaries should preserve fieldset legends, disabled state, and grouped controls",
     );
 }
@@ -6990,7 +6991,7 @@ fn browser_form_successful_control_metadata_tracks_submission_values() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms), expected.forms,
         "form controls should preserve successful-control and submission value metadata",
     );
 }
@@ -7295,7 +7296,7 @@ fn browser_form_descriptor_metadata_tracks_accept_and_autocomplete_tokens() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms), expected.forms,
         "form metadata should preserve tokenized accept-charset, autocomplete, and file accept descriptors",
     );
 }
@@ -7315,7 +7316,7 @@ fn browser_text_control_descriptor_metadata_tracks_editing_and_layout_hints() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms), expected.forms,
         "text controls should preserve spellcheck, autocorrect, rows, cols, and wrapping hints",
     );
 }
@@ -7567,7 +7568,7 @@ fn browser_select_option_descriptor_metadata_tracks_values_labels_groups_and_sta
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        actual.forms, expected.forms,
+        unnumbered(actual.forms), expected.forms,
         "select controls should preserve option values, labels, optgroup labels, selected state, and disabled state",
     );
 }
@@ -8101,7 +8102,7 @@ fn browser_accessible_description_metadata_tracks_describedby_text() {
     let actual_form = parse_browser_document(&form.input)
         .expect("form describedby fixture should parse into browser document facts");
     assert_eq!(
-        actual_form.forms,
+        unnumbered(actual_form.forms),
         form.expected.into_browser_document().forms,
         "form controls should resolve aria-describedby text into accessible descriptions",
     );
@@ -8360,7 +8361,7 @@ fn browser_navigation_attribution_metadata_tracks_links_areas_and_form_targets()
     let forms_actual = parse_browser_document(&forms.input)
         .expect("form accessibility fixture should parse into browser document facts");
     assert_eq!(
-        forms_actual.forms,
+        unnumbered(forms_actual.forms),
         forms.expected.into_browser_document().forms,
         "form metadata should preserve rel tokens and base-target effective submitter targets",
     );
@@ -17744,6 +17745,14 @@ impl ExpectedDisclosureStateDescriptor {
     }
 }
 
+/// The fixtures do not write where each element sits in its source.
+fn unnumbered(mut forms: Vec<BrowserForm>) -> Vec<BrowserForm> {
+    for control in forms.iter_mut().flat_map(|form| &mut form.controls) {
+        control.source_node = None;
+    }
+    forms
+}
+
 impl ExpectedForm {
     fn into_browser_form(self) -> BrowserForm {
         BrowserForm {
@@ -18179,6 +18188,7 @@ impl ExpectedFormImageControl {
 impl ExpectedFormControl {
     fn into_browser_form_control(self) -> BrowserFormControl {
         BrowserFormControl {
+            source_node: None,
             id: self.id,
             control_type: self.control_type,
             name: self.name,

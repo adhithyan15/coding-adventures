@@ -127,6 +127,8 @@ pub struct FormAssociatedCustomElementState {
     pub role: Option<String>,
     pub attached: bool,
     pub disabled: bool,
+    /// `aria-disabled="true"`: reported to assistive technology only.
+    pub aria_disabled: bool,
     pub will_validate: bool,
     pub validity: CustomElementValidity,
     pub validation_message: Option<String>,
@@ -448,7 +450,7 @@ impl CustomElementInternalsRegistry {
             name: element.accessible_name.clone(),
             description: element.accessible_description.clone(),
             labels: element.labels.clone(),
-            disabled: element.disabled,
+            disabled: element.disabled || element.aria_disabled,
             invalid: !element.validity.is_valid(),
             validation_message: element.validation_message.clone(),
             validation_anchor: element.validation_anchor.clone(),
@@ -630,14 +632,12 @@ fn collect_candidates(
         let order = *document_order;
         *document_order += 1;
         let containing_form = if node.name.as_deref() == Some("form") {
-            let index = *next_form_index;
-            *next_form_index += 1;
-            Some(index)
+            Some(crate::form_index_of(node, next_form_index))
         } else {
             containing_form
         };
-        let disabled =
-            inherited_disabled || node.disabled || node.aria_disabled.as_deref() == Some("true");
+        // ARIA is for the accessibility state alone; see `aria_disabled`.
+        let disabled = inherited_disabled || node.disabled;
         if node.custom_element_name.is_some() {
             let definition_name = node
                 .custom_element_is
@@ -661,6 +661,7 @@ fn collect_candidates(
                 role: node.authored_role.clone(),
                 attached: false,
                 disabled,
+                aria_disabled: node.aria_disabled.as_deref() == Some("true"),
                 will_validate: false,
                 validity: CustomElementValidity::default(),
                 validation_message: None,
@@ -668,7 +669,10 @@ fn collect_candidates(
                 value: None,
                 restoration_state: None,
                 accessibility_value: CustomElementAccessibilityValue::default(),
-                document_order: order,
+                // The place among the source's elements, so that the entries
+                // merge with another projection's controls. A tree built by
+                // hand has only its own order.
+                document_order: node.source_node.unwrap_or(order),
             });
         }
         let disabled_fieldset = node.name.as_deref() == Some("fieldset") && node.disabled;

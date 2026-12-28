@@ -4,10 +4,12 @@ use browser_form_controls::{
     BrowserControlModel, ControlBinding, CustomElementFormEntryValue, HostFileSelection,
 };
 use coding_adventures_html_parser::{
-    BrowserDocument, BrowserForm, BrowserFormControl, FORM_VALUE_UNAVAILABLE,
+    BrowserDocument, BrowserForm, BrowserFormControl, DATALIST_ANCESTOR_BARRED,
+    FORM_VALUE_UNAVAILABLE,
 };
 use layout_controls::{ControlKind, ControlState};
 use regex::Regex;
+use std::collections::{HashMap, HashSet};
 use url_parser::Url;
 
 pub const VERSION: &str = "0.1.0";
@@ -815,6 +817,18 @@ fn validate_controls(
     form_index: usize,
 ) -> Vec<FormDiagnostic> {
     let mut diagnostics = Vec::new();
+    // Built once, for the radios that ask whether their group has a choice.
+    let checked_groups: HashSet<&str> = model
+        .controls()
+        .iter()
+        .zip(model.bindings())
+        .filter(|(control, binding)| {
+            control.kind == ControlKind::Radio
+                && control.checked
+                && associated_with(binding, form_id, form_index)
+        })
+        .filter_map(|(control, _)| control.name.as_deref())
+        .collect();
     for (control, binding) in model.controls().iter().zip(model.bindings()) {
         if !associated_with(binding, form_id, form_index)
             || control.disabled
@@ -833,17 +847,8 @@ fn validate_controls(
                 // alone. A checked member satisfies the group even when it is
                 // disabled.
                 ControlKind::Radio => {
-                    let grouped = control.name.as_deref().is_some_and(|name| !name.is_empty());
-                    !control.checked
-                        && !(grouped
-                            && model.controls().iter().zip(model.bindings()).any(
-                                |(candidate, candidate_binding)| {
-                                    associated_with(candidate_binding, form_id, form_index)
-                                        && candidate.kind == ControlKind::Radio
-                                        && candidate.name == control.name
-                                        && candidate.checked
-                                },
-                            ))
+                    let grouped = control.name.as_deref().filter(|name| !name.is_empty());
+                    !control.checked && !grouped.is_some_and(|name| checked_groups.contains(name))
                 }
                 ControlKind::Select => model
                     .selected_values(&binding.key)
@@ -951,28 +956,44 @@ fn collect_successful_controls(
     submitter: Option<&ControlBinding>,
     image_coordinates: ImageSubmitCoordinates,
 ) -> Result<Vec<FormDatum>, FormPlanningError> {
+    // The rendered controls by their element, and the radio groups a rendered
+    // button has checked. Both are read once per control, so they are built
+    // once: a scan per control would make planning quadratic.
+    let mut live: HashMap<usize, (&ControlState, &ControlBinding)> = HashMap::new();
+    let mut checked_groups: HashSet<Option<&str>> = HashSet::new();
+    for (control, binding) in model.controls().iter().zip(model.bindings()) {
+        if let Some(node) = binding.source_node {
+            live.insert(node, (control, binding));
+        }
+        if control.kind == ControlKind::Radio
+            && control.checked
+            && associated_with(binding, form.id.as_deref(), form_index)
+        {
+            checked_groups.insert(control.name.as_deref());
+        }
+    }
     let mut groups = Vec::new();
-    let mut used_orders = Vec::new();
     for (sequence, source) in form.controls.iter().enumerate() {
-        let position = model.form_control_document_order(
-            form.id.as_deref(),
-            form_index,
-            source.id.as_deref(),
-            source.name.as_deref(),
-            &source.control_type,
-            &used_orders,
-        );
-        used_orders.extend(position);
-        // Live state belongs to the control at that position and to no other.
-        // A control that is not rendered has none and submits what the
-        // document wrote.
-        let dynamic = position.and_then(|position| find_dynamic_control(model, position));
-        if dynamic.is_none() && superseded_radio(model, form.id.as_deref(), form_index, source) {
+        // A control inside a `<datalist>` is not part of the form data set.
+        if source.validation_barred_reason.as_deref() == Some(DATALIST_ANCESTOR_BARRED) {
             continue;
         }
-        // Only an `<output>` has no position, and it sorts after the rest.
-        let document_order =
-            position.unwrap_or(usize::MAX.saturating_sub(form.controls.len() - sequence));
+        // Live state belongs to the control's own element and to no other. A
+        // control that is not rendered has none and submits what the document
+        // wrote.
+        let dynamic = source.source_node.and_then(|node| live.get(&node).copied());
+        // A radio group has one checked button, and only the rendered ones can
+        // have been chosen since the page was written.
+        if dynamic.is_none()
+            && source.control_type == "radio"
+            && checked_groups.contains(&source.name.as_deref())
+        {
+            continue;
+        }
+        // Only a record built by hand has no element, and sorts after the rest.
+        let document_order = source
+            .source_node
+            .unwrap_or(usize::MAX.saturating_sub(form.controls.len() - sequence));
         let mut data = Vec::new();
         append_control_entries(
             &mut data,
@@ -1026,41 +1047,6 @@ fn collect_successful_controls(
         });
     }
     Ok(data)
-}
-
-/// The live control at one document position, if it is rendered.
-fn find_dynamic_control(
-    model: &BrowserControlModel,
-    document_order: usize,
-) -> Option<(&ControlState, &ControlBinding)> {
-    // Bindings are collected walking the tree, so they are sorted by position.
-    model
-        .bindings()
-        .binary_search_by_key(&document_order, |binding| binding.document_order)
-        .ok()
-        .map(|index| (&model.controls()[index], &model.bindings()[index]))
-}
-
-/// Whether an unrendered radio button has lost its checkedness to a rendered
-/// member of its group: a group has one checked button, and only the rendered
-/// ones can have been chosen since the page was written.
-fn superseded_radio(
-    model: &BrowserControlModel,
-    form_id: Option<&str>,
-    form_index: usize,
-    source: &BrowserFormControl,
-) -> bool {
-    source.control_type == "radio"
-        && model
-            .controls()
-            .iter()
-            .zip(model.bindings())
-            .any(|(control, binding)| {
-                associated_with(binding, form_id, form_index)
-                    && control.kind == ControlKind::Radio
-                    && control.checked
-                    && control.name == source.name
-            })
 }
 
 fn append_control_entries(
@@ -1183,17 +1169,35 @@ fn append_control_entries(
     append_dirname_entry(data, model, source, dynamic);
 }
 
-/// The values an unrendered select was written with. A single-choice select
-/// with nothing marked `selected` shows, and so submits, its first enabled
-/// option.
+/// The values an unrendered select was written with.
 fn unrendered_selection(source: &BrowserFormControl) -> Vec<String> {
     let options = &source.option_items;
-    let none_selected = !source.multiple && !options.iter().any(|option| option.selected);
+    if source.multiple {
+        return options
+            .iter()
+            .filter(|option| option.selected && !option.disabled)
+            .map(|option| option.value.clone())
+            .collect();
+    }
+    // The selectedness setting algorithm: the last option marked `selected`
+    // wins, and only a drop-down (display size 1) picks one when none is.
+    let list_box = source
+        .size
+        .as_deref()
+        .and_then(|size| size.trim().parse::<usize>().ok())
+        .is_some_and(|size| size > 1);
     options
         .iter()
-        .filter(|option| !option.disabled && (option.selected || none_selected))
-        .take(if none_selected { 1 } else { usize::MAX })
+        .rfind(|option| option.selected)
+        .or_else(|| {
+            options
+                .iter()
+                .find(|option| !option.disabled)
+                .filter(|_| !list_box)
+        })
+        .filter(|option| !option.disabled)
         .map(|option| option.value.clone())
+        .into_iter()
         .collect()
 }
 
