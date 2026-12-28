@@ -45,6 +45,17 @@ if [[ $target == esp32 ]]; then
     : "${IDF_PATH:?set IDF_PATH to ESP-IDF v4.4.8}"
     : "${IDF_TOOLS_PATH:?set IDF_TOOLS_PATH to the tools of ESP-IDF v4.4.8}"
 fi
+if [[ $target == esp32 ]]; then
+    # The ESP-IDF release is part of what a reader must reproduce, so it is
+    # checked, not assumed: ESP-IDF states its version in version.cmake, in
+    # a git checkout and an unpacked release alike.
+    idf_version=$(sed -nE 's/^set\(IDF_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)$/\2/p' \
+        "$IDF_PATH/tools/cmake/version.cmake" | paste -sd. -)
+    if [[ $idf_version != 4.4.8 ]]; then
+        echo "build_espruino.sh: $IDF_PATH is ESP-IDF ${idf_version:-of unknown version}, not v4.4.8" >&2
+        exit 1
+    fi
+fi
 commit=6106910b8a3dc1253e3f8388a68d068f4c71fadf # tag RELEASE_2V29
 got=$(git -C "$src" rev-parse HEAD)
 if [[ $got != "$commit" ]]; then
@@ -57,8 +68,30 @@ here=$(cd "$(dirname "$0")" && pwd)
 bench=$(cd "$here/../.." && pwd)
 mkdir -p "$3"
 out=$(cd "$3" && pwd)
+# This script deletes and rewrites espruino-src/, firmware.* and espruino
+# inside <out-dir>. So it only works in a directory it made itself (marked
+# below) or an empty one, as build.sh does: pointed at the wrong directory
+# by mistake, it refuses instead of deleting what is there. The listing is
+# assigned on its own line so that set -e stops the script if ls fails.
+marker="$out/.bvm-espruino-build"
+if [[ ! -e "$marker" ]]; then
+    contents=$(ls -A "$out")
+    if [[ -n "$contents" ]]; then
+        echo "$out is not empty and is not a build_espruino.sh output directory; refusing to write there" >&2
+        exit 2
+    fi
+    echo "made by build_espruino.sh; safe for it to rewrite" > "$marker"
+fi
 
 tree="$out/espruino-src"
+# The checkout this clones from must not be the clone this deletes, or
+# inside it.
+src_real=$(cd "$src" && pwd -P)
+case "$src_real/" in
+    "$(cd "$out" && pwd -P)/espruino-src/"*)
+        echo "build_espruino.sh: BVM_ESPRUINO_DIR is inside $tree, which this build deletes" >&2
+        exit 2 ;;
+esac
 rm -rf "$tree" "$out/firmware.bin" "$out/firmware.sha256" "$out/espruino"
 git clone -q --no-hardlinks "$src" "$tree" 2>/dev/null
 git -C "$tree" -c advice.detachedHead=false checkout -q "$commit"
