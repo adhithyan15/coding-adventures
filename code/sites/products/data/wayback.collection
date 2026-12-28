@@ -21,12 +21,13 @@
               "name": "Turing's universal machine",
               "year": "1936",
               "yearSource": "code/learning/papers/1936-01-turing-computable-numbers.md",
-              "what": "A finite-state machine over a paper tape that can run any machine described as data; the 1936 universal machine is the stored program before any computer existed.",
-              "status": "Research",
+              "what": "Turing's universal machine can follow another machine's description on tape. The bounded prototype compares two ways of dispatching the same transitions and measures how far the tape head moves.",
+              "status": "Prototype",
               "sources": [
-                "code/learning/papers/1936-01-turing-computable-numbers.md"
+                "code/learning/papers/1936-01-turing-computable-numbers.md",
+                "code/learning/papers/turing_tape_showcase.py"
               ],
-              "spec": null,
+              "spec": "code/specs/PAPERS00-turing-tape-showcase.md",
               "demo": null,
               "product": null,
               "note": null
