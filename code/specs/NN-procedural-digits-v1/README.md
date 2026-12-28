@@ -137,15 +137,21 @@ source payload carries a style marker without changing any existing style.
 
 The `wide` paired style uses the same upright source raster and three opaque
 background columns of padding on each side. Given left ink column `left` and
-inclusive source ink width `n`, the expanded width is `(12*n + 2)//10`. The
-integer output start centers the added width around the upright ink bounds
-and clamps to the 24-pixel canvas. IMG04 nearest affine uses horizontal inverse
-coordinate `left + 3 + 5*(x - start)/6 + 1/12` and keeps vertical positions.
-This phase avoids half-pixel ties and samples all source ink columns. If the
-expanded width cannot fit or cannot grow, the style raises
-`ValueError("wide-style-cannot-fit")`.
+inclusive source ink width `n`, use the origin-derived sampling phase
+`phase = 2*(left % 5) - 5`. The expanded width is
+`(12*n - phase + 3)//10`. The integer output start centers the added width
+around the upright ink bounds and clamps to the 24-pixel canvas. IMG04 nearest
+affine uses horizontal inverse coordinate
+`left + 3 + 5*(x - start)/6 + phase/12` and keeps vertical positions.
+
+Distinct upright placements can clamp to the same output start. Deriving the
+sampling phase from the upright origin preserves the known separate placements
+that the fixed-phase draft collapsed. The odd phase avoids half-pixel ties and
+samples all source ink columns. If the expanded width cannot fit or cannot
+grow, the style raises `ValueError("wide-style-cannot-fit")`.
 
 The four-character style ID has a 62-character item ID. Its source payload
-adds `WIDE` as the style marker and appends five one-byte values after the
+adds `WIDE` as the style marker and appends six one-byte values after the
 geometry: scale numerator and denominator, source left ink column, output
-start column, and expanded width. Existing style IDs and bytes remain unchanged.
+start column, expanded width, and phase as signed two's complement. Earlier
+upright, slant, and narrow style IDs and bytes remain unchanged.
