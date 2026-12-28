@@ -68,12 +68,12 @@ def test_shard_entry_points_reject_other_roles_before_rendering() -> None:
             shards.regenerate_development_shard_record(_item_id(family))
 
 
-def test_development_guard_rejects_reserved_and_noncanonical_coordinates() -> None:
-    reserved = "geometry-family-16"
-    with pytest.raises(ValueError, match="^unknown-geometry-coordinate$"):
-        next(shards.iter_development_style_shard(reserved, "upright"))
-    with pytest.raises(ValueError, match="^unknown-geometry-coordinate$"):
-        shards.regenerate_development_shard_record(_item_id(reserved))
+def test_development_guard_rejects_unknown_and_noncanonical_coordinates() -> None:
+    unknown = "geometry-family-99"
+    with pytest.raises(ValueError, match="^unknown-family-id$"):
+        next(shards.iter_development_style_shard(unknown, "upright"))
+    with pytest.raises(ValueError, match="^unknown-family-id$"):
+        shards.regenerate_development_shard_record(_item_id(unknown))
     with pytest.raises(ValueError, match="^unsupported-development-style-shard$"):
         next(shards.iter_development_style_shard(_FAMILY, "uprighx"))
     with pytest.raises(ValueError, match="^invalid-shard-item-id-length$"):
@@ -101,4 +101,29 @@ def test_development_family_15_is_registered_and_has_original_geometry() -> None
     assert designs[7][1] == ((9, 13), (12, 11), (16, 10))
     row = next(shards.iter_development_style_shard(family, "upright"))
     assert (row.item_id, row.split) == (_item_id(family), "development")
+    assert shards.regenerate_development_shard_record(row.item_id) == row
+
+
+def test_development_family_16_is_registered_and_has_original_geometry() -> None:
+    from procedural_digits_v1.registry import AUTHORED_DEVELOPMENT_GEOMETRY_FAMILY_IDS
+
+    family = "geometry-family-16"
+    assert AUTHORED_DEVELOPMENT_GEOMETRY_FAMILY_IDS == (
+        _FAMILY,
+        "geometry-family-15",
+        family,
+    )
+    assert family_split(family) == "development"
+    designs = tuple(family_centerlines(family, label) for label in range(10))
+    assert len(set(designs)) == 10
+    assert all(
+        len(stroke) >= 2 and all(0 <= x < 24 and 0 <= y < 24 for x, y in stroke)
+        for design in designs
+        for stroke in design
+    )
+    assert designs[0][0][0] == designs[0][0][-1] == (9, 20)
+    assert len(designs[5]) == 2
+    assert len(designs[7]) == 1
+    row = next(shards.iter_development_style_shard(family, "wide"))
+    assert (row.item_id, row.split) == (_item_id(family, "wide"), "development")
     assert shards.regenerate_development_shard_record(row.item_id) == row
