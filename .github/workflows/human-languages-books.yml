@@ -142,6 +142,9 @@ jobs:
               'code/learning/human-languages/russian/CHANGELOG.d/*.md'
               'code/learning/human-languages/spanish/CHANGELOG.d/*.md'
               'code/packages/typescript/human-language-data/CHANGELOG.d/*.md'
+              'code/packages/typescript/grammar-tools/CHANGELOG.d/*.md'
+              'code/packages/typescript/lexer/CHANGELOG.d/*.md'
+              'code/packages/typescript/parser/CHANGELOG.d/*.md'
               'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
               'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
@@ -369,6 +372,9 @@ jobs:
             code/learning/human-languages/urdu/roadmap.md \
             code/learning/human-languages/urdu/session-map.md \
             code/packages/typescript/human-language-data/CHANGELOG.md \
+            code/packages/typescript/grammar-tools/CHANGELOG.md \
+            code/packages/typescript/lexer/CHANGELOG.md \
+            code/packages/typescript/parser/CHANGELOG.md \
             code/packages/go/storage-leveldb-read-write/CHANGELOG.md \
             code/packages/go/storage-lsm-run-store/CHANGELOG.md \
             code/packages/typescript/script-ductus/CHANGELOG.md \

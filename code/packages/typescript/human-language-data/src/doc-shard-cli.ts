@@ -214,6 +214,23 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 3,
     newestFirst: true,
   },
+  // Keep the TypeScript grammar front end's version histories in their
+  // existing order and give future changes independent changelog shards.
+  {
+    path: "code/packages/typescript/grammar-tools/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     // The scalar-affine VM experiment owns one compact program changelog. Its
     // Unreleased entries are independently authored bullets and stay newest-first.
