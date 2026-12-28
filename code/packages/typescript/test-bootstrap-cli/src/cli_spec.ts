@@ -5,8 +5,8 @@
  * closed lists of values, `--help` and `--version`.  It is CLI Builder's own
  * JSON format, so its loader validates it before the first argument is read.
  *
- * `--reporter`, `--filter`, `--bail` and `--timeout` are accepted and have no
- * effect yet, as before the move out of test-bootstrap (TF01b section 3).
+ * `--reporter`, `--bail` and `--timeout` are accepted and have no effect yet, as
+ * before the move out of test-bootstrap.  `--filter` is refused (TF01b section 3).
  */
 export const CLI_SPEC = Object.freeze({
   cli_builder_spec_version: "1.0",
@@ -46,7 +46,7 @@ export const CLI_SPEC = Object.freeze({
       id: "filter",
       short: "f",
       long: "filter",
-      description: "Regular expression pattern to filter test cases by name",
+      description: "Not supported: refused with a usage error",
       type: "string",
     },
     {

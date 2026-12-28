@@ -15,12 +15,26 @@ const usageOf = (args: string[]): string => {
 
 describe("plan", () => {
   it("answers help and version with a document", () => {
-    for (const args of [["--help"], ["-h"], ["x.ts", "--help"]]) {
+    for (const args of [["--help"], ["-h"]]) {
       const chosen = plan(args) as { kind: string; text: string };
       assert.equal(chosen.kind, "document");
       assert.match(chosen.text, /test-bootstrap \[OPTIONS\] \[FILES\.\.\.\]/);
     }
     assert.deepEqual(plan(["--version"]), { kind: "document", text: "0.2.0\n" });
+  });
+
+  it("refuses help or version beside anything else, which would run nothing (CWE-754)", () => {
+    for (const args of [["x.ts", "--help"], ["--version", "x.ts"], ["-bh", "x.ts"], ["--filter", "x.ts", "--help"]]) {
+      assert.match(usageOf(args), /must be the only argument/, args.join(" "));
+    }
+  });
+
+  it("refuses --filter, which would swallow a test file (CWE-754)", () => {
+    for (const args of [["--filter", "a.ts"], ["-f", "a.ts"], ["--filter=x", "a.ts"], ["--filter", "x", "--self-corpus"]]) {
+      assert.equal(usageOf(args), "usage error: --filter is not supported", args.join(" "));
+    }
+    // An empty value is refused too, by CLI Builder or here.
+    assert.equal(plan(["--filter", "", "a.ts"]).kind, "usage");
   });
 
   it("refuses -- with no file after it, not a corpus run in its place (CWE-754)", () => {

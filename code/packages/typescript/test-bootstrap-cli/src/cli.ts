@@ -78,10 +78,19 @@ export function plan(args: readonly string[]): Plan {
     if (!(error instanceof ParseErrors)) throw error;
     return usage(...error.errors.map((e) => `usage error [${e.errorType}]: ${e.message}`));
   }
-  if ("text" in parsed) return { kind: "document", text: `${parsed.text}\n` };
-  if (!("flags" in parsed)) return { kind: "document", text: `${parsed.version}\n` };
+  if (!("flags" in parsed)) {
+    // Help and version run nothing, so beside anything else they would report
+    // success for files that never ran (`failing.ts --help`, `-bh`).
+    if (args.length !== 1) return usage("usage error: --help and --version must be the only argument");
+    return { kind: "document", text: `${"text" in parsed ? parsed.text : parsed.version}\n` };
+  }
 
   const { flags } = parsed;
+  // `--filter` filters nothing yet, and it takes a value: `--filter a.test.ts`
+  // would swallow the file and run the self-corpus in its place (CWE-754).
+  if (flags["filter"] !== undefined && flags["filter"] !== null) {
+    return usage("usage error: --filter is not supported");
+  }
   // CLI Builder refuses an empty name, so `test-bootstrap "$UNSET"` is a usage
   // error and cannot quietly turn into the self-corpus run.
   const files = [parsed.arguments["files"] ?? []].flat(2).map(String);
