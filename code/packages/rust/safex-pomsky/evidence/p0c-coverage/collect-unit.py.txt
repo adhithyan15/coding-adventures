@@ -1,0 +1,44 @@
+"""Source-selected diagnostic collection, no native test execution."""
+import subprocess,json,gzip,hashlib,pathlib,re
+root=pathlib.Path('/workspace/coding-adventures/.codex/worktrees/safex-pomsky-classes')
+scratch=pathlib.Path('/workspace/safex-work/pomsky-p0c');local=scratch/'coverage-unit';out=root/'code/packages/rust/safex-pomsky/evidence/p0c-coverage';out.mkdir(parents=True,exist_ok=True)
+llvm=pathlib.Path('/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin')
+def binding(p):return {'path':str(p),'bytes':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}
+def dump(p,v):p.write_text(json.dumps(v,indent=2)+'\n')
+identity=json.loads((local/'binary-identity.json').read_text())
+objects=[pathlib.Path(identity['path'])]
+assert binding(objects[0])['sha256']==identity['sha256'] and identity['process_status']==0
+profiles=sorted((local/'unit-profiles').glob('*.profraw'));assert len(profiles)==1,len(profiles)
+merged=local/'merged.profdata';merge=[str(llvm/'llvm-profdata'),'merge','-sparse',*map(str,profiles),'-o',str(merged)];subprocess.run(merge,check=True)
+args=[str(objects[0])]
+for p in objects[1:]:args+=['-object',str(p)]
+sources=[root/'code/packages/rust/safex-pomsky/src'/f'{stem}.rs' for stem in ['lib','cpu','classes']]
+commands={'merge':merge}
+for name,op in [('export-full.json',['export']),('export-summary.json',['export','--summary-only']),('report.txt',['report'])]:
+ command=[str(llvm/'llvm-cov'),*op,*args,'-instr-profile='+str(merged),*map(str,sources)];commands[name]=command
+ with (local/name).open('wb') as stream:result=subprocess.run(command,check=True,stdout=stream,stderr=subprocess.PIPE)
+ (out/(name+'.stderr.txt')).write_bytes(result.stderr)
+ if name!='export-full.json':(out/name).write_bytes((local/name).read_bytes())
+full=json.loads((local/'export-full.json').read_text())['data'][0];results={}
+for source in sources:
+ stem=source.stem;selection={'files':[f for f in full['files'] if f['filename']==str(source)],'functions':[f for f in full['functions'] if f['filenames']==[str(source)]]};assert len(selection['files'])==1
+ (out/(stem+'-regions.json.gz')).write_bytes(gzip.compress((json.dumps(selection,indent=2)+'\n').encode(),mtime=0))
+ command=[str(llvm/'llvm-cov'),'show',*args,'-instr-profile='+str(merged),str(source)];commands[stem+'-lines.txt']=command;result=subprocess.run(command,check=True,capture_output=True)
+ (out/(stem+'-lines.txt.gz')).write_bytes(gzip.compress(result.stdout,mtime=0));(out/(stem+'-lines.stderr.txt')).write_bytes(result.stderr)
+ # Reconcile grouped ordinary code-region extents with unique annotated rows.
+ groups={}
+ for function in selection['functions']:
+  sid=function['filenames'].index(str(source));regions=[r for r in function['regions'] if r[5]==sid];group=groups.setdefault(tuple(regions[0][:4]),{})
+  for a,b,c,d,count,_,__,kind in regions:
+   if kind==0:
+    for line in range(a,c+1-(d==1)):group[line]=max(group.get(line,0),count)
+ union={}
+ for group in groups.values():
+  for line,count in group.items():union[line]=max(union.get(line,0),count)
+ rows={int(line):float(value.rstrip('kMGT'))>0 for line,value in re.findall(r'^\s*(\d+)\|\s*([0-9]+(?:\.[0-9]+)?[kMGT]?)\|',result.stdout.decode(),re.M)}
+ assert set(rows)==set(union);assert sum(rows.values())==sum(n>0 for n in union.values())
+ results[stem]={'llvm_summary':selection['files'][0]['summary'],'function_instantiations':len(selection['functions']),'source_extent_groups':len(groups),'group_line_sum':sum(map(len,groups.values())),'group_covered_line_sum':sum(sum(n>0 for n in g.values()) for g in groups.values()),'unique_lines':len(union),'unique_covered_lines':sum(n>0 for n in union.values()),'annotated_unique_lines':len(rows),'annotated_covered_lines':sum(rows.values())}
+ print(stem,json.dumps(results[stem]))
+dump(out/'reconciliation.json',results)
+manifest={'scope':'Finite isolated native unit source-selected LLVM diagnostic including owned cfg(test) controls; lib.rs also contains inline unit-test bodies. No branch/performance/proof/pure-production or complete artifact claim.','source_commit':subprocess.check_output(['git','rev-parse','386a356fb6'],cwd=root,text=True).strip(),'source_tree':subprocess.check_output(['git','rev-parse','386a356fb6^{tree}'],cwd=root,text=True).strip(),'environment':{'RUSTFLAGS':'-C instrument-coverage','CARGO_INCREMENTAL':'0','CARGO_BUILD_JOBS':'1','CARGO_PROFILE_DEV_DEBUG':'0','CARGO_PROFILE_TEST_DEBUG':'0'},'build_command':['cargo','test','--locked','-p','safex-pomsky','--lib','--no-run','--message-format=json','--config','profile.test.package.safex-pomsky.opt-level=2','--config','profile.test.package.safex-pomsky.debug-assertions=true','--config','profile.test.package.safex-pomsky.overflow-checks=true'],'commands':commands,'run_command':[str(objects[0])],'run_environment':{'LLVM_PROFILE_FILE':str(local/'unit-profiles/%m-%p.profraw')},'run_log':binding(local/'unit-tests.log'),'binaries':list(map(binding,objects)),'raw_profiles':list(map(binding,profiles)),'profile':binding(merged),'full_export_local':binding(local/'export-full.json'),'tools':[binding(llvm/n) for n in ['llvm-cov','llvm-profdata']],'sources':[dict(path=str(p.relative_to(root)),sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted((root/'code/packages/rust/safex-pomsky/src').rglob('*.rs'))],'files':[dict(path=str(p.relative_to(out)),sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(out.iterdir())]}
+dump(out/'manifest.json',manifest)

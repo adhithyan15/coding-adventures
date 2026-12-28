@@ -7,7 +7,7 @@ hash and every span. Source blob `b1ecc7cc245d35ba`:
 73,522 bytes, sha256
 `b1ecc7cc245d35ba4f76e2ab26956702bff2d653a51cf1b7f58d74155a37adad`.
 
-**Totals — claims grounded: 26 · spans verified: 38 · unverified: 0**
+**Totals — claims grounded: 26 · spans verified: 39 · unverified: 0**
 
 Blob stored at `cas/objects/sha256/b1ecc7cc…37adad` via the Mac CAS
 backend (put + readback verified 12-12); the `.txt` remains the
@@ -17,7 +17,7 @@ human-readable source.
 |---|---|---|---|---|
 | `t36-computable-def` | 1 | grounded | src:b1ecc7cc245d35ba | [238:314] ✓ |
 | `t36-finite-states` | 1 | grounded | src:b1ecc7cc245d35ba | [3179:3219] ✓ |
-| `t36-single-move` | 1 | grounded | src:b1ecc7cc245d35ba | [4461:4514] ✓ [4516:4554] ✓ |
+| `t36-single-move` | 1 | grounded | src:b1ecc7cc245d35ba | [4324:4438] ✓ [4461:4514] ✓ [4516:4554] ✓ |
 | `t36-automatic` | 2 | grounded | src:b1ecc7cc245d35ba | [5668:5726] ✓ [5760:5774] ✓ |
 | `t36-figures` | 2 | grounded | src:b1ecc7cc245d35ba | [6395:6440] ✓ |
 | `t36-circle-free` | 2 | grounded | src:b1ecc7cc245d35ba | [7375:7441] ✓ [7501:7541] ✓ |
@@ -75,7 +75,7 @@ adj-verify --snapshots code/specs/data/papers/cas/objects/sha256 \
 ```
 
 The query enumerates all 26 claims with their sections. The verifier
-replays the proofs and checks all 38 pins, including every additional
+replays the proofs and checks all 39 pins, including every additional
 span required by a multi-span claim. To update the dictionary or rulebook,
 edit the claim records under `claims/` and rerun `render_adj.py` without
 `--check`. Extend an excerpt with relevant context if its text occurs

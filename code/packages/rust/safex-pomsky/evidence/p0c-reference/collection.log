@@ -1,0 +1,2 @@
+{"frontend": "rosie", "path": "/workspace/safex-research/nonliteral-parity/rosie-observations.json", "sha256": "8760165c6fbafc67138cea993550fd29d89509cdc78ffa265248d2d997ad1498", "patterns": 79, "scope_cells": 36669, "native_prefix_queries": 27609, "discrepancies": 0}
+{"frontend": "pomsky", "path": "/workspace/safex-research/nonliteral-parity/pomsky-observations.json", "sha256": "f14a7e5789cfcf8c4a51e84a0c6246d063368a50c524828f84d94ed3707b7d41", "patterns": 154, "scope_cells": 69906, "native_prefix_queries": 0, "discrepancies": 0}

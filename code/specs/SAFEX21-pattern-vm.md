@@ -540,6 +540,21 @@ for every match is quadratic in `N`. The VM therefore remembers failures
   holding any history-dependent opcode (`EqualText`), or too
   many instructions for a 32-bit program counter, runs with **no** memo and
   keeps the `P × (N + 1)²` bound under `max_iteration_steps`.
+- **Disabled setup.** A memo request of Off, with no existing memo, returns
+  before checking program eligibility. This avoids an unmetered whole-program
+  opcode walk for an explicitly disabled optimization, not a resource or
+  admission check. A freshly constructed VM has no memo; its workspace check,
+  fallible reservations and executor receipt still happen before memo setup.
+  An existing memo retains the old eligibility/reset path even for Off:
+  eligible programs clear it, while an ineligible program leaves it alone.
+  Every enabled rule retains the original gate and setup. No cached eligibility,
+  query early return, workspace/check removal, meter event, error ordering,
+  result admission or trace change belongs to this optimization.
+  Owned test counters and a forced-probe fault distinguish skipped setup from
+  the original walk, including both empty/existing state and eligible/history
+  programs. Result, every Usage field, executor entry, enabled memo behavior and
+  ordered budget failures remain subject to conformance tests. These counters
+  measure a private logical invocation, not CPU instructions or elapsed time.
 - **Scope.** This has tests and no proof (§12).
 
 **Workspace admission (modelled).** The bytes one search needs depend only on
@@ -721,6 +736,17 @@ break. There is no `max_context_chars` header field: each `Look` carries its
 length, which the program validator checks against the limit. The child of a
 window is never lowered as a keyword trie, and unbounded repetition of
 anything that can consume is refused (`SFX-LIM-003`).
+
+**Window membership during lowering.** Validation visits every node and
+records whether the pattern contains any `Context`. Sizing and emission may
+use an implicit all-false membership map when this fact is false for the
+same immutable pattern. Only a `Context` can start marking descendants,
+so without one the reverse walk would never set a bit. If any window is
+present, both passes retain their usual membership computation, including
+for choices nested inside a window and choices outside it. This changes
+neither admission prices nor the order of validation and budget checks.
+The run and ambiguity programs, branch sites, diagnostics and runtime
+accounting must agree with explicit membership maps.
 
 **The ambiguity check and windows.** The check takes every `Look` to pass.
 Removing a test can only add readings, so a pattern it accepts is unambiguous.

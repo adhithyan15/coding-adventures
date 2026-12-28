@@ -1,0 +1,60 @@
+InstantiationGroup: _RNvXCs4kelptlQG2d_11safex_rosieNtB2_12SourceLimitsNtNtCs8uuN1nrGffB_4core7default7Default7default with size = 1
+InstantiationGroup: _RNvXs_Cs4kelptlQG2d_11safex_rosieNtB4_10DiagnosticNtNtCs8uuN1nrGffB_4core3fmt7Display3fmt with size = 1
+InstantiationGroup: _RNvCs4kelptlQG2d_11safex_rosie10diagnostic with size = 1
+InstantiationGroup: _RNvCs4kelptlQG2d_11safex_rosie4core with size = 1
+InstantiationGroup: _RNvCs4kelptlQG2d_11safex_rosie16conversion_limit with size = 1
+InstantiationGroup: _RNvCs4kelptlQG2d_11safex_rosie5parse with size = 1
+InstantiationGroup: _RNvCs4kelptlQG2d_11safex_rosie18lexical_diagnostic with size = 1
+InstantiationGroup: _RNvCs4kelptlQG2d_11safex_rosie8has_kind with size = 1
+InstantiationGroup: _RNvCs4kelptlQG2d_11safex_rosie11parse_under with size = 1
+InstantiationGroup: _RNCNvCs4kelptlQG2d_11safex_rosie11parse_under0B3_ with size = 1
+InstantiationGroup: _RNCNvCs4kelptlQG2d_11safex_rosie11parse_unders_0B3_ with size = 1
+InstantiationGroup: _RNCNvCs4kelptlQG2d_11safex_rosie11parse_unders0_0B3_ with size = 1
+InstantiationGroup: _RNCNvCs4kelptlQG2d_11safex_rosie11parse_unders1_0B3_ with size = 1
+InstantiationGroup: _RNCNvCs4kelptlQG2d_11safex_rosie11parse_unders2_0B3_ with size = 1
+InstantiationGroup: _RNCNCNvCs4kelptlQG2d_11safex_rosie11parse_unders2_00B5_ with size = 1
+InstantiationGroup: _RNCNCNvCs4kelptlQG2d_11safex_rosie11parse_unders2_0s_0B5_ with size = 1
+InstantiationGroup: _RNvCs4kelptlQG2d_11safex_rosie13guard_nesting with size = 1
+InstantiationGroup: _RNvMs1_Cs4kelptlQG2d_11safex_rosieNtB5_9Converter6charge with size = 1
+InstantiationGroup: _RNvMs1_Cs4kelptlQG2d_11safex_rosieNtB5_9Converter4node with size = 1
+InstantiationGroup: _RNvMs1_Cs4kelptlQG2d_11safex_rosieNtB5_9Converter4take with size = 1
+InstantiationGroup: _RNCNvMs1_Cs4kelptlQG2d_11safex_rosieNtB7_9Converter4take0B7_ with size = 1
+InstantiationGroup: _RNvMs1_Cs4kelptlQG2d_11safex_rosieNtB5_9Converter7convert with size = 1
+InstantiationGroup: _RNCNvMs1_Cs4kelptlQG2d_11safex_rosieNtB7_9Converter7convert0B7_ with size = 1
+InstantiationGroup: _RNvMs1_Cs4kelptlQG2d_11safex_rosieNtB5_9Converter6decode with size = 1
+InstantiationGroup: _RNCNvMs1_Cs4kelptlQG2d_11safex_rosieNtB7_9Converter6decode0B7_ with size = 1
+InstantiationGroup: _RNCNvMs1_Cs4kelptlQG2d_11safex_rosieNtB7_9Converter6decodes_0B7_ with size = 1
+InstantiationGroup: _RNCNvMs1_Cs4kelptlQG2d_11safex_rosieNtB7_9Converter6decodes0_0B7_ with size = 1
+InstantiationGroup: _RNCNvMs1_Cs4kelptlQG2d_11safex_rosieNtB7_9Converter6decodes1_0B7_ with size = 1
+InstantiationGroup: _RNvMNtCs4kelptlQG2d_11safex_rosie3cpuNtB2_5Scope6extent with size = 1
+InstantiationGroup: _RNvXs_NtCs4kelptlQG2d_11safex_rosie3cpuNtB4_7OptionsNtNtCs8uuN1nrGffB_4core7default7Default7default with size = 1
+InstantiationGroup: _RNvMs0_NtCs4kelptlQG2d_11safex_rosie3cpuNtB5_12CompileError4code with size = 1
+InstantiationGroup: _RNvMs0_NtCs4kelptlQG2d_11safex_rosie3cpuNtB5_12CompileError7profile with size = 1
+InstantiationGroup: _RNvMs0_NtCs4kelptlQG2d_11safex_rosie3cpuNtB5_12CompileError4span with size = 1
+InstantiationGroup: _RNCNvMs0_NtCs4kelptlQG2d_11safex_rosie3cpuNtB7_12CompileError4span0B9_ with size = 1
+InstantiationGroup: _RNvXs1_NtCs4kelptlQG2d_11safex_rosie3cpuNtB5_12CompileErrorNtNtCs8uuN1nrGffB_4core3fmt7Display3fmt with size = 1
+InstantiationGroup: _RNvNtCs4kelptlQG2d_11safex_rosie3cpu8frontend with size = 1
+InstantiationGroup: _RNvNtCs4kelptlQG2d_11safex_rosie3cpu7failure with size = 1
+InstantiationGroup: _RNvNtCs4kelptlQG2d_11safex_rosie3cpu7storage with size = 1
+InstantiationGroup: _RNvMs3_NtCs4kelptlQG2d_11safex_rosie3cpuNtB5_15CompiledPattern8is_match with size = 1
+InstantiationGroup: _RNvMs3_NtCs4kelptlQG2d_11safex_rosie3cpuNtB5_15CompiledPattern4find with size = 1
+InstantiationGroup: _RNCNvMs3_NtCs4kelptlQG2d_11safex_rosie3cpuNtB7_15CompiledPattern4find0B9_ with size = 1
+InstantiationGroup: _RNCNCNvMs3_NtCs4kelptlQG2d_11safex_rosie3cpuNtB9_15CompiledPattern4find00Bb_ with size = 1
+InstantiationGroup: _RNvMs3_NtCs4kelptlQG2d_11safex_rosie3cpuNtB5_15CompiledPattern11translation with size = 1
+InstantiationGroup: _RNvMs3_NtCs4kelptlQG2d_11safex_rosie3cpuNtB5_15CompiledPattern7checked with size = 1
+InstantiationGroup: _RNvNtCs4kelptlQG2d_11safex_rosie3cpu9translate with size = 1
+InstantiationGroup: _RNvNtCs4kelptlQG2d_11safex_rosie3cpu7compile with size = 1
+InstantiationGroup: _RNvNtCs4kelptlQG2d_11safex_rosie3cpu13compile_under with size = 1
+InstantiationGroup: _RNCNvNtCs4kelptlQG2d_11safex_rosie3cpu13compile_under0B5_ with size = 1
+InstantiationGroup: _RNvMs4_NtCs4kelptlQG2d_11safex_rosie3cpuNtB5_4Work6charge with size = 1
+InstantiationGroup: _RNvNtCs4kelptlQG2d_11safex_rosie3cpu4size with size = 1
+InstantiationGroup: _RNvNtCs4kelptlQG2d_11safex_rosie3cpu15translate_under with size = 1
+InstantiationGroup: _RNCNvNtCs4kelptlQG2d_11safex_rosie3cpu15translate_under0B5_ with size = 1
+InstantiationGroup: _RNvNtCs4kelptlQG2d_11safex_rosie3cpu4emit with size = 1
+InstantiationGroup: _RNCNvNtCs4kelptlQG2d_11safex_rosie3cpu4emit0B5_ with size = 1
+Filename                      Regions    Missed Regions     Cover   Functions  Missed Functions  Executed       Lines      Missed Lines     Cover    Branches   Missed Branches     Cover
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+lib.rs                            376                23    93.88%          28                 3    89.29%         356                 8    97.75%           0                 0         -
+cpu.rs                            212                 6    97.17%          26                 0   100.00%         227                 3    98.68%           0                 0         -
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+TOTAL                             588                29    95.07%          54                 3    94.44%         583                11    98.11%           0                 0         -
