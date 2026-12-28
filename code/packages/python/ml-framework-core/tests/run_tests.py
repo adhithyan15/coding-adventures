@@ -20,6 +20,7 @@ import test_integration  # noqa: E402
 import test_numpy_interop  # noqa: E402
 import test_numpy_interop_no_numpy  # noqa: E402
 import test_parameter  # noqa: E402
+import test_rust_backend_dispatch  # noqa: E402
 import test_rust_backend_fallback  # noqa: E402
 import test_rust_backend_parity  # noqa: E402
 import test_tensor  # noqa: E402
@@ -43,6 +44,7 @@ def build_suite() -> tuple[Suite, list[tuple[str, str]]]:
         test_numpy_interop,
         test_numpy_interop_no_numpy,
         test_parameter,
+        test_rust_backend_dispatch,
         test_rust_backend_fallback,
         test_rust_backend_parity,
         test_tensor,

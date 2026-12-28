@@ -1293,8 +1293,13 @@ class RustAccel:
                 "graph": {
                     "matrix_ir_version": 1,
                     "tensors": [
-                        # input: shape (1,) carrying the scalar
-                        {"id": 0, "dtype": "f32", "shape": [1]},
+                        # input: one cell carrying the scalar.  Broadcast
+                        # needs equal ranks, so it is (1,), (1, 1), ...
+                        {
+                            "id": 0,
+                            "dtype": "f32",
+                            "shape": [1] * len(target_shape_list),
+                        },
                         # output: shape target_shape, every cell = scalar
                         {"id": 1, "dtype": "f32", "shape": target_shape_list},
                     ],
@@ -2577,15 +2582,16 @@ class RustAccel:
 
         Topology::
 
-            g(0) ─┬─Div(g, b)──────────> grad_a(4)
+            g(0) ─┬─Div(g, b)──────────> grad_a(3)
             b(2) ─┤
                   │
-            b(2) ─┴─Mul(b, b)──> b²(5)
-            Div(g(0), b²(5))──> t1(6)
-            Mul(t1(6), a(1))──> t2(7)
-            Neg(t2(7))──> grad_b(8)
+            b(2) ─┴─Mul(b, b)──> b²(4)
+            Div(g(0), b²(4))──> t1(5)
+            Mul(t1(5), a(1))──> t2(6)
+            Neg(t2(6))──> grad_b(7)
 
-        5 ops, 8 tensors, no constants.  Returns ``(grad_a, grad_b)``
+        5 ops, 8 tensors, no constants.  Tensor ids must be 0..n-1 in order
+        (``matrix-ir`` rejects a gap).  Returns ``(grad_a, grad_b)``
         as a tuple of new ``Tensor``s.
         """
         if self.extension is None:
@@ -2617,35 +2623,35 @@ class RustAccel:
                         {"id": 1, "dtype": "f32", "shape": target_shape_list},  # a
                         {"id": 2, "dtype": "f32", "shape": target_shape_list},  # b
                         {
-                            "id": 4,
+                            "id": 3,
                             "dtype": "f32",
                             "shape": target_shape_list,
                         },  # grad_a = g / b
-                        {"id": 5, "dtype": "f32", "shape": target_shape_list},  # b²
+                        {"id": 4, "dtype": "f32", "shape": target_shape_list},  # b²
                         {
-                            "id": 6,
+                            "id": 5,
                             "dtype": "f32",
                             "shape": target_shape_list,
                         },  # t1 = g / b²
                         {
-                            "id": 7,
+                            "id": 6,
                             "dtype": "f32",
                             "shape": target_shape_list,
                         },  # t2 = t1 * a
                         {
-                            "id": 8,
+                            "id": 7,
                             "dtype": "f32",
                             "shape": target_shape_list,
                         },  # grad_b = -t2
                     ],
                     "inputs": [0, 1, 2],
-                    "outputs": [4, 8],
+                    "outputs": [3, 7],
                     "ops": [
-                        {"kind": "Div", "lhs": 0, "rhs": 2, "output": 4},
-                        {"kind": "Mul", "lhs": 2, "rhs": 2, "output": 5},
-                        {"kind": "Div", "lhs": 0, "rhs": 5, "output": 6},
-                        {"kind": "Mul", "lhs": 6, "rhs": 1, "output": 7},
-                        {"kind": "Neg", "input": 7, "output": 8},
+                        {"kind": "Div", "lhs": 0, "rhs": 2, "output": 3},
+                        {"kind": "Mul", "lhs": 2, "rhs": 2, "output": 4},
+                        {"kind": "Div", "lhs": 0, "rhs": 4, "output": 5},
+                        {"kind": "Mul", "lhs": 5, "rhs": 1, "output": 6},
+                        {"kind": "Neg", "input": 6, "output": 7},
                     ],
                     "constants": [],
                 },
