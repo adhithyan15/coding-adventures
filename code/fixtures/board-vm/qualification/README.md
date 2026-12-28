@@ -25,3 +25,13 @@ uploads one byte-identical timer module to all three, then uses the same
 Blink builder with the LED pin from each profile. Independent expected
 traces check GPIO2, D13, and GP25 respectively. The Uno and Pico are
 experimental portability backends. ESP32 is the shipping reference.
+
+The [manuscript](board-vm-manuscript.md) accompanies the
+[public results issue](https://github.com/adhithyan15/coding-adventures/issues/23997).
+From this directory, render the reading copy with Pandoc and XeLaTeX:
+
+```sh
+pandoc board-vm-manuscript.md --number-sections \
+  --lua-filter board-vm-manuscript-layout.lua --pdf-engine=xelatex \
+  -o board-vm-manuscript.pdf
+```
