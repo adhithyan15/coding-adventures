@@ -7,10 +7,12 @@ import argparse
 import hashlib
 import json
 import os
+import secrets
 import stat
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -681,17 +683,88 @@ def safe_receipt_path(root: Path, relative_path: Path = RECEIPT_PATH) -> Path:
     return candidate
 
 
-def write_receipt_bytes(path: Path, raw: bytes) -> None:
-    """Write only the validated fixed receipt destination, refusing final symlinks."""
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
+def _open_receipt_parent(root: Path, relative_path: Path) -> tuple[int, str]:
+    safe_receipt_path(root, relative_path)
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise ReceiptError("receipt I/O requires no-follow directory file descriptors")
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    current_fd: int | None = None
     try:
-        descriptor = os.open(path, flags, 0o644)
+        current_fd = os.open(root.resolve(), directory_flags)
+        for part in relative_path.parts[:-1]:
+            next_fd = os.open(part, directory_flags, dir_fd=current_fd)
+            os.close(current_fd)
+            current_fd = next_fd
+        return current_fd, relative_path.parts[-1]
+    except OSError as error:
+        if current_fd is not None:
+            os.close(current_fd)
+        raise ReceiptError(f"cannot open receipt parent safely: {error}") from error
+
+
+def read_receipt_bytes(root: Path, relative_path: Path = RECEIPT_PATH) -> bytes:
+    """Read through no-follow directory descriptors and a no-follow file open."""
+    parent_fd, leaf = _open_receipt_parent(root, relative_path)
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW
+        descriptor = os.open(leaf, flags, dir_fd=parent_fd)
+        with os.fdopen(descriptor, "rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise ReceiptError("receipt destination is not a regular file")
+            return source.read()
+    except OSError as error:
+        raise ReceiptError(f"cannot read receipt safely: {error}") from error
+    finally:
+        os.close(parent_fd)
+
+
+def write_receipt_bytes(
+    root: Path,
+    raw: bytes,
+    relative_path: Path = RECEIPT_PATH,
+    *,
+    before_replace: Callable[[], None] | None = None,
+) -> None:
+    """Atomically replace the validated receipt via its opened parent directory."""
+    parent_fd, leaf = _open_receipt_parent(root, relative_path)
+    temporary_name = f".{leaf}.{secrets.token_hex(8)}.tmp"
+    temporary_created = False
+    try:
+        temporary_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        descriptor = os.open(temporary_name, temporary_flags, 0o644, dir_fd=parent_fd)
+        temporary_created = True
         with os.fdopen(descriptor, "wb") as output:
             output.write(raw)
+            output.flush()
+            os.fsync(output.fileno())
+        if before_replace is not None:
+            before_replace()
+        try:
+            destination_metadata = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            destination_metadata = None
+        if destination_metadata is not None and not stat.S_ISREG(destination_metadata.st_mode):
+            raise ReceiptError("receipt destination changed to a non-regular file")
+        os.replace(
+            temporary_name,
+            leaf,
+            src_dir_fd=parent_fd,
+            dst_dir_fd=parent_fd,
+        )
+        temporary_name = ""
+        temporary_created = False
+        os.fsync(parent_fd)
     except OSError as error:
-        raise ReceiptError(f"cannot write receipt safely: {error}") from error
+        raise ReceiptError(f"cannot replace receipt safely: {error}") from error
+    finally:
+        if temporary_created:
+            try:
+                os.unlink(temporary_name, dir_fd=parent_fd)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                pass
+        os.close(parent_fd)
 
 
 def main() -> int:
@@ -699,19 +772,19 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="compare the committed receipt with current source")
     args = parser.parse_args()
     try:
-        destination = safe_receipt_path(REPO)
+        safe_receipt_path(REPO)
         expected = build_receipt(REPO)
         expected_bytes = serialize_receipt(expected)
         if args.check:
             try:
-                actual_bytes = destination.read_bytes()
+                actual_bytes = read_receipt_bytes(REPO)
             except OSError as error:
                 raise ReceiptError(f"cannot read committed receipt: {error}") from error
             actual = parse_receipt_bytes(actual_bytes)
             check_receipt_equal(expected, actual)
             check_canonical_receipt_bytes(actual_bytes, actual)
             return 0
-        write_receipt_bytes(destination, expected_bytes)
+        write_receipt_bytes(REPO, expected_bytes)
         return 0
     except ReceiptError as error:
         print(f"Rust dependency receipt: {error}", file=sys.stderr)
