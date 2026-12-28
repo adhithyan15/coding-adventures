@@ -450,6 +450,67 @@ describe("shortest path", () => {
       assert.deepEqual(shortestPath(graph, "A", "C"), []);
     });
 
+    it(`distinguishes overflow-only routes from disconnected routes for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      graph.addEdge("S", "A", Number.MAX_VALUE);
+      graph.addEdge("A", "T", Number.MAX_VALUE);
+      assert.throws(() => shortestPath(graph, "S", "T"), RangeError);
+      assert.deepEqual(shortestPath(graph, "S", "S"), ["S"]);
+
+      graph.addEdge("S", "T", 7);
+      assert.deepEqual(shortestPath(graph, "S", "T"), ["S", "T"]);
+    });
+
+    it(`matches an exhaustive three-node route model across finite and overflowing sums for ${repr}`, () => {
+      const nodes = ["A", "B", "C"];
+      const pairs: Array<readonly [string, string]> = [["A", "B"], ["A", "C"], ["B", "C"]];
+      const weights: Array<number | undefined> = [undefined, 1, Number.MAX_VALUE];
+      for (let code = 0; code < 27; code += 1) {
+        const graph = new Graph<string>(repr);
+        const modelEdges = new Map<string, Map<string, number>>(
+          nodes.map((node) => [node, new Map<string, number>()])
+        );
+        for (const node of nodes) graph.addNode(node);
+        let assignment = code;
+        for (const [left, right] of pairs) {
+          const weight = weights[assignment % weights.length];
+          assignment = Math.floor(assignment / weights.length);
+          if (weight !== undefined) {
+            graph.addEdge(left, right, weight);
+            modelEdges.get(left)!.set(right, weight);
+            modelEdges.get(right)!.set(left, weight);
+          }
+        }
+
+        const allCosts: number[] = [];
+        const visit = (node: string, seen: Set<string>, cost: number): void => {
+          if (node === "C") { allCosts.push(cost); return; }
+          for (const [neighbor, weight] of modelEdges.get(node)!) {
+            if (!seen.has(neighbor)) {
+              const next = cost + weight;
+              const pathSeen = new Set(seen);
+              pathSeen.add(neighbor);
+              visit(neighbor, pathSeen, next);
+            }
+          }
+        };
+        visit("A", new Set(["A"]), 0);
+        const finiteCosts = allCosts.filter(Number.isFinite);
+        if (finiteCosts.length === 0 && allCosts.length > 0) {
+          assert.throws(() => shortestPath(graph, "A", "C"), RangeError);
+        } else {
+          const path = shortestPath(graph, "A", "C");
+          if (finiteCosts.length === 0) assert.deepEqual(path, []);
+          else {
+            assert.ok(path.length > 0);
+            let cost = 0;
+            for (let i = 1; i < path.length; i += 1) cost += modelEdges.get(path[i - 1])!.get(path[i])!;
+            assert.equal(cost, Math.min(...finiteCosts));
+          }
+        }
+      }
+    });
+
     it(`handles the city example for ${repr}`, () => {
       assert.deepEqual(shortestPath(makeGraph(repr), "London", "Berlin"), [
         "London",

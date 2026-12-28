@@ -614,6 +614,19 @@ element type also accepts `Null`. Bounds are checked on the full `i64` before
 any narrowing. An array too large for the heap limit is `HeapLimitExceeded`.
 Portable.
 
+**Native array allocation.** The x86-64, AArch64 and LLVM lowerings submit the
+signed element count to a checked runtime allocator. Scalar arrays also pass
+their element width (1, 2, 4 or 8 bytes). Reference arrays use a fixed 8-byte
+width and a heap kind that traces the elements. The runtime rejects negative
+counts with `Trap.Bounds` before requesting memory. It checks that the count
+fits in `(PTRDIFF_MAX - 8) / element_width` before computing the payload size
+`8 + count * element_width`. An unrepresentable size or an allocator refusal
+flushes prior output and exits nonzero with `HeapLimitExceeded`. The runtime
+writes the length header only after successful allocation, then returns the
+array base. A zero-length array still has a header and its own identity.
+An engine with a configured heap budget also applies that budget to the
+allocation.
+
 ### Globals
 
 A global is a module-wide slot named by a literal string. The name is written

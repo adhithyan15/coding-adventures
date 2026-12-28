@@ -54,6 +54,10 @@ use std::sync::Mutex;
 /// `twig_gc.c`'s `__twig_gc_collect`). See [`stack_scan`].
 mod stack_scan;
 
+/// Native ABI selection and register and frame capture.
+mod native_abi;
+mod stack_bounds;
+
 /// `__twig_gc_*` ABI aliases so the AOT-emitted code and `dynval_runtime.c`,
 /// which reference the names `twig_gc.c` used, link against this collector.
 /// See [`twig_compat`].
@@ -67,7 +71,7 @@ mod stackmap_registry;
 /// Precise stack walk — turns a live frame-pointer chain into the precise slots +
 /// conservative regions that `gc_core::FlatHeap::collect_mixed` consumes. The
 /// platform-independent walk logic; the naked frame-building trampolines in
-/// [`stack_scan`] (section 2b) supply its anchor. See [`precise_walk`].
+/// [`native_abi`] supply its anchor. See [`precise_walk`].
 mod precise_walk;
 
 /// Word slots **outside the stack** — a compiled program's globals — that every

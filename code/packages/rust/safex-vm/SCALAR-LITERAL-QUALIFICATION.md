@@ -22,6 +22,24 @@ ordinary per-call diagnostic data, without clocks, global counters or host
 observers; they are not CPU traces or native-code certificates. `visited`
 explicitly runs the reference diagnostic regardless of selected matching mode.
 
+## Corrected profile boundary
+
+The initial scalar qualification omitted auxiliary header state in its parent
+plan admission. A zero-repeated scan retained workspace-affecting metadata
+without Scan opcodes. That earlier Ready record is superseded. The corrected
+parent admits only the complete reviewed ISA-1 header, with no auxiliary tables,
+capture slots, history or obligation flags. Valid ineligible computations keep
+reference execution; scalar execution cannot bypass plan admission.
+
+Corrected integration checkpoint `424e78911697bbf732d0436ed4e6250e90aa3d94`,
+tree `19f07124eda022ed4421108aecd62f2656a0ffa4`, passed independent source
+integration review. Its plan blob is `865f3dee1d99700db838a9c67f470ca4f80bcb8b`;
+the integrated plan-regression blob is `ce8b106f7e61be8a9913759a32878d41792770b6`.
+The scalar implementation's complete own patch was preserved exactly when the
+corrected parent was merged. No reference accounting or scalar workspace formula
+was changed. Complete corrected-branch requalification below passed and supersedes the
+initial counts. The finishing documentation requires exact-tree release review.
+
 ## Local evidence
 
 Implementation checkpoint `fc3412d843946a859971d0339448d80c0871af60`, tree
@@ -32,8 +50,8 @@ The reviewed literal executor blob is
 `a17fce050d2227faa96360915e5221a378ffe27d`. Finishing documentation requires
 its own exact-tree release review.
 
-- Complete `bash -e BUILD` passed: 169 trace-enabled library tests, every
-  integration and documentation test, 168 non-trace library tests and
+- Complete `bash -e BUILD` passed: 170 trace-enabled library tests, every
+  integration and documentation test, 169 non-trace library tests and
   11 bounded non-trace fuzz tests. Ignored long campaigns were not newly run.
 - The finite semantic/event model and differential checks cover 4,606 cases:
   exhaustive small literals/inputs, work/decode cross-products, live-thread,
@@ -45,8 +63,11 @@ its own exact-tree release review.
   Unicode/prefix cases, required modes, prepared support/proposal combinations,
   ordinary API parity and separate reference trace diagnostics.
 - Formatting, all-target trace Clippy with warnings denied, frontend compatibility,
-  Cargo dependency policy (71 approved names / 1,888 manifests), CI-S17 build/test
+  Cargo dependency policy (71 approved names / 1,896 manifests), CI-S17 build/test
   policy and lesson-shard validation passed.
+
+The corrected full build also runs the retained-scan and future-ISA refusals.
+The additional analyzer output remains byte-identical to the prior scalar scan.
 
 These are finite behavioral tests and static review, not a general correctness
 proof, measured line coverage, SIMD execution or instruction-optimality result.

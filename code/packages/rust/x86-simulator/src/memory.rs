@@ -145,6 +145,23 @@ impl Memory {
         Ok(base + index)
     }
 
+    /// Allocate the full array before writing its header to simulated memory.
+    pub fn alloc_array(&mut self, count: i64, width: i64) -> Result<u64, Trap> {
+        if count < 0 {
+            return Err(Trap::LanguageTrap("Trap.Bounds"));
+        }
+        if !matches!(width, 1 | 2 | 4 | 8) {
+            return Err(Trap::LanguageTrap("Trap.Type"));
+        }
+        let bytes = count
+            .checked_mul(width)
+            .and_then(|payload| payload.checked_add(8))
+            .ok_or(Trap::MemoryFault(self.heap_next))?;
+        let base = self.alloc(bytes as u64)?;
+        self.store(base, 8, count as u64)?;
+        Ok(base)
+    }
+
     /// The bump-allocator behind `__twig_alloc_bytes(n)` — reserve `n` zeroed
     /// bytes (memory is zero-initialised) and return the base pointer, or a fault
     /// when the heap window is exhausted. 8-byte aligned so array headers/elements

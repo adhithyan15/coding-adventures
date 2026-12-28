@@ -209,6 +209,37 @@ impl BulkPlan {
     }
 }
 
+// A newer VM ISA must not silently inherit this profile's charge schedule.
+const LITERAL_PLAN_ISA_VERSION: u32 = 1;
+
+fn literal_header(program: &Program) -> bool {
+    // No `..`: adding a reference-header field forces an explicit eligibility
+    // review. Policies are already validated and the literal has no competing
+    // paths; the instruction shape is checked separately below.
+    let Program {
+        version,
+        extent,
+        policies: _,
+        insts: _,
+        classes,
+        tables,
+        scans,
+        looks,
+        obliging,
+        slot_count,
+        history,
+    } = program;
+    *version == LITERAL_PLAN_ISA_VERSION
+        && *extent == Extent::WholeText
+        && *slot_count == 0
+        && !*obliging
+        && !*history
+        && classes.is_empty()
+        && tables.is_empty()
+        && scans.is_empty()
+        && looks.is_empty()
+}
+
 pub(crate) fn prepare(
     program: &Program,
     limits: PlanLimits,
@@ -221,8 +252,7 @@ pub(crate) fn prepare(
         return Err(PlanningError(F::InstructionLimit));
     }
     // Subtraction and slicing happen only after the minimum shape is known.
-    if program.extent != Extent::WholeText
-        || program.slot_count != 0
+    if !literal_header(program)
         || count < 4
         || !matches!(program.insts[0], Inst::Assert(Assertion::StartOfText))
         || !matches!(program.insts[count - 2], Inst::Assert(Assertion::EndOfText))
@@ -297,5 +327,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(other.literal, plan.literal);
+    }
+
+    #[test]
+    fn a_future_isa_does_not_automatically_inherit_the_literal_profile() {
+        let mut ir = Ir::new();
+        let root = ir.literal("ab");
+        let checked =
+            CheckedPattern::compile(&ir.finish(root, Extent::WholeText), Limits::default())
+                .unwrap();
+        // Owned fault fixture, not a new public unchecked-program constructor.
+        let mut future = checked.program().clone();
+        future.version = LITERAL_PLAN_ISA_VERSION + 1;
+        let error = prepare(
+            &future,
+            PlanLimits::default(),
+            &DefaultPlanBuilder,
+            &mut VecPlanStorage,
+        )
+        .unwrap_err();
+        assert_eq!(error.failure(), PlanningFailure::Unsupported);
     }
 }

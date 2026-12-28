@@ -89,6 +89,54 @@ fn equivalent_lowered_forms_get_identical_target_independent_plans() {
 }
 
 #[test]
+fn unused_scan_header_state_is_not_an_effect_free_literal_plan() {
+    use safex_vm::{InspectionLimits, InspectionRefusal, InstructionVisitor, VmInstruction};
+    #[derive(Default)]
+    struct Opcodes(Vec<&'static str>);
+    impl InstructionVisitor for Opcodes {
+        fn visit(&mut self, inst: VmInstruction) -> Result<(), InspectionRefusal> {
+            self.0.push(inst.opcode());
+            Ok(())
+        }
+    }
+    let mut ir = Ir::new();
+    let scan = ir.scan_up_to(&["!"], true);
+    let unused = ir.repeat(scan, 0, Some(0));
+    let literal = ir.literal("ab");
+    let root = ir.seq(&[unused, literal]);
+    let mut pattern =
+        CheckedPattern::compile(&ir.finish(root, Extent::WholeText), Limits::default()).unwrap();
+    let simple = compile("ab", Extent::WholeText, false);
+    let mut actual = Opcodes::default();
+    let mut plain = Opcodes::default();
+    pattern
+        .inspect_instructions(InspectionLimits::default(), &mut actual)
+        .unwrap();
+    simple
+        .inspect_instructions(InspectionLimits::default(), &mut plain)
+        .unwrap();
+    assert_eq!(actual.0, plain.0);
+    let reference = pattern.find_with_usage("ab").unwrap();
+    let ordinary = simple.find_with_usage("ab").unwrap();
+    assert_eq!(reference.0, ordinary.0);
+    assert!(reference.1.workspace_bytes > ordinary.1.workspace_bytes);
+    let selected = pattern.execution_info();
+    let builder = Builder {
+        calls: Cell::new(0),
+        fault: 0,
+    };
+    let mut storage = Storage::default();
+    let error = pattern
+        .prepare_bulk_plan_with(PlanLimits::default(), &builder, &mut storage)
+        .unwrap_err();
+    assert_eq!(error.failure(), PlanningFailure::Unsupported);
+    assert_eq!((builder.calls.get(), storage.calls), (0, 0));
+    assert!(pattern.bulk_plan_info().is_none());
+    assert_eq!(pattern.execution_info(), selected);
+    assert_eq!(pattern.find_with_usage("ab").unwrap(), reference);
+}
+
+#[test]
 fn unsupported_and_over_limit_programs_never_call_providers() {
     for (text, extent, captured) in [
         ("", Extent::WholeText, false),
