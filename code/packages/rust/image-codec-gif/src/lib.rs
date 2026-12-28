@@ -20,32 +20,100 @@
 //! ## Quick start
 //!
 //! ```
-//! use image_codec_gif::{encode_gif, decode_gif};
+//! use image_codec_gif::{try_encode_gif, try_decode_gif};
 //! use pixel_container::PixelContainer;
 //!
 //! // Encode a 2×2 red image.
 //! let mut px = PixelContainer::new(2, 2);
 //! px.fill(255, 0, 0, 255);
-//! let bytes = encode_gif(&px);
+//! let bytes = try_encode_gif(&px).unwrap();
 //! assert!(bytes.starts_with(b"GIF"));
 //!
 //! // Decode it back.
-//! let recovered = decode_gif(&bytes).unwrap();
+//! let recovered = try_decode_gif(&bytes).unwrap();
 //! assert_eq!(recovered.width, 2);
 //! assert_eq!(recovered.height, 2);
 //! ```
 
-pub use decoder::decode_gif;
-pub use encoder::encode_gif;
+// Code in this crate never panics on any input: the lints in Cargo.toml say
+// so, and only test builds relax them.
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_lossless,
+        clippy::integer_division_remainder_used
+    )
+)]
+
+pub use decoder::{try_decode_gif, try_decode_gif_counting, try_decode_gif_with_limits};
+pub use encoder::{try_encode_gif, try_encode_gif_counting};
+pub use error::{GifDecodeError, GifEncodeError, LzwError};
 use paint_instructions::ImageCodec;
 use pixel_container::PixelContainer;
 
 mod decoder;
 mod encoder;
+mod error;
 mod lzw;
 
 /// Package version — kept in sync with CHANGELOG.md and Cargo.toml.
 pub const VERSION: &str = "0.1.0";
+
+/// Most pixels an image (or the canvas it sits on) may have when **decoding**:
+/// 4096 x 4096. It bounds the decoder's memory against hostile files
+/// (CWE-789) before anything is allocated. The encoder does not apply it, so
+/// it can write a valid GIF that this decoder declines to read.
+pub const MAX_PIXELS: usize = 4096 * 4096;
+
+/// Largest width or height GIF's 16-bit fields can store.
+pub const MAX_DIMENSION: u32 = 65535;
+
+/// [`try_encode_gif`] for callers that have not moved to it yet.
+///
+/// A refused image yields an empty `Vec`, which is not a GIF file, and the
+/// reason is lost. New code should call [`try_encode_gif`].
+pub fn encode_gif(pixels: &PixelContainer) -> Vec<u8> {
+    try_encode_gif(pixels).unwrap_or_default()
+}
+
+/// [`try_decode_gif`] with the error rendered as text.
+///
+/// # Errors
+///
+/// The message of the [`GifDecodeError`].
+pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, String> {
+    try_decode_gif(bytes).map_err(|e| e.to_string())
+}
+
+/// The longest file [`DecodeLimits::default`] admits: 64 MiB.
+pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
+
+/// What a decode may cost. The caller may lower or raise either value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodeLimits {
+    /// Longest file accepted, in bytes.
+    pub max_input_bytes: usize,
+    /// Most pixels the frame, and the canvas around it, may have.
+    pub max_pixels: usize,
+}
+
+impl Default for DecodeLimits {
+    fn default() -> Self {
+        Self {
+            max_input_bytes: MAX_INPUT_BYTES,
+            max_pixels: MAX_PIXELS,
+        }
+    }
+}
 
 /// GIF image codec implementing `paint_instructions::ImageCodec`.
 ///
@@ -58,6 +126,10 @@ impl ImageCodec for GifCodec {
         "image/gif"
     }
 
+    /// The trait has no error channel, so an image [`try_encode_gif`]
+    /// refuses becomes an empty `Vec`: the reason is lost. This is a defect
+    /// of the trait (#23333), not a result; call [`try_encode_gif`] where a failure
+    /// must be seen.
     fn encode(&self, pixels: &PixelContainer) -> Vec<u8> {
         encode_gif(pixels)
     }
@@ -75,8 +147,8 @@ mod tests {
 
     // Helper: encode and decode, asserting pixel-exact round-trip.
     fn round_trip_exact(pixels: &PixelContainer) {
-        let bytes = encode_gif(pixels);
-        let recovered = decode_gif(&bytes)
+        let bytes = try_encode_gif(pixels).unwrap();
+        let recovered = try_decode_gif(&bytes)
             .unwrap_or_else(|e| panic!("decode failed: {}", e));
         assert_eq!(recovered.width, pixels.width, "width mismatch");
         assert_eq!(recovered.height, pixels.height, "height mismatch");
@@ -163,9 +235,9 @@ mod tests {
     fn round_trip_fully_transparent() {
         let mut px = PixelContainer::new(4, 4);
         px.fill(0, 0, 0, 0); // fully transparent
-        let bytes = encode_gif(&px);
+        let bytes = try_encode_gif(&px).unwrap();
         assert!(bytes.starts_with(b"GIF89a"), "transparent GIF must be GIF89a");
-        let recovered = decode_gif(&bytes).unwrap();
+        let recovered = try_decode_gif(&bytes).unwrap();
         for y in 0..4 {
             for x in 0..4 {
                 assert_eq!(recovered.pixel_at(x, y).3, 0, "pixel ({x},{y}) should be transparent");
@@ -180,9 +252,9 @@ mod tests {
         px.set_pixel(1, 0, 0, 0, 0, 0);     // transparent
         px.set_pixel(0, 1, 0, 255, 0, 255); // opaque green
         px.set_pixel(1, 1, 0, 0, 0, 0);     // transparent
-        let bytes = encode_gif(&px);
+        let bytes = try_encode_gif(&px).unwrap();
         assert!(bytes.starts_with(b"GIF89a"), "transparent GIF must be GIF89a");
-        let recovered = decode_gif(&bytes).unwrap();
+        let recovered = try_decode_gif(&bytes).unwrap();
         // Opaque pixels should have alpha=255.
         assert_eq!(recovered.pixel_at(0, 0).3, 255);
         assert_eq!(recovered.pixel_at(0, 1).3, 255);
@@ -197,7 +269,7 @@ mod tests {
     fn encode_produces_gif87a_for_opaque() {
         let mut px = PixelContainer::new(2, 2);
         px.fill(100, 100, 100, 255);
-        let bytes = encode_gif(&px);
+        let bytes = try_encode_gif(&px).unwrap();
         assert!(bytes.starts_with(b"GIF87a"), "expected GIF87a, got {:?}", &bytes[..6]);
     }
 
@@ -205,7 +277,7 @@ mod tests {
     fn encode_ends_with_trailer() {
         let mut px = PixelContainer::new(2, 2);
         px.fill(50, 100, 150, 255);
-        let bytes = encode_gif(&px);
+        let bytes = try_encode_gif(&px).unwrap();
         assert_eq!(*bytes.last().unwrap(), 0x3B, "GIF must end with trailer 0x3B");
     }
 
@@ -213,7 +285,7 @@ mod tests {
     fn encode_canvas_size_in_lsd() {
         let mut px = PixelContainer::new(100, 80);
         px.fill(0, 128, 0, 255);
-        let bytes = encode_gif(&px);
+        let bytes = try_encode_gif(&px).unwrap();
         // Bytes 6-7: width (LE), bytes 8-9: height (LE)
         let w = u16::from_le_bytes([bytes[6], bytes[7]]);
         let h = u16::from_le_bytes([bytes[8], bytes[9]]);
@@ -225,13 +297,13 @@ mod tests {
 
     #[test]
     fn decode_error_bad_magic() {
-        let err = decode_gif(b"\x89PNG\r\n\x1a\n").unwrap_err();
+        let err = try_decode_gif(b"\x89PNG\r\n\x1a\n").unwrap_err().to_string();
         assert!(err.contains("not a GIF"), "got: {}", err);
     }
 
     #[test]
     fn decode_error_too_short() {
-        let err = decode_gif(b"GIF").unwrap_err();
+        let err = try_decode_gif(b"GIF").unwrap_err().to_string();
         assert!(!err.is_empty());
     }
 
@@ -239,7 +311,7 @@ mod tests {
     fn decode_error_unknown_version() {
         let mut data = b"GIF99a".to_vec();
         data.extend(vec![0u8; 20]);
-        let err = decode_gif(&data).unwrap_err();
+        let err = try_decode_gif(&data).unwrap_err().to_string();
         assert!(err.contains("unknown version") || err.contains("version"), "got: {}", err);
     }
 

@@ -30,7 +30,7 @@
     "node": ">=22.15.0"
   },
   "dependencies": {
-    "@coding-adventures/rank-statistics": "0.1.0"
+    "@coding-adventures/rank-statistics": "file:../rank-statistics"
   },
   "devDependencies": {
     "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
