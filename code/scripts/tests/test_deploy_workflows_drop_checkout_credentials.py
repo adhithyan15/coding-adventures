@@ -859,5 +859,305 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
         self.assertFalse(writes("permissions:\n  contents: read\n"))
 
 
+# ---------------------------------------------------------------------------
+# Concurrency group names are repository-wide
+# ---------------------------------------------------------------------------
+#
+# Two workflow files whose groups evaluate to the same string wait for, and
+# cancel, each other's runs. `visicalc-${{ github.ref }}` in a CI workflow and
+# the same text in a deploy workflow is enough to drop a deploy without a
+# trace. So every group is evaluated, under every context below, and a string
+# may come from only one file, unless it is a lane named here on purpose.
+
+# Lane name -> why sharing it is safe. Each user must queue, never cancel.
+SHARED_LANES = {"gh-pages-deployment": "every gh-pages writer takes its turn"}
+
+
+def _context(event: str, ref: str, **more: object) -> dict[str, object]:
+    return {
+        "github.event_name": event,
+        "github.ref": ref,
+        "github.event.pull_request.number": None,
+        "github.event.schedule": None,
+        **more,
+    }
+
+
+CONTEXTS = [
+    _context("push", "refs/heads/main"),
+    _context("push", "refs/heads/feature"),
+    _context("push", "refs/tags/v1.0.0"),
+    _context(
+        "pull_request",
+        "refs/pull/7/merge",
+        **{"github.event.pull_request.number": 7},
+    ),
+    _context("workflow_dispatch", "refs/heads/main"),
+    _context("workflow_dispatch", "refs/heads/feature"),
+    _context("release", "refs/tags/v1.0.0"),
+    # The two crons ci.yml tells apart.
+    _context("schedule", "refs/heads/main", **{"github.event.schedule": "0 0 * * *"}),
+    _context("schedule", "refs/heads/main", **{"github.event.schedule": "1 1 * * *"}),
+]
+
+TOKEN = re.compile(r"\s*('(?:[^']|'')*'|==|!=|&&|\|\||[!(),]|[A-Za-z_][\w.-]*|\d+)")
+
+
+def evaluate(expression: str, context: dict[str, object]) -> object:
+    """The subset of GitHub's expression language that group names use.
+
+    Anything else (another function, an unlisted context) raises, so a group
+    this cannot read fails the test rather than passing unexamined.
+    """
+    tokens: list[str] = []
+    at = 0
+    while expression[at:].strip():
+        found = TOKEN.match(expression, at)
+        if not found:
+            raise ValueError(f"cannot read {expression[at:]!r}")
+        tokens.append(found[1])
+        at = found.end()
+
+    def take(expected: str | None = None) -> str:
+        token = tokens.pop(0)
+        if expected is not None and token != expected:
+            raise ValueError(f"wanted {expected!r}, found {token!r}")
+        return token
+
+    def peek() -> str:
+        return tokens[0] if tokens else ""
+
+    def either() -> object:
+        value = both()
+        while peek() == "||":
+            take()
+            other = both()
+            value = value or other
+        return value
+
+    def both() -> object:
+        value = comparison()
+        while peek() == "&&":
+            take()
+            other = comparison()
+            value = value and other
+        return value
+
+    def comparison() -> object:
+        value = unary()
+        while peek() in ("==", "!="):
+            same = take() == "=="
+            other = unary()
+            value = (str(value).lower() == str(other).lower()) is same
+        return value
+
+    def unary() -> object:
+        token = take()
+        if token == "!":
+            return not unary()
+        if token == "(":
+            value = either()
+            take(")")
+            return value
+        if token.startswith("'"):
+            return token[1:-1].replace("''", "'")
+        if token.isdigit():
+            return int(token)
+        if token == "format":
+            take("(")
+            arguments = [either()]
+            while peek() == ",":
+                take()
+                arguments.append(either())
+            take(")")
+            text = str(arguments[0])
+            for index, argument in enumerate(arguments[1:]):
+                text = text.replace(f"{{{index}}}", render(argument))
+            return text
+        return context[token]
+
+    value = either()
+    if tokens:
+        raise ValueError(f"left over: {tokens}")
+    return value
+
+
+def render(value: object) -> str:
+    return "" if value is None else str(value)
+
+
+def group_of(template: str, context: dict[str, object]) -> str:
+    group = re.sub(
+        r"\$\{\{(.*?)\}\}",
+        lambda found: render(evaluate(found[1], context)),
+        template,
+    )
+    # An expression the pattern did not match (one split over lines, say) would
+    # otherwise be compared as literal text, and match nothing.
+    if "${{" in group:
+        raise ValueError(f"cannot read the expression in {template!r}")
+    return group.lower()  # group names ignore case
+
+
+def without_comment(value: str) -> str:
+    """One YAML value, without the ``# ...`` comment that may follow it.
+
+    A ``#`` starts a comment only at the start or after white space, and never
+    inside quotes. After a closing quote nothing but a comment may follow.
+    """
+    value = value.strip()
+    quoted = re.match(r"""('(?:[^']|'')*'|"(?:[^"\\]|\\.)*")(.*)$""", value)
+    if quoted:
+        if quoted[2] and not re.match(r"\s+#", quoted[2]):
+            raise ValueError(f"cannot read {value!r}")
+        return quoted[1]
+    if value[:1] in ("'", '"'):
+        raise ValueError(f"unterminated quote in {value!r}")
+    return re.split(r"(?:^|\s+)#", value, maxsplit=1)[0].strip()
+
+
+# A `concurrency` key in any spelling: quoted or not, in a block or flow map.
+CONCURRENCY_KEY = re.compile(
+    r"""(?m)(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)(["']?)concurrency\1[ \t]*:(?=\s|$)"""
+)
+
+
+def declared_groups(text: str) -> list[tuple[str, set[str]]]:
+    """(group template, the block's lines) for the workflow and each job."""
+    code = code_of(text) + "\n"
+    blocks = [(mapping_at(code, "concurrency", 0), 2)]
+    blocks += [(mapping_at(job, "concurrency", 4), 6) for job in jobs_of(text).values()]
+    found = []
+    for block, indent in blocks:
+        if not block:
+            continue
+        inline, _, nested = block.partition("\n")
+        template = without_comment(inline)
+        if not template:
+            key = " " * indent
+            line = re.search(rf"(?m)^{key}group:(.*)$", nested)
+            if line:
+                template = without_comment(line[1])
+                following = nested[line.end() :].lstrip("\n").split("\n", 1)[0]
+                if following.startswith(key + " "):
+                    raise ValueError(f"group continues onto another line: {block!r}")
+        elif nested.strip():
+            raise ValueError(f"group continues onto another line: {block!r}")
+        if len(template) > 1 and template[0] == template[-1] and template[0] in "\"'":
+            template = template[1:-1]
+        if not template or template[0] in ">|{&*!":
+            raise ValueError(f"cannot read the group in {block!r}")
+        found.append((template, {line.strip() for line in nested.splitlines()}))
+    # Every key must be one of the declarations just read.
+    if len(CONCURRENCY_KEY.findall(code)) != len(found):
+        raise ValueError("a `concurrency` key was not read")
+    return found
+
+
+def group_collisions(texts: dict[str, str]) -> list[str]:
+    users: dict[str, set[str]] = {}
+    problems = set()
+    for name, text in texts.items():
+        title = re.search(r"(?m)^name:\s*(.+?)\s*$", text)
+        workflow = title[1].strip("\"'") if title else f".github/workflows/{name}"
+        for template, lines in declared_groups(text):
+            for context in CONTEXTS:
+                group = group_of(template, {**context, "github.workflow": workflow})
+                users.setdefault(group, set()).add(name)
+                if group in SHARED_LANES and not lines >= {
+                    "cancel-in-progress: false",
+                    "queue: max",
+                }:
+                    problems.add(f"{name}: uses {group} without queueing")
+    problems |= {
+        f"{group}: {', '.join(sorted(names))}"
+        for group, names in users.items()
+        if len(names) > 1 and group not in SHARED_LANES
+    }
+    return sorted(problems)
+
+
+class ConcurrencyGroupNameTests(unittest.TestCase):
+    def texts(self) -> dict[str, str]:
+        return {p.name: p.read_text(encoding="utf-8") for p in workflow_files()}
+
+    def test_no_two_workflows_share_a_group_by_accident(self) -> None:
+        texts = self.texts()
+        # Guards the reader: it must be seeing the real declarations.
+        self.assertGreaterEqual(sum(bool(declared_groups(t)) for t in texts.values()), 40)
+        self.assertEqual(group_collisions(texts), [])
+
+    def test_negative_control_the_visicalc_collision(self) -> None:
+        texts = self.texts()
+        deploy = texts["deploy-visicalc.yml"]
+        self.assertIn("'deploy-visicalc-", deploy)
+        texts["deploy-visicalc.yml"] = deploy.replace("'deploy-visicalc-", "'visicalc-")
+        self.assertIn(
+            "visicalc-refs/heads/main: deploy-visicalc.yml, visicalc.yml",
+            group_collisions(texts),
+        )
+
+    def test_negative_control_a_lane_that_cancels(self) -> None:
+        texts = self.texts()
+        arithmetic = texts["deploy-arithmetic.yml"]
+        self.assertIn("  queue: max\n", arithmetic)
+        texts["deploy-arithmetic.yml"] = arithmetic.replace("  queue: max\n", "", 1)
+        self.assertEqual(
+            group_collisions(texts),
+            ["deploy-arithmetic.yml: uses gh-pages-deployment without queueing"],
+        )
+
+    def test_an_unreadable_group_is_not_a_pass(self) -> None:
+        with self.assertRaises(KeyError):
+            group_of("x-${{ matrix.os }}", CONTEXTS[0])
+        for template in ("a-${{ github.ref\n}}", "a-${{ github.ref"):
+            with self.subTest(template=template), self.assertRaises(ValueError):
+                group_of(template, CONTEXTS[0])
+        head = "concurrency:\n"
+        tail = "jobs:\n  a:\n    steps: []\n"
+        for name, block in {
+            "block scalar": f"{head}  group: >-\n    x\n",
+            "value on the next line": f"{head}  group:\n    x\n",
+            "multi-line plain": f"{head}  group: x-\n    y\n",
+            "multi-line expression": (
+                f"{head}  group: ${{{{ format('x-{{0}}',\n    github.ref) }}}}\n"
+            ),
+            "multi-line inline": "concurrency: x-\n  y\n",
+            "comment only": f"{head}  group: # x\n",
+            "flow map": "concurrency: {group: x}\n",
+            "quoted key": '"concurrency":\n  group: x\n',
+            "single-quoted key": "'concurrency':\n  group: x\n",
+            "quoted group key": f'{head}  "group": x\n',
+            "text after a quote": f"{head}  group: 'x' y\n",
+            "alias": f"{head}  group: *x\n",
+        }.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                declared_groups(block + tail)
+        for name, job in {
+            "quoted job key": '    "concurrency":\n      group: x\n',
+            "deeper indent": "      concurrency:\n        group: x\n",
+        }.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                declared_groups(f"on: push\njobs:\n  a:\n{job}")
+        with self.assertRaises(ValueError):
+            declared_groups("on: push\njobs:\n  a: {concurrency: x, steps: []}\n")
+
+    def test_a_trailing_comment_is_not_part_of_the_name(self) -> None:
+        tail = "jobs:\n  a:\n    steps: []\n"
+        for name, block in {
+            "plain": "concurrency:\n  group: x-y # per ref\n",
+            "quoted": 'concurrency:\n  group: "x-y" # per ref\n',
+            "inline": "concurrency: x-y # per ref\n",
+            "inline quoted": "concurrency: 'x-y' # per ref\n",
+            "on the key": "concurrency: # per ref\n  group: x-y\n",
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(
+                    [group for group, _ in declared_groups(block + tail)], ["x-y"]
+                )
+        self.assertEqual(without_comment("x#y"), "x#y")
+        self.assertEqual(without_comment('"x # y"'), '"x # y"')
+
+
 if __name__ == "__main__":
     unittest.main()
