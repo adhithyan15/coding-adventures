@@ -7882,9 +7882,6 @@ impl HtmlParser {
             return false;
         }
         let b_attributes = self.copies.attributes(b_element, 1);
-        let Some((&b_index, b_parent_path)) = b_path.split_last() else {
-            return false;
-        };
         let Some(b_stack_index) = self
             .open_elements
             .resolve(&self.document)
@@ -7898,20 +7895,11 @@ impl HtmlParser {
             element_holding("b", b_attributes, vec![Node::element("nobr", Vec::new())]);
         let div = element_holding("div", attributes.to_vec(), vec![reconstructed_b]);
 
-        let Some(parent_children) =
-            children_at_path_mut(&mut self.document.children, b_parent_path)
-        else {
+        let Some(mut div_path) = insert_after_path(&mut self.document.children, b_path, div) else {
             return false;
         };
-        let insert_index = b_index + 1;
-        if insert_index > parent_children.len() {
-            return false;
-        }
-        parent_children.insert(insert_index, div);
 
         self.truncate_open_elements(b_stack_index);
-        let mut div_path = b_parent_path.to_vec();
-        div_path.push(insert_index);
         self.open_elements.push(div_path.clone());
         div_path.push(0);
         self.open_elements.push(div_path.clone());
@@ -10353,32 +10341,21 @@ impl HtmlParser {
         else {
             return false;
         };
-        let Some((b_child_index, b_parent_path)) = b_path.split_last() else {
-            return false;
-        };
-        let b_child_index = *b_child_index;
-        let mut cite_path = b_path.clone();
-        cite_path.push(cite_index);
-        let Some(cite_children) = children_at_path_mut(&mut self.document.children, &cite_path)
+        let mut moved_div_path = b_path.clone();
+        moved_div_path.extend([cite_index, div_index]);
+        let Some(mut moved_div) = remove_node_at_path(&mut self.document.children, &moved_div_path)
         else {
             return false;
         };
-        let mut moved_div = cite_children.remove(div_index);
         if let Node::Element(div) = &mut moved_div {
             move_children_into(div, "b", b_attributes);
-        } else {
-            return false;
         }
-        let Some(parent_children) =
-            children_at_path_mut(&mut self.document.children, b_parent_path)
+        let Some(moved_div_path) =
+            insert_after_path(&mut self.document.children, &b_path, moved_div)
         else {
             return false;
         };
-        let insert_index = b_child_index + 1;
-        parent_children.insert(insert_index, moved_div);
         self.truncate_open_elements(b_stack_index);
-        let mut moved_div_path = b_parent_path.to_vec();
-        moved_div_path.push(insert_index);
         self.open_elements.push(moved_div_path);
         true
     }
@@ -10736,36 +10713,22 @@ impl HtmlParser {
             return false;
         }
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
+        // The paragraph is a child of the formatting element. Take it out,
+        // wrap what it holds, and make it the formatting element's sibling.
+        let Some(mut paragraph) = remove_node_at_path(&mut self.document.children, &paragraph_path)
         else {
             return false;
         };
-        let Some(&paragraph_child_index) = paragraph_path.last() else {
-            return false;
-        };
-        let Some(formatting_parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
-            return false;
-        };
-        let Some(Node::Element(formatting_element)) =
-            formatting_parent_children.get_mut(formatting_child_index)
-        else {
-            return false;
-        };
-        if paragraph_child_index >= formatting_element.children.len() {
-            return false;
-        }
-
-        let mut paragraph = formatting_element.children.remove(paragraph_child_index);
         if let Node::Element(paragraph_element) = &mut paragraph {
             move_children_into(paragraph_element, formatting_name, formatting_attributes);
         }
-        formatting_parent_children.insert(formatting_child_index + 1, paragraph);
+        let Some(moved_paragraph_path) =
+            insert_after_path(&mut self.document.children, &formatting_path, paragraph)
+        else {
+            return false;
+        };
 
         self.truncate_open_elements(formatting_index);
-        let mut moved_paragraph_path = formatting_parent_path.to_vec();
-        moved_paragraph_path.push(formatting_child_index + 1);
         self.open_elements.push(moved_paragraph_path);
         if !pending_formatting_reconstruction.is_empty() {
             self.pending_formatting_reconstruction =
@@ -12939,20 +12902,15 @@ fn seed_formatting_around_boundary_child(
         return;
     }
 
-    if boundary_child_index > 0 {
-        let wrapped_children = element.children.drain(..boundary_child_index).collect();
-        let reconstructed_formatting = element_holding(
-            formatting_name,
-            formatting_attributes.to_vec(),
-            wrapped_children,
-        );
-        element.children.insert(0, reconstructed_formatting);
-    } else {
-        element.children.insert(
-            0,
-            Node::element(formatting_name.to_string(), formatting_attributes.to_vec()),
-        );
-    }
+    // Everything before the boundary child, possibly nothing, goes into a new
+    // formatting element in first place.
+    let wrapped_children = element.children.drain(..boundary_child_index).collect();
+    let reconstructed_formatting = element_holding(
+        formatting_name,
+        formatting_attributes.to_vec(),
+        wrapped_children,
+    );
+    element.children.insert(0, reconstructed_formatting);
 
     let adjusted_boundary_index = 1;
     let Some(Node::Element(boundary_element)) = element.children.get_mut(adjusted_boundary_index)
