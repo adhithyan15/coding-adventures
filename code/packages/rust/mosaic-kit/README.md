@@ -51,11 +51,12 @@ and the ends are trimmed. It never invents a name. It keeps ZWNJ and ZWJ. It
 refuses input over 64 KiB before allocating.
 
 It also refuses (`Forbidden`) when a removed character is directly followed by
-a combining mark, variation selector or joiner, or stood between two characters
-that are neither ASCII nor white space, since removing it could attach or
-combine them. `Forbidden { at }` is a byte offset into the cleaned string, not
+a combining mark, variation selector or joiner, or when removing it would form
+a flag, emoji, Korean syllable or conjunct. Plain letters of any script may
+join (`ин<soft hyphen>фор` is `инфор`), so run any deny-list on the result. `Forbidden { at }` is a byte offset into the cleaned string, not
 the input. `TooLong` carries one of two limits: 64 KiB for the input, or the
-1024-byte name limit for what is left after cleaning (0 means no memory).
+1024-byte name limit for what is left after cleaning. A limit of 0 means out of
+memory (until `TextError` has a variant): do not retry by truncating.
 
 `name_slot!` is a convention: `NameSlot::declare` itself is public.
 

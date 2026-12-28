@@ -69,6 +69,19 @@ fn a_removal_that_would_fuse_is_refused() {
     }
 }
 
+/// Honest text in any script may carry a soft hyphen or a direction mark.
+#[test]
+fn a_hint_between_plain_letters_is_removed_in_any_script() {
+    for (raw, want) in [
+        ("ин\u{ad}фор", "инфор"),
+        ("λό\u{ad}γος", "λόγος"),
+        ("مر\u{200f}حبا", "مرحبا"),
+        ("של\u{200e}ום", "שלום"),
+    ] {
+        assert_eq!(clean(raw).as_deref(), Ok(want), "{raw:?}");
+    }
+}
+
 #[test]
 fn nothing_else_is_removed() {
     // Joiners are part of words.

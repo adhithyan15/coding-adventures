@@ -25,17 +25,20 @@
 //! white space, or anything else the rule refuses stays refused. In
 //! particular ZWNJ and ZWJ are kept: words and emoji are spelt with them.
 //!
-//! **Removal must not re-attach anything.** The whole string is refused when a
-//! removed character is followed directly by a combining mark, a variation
-//! selector or a joiner, or when it stood between two characters that are
-//! neither ASCII nor white space, since those could combine (two flag letters,
-//! a thumb and a skin tone, Hangul jamo).
+//! **Removal forms nothing new.** The whole string is refused when a removed
+//! character is followed directly by a combining mark, a variation selector or
+//! a joiner, or when taking it out would form a flag, a skin-toned or joined
+//! emoji, a Korean syllable or a conjunct. Plain letters of any script on
+//! either side may join, matching how the text already renders, so any
+//! deny-list of names must run **after** this function, on the name.
 //!
 //! **Errors.** [`TextError::Forbidden`]'s `at` is a byte offset into the
 //! **cleaned** string, not into the input. [`TextError::TooLong`] has two
 //! limits: [`HOST_NAME_MAX_BYTES`] for the input, and the name's own
-//! `NAME_MAX_BYTES` for what is left after cleaning. A limit of 0 means no
-//! memory could be had for the text.
+//! `NAME_MAX_BYTES` for what is left after cleaning.
+//!
+//! **A limit of 0 means out of memory**, until [`TextError`] has a variant for
+//! it. It is not a length problem: do not retry with shorter or cut text.
 //!
 //! **It never invents a name.** If nothing visible is left, the result is
 //! [`TextError::Empty`] or [`TextError::Invisible`], never a placeholder.
@@ -49,6 +52,10 @@ use mosaic_text_ingest::{ingest, IngestError, Limits};
 pub const HOST_NAME_MAX_BYTES: usize = 64 * 1024;
 
 /// The ingest error, said in the name rule's words.
+///
+/// Out of memory has no variant in [`TextError`] yet, so it fails closed as
+/// `TooLong { limit: 0 }`. A caller must not answer that by truncating and
+/// trying again.
 fn name_error(error: IngestError) -> TextError {
     match error {
         IngestError::InputTooLong { limit } | IngestError::TooLong { limit, .. } => {
