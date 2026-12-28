@@ -26,7 +26,9 @@ defmodule CodingAdventures.BoardVm.Board do
 
   * A **board error** (a correctly correlated `ERROR` reply) to `PING`,
     `RUN`, `STOP` or `RESET_VM` is an ordinary answer: the caller gets
-    `{:error, {:board, error}}` and the link stays up.
+    `{:error, {:board, error}}` and the link stays up. `error.reason` is
+    BVM01's name for the code as an atom (`:handle_not_found`, …), and
+    `error.code` the number itself.
   * Anything that makes the link's state **ambiguous** — a transport error,
     a timeout, a frame that fails its CRC, a reply with the wrong id or
     shape, or any error in the middle of an upload — is returned to the
@@ -45,11 +47,23 @@ defmodule CodingAdventures.BoardVm.Board do
   * `:nonce` — a zero-arity function returning a `u32` for `HELLO` (default:
     derived from `:erlang.unique_integer/1`; the nonce correlates, it does
     not authenticate);
+  * `:min_frame_payload` — refuse a board whose `HELLO_ACK` advertises a
+    smaller `max_frame_payload` (default 32). BVM01 sets no minimum, but a
+    board advertising almost none would force one byte per round trip and
+    stretch an upload into hours;
   * `:name` — passed to `GenServer.start_link/3`.
+
+  ## Linking
+
+  `start_link/1` links the board process to its caller, as every OTP
+  `start_link` does. A board that fails its handshake therefore sends the
+  caller an exit signal, so call it from a supervisor (see
+  `BoardSupervisor`) or from a process that traps exits. For a quick try in
+  IEx or a script, `start/1` starts the same process without linking.
 
   Erlang callers use the same functions:
 
-      {ok, Board} = 'Elixir.CodingAdventures.BoardVm.Board':start_link(
+      {ok, Board} = 'Elixir.CodingAdventures.BoardVm.Board':start(
           [{transport, {'Elixir.CodingAdventures.BoardVm.Transport.Tcp',
                         [{host, "127.0.0.1"}, {port, 7000}]}}]),
       {ok, Report} = 'Elixir.CodingAdventures.BoardVm.Board':load_and_run(Board, Module, []).
@@ -65,10 +79,18 @@ defmodule CodingAdventures.BoardVm.Board do
 
   # -- API ---------------------------------------------------------------------
 
-  @doc "Start a board process. See the moduledoc for options."
+  @default_min_frame_payload 32
+
+  @doc "Start a board process linked to the caller. See the moduledoc for options."
   def start_link(opts) do
     {gen_opts, opts} = Keyword.split(opts, [:name])
     GenServer.start_link(__MODULE__, opts, gen_opts)
+  end
+
+  @doc "Start a board process without linking (for IEx and scripts; see \"Linking\")."
+  def start(opts) do
+    {gen_opts, opts} = Keyword.split(opts, [:name])
+    GenServer.start(__MODULE__, opts, gen_opts)
   end
 
   @doc false
@@ -96,9 +118,18 @@ defmodule CodingAdventures.BoardVm.Board do
     do: call(board, {:upload, program_id, module}, opts)
 
   @doc """
-  `RUN` an uploaded program. Options: `:flags` (default
-  `reset_vm_before_run`), `:instruction_budget` (default 100,000),
-  `:time_budget_ms` (default 0, none). Returns `{:ok, run_report}`.
+  `RUN` an uploaded program. Returns `{:ok, run_report}`.
+
+  Options:
+
+  * `:reset_vm` — start from a fresh VM (default `true`);
+  * `:keep_handles` — leave GPIO and other handles open after the run
+    (default `false`);
+  * `:background` — return after the first budget slice while the program
+    keeps running; `stop/1` ends it (default `false`);
+  * `:instruction_budget` (default 100,000) and `:time_budget_ms`
+    (default 0, none);
+  * `:flags` — the raw BVM01 flag byte, which replaces the three booleans.
   """
   def run(board, program_id, opts \\ []), do: call(board, {:run, program_id, opts}, opts)
 
@@ -136,6 +167,7 @@ defmodule CodingAdventures.BoardVm.Board do
            link: link,
            session: Session.new(),
            timeout: timeout,
+           min_frame_payload: Keyword.get(opts, :min_frame_payload, @default_min_frame_payload),
            hello: nil,
            caps: nil,
            callable: MapSet.new()
@@ -152,11 +184,37 @@ defmodule CodingAdventures.BoardVm.Board do
     end
   end
 
+  # BVM01's error codes as atoms, so a caller can match
+  # `{:error, {:board, %{reason: :handle_not_found}}}` instead of 0x0102.
+  # The numeric `code` stays in the map; a code this table does not know
+  # (a newer board, a vendor extension) is `:unknown`.
+  @error_reasons %{
+    0x0001 => :invalid_frame,
+    0x0002 => :unsupported_version,
+    0x0003 => :unsupported_message,
+    0x0004 => :payload_too_large,
+    0x0005 => :bad_crc,
+    0x0100 => :unsupported_capability,
+    0x0101 => :resource_busy,
+    0x0102 => :handle_not_found,
+    0x0200 => :invalid_program,
+    0x0201 => :invalid_bytecode,
+    0x0202 => :stack_overflow,
+    0x0203 => :stack_underflow,
+    0x0204 => :budget_exceeded,
+    0x0300 => :storage_unavailable,
+    0x0301 => :storage_full,
+    0x0400 => :board_fault
+  }
+
+  defp reason(code), do: Map.get(@error_reasons, code, :unknown)
+
   defp default_nonce, do: Bitwise.band(:erlang.unique_integer([:positive]), 0xFFFF_FFFF)
 
   defp handshake(state, nonce) do
     with {:ok, payload, state} <- exchange(state, &Session.hello(&1, nonce), :hello_ack),
          {:ok, hello} <- tag(Session.check_hello_ack(payload, nonce), state),
+         :ok <- frame_room(hello, state),
          {:ok, payload, state} <- exchange(state, &Session.caps_query/1, :caps_report),
          {:ok, caps} <- tag(Session.check_caps_report(payload), state) do
       {:ok,
@@ -166,6 +224,25 @@ defmodule CodingAdventures.BoardVm.Board do
       other -> other
     end
   end
+
+  # RunRequest flag bits (BVM01): 0 reset_vm_before_run,
+  # 1 keep_handles_after_run, 2 background_run.
+  defp run_flags(opts) do
+    [
+      {Keyword.get(opts, :reset_vm, true), @run_reset_vm},
+      {Keyword.get(opts, :keep_handles, false), 0x02},
+      {Keyword.get(opts, :background, false), 0x04}
+    ]
+    |> Enum.reduce(0, fn
+      {true, bit}, flags -> Bitwise.bor(flags, bit)
+      {false, _bit}, flags -> flags
+    end)
+  end
+
+  defp frame_room(%{max_frame_payload: n}, %{min_frame_payload: min} = state) when n < min,
+    do: {:error, {:frame_payload_too_small, n}, state}
+
+  defp frame_room(_hello, _state), do: :ok
 
   defp tag({:error, reason}, state), do: {:error, reason, state}
   defp tag(ok, _state), do: ok
@@ -269,7 +346,7 @@ defmodule CodingAdventures.BoardVm.Board do
   end
 
   defp run_program(state, program_id, opts) do
-    flags = Keyword.get(opts, :flags, @run_reset_vm)
+    flags = Keyword.get_lazy(opts, :flags, fn -> run_flags(opts) end)
     budget = Keyword.get(opts, :instruction_budget, @default_budget)
     time = Keyword.get(opts, :time_budget_ms, 0)
 
@@ -301,9 +378,14 @@ defmodule CodingAdventures.BoardVm.Board do
          state = %{state | link: link},
          {:ok, frame} <- wrap(Frame.decode_wire(reply), state) do
       case Session.admit(frame, id, expected) do
-        {:ok, payload} -> {:ok, payload, state}
-        {:board_error, error} -> {:board_error, error, state}
-        {:error, reason} -> {:error, reason, state}
+        {:ok, payload} ->
+          {:ok, payload, state}
+
+        {:board_error, error} ->
+          {:board_error, Map.put(error, :reason, reason(error.code)), state}
+
+        {:error, reason} ->
+          {:error, reason, state}
       end
     end
   end

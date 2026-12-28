@@ -47,10 +47,10 @@ defmodule CodingAdventures.BoardVm.Workloads do
   program :mix, max_stack: 4 do
     led = gpio_open(@led, :output)
     input = gpio_open(@input, :input_pullup)
-    state = u32(@mix_seed)
+    state = @mix_seed
 
-    loop u16(@mix_iterations) do
-      state = state * u32(@mix_mul) + u32(@mix_add) + to_u32(gpio_read(input))
+    for _ <- 1..@mix_iterations do
+      state = state * @mix_mul + @mix_add + to_u32(gpio_read(input))
       state = bxor(state, state >>> @mix_shift)
       gpio_write(led, state >>> 31 != 0)
     end
@@ -64,7 +64,7 @@ defmodule CodingAdventures.BoardVm.Workloads do
   program :toggle do
     led = gpio_open(@led, :output)
 
-    loop n = u16(@toggle_writes) do
+    for n <- @toggle_writes..1//-1 do
       gpio_write(led, (n &&& 1) == 0)
     end
 
@@ -74,7 +74,7 @@ defmodule CodingAdventures.BoardVm.Workloads do
   program :pulse do
     led = gpio_open(@led, :output)
 
-    loop @pulses do
+    for _ <- 1..@pulses do
       gpio_write(led, true)
       sleep_ms(@pulse_high_ms)
       gpio_write(led, false)
@@ -94,7 +94,7 @@ defmodule CodingAdventures.BoardVm.Workloads do
       quote do
         led = gpio_open(2, :output)
 
-        loop n = u16(unquote(count)) do
+        for n <- u16(unquote(count))..1//-1 do
           gpio_write(led, (n &&& 1) == 0)
         end
 

@@ -414,4 +414,83 @@ defmodule CodingAdventures.BoardVm.DslTest do
       end
     end
   end
+
+  describe "ordinary Elixir inside a program" do
+    test "a pipe passes its left side as the first argument" do
+      piped =
+        quote do
+          led = 2 |> gpio_open(:output)
+          led |> gpio_write(true)
+          led |> gpio_close()
+        end
+
+      plain =
+        quote do
+          led = gpio_open(2, :output)
+          gpio_write(led, true)
+          gpio_close(led)
+        end
+
+      assert Dsl.compile_ast(piped, :esp32) == Dsl.compile_ast(plain, :esp32)
+    end
+
+    test "for over 1..n and n..1//-1 are the VM's counted loops" do
+      assert Dsl.compile_ast(quote(do: for(_ <- 1..3, do: sleep_ms(1))), :esp32) ==
+               Dsl.compile_ast(quote(do: loop(3, do: sleep_ms(1))), :esp32)
+
+      assert Dsl.compile_ast(quote(do: for(_k <- 3..1//-1, do: sleep_ms(1))), :esp32) ==
+               Dsl.compile_ast(quote(do: loop(3, do: sleep_ms(1))), :esp32)
+
+      counted =
+        quote do
+          total = 0
+
+          for k <- 4..1//-1 do
+            total = total + k
+          end
+
+          return total
+        end
+
+      assert returns(counted) == [u32: 10]
+    end
+
+    test "any other for is refused with the forms that work" do
+      for ast <- [
+            quote(do: for(k <- 1..3, do: sleep_ms(k))),
+            quote(do: for(_ <- 0..3, do: sleep_ms(1))),
+            quote(do: for(k <- [1, 2], do: sleep_ms(k))),
+            quote(do: for(x <- 1..3, y <- 1..3, do: sleep_ms(1)))
+          ] do
+        refuse(ast, ~r/for _ <- 1\.\.n do.*counts down/)
+      end
+    end
+
+    test "simulate names what the program did" do
+      run =
+        BoardVm.simulate(
+          Dsl.compile_ast(
+            quote do
+              led = gpio_open(2, :output)
+              input = gpio_open(4, :input_pullup)
+              gpio_write(led, gpio_read(input))
+              sleep_ms(5)
+              gpio_close(led)
+            end,
+            :esp32
+          )
+        )
+
+      assert run.events == [
+               {:gpio_open, 2, :output},
+               {:gpio_open, 4, :input_pullup},
+               {:gpio_read, 4, true},
+               {:gpio_write, 2, true},
+               {:sleep_ms, 5},
+               {:gpio_close, 2}
+             ]
+
+      assert_raise ArgumentError, ~r/not a BVM1 module/, fn -> BoardVm.simulate("nope") end
+    end
+  end
 end

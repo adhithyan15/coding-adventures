@@ -125,6 +125,7 @@ defmodule CodingAdventures.BoardVm.Dsl.Lowering do
   @spec compile!(Macro.t(), term(), keyword(), (atom() -> term()), String.t(), non_neg_integer()) ::
           binary()
   def compile!(body, target, opts, attr, file, line) do
+    body = desugar(body)
     target = Target.resolve(target)
     base = %__MODULE__{target: target, attr: attr, file: file, line: line}
     types = fixpoint(body, base, %{}, 0)
@@ -155,6 +156,12 @@ defmodule CodingAdventures.BoardVm.Dsl.Lowering do
     {_items, ctx} = lower_body(body, %{base | types: types})
     if ctx.assigned == types, do: types, else: fixpoint(body, base, ctx.assigned, round + 1)
   end
+
+  # Types only widen (u8 < u16 < u32), so a real program settles in a few
+  # rounds. This clause keeps a pathological generated AST from escaping as
+  # a FunctionClauseError: it fails like every other refusal.
+  defp fixpoint(_body, base, _types, _round),
+    do: fail!(base, [], "variable types did not settle after 16 passes")
 
   defp too_long!(ctx, distance) do
     fail!(
@@ -333,6 +340,15 @@ defmodule CodingAdventures.BoardVm.Dsl.Lowering do
     items = count_items ++ [{:local_set, slot}, {:label, top}] ++ body_items ++ count_down
     defined = if counter_name, do: MapSet.delete(ctx.defined, counter_name), else: ctx.defined
     {items, %{ctx | defined: defined, readonly: outer_readonly}}
+  end
+
+  defp statement({:for, meta, _}, ctx) do
+    fail!(
+      ctx,
+      meta,
+      "for in a Board VM program is a counted loop: write `for _ <- 1..n do` " <>
+        "or `for k <- n..1//-1 do` (the VM's loop counts down to 1, and n must be a constant)"
+    )
   end
 
   defp statement({form, meta, args}, ctx) when form in [:loop, :while, :if] do
@@ -577,6 +593,44 @@ defmodule CodingAdventures.BoardVm.Dsl.Lowering do
     call = if entry.id < 256, do: {:call_u8, entry.id}, else: {:call_u16, entry.id}
     {items ++ [call], entry.returns, ctx}
   end
+
+  # Two pieces of ordinary Elixir are rewritten into the DSL's own forms
+  # before lowering, so every clause below sees only those forms:
+  #
+  #   led |> gpio_write(true)        gpio_write(led, true)
+  #   for _ <- 1..n do ... end       loop n do ... end
+  #   for k <- n..1//-1 do ... end   loop k = n do ... end
+  #
+  # The pipe means what it means in Elixir: the left side becomes the first
+  # argument. The `for` forms are the two counted loops the VM runs cheaply,
+  # a do-while whose counter counts down to 1. That is why an index must
+  # count *down*, written `n..1//-1`. Any other `for` is left alone and
+  # refused by `statement/2` with that explanation.
+  defp desugar(ast) do
+    Macro.prewalk(ast, fn
+      {:|>, _meta, [left, {fun, call_meta, args}]} when is_atom(fun) and is_list(args) ->
+        {fun, call_meta, [left | args]}
+
+      {:for, meta, [{:<-, _, [var, {:.., _, [1, count]}]}, [do: body]]} = form ->
+        if ignored_var?(var), do: {:loop, meta, [count, [do: body]]}, else: form
+
+      # In quoted code `n..1//-1` keeps the minus as a call: `{:-, _, [1]}`.
+      {:for, meta,
+       [{:<-, _, [{name, _, c} = var, {:..//, _, [count, 1, {:-, _, [1]}]}]}, [do: body]]}
+      when is_atom(name) and is_atom(c) ->
+        if ignored_var?(var),
+          do: {:loop, meta, [count, [do: body]]},
+          else: {:loop, meta, [{:=, meta, [var, count]}, [do: body]]}
+
+      other ->
+        other
+    end)
+  end
+
+  defp ignored_var?({name, _, context}) when is_atom(name) and is_atom(context),
+    do: String.starts_with?(Atom.to_string(name), "_")
+
+  defp ignored_var?(_), do: false
 
   defp unknown!(ctx, name, meta, args) do
     arity = length(args)

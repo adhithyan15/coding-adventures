@@ -11,8 +11,8 @@ defmodule CodingAdventures.BoardVm.ErlangInteropTest do
     run = BoardVm.simulate(module)
     assert run.status == :halted
 
-    writes = for {2, 2, level} <- run.events, do: level
-    assert writes == [1, 0, 1, 0, 1, 0]
+    writes = for {:gpio_write, 2, high?} <- run.events, do: high?
+    assert writes == [true, false, true, false, true, false]
   end
 
   test "Erlang drives a Board end to end" do

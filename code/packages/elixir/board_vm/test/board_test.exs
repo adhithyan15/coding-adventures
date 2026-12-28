@@ -120,6 +120,32 @@ defmodule CodingAdventures.BoardVm.BoardTest do
     end
   end
 
+  describe "run options" do
+    test "booleans choose the RUN flags; a background run is stopped with stop/1" do
+      link = link()
+      board = board(link)
+      {:ok, _} = Board.upload(board, 1, Workloads.toggle())
+
+      assert {:ok, %{status: :running}} =
+               Board.run(board, 1, background: true, keep_handles: true, instruction_budget: 50)
+
+      {:ok, run} = Link.requests(link) |> List.last() |> Frame.decode_raw()
+      {:ok, request} = Payload.decode_run_request(run.payload)
+      assert request.flags == 0x01 + 0x02 + 0x04
+
+      assert {:ok, %{status: status}} = Board.stop(board)
+      assert status in [:stopped, :halted]
+
+      assert {:ok, %{status: :halted}} = Board.run(board, 1, reset_vm: true)
+      {:ok, run} = Link.requests(link) |> List.last() |> Frame.decode_raw()
+      assert {:ok, %{flags: 0x01}} = Payload.decode_run_request(run.payload)
+
+      assert {:ok, _} = Board.run(board, 1, flags: 0x00)
+      {:ok, run} = Link.requests(link) |> List.last() |> Frame.decode_raw()
+      assert {:ok, %{flags: 0x00}} = Payload.decode_run_request(run.payload)
+    end
+  end
+
   describe "refusals from above" do
     test "a program the board cannot run is refused before any byte is sent" do
       link = link()
@@ -145,14 +171,35 @@ defmodule CodingAdventures.BoardVm.BoardTest do
 
     test "a board error is an answer, not a crash" do
       board = board(link())
-      assert {:error, {:board, %{code: code}}} = Board.run(board, 42)
-      assert is_integer(code)
+      # No program 42 was uploaded: the board says so, by name and by number.
+      assert {:error, {:board, %{reason: :invalid_program, code: 0x200}}} = Board.run(board, 42)
       assert Process.alive?(board)
       assert Board.ping(board) == :ok
     end
   end
 
   describe "faults from below" do
+    test "a board that advertises almost no frame room is refused at the handshake" do
+      # Eight bytes of payload would leave one byte per upload chunk: a board
+      # could stretch a 4 KB upload into hours of round trips.
+      link = link(sim_opts: [max_frame_payload: 8])
+
+      assert {:error, {:board_link_failed, {:frame_payload_too_small, 8}}} =
+               Board.start(transport: {Fake, link: link})
+
+      assert {:ok, board} =
+               Board.start(transport: {Fake, link: link}, min_frame_payload: 8)
+
+      assert Board.ping(board) == :ok
+    end
+
+    test "start/1 does not link, so a failed handshake does not reach the caller" do
+      link = link(refuse_connects: 1)
+      Process.flag(:trap_exit, true)
+      assert {:error, {:board_link_failed, _}} = Board.start(transport: {Fake, link: link})
+      refute_receive {:EXIT, _, _}, 50
+    end
+
     for {fault, reason} <- [
           {:drop, :timeout},
           {{:corrupt, 3}, :bad_crc},
@@ -276,7 +323,7 @@ defmodule CodingAdventures.BoardVm.BoardTest do
 
       reply = Frame.encode(%{flags: 0x06, message_type: 0x13, request_id: 1, payload: err})
 
-      assert {:error, {:board_link_failed, {:board, %{code: 2}}}} =
+      assert {:error, {:board_link_failed, {:board, %{code: 2, reason: :unsupported_version}}}} =
                GenServer.start(Board, transport: {Fake, link: link(faults: [{:reply, reply}])})
     end
 

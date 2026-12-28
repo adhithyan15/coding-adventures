@@ -11,6 +11,8 @@ defmodule CodingAdventures.BoardVm.WorkloadsTest do
   #                this interpreter would still show.
   use ExUnit.Case, async: true
 
+  doctest CodingAdventures.BoardVm
+
   alias CodingAdventures.BoardVm
   alias CodingAdventures.BoardVm.{Bvm1, Validator, Capability, Workloads}
   import CodingAdventures.BoardVm.Test.Fixtures
@@ -71,7 +73,7 @@ defmodule CodingAdventures.BoardVm.WorkloadsTest do
 
         assert run.status == :halted
         assert run.executed == insns
-        assert run.events == events
+        assert run.trace == events
         assert returned(run.returns) == {kind, value}
       end
     end
@@ -98,24 +100,24 @@ defmodule CodingAdventures.BoardVm.WorkloadsTest do
 
       run = BoardVm.simulate(Workloads.mix())
       assert run.returns == [{:u32, state}]
-      assert run.events == expected
+      assert run.trace == expected
     end
 
     test "toggle: 500 writes alternating from high" do
       writes = for n <- 500..1//-1, do: {2, 2, if(band(n, 1) == 0, do: 1, else: 0)}
-      assert BoardVm.simulate(Workloads.toggle()).events == [{1, 2, 1}] ++ writes ++ [{4, 2, 0}]
+      assert BoardVm.simulate(Workloads.toggle()).trace == [{1, 2, 1}] ++ writes ++ [{4, 2, 0}]
     end
 
     test "pulse: five 100 ms high / 200 ms low pulses" do
       pulses = List.duplicate([{2, 2, 1}, {5, 0, 100}, {2, 2, 0}, {5, 0, 200}], 5)
 
-      assert BoardVm.simulate(Workloads.pulse()).events ==
+      assert BoardVm.simulate(Workloads.pulse()).trace ==
                [{1, 2, 1}] ++ List.flatten(pulses) ++ [{4, 2, 0}]
     end
 
     test "edit(k): 10 + 2k writes" do
       for k <- 0..5 do
-        writes = BoardVm.simulate(Workloads.edit(k)).events |> Enum.count(&match?({2, _, _}, &1))
+        writes = BoardVm.simulate(Workloads.edit(k)).trace |> Enum.count(&match?({2, _, _}, &1))
         assert writes == 10 + 2 * k
       end
     end

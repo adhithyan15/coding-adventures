@@ -32,6 +32,12 @@
       "action": "read",
       "target": "test/fixtures/bvm20/*",
       "justification": "Tests read the Rust-assembled BVM20 golden modules and VM traces."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "README.md",
+      "justification": "A test compiles the README's marked examples so they stay runnable."
     }
   ],
   "justification": "A Board VM SDK whose core is pure computation over binaries. Host authority is confined to the TCP transport adapter, which the consumer injects into a Board at the application boundary, and to test fixtures and a loopback test server. No process, environment or native-code access; no serial device is opened."

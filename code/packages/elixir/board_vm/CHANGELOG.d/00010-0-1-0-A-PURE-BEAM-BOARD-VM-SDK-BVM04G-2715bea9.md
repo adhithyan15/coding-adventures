@@ -29,12 +29,30 @@
   module compiles. Typos, missing capabilities, type errors, more than eight
   locals and out-of-range branches all raise `CompileError` at the offending
   line. `Dsl.compile_ast/3` lowers generated programs at run time.
+- **Ordinary Elixir inside programs.**
+  - Pipes (`led |> gpio_write(true)`) and counted `for` loops
+    (`for _ <- 1..n`, `for k <- n..1//-1`) lower to the VM's own forms.
+  - `simulate/2` names effects (`{:gpio_write, 2, true}`).
+  - `run/3` takes `background:`, `keep_handles:` and `reset_vm:` instead
+    of a flag byte.
+  - Board errors carry a `reason` atom (`:handle_not_found`) beside the
+    BVM01 code.
+  - `Board.start/1` starts a board without linking.
+- **Limits against a hostile peer.**
+  - TCP sends have a deadline (`send_timeout_ms`), so a peer that stops
+    reading cannot block a board process forever.
+  - A board advertising less than `min_frame_payload` (32) is refused, so
+    it cannot stretch an upload into hours of one-byte chunks.
+  - The virtual board clamps RUN budgets and caps its event history.
+  - DSL type inference that fails to settle raises `CompileError`, not
+    `FunctionClauseError`.
 - **The BVM20 workloads** (`mix`, `toggle`, `pulse` and the iteration-latency
   edits), written in the DSL. They are byte-identical to the modules the Rust
   `board-vm-asm` assembles at `0bf2f51b9c4`. Running them reproduces the Rust
   VM traces and instruction counts, and matches a plain-Elixir oracle.
 - **Tests:**
-  - 333 tests, with 98% line coverage of the library;
+  - 343 tests and 7 doctests, with 98% line coverage of the library;
+  - a test that runs the README's leading examples;
   - `test_bootstrap` property tests and fuzz campaigns, whose engines were
     checked with negative controls;
   - fault injection from above (bad programs, typos) and from below (link
@@ -48,3 +66,5 @@
   rules out. See the README.
 - No network capabilities in the DSL. Their stack effects are known, but they
   have no typed argument list yet.
+- No board-to-host messages (`SUBSCRIBE`/`EVENT`/`LOG`). The README lists
+  every place where BVM1 or BVM01 forced a less idiomatic API.

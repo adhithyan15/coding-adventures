@@ -35,7 +35,7 @@ blink_module() ->
 %% Start a board on a fake link, load and run a module, return the report.
 run_on_fake_board(Module) ->
     {ok, Link} = ?LINK:start_link([]),
-    {ok, Board} = ?BOARD:start_link([{transport, {?FAKE, [{link, Link}]}}]),
+    {ok, Board} = ?BOARD:start([{transport, {?FAKE, [{link, Link}]}}]),
     ok = ?BOARD:ping(Board),
     Result = ?BOARD:load_and_run(Board, Module),
     gen_server:stop(Board),

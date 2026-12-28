@@ -210,8 +210,12 @@ bytes before any value is decoded.
 
 * **`Transport.Tcp`** — `:gen_tcp` in passive binary mode with
   `StreamDecoder`. Options: `host`, `port`, `connect_timeout_ms`,
-  `max_wire_bytes`. Used for a networked board or the Rust
-  `board-vm-tcp-server`.
+  `send_timeout_ms` (default 5,000) and `max_wire_bytes`. Both directions
+  have deadlines. A reply must arrive whole within the response timeout. A
+  send to a peer that stops reading fails after `send_timeout_ms` and closes
+  the socket (`send_timeout_close`). Without that, `:gen_tcp.send/2` would
+  block the board process forever, out of its supervisor's reach. Used for a
+  networked board or the Rust `board-vm-tcp-server`.
 * **`Transport.Fake`** — talks to a `Fake.Link` process that owns a virtual
   board (`Sim`) and a fault plan. Faults are consumed one per request:
   `:pass`, `:drop` (no reply: the host times out), `{:corrupt, index}` (flip
@@ -237,26 +241,57 @@ recording GPIO/time HAL. It records effects in the BVM20 trace shape
 implementation of the VM, so agreement with the Rust VM's trace is evidence for
 both.
 
+`BoardVm.simulate/2` runs a module on that interpreter for a developer. It
+returns the same effects with names, as `{:gpio_open, pin, mode}`,
+`{:gpio_write, pin, high?}`, `{:gpio_read, pin, high?}`,
+`{:gpio_close, pin}` and `{:sleep_ms, ms}`, and the numeric triples as
+`trace`.
+
+The virtual board answers peers it does not trust, so it bounds what one
+frame can buy:
+
+- a RUN's `instruction_budget` is clamped to `max_instruction_budget`
+  (default 1,000,000);
+- the event history keeps the newest `max_events` (default 100,000);
+- past the cap, a run counts its events in `events_dropped` instead of
+  recording them.
+
+`time_budget_ms` is not enforced, because the virtual board has no clock.
+
 ### Board process
 
 `Board` is a `GenServer`, one per link. `init/1` connects the injected
 transport, sends `HELLO` (version interval `[1, 1]`, host name
 `"board-vm-beam"`, a nonce from the injected `:nonce` function) and
-`CAPS_QUERY`, and keeps the descriptor. Calls:
+`CAPS_QUERY`, and keeps the descriptor.
+
+BVM01 sets no minimum `max_frame_payload`. A board advertising less than
+`:min_frame_payload` (default 32) is still refused at the handshake. Below
+about 8 bytes every upload chunk would carry one byte, and a board could
+stretch an upload into hours of round trips.
+
+`start_link/1` links, like every OTP `start_link`. A failed handshake
+therefore reaches the caller as an exit, so it belongs under a supervisor.
+`start/1` starts the same process unlinked, for IEx, scripts and Erlang
+shells.
+
+Calls:
 
 | Call | Wire |
 | --- | --- |
 | `info/1` | none (cached HELLO_ACK and CAPS_REPORT) |
 | `ping/2` | `PING` (empty, or strict four-byte nonce) |
 | `upload/3` | `PROGRAM_BEGIN`, `PROGRAM_CHUNK`×n (sized to `max_frame_payload`), `PROGRAM_END` |
-| `run/3` | `RUN` → `RUN_REPORT` |
+| `run/3` | `RUN` → `RUN_REPORT`; the flags come from `reset_vm:` (default `true`), `keep_handles:` and `background:`, or from a raw `flags:` byte |
 | `stop/1` | `STOP` → `RUN_REPORT` |
 | `reset_vm/1` | `RESET_VM` |
 | `load_and_run/3` | local validation against the board's advertised callable capabilities and stack limit, then upload and run |
 
 **Failure policy.** A correlated board `ERROR` to `CAPS_QUERY`, `RUN`, `STOP`,
 `PING` or `RESET_VM` is returned as `{:error, {:board, error}}` and the process
-stays up. Anything that leaves the link state ambiguous — transport error,
+stays up. `error.reason` is BVM01's name for the code as an atom
+(`:handle_not_found`, …; `:unknown` for a code the SDK does not know).
+Anything that leaves the link state ambiguous — transport error,
 timeout, malformed or uncorrelated response, identity mismatch, or any error
 during upload — is returned to the caller as `{:error, reason}` and then the
 process **exits** with `{:board_link_failed, reason}`. Its supervisor restarts
@@ -321,6 +356,8 @@ programs, such as the BVM20 edit variants, are built.
 | `a and b`, `a or b` | `a, BOOL_TO_U32, b, BOOL_TO_U32, AND_U32` (or `OR_U32`), `NEZ_U32`; both sides are evaluated, with no short-circuit |
 | `to_u32(c)` | `c, BOOL_TO_U32` |
 | `gpio_open(pin, mode)` … | capability call; arguments left to right, `CALL_U8 id` |
+| `for _ <- 1..n do … end`, `for x <- n..1//-1 do … end` | rewritten to the two `loop` forms below before lowering; any other `for` is a compile error that names these two |
+| `a \|> f(b)` | `f(a, b)`, rewritten before lowering, as in Elixir |
 | `loop n do … end`, `loop x = n do … end` | counted do-while: `n`, `LOCAL_SET k`, body, `LOCAL_GET k, PUSH_U8 1, SUB_U32, LOCAL_SET k, LOCAL_GET k, NEZ_U32, JUMP_IF_TRUE top`; `n` must be a constant ≥ 1; `x` (read-only) counts down from `n` to 1 |
 | `while c do … end` | `top: c, JUMP_IF_FALSE end, body, JUMP top, end:` |
 | `if c do … else … end` | `c, JUMP_IF_FALSE else, then, JUMP end, else: …, end:` |
@@ -378,7 +415,8 @@ instruction count) and an independent Elixir model of `oracle.py`.
 | Property (`test_bootstrap` PBT) | instruction-sequence, `Bvm1`, COBS, ULEB128, frame and value round trips; one flipped bit in a raw frame is always rejected; a module the validator accepts never faults on bytecode or capabilities in `Sim.Machine`, checked with a generator built so most cases are accepted; random DSL arithmetic agrees with direct evaluation modulo 2³² on `Sim`. Assembler branch arithmetic is covered by unit tests (forward, backward, out of range) rather than a property |
 | Fuzz (`test_bootstrap` fuzz) | `Frame.decode_wire`, every payload decoder, `Bvm1.parse` + `Validator` (+ execution of what validates), `StreamDecoder` and the `Sim` endpoint never raise and always return a tagged result. Negative controls (a planted crash, a false property) confirm that both engines fail closed |
 | Fault injection, from above | compile errors for typos, missing capabilities, type errors, too many locals, long branches; refused uploads of invalid modules |
-| Fault injection, from below | fake link drops, bit flips, resets, garbage, duplicates, wrong ids and oversized frames; the board process crashes and the supervisor restarts it into a working session |
+| Fault injection, from below | fake link drops, bit flips, resets, garbage, duplicates, wrong ids and oversized frames; the board process crashes and the supervisor restarts it into a working session. Hostile peers: a TCP peer that never reads (the send times out; a negative control without the timeout stays blocked), a board advertising almost no frame room, a RUN asking for `0xFFFFFFFF` instructions of a program that loops forever around a write |
+| README | the README's leading examples are compiled and run by a test, so they stay true |
 | Interop | an Erlang module (`test/support/*.erl`, compiled by Mix through `erlc_paths` in the test environment) assembles a program and drives a board through the public API |
 | Coverage | `mix test --cover` threshold 95% over the library; test helpers are excluded |
 
@@ -396,3 +434,11 @@ transport, nonce source and simulated input levels are all injected.
   effects but are not exposed as DSL calls: BVM02 does not yet give their
   argument types.
 * No hardware is touched by the package tests.
+* `SUBSCRIBE`, `EVENT` and `LOG` are not implemented, here or in the Rust
+  device, and BVM01 does not define their payloads yet. Until they exist a
+  board cannot send a process a message, so the API cannot offer
+  `handle_info/2`-style pin events. The README lists this with the other
+  places where BVM1 or BVM01 forced a less idiomatic API: no subroutines,
+  eight locals, 32-bit unsigned arithmetic with no division, no compound
+  values on the board, no RUN arguments, results only at the end of a run,
+  and one request in flight.
