@@ -6594,7 +6594,8 @@ fn browser_form_validation_descriptor_metadata_tracks_constraint_attributes_and_
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        unnumbered(actual.forms), expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "form controls should preserve validation attributes and barred validation reasons",
     );
 }
@@ -6951,7 +6952,8 @@ fn browser_form_fieldset_metadata_disables_descendant_controls() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        unnumbered(actual.forms), expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "form controls should reflect disabled fieldset ancestry",
     );
 }
@@ -6971,7 +6973,8 @@ fn browser_form_fieldset_group_metadata_tracks_legends_disabled_state_and_contro
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        unnumbered(actual.forms), expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "form summaries should preserve fieldset legends, disabled state, and grouped controls",
     );
 }
@@ -6991,7 +6994,8 @@ fn browser_form_successful_control_metadata_tracks_submission_values() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        unnumbered(actual.forms), expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "form controls should preserve successful-control and submission value metadata",
     );
 }
@@ -7316,7 +7320,8 @@ fn browser_text_control_descriptor_metadata_tracks_editing_and_layout_hints() {
     let expected = case.expected.into_browser_document();
 
     assert_eq!(
-        unnumbered(actual.forms), expected.forms,
+        unnumbered(actual.forms),
+        expected.forms,
         "text controls should preserve spellcheck, autocorrect, rows, cols, and wrapping hints",
     );
 }

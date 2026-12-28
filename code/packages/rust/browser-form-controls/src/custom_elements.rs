@@ -1,4 +1,5 @@
 use coding_adventures_html_parser::{BrowserRenderNode, BrowserRenderTree};
+use std::collections::HashMap;
 
 use crate::{HostFileSelection, MAX_SELECTED_FILE_BYTES, MAX_SELECTED_TOTAL_BYTES};
 
@@ -231,6 +232,10 @@ impl std::error::Error for CustomElementInternalsError {}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct CustomElementInternalsRegistry {
     elements: Vec<FormAssociatedCustomElementState>,
+    /// Where each key is in `elements`, which never changes length. A host
+    /// attaches and sets elements one key at a time, so a scan per call would
+    /// be quadratic over a page.
+    key_index: HashMap<String, usize>,
     lifecycle_events: Vec<CustomElementLifecycleEvent>,
     pending_restores: Vec<(String, CustomElementStateRestoreMode)>,
 }
@@ -250,8 +255,14 @@ impl CustomElementInternalsRegistry {
             None,
             false,
         );
+        let key_index = elements
+            .iter()
+            .enumerate()
+            .map(|(index, element)| (element.key.clone(), index))
+            .collect();
         Self {
             elements,
+            key_index,
             lifecycle_events: Vec::new(),
             pending_restores: Vec::new(),
         }
@@ -262,7 +273,7 @@ impl CustomElementInternalsRegistry {
     }
 
     pub(crate) fn element(&self, key: &str) -> Option<&FormAssociatedCustomElementState> {
-        self.elements.iter().find(|element| element.key == key)
+        self.key_index.get(key).map(|&index| &self.elements[index])
     }
 
     pub(crate) fn attach(&mut self, key: &str) -> Result<(), CustomElementInternalsError> {
@@ -562,9 +573,9 @@ impl CustomElementInternalsRegistry {
     ) {
         for entry in entries {
             let Some(element) = self
-                .elements
-                .iter_mut()
-                .find(|element| element.key == entry.key)
+                .key_index
+                .get(&entry.key)
+                .and_then(|&index| self.elements.get_mut(index))
             else {
                 continue;
             };
@@ -601,9 +612,9 @@ impl CustomElementInternalsRegistry {
         &mut self,
         key: &str,
     ) -> Result<&mut FormAssociatedCustomElementState, CustomElementInternalsError> {
-        self.elements
-            .iter_mut()
-            .find(|element| element.key == key)
+        self.key_index
+            .get(key)
+            .and_then(|&index| self.elements.get_mut(index))
             .ok_or_else(|| CustomElementInternalsError::UnknownElement(key.to_string()))
     }
 

@@ -21145,7 +21145,10 @@ fn browser_scroll_interaction_descriptors(
         if range.role != "scrollbar" {
             continue;
         }
-        let matching_interactive = range.id.as_deref().and_then(|id| by_id.get(id).map(|found| &**found));
+        let matching_interactive = range
+            .id
+            .as_deref()
+            .and_then(|id| by_id.get(id).map(|found| &**found));
         let event_descriptor = events
             .get(&browser_join_key(&range.element, &range.id))
             .map(|found| &**found);
