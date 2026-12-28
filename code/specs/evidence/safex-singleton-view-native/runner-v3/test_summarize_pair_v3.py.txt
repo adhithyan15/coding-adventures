@@ -1,6 +1,7 @@
 """Arithmetic fault controls, not performance observations."""
 
 import unittest
+import copy
 
 from summarize_pair_v3 import compare
 
@@ -39,6 +40,27 @@ class SummaryTests(unittest.TestCase):
         for runs in [[{key: [1] * 7}] * 3, [{key: [1] * 7}] * 3 + [{}]]:
             with self.assertRaises(ValueError):
                 compare(runs)
+
+    def test_nonfinite_and_boolean_timings_refuse(self):
+        key = ("compile", "case", None, "safex", "compile")
+        for bad in (float("nan"), float("inf"), True, 10**300):
+            with self.assertRaises(ValueError):
+                compare([{key: [bad] * 7}] * 4)
+
+    def test_mislabeled_process_receipts_refuse(self):
+        from summarize_pair_v3 import validate_windows
+        order = ["control", "candidate", "candidate", "control"]
+        attempt = {"mode": "timed", "cpu": 0, "order": order, "build_manifest_sha256": "a" * 64}
+        complete = {"mode": "timed", "build_manifest_sha256": "a" * 64,
+                    "runs": [{"variant": v} for v in order]}
+        good = [{"variant": v, "mode": "timed", "cpu": 0, "returncode": 0, "failure": None}
+                for v in order]
+        validate_windows(attempt, complete, good)
+        for field, bad in (("variant", "control"), ("mode", "preflight"), ("cpu", 1)):
+            wrong = copy.deepcopy(good)
+            wrong[1][field] = bad
+            with self.assertRaises(ValueError):
+                validate_windows(attempt, complete, wrong)
 
 
 if __name__ == "__main__":
