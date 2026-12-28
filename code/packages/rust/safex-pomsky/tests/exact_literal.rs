@@ -456,7 +456,7 @@ fn malformed_written_input_keeps_typed_source_diagnostics() {
             "'a'{2",
             Category::Syntax,
             safex_pomsky::Phase::Parsing,
-            0..6,
+            0..5,
         ),
         (
             "'a'1 2",
