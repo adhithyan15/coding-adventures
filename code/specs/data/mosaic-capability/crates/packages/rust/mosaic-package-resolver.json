@@ -1,9 +1,11 @@
 {
   "findings": {
+    "CAP001:env:read:*": 6,
     "CAP001:fs:create:*": 46,
     "CAP001:fs:delete:*": 1,
     "CAP001:fs:write:*": 30,
     "CAP001:proc:exec:*": 2,
+    "CAP001:stdout:write:*": 1,
     "CAP001:thread:spawn:*": 2,
     "CAP001:time:sleep:*": 2
   },
