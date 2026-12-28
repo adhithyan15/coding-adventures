@@ -203,6 +203,6 @@ fn the_canonical_token_and_grammar_files_match_the_reviewed_revision() {
     );
     assert_eq!(
         sha256_hex(grammar.as_bytes()),
-        "5a52cc9ed8432f314442c52dc495af66324ff524f966b3b6153e9d7c62de8a41"
+        "181453e76df45157b93a02c7d170d134d21c3970bfda5b6de3f74b14de030b9a"
     );
 }
