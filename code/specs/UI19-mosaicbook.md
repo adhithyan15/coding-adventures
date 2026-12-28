@@ -761,3 +761,23 @@ to this section beyond sharing the same issue. It needs the short-output-
 path handling and `PW_RENDERFULLCONTENT` gotchas #12027 itself documents,
 and is deliberately scoped as a separate follow-up rather than bundled
 here.
+
+## 14. Kernel Section (UI97 brick 3, delivered)
+
+A kernel primitive has no `.mil` package, so §5's preview backends have nothing
+to compile. MosaicBook shows what the primitive **means** instead: the semantic
+outline, the reader transcript and the checker's findings from the recording
+kit (UI96). Nothing is drawn.
+
+- **Source.** `mosaic-kit-dump` writes `roster.kroster` (every
+  `Primitive::ALL` tag) and one `<Primitive>.kdump` per primitive into
+  `code/programs/go/mosaicbook-server/kernel/`. They are committed, embedded in
+  the server and held to the tool by a drift test. The format, version 1, is
+  documented in that crate: TAB-separated lines of pure ASCII, `\u{hex}` for
+  everything else, no paths, capped in size and count.
+- **Server.** `GET /api/kernel` and `GET /kernel/{primitive}/{story}`. The
+  reader applies the same caps, its errors quote nothing from a file, and pages
+  are escaped under a CSP that allows no script.
+- **Check.** `--check` fails when a roster primitive has no entry, when a file
+  does not parse, or when a file is there that the roster does not name.
+- **Stories for the pilot button.** Enabled, disabled, long name, hostile name.
