@@ -1,0 +1,106 @@
+"""Summarize all audited BAAB rows; no selection or noise correction.
+
+The pure comparison receives four complete per-operation batch sets. The CLI
+only loads retained files and writes a new summary; it never runs a benchmark.
+Units are nanoseconds/call. These are finite synthetic mechanism diagnostics.
+"""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from statistics import median
+
+from audit_rows import audit_timed
+
+
+def compare(runs):
+    if len(runs) != 4 or any(set(r) != set(runs[0]) for r in runs):
+        raise ValueError("need four complete BAAB operation sets")
+    rows = []
+    for key in sorted(runs[0], key=repr):
+        phase, case, text, backend, api = key
+        samples = [r[key] for r in runs]
+        if any(len(s) != 7 or any(v <= 0 for v in s) for s in samples):
+            raise ValueError("need every positive batch sample")
+        control = median(samples[0] + samples[3])
+        candidate = median(samples[1] + samples[2])
+        per_process = [median(s) for s in samples]
+        row = {
+            "phase": phase,
+            "case": case,
+            "text": text,
+            "backend": backend,
+            "api": api,
+            "control_ns": control,
+            "candidate_ns": candidate,
+            "candidate_over_control": candidate / control,
+            "per_process_ns": per_process,
+            "control_repeat_drift": per_process[3] / per_process[0],
+            "candidate_repeat_drift": per_process[2] / per_process[1],
+            "all_ns_per_call": samples,
+        }
+        if phase == "match" and backend == "safex" and api in ("find", "is_match"):
+            ref = (phase, case, text, "regex", api)
+            if ref not in runs[0]:
+                raise ValueError("missing ordinary regex comparison")
+            row["control_over_regex"] = control / median(runs[0][ref] + runs[3][ref])
+            row["candidate_over_regex"] = candidate / median(
+                runs[1][ref] + runs[2][ref]
+            )
+        rows.append(row)
+    return rows
+
+
+def main(args):
+    fixture_bytes = args.fixture.read_bytes()
+    fixture = json.loads(fixture_bytes)
+    digest = hashlib.sha256(fixture_bytes).hexdigest()
+    complete = json.loads((args.attempt / "complete.json").read_text())
+    assert complete["mode"] == "timed"
+    assert [r["variant"] for r in complete["runs"]] == [
+        "control",
+        "candidate",
+        "candidate",
+        "control",
+    ]
+    runs, manifests = [], []
+    for i, item in enumerate(complete["runs"]):
+        folder = args.attempt / f"{i:02d}-{item['variant']}"
+        raw = (folder / "stdout.jsonl").read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == item["stdout_sha256"]
+        process = (folder / "process.json").read_bytes()
+        assert hashlib.sha256(process).hexdigest() == item["process_manifest_sha256"]
+        manifests.append(json.loads(process))
+        assert manifests[-1]["returncode"] == 0 and manifests[-1]["failure"] is None
+        runs.append(
+            audit_timed(
+                [json.loads(line) for line in raw.decode().splitlines()],
+                fixture,
+                digest,
+            )
+        )
+    patterns = {p["id"]: p for p in fixture["patterns"]}
+    rows = compare(runs)
+    for row in rows:
+        p = patterns[row["case"]]
+        row.update({name: p[name] for name in ("family", "wrappers", "scope")})
+    summary = {
+        "fixture_sha256": digest,
+        "process_windows": manifests,
+        "rows": rows,
+        "scope": "All audited finite diagnostic cells. Median of14 raw per-call batch means pervariant; process medians/drift and allsamples retained. No scheduler/frequency correction, corpus weighting, receipt-bearing regex, SIMD/GPU or universal speed claim.",
+    }
+    with args.output.open("x") as stream:
+        json.dump(summary, stream, indent=2)
+        stream.write("\n")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("attempt", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--fixture", type=Path, default=Path(__file__).resolve().parent / "cases.json"
+    )
+    main(parser.parse_args())

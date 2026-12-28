@@ -9,10 +9,12 @@ class SummaryTests(unittest.TestCase):
     def test_all_samples_and_repeat_drift_survive(self):
         key = ("match", "case", "text", "safex", "find")
         regex = ("match", "case", "text", "regex", "find")
-        runs = [{key: [10] * 7, regex: [2] * 7},
-                {key: [5] * 7, regex: [2] * 7},
-                {key: [5] * 7, regex: [2] * 7},
-                {key: [20] * 7, regex: [2] * 7}]
+        runs = [
+            {key: [10] * 7, regex: [2] * 7},
+            {key: [5] * 7, regex: [2] * 7},
+            {key: [5] * 7, regex: [2] * 7},
+            {key: [20] * 7, regex: [2] * 7},
+        ]
         rows = compare(runs)
         row = next(r for r in rows if r["backend"] == "safex")
         self.assertEqual(row["control_ns"], 15)
@@ -25,8 +27,10 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(row["per_process_ns"], [10, 5, 5, 20])
 
     def test_compile_and_receipt_rows_have_no_fabricated_regex(self):
-        for key in [("compile", "case", None, "safex", "compile"),
-                    ("match", "case", "text", "safex", "find_reported")]:
+        for key in [
+            ("compile", "case", None, "safex", "compile"),
+            ("match", "case", "text", "safex", "find_reported"),
+        ]:
             rows = compare([{key: [4] * 7}] * 4)
             self.assertNotIn("candidate_over_regex", rows[0])
 

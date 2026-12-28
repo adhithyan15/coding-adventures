@@ -19,11 +19,11 @@ Every attempt uses a fresh output directory. Failed/partial attempts remain.
 Raw batches, commands, stdout/stderr and wall/child CPU counters are retained.
 The runner links no new dependency and never restores or reads credentials.
 
-Pure model/encoding/audit tests: 15 passed. The initial audit test import failed
+Pure model/encoding/audit/summary tests: 18 passed. The initial audit test import failed
 before implementation (red log retained). Mutation controls reject truncation,
 duplication, wrong fixtures, invalid iterations/durations/APIs/backends and wrong
 UTF-8 byte spans. Those synthetic protocol rows are not native observations.
-Ruff check passed on all four new Python sources. The formatted audit tests have
+Ruff check passed on all six new Python sources. The formatted audit and summary tests have
 an identical Python AST to the tests-first snapshot.
 
 Instruction listings include only public PC/opcode/logical charges. They do not

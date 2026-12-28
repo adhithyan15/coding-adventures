@@ -2,8 +2,8 @@
   "scope": "Unexecuted v3 source-preparation/runner evidence; no performance result",
   "members": {
     "README.md": {
-      "bytes": 2329,
-      "sha256": "49403b6c35ec7a007a68810c91daeb954a88e05b324d3fb78e8333d1d92e7377"
+      "bytes": 2348,
+      "sha256": "3e2a747fc4011249cff371e40cfc92415d673ee112c5fabd5d1f6edc3be05bfe"
     },
     "audit-tests-red.log.txt": {
       "bytes": 943,
@@ -25,13 +25,29 @@
       "bytes": 9066,
       "sha256": "c27621f492287b9eb64d8097f8d1c6e72894db4948203d060e0895633b69cc54"
     },
+    "runner-and-summary-tests-final.log.txt": {
+      "bytes": 2600,
+      "sha256": "0e40a5e66d7bd53a7f5dbc91062aac82210fe371dc6104f9ab390958a80878fd"
+    },
     "runner-tests-final.log.txt": {
       "bytes": 2163,
       "sha256": "220fd4b956e1a07d199137d177ab818fb1476035fd5fd9f8e20bca6fe2c3533e"
     },
+    "summarize_pair_v3.py.txt": {
+      "bytes": 4219,
+      "sha256": "56ff13bb075ade8ab349f404071986516f007842032dab6c1080bc337aff6952"
+    },
+    "summary-tests-red.log.txt": {
+      "bytes": 966,
+      "sha256": "b0d012f3117a5a4545c7d00a935d2f61cdd018a6d4a03a31c2a44cba43ce0cc1"
+    },
     "test_audit_rows.py.txt": {
       "bytes": 5822,
       "sha256": "fa88edda64bd09f831bc374391907a339f7654f9d56db011bd196eb9b0e11f26"
+    },
+    "test_summarize_pair_v3.py.txt": {
+      "bytes": 1754,
+      "sha256": "b2d01f957e57ec628345613890382c303081ab20ce2a97f8e3a74e32b4dcca9c"
     }
   }
 }
