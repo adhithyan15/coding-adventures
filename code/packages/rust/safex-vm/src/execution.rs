@@ -140,6 +140,8 @@ pub enum ExecutionReason {
 pub struct ExecutionReport {
     backend: Option<ExecutionBackend>,
     bulk_scalar_tests: u64,
+    cpu_block_calls: u64,
+    cpu_block_kernel_id: Option<&'static str>,
 }
 impl ExecutionReport {
     /// Entered executor; None if admission failed before execution.
@@ -150,6 +152,19 @@ impl ExecutionReport {
     /// interpreter work is accounted by Usage instead; counters saturate.
     pub const fn bulk_scalar_tests(self) -> u64 {
         self.bulk_scalar_tests
+    }
+    /// Completed portable CPU block calls, not hardware instruction counts.
+    pub const fn cpu_block_calls(self) -> u64 {
+        self.cpu_block_calls
+    }
+    /// Identity of the CPU kernel that actually returned, if any. Bind it to
+    /// an inspected binary before claiming SIMD or instruction quality.
+    pub const fn cpu_block_kernel_id(self) -> Option<&'static str> {
+        self.cpu_block_kernel_id
+    }
+    pub(crate) fn cpu_block(&mut self, id: &'static str) {
+        self.cpu_block_calls = self.cpu_block_calls.saturating_add(1);
+        self.cpu_block_kernel_id = Some(id);
     }
     pub(crate) fn enter(&mut self, backend: ExecutionBackend) {
         self.backend = Some(backend);

@@ -5,8 +5,9 @@
 The reference-only selection interface in §2.1, checked literal-plan preparation
 in §2.2 and bounded VM instruction inspection in §7.1 are implemented as initial
 M1 slices. The initial scalar K1 bulk executor and per-call reports in §3.1 are
-implemented; general optimization, vector execution and native compilation
-remain proposed. No new general
+implemented. Opt-in portable CPU block execution in §3.2 is implemented;
+SIMD evidence is specific to inspected and executed target artifacts. General
+optimization and per-pattern native compilation remain proposed. No new general
 safety or performance claim is live.
 It extends [SAFEX21](SAFEX21-pattern-vm.md), preserving its checked-construction
 boundary, matching policies, operations, and evidence distinctions. The

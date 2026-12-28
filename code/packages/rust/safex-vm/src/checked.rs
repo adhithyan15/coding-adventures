@@ -36,6 +36,7 @@
 
 use crate::ambiguity::{self, AmbiguityAnalysis};
 use crate::class::{self, AsciiSet};
+use crate::cpu_blocks::CpuBulkOptions;
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 use crate::execution::{
     self, BackendSelector, DefaultBackendSelector, ExecutionBackend, ExecutionError, ExecutionInfo,
@@ -161,6 +162,8 @@ pub struct CheckedPattern {
     execution: ExecutionInfo,
     /// Target-independent prepared data, with no executor or host provider.
     bulk_plan: Option<BulkPlan>,
+    /// CPU strategy belongs to execution configuration, never to semantic IR.
+    cpu_bulk: CpuBulkOptions,
     capture_names: Vec<CapturePath>,
     limits: Limits,
     allowed: AllowedOperations,
@@ -283,6 +286,7 @@ impl CheckedPattern {
             program,
             execution: ExecutionInfo::AUTO_REFERENCE,
             bulk_plan: None,
+            cpu_bulk: CpuBulkOptions::default(),
             capture_names: facts.capture_names,
             limits,
         })
@@ -324,6 +328,17 @@ impl CheckedPattern {
     /// Read preparation metadata; no accelerated executor is enabled by a plan.
     pub fn bulk_plan_info(&self) -> Option<BulkPlanInfo> {
         self.bulk_plan.as_ref().map(BulkPlan::info)
+    }
+
+    /// Configure the CPU strategy without preparing a plan or selecting a backend.
+    /// Block permission is distinct from actual block execution and SIMD evidence.
+    pub fn set_cpu_bulk_options(&mut self, options: CpuBulkOptions) {
+        self.cpu_bulk = options;
+    }
+
+    /// Read CPU backend configuration; this is not part of the pattern IR.
+    pub fn cpu_bulk_options(&self) -> CpuBulkOptions {
+        self.cpu_bulk
     }
 
     /// Inspect the actual validated VM program through a caller-owned visitor.
@@ -381,6 +396,7 @@ impl CheckedPattern {
             program: self.program.clone(),
             execution: self.execution,
             bulk_plan: self.bulk_plan.clone(),
+            cpu_bulk: self.cpu_bulk,
             capture_names: self.capture_names.clone(),
             limits,
             allowed: self.allowed,
@@ -615,9 +631,14 @@ impl CheckedPattern {
         let reference_trace = false;
         if self.execution.backend() == ExecutionBackend::Bulk && !reference_trace {
             let plan = self.bulk_plan.as_ref().ok_or(MatchError::Invariant)?;
-            if let Some(found) =
-                crate::literal::run(plan, &self.program, text, &self.limits, meters)?
-            {
+            if let Some(found) = crate::literal::run(
+                plan,
+                &self.program,
+                text,
+                &self.limits,
+                meters,
+                self.cpu_bulk,
+            )? {
                 let _ = visit(found, meters)?;
             }
             return Ok(());

@@ -3,6 +3,7 @@
 //! No thread lists are needed for one capture-free literal. The logical model
 //! remains the reference model: workspace, start assertion, live-thread check,
 //! decode/work pairs, end assertion and Match. Providers never run here.
+use crate::cpu_blocks::{self, CpuBulkOptions};
 use crate::error::{MatchError, MatchResource};
 use crate::execution::ExecutionBackend;
 use crate::limits::Limits;
@@ -19,6 +20,10 @@ pub(crate) enum Rule {
     MissingEnd,
     #[cfg(test)]
     MissingLiveCheck,
+    #[cfg(test)]
+    IgnoreBlockMismatch,
+    #[cfg(test)]
+    BlockWithoutBudget,
 }
 
 pub(crate) fn run(
@@ -27,8 +32,9 @@ pub(crate) fn run(
     text: &str,
     limits: &Limits,
     meters: &mut Meters,
+    options: CpuBulkOptions,
 ) -> Result<Option<Found>, MatchError> {
-    run_rule(plan, program, text, limits, meters, Rule::Sound)
+    run_rule(plan, program, text, limits, meters, Rule::Sound, options)
 }
 
 fn run_rule(
@@ -38,6 +44,7 @@ fn run_rule(
     limits: &Limits,
     meters: &mut Meters,
     _rule: Rule,
+    options: CpuBulkOptions,
 ) -> Result<Option<Found>, MatchError> {
     meters.execution.enter(ExecutionBackend::Bulk);
     let needed = workspace_bytes(program)
@@ -61,7 +68,48 @@ fn run_rule(
     meters.usage.peak_threads = 1;
     let literal = plan.literal();
     let mut at = 0;
-    for &expected in literal {
+    if options.allow_blocks {
+        while literal.len() - at >= 16 && text.len() - at >= 16 {
+            let room = meters.can_pass(16, 1);
+            #[cfg(test)]
+            let room = room || _rule == Rule::BlockWithoutBudget;
+            if !room {
+                break;
+            }
+            // Both loads are bounded byte slices, even across a multibyte
+            // input scalar. Only an all-ASCII equal block advances `at`.
+            let input = text.as_bytes()[at..at + 16]
+                .try_into()
+                .map_err(|_| MatchError::Invariant)?;
+            let expected = literal[at..at + 16]
+                .try_into()
+                .map_err(|_| MatchError::Invariant)?;
+            let mask = cpu_blocks::mismatch_mask16(input, expected);
+            meters.execution.cpu_block(cpu_blocks::KERNEL_ID);
+            #[cfg(test)]
+            let mask = if _rule == Rule::IgnoreBlockMismatch {
+                0
+            } else {
+                mask
+            };
+            let consumed = if mask == 0 {
+                16
+            } else {
+                u64::from(mask.trailing_zeros()) + 1
+            };
+            // The complete 16-scalar upper bound was admitted. The first
+            // mismatch is preceded only by matching ASCII bytes, hence costs
+            // one scalar even if its UTF-8 encoding spans the block boundary.
+            if !meters.pass(consumed, 1) {
+                return Err(MatchError::Invariant);
+            }
+            if mask != 0 {
+                return Ok(None);
+            }
+            at += 16;
+        }
+    }
+    for &expected in &literal[at..] {
         let Some(c) = text[at..].chars().next() else {
             return Ok(None);
         };
@@ -252,10 +300,37 @@ mod tests {
             (&modelled.0, modelled.1),
             "event model {literal:?}/{text:?} {limits:?}"
         );
+        let mut blocked = bulk.with_limits(limits);
+        blocked.set_cpu_bulk_options(CpuBulkOptions { allow_blocks: true });
+        let blocked = blocked.with_limits(limits);
+        assert!(blocked.cpu_bulk_options().allow_blocks);
+        let block_run = blocked.find_reported(text);
+        assert_eq!(
+            (&block_run.result, block_run.usage),
+            (&modelled.0, modelled.1),
+            "blocked event model {literal:?}/{text:?} {limits:?}"
+        );
+        let cannot_enter = text.len() > limits.max_input_bytes
+            || workspace > limits.max_vm_workspace_bytes
+            || limits.max_live_threads == 0
+            || limits.max_match_steps < 17
+            || limits.max_decode_steps < 16
+            || literal.len() < 16
+            || text.len() < 16;
+        if cannot_enter {
+            assert_eq!(block_run.execution.cpu_block_calls(), 0);
+        } else {
+            assert!(block_run.execution.cpu_block_calls() > 0);
+        }
         let reference_yes = reference.with_limits(limits).is_match_reported(text);
         let bulk_yes = bulk.with_limits(limits).is_match_reported(text);
         assert_eq!(
             (&bulk_yes.result, bulk_yes.usage),
+            (&reference_yes.result, reference_yes.usage)
+        );
+        let blocked_yes = blocked.is_match_reported(text);
+        assert_eq!(
+            (&blocked_yes.result, blocked_yes.usage),
             (&reference_yes.result, reference_yes.usage)
         );
     }
@@ -332,6 +407,90 @@ mod tests {
         }
     }
 
+    #[test]
+    fn longer_literals_preserve_event_prefixes_around_every_block_boundary() {
+        for length in [15, 16, 17, 31, 32, 33] {
+            let literal = "a".repeat(length);
+            let (reference, bulk) = pair(&literal);
+            let workspace = reference.find_reported("").usage.workspace_bytes;
+            let mut texts = vec![
+                String::new(),
+                literal.clone(),
+                "a".repeat(length - 1),
+                format!("{literal}a"),
+            ];
+            for at in [0, 15, 16, 31, 32].into_iter().filter(|&i| i < length) {
+                for mismatch in ["b", "é", "🙂"] {
+                    texts.push(format!(
+                        "{}{mismatch}{}",
+                        "a".repeat(at),
+                        "a".repeat(length - at - 1)
+                    ));
+                }
+            }
+            for text in texts {
+                for work in 0..=length as u64 + 4 {
+                    for decode in 0..=length as u64 + 1 {
+                        check(
+                            &literal,
+                            &text,
+                            Limits {
+                                max_match_steps: work,
+                                max_decode_steps: decode,
+                                ..Limits::default()
+                            },
+                            &reference,
+                            &bulk,
+                            workspace,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn negative_controls_detect_wrong_masks_and_budget_bypass() {
+        let literal = "a".repeat(32);
+        let (reference, _) = pair(&literal);
+        let plan = crate::plan::prepare(
+            reference.program(),
+            PlanLimits::default(),
+            &crate::DefaultPlanBuilder,
+            &mut crate::VecPlanStorage,
+        )
+        .unwrap();
+        let run = |text: &str, limits: Limits, rule: Rule| {
+            let mut meters = Meters::new(&limits, false);
+            let result = run_rule(
+                &plan,
+                reference.program(),
+                text,
+                &limits,
+                &mut meters,
+                rule,
+                CpuBulkOptions { allow_blocks: true },
+            )
+            .map(|found| found.map(|one| one.start..one.end));
+            (result, meters.usage, meters.execution)
+        };
+        let mismatch = format!("b{}", "a".repeat(31));
+        assert_ne!(
+            run(&mismatch, Limits::default(), Rule::Sound).0,
+            run(&mismatch, Limits::default(), Rule::IgnoreBlockMismatch).0
+        );
+        let tight = Limits {
+            max_match_steps: 1,
+            max_decode_steps: 0,
+            ..Limits::default()
+        };
+        let sound = run(&literal, tight, Rule::Sound);
+        let broken = run(&literal, tight, Rule::BlockWithoutBudget);
+        assert_ne!(sound.0, broken.0);
+        assert_eq!(sound.2.cpu_block_calls(), 0);
+        assert!(broken.2.cpu_block_calls() > 0);
+    }
+
     fn faulty(
         reference: &CheckedPattern,
         text: &str,
@@ -346,8 +505,16 @@ mod tests {
         )
         .unwrap();
         let mut meters = Meters::new(&limits, false);
-        let result = run_rule(&plan, reference.program(), text, &limits, &mut meters, rule)
-            .map(|found| found.map(|one| one.start..one.end));
+        let result = run_rule(
+            &plan,
+            reference.program(),
+            text,
+            &limits,
+            &mut meters,
+            rule,
+            CpuBulkOptions::default(),
+        )
+        .map(|found| found.map(|one| one.start..one.end));
         (result, meters.usage)
     }
 

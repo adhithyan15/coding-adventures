@@ -37,6 +37,7 @@ mod checked;
 mod class;
 pub mod conformance;
 mod cost;
+mod cpu_blocks;
 mod error;
 mod execution;
 pub mod generate;
@@ -65,6 +66,7 @@ mod vm;
 pub use ambiguity::{Ambiguity, AmbiguityAnalysis, AmbiguousStep, Captures};
 pub use checked::{AllowedOperations, CheckedPattern, Match, TemplatePart};
 pub use cost::{modelled_iteration_step_bound, modelled_step_bound};
+pub use cpu_blocks::CpuBulkOptions;
 pub use error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 pub use execution::{
     BackendSelector, BackendSupport, DefaultBackendSelector, ExecutionBackend, ExecutionError,

@@ -165,6 +165,44 @@ avoided; this does not promise identical allocator/OOM outcomes. Execution
 reports are ordinary per-call diagnostic data, not native code certificates.
 This scalar slice makes no SIMD or measured speedup claim.
 
+## Opt-in CPU block execution
+
+`CpuBulkOptions` configures the CPU backend separately from the pattern IR and
+checked plan. Blocks are disabled by default. With a prepared K1 plan and bulk
+selection, explicitly permit them:
+
+```rust
+use safex_vm::{CheckedPattern, CpuBulkOptions, ExecutionMode, Extent, Ir, Limits, PlanLimits};
+let text = "a".repeat(32);
+let mut ir = Ir::new();
+let root = ir.literal(&text);
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+pattern.prepare_bulk_plan(PlanLimits::default()).unwrap();
+pattern.set_execution_mode(ExecutionMode::BulkRequired).unwrap();
+pattern.set_cpu_bulk_options(CpuBulkOptions { allow_blocks: true });
+let run = pattern.is_match_reported(&text);
+assert!(run.result.unwrap());
+assert_eq!(run.execution.cpu_block_calls(), 2);
+assert_eq!(run.execution.cpu_block_kernel_id(), Some("portable-mismatch-mask16-v1"));
+assert_eq!(run.execution.bulk_scalar_tests(), 0);
+```
+
+The portable kernel returns differing-byte bits for a bounded 16-byte block.
+The engine enters only when the full block's work/decode upper bound fits,
+then charges exactly the equal block or first mismatch prefix. Short inputs
+and tight budgets use the ordered scalar tail. UTF-8 mismatches preserve one
+logical decode per scalar; no slice into a multibyte scalar is constructed.
+
+Reports count completed kernel invocations and scalar tests separately. Enabling
+blocks or seeing their function in a binary does not establish SIMD execution.
+Bind actual calls to the exact binary's inspected instructions and compiler/
+target identity. The safe Rust kernel may vectorize differently across targets.
+It is a precompiled CPU strategy, separate from future per-pattern native AOT
+and GPU lowering. No speedup or global instruction-optimality claim follows
+from selection or static instruction counts alone.
+
 ## `text up to`
 
 `ir.scan_up_to(&["-->"], include)` consumes up to the first position where a

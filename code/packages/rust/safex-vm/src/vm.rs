@@ -145,9 +145,11 @@ impl Found {
 pub struct Usage {
     /// Weighted VM steps.
     pub steps: u64,
-    /// Input scalars read.
+    /// Reference scalar-decode charges. Bulk code may inspect an admitted byte
+    /// block while reconstructing this exact logical count.
     pub decode_steps: u64,
-    /// Most threads in a list at once.
+    /// Reference-model peak threads. Bulk code preserves this logical count
+    /// independently of its actual thread-list allocations.
     pub peak_threads: usize,
     /// Conservative charged workspace under the reference model. Actual backend
     /// allocations can differ; this is not a process-memory measurement.
@@ -236,10 +238,9 @@ impl Meters {
         Ok(())
     }
 
-    /// Charge for `positions` passed by the start skip, each `per_position`
-    /// match steps and one decode step, as one charge: all of it, or, if
-    /// either budget cannot take it, nothing at all and `false`.
-    pub(crate) fn pass(&mut self, positions: u64, per_position: u64) -> bool {
+    /// Project an atomic charge without changing any counter.
+    #[inline]
+    fn pass_totals(&self, positions: u64, per_position: u64) -> Option<(u64, u64)> {
         let steps = positions
             .checked_mul(per_position)
             .and_then(|cost| self.usage.steps.checked_add(cost))
@@ -249,7 +250,20 @@ impl Meters {
             .decode_steps
             .checked_add(positions)
             .filter(|&next| next <= self.decode_limit);
-        let (Some(steps), Some(decodes)) = (steps, decodes) else {
+        steps.zip(decodes)
+    }
+
+    /// Test the full block upper bound before doing any block input work.
+    #[inline]
+    pub(crate) fn can_pass(&self, positions: u64, per_position: u64) -> bool {
+        self.pass_totals(positions, per_position).is_some()
+    }
+
+    /// Commit positions atomically, or leave every counter unchanged and return
+    /// false. Each position costs per_position work and one logical decode.
+    #[inline]
+    pub(crate) fn pass(&mut self, positions: u64, per_position: u64) -> bool {
+        let Some((steps, decodes)) = self.pass_totals(positions, per_position) else {
             return false;
         };
         self.usage.steps = steps;
