@@ -2,6 +2,7 @@ package graph
 
 import (
 	"fmt"
+	"math"
 	"sort"
 )
 
@@ -224,6 +225,12 @@ func (g *Graph) EdgeWeight(left, right string) (float64, error) {
 	return g.matrix[leftIndex][rightIndex], nil
 }
 
+// Edges returns canonical undirected endpoint pairs ordered by the exact bits
+// of their weights, then by left and right endpoint. The bit order is negative
+// NaNs (reverse bit-pattern order), -Inf, negative finite numbers, -0, +0,
+// positive finite numbers, +Inf, then positive NaNs (bit-pattern order).
+// This keeps NaN payloads and signed zeros distinct in the ordering; the
+// legacy mutation methods currently normalize either zero weight to 1.
 func (g *Graph) Edges() []WeightedEdge {
 	result := make([]WeightedEdge, 0)
 	seen := make(map[edgeIdentity]bool)
@@ -256,8 +263,10 @@ func (g *Graph) Edges() []WeightedEdge {
 	}
 
 	sort.Slice(result, func(i, j int) bool {
-		if result[i].Weight != result[j].Weight {
-			return result[i].Weight < result[j].Weight
+		leftWeight := weightOrderKey(result[i].Weight)
+		rightWeight := weightOrderKey(result[j].Weight)
+		if leftWeight != rightWeight {
+			return leftWeight < rightWeight
 		}
 		if result[i].Left != result[j].Left {
 			return result[i].Left < result[j].Left
@@ -265,6 +274,19 @@ func (g *Graph) Edges() []WeightedEdge {
 		return result[i].Right < result[j].Right
 	})
 	return result
+}
+
+// Flipping the negative half of IEEE-754's bit patterns and raising the
+// nonnegative half produces one unsigned ordering without floating-point
+// comparisons. In particular, comparing NaN with < or == is unsuitable for
+// sorting because both comparisons are false.
+func weightOrderKey(weight float64) uint64 {
+	bits := math.Float64bits(weight)
+	const sign = uint64(1) << 63
+	if bits&sign != 0 {
+		return ^bits
+	}
+	return bits | sign
 }
 
 func (g *Graph) Neighbors(node string) ([]string, error) {

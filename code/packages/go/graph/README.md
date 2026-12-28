@@ -22,9 +22,19 @@ forest, _ := graph.MinimumSpanningForest(g)
 weights in both representations, even if matrix nodes were inserted in reverse
 lexical order. Its output sorts by weight and then endpoint labels. A
 self-loop appears once. `AddEdge` still treats zero as a request for default
-weight one. Non-finite weight ordering is a separate pending contract.
+weight one. The non-finite weight order is specified below.
 The parity tests compare 768 bounded four-node cases with an independent
 edge-slice model and run a replayable native fuzz campaign.
+
+`Edges` now orders stored binary64 weights by exact IEEE-754 bits:
+negative NaN patterns (reverse raw-bit order), negative infinity, negative
+finite numbers, negative zero, positive zero, positive finite numbers,
+positive infinity, then positive NaN patterns (raw-bit order). Canonical
+endpoints break equal-bit ties. This is a comparator contract; public
+`AddEdge` and `SetEdgeProperty` normalize either signed zero to weight one,
+so callers cannot currently observe a stored zero through those mutations.
+NaN payload bits are preserved in returned edges. See
+[nonfinite ordering](../../../specs/DS-GRAPH-GO-EDGES-NONFINITE-ORDER.md).
 
 Graph, node, and edge property bags are copied on read. The canonical edge
 property `weight` is kept in sync with `EdgeWeight` and weighted algorithms.
@@ -86,6 +96,7 @@ go test -run=^$ -fuzz=FuzzCheckedEdgeMutationClasses -fuzztime=5s -parallel=1 .
 go test -run=^$ -fuzz=FuzzMinimumSpanningForest -fuzztime=300x -parallel=1 .
 go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzEdgesCanonicalParity -fuzztime=30000x -parallel=1 .
+go test -run=^$ -fuzz=FuzzEdgesNonfiniteParity -fuzztime=30000x -parallel=1 .
 ```
 
 ## Concurrent use
