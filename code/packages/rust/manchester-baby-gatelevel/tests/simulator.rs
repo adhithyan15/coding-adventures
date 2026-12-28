@@ -1,5 +1,5 @@
 use manchester_baby_gatelevel::{
-    BabyError, BabyState, ExecutionResult as GateResult, ManchesterBabyGateLevel,
+    BabyError, BabyState, ExecutionResult as GateResult, ManchesterBabyGateLevel, StepTrace,
     ESTIMATED_GATE_COUNT, FLIP_FLOP_COUNT, STORE_WORDS,
 };
 use manchester_baby_simulator::{
@@ -380,4 +380,136 @@ fn errors_have_actionable_messages() {
     assert!(BabyError::MaxStepsExceeded { max_steps: 9 }
         .to_string()
         .contains("9"));
+}
+
+#[test]
+fn bounded_run_preserves_committed_store_prefix_and_replays_after_reset() {
+    let mut initial_store = [0; STORE_WORDS];
+    initial_store[0] = instruction(Function::LoadNegative, 28);
+    initial_store[1] = instruction(Function::Store, 29);
+    initial_store[2] = STP;
+    initial_store[28] = 42;
+    initial_store[29] = 99;
+    let program = image(initial_store);
+
+    let mut gate = ManchesterBabyGateLevel::new();
+    let mut functional = FunctionalBaby::new();
+    assert_eq!(gate.load(&program, 0), Ok(STORE_WORDS));
+    assert_eq!(functional.load(&program, 0), Ok(STORE_WORDS));
+
+    let negative_42 = 0xffff_ffd6;
+    let mut committed_store = initial_store;
+    committed_store[29] = negative_42;
+    let committed = BabyState {
+        store: committed_store,
+        accumulator: negative_42,
+        ci: 1,
+        halted: false,
+    };
+
+    assert_eq!(
+        gate.run(2),
+        Err(BabyError::MaxStepsExceeded { max_steps: 2 })
+    );
+    assert_eq!(
+        functional.run(2),
+        Err(manchester_baby_simulator::BabyError::MaxStepsExceeded { max_steps: 2 })
+    );
+    assert_eq!(gate.get_state(), committed);
+    let functional_committed = functional.get_state();
+    assert_eq!(functional_committed.store, committed.store);
+    assert_eq!(functional_committed.accumulator, committed.accumulator);
+    assert_eq!(functional_committed.ci, committed.ci);
+    assert_eq!(functional_committed.halted, committed.halted);
+
+    assert_eq!(
+        gate.load(&word(STP), STORE_WORDS),
+        Err(BabyError::InvalidOrigin {
+            origin: STORE_WORDS
+        })
+    );
+    assert_eq!(
+        functional.load(&word(STP), STORE_WORDS),
+        Err(manchester_baby_simulator::BabyError::InvalidOrigin {
+            origin: STORE_WORDS
+        })
+    );
+    assert_eq!(gate.get_state(), committed);
+    let functional_committed = functional.get_state();
+    assert_eq!(functional_committed.store, committed.store);
+    assert_eq!(functional_committed.accumulator, committed.accumulator);
+    assert_eq!(functional_committed.ci, committed.ci);
+    assert_eq!(functional_committed.halted, committed.halted);
+
+    let resumed_gate = gate.run(1).unwrap();
+    let resumed_functional = functional.run(1).unwrap();
+    assert_results_match_functional(&resumed_gate, &resumed_functional);
+    assert_eq!(
+        resumed_gate.traces,
+        vec![StepTrace {
+            pc_before: 1,
+            pc_after: 2,
+            instruction: STP,
+            mnemonic: "STP".to_owned(),
+            description: "STP @ line 2".to_owned(),
+        }]
+    );
+    let mut halted = committed.clone();
+    halted.ci = 2;
+    halted.halted = true;
+    assert_eq!(resumed_gate.final_state, halted);
+    let gate_before_halted_step = gate.get_state();
+    let functional_before_halted_step = functional.get_state();
+    assert_eq!(gate.step(), Err(BabyError::Halted));
+    assert_eq!(
+        functional.step(),
+        Err(manchester_baby_simulator::BabyError::Halted)
+    );
+    assert_eq!(gate.get_state(), gate_before_halted_step);
+    assert_eq!(functional.get_state(), functional_before_halted_step);
+
+    gate.reset();
+    functional.reset();
+    assert_eq!(gate.load(&program, 0), Ok(STORE_WORDS));
+    assert_eq!(functional.load(&program, 0), Ok(STORE_WORDS));
+    let replay_gate = gate.run(3).unwrap();
+    let replay_functional = functional.run(3).unwrap();
+    assert_results_match_functional(&replay_gate, &replay_functional);
+    assert_eq!(
+        replay_gate.traces,
+        vec![
+            StepTrace {
+                pc_before: 31,
+                pc_after: 0,
+                instruction: instruction(Function::LoadNegative, 28),
+                mnemonic: "LDN 28".to_owned(),
+                description: "LDN 28 @ line 0".to_owned(),
+            },
+            StepTrace {
+                pc_before: 0,
+                pc_after: 1,
+                instruction: instruction(Function::Store, 29),
+                mnemonic: "STO 29".to_owned(),
+                description: "STO 29 @ line 1".to_owned(),
+            },
+            StepTrace {
+                pc_before: 1,
+                pc_after: 2,
+                instruction: STP,
+                mnemonic: "STP".to_owned(),
+                description: "STP @ line 2".to_owned(),
+            },
+        ]
+    );
+    let mut final_store = initial_store;
+    final_store[29] = negative_42;
+    assert_eq!(
+        replay_gate.final_state,
+        BabyState {
+            store: final_store,
+            accumulator: negative_42,
+            ci: 2,
+            halted: true,
+        }
+    );
 }

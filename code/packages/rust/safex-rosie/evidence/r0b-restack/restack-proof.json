@@ -1,0 +1,36 @@
+{
+  "parent_pr": 24005,
+  "parent_head": "0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051",
+  "parent_verified_merged": {
+    "state": "closed",
+    "merged": true,
+    "merged_at": "2026-12-28T14:11:50Z",
+    "head_sha": "0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051",
+    "merge_commit_sha": "fa431679d9f2fc74e55830536dfdc846be747ad2",
+    "base_ref": "main"
+  },
+  "squash": "fa431679d9f2fc74e55830536dfdc846be747ad2",
+  "squash_parent": "36b74e3e43448ca34a8a4c9a52124a0f1979e4d2",
+  "squash_tree": "deb394634453f9e95627e974c84189a021c093bc",
+  "pinned_main": "fa431679d9f2fc74e55830536dfdc846be747ad2",
+  "initial_baseline": "7fb488de1bc33a2b995ce683cc6c6d0633e506d7",
+  "imported_main": "49609ddb118dcbf307b43a9433c5b88abe2f2fb7",
+  "original_child": "7c994006e9113356bec4e8f0f47dda12eb0a97b9",
+  "preserved_r0c": {
+    "branch_ref": "0c0cae58a035b0db6fb5bbad3f6deaee2877de2d",
+    "head": "0c0cae58a035b0db6fb5bbad3f6deaee2877de2d",
+    "branch": "warehouse/safex-rosie-classes-57831667-ffdb-444f-a9b5-f38348945bbe",
+    "status": ""
+  },
+  "remote_pins": {
+    "refs/heads/warehouse/safex-rosie-classes-57831667-ffdb-444f-a9b5-f38348945bbe": "0c0cae58a035b0db6fb5bbad3f6deaee2877de2d",
+    "refs/heads/warehouse/safex-rosie-cpu-dd33fb87-46e2-46bd-ae43-2e4700333dd6": "7c994006e9113356bec4e8f0f47dda12eb0a97b9"
+  },
+  "own_before_sha256": "69c421f1759ead6e735dec267f7c5f38e733906fa1be345a4c38dd7c84cd1d78",
+  "scope": "Only local owned-child merges. No reset/rewrite/auto-resolution/push/PR/build. Independent review and queue gate remain required.",
+  "restacked_head": "58207bfa240d572f9b2fb946d589c535251ca0c0",
+  "restacked_tree": "905b6336a1f56148ecaa45c1ea5bfb89805ce073",
+  "own_after_sha256": "ae487bd35c99d48a2f0033b1c3fc33ec6d8958cfc4708605b2c4f517be7242a9",
+  "normalized_own_patch_identical": true,
+  "preserved_r0c_unchanged": true
+}
