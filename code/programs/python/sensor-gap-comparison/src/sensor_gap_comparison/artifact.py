@@ -11,42 +11,271 @@ from typing import Any
 MAX_ARTIFACT_BYTES = 32 * 1024
 MAX_NESTING_DEPTH = 16
 MAX_COLLECTION_ITEMS = 512
+MAX_NUMBER_TOKEN_BYTES = 128
 
 
-def _validate(value: object, *, depth: int = 0) -> None:
-    """Bound JSON values before encoding or constructing a returned document."""
-    if depth > MAX_NESTING_DEPTH:
-        raise ValueError("artifact nesting exceeds the depth limit")
-    if value is None or type(value) in (bool, int):
-        return
+def _bounded_utf8_size(value: str) -> int:
+    """Count UTF-8 bytes without allocating an unbounded encoded copy."""
+    size = 0
+    for character in value:
+        codepoint = ord(character)
+        if 0xD800 <= codepoint <= 0xDFFF:
+            raise ValueError("artifact strings must be valid Unicode")
+        size += (
+            1
+            if codepoint <= 0x7F
+            else 2
+            if codepoint <= 0x7FF
+            else 3
+            if codepoint <= 0xFFFF
+            else 4
+        )
+        if size > MAX_ARTIFACT_BYTES:
+            raise ValueError("artifact string exceeds the byte limit")
+    return size
+
+
+def _check_parsed_values(value: object) -> None:
+    """Check parser results that JSON lexical scanning cannot classify by type."""
     if type(value) is float:
         if not math.isfinite(value):
             raise ValueError("artifact numbers must be finite")
         return
     if type(value) is str:
-        try:
-            string_bytes = value.encode("utf-8")
-        except UnicodeEncodeError as error:
-            raise ValueError("artifact strings must be valid Unicode") from error
-        if len(string_bytes) > MAX_ARTIFACT_BYTES:
-            raise ValueError("artifact string exceeds the byte limit")
+        _bounded_utf8_size(value)
         return
     if type(value) is list:
-        if len(value) > MAX_COLLECTION_ITEMS:
-            raise ValueError("artifact array exceeds the item limit")
         for item in value:
-            _validate(item, depth=depth + 1)
+            _check_parsed_values(item)
         return
     if type(value) is dict:
-        if len(value) > MAX_COLLECTION_ITEMS:
-            raise ValueError("artifact object exceeds the item limit")
         for key, item in value.items():
-            if type(key) is not str:
+            _bounded_utf8_size(key)
+            _check_parsed_values(item)
+
+
+def _integer_token(value: int) -> str:
+    """Bound integer conversion before materializing a decimal token."""
+    if value.bit_length() > 426:
+        raise ValueError("artifact integer token exceeds the number limit")
+    token = str(value)
+    if len(token) > MAX_NUMBER_TOKEN_BYTES:
+        raise ValueError("artifact integer token exceeds the number limit")
+    return token
+
+
+class _JsonScanner:
+    """Check JSON structure and lexical bounds before json.loads allocates it."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.position = 0
+
+    def _skip_space(self) -> None:
+        while self.position < len(self.text) and self.text[self.position] in " \t\r\n":
+            self.position += 1
+
+    def _take(self, expected: str) -> None:
+        if self.position >= len(self.text) or self.text[self.position] != expected:
+            raise ValueError("artifact JSON structure is invalid")
+        self.position += 1
+
+    def _string(self) -> None:
+        self._take('"')
+        raw_size = 0
+        while self.position < len(self.text):
+            character = self.text[self.position]
+            if character == '"':
+                self.position += 1
+                return
+            raw_size += len(character.encode("utf-8"))
+            if raw_size > MAX_ARTIFACT_BYTES:
+                raise ValueError("artifact string exceeds the byte limit")
+            if ord(character) < 0x20:
+                raise ValueError("artifact JSON string contains a control character")
+            if character == "\\":
+                self.position += 1
+                if self.position >= len(self.text):
+                    raise ValueError("artifact JSON string escape is truncated")
+                escape = self.text[self.position]
+                raw_size += len(escape.encode("utf-8"))
+                if escape == "u":
+                    digits = self.text[self.position + 1 : self.position + 5]
+                    if len(digits) != 4 or any(
+                        digit not in "0123456789abcdefABCDEF" for digit in digits
+                    ):
+                        raise ValueError("artifact JSON Unicode escape is invalid")
+                    raw_size += len(digits)
+                    if raw_size > MAX_ARTIFACT_BYTES:
+                        raise ValueError("artifact string exceeds the byte limit")
+                    self.position += 5
+                    continue
+                if escape not in '"\\/bfnrt':
+                    raise ValueError("artifact JSON escape is invalid")
+            self.position += 1
+        raise ValueError("artifact JSON string is unterminated")
+
+    def _number(self) -> None:
+        start = self.position
+        while self.position < len(self.text) and self.text[self.position] in (
+            "0123456789-+.eE"
+        ):
+            self.position += 1
+            if self.position - start > MAX_NUMBER_TOKEN_BYTES:
+                raise ValueError("artifact number token exceeds the number limit")
+
+    def _array(self, depth: int) -> None:
+        self._take("[")
+        self._skip_space()
+        if self.position < len(self.text) and self.text[self.position] == "]":
+            self.position += 1
+            return
+        count = 0
+        while True:
+            count += 1
+            if count > MAX_COLLECTION_ITEMS:
+                raise ValueError("artifact array exceeds the item limit")
+            self._value(depth + 1)
+            self._skip_space()
+            if self.position < len(self.text) and self.text[self.position] == "]":
+                self.position += 1
+                return
+            self._take(",")
+            self._skip_space()
+
+    def _object(self, depth: int) -> None:
+        self._take("{")
+        self._skip_space()
+        if self.position < len(self.text) and self.text[self.position] == "}":
+            self.position += 1
+            return
+        count = 0
+        while True:
+            count += 1
+            if count > MAX_COLLECTION_ITEMS:
+                raise ValueError("artifact object exceeds the item limit")
+            self._string()
+            self._skip_space()
+            self._take(":")
+            self._value(depth + 1)
+            self._skip_space()
+            if self.position < len(self.text) and self.text[self.position] == "}":
+                self.position += 1
+                return
+            self._take(",")
+            self._skip_space()
+
+    def _value(self, depth: int) -> None:
+        if depth > MAX_NESTING_DEPTH:
+            raise ValueError("artifact nesting exceeds the depth limit")
+        self._skip_space()
+        if self.position >= len(self.text):
+            raise ValueError("artifact JSON value is missing")
+        current = self.text[self.position]
+        if current == '"':
+            self._string()
+        elif current == "[":
+            self._array(depth)
+        elif current == "{":
+            self._object(depth)
+        elif current == "-" or current.isdigit():
+            self._number()
+        elif current in "tfn":
+            literal = {"t": "true", "f": "false", "n": "null"}[current]
+            if not self.text.startswith(literal, self.position):
+                raise ValueError("artifact JSON literal is invalid")
+            self.position += len(literal)
+        elif current in "NI":
+            raise ValueError("artifact contains a nonfinite JSON number")
+        else:
+            raise ValueError("artifact JSON value is invalid")
+
+    def scan(self) -> None:
+        """Accept one bounded JSON value and no trailing non-whitespace bytes."""
+        self._value(0)
+        self._skip_space()
+        if self.position != len(self.text):
+            raise ValueError("artifact JSON has trailing content")
+
+
+class _CappedWriter:
+    """Emit canonical JSON while refusing the first byte beyond the cap."""
+
+    def __init__(self) -> None:
+        self.output = bytearray()
+
+    def _append(self, token: str) -> None:
+        encoded = token.encode("utf-8")
+        if len(self.output) + len(encoded) > MAX_ARTIFACT_BYTES:
+            raise ValueError("artifact exceeds the 32 KiB byte limit")
+        self.output.extend(encoded)
+
+    def _string(self, value: str) -> None:
+        _bounded_utf8_size(value)
+        self._append('"')
+        escapes = {
+            '"': '\\"',
+            "\\": "\\\\",
+            "\b": "\\b",
+            "\f": "\\f",
+            "\n": "\\n",
+            "\r": "\\r",
+            "\t": "\\t",
+        }
+        for character in value:
+            escaped = escapes.get(character)
+            if escaped is not None:
+                self._append(escaped)
+            elif ord(character) < 0x20:
+                self._append(f"\\u{ord(character):04x}")
+            else:
+                self._append(character)
+        self._append('"')
+
+    def _value(self, value: object, depth: int) -> None:
+        if depth > MAX_NESTING_DEPTH:
+            raise ValueError("artifact nesting exceeds the depth limit")
+        if value is None:
+            self._append("null")
+        elif type(value) is bool:
+            self._append("true" if value else "false")
+        elif type(value) is int:
+            self._append(_integer_token(value))
+        elif type(value) is float:
+            if not math.isfinite(value):
+                raise ValueError("artifact numbers must be finite")
+            self._append(json.dumps(value, allow_nan=False, separators=(",", ":")))
+        elif type(value) is str:
+            _bounded_utf8_size(value)
+            self._string(value)
+        elif type(value) is list:
+            if len(value) > MAX_COLLECTION_ITEMS:
+                raise ValueError("artifact array exceeds the item limit")
+            self._append("[")
+            for index, item in enumerate(value):
+                if index:
+                    self._append(",")
+                self._value(item, depth + 1)
+            self._append("]")
+        elif type(value) is dict:
+            if len(value) > MAX_COLLECTION_ITEMS:
+                raise ValueError("artifact object exceeds the item limit")
+            if any(type(key) is not str for key in value):
                 raise ValueError("artifact object keys must be strings")
-            _validate(key, depth=depth + 1)
-            _validate(item, depth=depth + 1)
-        return
-    raise ValueError("artifact contains a non-JSON value")
+            self._append("{")
+            for index, key in enumerate(sorted(value)):
+                if index:
+                    self._append(",")
+                self._string(key)
+                self._append(":")
+                self._value(value[key], depth + 1)
+            self._append("}")
+        else:
+            raise ValueError("artifact contains a non-JSON value")
+
+    def encode(self, document: dict[str, Any]) -> bytes:
+        self._value(document, 0)
+        return bytes(self.output)
 
 
 def _pairs_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -58,22 +287,8 @@ def _pairs_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _reject_constant(value: str) -> None:
-    raise ValueError(f"artifact contains nonfinite number {value}")
-
-
 def _canonical_bytes(document: dict[str, Any]) -> bytes:
-    _validate(document)
-    encoded = json.dumps(
-        document,
-        ensure_ascii=False,
-        allow_nan=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    if len(encoded) > MAX_ARTIFACT_BYTES:
-        raise ValueError("artifact exceeds the 32 KiB byte limit")
-    return encoded
+    return _CappedWriter().encode(document)
 
 
 def encode_artifact(document: dict[str, Any]) -> bytes:
@@ -104,16 +319,17 @@ def read_artifact(data: bytes, *, expected_sha256: str) -> dict[str, Any]:
     if not hmac.compare_digest(observed, expected_sha256.lower()):
         raise ValueError("artifact digest does not match the independent expectation")
     try:
+        text = data.decode("utf-8")
+        _JsonScanner(text).scan()
         document = json.loads(
-            data.decode("utf-8"),
+            text,
             object_pairs_hook=_pairs_without_duplicates,
-            parse_constant=_reject_constant,
         )
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise ValueError("artifact is not valid bounded JSON") from error
     if type(document) is not dict:
         raise ValueError("artifact root must be an object")
-    _validate(document)
+    _check_parsed_values(document)
     if _canonical_bytes(document) != data:
         raise ValueError("artifact bytes are not canonical")
     return document

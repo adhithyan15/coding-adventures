@@ -33,6 +33,25 @@ def test_encoding_is_canonical_and_readback_uses_independent_digest():
     assert read_artifact(encoded, expected_sha256=digest) == document
 
 
+def test_canonical_emission_matches_json_for_escapes_unicode_and_numbers():
+    document = {
+        "α": 'quote " slash \\ controls \b\f\n\r\t\x01 braces {} []',
+        "numbers": [True, None, -0.0, 1e20, 1e-8, -123456, 1.25],
+    }
+    encoded = encode_artifact(document)
+    expected = json.dumps(
+        document,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    assert encoded == expected
+    assert read_artifact(
+        encoded, expected_sha256=hashlib.sha256(encoded).hexdigest()
+    ) == document
+
+
 def test_readback_rejects_digest_mismatch_and_noncanonical_bytes():
     encoded = encode_artifact(_owned_document())
     with pytest.raises(ValueError, match="digest"):
@@ -136,3 +155,92 @@ def test_readback_rejects_invalid_utf8_and_excessive_nesting():
             deeply_nested,
             expected_sha256=hashlib.sha256(deeply_nested).hexdigest(),
         )
+
+    exact_depth = {"leaf": 0}
+    for _ in range(15):
+        exact_depth = {"nested": exact_depth}
+    exact_bytes = encode_artifact(exact_depth)
+    assert read_artifact(
+        exact_bytes, expected_sha256=hashlib.sha256(exact_bytes).hexdigest()
+    ) == exact_depth
+
+    too_deep = {"nested": exact_depth}
+    with pytest.raises(ValueError, match="depth"):
+        encode_artifact(too_deep)
+
+
+def test_structural_scan_counts_containers_and_ignores_quoted_delimiters():
+    string_document = {"payload": '"{}[],:\\ not structure ' + ("{" * 80)}
+    encoded = encode_artifact(string_document)
+    assert read_artifact(
+        encoded, expected_sha256=hashlib.sha256(encoded).hexdigest()
+    ) == string_document
+
+    exact_items = {"items": [0] * 512}
+    exact_bytes = encode_artifact(exact_items)
+    assert read_artifact(
+        exact_bytes, expected_sha256=hashlib.sha256(exact_bytes).hexdigest()
+    ) == exact_items
+
+    too_many_array_items = b"[" + b",".join([b"0"] * 513) + b"]"
+    with pytest.raises(ValueError, match="array exceeds the item limit"):
+        read_artifact(
+            too_many_array_items,
+            expected_sha256=hashlib.sha256(too_many_array_items).hexdigest(),
+        )
+
+    too_many_object_items = (
+        b"{" + b",".join(f'"k{index}":0'.encode() for index in range(513)) + b"}"
+    )
+    with pytest.raises(ValueError, match="object exceeds the item limit"):
+        read_artifact(
+            too_many_object_items,
+            expected_sha256=hashlib.sha256(too_many_object_items).hexdigest(),
+        )
+
+
+def test_structural_scan_rejects_long_number_tokens_before_readback():
+    long_number = b'{"value":' + b"1" * 129 + b"}"
+    with pytest.raises(ValueError, match="number token"):
+        read_artifact(
+            long_number, expected_sha256=hashlib.sha256(long_number).hexdigest()
+        )
+
+    with pytest.raises(ValueError, match="number limit"):
+        encode_artifact({"value": 10**130})
+
+    exact_number = encode_artifact({"value": 10**127})
+    assert read_artifact(
+        exact_number, expected_sha256=hashlib.sha256(exact_number).hexdigest()
+    ) == {"value": 10**127}
+    with pytest.raises(ValueError, match="number limit"):
+        encode_artifact({"value": 10**128})
+
+
+def test_structural_scan_rejects_malformed_strings_literals_and_trailing_text():
+    malformed_documents = (
+        b'{"x":"\\q"}',
+        b'{"x":"\\u12xz"}',
+        b'{"x":"\\',
+        b'{"x":"raw\nline"}',
+        b'{"x":"unterminated}',
+        b'{"x":',
+        b'{"x":tru}',
+        b'{"x":?}',
+        b'{"x":1} trailing',
+    )
+    for data in malformed_documents:
+        with pytest.raises(ValueError):
+            read_artifact(data, expected_sha256=hashlib.sha256(data).hexdigest())
+    with pytest.raises(ValueError, match="root"):
+        encode_artifact([])
+
+
+def test_parsed_float_overflow_and_escaped_surrogate_are_rejected():
+    overflow = b'{"value":1e999}'
+    with pytest.raises(ValueError, match="finite"):
+        read_artifact(overflow, expected_sha256=hashlib.sha256(overflow).hexdigest())
+
+    surrogate = b'{"value":"\\ud800"}'
+    with pytest.raises(ValueError, match="Unicode"):
+        read_artifact(surrogate, expected_sha256=hashlib.sha256(surrogate).hexdigest())
