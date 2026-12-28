@@ -1,0 +1,641 @@
+"""Turn workflow YAML text into a small, immutable model.
+
+The loader is strict where silence would be dangerous:
+
+* YAML aliases are refused.  Nine lines of nested aliases expand to billions
+  of nodes (the "billion laughs" attack, CWE-776).
+* Duplicate keys are refused.  PyYAML keeps the last one; GitHub rejects the
+  file, and a simulator that guessed would model a workflow that cannot run.
+* Size, job count and step count are bounded (CWE-400).
+
+Anything the model does not understand is collected in
+``Workflow.unresolved``.  It is not dropped: every verdict on such a workflow
+becomes UNRESOLVED.
+"""
+
+from __future__ import annotations
+
+import posixpath
+import re
+from collections.abc import Hashable
+from dataclasses import dataclass
+
+import yaml
+
+from .errors import Unresolved, WorkflowError
+from .expressions import Node, parse
+
+MAX_TEXT = 200_000
+MAX_JOBS = 64
+MAX_STEPS = 256
+DEFAULT_TIMEOUT = 360
+
+_WORKFLOW_KEYS = {
+    "name",
+    "on",
+    "permissions",
+    "concurrency",
+    "jobs",
+    "run-name",
+    "defaults",
+    "env",
+}
+_JOB_KEYS = {
+    "name",
+    "needs",
+    "if",
+    "runs-on",
+    "permissions",
+    "steps",
+    "timeout-minutes",
+    "continue-on-error",
+    "defaults",
+    "concurrency",
+}
+_STEP_KEYS = {
+    "name",
+    "id",
+    "uses",
+    "run",
+    "with",
+    "if",
+    "continue-on-error",
+    "timeout-minutes",
+    "shell",
+    "working-directory",
+}
+_PUBLISH_INPUTS = {
+    "github_token",
+    "publish_dir",
+    "destination_dir",
+    "keep_files",
+    "publish_branch",
+}
+_ACTIONS = {
+    "actions/checkout": "checkout",
+    "actions/upload-artifact": "upload",
+    "actions/download-artifact": "download",
+    "peaceiris/actions-gh-pages": "publish",
+    "dtolnay/rust-toolchain": "setup",
+    "ruby/setup-ruby": "setup",
+}
+
+
+# The build and the output check are recognised only in the exact shapes the
+# deploy checker requires: `|| true` or an `echo` that merely names the check
+# must not count.
+_APP = r"code/programs/typescript/(?P<app>[a-z0-9][a-z0-9-]*)"
+_BUILD_LINE = re.compile(rf"\(cd {_APP} && npm run build\)")
+_CHECK_APP = re.compile(rf"cd {_APP}")
+_CHECK_LINE = (
+    "node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist"
+)
+# An install step: installs, and builds of shared *packages*, never of the app.
+_INSTALL_LINE = re.compile(
+    r"\(cd code/(?:(?:packages|programs)/typescript/[a-z0-9][a-z0-9-]*"
+    r" && npm ci(?: --omit=dev)? --ignore-scripts"
+    r"|packages/typescript/[a-z0-9][a-z0-9-]* && npm run build)\)"
+)
+
+
+def built_app(script: str) -> str:
+    """The app this script builds, or ``""`` if it is not exactly that."""
+    lines = script.splitlines()
+    match = _BUILD_LINE.fullmatch(lines[0]) if len(lines) == 1 else None
+    return match["app"] if match else ""
+
+
+def checked_app(script: str) -> str:
+    """The app whose output this script checks, or ``""``."""
+    lines = script.splitlines()
+    if len(lines) != 2 or lines[1] != _CHECK_LINE:
+        return ""
+    match = _CHECK_APP.fullmatch(lines[0])
+    return match["app"] if match else ""
+
+
+def unrecognised_build_or_check(script: str) -> bool:
+    """It mentions a build or the check, but in no shape we understand."""
+    if "npm run build" not in script and "check-dist" not in script:
+        return False
+    if built_app(script) or checked_app(script):
+        return False
+    return not all(_INSTALL_LINE.fullmatch(line) for line in script.splitlines())
+
+
+# Guard scripts are recognised by shape, not interpreted.  An `echo` may hold
+# a plain or double-quoted message with nothing the shell would expand.
+_ECHO = r'echo(?: "[^"`$\\]*"| [^;&|<>`$"\'\\()]*)?'
+_EXIT = r"exit [1-9][0-9]{0,2}"
+_RERUN_GUARD = (
+    r'if \[ "\$\{\{ github\.run_attempt \}\}" != "1" \]; then '
+    rf"(?:{_ECHO}; )?{_EXIT}; fi"
+)
+
+
+def _script_lines(script: str) -> list[str]:
+    lines = [line.strip() for line in script.splitlines()]
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def only_exits_non_zero(script: str) -> bool:
+    """Comments and echoes, ending in ``exit N``: the script always fails."""
+    lines = _script_lines(script)
+    if not lines or not re.fullmatch(rf"(?:{_ECHO} ?(?:&&|;) ?)?{_EXIT}", lines[-1]):
+        return False
+    return all(re.fullmatch(_ECHO, line) for line in lines[:-1])
+
+
+def exits_on_rerun(script: str) -> bool:
+    """The one-line shell test that fails when ``run_attempt`` is not 1."""
+    lines = _script_lines(script)
+    return len(lines) == 1 and re.fullmatch(_RERUN_GUARD, lines[0]) is not None
+
+
+class _StrictLoader(yaml.SafeLoader):
+    """``SafeLoader`` without aliases or duplicate keys.
+
+    This is our own subclass; ``yaml.SafeLoader`` itself is left untouched.
+    """
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.events.AliasEvent):
+            raise WorkflowError("YAML aliases are not allowed")
+        return super().compose_node(parent, index)
+
+    def construct_mapping(self, node, deep=False):
+        """Refuse two spellings of one key.
+
+        The *text* of a key is not its identity.  In YAML 1.1 ``on``, ``yes``
+        and ``true`` all construct the boolean ``True``, so what is compared is
+        the constructed value.  :func:`_build` reads ``True`` as ``"on"``, so
+        those two are one key as well.  Merge keys (``<<``) are refused: they
+        are a second, quieter way to have one key override another.
+        """
+        seen: set = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                raise WorkflowError("YAML merge keys are not allowed")
+            key = self.construct_object(key_node, deep=True)
+            if not isinstance(key, Hashable):
+                raise WorkflowError("a mapping key must be a plain value")
+            names = {True, "on"} if key is True or key == "on" else {key}
+            if seen & names:
+                raise WorkflowError(f"duplicate key {key!r}")
+            seen |= names
+        return super().construct_mapping(node, deep=deep)
+
+
+@dataclass(frozen=True)
+class Condition:
+    """An ``if:``: the parsed tree, or why it could not be parsed."""
+
+    node: Node | None
+    problem: str = ""
+
+
+@dataclass(frozen=True)
+class Step:
+    index: int
+    name: str
+    id: str
+    kind: str  # checkout | setup | upload | download | publish | run | unknown
+    run: str
+    inputs: tuple[tuple[str, str], ...]
+    condition: Condition | None
+    continue_on_error: bool
+    timeout: float | None
+    custom_shell: bool = False  # then the script's meaning is unknown
+
+    def input(self, key: str, default: str = "") -> str:
+        return dict(self.inputs).get(key, default)
+
+    # A `run:` step can do several things at once, so these are flags.
+    @property
+    def installs(self) -> bool:
+        return "npm ci" in self.run
+
+    @property
+    def builds(self) -> bool:
+        return built_app(self.run) != ""
+
+    @property
+    def always_fails(self) -> bool:
+        """A script that can only end non-zero: comments, echoes, ``exit N``.
+
+        Guard steps are written this way, so the simulator must not let the
+        fake executor's default "success" stand for them.
+        """
+        return not self.custom_shell and only_exits_non_zero(self.run)
+
+    @property
+    def fails_on_rerun(self) -> bool:
+        return not self.custom_shell and exits_on_rerun(self.run)
+
+    @property
+    def is_guard(self) -> bool:
+        """A step that only refuses; it runs nothing from the repository."""
+        return self.kind == "run" and (self.always_fails or self.fails_on_rerun)
+
+    @property
+    def checks_dist(self) -> bool:
+        return not self.custom_shell and checked_app(self.run) != ""
+
+    @property
+    def labels(self) -> frozenset[str]:
+        """Every name a fault can be aimed at."""
+        flags = {
+            "install": self.installs,
+            "build": self.builds,
+            "check-dist": self.checks_dist,
+        }
+        names = {self.kind, self.name, self.id} - {""}
+        return frozenset(names | {label for label, on in flags.items() if on})
+
+
+@dataclass(frozen=True)
+class Concurrency:
+    group: str
+    cancel_in_progress: bool
+    queue_max: bool
+
+
+@dataclass(frozen=True)
+class Job:
+    id: str
+    needs: tuple[str, ...]
+    condition: Condition | None
+    permissions: tuple[tuple[str, str], ...] | None
+    steps: tuple[Step, ...]
+    timeout: float | None
+    continue_on_error: bool
+    concurrency: Concurrency | None = None
+
+    @property
+    def runs_repository_code(self) -> bool:
+        return any(
+            step.kind == "checkout" or (step.kind == "run" and not step.is_guard)
+            for step in self.steps
+        )
+
+
+@dataclass(frozen=True)
+class Triggers:
+    push: bool
+    branches: tuple[str, ...]
+    paths: tuple[str, ...]
+    dispatch: bool
+
+
+@dataclass(frozen=True)
+class Workflow:
+    name: str
+    jobs: tuple[Job, ...]  # in an order where `needs` come first
+    permissions: tuple[tuple[str, str], ...] | None
+    concurrency: Concurrency | None
+    triggers: Triggers
+    unresolved: tuple[str, ...]
+
+    def job(self, job_id: str) -> Job:
+        return next(job for job in self.jobs if job.id == job_id)
+
+    def effective_permissions(self, job: Job) -> dict[str, str]:
+        """Job level replaces workflow level; it does not merge with it."""
+        chosen = job.permissions if job.permissions is not None else self.permissions
+        return dict(chosen or ())
+
+    def can_write(self, job: Job) -> bool:
+        return self.effective_permissions(job).get("contents") == "write"
+
+    def holds_any_write(self, job: Job) -> bool:
+        return "write" in self.effective_permissions(job).values()
+
+    def ancestors(self, job_id: str) -> frozenset[str]:
+        found: set[str] = set()
+        by_id = {job.id: job for job in self.jobs}
+        stack = list(by_id[job_id].needs)
+        while stack:
+            current = stack.pop()
+            if current not in found:
+                found.add(current)
+                stack.extend(by_id[current].needs)
+        return frozenset(found)
+
+
+def _mapping(value: object, what: str) -> dict:
+    if not isinstance(value, dict):
+        raise WorkflowError(f"{what} must be a mapping")
+    return value
+
+
+def _strings(value: object, what: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return tuple(value)
+    raise WorkflowError(f"{what} must be a string or a list of strings")
+
+
+def _flag(value: object, what: str, notes: list[str]) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    notes.append(f"{what}: `continue-on-error` is not a literal boolean")
+    return False
+
+
+def _minutes(value: object, what: str, notes: list[str]) -> float | None:
+    if value is None:
+        return None
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if number and 0 < value <= 100_000:
+        return float(value)
+    notes.append(f"{what}: `timeout-minutes` is not a usable number")
+    return None
+
+
+def _permissions(value: object, what: str) -> tuple[tuple[str, str], ...] | None:
+    if value is None:
+        return None
+    if value in ("read-all", "write-all"):
+        level = str(value).split("-")[0]
+        return (("contents", level), ("id-token", level), ("pages", level))
+    pairs = _mapping(value, what)
+    return tuple(sorted((str(k), str(v).lower()) for k, v in pairs.items()))
+
+
+def _condition(mapping: dict, what: str, notes: list[str]) -> Condition | None:
+    if "if" not in mapping:
+        return None
+    raw = mapping["if"]
+    text = str(raw).lower() if isinstance(raw, bool) else str(raw)
+    try:
+        return Condition(parse(text))
+    except Unresolved as problem:
+        notes.append(f"{what}: {problem}")
+        return Condition(None, str(problem))
+
+
+def _changes_scripts(defaults: object) -> bool:
+    """Whether ``defaults.run`` changes how every script is run."""
+    run = defaults.get("run") if isinstance(defaults, dict) else None
+    return isinstance(run, dict) and bool({"shell", "working-directory"} & set(run))
+
+
+def _step(
+    raw: object, index: int, job_id: str, notes: list[str], inherited: bool
+) -> Step:
+    what = f"{job_id}[{index}]"
+    mapping = _mapping(raw, f"step {what}")
+    for key in sorted(set(map(str, mapping)) - _STEP_KEYS):
+        notes.append(f"{what}: step key `{key}` is not modelled")
+    uses = str(mapping.get("uses") or "")
+    run = str(mapping.get("run") or "")
+    if bool(uses) == bool(run):
+        raise WorkflowError(f"{what}: a step needs exactly one of `uses` and `run`")
+    kind = "run"
+    if uses:
+        action = uses.split("@")[0].lower()
+        kind = _ACTIONS.get(action, "unknown")
+        if action.startswith("actions/setup-"):
+            kind = "setup"
+        if kind == "unknown":
+            notes.append(f"{what}: action `{action}` is not modelled")
+    inputs = _mapping(mapping.get("with") or {}, f"{what} `with`")
+    pairs = tuple(
+        (str(k), str(v).lower() if isinstance(v, bool) else str(v))
+        for k, v in inputs.items()
+    )
+    for key, value in pairs:
+        token = value.replace(" ", "") == "${{secrets.GITHUB_TOKEN}}"
+        if "${{" in value and not (key == "github_token" and token):
+            notes.append(f"{what}: expression in input `{key}` is not modelled")
+        if kind == "publish" and key not in _PUBLISH_INPUTS:
+            notes.append(f"{what}: publish input `{key}` is not modelled")
+    recognised = only_exits_non_zero(run) or exits_on_rerun(run)
+    if "run_attempt" in run.lower() and not recognised:
+        notes.append(f"{what}: what a script does with run_attempt")
+    custom_shell = bool(run) and (inherited or "shell" in mapping)
+    if custom_shell:
+        notes.append(f"{what}: what a script does under a custom shell or defaults")
+    if unrecognised_build_or_check(run):
+        notes.append(f"{what}: a build or check in a shape that is not recognised")
+    elif (built_app(run) or checked_app(run)) and "working-directory" in mapping:
+        notes.append(f"{what}: a build or check with `working-directory`")
+    return Step(
+        index=index,
+        name=str(mapping.get("name") or uses or f"step {index}"),
+        id=str(mapping.get("id") or ""),
+        kind=kind,
+        run=run,
+        inputs=pairs,
+        condition=_condition(mapping, what, notes),
+        continue_on_error=_flag(mapping.get("continue-on-error"), what, notes),
+        timeout=_minutes(mapping.get("timeout-minutes"), what, notes),
+        custom_shell=custom_shell,
+    )
+
+
+def _may_touch(target: str, directory: str) -> bool:
+    """Whether writing into ``target`` can change what is in ``directory``.
+
+    True for the directory itself, a parent (``.`` is the parent of all), a
+    child, and any path we cannot place inside the workspace.
+    """
+    path = posixpath.normpath(target or ".")
+    if path == "." or path.startswith(("/", "~", "..")):
+        return True
+    return f"{directory}/".startswith(f"{path}/") or path.startswith(f"{directory}/")
+
+
+def _unchecked_output(steps: tuple[Step, ...]) -> list[str]:
+    """Ways a job could publish something `check-dist` never looked at.
+
+    The model holds one build output per job and believes the check covers it.
+    That is only sound for the plain shape: one app, its own ``dist`` leaves
+    the job, and nothing from a script happens after the check::
+
+        build app -> check app -> (guards only) -> upload app/dist
+    """
+    problems = []
+    apps = {built_app(s.run) for s in steps} | {checked_app(s.run) for s in steps}
+    apps.discard("")
+    if len(apps) > 1:
+        problems.append("it builds or checks more than one app")
+    dist = f"code/programs/typescript/{min(apps)}/dist" if len(apps) == 1 else None
+    downloaded: set[str] = set()
+    checked = False
+    for step in steps:
+        if checked and step.kind == "run" and not step.is_guard:
+            problems.append("a script runs after the check")
+        checked = checked or step.checks_dist
+        if step.kind == "upload" and step.input("path") != dist:
+            problems.append("an upload that is not exactly the built app's `dist`")
+        if step.kind == "download":
+            target = step.input("path", ".")
+            downloaded.add(target)
+            if checked and dist and _may_touch(target, dist):
+                problems.append("a download after the check can change its `dist`")
+        if step.kind == "publish":
+            directory = step.input("publish_dir", "public")
+            if directory != dist and directory not in downloaded:
+                problems.append("it publishes neither its app's `dist` nor a download")
+    return problems
+
+
+def _job(job_id: str, raw: object, notes: list[str], inherited: bool) -> Job:
+    mapping = _mapping(raw, f"job {job_id}")
+    for key in sorted(set(map(str, mapping)) - _JOB_KEYS):
+        notes.append(f"{job_id}: job key `{key}` is not modelled")
+    steps = mapping.get("steps") or []
+    if not isinstance(steps, list) or len(steps) > MAX_STEPS:
+        raise WorkflowError(f"{job_id}: `steps` must be a list of bounded length")
+    needs = _strings(mapping.get("needs"), f"{job_id} `needs`")
+    if len(needs) > MAX_JOBS:
+        raise WorkflowError(f"{job_id}: too many `needs`")
+    inherited = inherited or _changes_scripts(mapping.get("defaults"))
+    parsed = tuple(_step(s, i, job_id, notes, inherited) for i, s in enumerate(steps))
+    notes += [f"{job_id}: {problem}" for problem in _unchecked_output(parsed)]
+    return Job(
+        id=job_id,
+        needs=needs,
+        condition=_condition(mapping, job_id, notes),
+        permissions=_permissions(mapping.get("permissions"), f"{job_id} permissions"),
+        steps=parsed,
+        timeout=_minutes(mapping.get("timeout-minutes"), job_id, notes),
+        continue_on_error=_flag(mapping.get("continue-on-error"), job_id, notes),
+        concurrency=_concurrency(mapping.get("concurrency"), notes),
+    )
+
+
+def _ordered(jobs: list[Job]) -> tuple[Job, ...]:
+    """Topological order (Kahn), keeping file order among equals."""
+    known = {job.id for job in jobs}
+    for job in jobs:
+        missing = set(job.needs) - known
+        if missing:
+            raise WorkflowError(f"{job.id} needs unknown jobs {sorted(missing)}")
+    done: list[Job] = []
+    placed: set[str] = set()
+    pending = list(jobs)
+    while pending:
+        ready = next((job for job in pending if set(job.needs) <= placed), None)
+        if ready is None:
+            raise WorkflowError("`needs` contains a cycle")
+        done.append(ready)
+        placed.add(ready.id)
+        pending.remove(ready)
+    return tuple(done)
+
+
+def _triggers(raw: object, notes: list[str]) -> Triggers:
+    if isinstance(raw, str):
+        raw = {raw: None}
+    elif isinstance(raw, list):
+        raw = {str(item): None for item in raw}
+    events = _mapping(raw, "`on`")
+    for event in sorted(set(map(str, events)) - {"push", "workflow_dispatch"}):
+        notes.append(f"trigger `{event}` is not modelled")
+    push = _mapping(events.get("push") or {}, "`on.push`")
+    for key in sorted(set(map(str, push)) - {"branches", "paths"}):
+        notes.append(f"`on.push.{key}` is not modelled")
+    paths = _strings(push.get("paths"), "`paths`")
+    branches = _strings(push.get("branches"), "`branches`")
+    if any(p.startswith("!") for p in paths + branches):
+        notes.append("negated path or branch patterns are not modelled")
+    return Triggers("push" in events, branches, paths, "workflow_dispatch" in events)
+
+
+def _concurrency(raw: object, notes: list[str]) -> Concurrency | None:
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        raw = {"group": raw}
+    mapping = _mapping(raw, "`concurrency`")
+    group = str(mapping.get("group") or "")
+    if not group:
+        raise WorkflowError("`concurrency` needs a `group`")
+    for key in sorted(
+        set(map(str, mapping)) - {"group", "cancel-in-progress", "queue"}
+    ):
+        notes.append(f"`concurrency.{key}` is not modelled")
+    if "${{" in re.sub(r"\$\{\{\s*github\.ref\s*\}\}", "", group):
+        notes.append("concurrency group uses an expression other than github.ref")
+    cancel = mapping.get("cancel-in-progress", False)
+    if not isinstance(cancel, bool):
+        notes.append("`cancel-in-progress` is not a literal boolean")
+        cancel = False
+    queue = str(mapping.get("queue", "single"))
+    if queue not in ("single", "max"):
+        notes.append(f"concurrency queue `{queue}` is not documented")
+    if queue == "max" and cancel:
+        # Documented: "will result in a workflow validation error".
+        raise WorkflowError("`queue: max` cannot be used with `cancel-in-progress`")
+    return Concurrency(group, cancel, queue == "max")
+
+
+def load_workflow(text: str) -> Workflow:
+    """Parse ``text``.  Raises only :class:`WorkflowError`."""
+    if not isinstance(text, str) or len(text) > MAX_TEXT:
+        raise WorkflowError("workflow text is missing or too large")
+    try:
+        document = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 - safe subclass
+        return _build(document)
+    except WorkflowError:
+        raise
+    except yaml.YAMLError as error:
+        raise WorkflowError(f"not valid YAML: {type(error).__name__}") from error
+    except (
+        AttributeError,
+        IndexError,
+        KeyError,
+        OverflowError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    ) as error:
+        # PyYAML raises plain ValueError for some scalars (dates such as
+        # 2026-99-99) and TypeError for unhashable keys.
+        raise WorkflowError(f"unloadable workflow: {type(error).__name__}") from error
+
+
+def _build(document: object) -> Workflow:
+    mapping = _mapping(document, "the workflow")
+    # YAML 1.1 reads a bare `on:` key as the boolean True.
+    mapping = {("on" if k is True else k): v for k, v in mapping.items()}
+    notes: list[str] = []
+    for key in sorted(set(map(str, mapping)) - _WORKFLOW_KEYS):
+        notes.append(f"workflow key `{key}` is not modelled")
+    for key in ("env", "defaults"):
+        if "${{" in str(mapping.get(key, "")):
+            notes.append(f"expressions in `{key}` are not modelled")
+    raw_jobs = _mapping(mapping.get("jobs"), "`jobs`")
+    if not raw_jobs or len(raw_jobs) > MAX_JOBS:
+        raise WorkflowError(f"`jobs` must have between 1 and {MAX_JOBS} entries")
+    inherited = _changes_scripts(mapping.get("defaults"))
+    jobs = _ordered([_job(str(k), v, notes, inherited) for k, v in raw_jobs.items()])
+    permissions = _permissions(mapping.get("permissions"), "permissions")
+    for job in jobs:
+        if job.permissions is None and permissions is None:
+            notes.append(f"{job.id}: the repository's default permissions are unknown")
+        if job.continue_on_error and any(job.id in o.needs for o in jobs):
+            notes.append(f"{job.id}: dependents of a continue-on-error job")
+    concurrency = _concurrency(mapping.get("concurrency"), notes)
+    for job in jobs:
+        if job.concurrency is None:
+            continue
+        if job.concurrency.cancel_in_progress:
+            notes.append(f"{job.id}: what job-level `cancel-in-progress` cancels")
+        if concurrency and job.concurrency.group.lower() == concurrency.group.lower():
+            notes.append(f"{job.id}: the job and its workflow share one group")
+    return Workflow(
+        name=str(mapping.get("name") or ""),
+        jobs=jobs,
+        permissions=permissions,
+        concurrency=concurrency,
+        triggers=_triggers(mapping.get("on"), notes),
+        unresolved=tuple(notes),
+    )
