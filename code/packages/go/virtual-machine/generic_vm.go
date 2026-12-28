@@ -553,6 +553,26 @@ func (vm *GenericVM) Execute(code CodeObject) []VMTrace {
 	return result
 }
 
+// RunUntraced runs code like Execute but records no VMTrace.
+//
+// Execute snapshots the stack and every variable after each instruction. That
+// is what a debugger or a teaching tool wants, but its memory grows with
+// instructions times program size, so a host running untrusted or long
+// programs needs this loop instead. Dispatch is otherwise identical: the same
+// handlers, the same Output, the same panic for an unknown opcode.
+func (vm *GenericVM) RunUntraced(code CodeObject) {
+	for !vm.Halted && vm.PC < len(code.Instructions) {
+		instr := code.Instructions[vm.PC]
+		handler, ok := vm.handlers[instr.Opcode]
+		if !ok {
+			panic(fmt.Sprintf("InvalidOpcodeError: no handler registered for opcode 0x%02x", instr.Opcode))
+		}
+		if output := handler(vm, instr, code); output != nil {
+			vm.Output = append(vm.Output, *output)
+		}
+	}
+}
+
 // Step executes exactly one instruction and returns a VMTrace describing
 // what happened.  This is the fetch-decode-execute cycle in one call.
 //
