@@ -91,8 +91,9 @@ them individually with [pread(2)](https://man7.org/linux/man-pages/man2/pread.2.
 or map once and slice. Commodity virtual memory and file-backed
 mappings let us test this choice without special hardware.
 
-Measure end-to-end batch latency, including opening, mapping, copying
-the requested bytes and teardown. Require byte-for-byte agreement. The
+[The synthetic comparison](./1965-01-multics-reads.md) reports
+end-to-end batch latency, including opening, mapping, copying
+the requested bytes and teardown. All three strategies returned identical bytes. The
 hypothesis is that mapping beats both alternatives for many short
 references to a large warm object. One tiny request can favor a single
 positional read. Full verification still has to examine the entire
