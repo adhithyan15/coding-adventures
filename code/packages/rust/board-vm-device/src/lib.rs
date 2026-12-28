@@ -1640,6 +1640,13 @@ impl UploadState {
 struct BackgroundRun {
     program_id: u16,
     cursor: RunCursor,
+    /// The record that the stored program passed admission, so that a slice
+    /// need not repeat it: the HAL capabilities it was admitted against.
+    ///
+    /// `None` means "not admitted", and a slice admits before it runs. The
+    /// record cannot outlive the bytes it describes, because every request
+    /// that writes the program drops the whole run.
+    admitted: Option<CapabilitySet>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1707,6 +1714,9 @@ pub struct BoardVmDevice<
     upload: UploadState,
     background: Option<BackgroundRun>,
     bootloader_reboot_requested: bool,
+    /// How many times admission has run; lets tests see that slices skip it.
+    #[cfg(test)]
+    admissions: u32,
 }
 
 impl<'a, H, const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: usize>
@@ -1734,6 +1744,8 @@ where
             upload: UploadState::IDLE,
             background: None,
             bootloader_reboot_requested: false,
+            #[cfg(test)]
+            admissions: 0,
         }
     }
 
@@ -2053,6 +2065,10 @@ where
         if end > self.upload.expected_len || end > MAX_PROGRAM_BYTES {
             return Err(BoardFault::PayloadTooLarge);
         }
+        // A paused run describes the old bytes: its admission and its cursor
+        // are both meaningless once they are overwritten. (PROGRAM_BEGIN has
+        // already stopped it; this keeps the rule where the write is.)
+        self.background = None;
         self.program[offset..end].copy_from_slice(chunk.bytes);
         self.upload.received_len = self.upload.received_len.max(end);
         write_program_chunk_response(chunk, request.request_id, payload_out, frame_out)
@@ -2075,12 +2091,8 @@ where
         if crc32_ieee(program) != self.upload.expected_crc32 {
             return Err(BoardFault::InvalidProgram);
         }
-        admit_module(
-            program,
-            self.descriptor.capabilities,
-            self.runtime.hal().capabilities(),
-            MAX_STACK as u8,
-        )?;
+        self.admit_program(self.upload.expected_len)?;
+        self.background = None;
         self.program_len = self.upload.expected_len;
         self.program_id = end.program_id;
         self.upload.active = false;
@@ -2101,14 +2113,9 @@ where
             return Err(BoardFault::InvalidProgram);
         }
 
-        let program = &self.program[..self.program_len];
         // Persisting is a promise to run later, so it gets the same check.
-        admit_module(
-            program,
-            self.descriptor.capabilities,
-            self.runtime.hal().capabilities(),
-            MAX_STACK as u8,
-        )?;
+        self.admit_program(self.program_len)?;
+        let program = &self.program[..self.program_len];
         self.background = None;
         self.runtime
             .hal_mut()
@@ -2134,12 +2141,8 @@ where
         }
         // Checked again here, ahead of the optional reset, so that a refused
         // RUN touches nothing even if the HAL's abilities changed since upload.
-        admit_module(
-            &self.program[..self.program_len],
-            self.descriptor.capabilities,
-            self.runtime.hal().capabilities(),
-            MAX_STACK as u8,
-        )?;
+        // This is the one admission for this RUN: what follows only records it.
+        let admitted_for = self.admit_program(self.program_len)?;
         if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
             self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         }
@@ -2150,6 +2153,7 @@ where
             self.background = Some(BackgroundRun {
                 program_id: run.program_id,
                 cursor: RunCursor::new(),
+                admitted: Some(admitted_for),
             });
             let report =
                 self.run_background_slice(limit_background_budget(run.instruction_budget))?;
@@ -2159,7 +2163,12 @@ where
         self.background = None;
         let report = self
             .runtime
-            .run_module(&module, run.instruction_budget)
+            .run_admitted_module_slice(
+                &module,
+                admitted_for,
+                &mut RunCursor::new(),
+                run.instruction_budget,
+            )
             .map_err(BoardFault::Runtime)?;
         write_run_report_response(
             BackgroundRunReport::from_runtime(run.program_id, report, self.runtime.hal().now_ms()),
@@ -2263,15 +2272,23 @@ where
             return Err(BoardFault::InvalidProgram);
         }
 
-        let module = admit_module(
-            &self.program[..self.program_len],
-            self.descriptor.capabilities,
-            self.runtime.hal().capabilities(),
-            MAX_STACK as u8,
-        )?;
+        // Admission is not repeated per slice. It is repeated if there is no
+        // record of it, or if the HAL no longer offers what it was judged
+        // against. A refusal returns here, leaving no background run.
+        let supported = self.runtime.hal().capabilities();
+        if background.admitted != Some(supported) {
+            background.admitted = Some(self.admit_program(self.program_len)?);
+        }
+        let module = parse_module(&self.program[..self.program_len])
+            .map_err(|_| BoardFault::InvalidBytecode)?;
         let report = self
             .runtime
-            .run_module_slice(&module, &mut background.cursor, instruction_budget)
+            .run_admitted_module_slice(
+                &module,
+                supported,
+                &mut background.cursor,
+                instruction_budget,
+            )
             .map_err(BoardFault::Runtime)?;
         let report = BackgroundRunReport::from_background(
             background.program_id,
@@ -2284,6 +2301,23 @@ where
             self.background = None;
         }
         Ok(report)
+    }
+
+    /// Run admission (see [`admit_module`]) on the first `len` program bytes
+    /// and return the HAL capabilities they were admitted against.
+    fn admit_program(&mut self, len: usize) -> Result<CapabilitySet, BoardFault> {
+        #[cfg(test)]
+        {
+            self.admissions += 1;
+        }
+        let supported = self.runtime.hal().capabilities();
+        admit_module(
+            &self.program[..len],
+            self.descriptor.capabilities,
+            supported,
+            MAX_STACK as u8,
+        )?;
+        Ok(supported)
     }
 
     fn write_error_response(
@@ -3221,6 +3255,7 @@ mod tests {
         device.background = Some(BackgroundRun {
             program_id: 0x1234,
             cursor: RunCursor::new(),
+            admitted: None,
         });
         device.bootloader_reboot_requested = true;
         device.hal_mut().now_ms = 55;
@@ -4157,6 +4192,207 @@ mod tests {
                 .message_type,
             MessageType::PROGRAM_END
         );
+    }
+
+    // --- Admission happens once per upload and per RUN, not once per slice.
+
+    /// Upload the blink program and start it in the background.
+    fn start_background_blink(device: &mut Device, session: &mut HostSession) {
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink_program(
+            device,
+            session,
+            &mut host_payload,
+            &mut request,
+            &mut device_payload,
+            &mut response,
+        );
+        let run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        handle(
+            device,
+            &request[..run.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert!(device.is_background_running());
+    }
+
+    #[test]
+    fn background_slices_do_not_repeat_admission() {
+        let mut device = new_device();
+        start_background_blink(&mut device, &mut HostSession::new());
+        // Once at PROGRAM_END, once at RUN; the first slice added none.
+        assert_eq!(device.admissions, 2);
+        for _ in 0..50 {
+            device.poll_background(100).unwrap().unwrap();
+        }
+        assert_eq!(device.admissions, 2);
+    }
+
+    #[test]
+    fn a_change_in_hal_capabilities_is_admitted_again_or_refused() {
+        let mut device = new_device();
+        start_background_blink(&mut device, &mut HostSession::new());
+
+        // Still enough for blink: admitted once more, then recorded again.
+        device.hal_mut().capabilities = CapabilitySet::blink_mvp().with_pwm();
+        device.poll_background(100).unwrap().unwrap();
+        device.poll_background(100).unwrap().unwrap();
+        assert_eq!(device.admissions, 3);
+
+        // No longer enough: nothing more executes and the run is gone.
+        device.hal_mut().capabilities = CapabilitySet::empty();
+        let events = device.hal().event_len;
+        assert_eq!(
+            device.poll_background(100),
+            Err(BackgroundRunError::InvalidBytecode)
+        );
+        assert_eq!(device.hal().event_len, events);
+        assert!(!device.is_background_running());
+    }
+
+    #[test]
+    fn a_run_without_an_admission_record_is_admitted_before_it_runs() {
+        let mut device = new_device();
+        // `call time.sleep_ms` needs a value and `time`; this HAL has neither,
+        // so admission must refuse it. No request stores such bytes: they are
+        // planted to stand for any path that forgot to record admission.
+        let mut module = [0u8; 32];
+        let len = write_module(
+            ModuleSpec::new(0, 2, &[0x12, 0x01, 0x40, 0x10, 0x00]),
+            &mut module,
+        )
+        .unwrap();
+        device.program[..len].copy_from_slice(&module[..len]);
+        device.program_len = len;
+        device.hal_mut().capabilities = CapabilitySet::empty();
+        device.background = Some(BackgroundRun {
+            program_id: device.program_id,
+            cursor: RunCursor::new(),
+            admitted: None,
+        });
+
+        assert_eq!(
+            device.poll_background(100),
+            Err(BackgroundRunError::InvalidBytecode)
+        );
+        assert_eq!(device.admissions, 1);
+        assert_eq!(device.hal().event_len, 0);
+        assert!(!device.is_background_running());
+    }
+
+    #[test]
+    fn replacing_the_program_mid_run_ends_the_run_and_never_runs_a_refused_one() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        start_background_blink(&mut device, &mut session);
+
+        // Replace blink with bytes that admission refuses (unknown opcode).
+        let mut module = [0u8; 32];
+        let len = write_module(ModuleSpec::new(0, 1, &[0xFF]), &mut module).unwrap();
+        let module = &module[..len];
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+
+        let begin = session
+            .program_begin_frame(DEFAULT_PROGRAM_ID, module, &mut host_payload, &mut request)
+            .unwrap();
+        handle(
+            &mut device,
+            &request[..begin.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert!(!device.is_background_running());
+        let events = device.hal().event_len;
+
+        let chunk = session
+            .program_chunk_frame(
+                DEFAULT_PROGRAM_ID,
+                0,
+                module,
+                &mut host_payload,
+                &mut request,
+            )
+            .unwrap();
+        handle(
+            &mut device,
+            &request[..chunk.len],
+            &mut device_payload,
+            &mut response,
+        );
+        let end = session
+            .program_end_frame(DEFAULT_PROGRAM_ID, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..end.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::ERROR
+        );
+        let run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..run.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::ERROR
+        );
+        assert_eq!(device.poll_background(100), Ok(None));
+        assert_eq!(device.hal().event_len, events);
+    }
+
+    #[test]
+    fn writing_a_chunk_drops_any_run_of_the_bytes_it_overwrites() {
+        // BEGIN already stops the run, so this state is built by hand.
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        start_background_blink(&mut device, &mut session);
+        device.upload = UploadState {
+            program_id: DEFAULT_PROGRAM_ID,
+            expected_len: 4,
+            expected_crc32: 0,
+            received_len: 0,
+            active: true,
+        };
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let chunk = session
+            .program_chunk_frame(
+                DEFAULT_PROGRAM_ID,
+                0,
+                &[0xFF; 4],
+                &mut host_payload,
+                &mut request,
+            )
+            .unwrap();
+        handle(
+            &mut device,
+            &request[..chunk.len],
+            &mut [0u8; 256],
+            &mut [0u8; 320],
+        );
+        assert_eq!(device.poll_background(100), Ok(None));
     }
 
     #[test]

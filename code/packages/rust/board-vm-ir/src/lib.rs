@@ -609,6 +609,7 @@ pub fn validate(
     } else {
         0
     };
+    let mut boundaries = BoundaryWindow::new();
     while ip < module.code.len() {
         let instruction_start = ip;
         let (op, next_ip) = decode_next(module.code, ip).map_err(ValidateError::Decode)?;
@@ -616,7 +617,7 @@ pub fn validate(
         validate_local_index(op, instruction_start)?;
         validate_capability(op, board_caps)?;
         validate_const_pool_access(module.const_pool, op, instruction_start)?;
-        validate_jump_target(module.code, op, next_ip)?;
+        validate_jump_target(module.code, op, next_ip, &mut boundaries)?;
         ip = next_ip;
     }
     Ok(())
@@ -722,7 +723,12 @@ fn push_unique_capability(
     Ok(count + 1)
 }
 
-fn validate_jump_target(code: &[u8], op: Op, next_ip: usize) -> Result<(), ValidateError> {
+fn validate_jump_target(
+    code: &[u8],
+    op: Op,
+    next_ip: usize,
+    boundaries: &mut BoundaryWindow,
+) -> Result<(), ValidateError> {
     let offset = match op {
         Op::JumpS8(offset) | Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) => offset,
         _ => return Ok(()),
@@ -732,7 +738,7 @@ fn validate_jump_target(code: &[u8], op: Op, next_ip: usize) -> Result<(), Valid
     if target > code.len() {
         return Err(ValidateError::JumpTargetOutOfBounds(target));
     }
-    if target != code.len() && !is_instruction_boundary(code, target) {
+    if target != code.len() && !boundaries.is_boundary(code, target) {
         return Err(ValidateError::JumpTargetNotBoundary(target));
     }
     Ok(())
@@ -742,18 +748,83 @@ fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
     next_ip.checked_add_signed(offset as isize)
 }
 
-fn is_instruction_boundary(code: &[u8], target: usize) -> bool {
-    let mut ip = 0;
-    while ip < code.len() {
-        if ip == target {
-            return true;
-        }
-        match decode_next(code, ip) {
-            Ok((_, next_ip)) => ip = next_ip,
-            Err(_) => return false,
+/// How many code positions [`BoundaryWindow`] remembers. It must be at least
+/// the span a jump can name, which is 256 (see below).
+const WINDOW_BITS: usize = 256;
+
+/// "Does an instruction start at this position?", answered in linear time and
+/// constant memory.
+///
+/// Jumps may only land where an instruction starts, and the only way to know
+/// where instructions start is to decode from position 0. Decoding from 0 again
+/// for every jump costs `code length x jumps`, which a jump-dense upload turns
+/// into seconds of a microcontroller's time. So the code is decoded **once**, by
+/// a second cursor that runs ahead of the validator just far enough to answer
+/// each question.
+///
+/// It need not remember every answer. A jump offset is an `i8`, so the target of
+/// the jump ending at `next_ip` lies in a narrow span around it:
+///
+/// ```text
+///            next_ip - 128        next_ip        next_ip + 127
+///   code  ........[=====================|=====================]........
+///                  <------------ 256 positions ------------->
+/// ```
+///
+/// `next_ip` only grows, so a ring of 256 bits indexed by `position % 256`
+/// always still holds any position a later jump can ask about: the cursor has
+/// never gone beyond `next_ip + 127`, so the slot for a target (at least
+/// `next_ip - 128`) has not yet been reused by `target + 256`. Eight `u32`
+/// words (32 bytes) are therefore enough for code of *any* length, which matters
+/// on boards with a 1 KB stack and no heap.
+struct BoundaryWindow {
+    bits: [u32; WINDOW_BITS / 32],
+    /// Positions below this have their bit written.
+    scanned: usize,
+    /// Where the next instruction starts.
+    next_start: usize,
+    /// Set after an instruction fails to decode: nothing past it can be called
+    /// an instruction start. (The failing position itself still is one.)
+    lost: bool,
+}
+
+impl BoundaryWindow {
+    const fn new() -> Self {
+        Self {
+            bits: [0; WINDOW_BITS / 32],
+            scanned: 0,
+            next_start: 0,
+            lost: false,
         }
     }
-    target == code.len()
+
+    /// Whether an instruction starts at `target`, which must be below
+    /// `code.len()` and within one jump of the instruction being validated.
+    fn is_boundary(&mut self, code: &[u8], target: usize) -> bool {
+        while self.scanned <= target {
+            let position = self.scanned;
+            let starts = !self.lost && position == self.next_start;
+            let (word, mask) = Self::slot(position);
+            if starts {
+                self.bits[word] |= mask;
+                match decode_next(code, position) {
+                    Ok((_, next)) => self.next_start = next,
+                    Err(_) => self.lost = true,
+                }
+            } else {
+                // The slot held `position - 256`; overwrite that answer.
+                self.bits[word] &= !mask;
+            }
+            self.scanned += 1;
+        }
+        let (word, mask) = Self::slot(target);
+        self.bits[word] & mask != 0
+    }
+
+    const fn slot(position: usize) -> (usize, u32) {
+        let bit = position % WINDOW_BITS;
+        (bit / 32, 1 << (bit % 32))
+    }
 }
 
 /// How many values an instruction pops and then pushes, as `(pops, pushes)`.
@@ -942,6 +1013,211 @@ mod tests {
         bytes.extend_from_slice(code);
         bytes.push(0);
         bytes
+    }
+
+    // --- Jump targets: the windowed check against the obvious one.
+
+    /// The obvious definition: decode from the start until `target` is reached.
+    /// Quadratic over a whole module, which is why only the tests use it.
+    fn reference_is_boundary(code: &[u8], target: usize) -> bool {
+        let mut ip = 0;
+        while ip < code.len() {
+            if ip == target {
+                return true;
+            }
+            match decode_next(code, ip) {
+                Ok((_, next_ip)) => ip = next_ip,
+                Err(_) => return false,
+            }
+        }
+        target == code.len()
+    }
+
+    /// [`validate`] with only the jump-target rule replaced by the reference.
+    fn reference_validate(
+        module: &Module<'_>,
+        board_caps: CapabilitySet,
+        board_max_stack: u8,
+    ) -> Result<(), ValidateError> {
+        if module.max_stack == 0 {
+            return Err(ValidateError::MaxStackIsZero);
+        }
+        if module.max_stack > board_max_stack {
+            return Err(ValidateError::DeclaredStackTooLarge);
+        }
+        let mut ip = 0;
+        let mut depth = i16::from(module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0);
+        while ip < module.code.len() {
+            let (op, next_ip) = decode_next(module.code, ip).map_err(ValidateError::Decode)?;
+            validate_stack_effect(op, ip, &mut depth, module.max_stack)?;
+            validate_local_index(op, ip)?;
+            validate_capability(op, board_caps)?;
+            validate_const_pool_access(module.const_pool, op, ip)?;
+            if let Op::JumpS8(offset) | Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) = op {
+                let target = checked_branch_target(next_ip, offset)
+                    .ok_or(ValidateError::JumpTargetOutOfBounds(0))?;
+                if target > module.code.len() {
+                    return Err(ValidateError::JumpTargetOutOfBounds(target));
+                }
+                if target != module.code.len() && !reference_is_boundary(module.code, target) {
+                    return Err(ValidateError::JumpTargetNotBoundary(target));
+                }
+            }
+            ip = next_ip;
+        }
+        Ok(())
+    }
+
+    /// xorshift64: seeded, so a failure names a case that can be replayed.
+    fn next_random(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    /// Mostly valid code, long enough to wrap the 256-bit window several times,
+    /// with multi-byte instructions for jumps to land inside of.
+    fn random_code(state: &mut u64) -> std::vec::Vec<u8> {
+        let length = (next_random(state) % 900) as usize;
+        let mut code = std::vec::Vec::new();
+        let mut starts = std::vec::Vec::new();
+        let mut jumps = std::vec::Vec::new();
+        while code.len() < length {
+            starts.push(code.len());
+            match next_random(state) % 6 {
+                0 => code.push(0x01),
+                // push_u32; drop
+                1 => code.extend_from_slice(&[0x14, 0x30, 0x6C, 0x14, 0x30, 0x21]),
+                // push_u8; drop
+                2 => code.extend_from_slice(&[0x12, 0x30, 0x21]),
+                _ => {
+                    jumps.push(code.len());
+                    code.extend_from_slice(&[0x30, 0]);
+                }
+            }
+        }
+        // Aim each jump at a real instruction start within reach ...
+        for &at in &jumps {
+            let next = at + 2;
+            let low = starts.partition_point(|&s| s + 128 < next);
+            let high = starts.partition_point(|&s| s <= next + 127);
+            let pick = low + next_random(state) as usize % (high - low);
+            code[at + 1] = (starts[pick] as isize - next as isize) as i8 as u8;
+        }
+        // ... then, usually, damage a few bytes so targets miss, run off either
+        // end, or follow something that no longer decodes.
+        if !code.is_empty() && !next_random(state).is_multiple_of(4) {
+            for _ in 0..=next_random(state) % 3 {
+                let at = next_random(state) as usize % code.len();
+                let byte = next_random(state) as u8;
+                if !jumps.is_empty() && next_random(state).is_multiple_of(2) {
+                    let jump = jumps[next_random(state) as usize % jumps.len()];
+                    code[jump + 1] = byte;
+                } else {
+                    code[at] = byte;
+                }
+            }
+        }
+        code
+    }
+
+    #[test]
+    fn windowed_jump_check_matches_the_quadratic_reference() {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        // Accepted, not a boundary, out of bounds, undecodable.
+        let mut seen = [0usize; 4];
+        for case in 0..20_000 {
+            let code = random_code(&mut state);
+            let module = Module {
+                flags: 0,
+                max_stack: 4,
+                code: &code,
+                const_pool: &[],
+            };
+            let expected = reference_validate(&module, CapabilitySet::blink_mvp(), 8);
+            assert_eq!(
+                validate(&module, CapabilitySet::blink_mvp(), 8),
+                expected,
+                "case {case}: {code:02x?}"
+            );
+            match expected {
+                Ok(()) => seen[0] += 1,
+                Err(ValidateError::JumpTargetNotBoundary(_)) => seen[1] += 1,
+                Err(ValidateError::JumpTargetOutOfBounds(_)) => seen[2] += 1,
+                Err(ValidateError::Decode(_)) => seen[3] += 1,
+                Err(_) => {}
+            }
+        }
+        assert!(seen.iter().all(|&count| count > 100), "{seen:?}");
+    }
+
+    #[test]
+    fn jump_check_window_holds_both_extremes_of_an_offset() {
+        // For each distance the far jump can cover, in both directions, with the
+        // landing byte first an instruction start and then an operand.
+        for lead in 0..600usize {
+            for offset in [-128i8, -127, 126, 127] {
+                let mut code = vec![0x01u8; lead + 300];
+                let jump = lead + 140;
+                code[jump] = 0x30;
+                code[jump + 1] = offset as u8;
+                let target = (jump + 2).checked_add_signed(offset as isize).unwrap();
+                // A second, earlier far jump leaves the cursor well ahead.
+                code[lead] = 0x30;
+                code[lead + 1] = 127;
+                for operand in [false, true] {
+                    let mut code = code.clone();
+                    if operand {
+                        code[target - 1] = 0x12;
+                    }
+                    let module = Module {
+                        flags: 0,
+                        max_stack: 4,
+                        code: &code,
+                        const_pool: &[],
+                    };
+                    assert_eq!(
+                        validate(&module, CapabilitySet::empty(), 8),
+                        reference_validate(&module, CapabilitySet::empty(), 8),
+                        "lead {lead} offset {offset} operand {operand}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jump_target_behind_an_undecodable_byte_is_not_a_boundary() {
+        // The forward jump is judged before the decoder ever reaches 0xFF.
+        let code = [0x30, 0x02, 0xFF, 0x01, 0x01];
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &code,
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::JumpTargetNotBoundary(4))
+        );
+    }
+
+    #[test]
+    fn validates_a_large_jump_dense_module_quickly() {
+        // A mebibyte of back-to-back jumps, far beyond any board's program
+        // buffer. Re-decoding from 0 per jump would be about 10^11 decodes; the
+        // generous limit only separates that from one linear pass.
+        let code: std::vec::Vec<u8> = [0x30u8, 0x00].repeat(512 * 1024);
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &code,
+            const_pool: &[],
+        };
+        let started = std::time::Instant::now();
+        assert_eq!(validate(&module, CapabilitySet::empty(), 8), Ok(()));
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]

@@ -601,6 +601,42 @@ where
         )
     }
 
+    /// [`run_module_slice`](Self::run_module_slice) for a module the caller
+    /// has already validated, so that a long background run pays for
+    /// validation once instead of once per slice.
+    ///
+    /// The caller vouches that `module` passed [`validate`] against
+    /// `admitted_for` and this runtime's `MAX_STACK`, and that its bytes have
+    /// not changed since. The runtime cannot check the bytes, but it can check
+    /// the other input to validation: if the HAL's capabilities are no longer
+    /// `admitted_for`, the module is validated again.
+    ///
+    /// | HAL capabilities now   | validation     |
+    /// |------------------------|----------------|
+    /// | equal `admitted_for`   | skipped        |
+    /// | anything else          | runs again     |
+    ///
+    /// Skipping validation cannot make execution memory-unsafe: the
+    /// interpreter checks every instruction, as it does for [`Self::run_code`].
+    pub fn run_admitted_module_slice(
+        &mut self,
+        module: &Module<'_>,
+        admitted_for: CapabilitySet,
+        cursor: &mut RunCursor,
+        instruction_budget: u32,
+    ) -> Result<RunReport, RuntimeError> {
+        if self.hal.capabilities() != admitted_for {
+            return self.run_module_slice(module, cursor, instruction_budget);
+        }
+        self.ensure_cleanup_complete()?;
+        self.run_code_slice_with_const_pool(
+            module.code,
+            module.const_pool,
+            cursor,
+            instruction_budget,
+        )
+    }
+
     pub fn run_code_slice(
         &mut self,
         code: &[u8],

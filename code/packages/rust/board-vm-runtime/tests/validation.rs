@@ -1261,3 +1261,67 @@ fn opened_handles_reach_default_io_refusals_without_success_values() {
         RuntimeErrorKind::UnsupportedMode,
     );
 }
+
+/// A HAL whose abilities the test chooses; nothing else is called.
+struct AbilityHal(CapabilitySet);
+
+impl BoardHal for AbilityHal {
+    fn capabilities(&self) -> CapabilitySet {
+        self.0
+    }
+
+    fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn now_ms(&self) -> u32 {
+        0
+    }
+}
+
+#[test]
+fn admitted_slice_revalidates_only_when_the_capabilities_changed() {
+    // `max_stack: 0` fails validation yet `HALT` executes harmlessly, so the
+    // outcome shows whether validation ran.
+    let module = Module {
+        flags: 0,
+        max_stack: 0,
+        code: &[0x00],
+        const_pool: &[],
+    };
+    let admitted_for = CapabilitySet::blink_mvp();
+    let mut runtime: Runtime<AbilityHal, 4, 1> = Runtime::new(AbilityHal(admitted_for));
+
+    let report = runtime
+        .run_admitted_module_slice(&module, admitted_for, &mut RunCursor::new(), 8)
+        .unwrap();
+    assert_eq!(report.status, RunStatus::Halted);
+
+    runtime.hal_mut().0 = CapabilitySet::empty();
+    let error = runtime
+        .run_admitted_module_slice(&module, admitted_for, &mut RunCursor::new(), 8)
+        .unwrap_err();
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+
+    // The checked entry point is unchanged.
+    let error = runtime
+        .run_module_slice(&module, &mut RunCursor::new(), 8)
+        .unwrap_err();
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+}
