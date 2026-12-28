@@ -30,14 +30,18 @@ case "$cc_bin" in
 	/*) ;;
 	*) echo "a native C compiler is required for the race suite" >&2; exit 2 ;;
 esac
-if ! "$go_bin" version | grep -q 'go1.26.1 '; then
-	echo "Go 1.26.1 is required" >&2
-	exit 2
-fi
 go_dir=$(dirname -- "$go_bin")
 git_dir=$(dirname -- "$git_bin")
 cc_dir=$(dirname -- "$cc_bin")
 child_path="$go_dir:$git_dir:$cc_dir:/usr/bin:/bin"
+
+if ! env -i PATH="$child_path" GOCACHE="$run_root/go-cache" GOMODCACHE="$run_root/module-cache" \
+	TMPDIR="$run_root/tmp" HOME="$run_root/home" CC="$cc_bin" GOTOOLCHAIN=local \
+	GOFLAGS='-mod=readonly -p=1' GOMAXPROCS=2 GOPROXY=off GOWORK=off LANG=C LC_ALL=C TZ=UTC \
+	GIT_CONFIG_NOSYSTEM=1 "$go_bin" version | grep -q 'go1.26.1 '; then
+	echo "Go 1.26.1 is required" >&2
+	exit 2
+fi
 
 run_go() {
 	env -i \

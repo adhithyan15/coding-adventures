@@ -1,13 +1,83 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+type configCountingRootOpener struct{ calls int }
+
+func (o *configCountingRootOpener) OpenRoot(string, []string) (RootedFixtureFS, error) {
+	o.calls++
+	return nil, errors.New("unexpected source open")
+}
+
+type configCountingRunner struct{ calls int }
+
+func (r *configCountingRunner) Run(context.Context, CommandSpec) CommandResult {
+	r.calls++
+	return CommandResult{StartErr: errors.New("unexpected process start")}
+}
+
+type configCountingExportOpener struct{ calls int }
+
+func (o *configCountingExportOpener) OpenExport(string) (io.ReadCloser, error) {
+	o.calls++
+	return nil, errors.New("unexpected export open")
+}
+
+func TestRunCLIRejectsEnvironmentOutsideOwnedScratchBeforeHostCalls(t *testing.T) {
+	parent := t.TempDir()
+	scratch := filepath.Join(parent, "owned")
+	runner := &configCountingRunner{}
+	roots := &configCountingRootOpener{}
+	exports := &configCountingExportOpener{}
+	args := []string{
+		"-root", filepath.Join(parent, "source"),
+		"-expected-head", strings.Repeat("a", 40),
+		"-go-bin", filepath.Join(parent, "tools", "go"),
+		"-git-bin", filepath.Join(parent, "tools", "git"),
+		"-scratch-root", scratch,
+		"-go-cache", filepath.Join(parent, "owned-other", "cache"),
+		"-module-cache", filepath.Join(scratch, "modules"),
+		"-home", filepath.Join(scratch, "home"),
+		"-path", filepath.Join(parent, "tools"),
+	}
+	var stdout, stderr bytes.Buffer
+	code := RunCLI(args, bytes.NewReader(nil), &stdout, &stderr, roots, runner, exports)
+	if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "below the owned scratch root") {
+		t.Fatalf("outside scratch path was not refused as usage: code=%d out=%q err=%q", code, stdout.String(), stderr.String())
+	}
+	if roots.calls != 0 || runner.calls != 0 || exports.calls != 0 {
+		t.Fatalf("invalid config reached host capabilities: roots=%d runner=%d exports=%d", roots.calls, runner.calls, exports.calls)
+	}
+}
+
+func TestCLIBuildContextsAndPATHAreExplicit(t *testing.T) {
+	for _, context := range [][2]string{{"linux", "amd64"}, {"linux", "386"}, {"windows", "amd64"}} {
+		if !supportedMetadataContext(context[0], context[1]) {
+			t.Fatalf("supported context rejected: %v", context)
+		}
+	}
+	if supportedMetadataContext("darwin", "amd64") || supportedMetadataContext("windows", "386") {
+		t.Fatal("unsupported metadata context accepted")
+	}
+	root := filepath.Join(string(filepath.Separator), "owned", "scratch")
+	if err := validateCLIEnvironmentPaths(root, filepath.Join(root, "cache"), filepath.Join(root, "modules"), filepath.Join(root, "home"), string(filepath.Separator)+"bin"+string(filepath.ListSeparator)+"relative"); err == nil {
+		t.Fatal("relative PATH entry accepted")
+	}
+	if err := validateCLIEnvironmentPaths(root, filepath.Join(root, "cache"), filepath.Join(root, "modules"), filepath.Join(root, "home"), string(filepath.ListSeparator)+"/bin"); err == nil {
+		t.Fatal("empty PATH entry accepted")
+	}
+}
 
 type injectedSink struct {
 	writeN     int

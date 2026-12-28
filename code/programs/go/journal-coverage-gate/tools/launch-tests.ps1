@@ -8,11 +8,11 @@ if (-not [IO.Path]::IsPathRooted($requestedRoot) -or -not (Test-Path -LiteralPat
 $scratchParent = (Resolve-Path -LiteralPath $requestedRoot).Path
 $runRoot = Join-Path $scratchParent ("journal-coverage-gate-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $runRoot | Out-Null
-$goCache = Join-Path $runRoot "go-cache"
-$moduleCache = Join-Path $runRoot "module-cache"
-$home = Join-Path $runRoot "home"
-$tmp = Join-Path $runRoot "tmp"
-New-Item -ItemType Directory -Path $goCache,$moduleCache,$home,$tmp | Out-Null
+$goCachePath = Join-Path $runRoot "go-cache"
+$moduleCachePath = Join-Path $runRoot "module-cache"
+$homePath = Join-Path $runRoot "home"
+$tempPath = Join-Path $runRoot "tmp"
+New-Item -ItemType Directory -Path $goCachePath,$moduleCachePath,$homePath,$tempPath | Out-Null
 
 $goCommand = Get-Command go -ErrorAction Stop
 $gitCommand = Get-Command git -ErrorAction Stop
@@ -21,47 +21,87 @@ if (-not $ccCommand) { $ccCommand = Get-Command cc -ErrorAction Stop }
 $goBin = [IO.Path]::GetFullPath($goCommand.Source)
 $gitBin = [IO.Path]::GetFullPath($gitCommand.Source)
 $ccBin = [IO.Path]::GetFullPath($ccCommand.Source)
-if ((& $goBin version) -notmatch 'go1\.26\.1 ') { throw "Go 1.26.1 is required" }
-$childPath = (Split-Path $goBin) + ";" + (Split-Path $gitBin) + ";" + (Split-Path $ccBin) + ";" + (Join-Path $env:SYSTEMROOT "System32")
 $systemRoot = $env:SYSTEMROOT
+$childPath = (Split-Path $goBin) + ";" + (Split-Path $gitBin) + ";" + (Split-Path $ccBin) + ";" + (Join-Path $systemRoot "System32")
+$childEnvironment = [ordered]@{
+    PATH = $childPath
+    SYSTEMROOT = $systemRoot
+    JOURNAL_COVERAGE_TEST_GO = $goBin
+    JOURNAL_COVERAGE_TEST_GIT = $gitBin
+    JOURNAL_COVERAGE_TEST_PATH = $childPath
+    JOURNAL_COVERAGE_TEST_SCRATCH_ROOT = $runRoot
+    GOCACHE = $goCachePath
+    GOMODCACHE = $moduleCachePath
+    TMP = $tempPath
+    TEMP = $tempPath
+    TMPDIR = $tempPath
+    HOME = $homePath
+    USERPROFILE = $homePath
+    CC = $ccBin
+    GOTOOLCHAIN = "local"
+    GOFLAGS = "-mod=readonly -p=1"
+    GOMAXPROCS = "2"
+    GOPROXY = "off"
+    GOWORK = "off"
+    LANG = "C"
+    LC_ALL = "C"
+    TZ = "UTC"
+    GIT_CONFIG_NOSYSTEM = "1"
+}
 
-# The launcher is the explicit process boundary: discard inherited variables and
-# supply only the pinned tool paths, owned scratch paths, and required Windows runtime root.
-foreach ($key in [Environment]::GetEnvironmentVariables().Keys) { Remove-Item -Path ("Env:" + $key) -ErrorAction SilentlyContinue }
-$env:PATH = $childPath
-$env:SYSTEMROOT = $systemRoot
-$env:JOURNAL_COVERAGE_TEST_GO = $goBin
-$env:JOURNAL_COVERAGE_TEST_GIT = $gitBin
-$env:JOURNAL_COVERAGE_TEST_PATH = $childPath
-$env:JOURNAL_COVERAGE_TEST_SCRATCH_ROOT = $runRoot
-$env:GOCACHE = $goCache
-$env:GOMODCACHE = $moduleCache
-$env:TMP = $tmp
-$env:TEMP = $tmp
-$env:TMPDIR = $tmp
-$env:HOME = $home
-$env:USERPROFILE = $home
-$env:CC = $ccBin
-$env:GOTOOLCHAIN = "local"
-$env:GOFLAGS = "-mod=readonly -p=1"
-$env:GOMAXPROCS = "2"
-$env:GOPROXY = "off"
-$env:GOWORK = "off"
-$env:LANG = "C"
-$env:LC_ALL = "C"
-$env:TZ = "UTC"
-$env:GIT_CONFIG_NOSYSTEM = "1"
+function Quote-WindowsArgument([string]$Value) {
+    if ($Value.Length -gt 0 -and $Value -notmatch '[\s"]') { return $Value }
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.Append('"')
+    $slashes = 0
+    foreach ($character in $Value.ToCharArray()) {
+        if ($character -eq '\') { $slashes++; continue }
+        if ($character -eq '"') {
+            [void]$builder.Append(('\' * (2 * $slashes + 1)))
+            [void]$builder.Append('"')
+            $slashes = 0
+            continue
+        }
+        if ($slashes -gt 0) { [void]$builder.Append(('\' * $slashes)); $slashes = 0 }
+        [void]$builder.Append($character)
+    }
+    if ($slashes -gt 0) { [void]$builder.Append(('\' * (2 * $slashes))) }
+    [void]$builder.Append('"')
+    return $builder.ToString()
+}
 
 function Invoke-Go([string[]]$Arguments) {
-    & $goBin @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "Go command failed ($LASTEXITCODE): $Arguments" }
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $goBin
+    $info.WorkingDirectory = $packageDir
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.Arguments = (($Arguments | ForEach-Object { Quote-WindowsArgument $_ }) -join " ")
+    $info.EnvironmentVariables.Clear()
+    foreach ($entry in $childEnvironment.GetEnumerator()) { $info.EnvironmentVariables[$entry.Key] = [string]$entry.Value }
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $info
+    if (-not $process.Start()) { throw "Could not start pinned Go executable" }
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
+    $process.WaitForExit()
+    $stdoutText = $stdoutTask.Result
+    $stderrText = $stderrTask.Result
+    if ($stdoutText) { [Console]::Out.Write($stdoutText) }
+    if ($stderrText) { [Console]::Error.Write($stderrText) }
+    if ($process.ExitCode -ne 0) { throw "Go command failed ($($process.ExitCode)): $Arguments" }
+    return $stdoutText
 }
-Invoke-Go @("-C",$packageDir,"test","-count=1","./...")
-Invoke-Go @("-C",$packageDir,"test","-race","-count=1","./...")
-Invoke-Go @("-C",$packageDir,"vet","./...")
-Invoke-Go @("-C",$packageDir,"test","-run=^$","-fuzz=FuzzWriteSnapshotFaultCombination","-fuzztime=2s","-parallel=1","-timeout=60s",".")
-Invoke-Go @("-C",$packageDir,"test","-run=^$","-fuzz=FuzzChildArtifactStatusDecoder","-fuzztime=2s","-parallel=1","-timeout=60s",".")
-Invoke-Go @("-C",$packageDir,"mod","tidy","-diff")
+
+$version = Invoke-Go @("version")
+if ($version -notmatch 'go1\.26\.1 ') { throw "Go 1.26.1 is required" }
+Invoke-Go @("-C",$packageDir,"test","-count=1","./...") | Out-Null
+Invoke-Go @("-C",$packageDir,"test","-race","-count=1","./...") | Out-Null
+Invoke-Go @("-C",$packageDir,"vet","./...") | Out-Null
+Invoke-Go @("-C",$packageDir,"test","-run=^$","-fuzz=FuzzWriteSnapshotFaultCombination","-fuzztime=2s","-parallel=1","-timeout=60s",".") | Out-Null
+Invoke-Go @("-C",$packageDir,"test","-run=^$","-fuzz=FuzzChildArtifactStatusDecoder","-fuzztime=2s","-parallel=1","-timeout=60s",".") | Out-Null
+Invoke-Go @("-C",$packageDir,"mod","tidy","-diff") | Out-Null
 Get-ChildItem (Join-Path $packageDir "testdata/fixtures") -Directory | ForEach-Object {
-    if (Test-Path (Join-Path $_.FullName "go.mod")) { Invoke-Go @("-C",$_.FullName,"mod","tidy","-diff") }
+    if (Test-Path (Join-Path $_.FullName "go.mod")) { Invoke-Go @("-C",$_.FullName,"mod","tidy","-diff") | Out-Null }
 }

@@ -12,6 +12,13 @@ identities, explicit child environments, and a fixed per-run snapshot leaf.
 Other hosts refuse before source execution or artifact creation. These are
 ordinary injected Go interfaces, not generated or sealed capabilities.
 
+Direct CLI use requires `-root`, `-expected-head`, `-go-bin`, `-git-bin`,
+`-scratch-root`, `-go-cache`, `-module-cache`, `-home`, and `-path`. Cache,
+module-cache, home, and the derived temporary directory must be descendants of
+the clean absolute scratch root; every PATH entry must be a clean absolute
+directory. Metadata contexts are limited to Linux/amd64, Linux/386, and
+Windows/amd64. This does not imply measurement support on each context.
+
 Run `sh tools/launch-tests.sh` on POSIX or
 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\launch-tests.ps1`
 on Windows. Each launcher requires an existing scratch parent (`RUNNER_TEMP`

@@ -101,13 +101,13 @@ func main() {
 
 func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, roots RootedFixtureFSOpener, runner CommandRunner, exports ExportDataOpener) int {
 	_ = stdin
-	set := flag.NewFlagSet("journalcoverageprototype", flag.ContinueOnError)
+	set := flag.NewFlagSet("journal-coverage-gate", flag.ContinueOnError)
 	set.SetOutput(stderr)
 	root := set.String("root", "", "actual package directory; required")
 	expectedHead := set.String("expected-head", "", "expected full 40-character Git HEAD; required")
 	goBin := set.String("go-bin", "", "absolute Go 1.26.1 executable; required")
 	gitBin := set.String("git-bin", "", "absolute Git executable; required")
-	tmpDir := set.String("scratch", "", "owned scratch directory; required")
+	scratchRoot := set.String("scratch-root", "", "caller-owned scratch root; required")
 	goCache := set.String("go-cache", "", "owned Go build cache; required")
 	moduleCache := set.String("module-cache", "", "owned Go module cache; required")
 	home := set.String("home", "", "owned child home directory; required")
@@ -119,20 +119,19 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, roots Root
 		return 2
 	}
 	if *root == "" || !fullCommitID(*expectedHead) || !filepath.IsAbs(*goBin) || !filepath.IsAbs(*gitBin) || set.NArg() != 0 || roots == nil || runner == nil || exports == nil {
-		_, _ = fmt.Fprintln(stderr, "usage: journal-coverage-gate -root PACKAGE -expected-head FULL40 -go-bin /absolute/go1.26.1 -git-bin /absolute/git -scratch DIR -go-cache DIR -module-cache DIR -home DIR -path PATH [-goos OS -goarch ARCH -tags TAGS]")
+		_, _ = fmt.Fprintln(stderr, "usage: journal-coverage-gate -root PACKAGE -expected-head FULL40 -go-bin /absolute/go1.26.1 -git-bin /absolute/git -scratch-root DIR -go-cache DIR -module-cache DIR -home DIR -path PATH [-goos OS -goarch ARCH -tags TAGS]")
 		return 2
 	}
-	for name, value := range map[string]string{"scratch": *tmpDir, "go-cache": *goCache, "module-cache": *moduleCache, "home": *home} {
-		if !filepath.IsAbs(value) {
-			_, _ = fmt.Fprintf(stderr, "absolute %s directory is required\n", name)
-			return 2
-		}
-	}
-	if *path == "" {
-		_, _ = fmt.Fprintln(stderr, "an explicit child PATH is required")
+	if err := validateCLIEnvironmentPaths(*scratchRoot, *goCache, *moduleCache, *home, *path); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	env := ExplicitChildEnvironment(*goos, *goarch, *tmpDir, *goCache, *moduleCache, *home, *path)
+	if !supportedMetadataContext(*goos, *goarch) {
+		_, _ = fmt.Fprintf(stderr, "unsupported metadata build context %s/%s\n", *goos, *goarch)
+		return 2
+	}
+	tmpDir := filepath.Join(*scratchRoot, "tmp")
+	env := ExplicitChildEnvironment(*goos, *goarch, tmpDir, *goCache, *moduleCache, *home, *path)
 	manifest, err := BuildManifest(*root, *expectedHead, *goBin, *gitBin, *goos, *goarch, splitTags(*tags), roots, runner, exports, env)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
@@ -145,6 +144,40 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, roots Root
 		return 1
 	}
 	return 0
+}
+
+func supportedMetadataContext(goos, goarch string) bool {
+	switch goos + "/" + goarch {
+	case "linux/amd64", "linux/386", "windows/amd64":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateCLIEnvironmentPaths(scratchRoot, goCache, moduleCache, home, path string) error {
+	if !filepath.IsAbs(scratchRoot) || filepath.Clean(scratchRoot) != scratchRoot {
+		return errors.New("scratch root must be a clean absolute path")
+	}
+	for name, value := range map[string]string{"go-cache": goCache, "module-cache": moduleCache, "home": home, "temporary directory": filepath.Join(scratchRoot, "tmp")} {
+		if !filepath.IsAbs(value) || filepath.Clean(value) != value {
+			return fmt.Errorf("%s must be a clean absolute path", name)
+		}
+		rel, err := filepath.Rel(scratchRoot, value)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("%s must be below the owned scratch root", name)
+		}
+	}
+	entries := filepath.SplitList(path)
+	if len(entries) == 0 {
+		return errors.New("an explicit child PATH is required")
+	}
+	for _, entry := range entries {
+		if entry == "" || !filepath.IsAbs(entry) || filepath.Clean(entry) != entry {
+			return errors.New("child PATH entries must be nonempty clean absolute paths")
+		}
+	}
+	return nil
 }
 
 func splitTags(s string) []string {
@@ -166,6 +199,9 @@ func BuildManifest(root, expectedHead, goBin, gitBin, goos, goarch string, tags 
 	abs := filepath.Clean(root)
 	if !fullCommitID(expectedHead) {
 		return Manifest{}, errors.New("expected head must be a full 40-character commit ID")
+	}
+	if !supportedMetadataContext(goos, goarch) {
+		return Manifest{}, fmt.Errorf("unsupported metadata build context %s/%s", goos, goarch)
 	}
 	if !filepath.IsAbs(goBin) || !filepath.IsAbs(gitBin) {
 		return Manifest{}, errors.New("go and git executables must be absolute paths")

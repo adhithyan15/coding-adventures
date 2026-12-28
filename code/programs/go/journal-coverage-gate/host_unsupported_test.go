@@ -12,11 +12,11 @@ import (
 func TestUnsupportedHostRefusesBeforeSourceReadOrArtifact(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	args := []string{
-		"-root", filepath.Join("testdata", "fixtures", "basic"),
+		"-root", filepath.Join("C:\\source", "package"),
 		"-expected-head", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		"-go-bin", filepath.Join("C:\\tools", "go.exe"),
 		"-git-bin", filepath.Join("C:\\tools", "git.exe"),
-		"-scratch", filepath.Join("C:\\scratch", "run"),
+		"-scratch-root", "C:\\scratch",
 		"-go-cache", filepath.Join("C:\\scratch", "cache"),
 		"-module-cache", filepath.Join("C:\\scratch", "modules"),
 		"-home", filepath.Join("C:\\scratch", "home"),
