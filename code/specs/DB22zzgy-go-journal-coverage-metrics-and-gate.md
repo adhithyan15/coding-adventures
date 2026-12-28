@@ -59,7 +59,46 @@ The reusable measurement core accepts these narrow contracts:
 1. **Rooted fixture inputs.** `RootedFixtureFS` is opened for the canonical, task-owned fixture root and accepts only the fixed flat allowlist of fixture names. Its `OpenRegular(name)` operation performs a root-relative no-follow open and verifies regular-file type on the opened handle. `os.Root` containment alone is insufficient because it may follow an in-root symlink. A check-then-open sequence using `Lstat` followed by an absolute `Open` is not an acceptable substitute. If a supported host lacks an atomic root-relative no-follow primitive, the adapter returns unsupported before reading a fixture or launching a process. The interface exposes only the exact-byte reads and sorted directory listing needed to bind source bytes and module identity; it does not grant recursive traversal or writes.
 2. **Process execution.** `CommandRunner` accepts a value command specification with an absolute executable, exact argv, canonical working directory, complete explicit environment, expected GOOS/GOARCH/tags, timeout, and separate stdout/stderr byte caps. Cap each stream at 4 MiB; timeout a metadata command after 2 minutes and a fixture test command after 5 minutes. The runner clones argv and environment inputs before launch. `CommandResult` separately records `Started`, `StartErr`, `ExitCode`, `Signal`, `TimedOut`, `Canceled`, `WaitErr`, `CleanupErr`, bounded stdout/stderr, and per-stream truncation flags. A nonzero exit is an exit status, not a transport error. Start, wait, and cleanup errors coexist without overwriting one another. A timeout, cancellation, signal, output truncation, or cleanup error invalidates the run. Core code in `BuildManifest`, `gitHead`, `gitClean`, `listExports`, and `runtimeVersion` uses this contract rather than constructing commands directly.
 3. **Export data.** `ExportDataOpener` opens only exact export paths reported by the pinned Go command. Its streaming reader is byte-bounded at 256 MiB per export, reports short/read/type-check failures, and closes every handle exactly once. Since `go/importer` may ignore `Close` errors, the wrapper records close status independently and the caller checks it after type checking. An export open, read, parse, size-limit, or close failure means no typed inventory.
-4. **Run artifact directory.** `ArtifactRunFactory` accepts a run ID of 1–64 ASCII letters, digits, or hyphens and creates one exclusive `0700` run directory relative to an owned scratch-root handle. It returns a handle bound to that new directory. It cannot create arbitrary directories, adopt an existing path, recursively clean a caller-owned path, or follow a symlink. Empty/oversized/path-containing IDs, collisions, mkdir failures, wrong-root paths, symlink leaves, and non-directory leaves fail before artifact creation.
+4. **Run artifact directory.** `ArtifactRunFactory` accepts a run ID of
+   1–64 ASCII letters, digits, or hyphens and creates one exclusive `0700`
+   run directory relative to a pinned parent-directory handle. On Linux,
+   `OpenParentRoot` validates the opened handle with `fstat`: it must be a
+   directory owned by the effective UID; owner read/write/search bits must
+   all be set; group and other write bits must be clear; and setuid, setgid,
+   and sticky bits must be clear. Group and other read/search bits are
+   allowed. The check is against the opened descriptor after the existing
+   pre-open/opened-identity comparison. Before every run creation, recheck
+   the same pinned parent descriptor with `fstat` and apply the same policy
+   before `mkdirat`.
+
+   After `mkdirat` and descriptor-relative no-follow `openat`, validate the
+   opened child descriptor with `fstat` before returning or transferring a
+   run handle. The child must be an effective-UID-owned directory with
+   ordinary permission bits exactly `0700` and no setuid, setgid, or sticky
+   bits. If the umask or filesystem yields another child mode, refuse rather
+   than chmod or accept it. If child open/stat/validation fails after
+   `mkdirat`, close an opened child descriptor exactly once, preserve the
+   primary and cleanup errors separately, leave the unverified name in place
+   for audit, and never adopt or transfer it. Do not delete or rename an
+   unverified path: `mkdirat` supplies no descriptor with which to prove
+   that a later-opened name is the directory it created.
+
+   These checks establish the owner and mode observed on the pinned parent
+   and opened child descriptors; they do not prove inode identity between
+   `mkdirat` and `openat`. They protect against other-UID writes only while
+   the host honors the observed mode bits. They do not defend against a
+   hostile same-UID process, privileged actor, or concurrent same-owner
+   permission/namespace mutation. The deployment must trust the same-UID
+   owner and host, and the implementation must not claim protection beyond
+   that boundary. ACLs, id-mapped mounts, network-filesystem behavior, and
+   user-namespace mappings are not independently enumerated by this
+   `fstat` mode policy. Empty/oversized/path-containing IDs, collisions,
+   `mkdirat`/open failures, wrong-root paths, symlink leaves, and
+   non-directory leaves fail closed. An unsafe parent mode or owner fails
+   before `mkdirat` and before command start. After a successful `mkdirat`,
+   a child open/stat/policy failure fails before returning a run handle,
+   transferring a child descriptor, creating a snapshot, or starting a
+   command; the unverified directory may remain for audit.
 5. **Snapshot writing and reading.** `SnapshotStore` is bound to the newly created run handle and creates one artifact by an exclusive relative name. The fixed ordering is create, encode/write, sync only after complete encode/write success, then close exactly once on every path. Keep the first encode/write/sync failure as the primary write error and retain close failure separately. A partial failed artifact may remain for audit but is invalid and is never deleted or reused as a pass. `SnapshotReader` is bound to the same run handle and exact artifact name; it performs a root-relative no-follow regular-file open, applies a 64 MiB byte limit, and rejects path traversal, symlinks, non-regular files, truncation, oversized data, or data that changes during validation. It cannot read another run's output.
 6. **Environment and CLI boundary.** A pure builder produces the entire child environment from explicit inputs. Only the native CLI adapter may obtain reviewed host values; reusable code does not call `os.Environ`, `os.Setenv`, or mutate process globals. Split `RunCLI(args, stdin, stdout, stderr, deps) int` from `main`, and keep `os.Exit` in `main` only. JSON encode, short-write, stderr, argument, and exit-selection failures are testable through passed streams. Native adapters are ordinary Go code, not generated, sealed, or sandboxed merely because interfaces exist. Before any production integration, prove every host effect crosses the injected contracts, including the generated fixture `TestMain` boundary; record any capability-generation or attenuation gap, and do not claim interface-based confinement as a security property.
 
