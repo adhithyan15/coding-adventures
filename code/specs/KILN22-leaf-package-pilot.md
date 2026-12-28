@@ -1081,6 +1081,7 @@ executes no head code, holds `actions: read`, reads those runs' reports and
 fails if they are not all clean.
 
 Every state change a pull request makes is printed in the job summary.
+§11, "Slice 5b, the history check", says exactly what is counted.
 
 ### 8.2 The marker
 
@@ -1108,14 +1109,17 @@ request:
    its own gate does not run, or drop one silently.
 3. States move one step per pull request. Removing a marker is its own change,
    and is refused for a package with a `property` or `fuzz` action (rule 12).
-   A move to `retired` is refused (`retire-unproven`) until the job of §8.1
-   exists (§11, slice 5a).
+   A move to `retired` is refused (`retire-unproven`) unless the history check
+   of §8.1 will judge the same change: head's `ci.yml` wires it (rule 6). A
+   move to `retired` that also changes `.github/**` is refused
+   (`retire-with-workflow-change`).
 4. `retired` with a `BUILD*` file fails. Any other state without one fails.
 5. A marker naming a directory with no `package.json`, or a package with no
    replayable declarations, fails as stale.
 6. While any marker exists, `ci.yml` must define the `kiln-pilot` job, list it
    in `ci-gate`'s `needs`, give it no `if:`, and require its result to be
-   exactly `success`.
+   exactly `success`. The same holds for the history job, whose whole text is
+   fixed (§11, slice 5b).
 
 And it reads **base's declarations** as well as head's:
 
@@ -1763,6 +1767,81 @@ before. The gate needed no change for the state itself (§9.1).
    it, so deleting it alone fails `declared-file-missing`), move the marker to
    `retired`, remove the `ci-package-durations.json` entry, and show the build
    tool's change detection behaves (§8.3).
+
+#### Slice 5b, the history check
+
+The retirement is two pull requests. The first, described here, adds the check
+and lets it lift `retire-unproven`. The second retires lz77.
+
+**The evidence is the reports of past runs.** Nothing is committed. The check
+asks the CI service for runs of `.github/workflows/ci.yml`, event `push` or
+`schedule`, branch `main`, head repository this repository, and reads each
+run's jobs and its `kiln-pilot-report-<runner>` artifacts. A `pull_request` or
+`workflow_dispatch` run is never evidence. A record file in the repository was
+rejected: any self-merged pull request could write it.
+
+**The job.** The job id is `kiln-history` and its name is `kiln-pilot-history`.
+(The id differs from §8.1's name because the base validator of slice 5a reads
+any "CI gate" line holding both `kiln-pilot` and `.result` as a misuse of the
+pilot's result, so it would refuse the pull request that adds the job.) It has
+no `if:`, holds `contents: read` and `actions: read`, checks out head as data
+and base, builds Kiln from base, and runs `kiln pilot history`. It runs no head
+code. Its whole text is fixed, like the calling job's (§8.2 rule 6), so
+changing it takes two pull requests. "CI gate" requires `success`. When no
+marker moves to `retired` it asks the service nothing and passes. While base
+has no history check, the job passes, because that base's validator refuses
+every retirement.
+
+**What one run says about one host.** The hosts are `ubuntu-latest`,
+`windows-2025` and `macos-latest`; all three are required. A run is a
+*comparison* for a host if its pilot job for that host reached the gate step.
+A run whose job was never created, was skipped, or stopped before the gate
+step compared nothing: it neither counts nor breaks the count. A comparison is
+**clean** only if all of this holds, and is **unclean** otherwise:
+
+- the job's conclusion is `success`, and it ran the gate in one attempt only
+  (a re-run could replace an earlier finding);
+- the run holds at least one unexpired report of that name, and every one is a
+  readable `kiln-pilot-gate-report/1` for the run's own commit and the host's
+  OS, not a bootstrap, passed, with no failures;
+- it lists the package once, in state `native`, with Kiln passed, the
+  comparison run and `findings` an empty list.
+
+**The verdict.** For each host, walking runs newest first: every comparison is
+clean until the count reaches **at least 20** and the oldest and newest of the
+counted runs are **at least 7 days** apart (by the run's creation time). An
+unclean comparison before that fails: a finding is "unresolved" until 20 clean
+comparisons over 7 days follow it. The newest comparison is **at most 72 hours
+old**, so that a pilot that stopped running proves nothing. Shadow runs are not
+counted (a shadow report is unclean), so the count starts at the native move.
+Runs of the commit under judgement are left out.
+
+**Fail closed.** Any request that fails, any answer that does not parse, a list
+out of order, a list that ends first, or more than 2,500 runs looked at is
+"not proven". So is a missing token.
+
+**Cost.** One request per run looked at, plus the reports. `macos-latest`
+runs only on the daily schedule, so push runs are asked for only while Linux or
+Windows is undecided. About 700 requests today, against the job token's 1,000
+an hour; over that the check fails and is re-run later.
+
+**How `validate` and the job meet.** The validator runs in the pilot's job,
+which has no `actions: read`. It accepts a move to `retired` only when head's
+`ci.yml` wires the history job exactly, and "CI gate" then needs both. In the
+history job the same rule is decided by the evidence itself. Without either,
+it refuses. `gate` removal rules cover the history command's source.
+
+**Not held by this.** The report is written on a machine that has run `main`'s
+package code, which can alter it (§5.4). Someone with write access can delete
+runs, and with them their findings. The check does not ask whether the package
+or Kiln changed during the counted runs. As §5.4 says, a pull request can still
+edit "CI gate" itself, and an earlier one can weaken `main`.
+
+**Negative controls** (tests on a fake service): 19 clean runs; 20 runs inside
+7 days; a finding, a failed job or a missing, expired or foreign report among
+them; a re-run; a stale newest run; one host missing; any failed request; no
+token; a retirement that also edits `.github/`; the history job removed,
+edited or dropped from "CI gate".
 
 ### Slice 6: records, then skips
 
