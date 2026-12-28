@@ -1,0 +1,28 @@
+test_complete_valid_protocol_and_per_call_units (test_audit_rows.AuditTests.test_complete_valid_protocol_and_per_call_units) ... ok
+test_sample_identity_includes_text_and_has_no_compile_text (test_audit_rows.AuditTests.test_sample_identity_includes_text_and_has_no_compile_text) ... ok
+test_semantic_and_instruction_faults_are_refused (test_audit_rows.AuditTests.test_semantic_and_instruction_faults_are_refused) ... FAIL
+test_truncation_duplicate_and_wrong_envelope_are_refused (test_audit_rows.AuditTests.test_truncation_duplicate_and_wrong_envelope_are_refused) ... ok
+test_unknown_backend_api_case_and_numeric_faults_are_refused (test_audit_rows.AuditTests.test_unknown_backend_api_case_and_numeric_faults_are_refused) ... FAIL
+
+======================================================================
+FAIL: test_semantic_and_instruction_faults_are_refused (test_audit_rows.AuditTests.test_semantic_and_instruction_faults_are_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/safex-research/cpu-kernel-probe/singleton-view-native-20261228/test_audit_rows.py", line 140, in test_semantic_and_instruction_faults_are_refused
+    with self.assertRaises(ValueError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_unknown_backend_api_case_and_numeric_faults_are_refused (test_audit_rows.AuditTests.test_unknown_backend_api_case_and_numeric_faults_are_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/safex-research/cpu-kernel-probe/singleton-view-native-20261228/test_audit_rows.py", line 165, in test_unknown_backend_api_case_and_numeric_faults_are_refused
+    with self.assertRaises(ValueError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.004s
+
+FAILED (failures=2)
