@@ -16,6 +16,9 @@ RCG_STRICT=1 cargo test -q -p gf256 --test runtime_capability
 # the faulted behaviour, so a fault that a 2^24-case law cannot see is not run
 # to completion).
 cargo run -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check gf256
+# CI-S16 at package level (issue #21974): no allowlisted monkey patches
+# remain in this package, and this scoped run keeps it that way.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/gf256
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p gf256 --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=or-for-xor WARRANT_EVIDENCE_FILTER=/exhaustive/add_matches_xor_model python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p gf256 --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=wrapping-sub WARRANT_EVIDENCE_FILTER=/exhaustive/subtract_matches_xor_model python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p gf256 --test warrant_evidence

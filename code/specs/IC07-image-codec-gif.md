@@ -107,6 +107,18 @@ When decoding to an RGBA pixel buffer:
 - If a Graphic Control Extension sets the transparent index to `t`, then
   pixel with palette index `t` produces `(R[t], G[t], B[t], 0)` (fully transparent)
 - All other pixels are fully opaque
+- An index the table does not have, including every index when there is
+  neither a local nor a global table, produces `(0, 0, 0, 255)`, opaque black.
+  The transparent index stays transparent wherever it points.
+
+The last rule follows what browsers render. Chromium decodes GIF with Skia's
+`SkWuffsCodec`, and Wuffs (`std/gif/decode_gif.wuffs`) sets every palette
+slot the file does not define to opaque black; it does not enable
+`QUIRK_REJECT_EMPTY_PALETTE`. Pillow 13.0.0 gives the same pixel, and
+Pillow and giflib 5.2.2 accept both files. Firefox (`nsGIFDecoder2`) differs:
+it masks the index to the table's bit depth (widened, when needed, to cover
+the transparent index), so without that widening it wraps to an earlier entry.
+We follow Chromium.
 
 ---
 
@@ -167,57 +179,106 @@ The code table is pre-initialized with `CLEAR_CODE` single-byte entries:
 
 After initialization, the next available code is `first_dynamic_code`.
 
-### 7.4 Encoder algorithm
+### 7.4 Code width
+
+GIF89a (Appendix F) starts at `lzw_minimum_code_size + 1` bits and adds one
+bit as soon as the table reaches a size the current width cannot express,
+up to a maximum of 12 bits. The **decoder's** table defines the width, because
+both sides must agree on the width of every code in the stream.
+
+Let `next_code` be the decoder's next free table slot *before* it reads a code.
+Then that code is
+
+```
+width = min(12, bit_length(next_code))
+```
+
+wide. Equivalently: after adding an entry, when `next_code` reaches
+`1 << code_size` and `code_size < 12`, increment `code_size`.
+
+Count the codes after a CLEAR from `k = 1` (the first literal). The decoder
+adds no entry for `k = 1` and one entry for each later code, so before reading
+code `k` its `next_code` is `first_dynamic_code + max(0, k - 2)`, capped at
+4096. The same formula gives the width of the CLEAR or EOI that ends the run.
+
+For `lzw_minimum_code_size = 2` (`first_dynamic_code = 6`):
+
+| k (code after CLEAR) | 1 | 2 | 3 | 4 | 5 | ... | 11 | 12 |
+|----------------------|---|---|---|---|---|-----|----|----|
+| `next_code` before   | 6 | 6 | 7 | 8 | 9 | ... | 15 | 16 |
+| width in bits        | 3 | 3 | 3 | 4 | 4 | ... | 4  | 5  |
+
+**The encoder is one entry ahead.** It adds an entry right after emitting a
+code, but the decoder can only add the matching entry after reading the *next*
+code. So the encoder widens when *its own* `next_code` **exceeds**
+`1 << code_size`, not when it reaches it.
+
+There is one catch at the end of the stream. The last data code adds no entry
+in the encoder, yet the decoder still adds one when it reads it (unless it was
+the only code since CLEAR). Before writing EOI the encoder must therefore widen
+if its `next_code >= 1 << code_size` (and `code_size < 12`).
+
+**Table full.** The table holds 4096 entries (codes 0..4095). Once
+`next_code = 4096` the decoder adds nothing more and keeps reading 12-bit
+codes until it sees CLEAR or EOI; an encoder may keep using a full table
+("deferred clear code"), so a decoder must accept that. This package's encoder
+does not defer: at its next mismatch it emits the pending code and then CLEAR,
+both 12 bits wide, and starts over.
+
+### 7.5 Encoder algorithm
 
 ```
 Initialize code table (CLEAR_CODE single-byte entries)
-Emit CLEAR_CODE
 code_size = lzw_minimum_code_size + 1
-code_table_max = 2^code_size - 1
+next_code = first_dynamic_code
+Emit CLEAR_CODE
 
+current_prefix = empty
 For each pixel p in the input:
-  If (current_prefix + p) is in the code table:
+  If current_prefix is empty:
+    current_prefix = {p}
+  Else if (current_prefix + p) is in the code table:
     current_prefix = (current_prefix + p)
   Else:
     Emit code for current_prefix
-    Add (current_prefix + p) to code table at next available code
-    If next_code > code_table_max:
-      If code_table_max < 4095:
+    If next_code < 4096:
+      Add (current_prefix + p) to the table at next_code
+      next_code += 1
+      If next_code > (1 << code_size) and code_size < 12:
         code_size += 1
-        code_table_max = 2^code_size - 1
-      Else:
-        Emit CLEAR_CODE
-        Reset code table to initial state
-        code_size = lzw_minimum_code_size + 1
+    Else:                                  # table full
+      Emit CLEAR_CODE
+      Reset code table, next_code and code_size
     current_prefix = {p}
 
-Emit code for current_prefix
+If current_prefix is not empty:
+  Emit code for current_prefix
+  If next_code >= (1 << code_size) and code_size < 12:
+    code_size += 1                         # for EOI
 Emit EOI_CODE
 ```
 
-Maximum table size: 4096 entries (12-bit codes). When the table is full,
-the encoder emits CLEAR_CODE and resets (table-full strategy).
-
-### 7.5 Decoder algorithm
+### 7.5.1 Decoder algorithm
 
 ```
 Initialize code table (CLEAR_CODE single-byte entries)
 code_size = lzw_minimum_code_size + 1
 next_code = first_dynamic_code
 
-Read first code; must be CLEAR_CODE → ignore and read next code
-prev_code = first non-CLEAR code
-Output code_table[prev_code]
+Read first code; must be CLEAR_CODE
+prev_code = none
 
 Loop:
-  Read code
+  Read code (code_size bits)
   If code == EOI_CODE: stop
   If code == CLEAR_CODE:
-    Reset code table
-    code_size = lzw_minimum_code_size + 1
-    next_code = first_dynamic_code
-    prev_code = read next code
-    Output code_table[prev_code]
+    Reset code table, next_code and code_size
+    prev_code = none
+    Continue
+  If prev_code is none:                    # first code of a run
+    code must be a literal (< CLEAR_CODE)
+    Output code_table[code]
+    prev_code = code
     Continue
 
   If code < next_code:
@@ -228,12 +289,22 @@ Loop:
     Error: invalid code
 
   Output entry
-  code_table[next_code] = code_table[prev_code] + [entry[0]]
-  next_code += 1
-  if next_code > 2^code_size and code_size < 12:
-    code_size += 1
+  If next_code < 4096:
+    code_table[next_code] = code_table[prev_code] + [entry[0]]
+    next_code += 1
+    If next_code == (1 << code_size) and code_size < 12:
+      code_size += 1
   prev_code = code
 ```
+
+A code is read only when all of its bits are present. The bits left over at
+the end of the data are ignored, never padded into a code, so a truncated
+stream cannot yield pixels that are not in the file. A stream that stops
+without EOI is still accepted if it has filled the image.
+
+A CLEAR may follow a CLEAR (at the start of the stream or later). It resets the
+already empty table and outputs nothing; Pillow and giflib accept such streams.
+The first code that is not CLEAR or EOI must be a literal.
 
 ### 7.6 Bit packing
 
@@ -354,32 +425,67 @@ Phase 2 (future): add `decode_gif_animated()` returning `Vec<(PixelContainer, Du
 ## 11. API
 
 ```rust
-/// Image codec implementing `paint_instructions::ImageCodec`.
-pub struct GifCodec;
+pub const MAX_PIXELS: usize = 4096 * 4096;   // decoder only: frame and canvas
+pub const MAX_DIMENSION: u32 = 65535;        // GIF's 16-bit sides
+pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 
-impl ImageCodec for GifCodec {
-    fn mime_type(&self) -> &'static str { "image/gif" }
-    fn encode(&self, pixels: &PixelContainer) -> Vec<u8> { encode_gif(pixels) }
-    fn decode(&self, bytes: &[u8]) -> Result<PixelContainer, String> { decode_gif(bytes) }
-}
+/// Every value is legal; 0 refuses everything.
+pub struct DecodeLimits { pub max_input_bytes: usize, pub max_pixels: usize }
 
-/// Encode a PixelContainer as a static GIF87a file.
-///
-/// The encoder quantizes the RGBA input to a 256-color palette (median cut or
-/// simple histogram) and writes a single-frame non-interlaced GIF87a.
-/// If the input has fully transparent pixels, a GIF89a Graphic Control
-/// Extension is emitted with the transparent color index.
-///
-/// Output: a complete GIF byte stream starting with "GIF87a" or "GIF89a".
+pub fn try_decode_gif_with_limits(bytes: &[u8], limits: &DecodeLimits)
+    -> Result<PixelContainer, GifDecodeError>;
+/// Also the work done: LZW codes read, and quantizer pixel visits.
+pub fn try_decode_gif_counting(bytes: &[u8], limits: &DecodeLimits)
+    -> Result<(PixelContainer, u64), GifDecodeError>;
+pub fn try_encode_gif_counting(pixels: &PixelContainer)
+    -> Result<(Vec<u8>, u64), GifEncodeError>;
+
+/// A static GIF87a, or GIF89a when a pixel has alpha < 128.
+pub fn try_encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError>;
+
+/// The first (only) frame, composed onto the canvas, as RGBA8.
+pub fn try_decode_gif(bytes: &[u8]) -> Result<PixelContainer, GifDecodeError>;
+
+/// Older signatures, delegating to the two above. `encode_gif` yields an
+/// empty `Vec` (not a GIF file) for a refused image and loses the reason;
+/// `decode_gif` gives the error's `Display` text.
 pub fn encode_gif(pixels: &PixelContainer) -> Vec<u8>;
-
-/// Decode a GIF87a or GIF89a byte stream into a PixelContainer.
-///
-/// Returns the first (or only) frame as an RGBA8 image.
-/// Transparent pixels (via GCE) are given alpha = 0.
-/// Returns Err for animated GIFs, malformed data, or invalid LZW codes.
 pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, String>;
+
+/// `ImageCodec` behaves as the two older functions: the trait has no encode
+/// error channel, which is a defect of the trait (#23333), not fixed here.
+pub struct GifCodec;
 ```
+
+### 11.0 Canvas and strictness
+
+* The canvas is `max(screen, left + width)` by `max(screen, top + height)`,
+  as browsers and Pillow do. Pixels outside the frame are transparent.
+  Both the frame and the canvas are limited to `MAX_PIXELS`, checked before
+  any allocation.
+* A frame with width or height 0 is refused (Pillow 13.0.0 and giflib 5.2.2
+  refuse it too).
+* A palette index past the color table is opaque black (§5.3).
+* A Graphic Control Extension is exactly one 4-byte block and a terminator
+  (§8.1), as in Chromium (Wuffs `decode_gc` reports "bad graphic control"
+  otherwise). Others are looser: Firefox skips an empty one and ignores bytes
+  past the fourth; Pillow 13.0.0 and giflib 5.2.2 accept a 5-byte block, and
+  giflib a 3-byte one. We follow Chromium.
+
+Files that two decoders could read differently (CWE-436), checked against
+Wuffs `std/gif/decode_gif.wuffs`, which Chromium decodes GIF with:
+
+| In the file | This decoder | Wuffs |
+|-------------|--------------|-------|
+| bytes after the trailer | ignored | ignored |
+| two Graphic Controls before the image | the later one counts | the same |
+| Graphic Control, Plain Text, image | the control applies to the image | the same |
+| local color table shorter than the global one | missing slots are opaque black | the same |
+| a second image | `Animated` (§10) | animates it |
+| an introducer other than `0x21`, `0x2C`, `0x3B` | `UnknownBlock` | ends the file |
+
+The last two differ on purpose: this decoder refuses, and never shows a
+different picture.
 
 ### 11.1 Encoder algorithm (Phase 1)
 
@@ -392,22 +498,61 @@ For the encoder, a simple palette quantization is acceptable in Phase 1:
    approach is acceptable; quality can be improved later.
 4. Find the smallest `lzw_minimum_code_size` such that `2^n >= palette_size`
    (minimum 2).
-5. Map each pixel to its closest palette index.
+5. Map each transparent pixel to the reserved transparent slot, and each
+   opaque pixel to its closest **opaque** palette entry (never that slot).
 6. Write GIF header, LSD, GCT, optional GCE (if any fully transparent pixel),
    Image Descriptor, LZW data, Trailer.
 
 ### 11.2 Error cases
 
-| Condition | Error message |
-|-----------|---------------|
-| Not a GIF (`!= "GIF"`) | `"GIF: not a GIF file"` |
-| Invalid version | `"GIF: unknown version (expected 87a or 89a)"` |
-| Truncated header/LSD | `"GIF: truncated header"` |
-| No image in file | `"GIF: no image found"` |
-| Animated GIF | `"GIF: animated GIF not supported"` |
-| LZW decode error | `"GIF: LZW error: <details>"` |
-| Invalid sub-block | `"GIF: invalid sub-block"` |
-| Image exceeds canvas | `"GIF: image data exceeds canvas bounds"` |
+`try_encode_gif`, checked in this order:
+
+| `GifEncodeError` | Condition |
+|------------------|-----------|
+| `ZeroDimension` | width or height is 0 |
+| `DimensionTooLarge` | width or height over 65535 |
+| `DataLength` | `data.len() != width * height * 4` (compared as `u64`) |
+| `OutOfMemory` | a working or output buffer is refused |
+| `Internal` | an invariant of the encoder did not hold |
+
+The encoder refuses only what GIF cannot hold. `MAX_PIXELS` is the decoder's
+budget against hostile files and is not applied: the caller already holds the
+pixels, and older callers of `encode_gif` rely on large images being written.
+So the encoder can produce a valid GIF that `try_decode_gif` declines.
+
+`OutOfMemory` and `Internal` come after these: the allocator refused a buffer
+whose size follows the image (`try_reserve`; only the palette, the median-cut
+bucket list of at most 256 entries and the code tables, whose bounds are
+fixed, are allocated infallibly), or a check inside
+the encoder did not hold, which is a bug in it. The decoder has `Internal`
+with the same meaning.
+
+**Encoder memory.** Peak working heap, output included, is at most
+`3 * data.len() + 256 KiB` (`tests/cwe_heap_encode.rs` measures it).
+
+`try_decode_gif`:
+
+| `GifDecodeError` | Condition |
+|------------------|-----------|
+| `InputTooLarge` | longer than `max_input_bytes`, checked first |
+| `OutOfMemory` | the allocator refused a buffer (`try_reserve`); no abort |
+| `Internal` | an invariant of the decoder did not hold (a bug, not the input) |
+| `TooShort` | fewer than 6 bytes |
+| `NotGif` / `UnknownVersion` | bad signature or version |
+| `TruncatedHeader` | Logical Screen Descriptor cut off |
+| `UnexpectedEnd` | a table, block or sub-block runs past the data, or no trailer |
+| `GraphicControl` | malformed Graphic Control Extension |
+| `Animated` | a second image |
+| `ZeroDimension` | frame with no pixels |
+| `TooManyPixels` | frame or canvas over `max_pixels` |
+| `ShortImage` | data ends before the image is full |
+| `Lzw` | invalid code size, first code or code, or too many pixels |
+| `UnknownBlock` | introducer other than `0x21`, `0x2C`, `0x3B` |
+| `NoImage` | trailer before any image |
+
+The formal contract is [image-codec-gif.warrant](image-codec-gif.warrant).
+The weakness classes and their exploit tests are declared in
+[image-codec-gif.hardening.json](image-codec-gif.hardening.json).
 
 ---
 
@@ -418,11 +563,11 @@ image-codec-gif/
   Cargo.toml      (deps: pixel-container, paint-instructions; no lzw dep — GIF LZW inline)
   BUILD
   README.md
-  CHANGELOG.md
+  CHANGELOG.d/
   src/
-    lib.rs          GifCodec, encode_gif, decode_gif, VERSION
+    lib.rs          GifCodec, encode_gif, decode_gif, VERSION, limits
     lzw.rs          GIF-variant LZW encoder + decoder (NOT the generic CMP03 crate)
-    palette.rs      Palette quantization (exact match + median-cut fallback)
+    error.rs        GifEncodeError, GifDecodeError, LzwError
     decoder.rs      GIF file parser: header, LSD, GCT, blocks, extensions, image data
     encoder.rs      GIF file writer: header, LSD, GCT, GCE (if transparent), image data
 ```
@@ -456,6 +601,9 @@ image-codec-gif/
 | `decode_truncated` | Data cut off in middle of image → Err |
 | `lzw_encode_decode_simple` | LZW round-trip for small sequences |
 | `lzw_code_size_grows` | Verify code width grows at correct threshold |
+| `lzw_width_reference` | Property: every code's width equals the §7.4 formula (mcs 2..8, CLEAR, table full) |
+| `interop_decode_fixtures` | Streams from independent encoders crossing 9, 10, 11, 12 bits and table-full decode exactly |
+| `interop_encoder_output` | Encoder output is read exactly by independent decoders over the same range |
 | `lzw_clear_code_resets` | CLEAR_CODE mid-stream resets and continues correctly |
 | `palette_exact_256` | 256 distinct colors → exact palette, no quantization |
 | `palette_overflow_quantizes` | >256 colors → quantization applied, round-trip close |

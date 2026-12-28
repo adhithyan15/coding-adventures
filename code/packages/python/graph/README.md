@@ -35,7 +35,22 @@ print(shortest_path(g, "London", "Berlin"))
 # Minimum spanning tree
 for u, v, w in minimum_spanning_tree(g):
     print(f"  {u} — {v}  ({w})")
+
+# Minimum spanning forest covers disconnected graphs and isolates.
+from graph import minimum_spanning_forest
+forest = minimum_spanning_forest(g)
+print(forest.total_weight, forest.components)
 ```
+
+`minimum_spanning_forest` returns an immutable `MinimumSpanningForest` with
+`edges` ordered by weight and endpoint key `(module, qualified type name,
+repr)`, all connected `components` (including isolated nodes), and a finite
+`total_weight`. Distinct nodes with identical endpoint keys do not have a
+universal tie order. Self-loops are ignored after weight validation. Finite
+negative weights are supported; non-finite or non-convertible stored weights
+and totals that overflow binary64 raise `ValueError`. The existing
+`minimum_spanning_tree` remains connected-only and raises `ValueError` when no
+spanning tree exists.
 
 ## Internal representations
 
@@ -69,9 +84,9 @@ canonical `weight` edge property.
 
 The Python graph container preserves its existing numeric storage behavior:
 edges can store finite negative weights, NaN, or infinity. Finite negative
-weights remain useful to `minimum_spanning_tree`, which uses Kruskal's
-algorithm. Non-finite MST behavior is unchanged and not defined by this
-profile.
+weights remain useful to the Kruskal spanning algorithms. Both MST APIs
+preflight all observable edge weights and reject non-finite or
+non-binary64-representable values with `ValueError` before selection.
 
 `shortest_path` has a stricter precondition. It scans all graph adjacencies
 before doing a search, including disconnected components and self-loops. Every
@@ -92,12 +107,9 @@ precedence over those query outcomes.
 This validation is read-only. It adds a full graph scan even for a same-node
 query: O(V + E) time and O(V) temporary space for an adjacency list, or O(V²)
 time and O(V) temporary space for an adjacency matrix. Path-sum arithmetic is
-still binary64 and can overflow even when each edge weight is finite. The
-adjacency-matrix representation also uses zero to mean “no edge,” so it cannot
-currently represent zero-weight edges; the adjacency-list representation can.
-Matrix `Graph.edges()` also currently omits diagonal self-loops. The
-shortest-path preflight reads each node's adjacency so it still rejects an
-invalid self-loop; `edges()` parity remains a separate representation gap.
+still binary64 and can overflow even when each edge weight is finite. The adjacency-matrix representation stores edge presence separately from
+weights, so zero-weight edges work in either representation. Matrix edge
+enumeration includes each self-loop once, matching the adjacency-list view.
 
 ## Where it fits
 
