@@ -168,6 +168,13 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/board-vm-device/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-protocol/CHANGELOG.md": 1,
   "code/packages/ruby/board_vm/CHANGELOG.md": 1,
+  // Board VM transport crates, sharded before their fault-test entries; each
+  // held one section at migration.
+  "code/packages/rust/board-vm-client/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-loopback/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-tcp-server/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-uno-r4-uart/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-uno-r4-usb-cdc/CHANGELOG.md": 0,
   // Board VM board crates, started sharded with their first entry.
   "code/packages/rust/board-vm-esp32/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-pico/CHANGELOG.md": 0,

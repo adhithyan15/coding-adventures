@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - **Build uses the pinned toolchain.** `BUILD` and `BUILD_windows` call
