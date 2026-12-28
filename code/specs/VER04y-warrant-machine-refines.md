@@ -1119,7 +1119,7 @@ is what the code does.
 | `tcb.bitblast.encoding-correct` | the AIG and Tseitin encoding preserves meaning | existing, open; **here narrowed** by the differential of VER04w 13 |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline | existing |
 | `tcb.warrant.lowering-agrees` | the lowering of this document (aggregates, wiring, `DomainBackend`) computes what the evaluator computes | **proposed** (agreement argument of VER04w 8.3, extended to aggregates by the differential of section 14) |
-| `gate.isa-model.warrant-matches-rust` | the Warrant ISA machine equals the Rust `ingot4_isa` model on the lock-step corpus | tested (`warrant-machine/tests/ingot4.rs`, 11.4) |
+| `gate.isa-model.warrant-matches-rust` | the Warrant ISA machine equals the Rust `ingot4_isa` model on the lock-step corpus | proposed (id, unsigned); evidence: tested (`warrant-machine/tests/ingot4.rs`), `exhaustive` on the footprints of 11.4 |
 | `gate.isa-model.matches-oracles` | the ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` | existing |
 
 **`gate.isa-model.rust-not-warrant` (VER18:1329) is not retired by this
@@ -1332,19 +1332,17 @@ other sixteen are slice 7.
 a two-byte instruction latches the first byte into `ir` and executes at the second
 clock. Its fields are the same ISA fields, with the stack under the netlist's names
 `e0..e2`, plus `phase` and `ir`. It is written the same way, one model per
-next-state field, over a **current byte** `cur = if s.phase then s.ir else e.rom`
-and calling the shared helpers above:
+next-state field. In phase 0 it decodes `e.rom`; in phase 1 it decodes the latch `ir` and
+takes `e.rom` as the operand:
 
 ```text
-  model cur(s: UState, e: UIn) -> Bits<8> = if s.phase then s.ir else e.rom
   model u_acc(s: UState, e: UIn) -> Nib =
-    if s.halted then s.acc
-    else if s.phase then ...                                  -- clock 2 of a two-byte instruction
-    else if hi(cur(s, e)) == bits<4>(8)
-      then extract<3,0>(add5(s.acc, reg_read(s.r0, ..., s.r15, lo(cur(s, e))), s.cy))
-    else s.acc
+    if s.halted or s.phase then s.acc            -- no two-byte instruction writes ACC
+    else if hi(e.rom) == bits<4>(8)
+      then extract<3,0>(add5(s.acc, u_reg_read(s.r0, ..., s.r15, lo(e.rom)), s.cy))
+    else s.acc                                   -- (the other arms)
   model fetch_only(s: UState, e: UIn) -> Bool = not s.phase and two_byte(e.rom)
-  model u_phase(s: UState, e: UIn) -> Bool = if s.halted then s.phase else fetch_only(s, e)
+  model u_phase(s: UState, e: UIn) -> Bool = not s.halted and fetch_only(s, e)
   model u_ir(s: UState, e: UIn) -> Bits<8> = if not s.halted and fetch_only(s, e) then e.rom else s.ir
   -- ... one model per field; u_step assembles UState(...)
 
@@ -1427,9 +1425,10 @@ The rows the claim produces: `step/inv/base`, `step/inv/step`, `step/init`,
 at `refine` (c) for the first `JMS` followed by `BBL`, the same fault `tests/cpu.rs`
 plants today. The wiring check also refuses `s.e0` read twice (W0816).
 
-**The label** is that of 7.5 with the `shared` suffix: the claim covers sequencing,
-latching and stack rotation; the semantics of `add5`, `reg_read`, `hi`, `lo` rest on
-the lock-step test (tested), and the `out` is the micro-architecture's own.
+**The label** is that of 7.5 with the `shared` suffix, and the suffix lists only the models
+both `step`s call (`add5`, `carry_bit`, `hi`, `jcn_any`, `lo`, `two_byte`). It under-reports
+what the claim takes on trust: the one-byte arms of the two machines are also the same text
+(11.4, item 1). The `out` is the micro-architecture's own.
 
 ### 11.4 As built (slice 7)
 
@@ -1438,15 +1437,29 @@ The document is `code/specs/hardware/ingot4-isa.warrant`; its receipt is
 `warrant-machine check` (in `warrant-machine`'s BUILD) and by
 `warrant-machine/tests/ingot4.rs`. The four rows `step/inv/base`, `step/inv/step`,
 `step/init` and `step/refine` are `checked` under the default budgets of section 9 (the
-`refine` miter has 5,676 AND nodes of 8,192; `gen` takes about 1 s in a release build).
+`refine` miter has 5,993 AND nodes of 8,192; `gen` takes about 1 s in a release build). The
+build tool registers the two files as repository inputs of `warrant-machine`.
+
+**What the claim establishes, and what it does not.** It establishes phase sequencing, `IR`
+latching, the `PC` advancing by one per byte, the `JCN` page, `TEST` sampled at clock 2, push,
+pop and the stack rotation, the fetch-address outputs and the halted hold. It establishes
+**nothing about one-byte datapath semantics**: those rest on the lock-step test.
 
 Where this differs from the sketch above:
 
-1. **Shared text.** The label names nine models: `add5`, `carry_bit`, `hi`, `jcn_any`,
-   `jcn_taken`, `lo`, `reg_read`, `sub5`, `two_byte`. Their meaning rests on the lock-step
-   test (tested), not on the claim.
-2. **A halted micro-architecture holds `phase` and `ir`**, as PF46d section 5 says; the
-   sketch cleared `phase` and could load `ir`. The snippet of 11.3 is updated.
+1. **Shared text.** The `u_acc` and `u_cy` arms are the `isa_acc` and `isa_cy` arms with
+   `e.rom` for `e.b1` and the phase in the guard, and so are the `XCH` and `FIM` arms of the
+   registers. Both sides also call `add5`, `carry_bit`, `hi`, `jcn_any`, `lo` and `two_byte`,
+   which the label names. The micro-architecture has its own register read (`u_reg_read`, four
+   levels of multiplexers), `SUB` (`u_sub5`, the adder; `sub5` is arithmetic) and `JCN`
+   condition (`u_jcn_taken`, as PF46d 4.3 builds it), and a broken point in any of the three,
+   on either side, is refuted.
+2. **A halted micro-architecture clears `phase` and holds `ir`.** PF46d contradicts itself
+   here: 4.2 gates `next_phase` with `run`, so `phase` reads 0 after a halted clock, while the
+   prose of 5 says `IR` and `phase` hold. The netlist (`ingot4-netlist/src/top.rs`) does what
+   4.2 says, and so does this document; #20812, which binds the netlist to the claim, will
+   rely on it. A halted state with `phase` set is not reachable from reset (`HLT` executes in
+   phase 0). `ir` is written only while running, which the sketch did not say.
 3. **The tests live in `warrant-machine`**, with `ingot4-isa` as a development dependency,
    not in `ingot4-proofs`.
 4. **The lazy construction of controls** that note 5 of 7.5 asked for before Ingot-4 was not
@@ -1457,19 +1470,30 @@ bound of slice 7: 48):
 
 | model | ISA | micro-architecture |
 |---|---|---|
-| `pc` | 17 | 17 |
-| `acc` | 29 | 29 |
-| `cy` | 26 | 26 |
+| `pc` | 17 | 16 |
+| `acc` | 29 | 22 |
+| `cy` | 26 | 19 |
 | `r0` to `r15`, each | 10 | 11 |
 | the three stack slots, each | 8 | 8 |
 | `sp` | 9 | 9 |
 | `halted` | 4 | 6 |
 | `phase`, `ir` | none | 12, 13 |
-| **the whole `step`** | **32** | **32** |
+| **the whole `step`** | **32** | **25** |
 
-**Lock-step** (tested): all 256 first bytes, second bytes `00`, `FF` and `5A`, both `TEST`
-values, over every `sp` (3 included), halted or not, three classes of `acc`, both `CY` and
-six `pc` edges, plus 20,000 seeded random cases. The two models agree on all of them.
+**Lock-step** between `Ingot4Isa` and `ingot4_isa`, which agree on every case run.
+
+| footprint, with every combination run | cases | word |
+|---|---|---|
+| `ADD` and `SUB`: register number x `ACC` x that register x `CY` | 8,192 each | `exhaustive` |
+| the `F` row: low nibble x `ACC` x `CY` | 512 | `exhaustive` |
+| `JCN`: condition x `ACC` x `CY` x `TEST` | 1,024 | `exhaustive` |
+| `FIM`: register pair x second byte | 2,048 | `exhaustive` |
+
+"Exhaustive" is about the named values only; the rest of the state is drawn from a seeded
+generator, and the machine is running. Everything else is `tested`: all 256 first bytes,
+second bytes `00`, `FF` and `5A`, both `TEST` values, over every `sp` (3 included), halted or
+not, three classes of `ACC`, both `CY` and six `PC` edges, plus 20,000 random cases;
+`two_byte`, `done1`, `obs1` and `obs2` against the Rust clock count and fetch addresses.
 
 ## 12. Scope boundaries: VER29, #20812, VER18, VER33b
 
@@ -1583,7 +1607,8 @@ What remains open, for the slices and not for the owner:
    `step` models; whether `ext`, `done`, `obs` and `abs` helpers count is slice 6b's
    to decide, and the safe default is that they do not.
 3. ~~The lowering depth of the Ingot-4 `step` is estimated, not measured.~~ Measured in
-   slice 7: 32 of 64 for both `step`s (11.4). Decision 16 stands.
+   slice 7: 32 of 64 for the ISA `step` and 25 for the micro-architecture's (11.4).
+   Decision 16 stands.
 
 ## 16. Amendments to other specifications
 
