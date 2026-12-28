@@ -1,0 +1,45 @@
+{
+  "status": "passed",
+  "scope": "six fixture updates of accepted expert through new controller; no new experiment or performance claim",
+  "source_sha256": "e2270ea1d32f26d888e170dc6c91a72e04676f66e5d475b138cfa979d91434a3",
+  "identity": {
+    "source": "e2270ea1d32f26d888e170dc6c91a72e04676f66e5d475b138cfa979d91434a3",
+    "data": "8a8becb6fd43520692556840c4ef51353ce0ecb976aae8e4f84b9e731fb6e116",
+    "parent": "9b80505ca176c2994d883641b5ac6988eb7d57a5e0194b0bbcaae6ab5600f202",
+    "runtime": "f6e685b48d2cde79416a8d4542187484775f0c81c810153663cc4d042aedc639"
+  },
+  "model_parameters": 38910,
+  "uninterrupted_equals_resumed_model_optimizer_rng": true,
+  "optimizer_counter_negative_control": true,
+  "dev_metrics": "fixed scored-note fixture through actual PoE adapter; no model quality result",
+  "outcome": {
+    "step": 6,
+    "draws": 12,
+    "best": {
+      "step": 2,
+      "threshold": 0.0,
+      "score": [
+        1.0,
+        1.0,
+        1.0,
+        2.0
+      ]
+    },
+    "status": "selected_development"
+  },
+  "cpu_only": true,
+  "heldout_content_opened": false,
+  "frozen_sources_modified": false,
+  "prior_dev_replay": {
+    "source_sha256": "7df22cb73977e7fd880e172ad14d983ef5d528c7133d9872da2b47719c92989d",
+    "notes": 256,
+    "all_prior_raw_counts_match": true,
+    "no_new_predictions": true,
+    "scope": "exposed 64-note DEV slices per population, not full DEV or final acceptance"
+  },
+  "qualified_sources": {
+    "medical-extractor-design/trainer-integration-v1/qualify_numeric.py": "e2270ea1d32f26d888e170dc6c91a72e04676f66e5d475b138cfa979d91434a3",
+    "coding-adventures/.codex/worktrees/medical-training-loop/code/packages/python/medical-training-loop/src/medical_training_loop/__init__.py": "3d0e7bcd454bca19312eb0b6a8edf300c22cb19b7e889476d77483a46e9fe81e",
+    "coding-adventures/.codex/worktrees/medical-training-loop/code/packages/python/medical-training-loop/src/medical_training_loop/poe.py": "2298cc1273f816ad1714e417a7f967f372a97b4f4539788a0b6e4caf347adafa"
+  }
+}

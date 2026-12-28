@@ -24,6 +24,7 @@ from __future__ import annotations
 import heapq
 import math
 from collections import deque
+from dataclasses import dataclass
 from typing import TypeVar
 
 from graph.graph import Graph
@@ -443,8 +444,8 @@ def minimum_spanning_tree[T](graph: Graph[T]) -> frozenset[tuple[T, T, float]]:
     if not all_nodes:
         return frozenset()
 
-    # Sort edges by weight.
-    sorted_edges = sorted(graph.edges(), key=lambda e: e[2])
+    # Validate the whole graph before Kruskal can stop after V-1 edges.
+    sorted_edges = sorted(_finite_weight_edges(graph), key=lambda e: e[2])
 
     uf = _UnionFind(all_nodes)
     mst: set[tuple[T, T, float]] = set()
@@ -462,6 +463,145 @@ def minimum_spanning_tree[T](graph: Graph[T]) -> frozenset[tuple[T, T, float]]:
         )
 
     return frozenset(mst)
+
+
+@dataclass(frozen=True)
+class MinimumSpanningForest[T]:
+    """An immutable, validated minimum spanning forest result.
+
+    Edges are ordered by weight and endpoint key. Components include isolated
+    nodes and are ordered by their least node key. Distinct nodes with
+    identical ``(module, qualified type name, repr)`` keys have no universal
+    tie order.
+    """
+
+    edges: tuple[tuple[T, T, float], ...]
+    components: tuple[frozenset[T], ...]
+    total_weight: float
+
+    def __post_init__(self) -> None:
+        # Frozen dataclasses do not freeze containers supplied to their
+        # constructor. Copy each layer before validation so the public result
+        # cannot be changed through caller-owned lists or sets.
+        normalized_edges = tuple((u, v, weight) for u, v, weight in self.edges)
+        normalized_components = tuple(
+            frozenset(component) for component in self.components
+        )
+        object.__setattr__(self, "edges", normalized_edges)
+        object.__setattr__(self, "components", normalized_components)
+        if isinstance(self.total_weight, bool) or not math.isfinite(self.total_weight):
+            raise ValueError("minimum spanning forest total must be finite")
+        nodes: set[T] = set()
+        for component in self.components:
+            if not component or nodes.intersection(component):
+                raise ValueError("forest components must be nonempty and disjoint")
+            nodes.update(component)
+        uf = _UnionFind(list(nodes))
+        for u, v, weight in self.edges:
+            if (
+                u == v
+                or u not in nodes
+                or v not in nodes
+                or isinstance(weight, bool)
+                or not math.isfinite(weight)
+            ):
+                raise ValueError(
+                    "forest edges must be finite, non-loop edges in components"
+                )
+            if not any(
+                u in component and v in component for component in self.components
+            ):
+                raise ValueError("forest edge endpoints must share a component")
+            if uf.find(u) == uf.find(v):
+                raise ValueError("forest edges must be acyclic")
+            uf.union(u, v)
+        if len(self.edges) != len(nodes) - len(self.components):
+            raise ValueError("forest must connect each component with a tree")
+        try:
+            computed_total = math.fsum(weight for _, _, weight in self.edges)
+        except (OverflowError, ValueError) as exc:
+            raise ValueError("minimum spanning forest total must be finite") from exc
+        if not math.isfinite(computed_total) or computed_total != self.total_weight:
+            raise ValueError(
+                "forest total_weight must equal its finite edge-weight sum"
+            )
+
+
+def minimum_spanning_forest[T](graph: Graph[T]) -> MinimumSpanningForest[T]:
+    """Return a minimum spanning forest with endpoint-key ordered output.
+
+    Self-loops are validated but ignored for selection. Every stored edge is
+    checked before sorting, so invalid weights in disconnected regions cannot
+    be hidden. Finite negative weights are valid. A non-finite sum raises
+    ``ValueError``. Distinct nodes with identical ``(module, qualified type
+    name, repr)`` keys do not have a universal tie order.
+    """
+    nodes = list(graph.nodes())
+    node_key = _node_sort_key
+    edges = _finite_weight_edges(graph)
+    canonical_edges: list[tuple[T, T, float]] = []
+    for u, v, weight in edges:
+        if node_key(v) < node_key(u):
+            u, v = v, u
+        canonical_edges.append((u, v, weight))
+    canonical_edges.sort(
+        key=lambda edge: (edge[2], node_key(edge[0]), node_key(edge[1]))
+    )
+
+    uf = _UnionFind(nodes)
+    selected: list[tuple[T, T, float]] = []
+    for u, v, weight in canonical_edges:
+        if u != v and uf.find(u) != uf.find(v):
+            uf.union(u, v)
+            selected.append((u, v, weight))
+
+    groups: dict[T, set[T]] = {}
+    for node in nodes:
+        groups.setdefault(uf.find(node), set()).add(node)
+    components = tuple(
+        frozenset(group)
+        for group in sorted(
+            groups.values(), key=lambda group: min(map(node_key, group))
+        )
+    )
+    try:
+        total = math.fsum(weight for _, _, weight in selected)
+    except (OverflowError, ValueError) as exc:
+        raise ValueError("minimum spanning forest total must be finite") from exc
+    if not math.isfinite(total):
+        raise ValueError("minimum spanning forest total must be finite")
+    return MinimumSpanningForest(tuple(selected), components, total)
+
+
+def _node_sort_key(node: object) -> tuple[str, str, str]:
+    """Stable for ordinary hashable nodes and independent of graph storage."""
+    node_type = type(node)
+    return node_type.__module__, node_type.__qualname__, repr(node)
+
+
+def _finite_weight_edges[T](graph: Graph[T]) -> list[tuple[T, T, float]]:
+    """Read and validate every edge before any algorithmic early exit."""
+    # Graph.edges() omits matrix diagonals, so inspect adjacency too: invalid
+    # self-loops are stored and must not be hidden by representation details.
+    for node in graph.nodes():
+        for raw_weight in graph.neighbors_weighted(node).values():
+            _as_finite_weight(raw_weight)
+    result: list[tuple[T, T, float]] = []
+    for u, v, raw_weight in graph.edges():
+        result.append((u, v, _as_finite_weight(raw_weight)))
+    return result
+
+
+def _as_finite_weight(raw_weight: object) -> float:
+    if not isinstance(raw_weight, (int, float)) or isinstance(raw_weight, bool):
+        raise ValueError("spanning forest edge weights must be finite numbers")
+    try:
+        weight = float(raw_weight)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("spanning forest edge weights must be finite numbers") from exc
+    if not math.isfinite(weight):
+        raise ValueError("spanning forest edge weights must be finite numbers")
+    return weight
 
 
 # ---------------------------------------------------------------------------
