@@ -122,3 +122,8 @@ translation, width, opaque horizontal padding, nearest IMG04 affine path, and
 output size as `forward-slant`, with inverse shear coefficient `-0.25` and
 translation `3 + 2.875`. It has a distinct style-bound source payload and
 canonical record ID, and does not change upright or forward-slant bytes.
+
+Geometry family 05 adds another complete, original ten-digit TRAIN centerline
+table. It is registered before renderer use, has a unique family fingerprint
+and literal coordinate anchors, and does not change the split or renderer.
+Families 06–19 remain reserved.
