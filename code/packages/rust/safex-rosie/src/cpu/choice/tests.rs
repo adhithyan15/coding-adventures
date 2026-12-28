@@ -226,3 +226,41 @@ fn eligibility_independently_refuses_corrupt_empty_or_nonascii_data_and_overflow
         "SFX-ROS-013"
     );
 }
+
+#[test]
+fn public_choice_error_chains_keep_typed_causes_codes_and_requested_profiles() {
+    // Users may log a readable diagnostic while inspecting its underlying
+    // frontend/core type. Neither path may turn a refusal into no-match or
+    // identify the newly requested profile as the legacy matching profile.
+    for (source, options, core) in [
+        ("{\"a\" / \"ab\"}", ChoiceOptions::default(), false),
+        (
+            "{\"a\" / \"b\"}",
+            ChoiceOptions {
+                base: Options {
+                    vm: Limits {
+                        max_instructions: 0,
+                        ..Limits::default()
+                    },
+                    ..Options::default()
+                },
+                ..ChoiceOptions::default()
+            },
+            true,
+        ),
+    ] {
+        let error = compile_choices(source, &options).unwrap_err();
+        assert_eq!(error.profile(), CHOICE_MATCH_PROFILE);
+        assert!(error.to_string().contains(error.code()));
+        let cause = std::error::Error::source(&error)
+            .unwrap()
+            .downcast_ref::<CompileError>()
+            .unwrap();
+        assert_eq!(matches!(cause, CompileError::Core(_)), core);
+        if let CompileError::Frontend(diagnostic) = cause {
+            assert_eq!(diagnostic.profile, CHOICE_MATCH_PROFILE);
+            assert!(diagnostic.message.contains("positive ASCII"));
+        }
+        assert!(error.span().end <= source.len());
+    }
+}
