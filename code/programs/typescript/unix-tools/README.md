@@ -129,6 +129,10 @@ As in GNU, `-c` reads standard input for an entry named `-` (never the file
 prints `name: FAILED open or read` for a file it cannot read, and ends each
 list with `WARNING:` counts of bad lines, unreadable files and mismatches.
 
+If it cannot be told whether a named list is standard input (`fstat(0)`
+fails), an entry named `-` is `FAILED open or read` and the run fails, with or
+without `--strict`; the list itself is still read from the path named.
+
 Listed names are kept as bytes, so the file opened is exactly the one the list
 names. A name that is not UTF-8 is shown as `\xNN`, and on Windows, which
 cannot hold one, it is refused. (Names given on the command line are still

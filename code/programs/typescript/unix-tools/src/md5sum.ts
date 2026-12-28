@@ -51,8 +51,15 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { listName as nameInList, readName } from "./checksum-names.js";
-import { checkList, isInputSpelling, type CheckIo, type Checksum, type EntrySource } from "./checksum-check.js";
-import { asByteString, asBytes, printable, readStandardInput, type ToolHost } from "./tool-io.js";
+import {
+  checkList,
+  inputEntry,
+  listFromInput,
+  type CheckIo,
+  type Checksum,
+  type EntrySource,
+} from "./checksum-check.js";
+import { asByteString, asBytes, printable, readStandardInput, type StdinAnswer, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -245,12 +252,11 @@ export function run(host: ToolHost): void {
     // Verification mode.
     let allOk = true;
     // Once a list has come from standard input, there is nothing left of it
-    // for an entry named `-`, in that list or a later one.
-    let inputWasList = false;
+    // for an entry named `-`, in that list or a later one. Where that cannot
+    // be told, such an entry is unreadable (`inputEntry`).
+    let inputWasList: StdinAnswer = "no";
     for (const file of files) {
-      if (file === "-" || isInputSpelling(file) || host.isStandardInput(file)) {
-        inputWasList = true;
-      }
+      inputWasList = listFromInput(inputWasList, file, host);
       let content: string;
       if (file === "-") {
         const input = readStandardInput("md5sum", host, asByteString);
@@ -271,8 +277,9 @@ export function run(host: ToolHost): void {
       // An entry named `-` reads standard input, unless a list did.
       const source: EntrySource = {
         readFile: (entry) => host.readFile(entry),
-        readInput:
-          inputWasList ? undefined : () => readStandardInput("md5sum", host, asBytes),
+        readInput: inputEntry("md5sum", inputWasList, host, () =>
+          readStandardInput("md5sum", host, asBytes),
+        ),
         bytePaths: host.platform !== "win32",
       };
       if (!verifyChecksums(content, quiet, statusOnly, strict, warn, host, name, source)) {

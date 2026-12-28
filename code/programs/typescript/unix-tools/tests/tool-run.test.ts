@@ -115,7 +115,7 @@ function fake(tool: string, args: string[], options: Options = {}) {
     readStdin: options.read ?? stdin,
     readDevStdin: stdin,
     readFile: (name) => fs.readFileSync(name),
-    isStandardInput: () => false,
+    isStandardInput: () => "no",
     getgroups: () => [0],
     on: (_, listener) => seen.signals.push(listener),
     after: (ms, then) => {
@@ -704,19 +704,19 @@ describe("createToolHost and runAsTool", () => {
   // Whatever this process has as descriptor 0, /dev/stdin names it.
   it.skipIf(!fs.existsSync("/dev/stdin"))("knows standard input by identity, not by name", () => {
     const tool = createToolHost(process_(["node", "x"]).host);
-    expect(tool.isStandardInput("/dev/stdin")).toBe(true);
-    expect(tool.isStandardInput(fileURLToPath(new URL("yes.ts", src)))).toBe(false);
-    expect(tool.isStandardInput("/no/such/file")).toBe(false);
+    expect(tool.isStandardInput("/dev/stdin")).toBe("yes");
+    expect(tool.isStandardInput(fileURLToPath(new URL("yes.ts", src)))).toBe("no");
+    expect(tool.isStandardInput("/no/such/file")).toBe("no");
   });
 
-  // Not knowing what standard input is must not pass for "it is not that".
-  it.each<[string, string | null, string | null, boolean]>([
-    ["the same file", "1:2", "1:2", true],
-    ["another file", "1:2", "1:3", false],
-    ["another device", "1:2", "9:2", false],
-    ["a path that cannot be asked about", "1:2", null, false],
-    ["standard input that cannot be asked about", null, "1:2", true],
-    ["neither", null, null, true],
+  // Not knowing what standard input is must not pass for either answer.
+  it.each<[string, string | null, string | null, "yes" | "no" | "unknown"]>([
+    ["the same file", "1:2", "1:2", "yes"],
+    ["another file", "1:2", "1:3", "no"],
+    ["another device", "1:2", "9:2", "no"],
+    ["a path that cannot be asked about", "1:2", null, "no"],
+    ["standard input that cannot be asked about", null, "1:2", "unknown"],
+    ["neither", null, null, "unknown"],
   ])("compares identities: %s", (_, input, named, same) => {
     const answer = (id: string | null) => () => {
       if (id === null) throw new Error("no stat");

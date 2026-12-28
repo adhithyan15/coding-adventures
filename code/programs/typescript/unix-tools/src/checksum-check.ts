@@ -30,6 +30,17 @@
  * however the list was spelt: GNU knows only `-`, and with `-c /dev/stdin`
  * hashes the used-up stream, so a line holding the digest of nothing is OK.
  *
+ * Whether a named list is standard input may also be impossible to tell
+ * (`fstat(0)` failed). Then `-` can neither be read nor be called badly
+ * formatted, which fails a run only under `--strict`. It is an entry that
+ * could not be read (`inputEntry`):
+ *
+ * | Lists so far came from stdin | An entry named `-`                  |
+ * |------------------------------|-------------------------------------|
+ * | "no"                         | is read from standard input         |
+ * | "unknown"                    | `FAILED open or read`; exit 1       |
+ * | "yes"                        | is a badly formatted line, as GNU   |
+ *
  * === What is said ===
  *
  * | Stream | Line                                     | Silenced by         |
@@ -48,7 +59,7 @@
 
 import { isUtf8 } from "node:buffer";
 import { reportBytes, shownBytes } from "./checksum-names.js";
-import { printable, type ToolHost } from "./tool-io.js";
+import { printable, type StdinAnswer, type ToolHost } from "./tool-io.js";
 
 /** What tells `md5sum` from `sha256sum`. */
 export interface Checksum {
@@ -87,8 +98,45 @@ export type CheckIo = Pick<ToolHost, "stdout" | "stderr">;
  * The usual names of standard input. `ToolHost.isStandardInput` finds any
  * spelling by identity; these hold even where identity cannot be asked.
  */
-export function isInputSpelling(path: string): boolean {
+function isInputSpelling(path: string): boolean {
   return /^\/(dev\/stdin|dev\/fd\/0|proc\/self\/fd\/0)$/.test(path);
+}
+
+/**
+ * Has any list so far come from standard input? `seen` covers the earlier
+ * lists, `file` is the next. It only ever moves up: "no" < "unknown" < "yes",
+ * because what was used up stays used up. The usual spellings need no
+ * identity, so they are "yes" even where the host cannot tell.
+ */
+export function listFromInput(
+  seen: StdinAnswer,
+  file: string,
+  host: Pick<ToolHost, "isStandardInput">,
+): StdinAnswer {
+  if (seen === "yes" || file === "-" || isInputSpelling(file)) return "yes";
+  const answer = host.isStandardInput(file);
+  return answer === "no" ? seen : answer;
+}
+
+/**
+ * The `EntrySource.readInput` that goes with that answer (see the table
+ * above). The reason for not reading goes to stderr even under `--status`,
+ * like any other read error.
+ *
+ * @param read - Reads standard input; only used when the answer is "no".
+ */
+export function inputEntry(
+  tool: string,
+  seen: StdinAnswer,
+  io: CheckIo,
+  read: () => Buffer | null,
+): EntrySource["readInput"] {
+  if (seen === "yes") return undefined;
+  if (seen === "no") return read;
+  return () => {
+    io.stderr.write(`${tool}: -: cannot tell whether the list is standard input\n`);
+    return null;
+  };
 }
 
 /** The words for the errors a listed file is likely to give. */

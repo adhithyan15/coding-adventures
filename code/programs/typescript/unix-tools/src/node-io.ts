@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { createNodeFs } from "./node-safe-fs.js";
 import type { SortFiles } from "./sort.js";
 import type { SplitIo } from "./split.js";
-import type { Exit, OpenFs, ToolHost } from "./tool-io.js";
+import type { Exit, OpenFs, StdinAnswer, ToolHost } from "./tool-io.js";
 
 /** The parts of `process` a tool is connected to. */
 export interface Process {
@@ -360,26 +360,29 @@ const identity: IdentityOps = {
  * Is `path` the file that descriptor 0 has open? Asked of the two files'
  * identity (device and inode), so no spelling gets past it.
  *
- * It fails closed, because "yes" is the careful answer (entries named `-` are
- * then refused):
+ * A question that cannot be asked is not answered by guessing:
  *
- * | What cannot be asked | Answer | Why                                     |
- * |----------------------|--------|-----------------------------------------|
- * | descriptor 0         | yes    | the path might be it                    |
- * | the path             | no     | it cannot be read as a list either      |
+ * | What cannot be asked | Answer    | Why                                  |
+ * |----------------------|-----------|--------------------------------------|
+ * | descriptor 0         | "unknown" | the path might be it, or might not   |
+ * | the path             | "no"      | it cannot be read as a list either   |
+ *
+ * "unknown" makes `-c` report entries named `-` as unreadable, which fails
+ * the run. Saying "yes" would only call them badly formatted, and a run with
+ * one good line besides would then pass with them unchecked.
  */
-export function sameAsStdin(path: string, ops: IdentityOps = identity): boolean {
+export function sameAsStdin(path: string, ops: IdentityOps = identity): StdinAnswer {
   let input: { dev: bigint; ino: bigint };
   try {
     input = ops.input();
   } catch {
-    return true;
+    return "unknown";
   }
   try {
     const named = ops.stat(path);
-    return named.dev === input.dev && named.ino === input.ino;
+    return named.dev === input.dev && named.ino === input.ino ? "yes" : "no";
   } catch {
-    return false;
+    return "no";
   }
 }
 
@@ -390,7 +393,7 @@ export function sameAsStdin(path: string, ops: IdentityOps = identity): boolean 
 export function createToolHost(
   host: HostProcess,
   read: (path: 0 | string | Buffer) => Buffer = (path) => readFileSync(path),
-  isStandardInput: (path: string) => boolean = (path) => sameAsStdin(path),
+  isStandardInput: (path: string) => StdinAnswer = (path) => sameAsStdin(path),
 ): ToolHost {
   return Object.freeze({
     get argv() { return host.argv; },

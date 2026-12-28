@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import type { ToolHost } from "../src/tool-io.js";
 import { run as md5sum } from "../src/md5sum.js";
 import { run as sha256sum } from "../src/sha256sum.js";
+import { sameAsStdin } from "../src/node-io.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -53,6 +54,8 @@ function invoke(
   stdin: string | Buffer | null = "",
   platform = "linux",
   lists: Record<string, string> = {},
+  // A link to standard input, which only identity can see through.
+  isStandardInput: ToolHost["isStandardInput"] = (name) => (name === "alias" ? "yes" : "no"),
 ) {
   let out = "";
   let err = "";
@@ -75,8 +78,7 @@ function invoke(
       if (found === DIRECTORY) throw Object.assign(new Error("fake"), { code: "EISDIR" });
       return Buffer.from(found);
     },
-    // A link to standard input, which only identity can see through.
-    isStandardInput: (name: string) => name === "alias",
+    isStandardInput,
     exitCode: 0,
     exit: (status?: number) => {
       host.exitCode = status ?? host.exitCode;
@@ -214,6 +216,47 @@ describe.each([
 
     it("may still be asked for as ./-", () => {
       expect(invoke(run, ["-c"], `${sum}  ./-\n`)).toEqual({ code: 0, out: "./-: OK\n", err: "" });
+    });
+
+    // `fstat(0)` fails, so nothing can say whether a named list is standard
+    // input. That is not "it is" (a bad line, which passes without --strict):
+    // the entry was not checked, and the run must say so and fail.
+    describe("when standard input cannot be identified", () => {
+      const ops = {
+        stat: () => ({ dev: 1n, ino: 2n }),
+        input: (): never => {
+          throw new Error("EBADF");
+        },
+      };
+      const blind = (args: string[], lists: Record<string, string>) =>
+        invoke(run, args, "x\n", "linux", lists, (name) => sameAsStdin(name, ops));
+      const why = `${tool}: -: cannot tell whether the list is standard input\n`;
+      const unread = warning("1 listed file could not be read");
+      const mixed = { "mixed.list": `${sum}  -\n${sum}  plain\n` };
+
+      it("cannot read a - entry, and fails without --strict", () => {
+        expect(blind(["-c", "mixed.list"], mixed)).toEqual({
+          code: 1,
+          out: "-: FAILED open or read\nplain: OK\n",
+          err: why + unread,
+        });
+      });
+
+      it("is not silent about it under --status", () => {
+        expect(blind(["-c", "--status", "mixed.list"], mixed)).toEqual({ code: 1, out: "", err: why });
+      });
+
+      it("still cannot in a later list that could be identified", () => {
+        const got = invoke(run, ["-c", "a.list", "dash.list"], "x\n", "linux",
+          { ...LISTS, "a.list": `${sum}  plain\n` }, (name) => (name === "a.list" ? "unknown" : "no"));
+        expect(got).toEqual({ code: 1, out: "plain: OK\n-: FAILED open or read\n", err: why + unread });
+      });
+
+      it.each([[["-c"]], [["-c", "/dev/stdin"]]])("still knows the usual spellings (%j)", (args) => {
+        const list = `${sum}  -\n${sum}  plain\n`;
+        const got = invoke(run, args, list, "linux", { "/dev/stdin": list }, () => "unknown");
+        expect(got).toEqual({ code: 0, out: "plain: OK\n", err: warning("1 line is improperly formatted") });
+      });
     });
 
     // One program per test, so that a busy machine cannot run one out of time.

@@ -58,7 +58,7 @@ export interface ToolHost {
    * Does `path` reach the same file as descriptor 0, however it is spelt
    * (`/dev/stdin`, a link to it, the redirected file itself)?
    */
-  isStandardInput(path: string): boolean;
+  isStandardInput(path: string): StdinAnswer;
   getgroups?(): number[];
   on(event: "SIGINT", listener: () => void): unknown;
   /** Call `then` once, `ms` from now. */
@@ -72,6 +72,13 @@ export interface ToolHost {
 }
 
 export type OpenFs = () => SafeFs;
+
+/**
+ * "Is this standard input?" has three answers, not two: the question itself
+ * can fail, and neither "yes" nor "no" would then be true. They are words, so
+ * a caller has to say which one it means; `if (answer)` would be wrong.
+ */
+export type StdinAnswer = "yes" | "no" | "unknown";
 
 /** Show control characters as \xNN, so a file name cannot drive the terminal. */
 export function printable(text: string): string {
