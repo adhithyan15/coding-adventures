@@ -31,3 +31,7 @@ walked `../low` while Cargo built something else, and passed.
   for everything else. Trimming every quote, splitting at the first `=` and
   skipping unrecognised lines were each a guess, and each let the check pass
   over a dependency. Compare with `cargo metadata` on the awkward spelling.
+  Ask too which keys make Cargo ignore another: `workspace = true` overrides
+  a `path` beside it.
+- A guard's control must be caught by that guard alone. The multi-line-string
+  fixtures also tripped other refusals, so removing the guard failed nothing.

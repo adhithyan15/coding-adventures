@@ -12,6 +12,8 @@
     key; a header with leading or trailing space; `target` written as one
     value; a quoted key such as `"'path'"`; and a `path` under
     `build_dependencies` covering for `build-dependencies`.
+  - A `path` beside `workspace = true` was followed, though Cargo ignores it
+    and takes the workspace root's definition. It is now reported.
   - A manifest the walker cannot read was a panic. It is now a finding that
     names the directory, so the test still fails.
 

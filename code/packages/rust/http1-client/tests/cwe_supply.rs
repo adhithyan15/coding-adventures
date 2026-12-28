@@ -18,11 +18,21 @@
 //! * no multi-line strings;
 //! * a `path` that is one pair of quotes round text with no quote of either
 //!   kind and no backslash;
-//! * a `target` written as tables, not as one inline value.
+//! * a `target` written as tables, not as one inline value;
+//! * a `path` with no `git` or `workspace` beside it. With `workspace = true`
+//!   Cargo takes the definition from the workspace root, which may name a
+//!   registry, and ignores the `path`. Such a `path` is not followed, and the
+//!   dependency is reported.
 //!
 //! TOML escapes are not decoded anywhere a name or a path is read, which is why
 //! a backslash is refused there. Values the walk does not use (descriptions,
 //! versions, features) are only scanned for their end.
+//!
+//! In places the reader is looser than TOML: `trim` takes any Unicode space,
+//! and a bare CR, control characters and duplicate keys pass. It relies on
+//! Cargo rejecting those manifests, so that the build fails before this test
+//! can pass. Outside the model altogether are what `.cargo/config.toml` can
+//! change (`paths`, `[source]` replacement) and `path-bases`.
 //!
 //! A shipped dependency it cannot place on disk is reported. The walker is
 //! handed the way to read a manifest, so that its own controls run on
@@ -239,14 +249,16 @@ fn shipped(manifest: &str) -> Vec<(String, Option<String>)> {
         for (field, value) in fields {
             match field.as_str() {
                 "path" => dependency.0 = Some(value),
-                "git" => dependency.1 = true,
+                // Either one means the `path` beside it does not say where
+                // the dependency comes from.
+                "git" | "workspace" => dependency.1 = true,
                 _ => {}
             }
         }
     }
     found
         .into_iter()
-        .map(|((_, name), (path, git))| (name, path.filter(|_| !git)))
+        .map(|((_, name), (path, elsewhere))| (name, path.filter(|_| !elsewhere)))
         .collect()
 }
 
@@ -447,6 +459,10 @@ fn cwe_1104_control_brackets_in_strings_and_comments_hide_nothing() {
         "[features]\nall = [\n",
         "[package]\ndescription = \"\"\"\n[dev-dependencies]\n\"\"\"\n",
         "[package]\ndescription = '''\n[dev-dependencies]\n'''\n",
+        // Each line of these is in the subset when read on its own, so only
+        // the refusal of multi-line strings stops the walk.
+        "[package]\nd = \"\"\"\n[dev-dependencies]\nx = 1\"\"\"\n",
+        "[package]\nd = '''\n[dev-dependencies]\nx = 1'''\n",
     ] {
         let low = format!("{unreadable}{tail}");
         let read = std::panic::catch_unwind(|| fixture(&[("top", TOP), ("low", &low)]));
@@ -649,4 +665,22 @@ fn cwe_1104_control_one_table_does_not_answer_for_another() {
 fn cwe_1104_control_an_unreadable_line_or_key_is_refused() {
     assert!(refused("\u{feff}[dependencies]\nlibc = \"0.2\"\n"));
     assert!(refused("\u{feff}dependencies.libc = \"0.2\"\n"));
+}
+
+/// `workspace = true` sends Cargo to the root's `[workspace.dependencies]`, and
+/// a `path` beside it is ignored. Following it would walk a decoy.
+#[test]
+fn cwe_1104_control_a_path_beside_workspace_is_not_followed() {
+    for top in [
+        "[dependencies]\nlow = { workspace = true, path = \"../low\" }\n",
+        "[dependencies]\nlow.workspace = true\nlow.path = \"../low\"\n",
+        "[dependencies.low]\nworkspace = true\npath = \"../low\"\n",
+        "[target.'cfg(unix)'.build-dependencies]\n\
+         low = { path = \"../low\", workspace = true }\n",
+        "[dependencies]\nlow = { \"workspace\" = true, path = \"../low\" }\n",
+    ] {
+        let found = walk_top(top);
+        assert_eq!(found.foreign, only("top", "low"), "{top}");
+        assert_eq!(names(&found.seen), ["top"], "{top}");
+    }
 }
