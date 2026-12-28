@@ -1,0 +1,191 @@
+{
+  "format": "warrant-syntax-v2",
+  "cases": [
+    {
+      "id": "interface/minimal-port",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\n\nport Counter\n  op current() -> Nat\n",
+      "accept": true,
+      "witnesses": [
+        "interface_port=port Counter op current ( ) -> Nat",
+        "interface_operation=op current ( ) -> Nat"
+      ]
+    },
+    {
+      "id": "interface/async-and-factory",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\n\nport Counter\n  op current() -> Nat\n  op add(amount: Nat) -> Result<Nat, Error> async\n\nport CounterFactory\n  op create() -> Counter\n",
+      "accept": true,
+      "witnesses": [
+        "interface_operation=op add ( amount : Nat ) -> Result < Nat , Error > async",
+        "interface_port=port CounterFactory op create ( ) -> Counter"
+      ]
+    },
+    {
+      "id": "compatibility/contextual-words",
+      "feature": "lexical",
+      "source": "warrant port v1\n  example interface:\n    async(v2) == v2\n",
+      "accept": true,
+      "witnesses": [
+        "example=example interface : async ( v2 ) == v2"
+      ]
+    },
+    {
+      "id": "interface/v1-port",
+      "feature": "declarations",
+      "source": "warrant tally v1 profile interface\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/unknown-version",
+      "feature": "declarations",
+      "source": "warrant tally v3 profile interface\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/missing-profile",
+      "feature": "declarations",
+      "source": "warrant tally v2\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/wrong-profile",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile algorithm\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/empty-port",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nport Counter\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/unindented-operation",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\nport Counter\nop current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/indented-port",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\n  port Counter\n    op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/missing-result-type",
+      "feature": "types",
+      "source": "warrant tally v2 profile interface\nport Counter\n  op current() ->\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/trailing-declaration",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nport Counter\n  op current() -> Nat\nop unbound() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/numbered-codes-and-operation-list",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\n\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\n\nport Counter\n  op change(amount: Nat) -> Result<Nat, CountError> async\n    errors MISSING, LIMIT, INVALID\n  op current() -> Nat\n",
+      "accept": true,
+      "witnesses": [
+        "interface_error_declaration=error CountError MISSING = 1 LIMIT = 2 ( limited : Bool , retryable : Bool ) INVALID = 3",
+        "interface_numbered_error=LIMIT = 2 ( limited : Bool , retryable : Bool )",
+        "interface_error_field=retryable : Bool",
+        "interface_operation_errors=errors MISSING , LIMIT , INVALID",
+        "interface_operation=op current ( ) -> Nat"
+      ]
+    },
+    {
+      "id": "errors/operation-list-and-code-on-separate-port-boundaries",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\nport Counter\n  op change() -> Result<Nat, CountError>\n    errors MISSING\nport CounterFactory\n  op create() -> Counter\nerror CountError\n  MISSING = 1\n",
+      "accept": true,
+      "witnesses": [
+        "interface_operation_errors=errors MISSING",
+        "interface_port=port CounterFactory op create ( ) -> Counter",
+        "interface_error_declaration=error CountError MISSING = 1"
+      ]
+    },
+    {
+      "id": "errors/empty-declaration",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\nerror CountError\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/missing-ordinal",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING =\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/negative-ordinal",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = -1\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/legacy-inline-error",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError = MISSING | LIMIT\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/malformed-payload",
+      "feature": "types",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1 (retryable Bool)\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/v1-numbered-error",
+      "feature": "declarations",
+      "source": "warrant tally v1\n  error CountError\n    MISSING = 1\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/empty-operation-list",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\nport Counter\n  op change() -> Result<Nat, CountError>\n    errors\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/trailing-comma",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\nport Counter\n  op change() -> Result<Nat, CountError>\n    errors MISSING,\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/repeated-operation-list",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\nport Counter\n  op change() -> Result<Nat, CountError>\n    errors MISSING\n    errors LIMIT\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/unindented-operation-list",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\nport Counter\n  op change() -> Result<Nat, CountError>\n  errors MISSING\n",
+      "accept": false,
+      "witnesses": []
+    }
+  ]
+}
