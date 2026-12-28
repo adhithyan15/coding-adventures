@@ -1,0 +1,18 @@
+--- a/code/packages/rust/safex-vm/src/checked.rs
++++ b/code/packages/rust/safex-vm/src/checked.rs
+@@ -635,12 +635,12 @@
+             let plan = self.bulk_plan.as_ref().ok_or(MatchError::Invariant)?;
+             let found = match literal_reporting {
+                 LiteralReporting::Record => {
+-                    crate::literal::run_recorded(plan, &self.program, text, &self.limits, meters)
++                    crate::literal::run_recorded(plan, &self.program, text, &self.limits, meters)?
+                 }
+                 LiteralReporting::Omit => {
+-                    crate::literal::run_unreported(plan, &self.program, text, &self.limits, meters)
++                    crate::literal::run_unreported(plan, &self.program, text, &self.limits, meters)?
+                 }
+-            }?;
++            };
+             if let Some(found) = found {
+                 let _ = visit(found, meters)?;
+             }

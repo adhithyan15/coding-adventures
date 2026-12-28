@@ -1,0 +1,17 @@
+{
+  "scope": "Retention inventory, not an availability guarantee beyond this environment. Full native/output artifacts have not been deleted or modified.",
+  "files": [
+    {
+      "path": "/workspace/safex-research/cpu-kernel-probe/literal-entry-result-merge-20261228/root-codegen/control/disassembly.txt",
+      "bytes": 25684745,
+      "sha256": "548e343f59c63440bf405c33795b59d9c9b6aeded0c52fc02dc8ca774d3e5f4b",
+      "reason": "Full disassembly retained locally; all four relevant hot-function extracts are separately included in this compact repository evidence."
+    },
+    {
+      "path": "/workspace/safex-research/cpu-kernel-probe/literal-entry-result-merge-20261228/root-codegen/per-arm-try/disassembly.txt",
+      "bytes": 25684611,
+      "sha256": "7627a6794eb6cd68d83f3c6f14165be1fbde71f4be808e2763afcfa6c3a5d672",
+      "reason": "Full disassembly retained locally; all four relevant hot-function extracts are separately included in this compact repository evidence."
+    }
+  ]
+}

@@ -1,0 +1,197 @@
+
+/workspace/safex-research/cpu-kernel-probe/literal-entry-result-merge-20261228/root-codegen/control/benchmark:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000001eb300 <safex_vm::vm::workspace_bytes>:
+  1eb300:	55                   	push   %rbp
+  1eb301:	41 57                	push   %r15
+  1eb303:	41 56                	push   %r14
+  1eb305:	41 55                	push   %r13
+  1eb307:	41 54                	push   %r12
+  1eb309:	53                   	push   %rbx
+  1eb30a:	50                   	push   %rax
+  1eb30b:	49 b9 fa ff ff ff ff 	movabs $0x1ffffffffffffffa,%r9
+  1eb312:	ff ff 1f 
+  1eb315:	48 8b 4f 10          	mov    0x10(%rdi),%rcx
+  1eb319:	48 8b 47 78          	mov    0x78(%rdi),%rax
+  1eb31d:	48 85 c0             	test   %rax,%rax
+  1eb320:	0f 84 6f 01 00 00    	je     1eb495 <safex_vm::vm::workspace_bytes+0x195>
+  1eb326:	48 83 f8 fa          	cmp    $0xfffffffffffffffa,%rax
+  1eb32a:	0f 87 6c 02 00 00    	ja     1eb59c <safex_vm::vm::workspace_bytes+0x29c>
+  1eb330:	4c 39 c8             	cmp    %r9,%rax
+  1eb333:	0f 87 70 02 00 00    	ja     1eb5a9 <safex_vm::vm::workspace_bytes+0x2a9>
+  1eb339:	48 8d 34 c5 28 00 00 	lea    0x28(,%rax,8),%rsi
+  1eb340:	00 
+  1eb341:	49 b8 ff ff ff ff ff 	movabs $0x3fffffffffffffff,%r8
+  1eb348:	ff ff 3f 
+  1eb34b:	4c 8b 57 70          	mov    0x70(%rdi),%r10
+  1eb34f:	4d 85 d2             	test   %r10,%r10
+  1eb352:	0f 84 56 01 00 00    	je     1eb4ae <safex_vm::vm::workspace_bytes+0x1ae>
+  1eb358:	48 85 c9             	test   %rcx,%rcx
+  1eb35b:	0f 84 30 01 00 00    	je     1eb491 <safex_vm::vm::workspace_bytes+0x191>
+  1eb361:	48 8b 57 08          	mov    0x8(%rdi),%rdx
+  1eb365:	48 8b 7f 68          	mov    0x68(%rdi),%rdi
+  1eb369:	48 8d 04 cd 00 00 00 	lea    0x0(,%rcx,8),%rax
+  1eb370:	00 
+  1eb371:	48 8d 04 40          	lea    (%rax,%rax,2),%rax
+  1eb375:	4c 8d 24 02          	lea    (%rdx,%rax,1),%r12
+  1eb379:	48 83 c0 e8          	add    $0xffffffffffffffe8,%rax
+  1eb37d:	4c 8d 5a 20          	lea    0x20(%rdx),%r11
+  1eb381:	45 31 f6             	xor    %r14d,%r14d
+  1eb384:	eb 2b                	jmp    1eb3b1 <safex_vm::vm::workspace_bytes+0xb1>
+  1eb386:	66 2e 0f 1f 84 00 00 	cs nopw 0x0(%rax,%rax,1)
+  1eb38d:	00 00 00 
+  1eb390:	45 31 ed             	xor    %r13d,%r13d
+  1eb393:	48 83 c2 18          	add    $0x18,%rdx
+  1eb397:	49 83 fd 01          	cmp    $0x1,%r13
+  1eb39b:	74 57                	je     1eb3f4 <safex_vm::vm::workspace_bytes+0xf4>
+  1eb39d:	48 83 c0 e8          	add    $0xffffffffffffffe8,%rax
+  1eb3a1:	49 83 c3 18          	add    $0x18,%r11
+  1eb3a5:	4d 89 fe             	mov    %r15,%r14
+  1eb3a8:	4c 39 e2             	cmp    %r12,%rdx
+  1eb3ab:	0f 84 e0 00 00 00    	je     1eb491 <safex_vm::vm::workspace_bytes+0x191>
+  1eb3b1:	48 8b 5a 08          	mov    0x8(%rdx),%rbx
+  1eb3b5:	80 3a 08             	cmpb   $0x8,(%rdx)
+  1eb3b8:	40 0f 94 c5          	sete   %bpl
+  1eb3bc:	4c 39 d3             	cmp    %r10,%rbx
+  1eb3bf:	41 0f 92 c5          	setb   %r13b
+  1eb3c3:	41 20 ed             	and    %bpl,%r13b
+  1eb3c6:	4d 8d 7e 01          	lea    0x1(%r14),%r15
+  1eb3ca:	41 80 fd 01          	cmp    $0x1,%r13b
+  1eb3ce:	75 c0                	jne    1eb390 <safex_vm::vm::workspace_bytes+0x90>
+  1eb3d0:	48 8d 1c 5b          	lea    (%rbx,%rbx,2),%rbx
+  1eb3d4:	4c 8b 2c df          	mov    (%rdi,%rbx,8),%r13
+  1eb3d8:	4d 29 fd             	sub    %r15,%r13
+  1eb3db:	bb 00 00 00 00       	mov    $0x0,%ebx
+  1eb3e0:	49 0f 43 dd          	cmovae %r13,%rbx
+  1eb3e4:	41 bd 01 00 00 00    	mov    $0x1,%r13d
+  1eb3ea:	48 83 c2 18          	add    $0x18,%rdx
+  1eb3ee:	49 83 fd 01          	cmp    $0x1,%r13
+  1eb3f2:	75 a9                	jne    1eb39d <safex_vm::vm::workspace_bytes+0x9d>
+  1eb3f4:	4c 39 e2             	cmp    %r12,%rdx
+  1eb3f7:	0f 84 b8 00 00 00    	je     1eb4b5 <safex_vm::vm::workspace_bytes+0x1b5>
+  1eb3fd:	48 ba ab aa aa aa aa 	movabs $0xaaaaaaaaaaaaaaab,%rdx
+  1eb404:	aa aa aa 
+  1eb407:	48 f7 e2             	mul    %rdx
+  1eb40a:	48 c1 ea 04          	shr    $0x4,%rdx
+  1eb40e:	48 f7 da             	neg    %rdx
+  1eb411:	b8 02 00 00 00       	mov    $0x2,%eax
+  1eb416:	eb 28                	jmp    1eb440 <safex_vm::vm::workspace_bytes+0x140>
+  1eb418:	0f 1f 84 00 00 00 00 	nopl   0x0(%rax,%rax,1)
+  1eb41f:	00 
+  1eb420:	4d 85 ed             	test   %r13,%r13
+  1eb423:	0f 84 3f 01 00 00    	je     1eb568 <safex_vm::vm::workspace_bytes+0x268>
+  1eb429:	49 ff c7             	inc    %r15
+  1eb42c:	4c 8d 04 02          	lea    (%rdx,%rax,1),%r8
+  1eb430:	49 ff c0             	inc    %r8
+  1eb433:	48 ff c0             	inc    %rax
+  1eb436:	49 83 c3 18          	add    $0x18,%r11
+  1eb43a:	49 83 f8 02          	cmp    $0x2,%r8
+  1eb43e:	74 75                	je     1eb4b5 <safex_vm::vm::workspace_bytes+0x1b5>
+  1eb440:	4d 8d 2c 06          	lea    (%r14,%rax,1),%r13
+  1eb444:	49 8b 2b             	mov    (%r11),%rbp
+  1eb447:	41 80 7b f8 08       	cmpb   $0x8,-0x8(%r11)
+  1eb44c:	41 0f 94 c0          	sete   %r8b
+  1eb450:	4c 39 d5             	cmp    %r10,%rbp
+  1eb453:	41 0f 92 c4          	setb   %r12b
+  1eb457:	45 20 c4             	and    %r8b,%r12b
+  1eb45a:	41 80 fc 01          	cmp    $0x1,%r12b
+  1eb45e:	75 c0                	jne    1eb420 <safex_vm::vm::workspace_bytes+0x120>
+  1eb460:	4d 85 ed             	test   %r13,%r13
+  1eb463:	0f 84 f2 00 00 00    	je     1eb55b <safex_vm::vm::workspace_bytes+0x25b>
+  1eb469:	49 ff c7             	inc    %r15
+  1eb46c:	4c 8d 04 6d 00 00 00 	lea    0x0(,%rbp,2),%r8
+  1eb473:	00 
+  1eb474:	49 01 e8             	add    %rbp,%r8
+  1eb477:	4e 8b 04 c7          	mov    (%rdi,%r8,8),%r8
+  1eb47b:	4d 29 e8             	sub    %r13,%r8
+  1eb47e:	41 bc 00 00 00 00    	mov    $0x0,%r12d
+  1eb484:	4d 0f 42 c4          	cmovb  %r12,%r8
+  1eb488:	4c 39 c3             	cmp    %r8,%rbx
+  1eb48b:	49 0f 46 d8          	cmovbe %r8,%rbx
+  1eb48f:	eb 9b                	jmp    1eb42c <safex_vm::vm::workspace_bytes+0x12c>
+  1eb491:	31 db                	xor    %ebx,%ebx
+  1eb493:	eb 33                	jmp    1eb4c8 <safex_vm::vm::workspace_bytes+0x1c8>
+  1eb495:	31 f6                	xor    %esi,%esi
+  1eb497:	49 b8 ff ff ff ff ff 	movabs $0x3fffffffffffffff,%r8
+  1eb49e:	ff ff 3f 
+  1eb4a1:	4c 8b 57 70          	mov    0x70(%rdi),%r10
+  1eb4a5:	4d 85 d2             	test   %r10,%r10
+  1eb4a8:	0f 85 aa fe ff ff    	jne    1eb358 <safex_vm::vm::workspace_bytes+0x58>
+  1eb4ae:	41 b1 01             	mov    $0x1,%r9b
+  1eb4b1:	31 ff                	xor    %edi,%edi
+  1eb4b3:	eb 3d                	jmp    1eb4f2 <safex_vm::vm::workspace_bytes+0x1f2>
+  1eb4b5:	49 b8 ff ff ff ff ff 	movabs $0x3fffffffffffffff,%r8
+  1eb4bc:	ff ff 3f 
+  1eb4bf:	4c 39 c3             	cmp    %r8,%rbx
+  1eb4c2:	0f 87 08 01 00 00    	ja     1eb5d0 <safex_vm::vm::workspace_bytes+0x2d0>
+  1eb4c8:	48 c1 e3 02          	shl    $0x2,%rbx
+  1eb4cc:	48 01 cb             	add    %rcx,%rbx
+  1eb4cf:	0f 82 e1 00 00 00    	jb     1eb5b6 <safex_vm::vm::workspace_bytes+0x2b6>
+  1eb4d5:	48 83 fb ff          	cmp    $0xffffffffffffffff,%rbx
+  1eb4d9:	0f 84 e4 00 00 00    	je     1eb5c3 <safex_vm::vm::workspace_bytes+0x2c3>
+  1eb4df:	49 83 c1 05          	add    $0x5,%r9
+  1eb4e3:	4c 39 cb             	cmp    %r9,%rbx
+  1eb4e6:	41 0f 92 c1          	setb   %r9b
+  1eb4ea:	48 8d 3c dd 08 00 00 	lea    0x8(,%rbx,8),%rdi
+  1eb4f1:	00 
+  1eb4f2:	ba 03 00 00 00       	mov    $0x3,%edx
+  1eb4f7:	48 89 f0             	mov    %rsi,%rax
+  1eb4fa:	48 f7 e2             	mul    %rdx
+  1eb4fd:	70 76                	jo     1eb575 <safex_vm::vm::workspace_bytes+0x275>
+  1eb4ff:	48 89 c2             	mov    %rax,%rdx
+  1eb502:	48 83 f8 97          	cmp    $0xffffffffffffff97,%rax
+  1eb506:	77 7a                	ja     1eb582 <safex_vm::vm::workspace_bytes+0x282>
+  1eb508:	48 83 c2 68          	add    $0x68,%rdx
+  1eb50c:	48 89 c8             	mov    %rcx,%rax
+  1eb50f:	48 f7 e2             	mul    %rdx
+  1eb512:	70 43                	jo     1eb557 <safex_vm::vm::workspace_bytes+0x257>
+  1eb514:	4c 39 c6             	cmp    %r8,%rsi
+  1eb517:	77 76                	ja     1eb58f <safex_vm::vm::workspace_bytes+0x28f>
+  1eb519:	48 89 c1             	mov    %rax,%rcx
+  1eb51c:	48 8d 34 b0          	lea    (%rax,%rsi,4),%rsi
+  1eb520:	48 83 fe f0          	cmp    $0xfffffffffffffff0,%rsi
+  1eb524:	41 0f 92 c0          	setb   %r8b
+  1eb528:	31 c0                	xor    %eax,%eax
+  1eb52a:	48 39 ce             	cmp    %rcx,%rsi
+  1eb52d:	72 19                	jb     1eb548 <safex_vm::vm::workspace_bytes+0x248>
+  1eb52f:	45 20 c8             	and    %r9b,%r8b
+  1eb532:	74 14                	je     1eb548 <safex_vm::vm::workspace_bytes+0x248>
+  1eb534:	48 8d 14 37          	lea    (%rdi,%rsi,1),%rdx
+  1eb538:	48 83 c2 10          	add    $0x10,%rdx
+  1eb53c:	48 83 c6 10          	add    $0x10,%rsi
+  1eb540:	31 c0                	xor    %eax,%eax
+  1eb542:	48 39 f2             	cmp    %rsi,%rdx
+  1eb545:	0f 93 c0             	setae  %al
+  1eb548:	48 83 c4 08          	add    $0x8,%rsp
+  1eb54c:	5b                   	pop    %rbx
+  1eb54d:	41 5c                	pop    %r12
+  1eb54f:	41 5d                	pop    %r13
+  1eb551:	41 5e                	pop    %r14
+  1eb553:	41 5f                	pop    %r15
+  1eb555:	5d                   	pop    %rbp
+  1eb556:	c3                   	ret
+  1eb557:	31 c0                	xor    %eax,%eax
+  1eb559:	eb ed                	jmp    1eb548 <safex_vm::vm::workspace_bytes+0x248>
+  1eb55b:	48 8d 3d de 1e 09 00 	lea    0x91ede(%rip),%rdi        # 27d440 <anon.6002b2ad90132128447cd652f91837e8.11.llvm.15415839463065456205>
+  1eb562:	ff 15 48 59 09 00    	call   *0x95948(%rip)        # 280eb0 <_DYNAMIC+0x530>
+  1eb568:	48 8d 3d a1 1e 09 00 	lea    0x91ea1(%rip),%rdi        # 27d410 <anon.6002b2ad90132128447cd652f91837e8.6.llvm.15415839463065456205>
+  1eb56f:	ff 15 3b 59 09 00    	call   *0x9593b(%rip)        # 280eb0 <_DYNAMIC+0x530>
+  1eb575:	48 8d 3d 3c 2a 09 00 	lea    0x92a3c(%rip),%rdi        # 27dfb8 <anon.d62d30dcaa302126721b5d9b7ab180ed.91.llvm.2168689880943075748>
+  1eb57c:	ff 15 d6 59 09 00    	call   *0x959d6(%rip)        # 280f58 <_DYNAMIC+0x5d8>
+  1eb582:	48 8d 3d 47 2a 09 00 	lea    0x92a47(%rip),%rdi        # 27dfd0 <anon.d62d30dcaa302126721b5d9b7ab180ed.92.llvm.2168689880943075748>
+  1eb589:	ff 15 21 59 09 00    	call   *0x95921(%rip)        # 280eb0 <_DYNAMIC+0x530>
+  1eb58f:	48 8d 3d 52 2a 09 00 	lea    0x92a52(%rip),%rdi        # 27dfe8 <anon.d62d30dcaa302126721b5d9b7ab180ed.93.llvm.2168689880943075748>
+  1eb596:	ff 15 bc 59 09 00    	call   *0x959bc(%rip)        # 280f58 <_DYNAMIC+0x5d8>
+  1eb59c:	48 8d 3d fd 29 09 00 	lea    0x929fd(%rip),%rdi        # 27dfa0 <anon.d62d30dcaa302126721b5d9b7ab180ed.90.llvm.2168689880943075748>
+  1eb5a3:	ff 15 07 59 09 00    	call   *0x95907(%rip)        # 280eb0 <_DYNAMIC+0x530>
+  1eb5a9:	48 8d 3d f0 29 09 00 	lea    0x929f0(%rip),%rdi        # 27dfa0 <anon.d62d30dcaa302126721b5d9b7ab180ed.90.llvm.2168689880943075748>
+  1eb5b0:	ff 15 a2 59 09 00    	call   *0x959a2(%rip)        # 280f58 <_DYNAMIC+0x5d8>
+  1eb5b6:	48 8d 3d 7b 23 09 00 	lea    0x9237b(%rip),%rdi        # 27d938 <anon.d62d30dcaa302126721b5d9b7ab180ed.19.llvm.2168689880943075748>
+  1eb5bd:	ff 15 ed 58 09 00    	call   *0x958ed(%rip)        # 280eb0 <_DYNAMIC+0x530>
+  1eb5c3:	48 8d 3d 86 23 09 00 	lea    0x92386(%rip),%rdi        # 27d950 <anon.d62d30dcaa302126721b5d9b7ab180ed.20.llvm.2168689880943075748>
+  1eb5ca:	ff 15 e0 58 09 00    	call   *0x958e0(%rip)        # 280eb0 <_DYNAMIC+0x530>
+  1eb5d0:	48 8d 3d 49 23 09 00 	lea    0x92349(%rip),%rdi        # 27d920 <anon.d62d30dcaa302126721b5d9b7ab180ed.18.llvm.2168689880943075748>
+  1eb5d7:	ff 15 7b 59 09 00    	call   *0x9597b(%rip)        # 280f58 <_DYNAMIC+0x5d8>

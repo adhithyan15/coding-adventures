@@ -1,0 +1,792 @@
+
+/workspace/safex-research/cpu-kernel-probe/literal-entry-result-merge-20261228/root-codegen/per-arm-try/benchmark:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000001acf20 <<safex_vm::checked::CheckedPattern>::scan>:
+  1acf20:	55                   	push   %rbp
+  1acf21:	41 57                	push   %r15
+  1acf23:	41 56                	push   %r14
+  1acf25:	41 55                	push   %r13
+  1acf27:	41 54                	push   %r12
+  1acf29:	53                   	push   %rbx
+  1acf2a:	48 81 ec 38 05 00 00 	sub    $0x538,%rsp
+  1acf31:	4d 89 c6             	mov    %r8,%r14
+  1acf34:	49 89 cc             	mov    %rcx,%r12
+  1acf37:	49 89 d5             	mov    %rdx,%r13
+  1acf3a:	49 89 f7             	mov    %rsi,%r15
+  1acf3d:	48 89 7c 24 10       	mov    %rdi,0x10(%rsp)
+  1acf42:	48 8b ac 24 80 05 00 	mov    0x580(%rsp),%rbp
+  1acf49:	00 
+  1acf4a:	80 be 02 02 00 00 01 	cmpb   $0x1,0x202(%rsi)
+  1acf51:	75 4d                	jne    1acfa0 <<safex_vm::checked::CheckedPattern>::scan+0x80>
+  1acf53:	49 83 bf b8 00 00 00 	cmpq   $0xffffffffffffffff,0xb8(%r15)
+  1acf5a:	ff 
+  1acf5b:	0f 84 49 03 00 00    	je     1ad2aa <<safex_vm::checked::CheckedPattern>::scan+0x38a>
+  1acf61:	49 8d b7 b8 00 00 00 	lea    0xb8(%r15),%rsi
+  1acf68:	49 8d 57 10          	lea    0x10(%r15),%rdx
+  1acf6c:	49 81 c7 50 01 00 00 	add    $0x150,%r15
+  1acf73:	80 bc 24 78 05 00 00 	cmpb   $0x0,0x578(%rsp)
+  1acf7a:	00 
+  1acf7b:	0f 84 36 03 00 00    	je     1ad2b7 <<safex_vm::checked::CheckedPattern>::scan+0x397>
+  1acf81:	4c 89 34 24          	mov    %r14,(%rsp)
+  1acf85:	48 8d bc 24 f0 02 00 	lea    0x2f0(%rsp),%rdi
+  1acf8c:	00 
+  1acf8d:	4c 89 e9             	mov    %r13,%rcx
+  1acf90:	4d 89 e0             	mov    %r12,%r8
+  1acf93:	4d 89 f9             	mov    %r15,%r9
+  1acf96:	e8 c5 eb 03 00       	call   1ebb60 <safex_vm::literal::run_unreported>
+  1acf9b:	e9 31 03 00 00       	jmp    1ad2d1 <<safex_vm::checked::CheckedPattern>::scan+0x3b1>
+  1acfa0:	44 89 4c 24 60       	mov    %r9d,0x60(%rsp)
+  1acfa5:	41 c6 46 08 00       	movb   $0x0,0x8(%r14)
+  1acfaa:	49 8d 77 10          	lea    0x10(%r15),%rsi
+  1acfae:	4d 8d 87 50 01 00 00 	lea    0x150(%r15),%r8
+  1acfb5:	48 8d bc 24 f0 02 00 	lea    0x2f0(%rsp),%rdi
+  1acfbc:	00 
+  1acfbd:	4c 89 ea             	mov    %r13,%rdx
+  1acfc0:	4c 89 e1             	mov    %r12,%rcx
+  1acfc3:	4d 89 f1             	mov    %r14,%r9
+  1acfc6:	e8 45 73 03 00       	call   1e4310 <<safex_vm::vm::Vm>::new>
+  1acfcb:	48 8b 9c 24 f0 02 00 	mov    0x2f0(%rsp),%rbx
+  1acfd2:	00 
+  1acfd3:	0f 10 84 24 f8 02 00 	movups 0x2f8(%rsp),%xmm0
+  1acfda:	00 
+  1acfdb:	0f 29 44 24 20       	movaps %xmm0,0x20(%rsp)
+  1acfe0:	48 83 fb 02          	cmp    $0x2,%rbx
+  1acfe4:	75 0a                	jne    1acff0 <<safex_vm::checked::CheckedPattern>::scan+0xd0>
+  1acfe6:	0f 28 44 24 20       	movaps 0x20(%rsp),%xmm0
+  1acfeb:	e9 07 03 00 00       	jmp    1ad2f7 <<safex_vm::checked::CheckedPattern>::scan+0x3d7>
+  1acff0:	48 8d b4 24 08 03 00 	lea    0x308(%rsp),%rsi
+  1acff7:	00 
+  1acff8:	48 8d bc 24 c8 00 00 	lea    0xc8(%rsp),%rdi
+  1acfff:	00 
+  1ad000:	ba 28 02 00 00       	mov    $0x228,%edx
+  1ad005:	ff 15 5d 3c 0d 00    	call   *0xd3c5d(%rip)        # 280c68 <memcpy@GLIBC_2.14>
+  1ad00b:	0f 28 44 24 20       	movaps 0x20(%rsp),%xmm0
+  1ad010:	0f 11 84 24 b8 00 00 	movups %xmm0,0xb8(%rsp)
+  1ad017:	00 
+  1ad018:	48 89 9c 24 b0 00 00 	mov    %rbx,0xb0(%rsp)
+  1ad01f:	00 
+  1ad020:	41 0f 10 87 40 01 00 	movups 0x140(%r15),%xmm0
+  1ad027:	00 
+  1ad028:	0f 11 84 24 90 02 00 	movups %xmm0,0x290(%rsp)
+  1ad02f:	00 
+  1ad030:	41 0f b6 87 9b 00 00 	movzbl 0x9b(%r15),%eax
+  1ad037:	00 
+  1ad038:	3c 03                	cmp    $0x3,%al
+  1ad03a:	0f 87 60 03 00 00    	ja     1ad3a0 <<safex_vm::checked::CheckedPattern>::scan+0x480>
+  1ad040:	4f 8d 3c 2c          	lea    (%r12,%r13,1),%r15
+  1ad044:	31 d2                	xor    %edx,%edx
+  1ad046:	48 8d 05 0b f7 0c 00 	lea    0xcf70b(%rip),%rax        # 27c758 <anon.4e2bc936d73f94bdb1e35986bca20a96.5.llvm.3927582624030914957+0x168>
+  1ad04d:	48 89 44 24 60       	mov    %rax,0x60(%rsp)
+  1ad052:	48 8d 05 e7 f6 0c 00 	lea    0xcf6e7(%rip),%rax        # 27c740 <anon.4e2bc936d73f94bdb1e35986bca20a96.5.llvm.3927582624030914957+0x150>
+  1ad059:	48 89 44 24 18       	mov    %rax,0x18(%rsp)
+  1ad05e:	48 85 d2             	test   %rdx,%rdx
+  1ad061:	74 18                	je     1ad07b <<safex_vm::checked::CheckedPattern>::scan+0x15b>
+  1ad063:	4c 39 e2             	cmp    %r12,%rdx
+  1ad066:	73 0d                	jae    1ad075 <<safex_vm::checked::CheckedPattern>::scan+0x155>
+  1ad068:	41 80 7c 15 00 c0    	cmpb   $0xc0,0x0(%r13,%rdx,1)
+  1ad06e:	7d 0b                	jge    1ad07b <<safex_vm::checked::CheckedPattern>::scan+0x15b>
+  1ad070:	e9 b7 09 00 00       	jmp    1ada2c <<safex_vm::checked::CheckedPattern>::scan+0xb0c>
+  1ad075:	0f 85 b1 09 00 00    	jne    1ada2c <<safex_vm::checked::CheckedPattern>::scan+0xb0c>
+  1ad07b:	49 8b 76 18          	mov    0x18(%r14),%rsi
+  1ad07f:	49 8b 7e 48          	mov    0x48(%r14),%rdi
+  1ad083:	48 89 f9             	mov    %rdi,%rcx
+  1ad086:	48 39 f7             	cmp    %rsi,%rdi
+  1ad089:	48 0f 46 fe          	cmovbe %rsi,%rdi
+  1ad08d:	4e 8d 04 2a          	lea    (%rdx,%r13,1),%r8
+  1ad091:	48 ff c6             	inc    %rsi
+  1ad094:	48 f7 df             	neg    %rdi
+  1ad097:	45 31 d2             	xor    %r10d,%r10d
+  1ad09a:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+  1ad0a0:	4c 89 c5             	mov    %r8,%rbp
+  1ad0a3:	4d 39 f8             	cmp    %r15,%r8
+  1ad0a6:	0f 84 f1 00 00 00    	je     1ad19d <<safex_vm::checked::CheckedPattern>::scan+0x27d>
+  1ad0ac:	4c 89 d0             	mov    %r10,%rax
+  1ad0af:	44 0f b6 4d 00       	movzbl 0x0(%rbp),%r9d
+  1ad0b4:	45 84 c9             	test   %r9b,%r9b
+  1ad0b7:	78 17                	js     1ad0d0 <<safex_vm::checked::CheckedPattern>::scan+0x1b0>
+  1ad0b9:	4c 8d 45 01          	lea    0x1(%rbp),%r8
+  1ad0bd:	4c 8d 14 37          	lea    (%rdi,%rsi,1),%r10
+  1ad0c1:	49 83 fa 01          	cmp    $0x1,%r10
+  1ad0c5:	0f 85 95 00 00 00    	jne    1ad160 <<safex_vm::checked::CheckedPattern>::scan+0x240>
+  1ad0cb:	e9 4c 03 00 00       	jmp    1ad41c <<safex_vm::checked::CheckedPattern>::scan+0x4fc>
+  1ad0d0:	45 89 ca             	mov    %r9d,%r10d
+  1ad0d3:	41 83 e2 1f          	and    $0x1f,%r10d
+  1ad0d7:	0f b6 5d 01          	movzbl 0x1(%rbp),%ebx
+  1ad0db:	83 e3 3f             	and    $0x3f,%ebx
+  1ad0de:	41 80 f9 df          	cmp    $0xdf,%r9b
+  1ad0e2:	76 43                	jbe    1ad127 <<safex_vm::checked::CheckedPattern>::scan+0x207>
+  1ad0e4:	44 0f b6 5d 02       	movzbl 0x2(%rbp),%r11d
+  1ad0e9:	c1 e3 06             	shl    $0x6,%ebx
+  1ad0ec:	41 83 e3 3f          	and    $0x3f,%r11d
+  1ad0f0:	41 09 db             	or     %ebx,%r11d
+  1ad0f3:	41 80 f9 f0          	cmp    $0xf0,%r9b
+  1ad0f7:	72 4b                	jb     1ad144 <<safex_vm::checked::CheckedPattern>::scan+0x224>
+  1ad0f9:	4c 8d 45 04          	lea    0x4(%rbp),%r8
+  1ad0fd:	44 0f b6 4d 03       	movzbl 0x3(%rbp),%r9d
+  1ad102:	41 83 e2 07          	and    $0x7,%r10d
+  1ad106:	41 c1 e2 12          	shl    $0x12,%r10d
+  1ad10a:	41 c1 e3 06          	shl    $0x6,%r11d
+  1ad10e:	41 83 e1 3f          	and    $0x3f,%r9d
+  1ad112:	45 09 d9             	or     %r11d,%r9d
+  1ad115:	45 09 d1             	or     %r10d,%r9d
+  1ad118:	4c 8d 14 37          	lea    (%rdi,%rsi,1),%r10
+  1ad11c:	49 83 fa 01          	cmp    $0x1,%r10
+  1ad120:	75 3e                	jne    1ad160 <<safex_vm::checked::CheckedPattern>::scan+0x240>
+  1ad122:	e9 f5 02 00 00       	jmp    1ad41c <<safex_vm::checked::CheckedPattern>::scan+0x4fc>
+  1ad127:	4c 8d 45 02          	lea    0x2(%rbp),%r8
+  1ad12b:	41 c1 e2 06          	shl    $0x6,%r10d
+  1ad12f:	41 09 da             	or     %ebx,%r10d
+  1ad132:	45 89 d1             	mov    %r10d,%r9d
+  1ad135:	4c 8d 14 37          	lea    (%rdi,%rsi,1),%r10
+  1ad139:	49 83 fa 01          	cmp    $0x1,%r10
+  1ad13d:	75 21                	jne    1ad160 <<safex_vm::checked::CheckedPattern>::scan+0x240>
+  1ad13f:	e9 d8 02 00 00       	jmp    1ad41c <<safex_vm::checked::CheckedPattern>::scan+0x4fc>
+  1ad144:	4c 8d 45 03          	lea    0x3(%rbp),%r8
+  1ad148:	41 c1 e2 0c          	shl    $0xc,%r10d
+  1ad14c:	45 09 d3             	or     %r10d,%r11d
+  1ad14f:	45 89 d9             	mov    %r11d,%r9d
+  1ad152:	4c 8d 14 37          	lea    (%rdi,%rsi,1),%r10
+  1ad156:	49 83 fa 01          	cmp    $0x1,%r10
+  1ad15a:	0f 84 bc 02 00 00    	je     1ad41c <<safex_vm::checked::CheckedPattern>::scan+0x4fc>
+  1ad160:	49 89 76 18          	mov    %rsi,0x18(%r14)
+  1ad164:	41 83 f9 0d          	cmp    $0xd,%r9d
+  1ad168:	74 16                	je     1ad180 <<safex_vm::checked::CheckedPattern>::scan+0x260>
+  1ad16a:	49 89 c2             	mov    %rax,%r10
+  1ad16d:	49 29 ea             	sub    %rbp,%r10
+  1ad170:	4d 01 c2             	add    %r8,%r10
+  1ad173:	48 ff c6             	inc    %rsi
+  1ad176:	41 83 f9 0a          	cmp    $0xa,%r9d
+  1ad17a:	0f 85 20 ff ff ff    	jne    1ad0a0 <<safex_vm::checked::CheckedPattern>::scan+0x180>
+  1ad180:	48 01 d0             	add    %rdx,%rax
+  1ad183:	0f 82 87 08 00 00    	jb     1ada10 <<safex_vm::checked::CheckedPattern>::scan+0xaf0>
+  1ad189:	74 1d                	je     1ad1a8 <<safex_vm::checked::CheckedPattern>::scan+0x288>
+  1ad18b:	49 39 c4             	cmp    %rax,%r12
+  1ad18e:	76 12                	jbe    1ad1a2 <<safex_vm::checked::CheckedPattern>::scan+0x282>
+  1ad190:	41 80 7c 05 00 bf    	cmpb   $0xbf,0x0(%r13,%rax,1)
+  1ad196:	7f 10                	jg     1ad1a8 <<safex_vm::checked::CheckedPattern>::scan+0x288>
+  1ad198:	e9 80 08 00 00       	jmp    1ada1d <<safex_vm::checked::CheckedPattern>::scan+0xafd>
+  1ad19d:	4c 89 e0             	mov    %r12,%rax
+  1ad1a0:	eb 34                	jmp    1ad1d6 <<safex_vm::checked::CheckedPattern>::scan+0x2b6>
+  1ad1a2:	0f 85 75 08 00 00    	jne    1ada1d <<safex_vm::checked::CheckedPattern>::scan+0xafd>
+  1ad1a8:	4c 89 e1             	mov    %r12,%rcx
+  1ad1ab:	48 29 c1             	sub    %rax,%rcx
+  1ad1ae:	bb 01 00 00 00       	mov    $0x1,%ebx
+  1ad1b3:	48 83 f9 02          	cmp    $0x2,%rcx
+  1ad1b7:	72 14                	jb     1ad1cd <<safex_vm::checked::CheckedPattern>::scan+0x2ad>
+  1ad1b9:	41 0f b7 4c 05 00    	movzwl 0x0(%r13,%rax,1),%ecx
+  1ad1bf:	31 db                	xor    %ebx,%ebx
+  1ad1c1:	81 f9 0d 0a 00 00    	cmp    $0xa0d,%ecx
+  1ad1c7:	0f 94 c3             	sete   %bl
+  1ad1ca:	48 ff c3             	inc    %rbx
+  1ad1cd:	48 01 c3             	add    %rax,%rbx
+  1ad1d0:	0f 82 2e 08 00 00    	jb     1ada04 <<safex_vm::checked::CheckedPattern>::scan+0xae4>
+  1ad1d6:	48 89 54 24 20       	mov    %rdx,0x20(%rsp)
+  1ad1db:	48 89 44 24 28       	mov    %rax,0x28(%rsp)
+  1ad1e0:	66 c7 44 24 30 00 00 	movw   $0x0,0x30(%rsp)
+  1ad1e7:	48 8d bc 24 f0 02 00 	lea    0x2f0(%rsp),%rdi
+  1ad1ee:	00 
+  1ad1ef:	48 8d b4 24 b0 00 00 	lea    0xb0(%rsp),%rsi
+  1ad1f6:	00 
+  1ad1f7:	4c 89 f2             	mov    %r14,%rdx
+  1ad1fa:	48 8d 4c 24 20       	lea    0x20(%rsp),%rcx
+  1ad1ff:	e8 5c 7f 03 00       	call   1e5160 <<safex_vm::vm::Vm>::search>
+  1ad204:	48 8b 84 24 f0 02 00 	mov    0x2f0(%rsp),%rax
+  1ad20b:	00 
+  1ad20c:	48 8d 8c 24 f8 02 00 	lea    0x2f8(%rsp),%rcx
+  1ad213:	00 
+  1ad214:	0f 10 01             	movups (%rcx),%xmm0
+  1ad217:	0f 29 84 24 a0 00 00 	movaps %xmm0,0xa0(%rsp)
+  1ad21e:	00 
+  1ad21f:	48 83 f8 02          	cmp    $0x2,%rax
+  1ad223:	0f 84 fe 03 00 00    	je     1ad627 <<safex_vm::checked::CheckedPattern>::scan+0x707>
+  1ad229:	83 f8 01             	cmp    $0x1,%eax
+  1ad22c:	75 62                	jne    1ad290 <<safex_vm::checked::CheckedPattern>::scan+0x370>
+  1ad22e:	48 8b 84 24 08 03 00 	mov    0x308(%rsp),%rax
+  1ad235:	00 
+  1ad236:	0f 28 84 24 a0 00 00 	movaps 0xa0(%rsp),%xmm0
+  1ad23d:	00 
+  1ad23e:	0f 29 84 24 f0 02 00 	movaps %xmm0,0x2f0(%rsp)
+  1ad245:	00 
+  1ad246:	48 89 84 24 00 03 00 	mov    %rax,0x300(%rsp)
+  1ad24d:	00 
+  1ad24e:	4c 89 b4 24 08 03 00 	mov    %r14,0x308(%rsp)
+  1ad255:	00 
+  1ad256:	48 8d 7c 24 70       	lea    0x70(%rsp),%rdi
+  1ad25b:	48 8b b4 24 80 05 00 	mov    0x580(%rsp),%rsi
+  1ad262:	00 
+  1ad263:	48 8d 94 24 f0 02 00 	lea    0x2f0(%rsp),%rdx
+  1ad26a:	00 
+  1ad26b:	4c 89 f1             	mov    %r14,%rcx
+  1ad26e:	ff 94 24 88 05 00 00 	call   *0x588(%rsp)
+  1ad275:	0f b6 4c 24 70       	movzbl 0x70(%rsp),%ecx
+  1ad27a:	0f b6 44 24 71       	movzbl 0x71(%rsp),%eax
+  1ad27f:	80 f9 ff             	cmp    $0xff,%cl
+  1ad282:	0f 85 f4 03 00 00    	jne    1ad67c <<safex_vm::checked::CheckedPattern>::scan+0x75c>
+  1ad288:	3c 01                	cmp    $0x1,%al
+  1ad28a:	0f 84 c4 04 00 00    	je     1ad754 <<safex_vm::checked::CheckedPattern>::scan+0x834>
+  1ad290:	4c 39 fd             	cmp    %r15,%rbp
+  1ad293:	0f 84 bb 04 00 00    	je     1ad754 <<safex_vm::checked::CheckedPattern>::scan+0x834>
+  1ad299:	48 89 da             	mov    %rbx,%rdx
+  1ad29c:	48 85 d2             	test   %rdx,%rdx
+  1ad29f:	0f 85 be fd ff ff    	jne    1ad063 <<safex_vm::checked::CheckedPattern>::scan+0x143>
+  1ad2a5:	e9 d1 fd ff ff       	jmp    1ad07b <<safex_vm::checked::CheckedPattern>::scan+0x15b>
+  1ad2aa:	48 8b 44 24 10       	mov    0x10(%rsp),%rax
+  1ad2af:	c6 00 04             	movb   $0x4,(%rax)
+  1ad2b2:	e9 b2 04 00 00       	jmp    1ad769 <<safex_vm::checked::CheckedPattern>::scan+0x849>
+  1ad2b7:	4c 89 34 24          	mov    %r14,(%rsp)
+  1ad2bb:	48 8d bc 24 f0 02 00 	lea    0x2f0(%rsp),%rdi
+  1ad2c2:	00 
+  1ad2c3:	4c 89 e9             	mov    %r13,%rcx
+  1ad2c6:	4d 89 e0             	mov    %r12,%r8
+  1ad2c9:	4d 89 f9             	mov    %r15,%r9
+  1ad2cc:	e8 0f e5 03 00       	call   1eb7e0 <safex_vm::literal::run_recorded>
+  1ad2d1:	48 8b 84 24 f0 02 00 	mov    0x2f0(%rsp),%rax
+  1ad2d8:	00 
+  1ad2d9:	0f 10 84 24 f8 02 00 	movups 0x2f8(%rsp),%xmm0
+  1ad2e0:	00 
+  1ad2e1:	0f 29 84 24 b0 00 00 	movaps %xmm0,0xb0(%rsp)
+  1ad2e8:	00 
+  1ad2e9:	48 83 f8 02          	cmp    $0x2,%rax
+  1ad2ed:	75 15                	jne    1ad304 <<safex_vm::checked::CheckedPattern>::scan+0x3e4>
+  1ad2ef:	0f 28 84 24 b0 00 00 	movaps 0xb0(%rsp),%xmm0
+  1ad2f6:	00 
+  1ad2f7:	48 8b 44 24 10       	mov    0x10(%rsp),%rax
+  1ad2fc:	0f 11 00             	movups %xmm0,(%rax)
+  1ad2ff:	e9 65 04 00 00       	jmp    1ad769 <<safex_vm::checked::CheckedPattern>::scan+0x849>
+  1ad304:	48 8b 8c 24 08 03 00 	mov    0x308(%rsp),%rcx
+  1ad30b:	00 
+  1ad30c:	0f 28 84 24 b0 00 00 	movaps 0xb0(%rsp),%xmm0
+  1ad313:	00 
+  1ad314:	0f 29 84 24 90 00 00 	movaps %xmm0,0x90(%rsp)
+  1ad31b:	00 
+  1ad31c:	48 8b 5c 24 10       	mov    0x10(%rsp),%rbx
+  1ad321:	a8 01                	test   $0x1,%al
+  1ad323:	0f 84 eb 00 00 00    	je     1ad414 <<safex_vm::checked::CheckedPattern>::scan+0x4f4>
+  1ad329:	0f 28 84 24 90 00 00 	movaps 0x90(%rsp),%xmm0
+  1ad330:	00 
+  1ad331:	0f 29 84 24 f0 02 00 	movaps %xmm0,0x2f0(%rsp)
+  1ad338:	00 
+  1ad339:	48 89 8c 24 00 03 00 	mov    %rcx,0x300(%rsp)
+  1ad340:	00 
+  1ad341:	4c 89 b4 24 08 03 00 	mov    %r14,0x308(%rsp)
+  1ad348:	00 
+  1ad349:	48 8d bc 24 b0 00 00 	lea    0xb0(%rsp),%rdi
+  1ad350:	00 
+  1ad351:	48 8d 94 24 f0 02 00 	lea    0x2f0(%rsp),%rdx
+  1ad358:	00 
+  1ad359:	48 89 ee             	mov    %rbp,%rsi
+  1ad35c:	4c 89 f1             	mov    %r14,%rcx
+  1ad35f:	ff 94 24 88 05 00 00 	call   *0x588(%rsp)
+  1ad366:	0f b6 84 24 b0 00 00 	movzbl 0xb0(%rsp),%eax
+  1ad36d:	00 
+  1ad36e:	3c ff                	cmp    $0xff,%al
+  1ad370:	0f 84 9e 00 00 00    	je     1ad414 <<safex_vm::checked::CheckedPattern>::scan+0x4f4>
+  1ad376:	0f b6 8c 24 b1 00 00 	movzbl 0xb1(%rsp),%ecx
+  1ad37d:	00 
+  1ad37e:	48 8b 94 24 b8 00 00 	mov    0xb8(%rsp),%rdx
+  1ad385:	00 
+  1ad386:	48 89 53 08          	mov    %rdx,0x8(%rbx)
+  1ad38a:	48 8b 94 24 b2 00 00 	mov    0xb2(%rsp),%rdx
+  1ad391:	00 
+  1ad392:	48 89 53 02          	mov    %rdx,0x2(%rbx)
+  1ad396:	88 03                	mov    %al,(%rbx)
+  1ad398:	88 4b 01             	mov    %cl,0x1(%rbx)
+  1ad39b:	e9 c9 03 00 00       	jmp    1ad769 <<safex_vm::checked::CheckedPattern>::scan+0x849>
+  1ad3a0:	41 0f b6 8f 00 02 00 	movzbl 0x200(%r15),%ecx
+  1ad3a7:	00 
+  1ad3a8:	80 f1 01             	xor    $0x1,%cl
+  1ad3ab:	31 d2                	xor    %edx,%edx
+  1ad3ad:	3c 06                	cmp    $0x6,%al
+  1ad3af:	0f b6 e9             	movzbl %cl,%ebp
+  1ad3b2:	0f 45 ea             	cmovne %edx,%ebp
+  1ad3b5:	41 80 bf 35 01 00 00 	cmpb   $0xff,0x135(%r15)
+  1ad3bc:	ff 
+  1ad3bd:	0f 95 c0             	setne  %al
+  1ad3c0:	40 20 e8             	and    %bpl,%al
+  1ad3c3:	3c 01                	cmp    $0x1,%al
+  1ad3c5:	75 68                	jne    1ad42f <<safex_vm::checked::CheckedPattern>::scan+0x50f>
+  1ad3c7:	49 8d 87 00 01 00 00 	lea    0x100(%r15),%rax
+  1ad3ce:	41 0f b6 8f 01 02 00 	movzbl 0x201(%r15),%ecx
+  1ad3d5:	00 
+  1ad3d6:	84 c9                	test   %cl,%cl
+  1ad3d8:	ba 02 00 00 00       	mov    $0x2,%edx
+  1ad3dd:	0f 45 d1             	cmovne %ecx,%edx
+  1ad3e0:	48 89 84 24 30 02 00 	mov    %rax,0x230(%rsp)
+  1ad3e7:	00 
+  1ad3e8:	88 94 24 38 02 00 00 	mov    %dl,0x238(%rsp)
+  1ad3ef:	41 0f b6 87 f8 00 00 	movzbl 0xf8(%r15),%eax
+  1ad3f6:	00 
+  1ad3f7:	3c 02                	cmp    $0x2,%al
+  1ad3f9:	74 3e                	je     1ad439 <<safex_vm::checked::CheckedPattern>::scan+0x519>
+  1ad3fb:	41 0f 10 87 e8 00 00 	movups 0xe8(%r15),%xmm0
+  1ad402:	00 
+  1ad403:	0f 11 84 24 40 02 00 	movups %xmm0,0x240(%rsp)
+  1ad40a:	00 
+  1ad40b:	88 84 24 50 02 00 00 	mov    %al,0x250(%rsp)
+  1ad412:	eb 25                	jmp    1ad439 <<safex_vm::checked::CheckedPattern>::scan+0x519>
+  1ad414:	c6 03 ff             	movb   $0xff,(%rbx)
+  1ad417:	e9 4d 03 00 00       	jmp    1ad769 <<safex_vm::checked::CheckedPattern>::scan+0x849>
+  1ad41c:	48 8b 44 24 10       	mov    0x10(%rsp),%rax
+  1ad421:	66 c7 00 00 01       	movw   $0x100,(%rax)
+  1ad426:	48 89 48 08          	mov    %rcx,0x8(%rax)
+  1ad42a:	e9 2d 03 00 00       	jmp    1ad75c <<safex_vm::checked::CheckedPattern>::scan+0x83c>
+  1ad42f:	40 f6 c5 01          	test   $0x1,%bpl
+  1ad433:	0f 84 15 01 00 00    	je     1ad54e <<safex_vm::checked::CheckedPattern>::scan+0x62e>
+  1ad439:	48 8b 84 24 58 02 00 	mov    0x258(%rsp),%rax
+  1ad440:	00 
+  1ad441:	48 8b 48 10          	mov    0x10(%rax),%rcx
+  1ad445:	48 89 ca             	mov    %rcx,%rdx
+  1ad448:	48 c1 ea 20          	shr    $0x20,%rdx
+  1ad44c:	0f 85 fc 00 00 00    	jne    1ad54e <<safex_vm::checked::CheckedPattern>::scan+0x62e>
+  1ad452:	48 85 c9             	test   %rcx,%rcx
+  1ad455:	74 34                	je     1ad48b <<safex_vm::checked::CheckedPattern>::scan+0x56b>
+  1ad457:	48 8b 40 08          	mov    0x8(%rax),%rax
+  1ad45b:	48 c1 e1 03          	shl    $0x3,%rcx
+  1ad45f:	48 8d 0c 49          	lea    (%rcx,%rcx,2),%rcx
+  1ad463:	31 d2                	xor    %edx,%edx
+  1ad465:	66 66 2e 0f 1f 84 00 	data16 cs nopw 0x0(%rax,%rax,1)
+  1ad46c:	00 00 00 00 
+  1ad470:	0f b6 34 10          	movzbl (%rax,%rdx,1),%esi
+  1ad474:	40 80 c6 f5          	add    $0xf5,%sil
+  1ad478:	40 80 fe fe          	cmp    $0xfe,%sil
+  1ad47c:	0f 83 cc 00 00 00    	jae    1ad54e <<safex_vm::checked::CheckedPattern>::scan+0x62e>
+  1ad482:	48 83 c2 18          	add    $0x18,%rdx
+  1ad486:	48 39 d1             	cmp    %rdx,%rcx
+  1ad489:	75 e5                	jne    1ad470 <<safex_vm::checked::CheckedPattern>::scan+0x550>
+  1ad48b:	49 8b 87 c0 01 00 00 	mov    0x1c0(%r15),%rax
+  1ad492:	31 db                	xor    %ebx,%ebx
+  1ad494:	48 2b 84 24 d8 02 00 	sub    0x2d8(%rsp),%rax
+  1ad49b:	00 
+  1ad49c:	48 0f 43 d8          	cmovae %rax,%rbx
+  1ad4a0:	44 0f b6 bc 24 70 05 	movzbl 0x570(%rsp),%r15d
+  1ad4a7:	00 00 
+  1ad4a9:	49 ff cf             	dec    %r15
+  1ad4ac:	48 8d bc 24 98 01 00 	lea    0x198(%rsp),%rdi
+  1ad4b3:	00 
+  1ad4b4:	e8 a7 57 03 00       	call   1e2c60 <core::ptr::drop_glue::<core::option::Option<safex_vm::memo::Memo>>>
+  1ad4b9:	4c 89 bc 24 98 01 00 	mov    %r15,0x198(%rsp)
+  1ad4c0:	00 
+  1ad4c1:	48 c7 84 24 a0 01 00 	movq   $0x8,0x1a0(%rsp)
+  1ad4c8:	00 08 00 00 00 
+  1ad4cd:	0f 57 c0             	xorps  %xmm0,%xmm0
+  1ad4d0:	0f 11 84 24 a8 01 00 	movups %xmm0,0x1a8(%rsp)
+  1ad4d7:	00 
+  1ad4d8:	0f 11 84 24 b8 01 00 	movups %xmm0,0x1b8(%rsp)
+  1ad4df:	00 
+  1ad4e0:	48 c7 84 24 c8 01 00 	movq   $0x0,0x1c8(%rsp)
+  1ad4e7:	00 00 00 00 00 
+  1ad4ec:	48 c7 84 24 d0 01 00 	movq   $0x8,0x1d0(%rsp)
+  1ad4f3:	00 08 00 00 00 
+  1ad4f8:	0f 11 84 24 d8 01 00 	movups %xmm0,0x1d8(%rsp)
+  1ad4ff:	00 
+  1ad500:	0f 11 84 24 e8 01 00 	movups %xmm0,0x1e8(%rsp)
+  1ad507:	00 
+  1ad508:	48 c7 84 24 f8 01 00 	movq   $0x0,0x1f8(%rsp)
+  1ad50f:	00 00 00 00 00 
+  1ad514:	48 c7 84 24 00 02 00 	movq   $0x8,0x200(%rsp)
+  1ad51b:	00 08 00 00 00 
+  1ad520:	0f 11 84 24 08 02 00 	movups %xmm0,0x208(%rsp)
+  1ad527:	00 
+  1ad528:	48 89 9c 24 18 02 00 	mov    %rbx,0x218(%rsp)
+  1ad52f:	00 
+  1ad530:	48 c7 84 24 20 02 00 	movq   $0x0,0x220(%rsp)
+  1ad537:	00 00 00 00 00 
+  1ad53c:	66 c7 84 24 28 02 00 	movw   $0x101,0x228(%rsp)
+  1ad543:	00 01 01 
+  1ad546:	c6 84 24 2a 02 00 00 	movb   $0x0,0x22a(%rsp)
+  1ad54d:	00 
+  1ad54e:	48 c7 44 24 70 00 00 	movq   $0x0,0x70(%rsp)
+  1ad555:	00 00 
+  1ad557:	4c 89 64 24 78       	mov    %r12,0x78(%rsp)
+  1ad55c:	40 88 ac 24 80 00 00 	mov    %bpl,0x80(%rsp)
+  1ad563:	00 
+  1ad564:	8b 44 24 60          	mov    0x60(%rsp),%eax
+  1ad568:	88 84 24 81 00 00 00 	mov    %al,0x81(%rsp)
+  1ad56f:	48 8d bc 24 f0 02 00 	lea    0x2f0(%rsp),%rdi
+  1ad576:	00 
+  1ad577:	48 8d b4 24 b0 00 00 	lea    0xb0(%rsp),%rsi
+  1ad57e:	00 
+  1ad57f:	48 8d 4c 24 70       	lea    0x70(%rsp),%rcx
+  1ad584:	4c 89 f2             	mov    %r14,%rdx
+  1ad587:	e8 d4 7b 03 00       	call   1e5160 <<safex_vm::vm::Vm>::search>
+  1ad58c:	48 8d 94 24 f8 02 00 	lea    0x2f8(%rsp),%rdx
+  1ad593:	00 
+  1ad594:	48 8b 8c 24 f0 02 00 	mov    0x2f0(%rsp),%rcx
+  1ad59b:	00 
+  1ad59c:	48 83 f9 02          	cmp    $0x2,%rcx
+  1ad5a0:	75 15                	jne    1ad5b7 <<safex_vm::checked::CheckedPattern>::scan+0x697>
+  1ad5a2:	0f 10 02             	movups (%rdx),%xmm0
+  1ad5a5:	0f 29 44 24 40       	movaps %xmm0,0x40(%rsp)
+  1ad5aa:	48 8b 44 24 10       	mov    0x10(%rsp),%rax
+  1ad5af:	0f 11 00             	movups %xmm0,(%rax)
+  1ad5b2:	e9 a5 01 00 00       	jmp    1ad75c <<safex_vm::checked::CheckedPattern>::scan+0x83c>
+  1ad5b7:	48 8b 84 24 08 03 00 	mov    0x308(%rsp),%rax
+  1ad5be:	00 
+  1ad5bf:	0f 10 02             	movups (%rdx),%xmm0
+  1ad5c2:	0f 29 44 24 40       	movaps %xmm0,0x40(%rsp)
+  1ad5c7:	83 f9 01             	cmp    $0x1,%ecx
+  1ad5ca:	0f 85 84 01 00 00    	jne    1ad754 <<safex_vm::checked::CheckedPattern>::scan+0x834>
+  1ad5d0:	0f 28 44 24 40       	movaps 0x40(%rsp),%xmm0
+  1ad5d5:	0f 29 44 24 20       	movaps %xmm0,0x20(%rsp)
+  1ad5da:	48 89 44 24 30       	mov    %rax,0x30(%rsp)
+  1ad5df:	4c 8b 7c 24 20       	mov    0x20(%rsp),%r15
+  1ad5e4:	48 8b 7c 24 28       	mov    0x28(%rsp),%rdi
+  1ad5e9:	48 85 ff             	test   %rdi,%rdi
+  1ad5ec:	74 17                	je     1ad605 <<safex_vm::checked::CheckedPattern>::scan+0x6e5>
+  1ad5ee:	4c 39 e7             	cmp    %r12,%rdi
+  1ad5f1:	73 10                	jae    1ad603 <<safex_vm::checked::CheckedPattern>::scan+0x6e3>
+  1ad5f3:	41 80 7c 3d 00 c0    	cmpb   $0xc0,0x0(%r13,%rdi,1)
+  1ad5f9:	7d 0a                	jge    1ad605 <<safex_vm::checked::CheckedPattern>::scan+0x6e5>
+  1ad5fb:	48 89 fa             	mov    %rdi,%rdx
+  1ad5fe:	e9 42 04 00 00       	jmp    1ada45 <<safex_vm::checked::CheckedPattern>::scan+0xb25>
+  1ad603:	75 f6                	jne    1ad5fb <<safex_vm::checked::CheckedPattern>::scan+0x6db>
+  1ad605:	4c 39 e7             	cmp    %r12,%rdi
+  1ad608:	0f 84 bc 00 00 00    	je     1ad6ca <<safex_vm::checked::CheckedPattern>::scan+0x7aa>
+  1ad60e:	41 0f b6 54 3d 00    	movzbl 0x0(%r13,%rdi,1),%edx
+  1ad614:	84 d2                	test   %dl,%dl
+  1ad616:	78 1c                	js     1ad634 <<safex_vm::checked::CheckedPattern>::scan+0x714>
+  1ad618:	b8 01 00 00 00       	mov    $0x1,%eax
+  1ad61d:	48 89 44 24 18       	mov    %rax,0x18(%rsp)
+  1ad622:	e9 a3 00 00 00       	jmp    1ad6ca <<safex_vm::checked::CheckedPattern>::scan+0x7aa>
+  1ad627:	0f 28 84 24 a0 00 00 	movaps 0xa0(%rsp),%xmm0
+  1ad62e:	00 
+  1ad62f:	e9 76 ff ff ff       	jmp    1ad5aa <<safex_vm::checked::CheckedPattern>::scan+0x68a>
+  1ad634:	89 d0                	mov    %edx,%eax
+  1ad636:	83 e0 1f             	and    $0x1f,%eax
+  1ad639:	41 0f b6 74 3d 01    	movzbl 0x1(%r13,%rdi,1),%esi
+  1ad63f:	83 e6 3f             	and    $0x3f,%esi
+  1ad642:	b9 01 00 00 00       	mov    $0x1,%ecx
+  1ad647:	80 fa e0             	cmp    $0xe0,%dl
+  1ad64a:	72 51                	jb     1ad69d <<safex_vm::checked::CheckedPattern>::scan+0x77d>
+  1ad64c:	48 89 4c 24 18       	mov    %rcx,0x18(%rsp)
+  1ad651:	41 0f b6 4c 3d 02    	movzbl 0x2(%r13,%rdi,1),%ecx
+  1ad657:	c1 e6 06             	shl    $0x6,%esi
+  1ad65a:	83 e1 3f             	and    $0x3f,%ecx
+  1ad65d:	09 f1                	or     %esi,%ecx
+  1ad65f:	80 fa f0             	cmp    $0xf0,%dl
+  1ad662:	72 45                	jb     1ad6a9 <<safex_vm::checked::CheckedPattern>::scan+0x789>
+  1ad664:	41 0f b6 54 3d 03    	movzbl 0x3(%r13,%rdi,1),%edx
+  1ad66a:	83 e0 07             	and    $0x7,%eax
+  1ad66d:	c1 e0 12             	shl    $0x12,%eax
+  1ad670:	c1 e1 06             	shl    $0x6,%ecx
+  1ad673:	83 e2 3f             	and    $0x3f,%edx
+  1ad676:	09 ca                	or     %ecx,%edx
+  1ad678:	09 d0                	or     %edx,%eax
+  1ad67a:	eb 32                	jmp    1ad6ae <<safex_vm::checked::CheckedPattern>::scan+0x78e>
+  1ad67c:	48 8b 54 24 72       	mov    0x72(%rsp),%rdx
+  1ad681:	48 8b 74 24 78       	mov    0x78(%rsp),%rsi
+  1ad686:	48 8b 7c 24 10       	mov    0x10(%rsp),%rdi
+  1ad68b:	48 89 77 08          	mov    %rsi,0x8(%rdi)
+  1ad68f:	48 89 57 02          	mov    %rdx,0x2(%rdi)
+  1ad693:	88 0f                	mov    %cl,(%rdi)
+  1ad695:	88 47 01             	mov    %al,0x1(%rdi)
+  1ad698:	e9 bf 00 00 00       	jmp    1ad75c <<safex_vm::checked::CheckedPattern>::scan+0x83c>
+  1ad69d:	48 89 4c 24 18       	mov    %rcx,0x18(%rsp)
+  1ad6a2:	c1 e0 06             	shl    $0x6,%eax
+  1ad6a5:	09 f0                	or     %esi,%eax
+  1ad6a7:	eb 05                	jmp    1ad6ae <<safex_vm::checked::CheckedPattern>::scan+0x78e>
+  1ad6a9:	c1 e0 0c             	shl    $0xc,%eax
+  1ad6ac:	09 c8                	or     %ecx,%eax
+  1ad6ae:	3d 80 00 00 00       	cmp    $0x80,%eax
+  1ad6b3:	72 15                	jb     1ad6ca <<safex_vm::checked::CheckedPattern>::scan+0x7aa>
+  1ad6b5:	b9 02 00 00 00       	mov    $0x2,%ecx
+  1ad6ba:	48 89 4c 24 18       	mov    %rcx,0x18(%rsp)
+  1ad6bf:	3d 00 08 00 00       	cmp    $0x800,%eax
+  1ad6c4:	0f 83 b1 00 00 00    	jae    1ad77b <<safex_vm::checked::CheckedPattern>::scan+0x85b>
+  1ad6ca:	48 89 fb             	mov    %rdi,%rbx
+  1ad6cd:	48 8b 44 24 30       	mov    0x30(%rsp),%rax
+  1ad6d2:	48 89 84 24 00 03 00 	mov    %rax,0x300(%rsp)
+  1ad6d9:	00 
+  1ad6da:	0f 28 44 24 20       	movaps 0x20(%rsp),%xmm0
+  1ad6df:	0f 29 84 24 f0 02 00 	movaps %xmm0,0x2f0(%rsp)
+  1ad6e6:	00 
+  1ad6e7:	4c 89 b4 24 08 03 00 	mov    %r14,0x308(%rsp)
+  1ad6ee:	00 
+  1ad6ef:	48 8d 7c 24 40       	lea    0x40(%rsp),%rdi
+  1ad6f4:	48 8d 94 24 f0 02 00 	lea    0x2f0(%rsp),%rdx
+  1ad6fb:	00 
+  1ad6fc:	48 8b b4 24 80 05 00 	mov    0x580(%rsp),%rsi
+  1ad703:	00 
+  1ad704:	4c 89 f1             	mov    %r14,%rcx
+  1ad707:	ff 94 24 88 05 00 00 	call   *0x588(%rsp)
+  1ad70e:	0f b6 44 24 40       	movzbl 0x40(%rsp),%eax
+  1ad713:	3c ff                	cmp    $0xff,%al
+  1ad715:	74 23                	je     1ad73a <<safex_vm::checked::CheckedPattern>::scan+0x81a>
+  1ad717:	0f b6 4c 24 41       	movzbl 0x41(%rsp),%ecx
+  1ad71c:	48 8b 54 24 48       	mov    0x48(%rsp),%rdx
+  1ad721:	48 8b 74 24 10       	mov    0x10(%rsp),%rsi
+  1ad726:	48 89 56 08          	mov    %rdx,0x8(%rsi)
+  1ad72a:	48 8b 54 24 42       	mov    0x42(%rsp),%rdx
+  1ad72f:	48 89 56 02          	mov    %rdx,0x2(%rsi)
+  1ad733:	88 06                	mov    %al,(%rsi)
+  1ad735:	88 4e 01             	mov    %cl,0x1(%rsi)
+  1ad738:	eb 22                	jmp    1ad75c <<safex_vm::checked::CheckedPattern>::scan+0x83c>
+  1ad73a:	80 7c 24 41 00       	cmpb   $0x0,0x41(%rsp)
+  1ad73f:	75 13                	jne    1ad754 <<safex_vm::checked::CheckedPattern>::scan+0x834>
+  1ad741:	40 80 fd 01          	cmp    $0x1,%bpl
+  1ad745:	75 0d                	jne    1ad754 <<safex_vm::checked::CheckedPattern>::scan+0x834>
+  1ad747:	48 89 d9             	mov    %rbx,%rcx
+  1ad74a:	49 39 df             	cmp    %rbx,%r15
+  1ad74d:	75 4d                	jne    1ad79c <<safex_vm::checked::CheckedPattern>::scan+0x87c>
+  1ad74f:	4c 39 e1             	cmp    %r12,%rcx
+  1ad752:	75 3a                	jne    1ad78e <<safex_vm::checked::CheckedPattern>::scan+0x86e>
+  1ad754:	48 8b 44 24 10       	mov    0x10(%rsp),%rax
+  1ad759:	c6 00 ff             	movb   $0xff,(%rax)
+  1ad75c:	48 8d bc 24 b0 00 00 	lea    0xb0(%rsp),%rdi
+  1ad763:	00 
+  1ad764:	e8 a7 e1 ff ff       	call   1ab910 <core::ptr::drop_glue::<safex_vm::vm::Vm>>
+  1ad769:	48 81 c4 38 05 00 00 	add    $0x538,%rsp
+  1ad770:	5b                   	pop    %rbx
+  1ad771:	41 5c                	pop    %r12
+  1ad773:	41 5d                	pop    %r13
+  1ad775:	41 5e                	pop    %r14
+  1ad777:	41 5f                	pop    %r15
+  1ad779:	5d                   	pop    %rbp
+  1ad77a:	c3                   	ret
+  1ad77b:	3d 00 00 01 00       	cmp    $0x10000,%eax
+  1ad780:	b8 04 00 00 00       	mov    $0x4,%eax
+  1ad785:	48 83 d8 00          	sbb    $0x0,%rax
+  1ad789:	e9 8f fe ff ff       	jmp    1ad61d <<safex_vm::checked::CheckedPattern>::scan+0x6fd>
+  1ad78e:	48 8b 5c 24 18       	mov    0x18(%rsp),%rbx
+  1ad793:	4c 01 fb             	add    %r15,%rbx
+  1ad796:	0f 82 c1 02 00 00    	jb     1ada5d <<safex_vm::checked::CheckedPattern>::scan+0xb3d>
+  1ad79c:	48 89 4c 24 18       	mov    %rcx,0x18(%rsp)
+  1ad7a1:	48 89 5c 24 70       	mov    %rbx,0x70(%rsp)
+  1ad7a6:	4c 89 64 24 78       	mov    %r12,0x78(%rsp)
+  1ad7ab:	c6 84 24 80 00 00 00 	movb   $0x1,0x80(%rsp)
+  1ad7b2:	01 
+  1ad7b3:	8b 44 24 60          	mov    0x60(%rsp),%eax
+  1ad7b7:	88 84 24 81 00 00 00 	mov    %al,0x81(%rsp)
+  1ad7be:	48 8d bc 24 f0 02 00 	lea    0x2f0(%rsp),%rdi
+  1ad7c5:	00 
+  1ad7c6:	48 8d b4 24 b0 00 00 	lea    0xb0(%rsp),%rsi
+  1ad7cd:	00 
+  1ad7ce:	4c 89 f2             	mov    %r14,%rdx
+  1ad7d1:	48 8d 4c 24 70       	lea    0x70(%rsp),%rcx
+  1ad7d6:	e8 85 79 03 00       	call   1e5160 <<safex_vm::vm::Vm>::search>
+  1ad7db:	48 8b 7c 24 18       	mov    0x18(%rsp),%rdi
+  1ad7e0:	48 8b 8c 24 f0 02 00 	mov    0x2f0(%rsp),%rcx
+  1ad7e7:	00 
+  1ad7e8:	48 83 f9 02          	cmp    $0x2,%rcx
+  1ad7ec:	48 8d 94 24 f8 02 00 	lea    0x2f8(%rsp),%rdx
+  1ad7f3:	00 
+  1ad7f4:	0f 84 a8 fd ff ff    	je     1ad5a2 <<safex_vm::checked::CheckedPattern>::scan+0x682>
+  1ad7fa:	48 8b 84 24 08 03 00 	mov    0x308(%rsp),%rax
+  1ad801:	00 
+  1ad802:	0f 10 02             	movups (%rdx),%xmm0
+  1ad805:	0f 29 44 24 40       	movaps %xmm0,0x40(%rsp)
+  1ad80a:	83 f9 01             	cmp    $0x1,%ecx
+  1ad80d:	0f 85 41 ff ff ff    	jne    1ad754 <<safex_vm::checked::CheckedPattern>::scan+0x834>
+  1ad813:	0f 28 44 24 40       	movaps 0x40(%rsp),%xmm0
+  1ad818:	0f 29 44 24 20       	movaps %xmm0,0x20(%rsp)
+  1ad81d:	48 89 44 24 30       	mov    %rax,0x30(%rsp)
+  1ad822:	4c 8b 44 24 20       	mov    0x20(%rsp),%r8
+  1ad827:	48 8b 5c 24 28       	mov    0x28(%rsp),%rbx
+  1ad82c:	48 85 db             	test   %rbx,%rbx
+  1ad82f:	74 18                	je     1ad849 <<safex_vm::checked::CheckedPattern>::scan+0x929>
+  1ad831:	4c 39 e3             	cmp    %r12,%rbx
+  1ad834:	73 0d                	jae    1ad843 <<safex_vm::checked::CheckedPattern>::scan+0x923>
+  1ad836:	41 80 7c 1d 00 bf    	cmpb   $0xbf,0x0(%r13,%rbx,1)
+  1ad83c:	7f 0b                	jg     1ad849 <<safex_vm::checked::CheckedPattern>::scan+0x929>
+  1ad83e:	e9 ff 01 00 00       	jmp    1ada42 <<safex_vm::checked::CheckedPattern>::scan+0xb22>
+  1ad843:	0f 85 f9 01 00 00    	jne    1ada42 <<safex_vm::checked::CheckedPattern>::scan+0xb22>
+  1ad849:	4c 39 e3             	cmp    %r12,%rbx
+  1ad84c:	0f 84 89 00 00 00    	je     1ad8db <<safex_vm::checked::CheckedPattern>::scan+0x9bb>
+  1ad852:	41 0f b6 54 1d 00    	movzbl 0x0(%r13,%rbx,1),%edx
+  1ad858:	84 d2                	test   %dl,%dl
+  1ad85a:	78 0c                	js     1ad868 <<safex_vm::checked::CheckedPattern>::scan+0x948>
+  1ad85c:	b8 01 00 00 00       	mov    $0x1,%eax
+  1ad861:	48 89 44 24 58       	mov    %rax,0x58(%rsp)
+  1ad866:	eb 73                	jmp    1ad8db <<safex_vm::checked::CheckedPattern>::scan+0x9bb>
+  1ad868:	89 d0                	mov    %edx,%eax
+  1ad86a:	83 e0 1f             	and    $0x1f,%eax
+  1ad86d:	41 0f b6 74 1d 01    	movzbl 0x1(%r13,%rbx,1),%esi
+  1ad873:	83 e6 3f             	and    $0x3f,%esi
+  1ad876:	b9 01 00 00 00       	mov    $0x1,%ecx
+  1ad87b:	80 fa e0             	cmp    $0xe0,%dl
+  1ad87e:	72 30                	jb     1ad8b0 <<safex_vm::checked::CheckedPattern>::scan+0x990>
+  1ad880:	48 89 4c 24 58       	mov    %rcx,0x58(%rsp)
+  1ad885:	41 0f b6 4c 1d 02    	movzbl 0x2(%r13,%rbx,1),%ecx
+  1ad88b:	c1 e6 06             	shl    $0x6,%esi
+  1ad88e:	83 e1 3f             	and    $0x3f,%ecx
+  1ad891:	09 f1                	or     %esi,%ecx
+  1ad893:	80 fa f0             	cmp    $0xf0,%dl
+  1ad896:	72 24                	jb     1ad8bc <<safex_vm::checked::CheckedPattern>::scan+0x99c>
+  1ad898:	41 0f b6 54 1d 03    	movzbl 0x3(%r13,%rbx,1),%edx
+  1ad89e:	83 e0 07             	and    $0x7,%eax
+  1ad8a1:	c1 e0 12             	shl    $0x12,%eax
+  1ad8a4:	c1 e1 06             	shl    $0x6,%ecx
+  1ad8a7:	83 e2 3f             	and    $0x3f,%edx
+  1ad8aa:	09 ca                	or     %ecx,%edx
+  1ad8ac:	09 d0                	or     %edx,%eax
+  1ad8ae:	eb 11                	jmp    1ad8c1 <<safex_vm::checked::CheckedPattern>::scan+0x9a1>
+  1ad8b0:	48 89 4c 24 58       	mov    %rcx,0x58(%rsp)
+  1ad8b5:	c1 e0 06             	shl    $0x6,%eax
+  1ad8b8:	09 f0                	or     %esi,%eax
+  1ad8ba:	eb 05                	jmp    1ad8c1 <<safex_vm::checked::CheckedPattern>::scan+0x9a1>
+  1ad8bc:	c1 e0 0c             	shl    $0xc,%eax
+  1ad8bf:	09 c8                	or     %ecx,%eax
+  1ad8c1:	83 f8 7f             	cmp    $0x7f,%eax
+  1ad8c4:	76 15                	jbe    1ad8db <<safex_vm::checked::CheckedPattern>::scan+0x9bb>
+  1ad8c6:	b9 02 00 00 00       	mov    $0x2,%ecx
+  1ad8cb:	48 89 4c 24 58       	mov    %rcx,0x58(%rsp)
+  1ad8d0:	3d 00 08 00 00       	cmp    $0x800,%eax
+  1ad8d5:	0f 83 de 00 00 00    	jae    1ad9b9 <<safex_vm::checked::CheckedPattern>::scan+0xa99>
+  1ad8db:	49 39 d8             	cmp    %rbx,%r8
+  1ad8de:	41 0f 94 c7          	sete   %r15b
+  1ad8e2:	48 39 df             	cmp    %rbx,%rdi
+  1ad8e5:	0f 94 c0             	sete   %al
+  1ad8e8:	48 89 fd             	mov    %rdi,%rbp
+  1ad8eb:	89 44 24 6c          	mov    %eax,0x6c(%rsp)
+  1ad8ef:	41 20 c7             	and    %al,%r15b
+  1ad8f2:	75 71                	jne    1ad965 <<safex_vm::checked::CheckedPattern>::scan+0xa45>
+  1ad8f4:	4c 89 84 24 88 00 00 	mov    %r8,0x88(%rsp)
+  1ad8fb:	00 
+  1ad8fc:	48 8b 44 24 30       	mov    0x30(%rsp),%rax
+  1ad901:	48 89 84 24 00 03 00 	mov    %rax,0x300(%rsp)
+  1ad908:	00 
+  1ad909:	0f 28 44 24 20       	movaps 0x20(%rsp),%xmm0
+  1ad90e:	0f 29 84 24 f0 02 00 	movaps %xmm0,0x2f0(%rsp)
+  1ad915:	00 
+  1ad916:	4c 89 b4 24 08 03 00 	mov    %r14,0x308(%rsp)
+  1ad91d:	00 
+  1ad91e:	48 8d 7c 24 40       	lea    0x40(%rsp),%rdi
+  1ad923:	48 8b b4 24 80 05 00 	mov    0x580(%rsp),%rsi
+  1ad92a:	00 
+  1ad92b:	48 8d 94 24 f0 02 00 	lea    0x2f0(%rsp),%rdx
+  1ad932:	00 
+  1ad933:	4c 89 f1             	mov    %r14,%rcx
+  1ad936:	ff 94 24 88 05 00 00 	call   *0x588(%rsp)
+  1ad93d:	0f b6 44 24 40       	movzbl 0x40(%rsp),%eax
+  1ad942:	3c ff                	cmp    $0xff,%al
+  1ad944:	0f 85 cd fd ff ff    	jne    1ad717 <<safex_vm::checked::CheckedPattern>::scan+0x7f7>
+  1ad94a:	80 7c 24 41 01       	cmpb   $0x1,0x41(%rsp)
+  1ad94f:	48 89 dd             	mov    %rbx,%rbp
+  1ad952:	48 8b 7c 24 18       	mov    0x18(%rsp),%rdi
+  1ad957:	4c 8b 84 24 88 00 00 	mov    0x88(%rsp),%r8
+  1ad95e:	00 
+  1ad95f:	0f 84 ef fd ff ff    	je     1ad754 <<safex_vm::checked::CheckedPattern>::scan+0x834>
+  1ad965:	49 39 d8             	cmp    %rbx,%r8
+  1ad968:	75 13                	jne    1ad97d <<safex_vm::checked::CheckedPattern>::scan+0xa5d>
+  1ad96a:	4c 39 e3             	cmp    %r12,%rbx
+  1ad96d:	74 5d                	je     1ad9cc <<safex_vm::checked::CheckedPattern>::scan+0xaac>
+  1ad96f:	48 8b 5c 24 58       	mov    0x58(%rsp),%rbx
+  1ad974:	4c 01 c3             	add    %r8,%rbx
+  1ad977:	0f 82 e8 00 00 00    	jb     1ada65 <<safex_vm::checked::CheckedPattern>::scan+0xb45>
+  1ad97d:	48 89 e9             	mov    %rbp,%rcx
+  1ad980:	45 84 ff             	test   %r15b,%r15b
+  1ad983:	0f 84 13 fe ff ff    	je     1ad79c <<safex_vm::checked::CheckedPattern>::scan+0x87c>
+  1ad989:	48 8b 44 24 30       	mov    0x30(%rsp),%rax
+  1ad98e:	48 89 e9             	mov    %rbp,%rcx
+  1ad991:	48 85 c0             	test   %rax,%rax
+  1ad994:	0f 84 02 fe ff ff    	je     1ad79c <<safex_vm::checked::CheckedPattern>::scan+0x87c>
+  1ad99a:	48 ff 08             	decq   (%rax)
+  1ad99d:	48 89 e9             	mov    %rbp,%rcx
+  1ad9a0:	0f 85 f6 fd ff ff    	jne    1ad79c <<safex_vm::checked::CheckedPattern>::scan+0x87c>
+  1ad9a6:	48 8d 7c 24 30       	lea    0x30(%rsp),%rdi
+  1ad9ab:	ff 15 0f 3f 0d 00    	call   *0xd3f0f(%rip)        # 2818c0 <_DYNAMIC+0xf40>
+  1ad9b1:	48 89 e9             	mov    %rbp,%rcx
+  1ad9b4:	e9 e3 fd ff ff       	jmp    1ad79c <<safex_vm::checked::CheckedPattern>::scan+0x87c>
+  1ad9b9:	3d 00 00 01 00       	cmp    $0x10000,%eax
+  1ad9be:	b8 04 00 00 00       	mov    $0x4,%eax
+  1ad9c3:	48 83 d8 00          	sbb    $0x0,%rax
+  1ad9c7:	e9 95 fe ff ff       	jmp    1ad861 <<safex_vm::checked::CheckedPattern>::scan+0x941>
+  1ad9cc:	48 8b 44 24 10       	mov    0x10(%rsp),%rax
+  1ad9d1:	c6 00 ff             	movb   $0xff,(%rax)
+  1ad9d4:	48 39 df             	cmp    %rbx,%rdi
+  1ad9d7:	0f 85 7f fd ff ff    	jne    1ad75c <<safex_vm::checked::CheckedPattern>::scan+0x83c>
+  1ad9dd:	48 8b 44 24 30       	mov    0x30(%rsp),%rax
+  1ad9e2:	48 85 c0             	test   %rax,%rax
+  1ad9e5:	0f 84 71 fd ff ff    	je     1ad75c <<safex_vm::checked::CheckedPattern>::scan+0x83c>
+  1ad9eb:	48 ff 08             	decq   (%rax)
+  1ad9ee:	0f 85 68 fd ff ff    	jne    1ad75c <<safex_vm::checked::CheckedPattern>::scan+0x83c>
+  1ad9f4:	48 8d 7c 24 30       	lea    0x30(%rsp),%rdi
+  1ad9f9:	ff 15 c1 3e 0d 00    	call   *0xd3ec1(%rip)        # 2818c0 <_DYNAMIC+0xf40>
+  1ad9ff:	e9 58 fd ff ff       	jmp    1ad75c <<safex_vm::checked::CheckedPattern>::scan+0x83c>
+  1ada04:	48 8d 05 7d ed 0c 00 	lea    0xced7d(%rip),%rax        # 27c788 <anon.4e2bc936d73f94bdb1e35986bca20a96.5.llvm.3927582624030914957+0x198>
+  1ada0b:	48 89 44 24 60       	mov    %rax,0x60(%rsp)
+  1ada10:	48 8b 7c 24 60       	mov    0x60(%rsp),%rdi
+  1ada15:	ff 15 95 34 0d 00    	call   *0xd3495(%rip)        # 280eb0 <_DYNAMIC+0x530>
+  1ada1b:	eb 55                	jmp    1ada72 <<safex_vm::checked::CheckedPattern>::scan+0xb52>
+  1ada1d:	48 89 c2             	mov    %rax,%rdx
+  1ada20:	48 8d 05 49 ed 0c 00 	lea    0xced49(%rip),%rax        # 27c770 <anon.4e2bc936d73f94bdb1e35986bca20a96.5.llvm.3927582624030914957+0x180>
+  1ada27:	48 89 44 24 18       	mov    %rax,0x18(%rsp)
+  1ada2c:	4c 89 ef             	mov    %r13,%rdi
+  1ada2f:	4c 89 e6             	mov    %r12,%rsi
+  1ada32:	4c 89 e1             	mov    %r12,%rcx
+  1ada35:	4c 8b 44 24 18       	mov    0x18(%rsp),%r8
+  1ada3a:	ff 15 70 32 0d 00    	call   *0xd3270(%rip)        # 280cb0 <_DYNAMIC+0x330>
+  1ada40:	eb 30                	jmp    1ada72 <<safex_vm::checked::CheckedPattern>::scan+0xb52>
+  1ada42:	48 89 da             	mov    %rbx,%rdx
+  1ada45:	4c 8d 05 c4 ec 0c 00 	lea    0xcecc4(%rip),%r8        # 27c710 <anon.4e2bc936d73f94bdb1e35986bca20a96.5.llvm.3927582624030914957+0x120>
+  1ada4c:	4c 89 ef             	mov    %r13,%rdi
+  1ada4f:	4c 89 e6             	mov    %r12,%rsi
+  1ada52:	4c 89 e1             	mov    %r12,%rcx
+  1ada55:	ff 15 55 32 0d 00    	call   *0xd3255(%rip)        # 280cb0 <_DYNAMIC+0x330>
+  1ada5b:	eb 15                	jmp    1ada72 <<safex_vm::checked::CheckedPattern>::scan+0xb52>
+  1ada5d:	c7 44 24 6c 00 00 00 	movl   $0x0,0x6c(%rsp)
+  1ada64:	00 
+  1ada65:	48 8d 3d bc ec 0c 00 	lea    0xcecbc(%rip),%rdi        # 27c728 <anon.4e2bc936d73f94bdb1e35986bca20a96.5.llvm.3927582624030914957+0x138>
+  1ada6c:	ff 15 3e 34 0d 00    	call   *0xd343e(%rip)        # 280eb0 <_DYNAMIC+0x530>
+  1ada72:	0f 0b                	ud2
+  1ada74:	e9 e1 00 00 00       	jmp    1adb5a <<safex_vm::checked::CheckedPattern>::scan+0xc3a>
+  1ada79:	49 89 c6             	mov    %rax,%r14
+  1ada7c:	80 7c 24 6c 00       	cmpb   $0x0,0x6c(%rsp)
+  1ada81:	75 12                	jne    1ada95 <<safex_vm::checked::CheckedPattern>::scan+0xb75>
+  1ada83:	e9 d5 00 00 00       	jmp    1adb5d <<safex_vm::checked::CheckedPattern>::scan+0xc3d>
+  1ada88:	e9 cd 00 00 00       	jmp    1adb5a <<safex_vm::checked::CheckedPattern>::scan+0xc3a>
+  1ada8d:	e9 c8 00 00 00       	jmp    1adb5a <<safex_vm::checked::CheckedPattern>::scan+0xc3a>
+  1ada92:	49 89 c6             	mov    %rax,%r14
+  1ada95:	48 8b 44 24 30       	mov    0x30(%rsp),%rax
+  1ada9a:	48 85 c0             	test   %rax,%rax
+  1ada9d:	0f 84 ba 00 00 00    	je     1adb5d <<safex_vm::checked::CheckedPattern>::scan+0xc3d>
+  1adaa3:	48 ff 08             	decq   (%rax)
+  1adaa6:	0f 85 b1 00 00 00    	jne    1adb5d <<safex_vm::checked::CheckedPattern>::scan+0xc3d>
+  1adaac:	48 8d 7c 24 30       	lea    0x30(%rsp),%rdi
+  1adab1:	ff 15 09 3e 0d 00    	call   *0xd3e09(%rip)        # 2818c0 <_DYNAMIC+0xf40>
+  1adab7:	e9 a1 00 00 00       	jmp    1adb5d <<safex_vm::checked::CheckedPattern>::scan+0xc3d>
+  1adabc:	49 89 c6             	mov    %rax,%r14
+  1adabf:	4c 89 bc 24 98 01 00 	mov    %r15,0x198(%rsp)
+  1adac6:	00 
+  1adac7:	48 c7 84 24 a0 01 00 	movq   $0x8,0x1a0(%rsp)
+  1adace:	00 08 00 00 00 
+  1adad3:	0f 57 c0             	xorps  %xmm0,%xmm0
+  1adad6:	0f 11 84 24 a8 01 00 	movups %xmm0,0x1a8(%rsp)
+  1adadd:	00 
+  1adade:	0f 11 84 24 b8 01 00 	movups %xmm0,0x1b8(%rsp)
+  1adae5:	00 
+  1adae6:	48 c7 84 24 c8 01 00 	movq   $0x0,0x1c8(%rsp)
+  1adaed:	00 00 00 00 00 
+  1adaf2:	48 c7 84 24 d0 01 00 	movq   $0x8,0x1d0(%rsp)
+  1adaf9:	00 08 00 00 00 
+  1adafe:	0f 11 84 24 d8 01 00 	movups %xmm0,0x1d8(%rsp)
+  1adb05:	00 
+  1adb06:	0f 11 84 24 e8 01 00 	movups %xmm0,0x1e8(%rsp)
+  1adb0d:	00 
+  1adb0e:	48 c7 84 24 f8 01 00 	movq   $0x0,0x1f8(%rsp)
+  1adb15:	00 00 00 00 00 
+  1adb1a:	48 c7 84 24 00 02 00 	movq   $0x8,0x200(%rsp)
+  1adb21:	00 08 00 00 00 
+  1adb26:	0f 11 84 24 08 02 00 	movups %xmm0,0x208(%rsp)
+  1adb2d:	00 
+  1adb2e:	48 89 9c 24 18 02 00 	mov    %rbx,0x218(%rsp)
+  1adb35:	00 
+  1adb36:	48 c7 84 24 20 02 00 	movq   $0x0,0x220(%rsp)
+  1adb3d:	00 00 00 00 00 
+  1adb42:	66 c7 84 24 28 02 00 	movw   $0x101,0x228(%rsp)
+  1adb49:	00 01 01 
+  1adb4c:	c6 84 24 2a 02 00 00 	movb   $0x0,0x22a(%rsp)
+  1adb53:	00 
+  1adb54:	eb 07                	jmp    1adb5d <<safex_vm::checked::CheckedPattern>::scan+0xc3d>
+  1adb56:	eb 02                	jmp    1adb5a <<safex_vm::checked::CheckedPattern>::scan+0xc3a>
+  1adb58:	eb 00                	jmp    1adb5a <<safex_vm::checked::CheckedPattern>::scan+0xc3a>
+  1adb5a:	49 89 c6             	mov    %rax,%r14
+  1adb5d:	48 8d bc 24 b0 00 00 	lea    0xb0(%rsp),%rdi
+  1adb64:	00 
+  1adb65:	e8 a6 dd ff ff       	call   1ab910 <core::ptr::drop_glue::<safex_vm::vm::Vm>>
+  1adb6a:	4c 89 f7             	mov    %r14,%rdi
+  1adb6d:	e8 fe 47 09 00       	call   242370 <_Unwind_Resume@plt>
+  1adb72:	ff 15 40 30 0d 00    	call   *0xd3040(%rip)        # 280bb8 <_DYNAMIC+0x238>

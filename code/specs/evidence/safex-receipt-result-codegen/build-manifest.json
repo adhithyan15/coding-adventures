@@ -1,0 +1,120 @@
+{
+  "prepared_sha256": "22121d63267c897cb4593687192805700b2abcf8e2c67af760aa3111325e9731",
+  "variants": [
+    {
+      "name": "control",
+      "commands": [
+        [
+          "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc",
+          "source/src/lib.rs",
+          "--crate-name",
+          "safex_vm",
+          "--crate-type",
+          "rlib",
+          "--edition=2021",
+          "-C",
+          "opt-level=3",
+          "-C",
+          "target-cpu=x86-64",
+          "-C",
+          "overflow-checks=yes",
+          "-C",
+          "debug-assertions=no",
+          "-C",
+          "metadata=report_specialization_20261228",
+          "-o",
+          "libsafex_vm.rlib"
+        ],
+        [
+          "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc",
+          "benchmark.rs",
+          "--crate-name",
+          "report_probe",
+          "--edition=2021",
+          "-C",
+          "opt-level=3",
+          "-C",
+          "target-cpu=x86-64",
+          "-C",
+          "overflow-checks=yes",
+          "-C",
+          "debug-assertions=no",
+          "-o",
+          "benchmark",
+          "--extern",
+          "safex_vm=libsafex_vm.rlib",
+          "--extern",
+          "regex=/workspace/safex-research/cpu-kernel-probe/literal-entry-boundary-20261228/final-pair/deps/libregex-1f74bd7959a565f7.rlib",
+          "-L",
+          "dependency=/workspace/safex-research/cpu-kernel-probe/literal-entry-boundary-20261228/final-pair/deps"
+        ]
+      ],
+      "outputs": {
+        "libsafex_vm.rlib": "ecb6a1e7c27d5f6a791711deff036bba39bfb3e6c912a65dc271a2b9454affc1",
+        "benchmark": "0efa57af105cf0ddb6666663d9ddeab83afe2b1d365b76ef72c9500b6a05f324",
+        "symbols.txt": "64c942192efef91e1f7e703fc9c6947c35feb16c0f60dff280f0d15db16fe91c",
+        "disassembly.txt": "548e343f59c63440bf405c33795b59d9c9b6aeded0c52fc02dc8ca774d3e5f4b",
+        "build-0.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "build-1.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "per-arm-try",
+      "commands": [
+        [
+          "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc",
+          "source/src/lib.rs",
+          "--crate-name",
+          "safex_vm",
+          "--crate-type",
+          "rlib",
+          "--edition=2021",
+          "-C",
+          "opt-level=3",
+          "-C",
+          "target-cpu=x86-64",
+          "-C",
+          "overflow-checks=yes",
+          "-C",
+          "debug-assertions=no",
+          "-C",
+          "metadata=report_specialization_20261228",
+          "-o",
+          "libsafex_vm.rlib"
+        ],
+        [
+          "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc",
+          "benchmark.rs",
+          "--crate-name",
+          "report_probe",
+          "--edition=2021",
+          "-C",
+          "opt-level=3",
+          "-C",
+          "target-cpu=x86-64",
+          "-C",
+          "overflow-checks=yes",
+          "-C",
+          "debug-assertions=no",
+          "-o",
+          "benchmark",
+          "--extern",
+          "safex_vm=libsafex_vm.rlib",
+          "--extern",
+          "regex=/workspace/safex-research/cpu-kernel-probe/literal-entry-boundary-20261228/final-pair/deps/libregex-1f74bd7959a565f7.rlib",
+          "-L",
+          "dependency=/workspace/safex-research/cpu-kernel-probe/literal-entry-boundary-20261228/final-pair/deps"
+        ]
+      ],
+      "outputs": {
+        "libsafex_vm.rlib": "853c357463e97a2aae5953858b133cbcc3c87787d350d8740b3dd13574729548",
+        "benchmark": "ac48534931e76ce3c23460b5c319a274c3090bd20595d3b61275cbe5cda32d1d",
+        "symbols.txt": "e38f7d7c479f479cba530665a6e47b19615737247784e8757ffb52900cb2608c",
+        "disassembly.txt": "7627a6794eb6cd68d83f3c6f14165be1fbde71f4be808e2763afcfa6c3a5d672",
+        "build-0.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "build-1.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ],
+  "scope": "Compiled code only. Benchmarks NOT executed, no timing, functional or release qualification."
+}

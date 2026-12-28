@@ -1,0 +1,150 @@
+{
+  "scope": "Inert static codegen evidence only; no native binaries/rlibs/profiles shipped. Native binaries remain at original local artifact paths and are bound by build hashes. Benchmark executables NOT run; no functional or speed qualification. Source archives and .py.txt files are historical experiment inputs, not integrated production modules.",
+  "members": [
+    {
+      "path": "PROPOSAL.json.txt",
+      "bytes": 726,
+      "sha256": "51bfa9e16920a5824a0ddb01cf3a77c3189e2cced9e1d88f0237679954f1949a"
+    },
+    {
+      "path": "REPORT.md",
+      "bytes": 3808,
+      "sha256": "b3df8c9eeb6cc5e89a213b5c538e30fb78efe93903dc53507d144e94a2e9157e"
+    },
+    {
+      "path": "build-manifest.json",
+      "bytes": 4253,
+      "sha256": "bf5f83d608c099b88a361eb1e19fb2c6f80936099422a50fe197a6b87e382a10"
+    },
+    {
+      "path": "codegen_probe.py.txt",
+      "bytes": 8420,
+      "sha256": "cc5df8544a4cc4d85da2b610cfe17643104691f10663e16b73e33c0af556dcac"
+    },
+    {
+      "path": "compare_codegen.py.txt",
+      "bytes": 4553,
+      "sha256": "56a8df9a4ced61ac04748d71fae7704f59bbbc2c0b125f565ec306baa26a1834"
+    },
+    {
+      "path": "comparison.json",
+      "bytes": 2411,
+      "sha256": "4b4f47181af94e3c32b7399c7eb343afff6fc9f8c4778c919fd6a77d02077706"
+    },
+    {
+      "path": "control/benchmark.rs.gz",
+      "bytes": 1537,
+      "sha256": "8a791d1be6121d3b6b0150546bed0bfe151ad5ec92b7c1a26687050b08b3c3f3"
+    },
+    {
+      "path": "control/build-0.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "control/build-1.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "control/source.tar.gz",
+      "bytes": 379931,
+      "sha256": "3dc1abf764240af59cffb9c63833fbc9c1920e59f683f2bb9aef69768ceceb2e"
+    },
+    {
+      "path": "control/symbols.txt.gz",
+      "bytes": 77849,
+      "sha256": "ed2415751714684e6de89b741b4b164c31d889c976cdff88606414947e892b01"
+    },
+    {
+      "path": "control-archive-comparison.json",
+      "bytes": 4840,
+      "sha256": "7fa24f5f7bf6dc394923f145667b7ab18d7c47f7e197eb2852ecba21508157c2"
+    },
+    {
+      "path": "hot-0-control.txt",
+      "bytes": 43872,
+      "sha256": "8d42d2b07a4d52b39c6ab706594614a3753df40a954a6e8424d2d3ba05fc41eb"
+    },
+    {
+      "path": "hot-0-per-arm-try.txt",
+      "bytes": 43886,
+      "sha256": "d641dbda819d5bf98bcf995603382b66d9cf587475912222740c8ac7acfebfe3"
+    },
+    {
+      "path": "hot-1-control.txt",
+      "bytes": 13027,
+      "sha256": "3952a1ad4ac30c9975af88158aee5eb72d380204d47759d261c92869cf39f86d"
+    },
+    {
+      "path": "hot-1-per-arm-try.txt",
+      "bytes": 13031,
+      "sha256": "e0f3c9edc335ab1ae9798bb30df53161353a7bc7178a58c98fc4f0317c50fb0d"
+    },
+    {
+      "path": "hot-2-control.txt",
+      "bytes": 12356,
+      "sha256": "c3ce3c572f71114a8eefa793445ce062b29864f92ec99e59613f30f5f9a2a4da"
+    },
+    {
+      "path": "hot-2-per-arm-try.txt",
+      "bytes": 12360,
+      "sha256": "d7640f46837fb92b9e87980fb0ab08b16cc35e3ea376e342e0aa7e50909cc5c2"
+    },
+    {
+      "path": "hot-3-control.txt",
+      "bytes": 11741,
+      "sha256": "e6e730014a6e74740969f77468e801de6aa86b7b25e25a66b8fb0918eac28cee"
+    },
+    {
+      "path": "hot-3-per-arm-try.txt",
+      "bytes": 11745,
+      "sha256": "594e37a804b29943e757122507d78dafd0bc41cc156dc5aafb1cda42fbdd979c"
+    },
+    {
+      "path": "local-full-disassembly-retention.json",
+      "bytes": 996,
+      "sha256": "f42fbae0ab4745b8afa929fd47b0387a90599b6759d8091ba14ffcb3118d1e79"
+    },
+    {
+      "path": "per-arm-try/benchmark.rs.gz",
+      "bytes": 1537,
+      "sha256": "8a791d1be6121d3b6b0150546bed0bfe151ad5ec92b7c1a26687050b08b3c3f3"
+    },
+    {
+      "path": "per-arm-try/build-0.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "per-arm-try/build-1.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "per-arm-try/source.tar.gz",
+      "bytes": 379929,
+      "sha256": "08c31ee2098ea18e3f9955ec0e11d55b2e24305b7d14836708aa6f20271155e0"
+    },
+    {
+      "path": "per-arm-try/symbols.txt.gz",
+      "bytes": 77849,
+      "sha256": "3d93198ee25cbcb41b3179f3bfbbc400f987d9992976b286a378657218bd409e"
+    },
+    {
+      "path": "per-arm-try.patch.txt",
+      "bytes": 920,
+      "sha256": "92b5ee485e4de118f835b1a46f95839c19d10b7ed2fe409327505661d0e65dab"
+    },
+    {
+      "path": "prepared.json",
+      "bytes": 55036,
+      "sha256": "22121d63267c897cb4593687192805700b2abcf8e2c67af760aa3111325e9731"
+    },
+    {
+      "path": "tool-identities.json",
+      "bytes": 762,
+      "sha256": "901d4d591db792c40d3b4dbd203678f6a0948f5df12f6fff5e6b2210eea66d33"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "old_archive_sha256": "b7925c60a86362c2f8abbdacf7a050f201f22e1d382ee149e7737f275e3c8172",
+  "fresh_archive_sha256": "ecb6a1e7c27d5f6a791711deff036bba39bfb3e6c912a65dc271a2b9454affc1",
+  "same_member_names": true,
+  "old_members": {
+    "lib.rmeta": "ea61377745d3565286ff1c7b6b419f099f0863479005f95fc75f96ff23d8ff7e",
+    "lib.rmeta-link": "1d2afa18a14464aa52b1a03e0481daa71f07d3c4feaed024a0b9abc63a88f4b7",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.00.rcgu.o": "628f5588fdb3a22588f576027ff2a91b152c387955bf7c0f5a49219ca319dfad",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.01.rcgu.o": "d0cbbfb77428b9329d8ed4229402c9a185ef2d4feb28f20ae3543534aab51011",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.02.rcgu.o": "2176891f3cb8ed5f5188906a08010365b38f0846d4c3b4217289abf9b7e364ac",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.03.rcgu.o": "20f537307543a0b2ddb0a369c5499d1d1c61be7a2e6e3fc0bb4af9c50a9f516d",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.04.rcgu.o": "833b33811b08e3fea5b61164dc034510d3125b1093eba4ccafb1ff0b16f53db3",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.05.rcgu.o": "44c00e7f0a36a37e9dba5de4d2b5dcae341bace46f1c2a46c3bcb39e1481be42",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.06.rcgu.o": "62cee2edd46f990189769e3a819c634b7674fe5105f37d8c747f014158a9bfbb",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.07.rcgu.o": "af9020f55fbc5306477cb374bb9779016cb5e25723cec1a001b487afcc3fe4a5",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.08.rcgu.o": "6102525af0385434e62aaaedcf34a33bb4b402dd77ed5388cce17006fb4d972b",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.09.rcgu.o": "47e2dccf3c8955e435304f6478fcb7ddfb60f2bc44799bf0aa0a9fc1867c4f74",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.10.rcgu.o": "af6663eb38650df618d53a4c23776a695160d33bda608aee878628be848866b0",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.11.rcgu.o": "7a93a7285da67efbc2873fa0ddcc71546555b23d4c45c8302b9d3a56621627ee",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.12.rcgu.o": "94fc710c2d6e40649c13c29735e59e848c1a458c4b7f31288d1288cd0442d491",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.13.rcgu.o": "9fe80c9654e800035bc268aeb5c9a547ff42a28d823879e07338e36842490f71",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.14.rcgu.o": "2b008388f681876d275434d3e10211476f6fa3e84a9d4cc8703d91869a966365",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.15.rcgu.o": "d3eb3a5d95b5f36986aab57effce5257f291b7b1a531f51493ed24fe9b40fad6"
+  },
+  "fresh_members": {
+    "lib.rmeta": "81ded80825e95e510bac9b82fb656de4cb406e36f26550febc4925b48dcc0ce0",
+    "lib.rmeta-link": "1d2afa18a14464aa52b1a03e0481daa71f07d3c4feaed024a0b9abc63a88f4b7",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.00.rcgu.o": "628f5588fdb3a22588f576027ff2a91b152c387955bf7c0f5a49219ca319dfad",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.01.rcgu.o": "d0cbbfb77428b9329d8ed4229402c9a185ef2d4feb28f20ae3543534aab51011",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.02.rcgu.o": "2176891f3cb8ed5f5188906a08010365b38f0846d4c3b4217289abf9b7e364ac",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.03.rcgu.o": "20f537307543a0b2ddb0a369c5499d1d1c61be7a2e6e3fc0bb4af9c50a9f516d",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.04.rcgu.o": "833b33811b08e3fea5b61164dc034510d3125b1093eba4ccafb1ff0b16f53db3",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.05.rcgu.o": "44c00e7f0a36a37e9dba5de4d2b5dcae341bace46f1c2a46c3bcb39e1481be42",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.06.rcgu.o": "62cee2edd46f990189769e3a819c634b7674fe5105f37d8c747f014158a9bfbb",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.07.rcgu.o": "af9020f55fbc5306477cb374bb9779016cb5e25723cec1a001b487afcc3fe4a5",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.08.rcgu.o": "6102525af0385434e62aaaedcf34a33bb4b402dd77ed5388cce17006fb4d972b",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.09.rcgu.o": "47e2dccf3c8955e435304f6478fcb7ddfb60f2bc44799bf0aa0a9fc1867c4f74",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.10.rcgu.o": "af6663eb38650df618d53a4c23776a695160d33bda608aee878628be848866b0",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.11.rcgu.o": "7a93a7285da67efbc2873fa0ddcc71546555b23d4c45c8302b9d3a56621627ee",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.12.rcgu.o": "94fc710c2d6e40649c13c29735e59e848c1a458c4b7f31288d1288cd0442d491",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.13.rcgu.o": "9fe80c9654e800035bc268aeb5c9a547ff42a28d823879e07338e36842490f71",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.14.rcgu.o": "2b008388f681876d275434d3e10211476f6fa3e84a9d4cc8703d91869a966365",
+    "libsafex_vm.safex_vm.578c7ff8ff62d98e-cgu.15.rcgu.o": "d3eb3a5d95b5f36986aab57effce5257f291b7b1a531f51493ed24fe9b40fad6"
+  },
+  "changed_members": [
+    "lib.rmeta"
+  ],
+  "scope": "Archive-member byte comparison, no inferred cause of metadata differences and no qualification claim."
+}

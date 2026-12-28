@@ -1,0 +1,23 @@
+{
+  "tools": [
+    {
+      "name": "nm",
+      "path": "/usr/bin/x86_64-linux-gnu-nm",
+      "sha256": "ddb55c0685721bf494aa2d090056b8b32a40614ad4464b305896f527d882c3c1",
+      "version": "GNU nm (GNU Binutils for Debian) 2.44"
+    },
+    {
+      "name": "objdump",
+      "path": "/usr/bin/x86_64-linux-gnu-objdump",
+      "sha256": "96afb8521834982d0e711b5d6e9785252bf82129fb0106b93a6bd54d83fae11f",
+      "version": "GNU objdump (GNU Binutils for Debian) 2.44"
+    },
+    {
+      "name": "git",
+      "path": "/usr/local/bin/git",
+      "sha256": "64873200c15dcbcdfa54d9831b8b336bb57da7e661141b7f9ea04b6fe7f14515",
+      "version": "git version 2.56.1"
+    }
+  ],
+  "scope": "Pre-build executable identities only, not complete toolchain/loader attestation."
+}

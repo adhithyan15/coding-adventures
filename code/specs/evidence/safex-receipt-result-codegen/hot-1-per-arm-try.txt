@@ -1,0 +1,232 @@
+
+/workspace/safex-research/cpu-kernel-probe/literal-entry-result-merge-20261228/root-codegen/per-arm-try/benchmark:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000001eb7e0 <safex_vm::literal::run_recorded>:
+  1eb7e0:	55                   	push   %rbp
+  1eb7e1:	41 57                	push   %r15
+  1eb7e3:	41 56                	push   %r14
+  1eb7e5:	41 55                	push   %r13
+  1eb7e7:	41 54                	push   %r12
+  1eb7e9:	53                   	push   %rbx
+  1eb7ea:	48 83 ec 38          	sub    $0x38,%rsp
+  1eb7ee:	4c 89 44 24 08       	mov    %r8,0x8(%rsp)
+  1eb7f3:	49 89 cf             	mov    %rcx,%r15
+  1eb7f6:	48 89 fb             	mov    %rdi,%rbx
+  1eb7f9:	4c 8b 64 24 70       	mov    0x70(%rsp),%r12
+  1eb7fe:	48 8b 46 08          	mov    0x8(%rsi),%rax
+  1eb802:	48 89 44 24 20       	mov    %rax,0x20(%rsp)
+  1eb807:	4c 8b 6e 10          	mov    0x10(%rsi),%r13
+  1eb80b:	4d 8b 71 68          	mov    0x68(%r9),%r14
+  1eb80f:	49 8b 69 70          	mov    0x70(%r9),%rbp
+  1eb813:	41 c6 44 24 08 01    	movb   $0x1,0x8(%r12)
+  1eb819:	48 89 d7             	mov    %rdx,%rdi
+  1eb81c:	e8 df fa ff ff       	call   1eb300 <safex_vm::vm::workspace_bytes>
+  1eb821:	48 39 ea             	cmp    %rbp,%rdx
+  1eb824:	0f 96 c1             	setbe  %cl
+  1eb827:	20 c1                	and    %al,%cl
+  1eb829:	80 f9 01             	cmp    $0x1,%cl
+  1eb82c:	0f 85 b3 00 00 00    	jne    1eb8e5 <safex_vm::literal::run_recorded+0x105>
+  1eb832:	49 89 54 24 28       	mov    %rdx,0x28(%r12)
+  1eb837:	4d 8b 44 24 10       	mov    0x10(%r12),%r8
+  1eb83c:	49 8b 44 24 40       	mov    0x40(%r12),%rax
+  1eb841:	49 39 c0             	cmp    %rax,%r8
+  1eb844:	0f 83 c1 02 00 00    	jae    1ebb0b <safex_vm::literal::run_recorded+0x32b>
+  1eb84a:	49 8d 70 01          	lea    0x1(%r8),%rsi
+  1eb84e:	49 89 74 24 10       	mov    %rsi,0x10(%r12)
+  1eb853:	4d 85 f6             	test   %r14,%r14
+  1eb856:	0f 84 98 00 00 00    	je     1eb8f4 <safex_vm::literal::run_recorded+0x114>
+  1eb85c:	49 c7 44 24 20 01 00 	movq   $0x1,0x20(%r12)
+  1eb863:	00 00 
+  1eb865:	4d 85 ed             	test   %r13,%r13
+  1eb868:	0f 84 99 00 00 00    	je     1eb907 <safex_vm::literal::run_recorded+0x127>
+  1eb86e:	48 8b 4c 24 08       	mov    0x8(%rsp),%rcx
+  1eb873:	48 85 c9             	test   %rcx,%rcx
+  1eb876:	0f 84 b9 02 00 00    	je     1ebb35 <safex_vm::literal::run_recorded+0x355>
+  1eb87c:	4c 89 ff             	mov    %r15,%rdi
+  1eb87f:	4d 8b 74 24 18       	mov    0x18(%r12),%r14
+  1eb884:	49 8b 6c 24 48       	mov    0x48(%r12),%rbp
+  1eb889:	41 0f b6 17          	movzbl (%r15),%edx
+  1eb88d:	84 d2                	test   %dl,%dl
+  1eb88f:	0f 89 dd 00 00 00    	jns    1eb972 <safex_vm::literal::run_recorded+0x192>
+  1eb895:	41 89 d1             	mov    %edx,%r9d
+  1eb898:	41 83 e1 1f          	and    $0x1f,%r9d
+  1eb89c:	44 0f b6 57 01       	movzbl 0x1(%rdi),%r10d
+  1eb8a1:	41 83 e2 3f          	and    $0x3f,%r10d
+  1eb8a5:	80 fa e0             	cmp    $0xe0,%dl
+  1eb8a8:	0f 82 ae 00 00 00    	jb     1eb95c <safex_vm::literal::run_recorded+0x17c>
+  1eb8ae:	44 0f b6 5f 02       	movzbl 0x2(%rdi),%r11d
+  1eb8b3:	41 c1 e2 06          	shl    $0x6,%r10d
+  1eb8b7:	41 83 e3 3f          	and    $0x3f,%r11d
+  1eb8bb:	45 09 d3             	or     %r10d,%r11d
+  1eb8be:	80 fa f0             	cmp    $0xf0,%dl
+  1eb8c1:	0f 82 a1 00 00 00    	jb     1eb968 <safex_vm::literal::run_recorded+0x188>
+  1eb8c7:	0f b6 57 03          	movzbl 0x3(%rdi),%edx
+  1eb8cb:	41 83 e1 07          	and    $0x7,%r9d
+  1eb8cf:	41 c1 e1 12          	shl    $0x12,%r9d
+  1eb8d3:	41 c1 e3 06          	shl    $0x6,%r11d
+  1eb8d7:	83 e2 3f             	and    $0x3f,%edx
+  1eb8da:	44 09 da             	or     %r11d,%edx
+  1eb8dd:	44 09 ca             	or     %r9d,%edx
+  1eb8e0:	e9 8d 00 00 00       	jmp    1eb972 <safex_vm::literal::run_recorded+0x192>
+  1eb8e5:	66 c7 43 08 00 04    	movw   $0x400,0x8(%rbx)
+  1eb8eb:	48 89 6b 10          	mov    %rbp,0x10(%rbx)
+  1eb8ef:	e9 28 02 00 00       	jmp    1ebb1c <safex_vm::literal::run_recorded+0x33c>
+  1eb8f4:	66 c7 43 08 00 03    	movw   $0x300,0x8(%rbx)
+  1eb8fa:	48 c7 43 10 00 00 00 	movq   $0x0,0x10(%rbx)
+  1eb901:	00 
+  1eb902:	e9 15 02 00 00       	jmp    1ebb1c <safex_vm::literal::run_recorded+0x33c>
+  1eb907:	49 89 f7             	mov    %rsi,%r15
+  1eb90a:	48 8b 4c 24 08       	mov    0x8(%rsp),%rcx
+  1eb90f:	49 39 c7             	cmp    %rax,%r15
+  1eb912:	0f 83 f3 01 00 00    	jae    1ebb0b <safex_vm::literal::run_recorded+0x32b>
+  1eb918:	49 8d 57 01          	lea    0x1(%r15),%rdx
+  1eb91c:	49 89 54 24 10       	mov    %rdx,0x10(%r12)
+  1eb921:	49 39 cd             	cmp    %rcx,%r13
+  1eb924:	0f 85 0b 02 00 00    	jne    1ebb35 <safex_vm::literal::run_recorded+0x355>
+  1eb92a:	48 39 c2             	cmp    %rax,%rdx
+  1eb92d:	0f 83 d8 01 00 00    	jae    1ebb0b <safex_vm::literal::run_recorded+0x32b>
+  1eb933:	49 83 c7 02          	add    $0x2,%r15
+  1eb937:	4d 89 7c 24 10       	mov    %r15,0x10(%r12)
+  1eb93c:	48 c7 03 01 00 00 00 	movq   $0x1,(%rbx)
+  1eb943:	48 c7 43 08 00 00 00 	movq   $0x0,0x8(%rbx)
+  1eb94a:	00 
+  1eb94b:	48 89 4b 10          	mov    %rcx,0x10(%rbx)
+  1eb94f:	48 c7 43 18 00 00 00 	movq   $0x0,0x18(%rbx)
+  1eb956:	00 
+  1eb957:	e9 c7 01 00 00       	jmp    1ebb23 <safex_vm::literal::run_recorded+0x343>
+  1eb95c:	41 c1 e1 06          	shl    $0x6,%r9d
+  1eb960:	45 09 d1             	or     %r10d,%r9d
+  1eb963:	44 89 ca             	mov    %r9d,%edx
+  1eb966:	eb 0a                	jmp    1eb972 <safex_vm::literal::run_recorded+0x192>
+  1eb968:	41 c1 e1 0c          	shl    $0xc,%r9d
+  1eb96c:	45 09 cb             	or     %r9d,%r11d
+  1eb96f:	44 89 da             	mov    %r11d,%edx
+  1eb972:	4c 39 f5             	cmp    %r14,%rbp
+  1eb975:	0f 86 c3 01 00 00    	jbe    1ebb3e <safex_vm::literal::run_recorded+0x35e>
+  1eb97b:	4d 8b 1c 24          	mov    (%r12),%r11
+  1eb97f:	4c 8b 4c 24 20       	mov    0x20(%rsp),%r9
+  1eb984:	45 0f b6 11          	movzbl (%r9),%r10d
+  1eb988:	4d 8d 4e 01          	lea    0x1(%r14),%r9
+  1eb98c:	4d 89 4c 24 18       	mov    %r9,0x18(%r12)
+  1eb991:	48 39 f0             	cmp    %rsi,%rax
+  1eb994:	0f 86 71 01 00 00    	jbe    1ebb0b <safex_vm::literal::run_recorded+0x32b>
+  1eb99a:	4d 8d 78 02          	lea    0x2(%r8),%r15
+  1eb99e:	4d 89 7c 24 10       	mov    %r15,0x10(%r12)
+  1eb9a3:	49 ff c3             	inc    %r11
+  1eb9a6:	49 c7 c1 ff ff ff ff 	mov    $0xffffffffffffffff,%r9
+  1eb9ad:	4d 0f 45 cb          	cmovne %r11,%r9
+  1eb9b1:	4d 89 0c 24          	mov    %r9,(%r12)
+  1eb9b5:	44 39 d2             	cmp    %r10d,%edx
+  1eb9b8:	0f 85 77 01 00 00    	jne    1ebb35 <safex_vm::literal::run_recorded+0x355>
+  1eb9be:	49 83 fd 01          	cmp    $0x1,%r13
+  1eb9c2:	0f 84 47 ff ff ff    	je     1eb90f <safex_vm::literal::run_recorded+0x12f>
+  1eb9c8:	49 8d 56 02          	lea    0x2(%r14),%rdx
+  1eb9cc:	48 89 54 24 28       	mov    %rdx,0x28(%rsp)
+  1eb9d1:	48 39 f0             	cmp    %rsi,%rax
+  1eb9d4:	48 0f 42 f0          	cmovb  %rax,%rsi
+  1eb9d8:	48 f7 d6             	not    %rsi
+  1eb9db:	48 01 c6             	add    %rax,%rsi
+  1eb9de:	4c 39 f5             	cmp    %r14,%rbp
+  1eb9e1:	4c 0f 42 f5          	cmovb  %rbp,%r14
+  1eb9e5:	49 f7 d6             	not    %r14
+  1eb9e8:	49 01 ee             	add    %rbp,%r14
+  1eb9eb:	ba 01 00 00 00       	mov    $0x1,%edx
+  1eb9f0:	48 29 ca             	sub    %rcx,%rdx
+  1eb9f3:	48 89 54 24 30       	mov    %rdx,0x30(%rsp)
+  1eb9f8:	31 d2                	xor    %edx,%edx
+  1eb9fa:	48 89 6c 24 10       	mov    %rbp,0x10(%rsp)
+  1eb9ff:	4c 8d 52 01          	lea    0x1(%rdx),%r10
+  1eba03:	4c 8b 5c 24 30       	mov    0x30(%rsp),%r11
+  1eba08:	49 01 d3             	add    %rdx,%r11
+  1eba0b:	4c 8b 7c 24 20       	mov    0x20(%rsp),%r15
+  1eba10:	45 0f b6 7c 17 01    	movzbl 0x1(%r15,%rdx,1),%r15d
+  1eba16:	44 89 7c 24 1c       	mov    %r15d,0x1c(%rsp)
+  1eba1b:	49 39 ca             	cmp    %rcx,%r10
+  1eba1e:	73 0c                	jae    1eba2c <safex_vm::literal::run_recorded+0x24c>
+  1eba20:	80 7c 17 01 bf       	cmpb   $0xbf,0x1(%rdi,%rdx,1)
+  1eba25:	7f 0e                	jg     1eba35 <safex_vm::literal::run_recorded+0x255>
+  1eba27:	e9 1d 01 00 00       	jmp    1ebb49 <safex_vm::literal::run_recorded+0x369>
+  1eba2c:	4d 85 db             	test   %r11,%r11
+  1eba2f:	0f 85 14 01 00 00    	jne    1ebb49 <safex_vm::literal::run_recorded+0x369>
+  1eba35:	4d 85 db             	test   %r11,%r11
+  1eba38:	0f 84 f7 00 00 00    	je     1ebb35 <safex_vm::literal::run_recorded+0x355>
+  1eba3e:	44 0f b6 5c 17 01    	movzbl 0x1(%rdi,%rdx,1),%r11d
+  1eba44:	45 84 db             	test   %r11b,%r11b
+  1eba47:	79 65                	jns    1ebaae <safex_vm::literal::run_recorded+0x2ce>
+  1eba49:	45 89 df             	mov    %r11d,%r15d
+  1eba4c:	41 83 e7 1f          	and    $0x1f,%r15d
+  1eba50:	0f b6 6c 17 02       	movzbl 0x2(%rdi,%rdx,1),%ebp
+  1eba55:	83 e5 3f             	and    $0x3f,%ebp
+  1eba58:	41 80 fb df          	cmp    $0xdf,%r11b
+  1eba5c:	76 30                	jbe    1eba8e <safex_vm::literal::run_recorded+0x2ae>
+  1eba5e:	0f b6 4c 17 03       	movzbl 0x3(%rdi,%rdx,1),%ecx
+  1eba63:	c1 e5 06             	shl    $0x6,%ebp
+  1eba66:	83 e1 3f             	and    $0x3f,%ecx
+  1eba69:	09 e9                	or     %ebp,%ecx
+  1eba6b:	41 80 fb f0          	cmp    $0xf0,%r11b
+  1eba6f:	72 29                	jb     1eba9a <safex_vm::literal::run_recorded+0x2ba>
+  1eba71:	44 0f b6 5c 17 04    	movzbl 0x4(%rdi,%rdx,1),%r11d
+  1eba77:	41 83 e7 07          	and    $0x7,%r15d
+  1eba7b:	41 c1 e7 12          	shl    $0x12,%r15d
+  1eba7f:	c1 e1 06             	shl    $0x6,%ecx
+  1eba82:	41 83 e3 3f          	and    $0x3f,%r11d
+  1eba86:	41 09 cb             	or     %ecx,%r11d
+  1eba89:	45 09 fb             	or     %r15d,%r11d
+  1eba8c:	eb 16                	jmp    1ebaa4 <safex_vm::literal::run_recorded+0x2c4>
+  1eba8e:	41 c1 e7 06          	shl    $0x6,%r15d
+  1eba92:	41 09 ef             	or     %ebp,%r15d
+  1eba95:	45 89 fb             	mov    %r15d,%r11d
+  1eba98:	eb 0f                	jmp    1ebaa9 <safex_vm::literal::run_recorded+0x2c9>
+  1eba9a:	41 c1 e7 0c          	shl    $0xc,%r15d
+  1eba9e:	44 09 f9             	or     %r15d,%ecx
+  1ebaa1:	41 89 cb             	mov    %ecx,%r11d
+  1ebaa4:	48 8b 4c 24 08       	mov    0x8(%rsp),%rcx
+  1ebaa9:	48 8b 6c 24 10       	mov    0x10(%rsp),%rbp
+  1ebaae:	49 39 d6             	cmp    %rdx,%r14
+  1ebab1:	0f 84 87 00 00 00    	je     1ebb3e <safex_vm::literal::run_recorded+0x35e>
+  1ebab7:	4c 8b 7c 24 28       	mov    0x28(%rsp),%r15
+  1ebabc:	49 01 d7             	add    %rdx,%r15
+  1ebabf:	4d 89 7c 24 18       	mov    %r15,0x18(%r12)
+  1ebac4:	48 39 d6             	cmp    %rdx,%rsi
+  1ebac7:	74 42                	je     1ebb0b <safex_vm::literal::run_recorded+0x32b>
+  1ebac9:	4c 01 c2             	add    %r8,%rdx
+  1ebacc:	48 83 c2 03          	add    $0x3,%rdx
+  1ebad0:	49 89 54 24 10       	mov    %rdx,0x10(%r12)
+  1ebad5:	49 ff c1             	inc    %r9
+  1ebad8:	48 c7 c2 ff ff ff ff 	mov    $0xffffffffffffffff,%rdx
+  1ebadf:	4c 0f 44 ca          	cmove  %rdx,%r9
+  1ebae3:	4d 89 0c 24          	mov    %r9,(%r12)
+  1ebae7:	44 3b 5c 24 1c       	cmp    0x1c(%rsp),%r11d
+  1ebaec:	75 47                	jne    1ebb35 <safex_vm::literal::run_recorded+0x355>
+  1ebaee:	4c 89 d2             	mov    %r10,%rdx
+  1ebaf1:	4d 8d 5d ff          	lea    -0x1(%r13),%r11
+  1ebaf5:	4d 39 d3             	cmp    %r10,%r11
+  1ebaf8:	0f 85 01 ff ff ff    	jne    1eb9ff <safex_vm::literal::run_recorded+0x21f>
+  1ebafe:	4f 8d 3c 10          	lea    (%r8,%r10,1),%r15
+  1ebb02:	49 83 c7 02          	add    $0x2,%r15
+  1ebb06:	e9 04 fe ff ff       	jmp    1eb90f <safex_vm::literal::run_recorded+0x12f>
+  1ebb0b:	41 0f b6 4c 24 50    	movzbl 0x50(%r12),%ecx
+  1ebb11:	c6 43 08 00          	movb   $0x0,0x8(%rbx)
+  1ebb15:	88 4b 09             	mov    %cl,0x9(%rbx)
+  1ebb18:	48 89 43 10          	mov    %rax,0x10(%rbx)
+  1ebb1c:	48 c7 03 02 00 00 00 	movq   $0x2,(%rbx)
+  1ebb23:	48 89 d8             	mov    %rbx,%rax
+  1ebb26:	48 83 c4 38          	add    $0x38,%rsp
+  1ebb2a:	5b                   	pop    %rbx
+  1ebb2b:	41 5c                	pop    %r12
+  1ebb2d:	41 5d                	pop    %r13
+  1ebb2f:	41 5e                	pop    %r14
+  1ebb31:	41 5f                	pop    %r15
+  1ebb33:	5d                   	pop    %rbp
+  1ebb34:	c3                   	ret
+  1ebb35:	48 c7 03 00 00 00 00 	movq   $0x0,(%rbx)
+  1ebb3c:	eb e5                	jmp    1ebb23 <safex_vm::literal::run_recorded+0x343>
+  1ebb3e:	66 c7 43 08 00 01    	movw   $0x100,0x8(%rbx)
+  1ebb44:	e9 a2 fd ff ff       	jmp    1eb8eb <safex_vm::literal::run_recorded+0x10b>
+  1ebb49:	4c 8d 05 88 1d 09 00 	lea    0x91d88(%rip),%r8        # 27d8d8 <anon.6002b2ad90132128447cd652f91837e8.78.llvm.15415839463065456205+0x138>
+  1ebb50:	48 89 ce             	mov    %rcx,%rsi
+  1ebb53:	4c 89 d2             	mov    %r10,%rdx
+  1ebb56:	ff 15 54 51 09 00    	call   *0x95154(%rip)        # 280cb0 <_DYNAMIC+0x330>

@@ -1,0 +1,8 @@
+{
+  "status": "Proposal only: patch not applied, no new source build/profile/timing.",
+  "source_commit": "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c",
+  "checked_blob": "cbaa0a7d2e0d82bcf1e881de7b3a335ab9b55037",
+  "patch_sha256": "92b5ee485e4de118f835b1a46f95839c19d10b7ed2fe409327505661d0e65dab",
+  "scope": "Move identical Result propagation into each enum arm; match joins only Option<Found>. Every call, argument, order, early-error and visitor remains. No budget/receipt/cache/decoder/default change.",
+  "gate": "After preserving current held finishing checkpoint, a separately spec-first candidate can inspect emitted code first. If no transformation, retain negative evidence and do not time an identical hot path."
+}

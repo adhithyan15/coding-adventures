@@ -1,0 +1,68 @@
+{
+  "build_manifest_sha256": "bf5f83d608c099b88a361eb1e19fb2c6f80936099422a50fe197a6b87e382a10",
+  "comparison_script_sha256": "56a8df9a4ced61ac04748d71fae7704f59bbbc2c0b125f565ec306baa26a1834",
+  "functions": [
+    {
+      "name": "<safex_vm::checked::CheckedPattern>::scan",
+      "control": {
+        "start": 1756960,
+        "size": 3156,
+        "bytes_sha256": "c3480fcc1cbb228f469c106ada4f844efd9742f171e22d7f62a31eca8837befc"
+      },
+      "candidate": {
+        "start": 1756960,
+        "size": 3160,
+        "bytes_sha256": "5ca35e476577873c38d635f28b947ad30bc97380d71a1e3a2100dc1592e5b065"
+      },
+      "same_address_size_and_instruction_bytes": false
+    },
+    {
+      "name": "safex_vm::literal::run_recorded",
+      "control": {
+        "start": 2013152,
+        "size": 892,
+        "bytes_sha256": "44a1daf4097b75536797ed24ef1d1c1f02ce44c396a27f3a62d50c41ad4686c5"
+      },
+      "candidate": {
+        "start": 2013152,
+        "size": 892,
+        "bytes_sha256": "44a1daf4097b75536797ed24ef1d1c1f02ce44c396a27f3a62d50c41ad4686c5"
+      },
+      "same_address_size_and_instruction_bytes": true
+    },
+    {
+      "name": "safex_vm::literal::run_unreported",
+      "control": {
+        "start": 2014048,
+        "size": 818,
+        "bytes_sha256": "54c091a0025a9d738b5932904dab6386534dba648fe6bfa196a068b23934c4a9"
+      },
+      "candidate": {
+        "start": 2014048,
+        "size": 818,
+        "bytes_sha256": "54c091a0025a9d738b5932904dab6386534dba648fe6bfa196a068b23934c4a9"
+      },
+      "same_address_size_and_instruction_bytes": true
+    },
+    {
+      "name": "safex_vm::vm::workspace_bytes",
+      "control": {
+        "start": 2011904,
+        "size": 733,
+        "bytes_sha256": "f3d9b68184367a4d4b4625e2cf4ea3622ab5a0e14c5b063f618071ca41520518"
+      },
+      "candidate": {
+        "start": 2011904,
+        "size": 733,
+        "bytes_sha256": "f3d9b68184367a4d4b4625e2cf4ea3622ab5a0e14c5b063f618071ca41520518"
+      },
+      "same_address_size_and_instruction_bytes": true
+    }
+  ],
+  "whole_binary_byte_identical": false,
+  "control_matches_previous_entry_experiment": {
+    "benchmark": true,
+    "libsafex_vm.rlib": false
+  },
+  "scope": "Static emitted-code comparison only. No benchmark executed, no functional/budget, timing or release qualification. Exact raw-byte equality needs no relocation normalization; different bytes still require interpretation."
+}

@@ -1,0 +1,238 @@
+"""Prepare or build an exact-source probe; never execute the benchmark."""
+
+import argparse
+import hashlib
+import io
+import json
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+OUT = ROOT / "root-codegen"
+REPO = Path("/workspace/coding-adventures")
+OLD = ROOT.parent / "literal-entry-boundary-20261228/final-pair"
+SOURCE = "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c"
+SPEC = "7ba44cc14be6f85b8a69bd0ad5f97fd0b359eda1"
+PREFIX = "code/packages/rust/safex-vm/"
+RUSTC = Path(
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc"
+)
+FLAGS = [
+    "--edition=2021",
+    "-C",
+    "opt-level=3",
+    "-C",
+    "target-cpu=x86-64",
+    "-C",
+    "overflow-checks=yes",
+    "-C",
+    "debug-assertions=no",
+]
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def run(args, **kwargs):
+    return subprocess.check_output(args, **kwargs)
+
+
+def save(path, value):
+    with path.open("x") as stream:
+        json.dump(value, stream, indent=2)
+        stream.write("\n")
+
+
+def inventory(path):
+    return {
+        str(p.relative_to(path)): sha(p) for p in sorted(path.rglob("*")) if p.is_file()
+    }
+
+
+def prepare():
+    # Both the old proposal and our committed specification precede extraction.
+    proposal = json.loads((ROOT / "PROPOSAL.json").read_text())
+    assert proposal["source_commit"] == SOURCE
+    assert sha(ROOT / "per-arm-try.patch") == proposal["patch_sha256"]
+    assert (
+        run(["git", "rev-parse", f"{SOURCE}:{PREFIX}src/checked.rs"], cwd=REPO)
+        .decode()
+        .strip()
+        == proposal["checked_blob"]
+    )
+    spec_bytes = run(
+        ["git", "show", f"{SPEC}:code/specs/SAFEX32-receipt-result-codegen-probe.md"],
+        cwd=REPO,
+    )
+    old_manifest = json.loads((OLD / "prepared.json").read_text())
+    for item in old_manifest["dependencies"]:
+        assert sha(OLD / item["path"]) == item["sha256"]
+    assert sha(OLD / "benchmark.rs") == old_manifest["harnesses"]["benchmark.rs"]
+    OUT.mkdir(exist_ok=False)
+    raw = run(["git", "archive", SOURCE, PREFIX.rstrip("/")], cwd=REPO)
+    with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+        for member in archive.getmembers():
+            if member.isdir():
+                continue
+            assert member.isfile() and member.name.startswith(PREFIX)
+            relative = Path(member.name[len(PREFIX) :])
+            assert not relative.is_absolute() and ".." not in relative.parts
+            for name in ("control", "per-arm-try"):
+                target = OUT / name / "source" / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("xb") as stream:
+                    stream.write(archive.extractfile(member).read())
+    original = inventory(OUT / "control/source")
+    assert original == inventory(OUT / "per-arm-try/source")
+    for name in ("control", "per-arm-try"):
+        shutil.copyfile(OLD / "benchmark.rs", OUT / name / "benchmark.rs")
+    subprocess.run(
+        [
+            "git",
+            "apply",
+            "--no-index",
+            "-p5",
+            "--directory=source",
+            str(ROOT / "per-arm-try.patch"),
+        ],
+        cwd=OUT / "per-arm-try",
+        check=True,
+        capture_output=True,
+    )
+    changed = inventory(OUT / "per-arm-try/source")
+    assert set(original) == set(changed)
+    assert [name for name in original if original[name] != changed[name]] == [
+        "src/checked.rs"
+    ]
+    # Strip only the five fixed repository path components; preserve the exact
+    # reviewed patch content and independently check its sole changed file.
+    save(
+        OUT / "prepared.json",
+        {
+            "source_commit": SOURCE,
+            "source_tree": run(
+                ["git", "rev-parse", f"{SOURCE}:{PREFIX.rstrip('/')}"], cwd=REPO
+            )
+            .decode()
+            .strip(),
+            "spec_commit": SPEC,
+            "spec_sha256": hashlib.sha256(spec_bytes).hexdigest(),
+            "proposal": proposal,
+            "script_sha256": sha(Path(__file__)),
+            "compiler_sha256": sha(RUSTC),
+            "compiler_version": run([str(RUSTC), "-Vv"]).decode(),
+            "benchmark_sha256": sha(OLD / "benchmark.rs"),
+            "dependencies": [
+                {"path": str(OLD / item["path"]), "sha256": item["sha256"]}
+                for item in old_manifest["dependencies"]
+            ],
+            "sources": {"control": original, "per-arm-try": changed},
+            "scope": "Preparation only. No benchmark execution, no shipping source change or speed claim.",
+        },
+    )
+
+
+def build():
+    assert not (OUT / "build-manifest.json").exists()
+    prepared = json.loads((OUT / "prepared.json").read_text())
+    assert prepared["script_sha256"] == sha(Path(__file__))
+    assert prepared["compiler_sha256"] == sha(RUSTC)
+    for item in prepared["dependencies"]:
+        assert sha(Path(item["path"])) == item["sha256"]
+    regex = next(
+        Path(item["path"])
+        for item in prepared["dependencies"]
+        if Path(item["path"]).name.startswith("libregex-")
+        and item["path"].endswith(".rlib")
+    )
+    builds = []
+    for name in ("control", "per-arm-try"):
+        assert shutil.disk_usage(OUT).free >= 1024**3 + 30 * 1024**2
+        work = OUT / name
+        assert inventory(work / "source") == prepared["sources"][name]
+        assert sha(work / "benchmark.rs") == prepared["benchmark_sha256"]
+        commands = [
+            [
+                str(RUSTC),
+                "source/src/lib.rs",
+                "--crate-name",
+                "safex_vm",
+                "--crate-type",
+                "rlib",
+                *FLAGS,
+                "-C",
+                "metadata=report_specialization_20261228",
+                "-o",
+                "libsafex_vm.rlib",
+            ],
+            [
+                str(RUSTC),
+                "benchmark.rs",
+                "--crate-name",
+                "report_probe",
+                *FLAGS,
+                "-o",
+                "benchmark",
+                "--extern",
+                "safex_vm=libsafex_vm.rlib",
+                "--extern",
+                f"regex={regex}",
+                "-L",
+                f"dependency={regex.parent}",
+            ],
+        ]
+        for index, command in enumerate(commands):
+            assert not (work / f"build-{index}.log").exists()
+            with (work / f"build-{index}.log").open("xb") as log:
+                subprocess.run(
+                    command, cwd=work, stdout=log, stderr=subprocess.STDOUT, check=True
+                )
+        symbols = run(["nm", "-S", "-C", str(work / "benchmark")]).decode()
+        (work / "symbols.txt").write_text(symbols)
+        # Full disassembly preserves instructions and addresses. Analysis, rather
+        # than an address-stripping text comparison, decides what changed.
+        with (work / "disassembly.txt").open("xb") as stream:
+            subprocess.run(
+                ["objdump", "-d", "-C", str(work / "benchmark")],
+                stdout=stream,
+                check=True,
+            )
+        builds.append(
+            {
+                "name": name,
+                "commands": commands,
+                "outputs": {
+                    p: sha(work / p)
+                    for p in (
+                        "libsafex_vm.rlib",
+                        "benchmark",
+                        "symbols.txt",
+                        "disassembly.txt",
+                        "build-0.log",
+                        "build-1.log",
+                    )
+                },
+            }
+        )
+    for item in prepared["dependencies"]:
+        assert sha(Path(item["path"])) == item["sha256"]
+    for name in ("control", "per-arm-try"):
+        assert inventory(OUT / name / "source") == prepared["sources"][name]
+    save(
+        OUT / "build-manifest.json",
+        {
+            "prepared_sha256": sha(OUT / "prepared.json"),
+            "variants": builds,
+            "scope": "Compiled code only. Benchmarks NOT executed, no timing, functional or release qualification.",
+        },
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=("prepare", "build"))
+    args = parser.parse_args()
+    {"prepare": prepare, "build": build}[args.stage]()
