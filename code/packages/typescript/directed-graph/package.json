@@ -16,7 +16,12 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
+      "development": "./src/index.ts",
+      "module": "./src/index.ts",
+      "types": [
+        "./dist/index.d.ts",
+        "./src/index.ts"
+      ],
       "import": "./dist/index.js"
     }
   }
