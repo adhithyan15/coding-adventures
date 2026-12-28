@@ -2584,6 +2584,11 @@ impl BrowserControlModel {
         if let Some(maximum) = constraints.maximum {
             next = next.min(maximum);
         }
+        // Adding a huge step to a huge value overflows to infinity, which is
+        // not a number the control can hold; leave the value as it is.
+        if !next.is_finite() {
+            return None;
+        }
         self.set_focused_value(&format_number(next))
     }
 
@@ -4317,9 +4322,14 @@ fn normalize_range_value(value: f64, constraints: NumericConstraints) -> f64 {
     let minimum = constraints.minimum.unwrap_or(0.0);
     let maximum = constraints.maximum.unwrap_or(100.0);
     let clamped = value.clamp(minimum, maximum);
-    if constraints.validates_step {
-        (minimum + ((clamped - minimum) / constraints.step).round() * constraints.step)
-            .clamp(minimum, maximum)
+    if !constraints.validates_step {
+        return clamped;
+    }
+    // A step too fine for the distance from the base makes the count of steps
+    // overflow. Every representable value is then as good as on a step.
+    let snapped = minimum + ((clamped - minimum) / constraints.step).round() * constraints.step;
+    if snapped.is_finite() {
+        snapped.clamp(minimum, maximum)
     } else {
         clamped
     }

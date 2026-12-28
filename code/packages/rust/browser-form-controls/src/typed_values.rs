@@ -40,6 +40,20 @@ pub fn normalize_color(value: &str) -> Option<String> {
         .then(|| value.to_ascii_lowercase())
 }
 
+/// The step a temporal type uses when `step` supplies none: one minute for
+/// times, otherwise one day, month or week. Always positive.
+fn default_step(kind: ControlKind) -> i64 {
+    match kind {
+        ControlKind::Time | ControlKind::DateTimeLocal => 60 * MILLIS_PER_SECOND,
+        _ => 1,
+    }
+}
+
+/// The `step` attribute counted in the type's unit (milliseconds for times;
+/// days, months or weeks otherwise). `None` means the string supplies no
+/// usable step, including one that rounds to zero in that unit, so the default
+/// step applies. A returned step is therefore always positive and safe to
+/// divide by.
 pub fn parse_typed_step(kind: ControlKind, value: &str) -> Option<i64> {
     let value = value.trim().parse::<f64>().ok()?;
     if !value.is_finite() || value <= 0.0 {
@@ -57,7 +71,10 @@ pub fn parse_typed_step(kind: ControlKind, value: &str) -> Option<i64> {
     {
         return None;
     }
-    Some(scaled as i64)
+    // Nothing smaller than one unit can be counted: a tiny positive number
+    // passes the whole-number tolerance above but rounds to zero.
+    let units = scaled.round() as i64;
+    (units > 0).then_some(units)
 }
 
 pub fn typed_constraints(
@@ -70,13 +87,9 @@ pub fn typed_constraints(
     let maximum = max.and_then(|value| parse_typed_value(kind, value).map(|value| value.scalar));
     let authored_step = step.map(str::trim);
     let validates_step = authored_step != Some("any");
-    let default_step = match kind {
-        ControlKind::Time | ControlKind::DateTimeLocal => 60 * MILLIS_PER_SECOND,
-        _ => 1,
-    };
     let step = authored_step
         .and_then(|value| parse_typed_step(kind, value))
-        .unwrap_or(default_step);
+        .unwrap_or_else(|| default_step(kind));
     TypedValueConstraints {
         minimum,
         maximum,
@@ -92,7 +105,14 @@ pub fn step_typed_value(
     forward: bool,
 ) -> Option<String> {
     let base = i128::from(constraints.minimum.unwrap_or(0));
-    let step = i128::from(constraints.step);
+    // `TypedValueConstraints` can be built by hand, so do not trust its step
+    // to be positive. The arithmetic is in `i128`, where `i64` inputs cannot
+    // overflow.
+    let step = i128::from(if constraints.step > 0 {
+        constraints.step
+    } else {
+        default_step(kind)
+    });
     let current = parse_typed_value(kind, value).map(|value| i128::from(value.scalar));
     let mut next = match current {
         Some(current) if constraints.validates_step && (current - base) % step != 0 => {
