@@ -6,12 +6,31 @@ import hashlib
 import hmac
 import json
 import math
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 MAX_ARTIFACT_BYTES = 32 * 1024
 MAX_NESTING_DEPTH = 16
 MAX_COLLECTION_ITEMS = 512
 MAX_NUMBER_TOKEN_BYTES = 128
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatedCheckpoint:
+    """One validated standalone checkpoint document and its step identity."""
+
+    step: Literal[0, 128, 256]
+    sha256: str
+    document_json: bytes
+
+
+def validate_checkpoint_triplet(
+    checkpoints: object,
+    *,
+    expected_sha256s: tuple[str, str, str],
+) -> tuple[ValidatedCheckpoint, ValidatedCheckpoint, ValidatedCheckpoint]:
+    """Validate ordered tanh4 slots against separately supplied digests."""
+    raise NotImplementedError
 
 
 def _bounded_utf8_size(value: str) -> int:

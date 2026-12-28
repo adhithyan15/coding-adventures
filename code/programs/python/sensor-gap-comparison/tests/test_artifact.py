@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 
 import pytest
 
 from sensor_gap_comparison.artifact import (
     MAX_ARTIFACT_BYTES,
+    ValidatedCheckpoint,
     encode_artifact,
     read_artifact,
+    validate_checkpoint_triplet,
+)
+
+_OWNED_CHECKPOINT_DIGESTS = (
+    "9dbc8b5a6d7a60331ac9d03114d0d20aa7a4e8a277a4b8846af0a308bbe735a0",
+    "51ad6079ced3a9e4baf7f31b2e1443dfaa2389304b326aa29a5a63a7ad3c9c75",
+    "457d612e951020898daddcfafbd7917c2fbba843147547d66e5b534fa0b23324",
 )
 
 
@@ -20,6 +29,60 @@ def _owned_document(payload: str = "synthetic fixture") -> dict:
         "kind": "sensor-gap-artifact-test-v1",
         "fixture": {"source": "owned-synthetic", "payload": payload},
     }
+
+
+def _owned_checkpoint_document(step: int) -> dict:
+    """Construct a tiny, invented DenseNetwork tanh4 checkpoint document."""
+    return {
+        "format": "coding-adventures-dense",
+        "version": 1,
+        "step": step,
+        "layers": [
+            {
+                "activation": "tanh",
+                "weights": [[0.0, 0.0, 0.0, 0.0] for _ in range(8)],
+                "biases": [0.0, 0.0, 0.0, 0.0],
+            },
+            {
+                "activation": "linear",
+                "weights": [[0.0] for _ in range(4)],
+                "biases": [0.0],
+            },
+        ],
+    }
+
+
+def _owned_checkpoint_triplet() -> tuple[list[dict], tuple[str, str, str]]:
+    slots = [
+        {
+            "checkpoint": _owned_checkpoint_document(step),
+            "sha256": digest,
+            "step": step,
+        }
+        for step, digest in zip((0, 128, 256), _OWNED_CHECKPOINT_DIGESTS, strict=True)
+    ]
+    return slots, _OWNED_CHECKPOINT_DIGESTS
+
+
+def _independent_checkpoint_digest(document: dict) -> str:
+    """A test-only stdlib canonical oracle, independent of the artifact API."""
+    canonical = json.dumps(
+        document,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def _accepted_wire_triplet() -> tuple[list[dict], tuple[str, str, str]]:
+    slots, expected = _owned_checkpoint_triplet()
+    envelope_bytes = encode_artifact({"checkpoints": slots})
+    envelope = read_artifact(
+        envelope_bytes, expected_sha256=hashlib.sha256(envelope_bytes).hexdigest()
+    )
+    return envelope["checkpoints"], expected
 
 
 def test_encoding_is_canonical_and_readback_uses_independent_digest():
@@ -244,3 +307,58 @@ def test_parsed_float_overflow_and_escaped_surrogate_are_rejected():
     surrogate = b'{"value":"\\ud800"}'
     with pytest.raises(ValueError, match="Unicode"):
         read_artifact(surrogate, expected_sha256=hashlib.sha256(surrogate).hexdigest())
+
+
+def test_tanh4_checkpoint_triplet_accepts_owned_docs_and_literal_digests():
+    checkpoints, expected = _accepted_wire_triplet()
+    validated = validate_checkpoint_triplet(
+        checkpoints, expected_sha256s=expected
+    )
+
+    assert len(validated) == 3
+    assert all(type(item) is ValidatedCheckpoint for item in validated)
+    assert tuple(item.step for item in validated) == (0, 128, 256)
+    assert tuple(item.sha256 for item in validated) == _OWNED_CHECKPOINT_DIGESTS
+    assert tuple(
+        item.document_json for item in validated
+    ) == tuple(
+        json.dumps(
+            _owned_checkpoint_document(step),
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        for step in (0, 128, 256)
+    )
+
+
+def test_tanh4_triplet_rejects_wrong_order_and_independent_digest():
+    checkpoints, expected = _accepted_wire_triplet()
+    reordered = [checkpoints[1], checkpoints[0], checkpoints[2]]
+    with pytest.raises(ValueError, match="step"):
+        validate_checkpoint_triplet(reordered, expected_sha256s=expected)
+
+    wrong_expected = ("0" * 64, expected[1], expected[2])
+    with pytest.raises(ValueError, match="digest"):
+        validate_checkpoint_triplet(checkpoints, expected_sha256s=wrong_expected)
+
+
+def test_tanh4_triplet_rejects_rehashed_wrong_shape_and_extra_field():
+    checkpoints, expected = _accepted_wire_triplet()
+    malformed = deepcopy(checkpoints)
+    malformed_document = malformed[0]["checkpoint"]
+    malformed_document["layers"][0]["weights"].pop()
+    malformed_digest = _independent_checkpoint_digest(malformed_document)
+    malformed[0]["sha256"] = malformed_digest
+    rehashed_expected = (malformed_digest, expected[1], expected[2])
+    with pytest.raises(ValueError, match="shape"):
+        validate_checkpoint_triplet(malformed, expected_sha256s=rehashed_expected)
+
+    extra = deepcopy(checkpoints)
+    extra[1]["checkpoint"]["unexpected"] = "retained"
+    extra_digest = _independent_checkpoint_digest(extra[1]["checkpoint"])
+    extra[1]["sha256"] = extra_digest
+    rehashed_expected = (expected[0], extra_digest, expected[2])
+    with pytest.raises(ValueError, match="fields"):
+        validate_checkpoint_triplet(extra, expected_sha256s=rehashed_expected)
