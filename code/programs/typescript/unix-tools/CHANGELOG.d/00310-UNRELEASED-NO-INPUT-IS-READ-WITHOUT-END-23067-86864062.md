@@ -10,7 +10,11 @@
   regular file. `join` makes at most ten million pairs (CWE-400).
 - `df` and `xargs`'s `echo` are started by an absolute path found on `PATH`,
   never by a bare name that Windows would look for here first (CWE-427).
-  Not run on Windows.
+  Not run on Windows. With no `PATH` at all, `/bin` and `/usr/bin` are
+  searched, as before; an empty `PATH` finds nothing.
+- A file that is also the output is not copied onto itself until the disk is
+  full: `cat` and `grep` refuse it as GNU does, `tee` and `cmp` read only what
+  it held to begin with.
 
 #### Changed
 

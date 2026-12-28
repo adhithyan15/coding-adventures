@@ -15,6 +15,7 @@ import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnReal } from "./real-cli.js";
 import {
+  atMost,
   CHUNK,
   eachChunk,
   MAX_INPUT,
@@ -74,7 +75,12 @@ class Exited {}
 function invoke(
   run: (host: ToolHost) => unknown,
   argv: string[],
-  { limits, stdin = "", full = false }: { limits?: Limits; stdin?: string; full?: boolean } = {},
+  {
+    limits,
+    stdin = "",
+    full = false,
+    output,
+  }: { limits?: Limits; stdin?: string; full?: boolean; output?: string } = {},
 ) {
   let out = "";
   let err = "";
@@ -84,6 +90,12 @@ function invoke(
     platform: process.platform,
     env: {},
     limits,
+    // Standard output is `output`, when a test says so; the rest are real.
+    identify: (fd: number) => {
+      if (fd === 1 && output === undefined) return null;
+      const stat = fd === 1 ? fs.statSync(output!, { bigint: true }) : fs.fstatSync(fd, { bigint: true });
+      return { dev: stat.dev, ino: stat.ino, size: stat.size, regular: stat.isFile() };
+    },
     stdout: { write: (text: string | Buffer) => ((out += String(text)), !full) },
     stderr: { write: (text: string) => void (err += text) },
     readStdin: () => Buffer.from(stdin),
@@ -389,6 +401,126 @@ describe("tee copies a piece at a time", () => {
   });
 });
 
+describe("an input that is also the output", () => {
+  const self = () => {
+    fs.writeFileSync(at("self"), "abc\n");
+    return at("self");
+  };
+
+  it("atMost ends where it is told to", () => {
+    const seen: string[] = [];
+    const input = atMost(memoryInput(Buffer.from("abcdef")), 4);
+    eachChunk(input, (chunk) => void seen.push(String(chunk)));
+    expect([seen.join(""), input.read(Buffer.alloc(4))]).toEqual(["abcd", 0]);
+  });
+
+  it.each([[[]], [["-n"]]])("cat %j leaves it out, and goes on", (flags) => {
+    const got = invoke(cat, ["cat", ...flags, self(), at("ten")], { output: at("self") });
+    expect([got.code, got.err]).toEqual([1, `cat: ${at("self")}: input file is output file\n`]);
+    expect(got.out).toContain("123456789");
+    expect(got.out).not.toContain("abc");
+  });
+
+  it("cat copies an empty one, which cannot feed itself", () => {
+    fs.writeFileSync(at("empty"), "");
+    expect(invoke(cat, ["cat", at("empty")], { output: at("empty") })).toEqual({ code: 0, out: "", err: "" });
+  });
+
+  it.each([[[]], [["-n"]], [["-m", "2"]]])("grep %j refuses it with 2, and searches the rest", (flags) => {
+    const got = invoke(grep, ["grep", ...flags, "a", self(), at("lines")], { output: at("self") });
+    expect([got.code, got.err]).toEqual([2, `grep: ${at("self")}: input file is also the output\n`]);
+    expect(got.out).toContain("aa");
+  });
+
+  it.each([[["-c"]], [["-l"]], [["-L"]], [["-m", "1"]]])("grep %j cannot feed itself, so reads it", (flags) => {
+    expect(invoke(grep, ["grep", ...flags, "a", self()], { output: at("self") }).err).toBe("");
+  });
+
+  /** The host, with standard input redirected from `file`. */
+  const redirected = (run: (host: ToolHost) => unknown, file: string) => (host: ToolHost) =>
+    run(Object.assign(host, { openStdin: () => openInput(file) }));
+
+  it("cat -n leaves out standard input too", () => {
+    const run = (host: ToolHost) => {
+      const stat = fs.statSync(at("self"), { bigint: true });
+      const same = { dev: stat.dev, ino: stat.ino, size: stat.size, regular: true };
+      return cat(Object.assign(host, { identify: () => same }));
+    };
+    self();
+    expect(invoke(run, ["cat", "-n", "-"], { stdin: "abc\n" })).toEqual({
+      code: 1,
+      out: "",
+      err: "cat: -: input file is output file\n",
+    });
+  });
+
+  it("tee -a copies its own input once", () => {
+    const got = invoke(redirected(tee, self()), ["tee", "-a", at("self")]);
+    expect([got.out, fs.readFileSync(at("self"), "utf-8")]).toEqual(["abc\n", "abc\nabc\n"]);
+  });
+
+  it("cmp reads its output only as far as it went", () => {
+    const got = invoke(cmp, ["cmp", self(), at("ten")], { output: at("self") });
+    expect([got.code, got.out]).toEqual([1, `${at("self")} ${at("ten")} differ: byte 1, line 1\n`]);
+  });
+
+  // Children, under a limit on file size and a time limit: a loop that came
+  // back would be stopped at once, not fill the disk.
+  describe.skipIf(!posix)("the real programs", () => {
+    const fed = (line: string, tool: string) => {
+      fs.writeFileSync(at("s"), "abc\n");
+      fs.writeFileSync(at("a"), "xyz\n");
+      const got = shell(`ulimit -f 64; ${line}`, tool);
+      return { code: got.code, err: got.err, s: fs.readFileSync(at("s"), "utf-8") };
+    };
+
+    it.each([
+      ['"$@" s >> s', "s", "abc\n"],
+      ['"$@" < s >> s', "-", "abc\n"],
+      ['"$@" - s < a >> s', "s", "abc\nxyz\n"],
+      ['"$@" -n s >> s', "s", "abc\n"],
+      ['"$@" a s > s', "s", "xyz\n"],
+    ])("cat: %s", (line, name, s) => {
+      expect(fed(line, "cat")).toEqual({ code: 1, err: `cat: ${name}: input file is output file\n`, s });
+    }, 40_000);
+
+    it.each([
+      // Opening the output empties it first, as GNU tee does.
+      ['"$@" s < s', ""],
+      // GNU copies these for ever. Here what was there is copied once.
+      ['"$@" -a s < s > /dev/null', "abc\nabc\n"],
+      ['"$@" < s >> s', "abc\nabc\n"],
+      ['"$@" -a s < s', "abc\nabc\n"],
+    ])("tee: %s", (line, s) => {
+      expect(fed(line, "tee")).toEqual({ code: 0, err: "", s });
+    }, 40_000);
+
+    it("grep: a s >> s", () => {
+      expect(fed('"$@" a s >> s', "grep")).toEqual({
+        code: 2,
+        err: "grep: s: input file is also the output\n",
+        s: "abc\n",
+      });
+    }, 40_000);
+
+    // `s` grows while it is read, and /dev/zero would never end it.
+    it("cmp: -l s /dev/zero >> s reads s only as far as it went", () => {
+      const got = fed('"$@" -l s /dev/zero >> s', "cmp");
+      expect([got.code, got.err]).toEqual([1, "cmp: EOF on s after byte 4, line 2\n"]);
+      expect(got.s.split("\n")).toHaveLength(6);
+    }, 40_000);
+
+    // These read all of an input before they write anything of it.
+    it.each([
+      ["md5sum", '"$@" s s >> s'],
+      ["sha256sum", '"$@" s >> s'],
+      ["head", '"$@" -n 100 s >> s'],
+    ])("%s ends by itself: %s", (tool, line) => {
+      expect(fed(line, tool)).toMatchObject({ code: 0, err: "" });
+    }, 40_000);
+  });
+});
+
 describe("env -C with no command", () => {
   it("refuses, as GNU does", () => {
     expect(invoke(env, ["env", "-C", "/"])).toEqual({
@@ -420,6 +552,30 @@ describe("a bare name is looked up on PATH only", () => {
       undefined, undefined, undefined,
     ]);
   });
+
+  // With no PATH, `execvp` searches /bin and /usr/bin; an empty one is a choice.
+  it("searches the system's own directories only when PATH is absent", () => {
+    const usual = ["/usr/bin/df"];
+    expect([found({}, "linux", usual), found({ PATH: undefined as unknown as string }, "linux", usual)]).toEqual([
+      "/usr/bin/df", "/usr/bin/df",
+    ]);
+    expect(found({ PATH: "" }, "linux", usual)).toBeUndefined();
+    expect(found({}, "win32", usual)).toBeUndefined();
+  });
+
+  it.skipIf(!linux)("df runs with no PATH at all, and not with an empty one", () => {
+    const run = (PATH: string | undefined) => {
+      const got = spawnReal(process.execPath, ["--import", TSX, script("df"), "/"], {
+        cwd: dir,
+        env: { PATH },
+        encoding: "utf-8",
+        timeout: 30_000,
+      });
+      return { code: got.status, err: got.stderr };
+    };
+    expect(run(undefined)).toEqual({ code: 0, err: "" });
+    expect(run("").code).not.toBe(0);
+  }, 70_000);
 
   it.skipIf(!posix)("asks the real file system by default: a program, not a directory", () => {
     fs.mkdirSync(at("bin/df"), { recursive: true });
@@ -598,6 +754,14 @@ describe("a write that fails", () => {
 });
 
 describe("the host built over a process", () => {
+  it("tells one open file from another", () => {
+    const host = createToolHost({} as unknown as HostProcess);
+    const fd = fs.openSync(at("ten"), "r");
+    expect(host.identify!(fd)).toMatchObject({ regular: true, size: 10n });
+    fs.closeSync(fd);
+    expect(host.identify!(1 << 20)).toBeNull();
+  });
+
   it("records the status a tool sets", () => {
     const process_ = { exitCode: 0 } as unknown as HostProcess;
     createToolHost(process_).exitCode = 3;

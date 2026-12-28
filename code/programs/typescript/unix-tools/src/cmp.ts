@@ -50,9 +50,9 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, flagValues, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { stdinStream, type ToolHost } from "./tool-io.js";
+import { selfFeeding, stdinStream, type ToolHost } from "./tool-io.js";
 import { failure, quotef } from "./quote.js";
-import { CHUNK, openInput, type InputStream } from "./input.js";
+import { atMost, CHUNK, openInput, type InputStream } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -564,11 +564,17 @@ export function run(host: ToolHost): void {
   const inputs: InputStream[] = [];
   /** Open, compare and report: the answer is the status to leave with. */
   const compare = (): number => {
-    const input1 = openInput(file1Path, { max });
-    inputs.push(input1);
-    const input2 =
-      file2Path === "-" ? stdinStream(host, "/dev/stdin") : openInput(file2Path, { max });
-    inputs.push(input2);
+    // `cmp -l s t >> s` writes to what it reads; s is then read only as far
+    // as it went to begin with.
+    const open = (input: InputStream): InputStream => {
+      inputs.push(input);
+      const size = selfFeeding(host, input.fd);
+      return size === null ? input : atMost(input, size);
+    };
+    const input1 = open(openInput(file1Path, { max }));
+    const input2 = open(
+      file2Path === "-" ? stdinStream(host, "/dev/stdin") : openInput(file2Path, { max }),
+    );
 
     // -l can find a difference in every byte, so each is written as found.
     const listed = (diff: ByteDifference) =>

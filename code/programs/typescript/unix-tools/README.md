@@ -373,6 +373,19 @@ counts bytes, so very many very short lines can still run out of memory first.
 A pipe longer than 256 MiB is refused by the tools that hold it whole. A line
 is what `grep` holds, so it searches a pipe of any length.
 
+Reading a piece at a time means a file can be fed its own copy (`cat s >> s`),
+which would end only with a full disk:
+
+| Command | What happens |
+|---------|--------------|
+| `cat s >> s`, `cat < s >> s` | refused, as in GNU: `input file is output file`, status 1 |
+| `grep a s >> s` | refused, as in GNU: `input file is also the output`, status 2 (not with `-c`, `-l`, `-L`, `-m 1`) |
+| `tee -a s < s`, `tee < s >> s` | what `s` held is copied once. GNU copies for ever |
+| `cmp -l s t >> s` | `s` is read only as far as it went to begin with |
+
+`df` and `xargs`'s `echo` are looked for on `PATH`, absolute entries only. With
+no `PATH` at all, `/bin` and `/usr/bin` are searched, as `execvp` does.
+
 When the reader of standard output goes away, a tool leaves silently with
 status 141, which is what a shell shows for GNU's. Any other failed write is
 `tool: write error: why` and status 1. `src/output.ts` writes straight to the

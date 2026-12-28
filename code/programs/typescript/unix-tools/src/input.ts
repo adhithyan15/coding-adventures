@@ -83,6 +83,8 @@ const nodeInputOps: InputOps = Object.freeze({
 export type Source = 0 | string | Buffer;
 
 export interface InputStream {
+  /** The descriptor being read, where there is one. */
+  readonly fd?: number;
   /** Put the next bytes in `buffer` and say how many; 0 at the end. */
   read(buffer: Buffer): number;
   close(): void;
@@ -145,6 +147,24 @@ export function openInput(
       total += count;
       if (capped && total > max) throw new TooLarge(source);
       return count;
+    },
+  };
+}
+
+/**
+ * No more than the next `count` bytes of `input`. For an input that is being
+ * written to as it is read: without an end set beforehand, it has none.
+ */
+export function atMost(input: InputStream, count: number): InputStream {
+  let left = count;
+  return {
+    fd: input.fd,
+    close: () => input.close(),
+    read(buffer: Buffer): number {
+      if (left <= 0) return 0;
+      const got = input.read(buffer.subarray(0, Math.min(buffer.length, left)));
+      left -= got;
+      return got;
     },
   };
 }

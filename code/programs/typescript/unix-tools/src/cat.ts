@@ -54,9 +54,9 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { asText, readStandardInput, stdinStream, type ToolHost } from "./tool-io.js";
+import { asText, readStandardInput, selfFeeding, stdinStream, type ToolHost } from "./tool-io.js";
 import { quotef, reason } from "./quote.js";
-import { eachChunk, openInput, readInput, readStatus, type InputStream } from "./input.js";
+import { eachChunk, openInput, readStatus } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -314,34 +314,51 @@ export function run(host: ToolHost): void {
   // With no option the bytes go straight through, a piece at a time, so there
   // is no end to how much can be copied.
   const plain = !Object.values(options).some(Boolean);
-  const copy = (input: InputStream) =>
-    eachChunk(input, (chunk) => host.stdout.write(chunk) !== false);
+
+  // As in GNU, an input that is also the output is left out: `cat s >> s`
+  // would read what it had just written, until the disk was full. An empty
+  // one has nothing to start that with (`cat s > s`).
+  const refused = (file: string, fd: number | undefined): boolean => {
+    if (!selfFeeding(host, fd)) return false;
+    host.stderr.write(`cat: ${quotef(file)}: input file is output file\n`);
+    host.exitCode ||= 1;
+    return true;
+  };
 
   for (const file of files) {
-    if (plain) {
-      try {
-        copy(file === "-" ? stdinStream(host) : openInput(file, { max: host.limits?.maxInput }));
-      } catch (err: unknown) {
-        host.stderr.write(`cat: ${quotef(file)}: ${reason(err)}\n`);
-        host.exitCode = readStatus(err);
-      }
-    } else if (file === "-") {
-      // Read from stdin. In a synchronous context, we read all of stdin
-      // at once using fs.readFileSync on fd 0. If that fails the reader has
-      // already said so, and the remaining files are still copied.
+    if (file === "-" && !plain) {
+      // Read from stdin, all of it. If that fails the reader has already said
+      // so, and the remaining files are still copied.
+      if (refused(file, 0)) continue;
       const content = readStandardInput("cat", host, asText);
       if (content !== null) {
         lineNum = processContent(content, options, lineNum, host.stdout);
       }
-    } else {
-      // Read from a file.
-      try {
-        const content = readInput(file, { max: host.limits?.maxInput }).toString("utf-8");
+      continue;
+    }
+
+    try {
+      // Opened once, and asked about what was opened: a pipe allows no more.
+      const input =
+        file === "-"
+          ? stdinStream(host)
+          : openInput(file, {
+              max: host.limits?.maxInput,
+              limit: plain ? "device" : "special",
+            });
+      if (refused(file, input.fd)) {
+        input.close();
+      } else if (plain) {
+        eachChunk(input, (chunk) => host.stdout.write(chunk) !== false);
+      } else {
+        const chunks: Buffer[] = [];
+        eachChunk(input, (chunk) => void chunks.push(chunk));
+        const content = Buffer.concat(chunks).toString("utf-8");
         lineNum = processContent(content, options, lineNum, host.stdout);
-      } catch (err: unknown) {
-        host.stderr.write(`cat: ${quotef(file)}: ${reason(err)}\n`);
-        host.exitCode = readStatus(err);
       }
+    } catch (err: unknown) {
+      host.stderr.write(`cat: ${quotef(file)}: ${reason(err)}\n`);
+      host.exitCode = readStatus(err);
     }
   }
 }

@@ -73,6 +73,8 @@ export interface ToolHost {
    * A host without this has only the whole of it (`stdinStream`).
    */
   openStdin?(how: 0 | "/dev/stdin"): InputStream;
+  /** Which file descriptor `fd` has open, or null if it cannot be asked. */
+  identify?(fd: number): FileIdentity | null;
   /** Caps other than the usual ones, set where the host is built. */
   limits?: Limits;
   /**
@@ -159,6 +161,34 @@ export function stdinStream(host: ToolHost, how: 0 | "/dev/stdin" = 0): InputStr
   return (
     host.openStdin?.(how) ?? memoryInput(how === 0 ? host.readStdin() : host.readDevStdin())
   );
+}
+
+/** What tells one open file from another. */
+export interface FileIdentity {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  /** A regular file: the only kind that grows as it is written to. */
+  regular: boolean;
+}
+
+/**
+ * Are descriptors `input` and `output` the same regular file? If so, its size
+ * now; if not, or if it cannot be told, null.
+ *
+ * Copying a file onto its own end never finishes: what was just written is
+ * there to be read (`cat s >> s`).
+ */
+export function selfFeeding(
+  host: ToolHost,
+  input: number | undefined,
+  output: number = 1,
+): number | null {
+  if (input === undefined) return null;
+  const from = host.identify?.(input);
+  const to = host.identify?.(output);
+  if (!from || !to || !from.regular || !to.regular) return null;
+  return from.dev === to.dev && from.ino === to.ino ? Number(from.size) : null;
 }
 
 /** Record the exit status. The caller returns straight after. */

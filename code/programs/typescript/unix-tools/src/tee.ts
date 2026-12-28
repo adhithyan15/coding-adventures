@@ -43,9 +43,9 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { stdinStream, type ToolHost } from "./tool-io.js";
+import { selfFeeding, stdinStream, type ToolHost } from "./tool-io.js";
 import { quotef, reason } from "./quote.js";
-import { eachChunk, readStatus } from "./input.js";
+import { atMost, eachChunk, readStatus } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -139,7 +139,14 @@ export function run(host: ToolHost): void {
 
   let toStdout = true;
   try {
-    eachChunk(stdinStream(host), (chunk) => {
+    // If an output is the input itself (`tee -a s < s`), only what it holds
+    // now is copied. GNU goes on until the disk is full.
+    let input = stdinStream(host);
+    for (const output of [1, ...open.keys()]) {
+      const size = selfFeeding(host, input.fd, output);
+      if (size !== null) input = atMost(input, size);
+    }
+    eachChunk(input, (chunk) => {
       // The files first: if the reader of stdout has gone, tee leaves there.
       for (const [fd, file] of open) {
         try {

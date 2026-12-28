@@ -58,9 +58,9 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { selfFeeding, type ToolHost } from "./tool-io.js";
 import { printable, quotef, reason, onTerminal } from "./quote.js";
-import { eachChunk, openInput, MAX_INPUT, TooLarge } from "./input.js";
+import { eachChunk, openInput, MAX_INPUT, TooLarge, type InputStream } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -301,6 +301,7 @@ export function grepLines(
  * is never part of a longer character.
  *
  * @param found   Told each match; false stops the search.
+ * @param opened  Told the input before it is read; it may throw to refuse it.
  * @throws        If the file can't be read, or is past the cap.
  */
 export function searchFile(
@@ -309,6 +310,7 @@ export function searchFile(
   opts: GrepOptions,
   found: (match: GrepMatch) => boolean | void,
   max: number = MAX_INPUT,
+  opened: (input: InputStream) => void = () => {},
 ): void {
   let pieces: Buffer[] = [];
   let held = 0;
@@ -334,7 +336,14 @@ export function searchFile(
 
   let done = false;
   try {
-    eachChunk(openInput(filePath, { max }), (chunk) => {
+    const input = openInput(filePath, { max });
+    try {
+      opened(input);
+    } catch (err) {
+      input.close();
+      throw err;
+    }
+    eachChunk(input, (chunk) => {
       let start = 0;
       for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, start)) {
         hold(chunk.subarray(start, end));
@@ -499,6 +508,10 @@ export function run(host: ToolHost): void {
       const prefixed = onTerminal(filePath, terminal, quotef);
       const nameOnly = opts.filesWithMatches || opts.filesWithoutMatch;
       let count = 0;
+      // As in GNU: matches written to the file being searched would be found
+      // there, and written again, for ever. Where nothing is written until the
+      // search is over (-c, -l, -L) or only once (-m 1), that cannot happen.
+      const feeds = !nameOnly && !opts.count && (opts.maxCount === null || opts.maxCount > 1);
 
       try {
         searchFile(
@@ -514,6 +527,11 @@ export function run(host: ToolHost): void {
             return open;
           },
           host.limits?.maxInput,
+          (input) => {
+            if (feeds && selfFeeding(host, input.fd) !== null) {
+              throw new Error("input file is also the output");
+            }
+          },
         );
       } catch (err: unknown) {
         host.stderr.write(printable((err as Error).message) + "\n");

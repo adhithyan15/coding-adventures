@@ -35,7 +35,7 @@ import { createNodeFs } from "./node-safe-fs.js";
 import type { LnOps } from "./ln.js";
 import type { SortFiles } from "./sort.js";
 import type { SplitIo } from "./split.js";
-import type { Exit, OpenFs, StdinAnswer, ToolHost, Want } from "./tool-io.js";
+import type { Exit, FileIdentity, OpenFs, StdinAnswer, ToolHost, Want } from "./tool-io.js";
 import { openInput, readInput, readStatus, type Limits, type Source } from "./input.js";
 import { BROKEN_PIPE, descriptorWriter, writeErrorLine } from "./output.js";
 import { failure, printable, printableLines } from "./quote.js";
@@ -436,7 +436,7 @@ export function runAsProgram(
 /** The parts of `process` that become a `ToolHost`. */
 export type HostProcess = Omit<
   ToolHost,
-  "readStdin" | "readDevStdin" | "readFile" | "openStdin" | "isStandardInput" | "after" | "every"
+  "readStdin" | "readDevStdin" | "readFile" | "openStdin" | "identify" | "isStandardInput" | "after" | "every"
 >;
 
 /** What `runAsTool` changes in the host it builds. */
@@ -446,6 +446,8 @@ export interface HostChanges {
   stdout?: ToolHost["stdout"];
   /** The status to record when a tool sets one. */
   status?: (status: ToolHost["exitCode"]) => ToolHost["exitCode"];
+  /** Instead of asking `fstat`. */
+  identify?: (fd: number) => FileIdentity | null;
 }
 
 /** The two questions of identity that `sameAsStdin` asks. */
@@ -490,6 +492,15 @@ export function sameAsStdin(path: string, ops: IdentityOps = identity): StdinAns
   }
 }
 
+function identifyDescriptor(fd: number): FileIdentity | null {
+  try {
+    const stat = fstatSync(fd, { bigint: true });
+    return { dev: stat.dev, ino: stat.ino, size: stat.size, regular: stat.isFile() };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A `ToolHost` over a process. The streams are getters because merely asking
  * Node for `process.stdin` changes how descriptor 0 behaves.
@@ -499,7 +510,12 @@ export function createToolHost(
   read: (from: Source, want?: Want) => Buffer = (from, want) =>
     readInput(from, { max: host.limits?.maxInput, ...want }),
   isStandardInput: (path: string) => StdinAnswer = (path) => sameAsStdin(path),
-  { exit = (status) => host.exit(status), stdout, status = (s) => s }: HostChanges = {},
+  {
+    exit = (status) => host.exit(status),
+    stdout,
+    status = (s) => s,
+    identify = identifyDescriptor,
+  }: HostChanges = {},
 ): ToolHost {
   return Object.freeze({
     get argv() { return host.argv; },
@@ -519,6 +535,7 @@ export function createToolHost(
     readDevStdin: (want?: Want) => read("/dev/stdin", want),
     readFile: (path: string | Buffer) => read(path),
     openStdin: (how: 0 | "/dev/stdin") => openInput(how, { max: host.limits?.maxInput }),
+    identify,
     isStandardInput,
     getgroups: host.getgroups && (() => host.getgroups!()),
     on: (event: "SIGINT", listener: () => void) => host.on(event, listener),
