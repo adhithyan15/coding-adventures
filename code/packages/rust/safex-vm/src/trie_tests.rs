@@ -753,8 +753,14 @@ fn singleton_probe_prices_stop_at_opaque_terminals() {
                 max_compile_steps: steps,
                 ..Limits::default()
             };
-            CheckedPattern::compile_sharing(&pattern, limits(base_work + 2 * depth), Sharing::Off)
-                .unwrap();
+            // B is the original IR-validation subtotal, not a promise that
+            // every subsequent program-validation stage fits that allowance.
+            crate::validate::validate_with_view(
+                &pattern,
+                &limits(base_work + 2 * depth),
+                crate::trie::LiteralView::Direct,
+            )
+            .unwrap();
             let shared = CheckedPattern::compile(&pattern, limits(price)).unwrap();
             let error = CheckedPattern::compile(&pattern, limits(price - 1)).unwrap_err();
             assert_eq!(error.id, DiagnosticId::CompileLimit);
