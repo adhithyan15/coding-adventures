@@ -78,6 +78,21 @@ For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
 | `session` | one request to one response |
 | `transport` | simulator events and reconnection |
 | `start` | arguments, and choosing what to connect to |
+| `link` | the same serial path as one call, for SDKs with a native extension |
+
+## Using it from a native extension
+
+Ruby and Python build their own frames and call `link` instead of running the
+program (BVM04h 2.3):
+
+```rust,no_run
+use board_vm_session::link::{SerialOptions, WireLink};
+let mut options = SerialOptions::new("/dev/cu.usbmodem101");
+options.console_prefix = "#BVM".to_owned();
+let mut link = WireLink::serial(options)?;
+link.ping(None)?;
+# Ok::<(), board_vm_session::link::LinkError>(())
+```
 
 `main.rs` is the only file that names the process's arguments and standard
 streams; everything else receives them.

@@ -1280,6 +1280,7 @@ dependencies = [
  "board-vm-runtime",
  "board-vm-serial",
  "board-vm-stream",
+ "serialport",
 ]
 
 [[package]]

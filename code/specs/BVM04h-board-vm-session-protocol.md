@@ -150,8 +150,8 @@ quiet close.
   returns one response frame. `timeout` has the meaning of `--timeout-ms` for
   that exchange; the whole exchange is bounded by the formula of 2.2.
 - A response whose request id is not the request's is refused, except the
-  board's "invalid frame" ERROR (request id `0xFFFF`), which is the answer to
-  a request it could not decode.
+  board's "invalid frame" ERROR (outer request id 0, `0xFFFF` in its
+  payload), which is the answer to a request it could not decode.
 - Any failure closes the port (quietly). The next exchange opens it again and
   gets in step again; nothing is retried. A failure that used up the whole
   timeout is reported with the words

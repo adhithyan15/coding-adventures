@@ -25,6 +25,7 @@
 pub mod assembly;
 pub mod console;
 pub mod line;
+pub mod link;
 pub mod request;
 pub mod response;
 pub mod session;

@@ -89,6 +89,18 @@ impl<S> ConsoleFilter<S> {
         self
     }
 
+    /// Change the time allowed for the exchanges that follow.
+    pub fn set_exchange_limit_us(&mut self, limit_us: u64) {
+        if let Some((_, limit)) = &mut self.limit {
+            *limit = limit_us;
+        }
+    }
+
+    /// The stream below, for settings such as its read timeout.
+    pub fn stream_mut(&mut self) -> &mut S {
+        &mut self.stream
+    }
+
     /// Start the time allowed for one exchange.
     fn start_exchange(&mut self) {
         if let Some((clock, limit_us)) = &self.limit {
