@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from typing import Protocol
 
+from sensor_gap_comparison import ArtifactReplayResult, replay_artifact
 from sensor_gap_bench.panel import run_synthetic, run_uci
 
 _MAX_INPUT = 16 * 1024 * 1024
@@ -19,10 +20,15 @@ _USAGE = "sensor-gap-bench: expected synthetic or uci374 --member FILE\n"
 _MEASURE_USAGE = (
     "sensor-gap-bench: expected measure startup or measure uci374 --member FILE\n"
 )
+_ARTIFACT_USAGE = (
+    "sensor-gap-bench: expected artifact replay --file FILE --sha256 DIGEST\n"
+)
 _MEASURE_UNAVAILABLE = "sensor-gap-bench: measurement worker unavailable\n"
 _INPUT_ERROR = "sensor-gap-bench: unable to read member\n"
 _COMPARISON_ERROR = "sensor-gap-bench: comparison failed\n"
 _OUTPUT_ERROR = "sensor-gap-bench: unable to write report\n"
+_ARTIFACT_INPUT_ERROR = "sensor-gap-bench: unable to read artifact\n"
+_ARTIFACT_REPLAY_ERROR = "sensor-gap-bench: artifact replay failed\n"
 
 
 class _Reader(Protocol):
@@ -77,6 +83,7 @@ def run(
     uci_runner: Callable[[bytes], dict] = run_uci,
     measure_runner: Callable[[bytes], dict] | None = None,
     startup_runner: Callable[[], dict] | None = None,
+    artifact_runner: Callable[..., ArtifactReplayResult] = replay_artifact,
 ) -> int:
     """Run one command using only the injected host boundaries."""
     args = tuple(argv)
