@@ -1,0 +1,19 @@
+{
+  "generator_sha256": "a136156e4b71ea6af9e89e133129e346b880ecc94778db010b0e9367f5d67bed",
+  "files": [
+    {
+      "path": "rosie-independent-cases.json",
+      "bytes": 2258655,
+      "sha256": "5bc2cbd8a03ba7a4200dc78a1c06196876b44a02c7f3e33a4e5b14961921729b",
+      "patterns": 79,
+      "scope_cells": 36669
+    },
+    {
+      "path": "pomsky-independent-cases.json",
+      "bytes": 4319327,
+      "sha256": "6b9cc80027f764f53e7b16a948bc268f335db2b31a727d0f7cb1122308505dc0",
+      "patterns": 154,
+      "scope_cells": 69906
+    }
+  ]
+}

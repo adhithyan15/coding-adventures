@@ -1,0 +1,1 @@
+- Implement `HostSupervisor::is_active`, which refreshes an instance and reports whether it has yet to be reaped (D18R R2d, #12138).
