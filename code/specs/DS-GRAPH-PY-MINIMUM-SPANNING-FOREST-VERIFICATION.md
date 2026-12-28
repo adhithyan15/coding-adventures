@@ -1,6 +1,6 @@
 # Python minimum spanning forest verification
 
-Status: **PASS LOCAL; independent Luna re-review passed** for the dependent stack
+Status: **PASS LOCAL; independent Luna re-review passed; PR #23922 open** for the dependent stack
 restacked onto exact merged main `e75046b7c5bcb1495150580b219af3fc37c83d26`
 (PR #23884 squash merge, 2026-12-28 03:25:38 UTC). The source candidate was
 `codex/python-graph-msf-restack@311582a07c92c833e6a1feacd0a901f5371c8294`.
@@ -61,4 +61,4 @@ and receipt and found no must-fix issue.
 The oracle is bounded to the stated finite graph state spaces; this is not a
 SAT result or proof. Endpoint ordering uses `(module, qualified type name,
 repr)`; distinct custom nodes with identical keys have no universal tie order.
-No hosted CI, push, follow-up PR, merge, or package publication is claimed.
+PR #23922 is open against main at the recorded base. Its hosted workflows are queued; no hosted result, merge, or package publication is claimed.
