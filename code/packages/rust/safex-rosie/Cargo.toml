@@ -11,6 +11,7 @@ readme = "README.md"
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
 parser = { path = "../parser" }
+safex-vm = { path = "../safex-vm" }
 
 [dev-dependencies]
 coding_adventures_sha256 = { path = "../sha256" }
