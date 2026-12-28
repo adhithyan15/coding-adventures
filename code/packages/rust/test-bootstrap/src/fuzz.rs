@@ -1128,7 +1128,9 @@ pub struct Budgets<'a> {
     ///
     /// 1. runs no minimization probe at all (crashes and hang witnesses are
     ///    kept as found, and `hang_shrink_probes` is ignored),
-    /// 2. stops at the first captured panic, and
+    /// 2. stops at the first panic that unwinds out of the target, however
+    ///    that execution is classified (a target that swallows a budget trip
+    ///    and then panics is a `Timeout`, and still ends the campaign), and
     /// 3. gives every captured panic the constant frame `msg:private`. The
     ///    signature is printed, and an unkeyed 32-bit hash of a message that
     ///    quotes the input would let a guessed input be confirmed from it.
@@ -1137,6 +1139,11 @@ pub struct Budgets<'a> {
     /// private campaign share one signature, and nothing is minimal. A
     /// `Crash` the target *returns* keeps its own kind and frames (they are
     /// the target's tokens) and does not stop the campaign.
+    ///
+    /// **Not covered:** a panic the target catches itself and does not
+    /// re-raise never reaches the engine, so it is neither counted nor a
+    /// reason to stop, although the hook printed it. Keeping such panics out
+    /// of a private campaign's log is the target's responsibility.
     pub private_inputs: bool,
 }
 
@@ -1326,8 +1333,21 @@ const PRIVATE_PANIC_FRAME: &str = "msg:private";
 /// crash outranks "also used too much memory" because it is the more specific
 /// finding and can be minimized.
 ///
-/// `captured_panic` is set when the outcome is a captured panic, as opposed to
-/// a `Crash` the target returned: only the former went through the panic hook.
+/// `captured_panic` is set whenever a real panic unwound out of the target,
+/// **whatever the outcome is classified as**, because that is when the process
+/// panic hook has run. The classification and the hook are separate questions:
+///
+/// ```text
+///   target: if catch_unwind(|| work(steps)).is_err() { panic!("failed on {input:?}") }
+///
+///   work ticks past the budget   -> BudgetTrip unwinds (silent, no hook)
+///   target swallows it, panics   -> the hook prints the input
+///   outcome                      -> Timeout (the trip came first)
+///   captured_panic               -> true   (a private campaign must stop)
+/// ```
+///
+/// Only the engine's own `BudgetTrip` payload is known not to have gone through
+/// the hook; any other payload may have.
 fn guarded_call<F>(
     target: &mut F,
     budgets: &Budgets<'_>,
@@ -1342,9 +1362,12 @@ where
     let result = catch_unwind(AssertUnwindSafe(|| target(input, coverage, &mut steps)));
     // Read the heap tally before the engine allocates anything of its own.
     let over_alloc = steps.over_alloc();
+    let hook_may_have_run = matches!(&result, Err(payload) if !payload.is::<BudgetTrip>());
+    if hook_may_have_run {
+        captured_panic.set(true);
+    }
     let result = result.map_err(take_panic);
     let crash = |frame: String| {
-        captured_panic.set(true);
         let frame = if budgets.private_inputs {
             PRIVATE_PANIC_FRAME.to_string()
         } else {

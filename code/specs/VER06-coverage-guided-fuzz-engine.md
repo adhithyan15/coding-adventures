@@ -311,13 +311,22 @@ the target:
    at most `Budgets::hang_shrink_probes` further executions. The default is
    0: the witness is kept as found and the target is called exactly as often
    as without the field. Probes stop at the wall-clock budget. A witness
+   When the probes or the clock run out the minimizer stops at once and
+   builds no further candidate. A witness
    records `shrink_complete`, true only if the minimizer stopped by itself;
    that is not a proof that no smaller input fails. A witness's `Debug` form
    redacts the input, as a `CrashRecord`'s does.
 6. **Private inputs (#22650 §4).** With `Budgets::private_inputs` the engine
    runs no minimization probe (for crashes, timeouts or OOMs), stops the
-   campaign at the first *captured* panic, and gives every captured panic the
-   constant frame `msg:private`. The reason is the known leak below: each
+   campaign at the first panic that unwinds out of the target, and gives
+   every captured panic the constant frame `msg:private`. "Unwinds out of the
+   target" is deliberately wider than "is reported as a crash": a target that
+   swallows a budget trip and then panics is a `Timeout` by the precedence of
+   item 2, but its panic went through the hook, so the campaign ends there
+   too. Only the engine's own budget unwind, which never runs the hook, does
+   not count. A panic the target catches itself and does not re-raise never
+   reaches the engine: the hook has printed it, the engine cannot know, and
+   keeping such panics out of a private log is the target's responsibility. The reason is the known leak below: each
    probe that panics hands the hook another candidate, and a printed
    signature that is an unkeyed 32-bit hash of a message quoting the input
    would confirm a guess at that input. One panic therefore reaches the hook,

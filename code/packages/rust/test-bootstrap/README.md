@@ -114,7 +114,9 @@ another candidate. `private_inputs: true` limits the hook to one panic:
 
 - no minimization probe is run, for crashes or for hang witnesses
   (`hang_shrink_probes` is ignored), so findings are kept as found;
-- the campaign stops at the first captured panic;
+- the campaign stops at the first panic that unwinds out of the target, even
+  one the engine classifies as a `Timeout` or `Oom` (a target that swallows
+  the budget trip and then panics);
 - every captured panic has the constant frame `msg:private`, because the
   signature is printed and a hash of a message that quotes the input would
   let a guess at the input be confirmed.
@@ -122,6 +124,10 @@ another candidate. `private_inputs: true` limits the hook to one panic:
 The price is that all panics of a private campaign share one signature and
 nothing is minimal. A `Crash` the target returns keeps its own kind and
 frames, and does not stop the campaign.
+
+A panic the target catches itself and does not re-raise never reaches the
+engine. The hook still prints it, so keeping those out of a private log is
+the target's job.
 
 ## Rust source snapshots
 

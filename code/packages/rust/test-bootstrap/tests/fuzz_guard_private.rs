@@ -15,6 +15,7 @@
 //! with the test and shows it only on failure.
 
 use std::cell::Cell;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use coding_adventures_test_bootstrap::fuzz::{
     fuzz_target_guarded, Budgets, Clock, CoverageBitmap, FuzzOptions, FuzzOutcome, GuardedReport,
@@ -175,6 +176,76 @@ fn a_returned_crash_does_not_stop_a_private_campaign() {
         "only a captured panic stops it"
     );
     assert!(!found.report.crashes.is_empty());
+}
+
+/// Swallows the budget trip and then panics with the input in the message.
+/// `hook_panics` counts the panics that reach the process panic hook; it is
+/// injected, so no test replaces the hook to observe this.
+fn swallows_the_trip_then_panics(
+    input: &[u8],
+    steps: &mut StepCounter,
+    hook_panics: &Cell<u32>,
+) -> FuzzOutcome {
+    let tripped = catch_unwind(AssertUnwindSafe(|| {
+        for _ in 0..ESCAPE {
+            steps.tick();
+        }
+    }))
+    .is_err();
+    if tripped {
+        hook_panics.set(hook_panics.get() + 1);
+        panic!("failed on {input:?}");
+    }
+    FuzzOutcome::Pass
+}
+
+/// Far above the step budget; reached only if the budget failed to stop.
+const ESCAPE: u32 = 100_000;
+
+fn trip_then_panic_campaign(private_inputs: bool) -> (u32, u32, GuardedReport) {
+    let (calls, hook_panics) = (Cell::new(0), Cell::new(0));
+    let budgets = Budgets {
+        max_steps: Some(4),
+        private_inputs,
+        ..Budgets::default()
+    };
+    let found = fuzz_target_guarded(
+        &[vec![1], vec![2]],
+        &options(50),
+        &budgets,
+        |input, coverage, steps| {
+            calls.set(calls.get() + 1);
+            coverage.record_edge(input.len());
+            // Short inputs pass, so the campaign has a corpus to mutate.
+            if input.len() < 2 {
+                return FuzzOutcome::Pass;
+            }
+            swallows_the_trip_then_panics(input, steps, &hook_panics)
+        },
+    )
+    .expect("no allocation budget");
+    (calls.get(), hook_panics.get(), found)
+}
+
+/// The outcome is `Timeout` (the trip came first), but the panic went through
+/// the hook all the same, so a private campaign ends there.
+#[test]
+fn a_panic_classified_as_a_timeout_still_ends_a_private_campaign() {
+    let (calls, hook_panics, found) = trip_then_panic_campaign(true);
+    assert_eq!(hook_panics, 1, "exactly one panic reached the hook");
+    assert_eq!(found.report.timeouts, 1);
+    assert!(found.report.crashes.is_empty(), "classified as a timeout");
+    assert!(found.report.iterations < 50, "the campaign stopped early");
+    assert!(calls < 52, "{calls}");
+    assert!(!found.is_clean());
+}
+
+#[test]
+fn control_not_private_the_same_target_panics_through_the_hook_repeatedly() {
+    let (_, hook_panics, found) = trip_then_panic_campaign(false);
+    assert!(hook_panics > 1, "{hook_panics}");
+    assert_eq!(found.report.timeouts as u32, hook_panics);
+    assert_eq!(found.report.iterations, 50);
 }
 
 /// A clock that counts how often it is read.
