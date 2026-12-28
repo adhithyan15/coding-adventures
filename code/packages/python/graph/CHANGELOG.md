@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+- `minimum_spanning_forest` returns deterministic, validated forest edges,
+  components including isolated nodes, and a finite total weight. The existing
+  `minimum_spanning_tree` remains connected-only; both algorithms preflight
+  observable weights before Kruskal selection.
+
+### Fixed
+- Adjacency matrices now store edge presence separately from weights, preserving
+  zero-weight edges through lookup, enumeration, neighbors, updates, and removal.
+- Matrix edge enumeration includes self-loops once and uses canonical endpoint
+  ordering consistent with adjacency lists.
+
 ### Changed
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_graph.py`).
 - `shortest_path` now validates every stored edge weight before choosing a

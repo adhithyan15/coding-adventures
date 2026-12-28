@@ -111,6 +111,18 @@ export type GraphPropertyValue = string | number | boolean | null;
 export type GraphPropertyBag = Record<string, GraphPropertyValue>;
 export type WeightedEdge = readonly [string, string, number];
 
+/** A directed edge between component indices in a condensation graph. */
+export type CondensationEdge = readonly [
+  fromComponent: number,
+  toComponent: number,
+];
+
+/** The DAG formed by collapsing each strongly connected component to one node. */
+export interface CondensationGraph {
+  readonly components: readonly (readonly string[])[];
+  readonly edges: readonly CondensationEdge[];
+}
+
 /** How a property bag is stored inside the graph. */
 type PropertyMap = Map<string, GraphPropertyValue>;
 
@@ -879,6 +891,115 @@ export class Graph {
     return this._reach(present, this._reverse);
   }
 
+  /**
+   * Return the strongly connected components of this graph.
+   *
+   * Each component is a maximal set of nodes where every node can reach every
+   * other node by following directed edges. Isolated nodes are singleton
+   * components. Members and the component list are sorted in JavaScript
+   * code-unit order, independent of insertion order. An empty graph returns
+   * an empty array.
+   *
+   * Uses iterative Kosaraju DFS, avoiding call-stack limits on deep graphs.
+   * Traversal is O(V + E); deterministic sorting makes the total
+   * O(V + E + V log V), with O(V) auxiliary space.
+   */
+  stronglyConnectedComponents(): string[][] {
+    const nodes = [...this._forward.keys()];
+    const finishOrder: string[] = [];
+    const visited = new Set<string>();
+    for (const start of nodes) {
+      if (visited.has(start)) continue;
+      visited.add(start);
+      const stack: Array<[string, Iterator<string>]> = [
+        [start, this._forward.get(start)!.keys()],
+      ];
+      while (stack.length > 0) {
+        const frame = stack[stack.length - 1]!;
+        const next = frame[1].next();
+        if (next.done) {
+          finishOrder.push(frame[0]);
+          stack.pop();
+        } else if (!visited.has(next.value)) {
+          visited.add(next.value);
+          stack.push([next.value, this._forward.get(next.value)!.keys()]);
+        }
+      }
+    }
+
+    const assigned = new Set<string>();
+    const components: string[][] = [];
+    for (let i = finishOrder.length - 1; i >= 0; i -= 1) {
+      const start = finishOrder[i]!;
+      if (assigned.has(start)) continue;
+      const component: string[] = [];
+      const stack = [start];
+      assigned.add(start);
+      while (stack.length > 0) {
+        const node = stack.pop()!;
+        component.push(node);
+        for (const predecessor of this._reverse.get(node)!.keys()) {
+          if (!assigned.has(predecessor)) {
+            assigned.add(predecessor);
+            stack.push(predecessor);
+          }
+        }
+      }
+      component.sort(compareGraphStrings);
+      components.push(component);
+    }
+    components.sort((left, right) => compareGraphStrings(left[0]!, right[0]!));
+    return components;
+  }
+
+  /**
+   * Return the DAG quotient obtained by collapsing each strongly connected
+   * component into one component index. Components use the same deterministic
+   * order as `stronglyConnectedComponents()`. Every crossing edge appears
+   * once, ordered by source and destination index. Internal edges disappear;
+   * isolated nodes remain as singleton components. The result is deeply
+   * frozen and detached from the graph. An empty graph returns empty arrays.
+   *
+   * Uses the iterative SCC traversal followed by one scan of graph edges.
+   * If Q is the number of quotient edges, deterministic ordering takes
+   * O(V + E + V log V + Q log Q) time and O(V + Q) additional space.
+   */
+  condensation(): CondensationGraph {
+    const components = this.stronglyConnectedComponents();
+    const componentOf = new Map<string, number>();
+    components.forEach((component, index) => {
+      for (const node of component) componentOf.set(node, index);
+    });
+    const quotient = new Map<number, Set<number>>();
+    for (const [fromNode, successors] of this._forward) {
+      const fromComponent = componentOf.get(fromNode)!;
+      for (const toNode of successors.keys()) {
+        const toComponent = componentOf.get(toNode)!;
+        if (fromComponent === toComponent) continue;
+        let destinations = quotient.get(fromComponent);
+        if (destinations === undefined) {
+          destinations = new Set<number>();
+          quotient.set(fromComponent, destinations);
+        }
+        destinations.add(toComponent);
+      }
+    }
+    const edges: CondensationEdge[] = [];
+    for (const [fromComponent, destinations] of quotient) {
+      for (const toComponent of destinations) {
+        edges.push(Object.freeze([fromComponent, toComponent] as const));
+      }
+    }
+    edges.sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+    const frozenComponents = Object.freeze(
+      components.map((component) => Object.freeze(component)),
+    );
+    return Object.freeze({
+      components: frozenComponents,
+      edges: Object.freeze(edges),
+    });
+  }
+
   private assertNode(node: string): void {
     if (!this.hasNode(node)) {
       throw new NodeNotFoundError(node);
@@ -930,4 +1051,8 @@ export class Graph {
     this._forward.get(fromNode)!.set(toNode, weight);
     this._reverse.get(toNode)!.set(fromNode, weight);
   }
+}
+
+function compareGraphStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

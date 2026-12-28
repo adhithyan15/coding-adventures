@@ -508,10 +508,11 @@ console.log(prose, nested);
         # +1: capability-ts-generator owns a standalone, isolated compiler config.
         # +1: dom-port (BR04) is a compiled package extending the shared config
         # with its own rootDir/outDir, so the inherited counts hold.
+        # +1: disjoint-set is a compiled shared-config package used by graph.
         # +1: test-bootstrap-cli, the command moved out of test-bootstrap (VER38 9.4).
-        self.assertEqual(summary.total_projects, 550)
+        self.assertEqual(summary.total_projects, 551)
         # +1: test-bootstrap-cli, the command moved out of test-bootstrap (VER38 9.4).
-        self.assertEqual(summary.shared_projects, 313)
+        self.assertEqual(summary.shared_projects, 314)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
@@ -770,8 +771,9 @@ console.log(prose, nested);
         # +1: directed-graph-test-cli locks its standalone compiler and test-bootstrap graph (P24).
         # +1: cli-builder-test-cli locks its standalone compiler and test-bootstrap graph (P24).
         # +1: dom-port (BR04) locks its shared TypeScript compiler.
+        # +1: disjoint-set locks its shared TypeScript compiler.
         # +1: test-bootstrap-cli, the command moved out of test-bootstrap (VER38 9.4).
-        self.assertEqual(summary.locked_compilers, 565)
+        self.assertEqual(summary.locked_compilers, 566)
 
 
 if __name__ == "__main__":

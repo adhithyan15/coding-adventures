@@ -157,43 +157,40 @@ describe("buildBatches", () => {
 });
 
 // ---------------------------------------------------------------------------
-// buildCommands: building command strings.
+// buildCommands: building argument vectors.
 // ---------------------------------------------------------------------------
 
 describe("buildCommands", () => {
   it("should append items to base command", () => {
     const cmds = buildCommands(["echo"], ["hello", "world"], null);
-    expect(cmds).toEqual(["echo hello world"]);
+    expect(cmds).toEqual([["echo", "hello", "world"]]);
   });
 
   it("should handle empty items", () => {
     const cmds = buildCommands(["echo"], [], null);
-    expect(cmds).toEqual(["echo"]);
+    expect(cmds).toEqual([["echo"]]);
   });
 
   it("should handle command with initial args", () => {
     const cmds = buildCommands(["grep", "-l"], ["pattern", "file"], null);
-    expect(cmds).toEqual(["grep -l pattern file"]);
+    expect(cmds).toEqual([["grep", "-l", "pattern", "file"]]);
   });
 
-  it("should quote items with spaces", () => {
+  it("should keep an item with spaces as one argument", () => {
     const cmds = buildCommands(["echo"], ["hello world", "foo"], null);
-    expect(cmds).toEqual(['echo "hello world" foo']);
+    expect(cmds).toEqual([["echo", "hello world", "foo"]]);
   });
 
   // --- Replacement mode (-I) -------------------------------------------
 
   it("should replace placeholder with each item", () => {
     const cmds = buildCommands(["echo", "item: {}"], ["foo", "bar"], "{}");
-    expect(cmds).toHaveLength(2);
-    expect(cmds[0]).toContain("foo");
-    expect(cmds[1]).toContain("bar");
+    expect(cmds).toEqual([["echo", "item: foo"], ["echo", "item: bar"]]);
   });
 
   it("should replace all occurrences of placeholder", () => {
     const cmds = buildCommands(["cp", "{}", "/backup/{}"], ["file.txt"], "{}");
-    expect(cmds).toHaveLength(1);
-    expect(cmds[0]).toContain("file.txt");
+    expect(cmds).toEqual([["cp", "file.txt", "/backup/file.txt"]]);
   });
 });
 

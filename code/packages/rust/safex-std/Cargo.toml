@@ -1,0 +1,16 @@
+[package]
+name = "safex-std"
+version = "0.1.0"
+edition = "2021"
+description = "SafeX built-ins (SAFEX22 M6): IPv4, UUID and other common formats written as ordinary SafeX modules, embedded as data, served to safex-lang through its ModuleLoader and pinned by SHA-256. No host I/O."
+license = "MIT"
+repository = "https://github.com/adhithyan15/coding-adventures"
+readme = "README.md"
+keywords = ["safex", "regex", "pattern", "validation", "redos"]
+categories = ["parsing", "text-processing"]
+
+[dependencies]
+safex-lang = { path = "../safex-lang" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

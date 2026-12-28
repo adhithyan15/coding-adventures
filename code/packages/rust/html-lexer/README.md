@@ -478,6 +478,17 @@ let tokens = lex_html_fragment("Tom &amp; Jerry</title>", &context).unwrap();
 assert_eq!(tokens[0], Token::Text("Tom & Jerry".into()));
 ```
 
+## Performance and tracing
+
+Tokenizing is linear in the input. Tracing is off unless requested with
+`with_trace(max_entries)`. Feeding large chunks to `push` is fastest, because
+runs of text are then taken in one step. A lexer
+accepts 64 MiB of input and keeps 4096 diagnostics unless `with_limits` says
+otherwise. See
+[`state-machine-tokenizer`](../state-machine-tokenizer/README.md) and the
+measured comparison with `html5ever` in
+[`html-lexer.perf.json`](../../../specs/html-lexer.perf.json).
+
 ## Development
 
 ```bash

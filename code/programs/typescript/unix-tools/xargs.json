@@ -4,7 +4,7 @@
   "display_name": "xargs",
   "description": "Build and execute command lines from standard input",
   "version": "1.0.0",
-  "parsing_mode": "gnu",
+  "parsing_mode": "posix",
   "builtin_flags": { "help": true, "version": true },
   "flags": [
     {
