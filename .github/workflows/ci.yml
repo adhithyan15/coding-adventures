@@ -484,14 +484,29 @@ jobs:
           DAILY: ${{ steps.detect-main.outputs.cross_os_full }}
           FORCED: ${{ steps.detect-main.outputs.full_build }}
         run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            echo "required=$DAILY" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$FORCED" = "true" ] || { [ "$EVENT_NAME" != "pull_request" ] && [ "$EVENT_NAME" != "push" ]; }; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           BASE="${PR_BASE_SHA:-$DIFF_BASE}"
           BASE="$(git rev-parse --verify --end-of-options "$BASE^{commit}" 2>/dev/null || true)"
-          python3 code/scripts/metadata_contract_scope.py \
-            --event "$EVENT_NAME" --daily "$DAILY" --forced "$FORCED" \
-            --base "$BASE" >> "$GITHUB_OUTPUT"
-          if [ "$FORCED" = "false" ] && { [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "push" ]; }; then
-            echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          # A candidate edit to the selector or guard must never get to decide
+          # whether its own gate runs. Admit only top-level Markdown paths.
+          if [ -z "$BASE" ] || ! git diff --quiet --no-renames --no-ext-diff --no-textconv \
+            "$BASE" HEAD -- . ':(exclude,glob)code/specs/*.md'; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          selection="$(env -u GITHUB_OUTPUT python3 code/scripts/metadata_contract_scope.py --base "$BASE")"
+          case "$selection" in
+            required=true|required=false) printf '%s\n' "$selection" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::metadata selector returned an invalid result"; exit 1 ;;
+          esac
 
       - name: Detect needed languages and emit build plan
         id: detect

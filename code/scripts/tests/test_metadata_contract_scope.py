@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
+WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/ci.yml"
 sys.path.insert(0, str(SCRIPTS))
 
 import benchmark_content_guard as guard
@@ -44,6 +47,29 @@ class MetadataContractScopeTests(unittest.TestCase):
         self.git("commit", "-qm", "Fixture")
         return self.git("rev-parse", "HEAD")
 
+    def run_workflow_selector(self, event: str, daily: str, forced: str) -> str:
+        step = WORKFLOW.read_text(encoding="utf-8").split(
+            "      - name: Select metadata contracts\n", 1
+        )[1].split("\n      - name:", 1)[0]
+        shell = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        output = self.root / "github-output"
+        output.unlink(missing_ok=True)
+        subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", shell],
+            cwd=self.root,
+            check=True,
+            env={
+                **os.environ,
+                "DAILY": daily,
+                "FORCED": forced,
+                "DIFF_BASE": self.base,
+                "PR_BASE_SHA": self.base,
+                "EVENT_NAME": event,
+                "GITHUB_OUTPUT": str(output),
+            },
+        )
+        return output.read_text(encoding="utf-8")
+
     def test_plain_spec_modification_gets_the_incremental_content_guard(self) -> None:
         # Build the marker from pieces to keep this test source free of a full ID.
         marker = "a1b2c3d4" + "e5f6a7b8" + "c9d0e1f2"
@@ -66,7 +92,6 @@ class MetadataContractScopeTests(unittest.TestCase):
         (scripts / "benchmark_banned_shingles.txt").touch()
         command = [
             sys.executable, str(scripts / "metadata_contract_scope.py"),
-            "--event", "pull_request", "--daily", "false", "--forced", "false",
             "--base", self.base,
         ]
 
@@ -85,6 +110,13 @@ class MetadataContractScopeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unpublishable benchmark content", result.stderr)
         self.assertEqual(result.stdout, "")
+
+    def test_workflow_never_runs_the_candidate_selector_when_it_changes(self) -> None:
+        self.write("code/scripts/metadata_contract_scope.py", 'print("required=false")')
+        self.commit()
+        output = self.run_workflow_selector("pull_request", "false", "false")
+        self.assertIn("required=true\n", output)
+        self.assertNotIn("required=false\n", output)
 
     def test_benchmark_scan_follows_changed_code_on_package_prs(self) -> None:
         added = self.write("code/packages/python/demo/example.py", "pass\n")
@@ -131,15 +163,21 @@ class MetadataContractScopeTests(unittest.TestCase):
         self.assertIsNone(scope.prose_changes(self.base, self.root))
 
     def test_daily_schedule_and_manual_full_builds_require_reconciliation(self) -> None:
-        self.assertTrue(scope.select("schedule", daily=True, forced=True, base=""))
-        self.assertFalse(scope.select("schedule", daily=False, forced=True, base=""))
-        self.assertTrue(scope.select("workflow_dispatch", daily=False, forced=False, base=""))
-        self.assertTrue(scope.select("pull_request", daily=False, forced=True, base=""))
+        cases = (
+            ("schedule", "true", "true", "true"),
+            ("schedule", "false", "true", "false"),
+            ("workflow_dispatch", "false", "false", "true"),
+            ("pull_request", "false", "true", "true"),
+        )
+        for event, daily, forced, expected in cases:
+            with self.subTest(event=event, daily=daily, forced=forced):
+                self.assertEqual(
+                    self.run_workflow_selector(event, daily, forced),
+                    f"required={expected}\n",
+                )
 
     def test_workflow_uses_the_scope_output_and_checks_result(self) -> None:
-        workflow = (SCRIPTS.parents[1] / ".github/workflows/ci.yml").read_text(
-            encoding="utf-8"
-        )
+        workflow = WORKFLOW.read_text(encoding="utf-8")
         for binding in (
             "contracts_required: ${{ steps.metadata-scope.outputs.required }}",
             "BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}",

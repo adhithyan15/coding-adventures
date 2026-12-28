@@ -66,11 +66,7 @@ def prose_changes(base: str, root: Path = ROOT) -> list[Path] | None:
     return paths
 
 
-def select(event: str, daily: bool, forced: bool, base: str) -> bool:
-    if event == "schedule":
-        return daily
-    if forced or event not in {"pull_request", "push"}:
-        return True
+def select(base: str) -> bool:
     paths = prose_changes(base)
     if not paths or benchmark_content_guard.changed_repository_files(base) is None:
         return True
@@ -91,12 +87,9 @@ def select(event: str, daily: bool, forced: bool, base: str) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--event", required=True)
-    parser.add_argument("--daily", choices=("true", "false"), required=True)
-    parser.add_argument("--forced", choices=("true", "false"), required=True)
     parser.add_argument("--base", required=True)
     args = parser.parse_args()
-    required = select(args.event, args.daily == "true", args.forced == "true", args.base)
+    required = select(args.base)
     print("required=" + str(required).lower())
 
 
