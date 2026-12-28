@@ -29,3 +29,20 @@ transitive authority certificate. Cargo policy71names/1,896manifests, CI-S17 and
 lesson validation pass with no allowance change. No production code changed and
 no new line-coverage percentage is claimed. Windows recipe is unchanged but was
 not executed locally. Exact-tree security review and secret scan precede release.
+
+## Integration with the merged scalar CPU backend
+
+A separate warehouse checkpoint, `8aee973a02173b05561ee26e7db62829edefa275`,
+merges current main `49609ddb118dcbf307b43a9433c5b88abe2f2fb7` into the same
+composition slice. Main includes the expected scalar execution PR #23952 head
+`51b48c20d27bb928a4d3d7112646595c6c1c6446`, squash
+`50799cef615b44a037ebcebabbf1b9ad852024d9`. No composition test or production
+source was edited for this integration recheck.
+
+On Rust 1.100.0 Linux, `bash -e BUILD` passes all 194 tests across 28 suites;
+the seven existing long campaigns remain ignored. Incremental compilation was
+disabled; BUILD retains its optimized package settings, overflow checks and
+debug assertions. The captured log has SHA256
+`7eadcd34e16b9ca7fffe69a6204593961d7e77126e98615e3ace3638f286b97f`.
+This additional check does not change the open regression PR's head, certify
+other warehouse optimizations, or establish cross-frontend composition.
