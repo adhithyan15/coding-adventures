@@ -1,8 +1,11 @@
 use manchester_baby_gatelevel::{
-    BabyError, BabyState, ManchesterBabyGateLevel, ESTIMATED_GATE_COUNT, FLIP_FLOP_COUNT,
-    STORE_WORDS,
+    BabyError, BabyState, ExecutionResult as GateResult, ManchesterBabyGateLevel,
+    ESTIMATED_GATE_COUNT, FLIP_FLOP_COUNT, STORE_WORDS,
 };
-use manchester_baby_simulator::{encode_instruction, BabySimulator as FunctionalBaby, Function};
+use manchester_baby_simulator::{
+    encode_instruction, BabySimulator as FunctionalBaby, ExecutionResult as FunctionalResult,
+    Function,
+};
 
 const STP: u32 = encode_instruction(Function::Stop, 0);
 
@@ -18,12 +21,7 @@ fn instruction(function: Function, operand: u8) -> u32 {
     encode_instruction(function, operand)
 }
 
-fn assert_matches_functional(program: &[u8], max_steps: usize) {
-    let gate = ManchesterBabyGateLevel::new()
-        .execute(program, max_steps)
-        .unwrap();
-    let functional = FunctionalBaby::new().execute(program, max_steps).unwrap();
-
+fn assert_results_match_functional(gate: &GateResult, functional: &FunctionalResult) {
     assert_eq!(gate.final_state.store, functional.final_state.store);
     assert_eq!(
         gate.final_state.accumulator,
@@ -32,6 +30,17 @@ fn assert_matches_functional(program: &[u8], max_steps: usize) {
     assert_eq!(gate.final_state.ci, functional.final_state.ci);
     assert_eq!(gate.final_state.halted, functional.final_state.halted);
     assert_eq!(gate.steps, functional.steps);
+    assert_eq!(
+        gate.traces.len(),
+        gate.steps,
+        "gate-level trace count must equal retired steps",
+    );
+    assert_eq!(
+        functional.traces.len(),
+        functional.steps,
+        "functional trace count must equal retired steps",
+    );
+    assert_eq!(gate.traces.len(), functional.traces.len());
     for (gate_trace, functional_trace) in gate.traces.iter().zip(&functional.traces) {
         assert_eq!(gate_trace.pc_before, functional_trace.pc_before);
         assert_eq!(gate_trace.pc_after, functional_trace.pc_after);
@@ -39,6 +48,14 @@ fn assert_matches_functional(program: &[u8], max_steps: usize) {
         assert_eq!(gate_trace.mnemonic, functional_trace.mnemonic);
         assert_eq!(gate_trace.description, functional_trace.description);
     }
+}
+
+fn assert_matches_functional(program: &[u8], max_steps: usize) {
+    let gate = ManchesterBabyGateLevel::new()
+        .execute(program, max_steps)
+        .unwrap();
+    let functional = FunctionalBaby::new().execute(program, max_steps).unwrap();
+    assert_results_match_functional(&gate, &functional);
 }
 
 fn assert_lockstep_matches_functional(program: &[u8], max_steps: usize) {
@@ -78,6 +95,31 @@ fn assert_lockstep_matches_functional(program: &[u8], max_steps: usize) {
     }
 
     panic!("lockstep program did not halt within {max_steps} steps");
+}
+
+#[test]
+#[should_panic(expected = "gate-level trace count must equal retired steps")]
+fn differential_checker_rejects_a_truncated_trace_with_state_and_steps_intact() {
+    let mut store = [0; STORE_WORDS];
+    store[0] = instruction(Function::LoadNegative, 28);
+    store[1] = STP;
+    store[28] = 5;
+    let program = image(store);
+    let mut gate = ManchesterBabyGateLevel::new()
+        .execute(&program, 10)
+        .unwrap();
+    let functional = FunctionalBaby::new().execute(&program, 10).unwrap();
+
+    gate.traces.pop();
+    assert_eq!(gate.steps, functional.steps);
+    assert_eq!(gate.final_state.store, functional.final_state.store);
+    assert_eq!(
+        gate.final_state.accumulator,
+        functional.final_state.accumulator
+    );
+    assert_eq!(gate.final_state.ci, functional.final_state.ci);
+    assert_eq!(gate.final_state.halted, functional.final_state.halted);
+    assert_results_match_functional(&gate, &functional);
 }
 
 #[test]

@@ -1,0 +1,54 @@
+{
+  "format": "u1_post_selection_audit_component_v1",
+  "recorded_utc": "2026-12-28T01:06:33.509759+00:00",
+  "recorded_before_candidate_coverage_update": 30650,
+  "coverage_boundary": 40903,
+  "frozen_u1_qualification_sha256": "2075cbde797c6dddab99cb6722763b443c3e3d02bedc69124cc8e8d28bf8eda1",
+  "strict_selector_qualification_sha256": "e7b5d776ca4c70b6cb6dc3cd67a4629d7ea8f0a769d44ee1331266f0f3c46bf5",
+  "fresh_case_names": [
+    "original",
+    "lower",
+    "upper",
+    "mixed"
+  ],
+  "positive_groups_per_case": 512,
+  "negative_groups_per_case": 128,
+  "raw_u1_targets_unchanged": {
+    "uppercase_gain": 0.2,
+    "lowercase_gap_max": 0.05,
+    "non_target_positive_f1_loss_max": 0.01,
+    "negative_fpr_increase_max": 0.01,
+    "bootstrap_resamples": 1000,
+    "bootstrap_seed": 52021,
+    "bootstrap_lower_95_required_above": 0
+  },
+  "not_implemented_or_authorized": [
+    "model or TEST loading",
+    "native measurement/isolation",
+    "truth or authenticity of caller evidence",
+    "automatic weight promotion",
+    "full final application qualification"
+  ],
+  "issues": [
+    23821,
+    23828,
+    23847
+  ],
+  "resource_measurement_and_existing_invariants": {
+    "same_architecture_schema_decoder": true,
+    "same_parameter_and_tensor_counts": true,
+    "weights_and_tensors_max_bytes": 33554432,
+    "parameters_max": 8388608,
+    "paired_timed_calls": 240,
+    "warmups": 8,
+    "original_original_requirements_verified_by_independent_application": true
+  },
+  "diagnostics_only_not_new_automatic_gates": [
+    "paired parent/candidate p50,p95 changes",
+    "grounded positive/negative changes against a1pp diagnostic reference"
+  ],
+  "status": "component/report contract only; full application must map/verify every original pipeline/resource requirement",
+  "supersedes": "unpublished conservative latency/grounded admission draft; preserved in research workspace before correction",
+  "diagnostic_grounded_positive_reference_margin": 0.01,
+  "diagnostic_grounded_negative_reference_margin": 0.01
+}

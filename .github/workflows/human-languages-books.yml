@@ -145,8 +145,19 @@ jobs:
               'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
               'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
+              'code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
+              'code/packages/rust/aarch64-backend/CHANGELOG.d/*.md'
+              'code/packages/rust/gc-core-capi/CHANGELOG.d/*.md'
+              'code/packages/rust/gc-core/CHANGELOG.d/*.md'
+              'code/packages/rust/x86-64-gatelevel/CHANGELOG.d/*.md'
+              'code/packages/rust/interpreter-ir/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-to-llvm/CHANGELOG.d/*.md'
+              'code/packages/rust/x86-simulator/CHANGELOG.d/*.md'
+              'code/packages/rust/x86_64-backend/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
+              'code/packages/rust/vm-core/CHANGELOG.d/*.md'
+              'code/packages/rust/jit-core/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
               'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
               'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
@@ -169,6 +180,12 @@ jobs:
               'code/packages/rust/moslayout-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/html-parser/CHANGELOG.d/*.md'
               'code/packages/rust/dom-core/CHANGELOG.d/*.md'
+              'code/packages/rust/image-codec-gif/CHANGELOG.d/*.md'
+              'code/packages/rust/wasm-execution/CHANGELOG.d/*.md'
+              'code/packages/rust/wasm-validator/CHANGELOG.d/*.md'
+              'code/packages/rust/wasm-wast-parser/CHANGELOG.d/*.md'
+              'code/packages/rust/wasm-module-encoder/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-to-wasm/CHANGELOG.d/*.md'
               'code/programs/mosaic/engram-app/CHANGELOG.d/*.md'
               'code/programs/mosaic/journal-app/CHANGELOG.d/*.md'
               'code/programs/mosaic/venture-browser/CHANGELOG.d/*.md'
@@ -189,6 +206,7 @@ jobs:
               'code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.d/*.md'
               'code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md'
               'code/packages/rust/capability-runtime-conformance/CHANGELOG.d/*.md'
+              'code/packages/rust/http1-client/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.d/*.md'
@@ -261,8 +279,12 @@ jobs:
               'code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.d/*.md'
               'code/packages/typescript/chief-of-staff-sdk/CHANGELOG.d/*.md'
               'code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md'
+              'code/programs/typescript/engram-electron/CHANGELOG.d/*.md'
               'code/packages/rust/jit-loader-macos/CHANGELOG.d/*.md'
               'code/packages/rust/twig-aot/CHANGELOG.d/*.md'
+              'code/packages/rust/html-lexer/CHANGELOG.d/*.md'
+              'code/packages/rust/html-tree-builder/CHANGELOG.d/*.md'
+              'code/packages/rust/state-machine-tokenizer/CHANGELOG.d/*.md'
               'CHANGELOG.d/*.md'
               'code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md'
               'code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md'
@@ -351,7 +373,17 @@ jobs:
             code/packages/typescript/script-ductus/CHANGELOG.md \
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
+            code/packages/rust/aarch64-backend/CHANGELOG.md \
+            code/packages/rust/gc-core-capi/CHANGELOG.md \
+            code/packages/rust/gc-core/CHANGELOG.md \
+            code/packages/rust/x86-64-gatelevel/CHANGELOG.md \
+            code/packages/rust/interpreter-ir/CHANGELOG.md \
+            code/packages/rust/iir-to-llvm/CHANGELOG.md \
+            code/packages/rust/x86-simulator/CHANGELOG.md \
+            code/packages/rust/x86_64-backend/CHANGELOG.md \
             code/packages/rust/algol-iir-compiler/CHANGELOG.md \
+            code/packages/rust/vm-core/CHANGELOG.md \
+            code/packages/rust/jit-core/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
             code/specs/data/medical-shorthand/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \
@@ -374,6 +406,12 @@ jobs:
             code/packages/rust/moslayout-compiler/CHANGELOG.md \
             code/packages/rust/html-parser/CHANGELOG.md \
             code/packages/rust/dom-core/CHANGELOG.md \
+            code/packages/rust/image-codec-gif/CHANGELOG.md \
+            code/packages/rust/wasm-execution/CHANGELOG.md \
+            code/packages/rust/wasm-validator/CHANGELOG.md \
+            code/packages/rust/wasm-wast-parser/CHANGELOG.md \
+            code/packages/rust/wasm-module-encoder/CHANGELOG.md \
+            code/packages/rust/iir-to-wasm/CHANGELOG.md \
             code/programs/mosaic/engram-app/CHANGELOG.md \
             code/programs/mosaic/journal-app/CHANGELOG.md \
             code/programs/mosaic/venture-browser/CHANGELOG.md \
@@ -394,6 +432,7 @@ jobs:
             code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md \
             code/packages/rust/capability-os-sandbox/CHANGELOG.md \
             code/packages/rust/capability-runtime-conformance/CHANGELOG.md \
+            code/packages/rust/http1-client/CHANGELOG.md \
             code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md \
             code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md \
             code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md \
@@ -466,11 +505,16 @@ jobs:
             code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md \
             code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md \
             code/packages/typescript/forme-plugin-host/CHANGELOG.md \
+            code/programs/typescript/engram-electron/CHANGELOG.md \
             code/packages/rust/jit-loader-macos/CHANGELOG.md \
             code/packages/rust/twig-aot/CHANGELOG.md \
+            code/packages/rust/html-lexer/CHANGELOG.md \
+            code/packages/rust/html-tree-builder/CHANGELOG.md \
+            code/packages/rust/state-machine-tokenizer/CHANGELOG.md \
             code/packages/typescript/capability-ts-generator/CHANGELOG.md \
             code/programs/dotnet/build-tool-csharp/CHANGELOG.md \
             code/programs/swift/build-tool/CHANGELOG.md \
+            code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md \
             code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md \
             CHANGELOG.md)
           if [ -n "$tracked_doc_monoliths" ]; then

@@ -4401,50 +4401,41 @@ fn encode_elem_drop_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>) 
 /// `out`); `Ok(false)` if `name` isn't recognized here at all, so the
 /// caller's own dispatch continues.
 ///
-/// ## Sub-opcode numbering: intentionally NOT byte-identical to the real
-/// GC proposal's own table
+/// ## Sub-opcode numbering: the GC proposal's own table, byte for byte
 ///
-/// `struct.new` (`0x00`)/`struct.get` (`0x02`)/`struct.set` (`0x04`)
-/// already had REAL runtime semantics in `wasm-execution` before this
-/// slice (the McCarthy Lisp/LANG77 backend's own binary-format-only GC
-/// support, see `wasm-execution::gc`'s module doc comment) -- but the
-/// real spec's own numbering places `struct.get_u` at `0x04` and
-/// `struct.set` at `0x05`, one slot later than this repo's pre-existing,
-/// already-shipped `struct.set = 0x04`. Renumbering `struct.set` to
-/// match the spec would silently reinterpret every byte sequence
-/// `iir-to-wasm`'s `wasm-module-encoder::GcInstruction::StructSet`
-/// already emits (LANG77's own cons-cell mutation) as `struct.get_u`
-/// instead -- a real, silent behavior change to a shipped feature this
-/// slice's own scope has no business touching. Instead, `struct.get_s`/
-/// `struct.get_u` claim the two sub-opcode bytes (`0x03`/`0x05`) this
-/// repo's OWN pre-existing scheme left unused, preserving
-/// `struct.new`/`struct.get`/`struct.set`'s bytes byte-for-byte. Array
-/// sub-opcodes (`0x06`-`0x0F`) had no pre-existing use in this repo at
-/// all, so they DO match the real spec's own numbering exactly -- there
-/// was nothing to preserve compatibility with.
+/// Every sub-opcode below is the number the GC proposal's binary grammar
+/// assigns. An earlier version of this function put `struct.set` at
+/// `0x04` and `struct.get_u` at `0x05`, the reverse of the spec, to keep
+/// the `struct.set = 0x04` that `wasm-module-encoder` and
+/// `wasm-execution` already used. Every in-repo encoder and decoder
+/// agreed, so every in-repo test passed, but V8 decoded each emitted
+/// `struct.set` as `struct.get_u` and rejected the module ("struct.get_u:
+/// ... has non-packed type anyref"). All of them now use the spec's
+/// numbers, and `wasm-module-encoder`'s `gc_struct_opcodes_match_v8` test
+/// pins the bytes to ones V8 accepts.
 ///
 /// ```text
-///   sub   instruction          repo-internal, this slice   real GC spec
-///   0x00  struct.new           (pre-existing, unchanged)   0x00 (matches)
-///   0x01  struct.new_default   NEW                         0x01 (matches)
-///   0x02  struct.get           (pre-existing, unchanged)   0x02 (matches)
-///   0x03  struct.get_s         NEW                         0x03 (matches)
-///   0x04  struct.set           (pre-existing, unchanged)   0x04 is get_u in spec
-///   0x05  struct.get_u         NEW                         0x05 is set in spec
-///   0x06  array.new            NEW                         0x06 (matches)
-///   0x07  array.new_default    NEW                         0x07 (matches)
-///   0x08  array.new_fixed      NEW                         0x08 (matches)
-///   0x0B  array.get            NEW                         0x0B (matches)
-///   0x0C  array.get_s          NEW                         0x0C (matches)
-///   0x0D  array.get_u          NEW                         0x0D (matches)
-///   0x0E  array.set            NEW                         0x0E (matches)
-///   0x0F  array.len            NEW                         0x0F (matches)
-///   0x09  array.new_data       NEW (W38 slice 3)           0x09 (matches)
-///   0x0A  array.new_elem       NEW (W38 slice 5)           0x0A (matches)
-///   0x10  array.fill           NEW (W38 slice 2)           0x10 (matches)
-///   0x11  array.copy           NEW (W38 slice 2)           0x11 (matches)
-///   0x12  array.init_data      NEW (W38 slice 3)           0x12 (matches)
-///   0x13  array.init_elem      NEW (W38 slice 5)           0x13 (matches)
+///   sub   instruction          added in
+///   0x00  struct.new           LANG77 (pre-existing)
+///   0x01  struct.new_default   W33 fourth slice
+///   0x02  struct.get           LANG77 (pre-existing)
+///   0x03  struct.get_s         W33 fourth slice
+///   0x04  struct.get_u         W33 fourth slice
+///   0x05  struct.set           LANG77 (pre-existing; emitted as 0x04 before the fix)
+///   0x06  array.new            W33 fourth slice
+///   0x07  array.new_default    W33 fourth slice
+///   0x08  array.new_fixed      W33 fourth slice
+///   0x09  array.new_data       W38 slice 3
+///   0x0A  array.new_elem       W38 slice 5
+///   0x0B  array.get            W33 fourth slice
+///   0x0C  array.get_s          W33 fourth slice
+///   0x0D  array.get_u          W33 fourth slice
+///   0x0E  array.set            W33 fourth slice
+///   0x0F  array.len            W33 fourth slice
+///   0x10  array.fill           W38 slice 2
+///   0x11  array.copy           W38 slice 2
+///   0x12  array.init_data      W38 slice 3
+///   0x13  array.init_elem      W38 slice 5
 /// ```
 ///
 /// `0x10`/`0x11` (W38 slice 2: `code/specs/
@@ -4459,12 +4450,6 @@ fn encode_elem_drop_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>) 
 /// `ref.test`/`ref.test null` (`0x14`/`0x15`) -- all real, spec-text-
 /// fetched values, same corroboration method as `0x10`/`0x11`.
 ///
-/// This is safe PURELY because this repo's `0xFB`-prefixed bytecode never
-/// round-trips through anything OUTSIDE this crate's own text parser +
-/// `wasm-execution`'s own decoder (the WASM conformance pipeline never
-/// encodes to real binary for a plain `(module ...)` script directive --
-/// see `wasm-conformance`'s own pipeline doc comment) -- there is no
-/// external tool this byte-level deviation could ever desync from.
 /// `array.new_elem`/`array.init_elem` (W38 slice 5) are the ELEMENT-
 /// segment-sourced pair, built on slice 4's `Element::item_exprs`/
 /// `WasmExecutionContext::element_values` three-layer fix (Correction 2) --
@@ -4596,8 +4581,8 @@ fn encode_struct_get_set(name: &str, args: &[SExpr], icx: &mut InstrCtx, out: &m
     out.push(match name {
         "struct.get" => 0x02,
         "struct.get_s" => 0x03,
-        "struct.get_u" => 0x05,
-        _ => 0x04, // struct.set
+        "struct.get_u" => 0x04,
+        _ => 0x05, // struct.set
     });
     out.extend(wasm_leb128::encode_unsigned(type_idx as u64));
     out.extend(wasm_leb128::encode_unsigned(field_idx as u64));
@@ -8857,8 +8842,8 @@ mod tests {
         assert_eq!(code_of(&m, 0), &[0x20, 0x00, 0xFB, 0x02, 0x00, 0x00, 0x0B], "struct.get by numeric type+field");
         assert_eq!(code_of(&m, 1), &[0x20, 0x00, 0xFB, 0x02, 0x00, 0x01, 0x0B], "struct.get by $name resolves 'y' to field 1");
         assert_eq!(code_of(&m, 2), &[0x20, 0x00, 0xFB, 0x03, 0x00, 0x00, 0x0B], "struct.get_s -> sub-opcode 0x03");
-        assert_eq!(code_of(&m, 3), &[0x20, 0x00, 0xFB, 0x05, 0x00, 0x00, 0x0B], "struct.get_u -> sub-opcode 0x05 (this repo's own numbering, see the encoder's doc comment)");
-        assert_eq!(code_of(&m, 4), &[0x20, 0x00, 0x20, 0x01, 0xFB, 0x04, 0x00, 0x01, 0x0B], "struct.set stays at its pre-existing 0x04, unchanged");
+        assert_eq!(code_of(&m, 3), &[0x20, 0x00, 0xFB, 0x04, 0x00, 0x00, 0x0B], "struct.get_u -> sub-opcode 0x04 (the GC spec's number)");
+        assert_eq!(code_of(&m, 4), &[0x20, 0x00, 0x20, 0x01, 0xFB, 0x05, 0x00, 0x01, 0x0B], "struct.set -> sub-opcode 0x05 (the GC spec's number)");
     }
 
     #[test]
