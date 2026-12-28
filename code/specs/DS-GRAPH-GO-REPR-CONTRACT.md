@@ -20,10 +20,11 @@ introduced for this case.
 empty alias) and rejects all others with an error wrapping
 `ErrInvalidGraphRepr`. On failure it returns a nil graph and creates no
 observable state. A successful graph reports one of the two constants and
-uses its named storage. Existing `New` and `NewConcurrentGraph` behavior is
-unchanged. A checked concurrent constructor is deferred as a separate API
-item; callers can validate the representation before using the legacy
-concurrent constructor.
+uses its named storage. `NewConcurrentGraphChecked` applies exactly the same
+validation and default
+through `NewChecked`, then gives the successfully constructed graph to the
+concurrent owner. It returns nil and the same wrapped error on invalid input.
+Existing `New` and `NewConcurrentGraph` behavior is unchanged.
 
 Table-driven tests cover all four input classes and exercise node/edge
 operations to distinguish list from matrix storage. A separate external Go
