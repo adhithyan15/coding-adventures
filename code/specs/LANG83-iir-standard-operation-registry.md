@@ -615,8 +615,8 @@ load can return any word, so the native ABI carries the trap status separately
 from the loaded value. The runtime flushes prior output before raising a trap.
 
 Compiler-generated string length reads use the native string runtime path.
-They are distinct from the portable cell operations and retain the string
-representation's length and output behavior.
+Literal string initialization writes the header through byte-buffer operations.
+Both retain the string representation's length and output behavior.
 
 ### Arrays
 
