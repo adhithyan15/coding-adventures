@@ -333,6 +333,32 @@ mod tests {
             (&blocked_yes.result, blocked_yes.usage),
             (&reference_yes.result, reference_yes.usage)
         );
+        // Outcome-only queries may skip a proved negative prefix walk, but
+        // must keep the independent event model's result and first error.
+        for pattern in [
+            reference.with_limits(limits),
+            bulk.with_limits(limits),
+            blocked,
+        ] {
+            let observed = pattern.find_observed(text);
+            assert_eq!(
+                observed.result, modelled.0,
+                "outcome-only {literal:?}/{text:?} {limits:?}"
+            );
+            assert_eq!(pattern.find(text), modelled.0);
+            let boolean = pattern.is_match_observed(text);
+            assert_eq!(boolean.result, reference_yes.result);
+            assert_eq!(pattern.is_match(text), reference_yes.result);
+            if observed.execution.bulk_length_rejected() {
+                assert_eq!(observed.result, Ok(None));
+                assert_eq!(observed.execution.backend(), Some(ExecutionBackend::Bulk));
+                assert_eq!(observed.execution.cpu_block_calls(), 0);
+                assert_eq!(observed.execution.cpu_block_kernel_id(), None);
+                assert_eq!(observed.execution.bulk_scalar_tests(), 0);
+            } else {
+                assert_eq!(observed.execution, pattern.find_reported(text).execution);
+            }
+        }
     }
 
     #[test]

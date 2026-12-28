@@ -40,7 +40,7 @@ use crate::cpu_blocks::CpuBulkOptions;
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 use crate::execution::{
     self, BackendSelector, DefaultBackendSelector, ExecutionBackend, ExecutionError, ExecutionInfo,
-    ExecutionMode, ExecutionOutcome,
+    ExecutionMode, ExecutionObservation, ExecutionOutcome, ExecutionReport,
 };
 use crate::inspection::{
     self, InspectionError, InspectionLimits, InspectionSummary, InstructionVisitor,
@@ -139,6 +139,16 @@ pub(crate) struct Probed {
 /// What is told about each match, with the call's meters so that work done
 /// per match can be charged.
 type Visit<'v, R> = dyn FnMut(Found, &mut Meters) -> Result<R, MatchError> + 'v;
+
+/// Owned negative controls, never a public option or a retained provider.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LengthRule {
+    Sound,
+    #[cfg(test)]
+    IgnoreFuel,
+    #[cfg(test)]
+    MisreportKernel,
+}
 
 /// A template part with its capture name already resolved to an index.
 enum Resolved<'a> {
@@ -764,7 +774,86 @@ impl CheckedPattern {
 
     /// Does the pattern match?
     pub fn is_match(&self, text: &str) -> Result<bool, MatchError> {
-        self.is_match_with_usage(text).map(|(answer, _)| answer)
+        self.is_match_observed(text).result
+    }
+
+    /// Boolean matching with actual execution observations, without Usage.
+    /// Detailed resource reporting can require a different amount of work.
+    pub fn is_match_observed(&self, text: &str) -> ExecutionObservation<bool> {
+        self.is_match_observed_rule(text, LengthRule::Sound)
+    }
+
+    fn is_match_observed_rule(&self, text: &str, rule: LengthRule) -> ExecutionObservation<bool> {
+        let mut meters = Meters::new(&self.limits, false);
+        let mut found = false;
+        let result = self
+            .admit(Operation::Matches, text)
+            .and_then(|()| {
+                if self.reject_bulk_length(text.len(), &mut meters.execution, rule) {
+                    return Ok(());
+                }
+                self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
+                    found = true;
+                    Ok(ControlFlow::Break(()))
+                })
+            })
+            .map(|()| found);
+        ExecutionObservation {
+            result,
+            execution: meters.execution,
+        }
+    }
+
+    /// A target-independent necessary condition, only for the owning checked
+    /// plan. This helper receives no input bytes. Its callers have already
+    /// admitted the operation and input; it cannot authorize either of them.
+    ///
+    /// Start + N Char + end + Match is a conservative complete schedule, even
+    /// though a wrong length cannot reach a successful Match. If every event
+    /// fits, no first-failure prefix must be reproduced for an outcome-only
+    /// negative answer. Exact-usage APIs never call this helper.
+    fn reject_bulk_length(
+        &self,
+        text_bytes: usize,
+        report: &mut ExecutionReport,
+        _rule: LengthRule,
+    ) -> bool {
+        if self.execution.backend() != ExecutionBackend::Bulk {
+            return false;
+        }
+        let Some(plan) = &self.bulk_plan else {
+            return false;
+        };
+        let bytes = plan.info().literal_bytes();
+        if bytes == text_bytes
+            || self.limits.max_live_threads == 0
+            || !workspace_bytes(&self.program)
+                .is_some_and(|needed| needed <= self.limits.max_vm_workspace_bytes)
+        {
+            return false;
+        }
+        let Ok(decodes) = u64::try_from(bytes) else {
+            return false;
+        };
+        #[cfg(test)]
+        let ignore_fuel = _rule == LengthRule::IgnoreFuel;
+        #[cfg(not(test))]
+        let ignore_fuel = false;
+        if !ignore_fuel
+            && (decodes > self.limits.max_decode_steps
+                || !decodes
+                    .checked_add(3)
+                    .is_some_and(|steps| steps <= self.limits.max_match_steps))
+        {
+            return false;
+        }
+        report.reject_length();
+        #[cfg(test)]
+        if _rule == LengthRule::MisreportKernel {
+            // Simulated false metadata, not execution of invalid native code.
+            report.cpu_block(crate::cpu_blocks::KERNEL_ID);
+        }
+        true
     }
 
     /// Boolean matching with usage after errors and actual executor entry.
@@ -825,7 +914,39 @@ impl CheckedPattern {
 
     /// The leftmost-longest match.
     pub fn find(&self, text: &str) -> Result<Option<Match>, MatchError> {
-        self.find_with_usage(text).map(|(found, _)| found)
+        self.find_observed(text).result
+    }
+
+    /// Find with observations of the ordinary query strategy, without Usage.
+    /// Use [`Self::find_reported`] when exact logical counters are required.
+    pub fn find_observed(&self, text: &str) -> ExecutionObservation<Option<Match>> {
+        self.find_observed_rule(text, LengthRule::Sound)
+    }
+
+    fn find_observed_rule(
+        &self,
+        text: &str,
+        rule: LengthRule,
+    ) -> ExecutionObservation<Option<Match>> {
+        let mut meters = Meters::new(&self.limits, false);
+        let mut found = None;
+        let mut total = 0;
+        let result = self
+            .admit(Operation::Find, text)
+            .and_then(|()| {
+                if self.reject_bulk_length(text.len(), &mut meters.execution, rule) {
+                    return Ok(());
+                }
+                self.scan(text, &mut meters, false, Rule::Off, &mut |one, _| {
+                    found = Some(self.to_match(&one, &mut total)?);
+                    Ok(ControlFlow::Break(()))
+                })
+            })
+            .map(|()| found);
+        ExecutionObservation {
+            result,
+            execution: meters.execution,
+        }
     }
 
     /// Find with logical usage after errors and actual executor observations.
@@ -1141,5 +1262,115 @@ impl CheckedPattern {
         self.output(&mut total, text.len() - last)?;
         append(&mut out, &text[last..])?;
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod length_rejection_tests {
+    use super::*;
+    use crate::Ir;
+
+    fn prepared() -> CheckedPattern {
+        let mut ir = Ir::new();
+        let root = ir.literal(&"a".repeat(32));
+        let mut p = CheckedPattern::compile(&ir.finish(root, Extent::WholeText), Limits::default())
+            .unwrap();
+        p.prepare_bulk_plan(PlanLimits::default()).unwrap();
+        p.set_execution_mode(ExecutionMode::BulkRequired).unwrap();
+        p
+    }
+
+    fn length_receipt(report: ExecutionReport) -> bool {
+        report.backend() == Some(ExecutionBackend::Bulk)
+            && report.bulk_length_rejected()
+            && report.cpu_block_calls() == 0
+            && report.cpu_block_kernel_id().is_none()
+            && report.bulk_scalar_tests() == 0
+    }
+
+    #[test]
+    fn workspace_admission_is_not_elided_with_usage_collection() {
+        let p = prepared();
+        let text = "a".repeat(33);
+        let needed = p.find_reported("").usage.workspace_bytes;
+        for cap in [0, needed - 1, needed, needed + 1] {
+            let p = p.with_limits(Limits {
+                max_vm_workspace_bytes: cap,
+                ..p.limits()
+            });
+            let observed = p.find_observed(&text);
+            assert_eq!(observed.result, p.find_reported(&text).result);
+            assert_eq!(observed.execution.bulk_length_rejected(), cap >= needed);
+            assert_eq!(p.is_match(&text), p.is_match_reported(&text).result);
+        }
+    }
+
+    #[test]
+    fn operation_admission_precedes_the_length_predicate_and_input_limit() {
+        let mut p = prepared();
+        // Owned fixture: change only this pattern's private policy, not an
+        // imported module or process-global setting.
+        p.allowed = AllowedOperations(0);
+        let p = p.with_limits(Limits {
+            max_input_bytes: 0,
+            ..p.limits()
+        });
+        let found = p.find_observed("wrong length");
+        assert_eq!(
+            found.result,
+            Err(MatchError::OperationNotAllowed {
+                operation: Operation::Find
+            })
+        );
+        assert_eq!(found.execution.backend(), None);
+        assert!(!found.execution.bulk_length_rejected());
+        let boolean = p.is_match_observed("wrong length");
+        assert_eq!(
+            boolean.result,
+            Err(MatchError::OperationNotAllowed {
+                operation: Operation::Matches
+            })
+        );
+        assert_eq!(boolean.execution.backend(), None);
+    }
+
+    #[test]
+    fn negative_control_omitting_fuel_proof_changes_the_first_typed_result() {
+        let p = prepared();
+        let text = "a".repeat(33);
+        for (steps, decodes, expected) in [
+            (0, 32, MatchResource::MatchSteps),
+            (35, 0, MatchResource::DecodeSteps),
+        ] {
+            let p = p.with_limits(Limits {
+                max_match_steps: steps,
+                max_decode_steps: decodes,
+                ..p.limits()
+            });
+            let reference = p.find_reported(&text).result;
+            assert!(
+                matches!(reference, Err(MatchError::LimitExceeded { resource, .. }) if resource == expected)
+            );
+            assert_eq!(p.find_observed(&text).result, reference);
+            let bad = p.find_observed_rule(&text, LengthRule::IgnoreFuel);
+            assert_ne!(bad.result, reference);
+            assert_eq!(bad.result, Ok(None));
+            let bad_boolean = p.is_match_observed_rule(&text, LengthRule::IgnoreFuel);
+            assert_ne!(bad_boolean.result, p.is_match_reported(&text).result);
+        }
+    }
+
+    #[test]
+    fn negative_control_a_fake_kernel_receipt_is_not_accepted_as_entry() {
+        let p = prepared();
+        let text = "a".repeat(33);
+        assert!(length_receipt(p.find_observed(&text).execution));
+        let bad = p.find_observed_rule(&text, LengthRule::MisreportKernel);
+        assert_eq!(bad.result, Ok(None));
+        assert!(!length_receipt(bad.execution));
+        assert!(!length_receipt(
+            p.is_match_observed_rule(&text, LengthRule::MisreportKernel)
+                .execution
+        ));
     }
 }

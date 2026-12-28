@@ -142,6 +142,7 @@ pub struct ExecutionReport {
     bulk_scalar_tests: u64,
     cpu_block_calls: u64,
     cpu_block_kernel_id: Option<&'static str>,
+    bulk_length_rejected: bool,
 }
 impl ExecutionReport {
     /// Entered executor; None if admission failed before execution.
@@ -161,6 +162,15 @@ impl ExecutionReport {
     /// an inspected binary before claiming SIMD or instruction quality.
     pub const fn cpu_block_kernel_id(self) -> Option<&'static str> {
         self.cpu_block_kernel_id
+    }
+    /// The outcome-only query actually rejected a checked whole-text literal
+    /// by byte length after proving its complete resource schedule fits.
+    pub const fn bulk_length_rejected(self) -> bool {
+        self.bulk_length_rejected
+    }
+    pub(crate) fn reject_length(&mut self) {
+        self.enter(ExecutionBackend::Bulk);
+        self.bulk_length_rejected = true;
     }
     pub(crate) fn cpu_block(&mut self, id: &'static str) {
         self.cpu_block_calls = self.cpu_block_calls.saturating_add(1);
@@ -183,6 +193,19 @@ pub struct ExecutionOutcome<T> {
     /// Logical resource counters at return, including after refusal.
     pub usage: Usage,
     /// Actual executor entry and bulk work observations for this call.
+    pub execution: ExecutionReport,
+}
+
+/// An outcome-only query and observations of that actual execution strategy.
+///
+/// It deliberately contains no logical Usage: an admitted negative predicate
+/// may avoid a prefix walk needed by the detailed reported APIs. This is not a
+/// trace of another query or evidence that a configured kernel ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecutionObservation<T> {
+    /// Requested result, with the same typed failures as the ordinary API.
+    pub result: Result<T, MatchError>,
+    /// Entry, completed comparisons and shortcuts for this query itself.
     pub execution: ExecutionReport,
 }
 

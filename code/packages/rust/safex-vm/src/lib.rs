@@ -70,8 +70,8 @@ pub use cpu_blocks::CpuBulkOptions;
 pub use error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 pub use execution::{
     BackendSelector, BackendSupport, DefaultBackendSelector, ExecutionBackend, ExecutionError,
-    ExecutionFailure, ExecutionInfo, ExecutionMode, ExecutionOutcome, ExecutionReason,
-    ExecutionReport,
+    ExecutionFailure, ExecutionInfo, ExecutionMode, ExecutionObservation, ExecutionOutcome,
+    ExecutionReason, ExecutionReport,
 };
 pub use inspection::{
     InspectionError, InspectionFailure, InspectionLimits, InspectionRefusal, InspectionSummary,

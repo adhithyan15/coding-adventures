@@ -170,6 +170,27 @@ avoided; this does not promise identical allocator/OOM outcomes. Execution
 reports are ordinary per-call diagnostic data, not native code certificates.
 This scalar slice makes no SIMD or measured speedup claim.
 
+## Outcome-only query observations
+
+`find` and `is_match` use the same strategy as the additive `find_observed` and
+`is_match_observed` APIs. An `ExecutionObservation<T>` returns the typed result
+and actual entry/comparison/shortcut report, without a fabricated Usage value.
+Use this interface to inspect the ordinary strategy. `*_with_usage` and
+`*_reported` preserve their existing detailed logical resource contract; they
+may walk a prefix that an outcome-only query can safely reject by length.
+Neither report describes a different call.
+
+A prepared, selected Bulk K1 literal can reject a differing input byte length
+only after operation/input admission and a checked proof that N+3 work, N
+decodes, reference workspace and one live thread all fit. Missing proof uses
+the metered path with the same first typed failure. Equal-length inputs and
+positive result-byte conversion use the existing matcher. Reference selection,
+preparation alone and all other profiles retain their behavior.
+
+A taken predicate sets `bulk_length_rejected()` with Bulk entry, zero scalar
+comparisons/block calls and no kernel ID. This is evidence of a negative
+predicate, not SIMD entry. CPU block options and the default backend are unchanged.
+
 ## Opt-in CPU block execution
 
 `CpuBulkOptions` configures the CPU backend separately from the pattern IR and
