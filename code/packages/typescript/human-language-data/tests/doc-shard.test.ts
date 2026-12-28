@@ -193,6 +193,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/dom-core/CHANGELOG.md": 1,
   // Sharded so concurrent GIF codec fixes add separate files (#23224).
   "code/packages/rust/image-codec-gif/CHANGELOG.md": 1,
+  // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+  "code/packages/rust/image-codec-jpeg/CHANGELOG.md": 2,
   "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
   "code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md": 4,
