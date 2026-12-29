@@ -33,7 +33,11 @@ use board_vm_ir::{
     parse_module, CapabilitySet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
     CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, RunStatus, Runtime, Value};
+use board_vm_runtime::fast::model::{FastBoard, Slice};
+use board_vm_runtime::fast::{NoImage, Port, Request, Workspace};
+use board_vm_runtime::{
+    BoardHal, GpioMode, HalError, Level, RunEnd, RunReport, RunStatus, Runtime, RuntimeError, Value,
+};
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -279,7 +283,13 @@ uint32_t bvm_hook_now_ms(void) {
 /// `None` means it did not finish within `budget`.
 fn run_vm(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace> {
     let code = parse_module(module).expect("admitted modules parse").code;
-    let hal = Hal {
+    let mut runtime = new_runtime(board);
+    let outcome = runtime.run_code(code, budget);
+    trace_of(runtime, outcome, module, board, label)
+}
+
+fn new_runtime(board: Board) -> Runtime<Hal, 16, 4> {
+    Runtime::new(Hal {
         board,
         events: RefCell::default(),
         calls: 0,
@@ -287,9 +297,53 @@ fn run_vm(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace
         nows: Cell::new(0),
         open: Vec::new(),
         failed_after: None,
+    })
+}
+
+/// The third leg (BVM25): the same module through the fast form's translator
+/// and host model, on the same simulated board. `None` when the module has no
+/// image, which is normal for a program without a loop or with a type the
+/// translator cannot prove.
+fn run_fast(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace> {
+    let parsed = parse_module(module).expect("admitted modules parse");
+    let mut runtime = new_runtime(board);
+    let mut words = vec![0; 2048];
+    let mut fast = FastBoard::new(&mut words);
+    let mut workspace = Box::new(Workspace::new());
+    let request = Request {
+        slot: 0,
+        generation: 1,
+        module: &parsed,
+        capabilities: CapabilitySet::blink_mvp(),
+        port: Port::for_max_stack(16, Hal::PIN_COUNT),
     };
-    let mut runtime: Runtime<Hal, 16, 4> = Runtime::new(hal);
-    let outcome = runtime.run_code(code, budget);
+    match fast.translate(request, &mut workspace) {
+        Ok(_) => {}
+        Err(reason) => {
+            assert_ne!(reason, NoImage::ImageCheckFailed, "{label}: {module:02X?}");
+            return None;
+        }
+    }
+    // Budgets are finite here: a mutated module may loop for ever.
+    let outcome = fast
+        .run(
+            &mut runtime,
+            &parsed,
+            &mut workspace,
+            Slice::instructions(budget),
+            RunEnd::FOREGROUND,
+        )
+        .unwrap_or_else(|refusal| panic!("{label}: refused {refusal:?}"));
+    trace_of(runtime, outcome, module, board, label)
+}
+
+fn trace_of(
+    mut runtime: Runtime<Hal, 16, 4>,
+    outcome: Result<RunReport, RuntimeError>,
+    module: &[u8],
+    board: Board,
+    label: &str,
+) -> Option<Trace> {
     let mut events = runtime.hal_mut().events.take();
     match runtime.hal_mut().failed_after.take() {
         Some((program_events, mut open_at_fault)) => {
@@ -404,6 +458,7 @@ fn eject(module: &[u8], name: &str) -> Result<String, NativeEjectError> {
 
 /// One execution to compare.
 struct Case {
+    module: Vec<u8>,
     program: usize,
     board: Board,
     expected: Trace,
@@ -412,8 +467,21 @@ struct Case {
 
 /// Compile every ejected function into one sanitised executable, run all the
 /// cases and compare each with what the VM did.
-fn compare_native(dir_name: &str, programs: &[String], cases: &[Case]) {
+///
+/// Returns how many of the cases the fast form also ran (and agreed on).
+fn compare_native(dir_name: &str, programs: &[String], cases: &[Case]) -> usize {
     assert!(!cases.is_empty(), "nothing to compare in {dir_name}");
+    let mut fast_ran = 0;
+    for case in cases {
+        if let Some(fast) = run_fast(&case.module, case.board, 1_000_000, &case.label) {
+            assert_eq!(
+                fast, case.expected,
+                "{} (left: fast form, right: VM), {:?}\n{:02X?}",
+                case.label, case.board, case.module
+            );
+            fast_ran += 1;
+        }
+    }
     let dir = scratch(dir_name);
     let mut source = String::from("#include \"bvm_native.h\"\n");
     source.push_str(C_HOOKS);
@@ -495,6 +563,7 @@ fn compare_native(dir_name: &str, programs: &[String], cases: &[Case]) {
             case.label, case.board, programs[case.program]
         );
     }
+    fast_ran
 }
 
 // ---------------------------------------------------------------------------
@@ -1003,6 +1072,7 @@ fn random_programs_behave_the_same_ejected_as_interpreted() {
     let mut effects_seen = [0usize; 7];
     let mut refused: BTreeMap<String, usize> = BTreeMap::new();
     let mut batch_number = 0;
+    let (mut fast_ran, mut compared) = (0usize, 0usize);
     let mut programs = Vec::new();
     let mut cases = Vec::new();
 
@@ -1031,6 +1101,7 @@ fn random_programs_behave_the_same_ejected_as_interpreted() {
                     effects_seen[usize::from(event.0)] += 1;
                 }
                 cases.push(Case {
+                    module: module.clone(),
                     program: programs.len(),
                     board: clean,
                     expected,
@@ -1047,6 +1118,7 @@ fn random_programs_behave_the_same_ejected_as_interpreted() {
                     assert!(expected.faulted, "{label}: the fault was not reached");
                     faulted_cases += 1;
                     cases.push(Case {
+                        module: module.clone(),
                         program: programs.len(),
                         board,
                         expected,
@@ -1065,7 +1137,8 @@ fn random_programs_behave_the_same_ejected_as_interpreted() {
             }
         }
         if programs.len() == BATCH || (generated == PROGRAMS && !programs.is_empty()) {
-            compare_native(&format!("random-{batch_number}"), &programs, &cases);
+            fast_ran += compare_native(&format!("random-{batch_number}"), &programs, &cases);
+            compared += cases.len();
             batch_number += 1;
             programs.clear();
             cases.clear();
@@ -1081,6 +1154,13 @@ fn random_programs_behave_the_same_ejected_as_interpreted() {
     assert!(
         effects_seen[1..].iter().all(|&count| count > 100),
         "some effect is barely exercised: {effects_seen:?}"
+    );
+    println!("the fast form ran {fast_ran} of {compared} three-way cases");
+    // The fast leg must not quietly stop taking part. Only a program with a
+    // loop has an image, and only about a third of these have one.
+    assert!(
+        fast_ran * 100 >= compared * 30,
+        "the fast form ran only {fast_ran} of {compared} cases"
     );
     assert!(
         accepted * 100 > generated * 80,
@@ -1172,6 +1252,7 @@ fn edge_programs_behave_the_same_including_every_failing_call() {
             let label = format!("{name} failing call {fail_at}");
             let expected = run_vm(&module, board, 1_000_000, &label).unwrap();
             cases.push(Case {
+                module: module.clone(),
                 program: index,
                 board,
                 expected,
@@ -1179,7 +1260,9 @@ fn edge_programs_behave_the_same_including_every_failing_call() {
             });
         }
     }
-    compare_native("edges", &programs, &cases);
+    let fast_ran = compare_native("edges", &programs, &cases);
+    println!("the fast form ran {fast_ran} of {} edge cases", cases.len());
+    assert!(fast_ran > 0, "no edge program ran on the fast form");
 }
 
 /// The sanitised build above compiles the emitted code next to a harness. A
@@ -1294,6 +1377,7 @@ fn mutated_modules_never_panic_and_are_refused_cleanly_or_agree_with_the_vm() {
                     // so only mutants the VM saw finish are run natively.
                     if let Some(expected) = run_vm(&module, board, 20_000, &label) {
                         cases.push(Case {
+                            module: module.clone(),
                             program: programs.len(),
                             board,
                             expected,
@@ -1311,7 +1395,9 @@ fn mutated_modules_never_panic_and_are_refused_cleanly_or_agree_with_the_vm() {
         cases.len()
     );
     assert!(cases.len() >= 100, "too few mutants reached the compiler");
-    compare_native("mutants", &programs, &cases);
+    let fast_ran = compare_native("mutants", &programs, &cases);
+    println!("the fast form ran {fast_ran} of {} mutant cases", cases.len());
+    assert!(fast_ran > 0, "no mutant ran on the fast form");
 }
 
 #[test]

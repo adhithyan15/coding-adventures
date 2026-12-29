@@ -14,4 +14,5 @@ path = "src/lib.rs"
 
 [dev-dependencies]
 board-vm-asm = { path = "../board-vm-asm" }
-board-vm-runtime = { path = "../board-vm-runtime" }
+# The fast form's host model is the third leg of the differential test.
+board-vm-runtime = { path = "../board-vm-runtime", features = ["fast-model"] }
