@@ -187,6 +187,11 @@ build_output.txt
 /code/packages/rust/iir-to-llvm/CHANGELOG.md
 /code/packages/rust/x86-simulator/CHANGELOG.md
 /code/packages/rust/x86_64-backend/CHANGELOG.md
+/code/packages/rust/aot-core/CHANGELOG.md
+/code/packages/rust/iir-to-jvm-class-file/CHANGELOG.md
+/code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md
+/code/packages/rust/iir-to-beam/CHANGELOG.md
+/code/packages/rust/riscv-backend/CHANGELOG.md
 /code/packages/rust/algol-iir-compiler/CHANGELOG.md
 /code/packages/rust/vm-core/CHANGELOG.md
 /code/packages/rust/jit-core/CHANGELOG.md
