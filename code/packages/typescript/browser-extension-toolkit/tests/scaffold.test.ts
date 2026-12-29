@@ -119,6 +119,17 @@ describe("generateFiles", () => {
     expect(paths).toContain("tests/popup.test.ts");
   });
 
+  it("runs the locked vitest in the generated BUILD, not npx", () => {
+    const files = generateFiles({
+      name: "test-ext",
+      description: "A test extension",
+    });
+    const build = files.find((f) => f.path === "BUILD")!.content;
+
+    expect(build).toContain("node node_modules/vitest/vitest.mjs run --coverage");
+    expect(build.includes("npx")).toBe(false);
+  });
+
   it("replaces name in generated content", () => {
     const files = generateFiles({
       name: "my-cool-ext",

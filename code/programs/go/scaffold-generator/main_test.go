@@ -529,6 +529,10 @@ func TestGenerateTypeScript(t *testing.T) {
 	if !strings.Contains(string(build), "npm ci --quiet") {
 		t.Error("BUILD missing npm ci")
 	}
+	// The test step runs the Vitest the lockfile installs, never npx's.
+	if !strings.Contains(string(build), "node node_modules/vitest/vitest.mjs run --coverage") || strings.Contains(string(build), "npx") {
+		t.Errorf("BUILD must run the locked vitest, got:\n%s", build)
+	}
 }
 
 // =========================================================================

@@ -587,7 +587,7 @@ class TestGenerateTypeScript < Minitest::Test
                            %w[arithmetic logic-gates])
     build = File.read(File.join(@tmpdir, "BUILD"))
     assert_includes build, "npm ci --quiet"
-    assert_includes build, "npx vitest run --coverage"
+    assert_includes build, "node node_modules/vitest/vitest.mjs run --coverage"
   end
 end
 

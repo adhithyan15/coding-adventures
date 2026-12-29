@@ -678,7 +678,7 @@ describe("{pkg_name}", () => {{
 }});
 """
 
-    build = "npm ci --quiet\nnpx vitest run --coverage\n"
+    build = "npm ci --quiet\nnode node_modules/vitest/vitest.mjs run --coverage\n"
 
     _write_file(os.path.join(target_dir, "package.json"), package_json)
     _write_file(os.path.join(target_dir, "tsconfig.json"), tsconfig)

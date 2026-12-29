@@ -886,7 +886,7 @@ module CodingAdventures
         });
       TS
 
-      build = "npm ci --quiet\nnpx vitest run --coverage\n"
+      build = "npm ci --quiet\nnode node_modules/vitest/vitest.mjs run --coverage\n"
 
       write_file(File.join(target_dir, "package.json"), package_json)
       write_file(File.join(target_dir, "tsconfig.json"), tsconfig)

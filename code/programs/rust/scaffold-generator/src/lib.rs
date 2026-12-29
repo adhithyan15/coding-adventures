@@ -1348,7 +1348,7 @@ export default defineConfig({
     );
 
     // --- BUILD --- npm ci resolves file: deps transitively
-    let build = "npm ci --quiet\nnpx vitest run --coverage\n".to_string();
+    let build = "npm ci --quiet\nnode node_modules/vitest/vitest.mjs run --coverage\n".to_string();
 
     // Create directories
     let src_dir = target_dir.join("src");

@@ -1317,7 +1317,7 @@ describe("%s", () => {
 `, pkgName)
 
 	// BUILD — npm ci resolves file: deps transitively
-	build := "npm ci --quiet\nnpx vitest run --coverage\n"
+	build := "npm ci --quiet\nnode node_modules/vitest/vitest.mjs run --coverage\n"
 
 	// Create directories
 	srcDir := filepath.Join(targetDir, "src")

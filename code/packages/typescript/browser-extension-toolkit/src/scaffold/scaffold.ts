@@ -381,7 +381,7 @@ export default defineConfig({
 
 const BUILD_TEMPLATE = `cd ../../../packages/typescript/browser-extension-toolkit && npm install --silent
 npm install --silent
-npx vitest run --coverage
+node node_modules/vitest/vitest.mjs run --coverage
 `;
 
 const README_TEMPLATE = `# {{name}}

@@ -1245,7 +1245,7 @@ defmodule CodingAdventures.ScaffoldGenerator do
     });
     """
 
-    build_content = "npm ci --quiet\nnpx vitest run --coverage\n"
+    build_content = "npm ci --quiet\nnode node_modules/vitest/vitest.mjs run --coverage\n"
 
     # Create directories and write files
     src_dir = Path.join(target_dir, "src")
