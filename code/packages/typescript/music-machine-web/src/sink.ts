@@ -29,8 +29,8 @@ export type MusicPlaybackOptions = WebAudioSinkOptions & {
 /**
  * Refuse to play without an injected context (CWE-20 / least authority).
  *
- * `web-audio-sink` would otherwise fall back to the ambient browser device, so
- * the check happens here, before any rendering, for untyped callers too.
+ * `web-audio-sink` refuses too, but only after the score has been rendered, so
+ * the check also happens here, before any work, for untyped callers.
  */
 function requireAudioContext(options: MusicPlaybackOptions): void {
   if (!options || typeof options.audioContext !== "object" || !options.audioContext) {

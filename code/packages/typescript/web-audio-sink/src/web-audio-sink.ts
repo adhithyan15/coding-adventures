@@ -31,7 +31,9 @@ export interface AudioBufferLike {
 
 export interface AudioBufferSourceNodeLike {
   buffer: AudioBufferLike | null;
-  onended: ((this: unknown, event: Event) => void) | null;
+  // No `this` type here: the DOM declares its own, and naming a different one
+  // would make a real `AudioBufferSourceNode` fail to type-check.
+  onended: ((event: Event) => void) | null;
   connect(destination: unknown): unknown;
   start(when?: number): void;
 }
@@ -41,8 +43,18 @@ export interface GainNodeLike {
   connect(destination: unknown): unknown;
 }
 
+/**
+ * The audio-output capability this library is handed. It lists only what the
+ * sink actually uses, so a browser `AudioContext`, an offline context, or an
+ * in-memory fake in a test all satisfy it.
+ *
+ *     application                      library
+ *     new AudioContext()  --inject-->  AudioContextLike
+ *
+ * The library never looks a context up on `globalThis` and never constructs
+ * one: whoever holds the speakers decides who may use them.
+ */
 export interface AudioContextLike {
-  readonly sampleRate: number;
   readonly currentTime: number;
   readonly state?: string;
   readonly destination: unknown;
@@ -58,7 +70,8 @@ export interface AudioContextLike {
 }
 
 export interface WebAudioSinkOptions {
-  readonly audioContext?: AudioContextLike;
+  /** Required. The application creates it and passes it in. */
+  readonly audioContext: AudioContextLike;
   readonly gain?: number;
   readonly startTimeSeconds?: number;
   readonly closeContextWhenDone?: boolean;
@@ -230,8 +243,15 @@ function routeAudioNode(
 
 export async function playPcmBuffer(
   buffer: PcmPlaybackBuffer,
-  options: WebAudioSinkOptions = {},
+  options: WebAudioSinkOptions,
 ): Promise<PlaybackReport> {
+  // Checked first, and even for empty buffers, so that a caller who forgot to
+  // inject a device finds out on the first call. Untyped callers can omit what
+  // the type requires, hence the runtime check.
+  const audioContext = options?.audioContext;
+  if (typeof audioContext !== "object" || audioContext === null) {
+    throw new TypeError("options.audioContext is required");
+  }
   const format = validatePcmBuffer(buffer);
   const durationSeconds = buffer.samples.length / format.sampleRateHz;
   const report: PlaybackReport = {
@@ -246,7 +266,6 @@ export async function playPcmBuffer(
     return report;
   }
 
-  const audioContext = options.audioContext ?? createDefaultAudioContext();
   if (audioContext.state === "suspended" && audioContext.resume) {
     await audioContext.resume();
   }
@@ -329,19 +348,4 @@ function int16ToFloat(sample: number): number {
     return sample / 32768.0;
   }
   return sample / 32767.0;
-}
-
-function createDefaultAudioContext(): AudioContextLike {
-  type AudioContextConstructor = new () => AudioContextLike;
-  const browserGlobal = globalThis as unknown as {
-    AudioContext?: AudioContextConstructor;
-    webkitAudioContext?: AudioContextConstructor;
-  };
-  const Constructor = browserGlobal.AudioContext ?? browserGlobal.webkitAudioContext;
-
-  if (!Constructor) {
-    throw new Error("Web Audio API is not available in this environment");
-  }
-
-  return new Constructor();
 }

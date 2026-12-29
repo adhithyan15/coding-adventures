@@ -61,7 +61,6 @@ class FakeSourceNode implements AudioBufferSourceNodeLike {
 }
 
 class FakeAudioContext implements AudioContextLike {
-  readonly sampleRate = 48_000;
   readonly currentTime = 12.5;
   readonly destination = { kind: "speaker" };
   state = "running";
@@ -217,19 +216,13 @@ test("playPcmBuffer resumes suspended contexts and can close them", async () => 
 });
 
 test("playPcmBuffer returns immediately for empty buffers", async () => {
-  await assert.rejects(
-    playPcmBuffer({
-      samples: [1],
-      format: { sampleRateHz: 44_100 },
-    }),
-    /Web Audio API is not available/,
-  );
+  const audioContext = new FakeAudioContext();
 
   assert.deepEqual(
     await playPcmBuffer({
       samples: [],
       format: { sampleRateHz: 44_100 },
-    }),
+    }, { audioContext }),
     {
       framesPlayed: 0,
       sampleRateHz: 44_100,
@@ -237,5 +230,25 @@ test("playPcmBuffer returns immediately for empty buffers", async () => {
       durationSeconds: 0,
       backendName: "web-audio",
     },
+  );
+  // An empty buffer must not touch the injected device at all.
+  assert.equal(audioContext.buffers.length, 0);
+  assert.equal(audioContext.sources.length, 0);
+});
+
+test("playPcmBuffer rejects when closing the injected context fails", async () => {
+  // A fake passed in like any other; only its close() misbehaves.
+  class UncloseableAudioContext extends FakeAudioContext {
+    override async close(): Promise<void> {
+      throw new Error("simulated close failure");
+    }
+  }
+
+  await assert.rejects(
+    playPcmBuffer(
+      { samples: [1], format: { sampleRateHz: 1 } },
+      { audioContext: new UncloseableAudioContext(), closeContextWhenDone: true },
+    ),
+    /simulated close failure/,
   );
 });

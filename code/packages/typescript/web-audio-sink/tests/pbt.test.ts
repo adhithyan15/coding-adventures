@@ -9,6 +9,7 @@ import {
   MAX_SAMPLE_RATE_HZ,
   pcmSamplesToFloat32,
   playPcmBuffer,
+  type AudioContextLike,
   validateFormat,
 } from "../src/index.js";
 
@@ -55,11 +56,22 @@ test("PBT (SplitMix64): pcmSamplesToFloat32 boundedness and gain scaling", () =>
 });
 
 test("PBT: empty buffer playback invariance", async () => {
+  // Every method throws: an empty buffer must never reach the device.
+  const unused = (): never => {
+    throw new Error("an empty buffer must not use the audio device");
+  };
+  const audioContext: AudioContextLike = {
+    currentTime: 0,
+    destination: {},
+    createBuffer: unused,
+    createBufferSource: unused,
+    createGain: unused,
+  };
   for (const rate of [8000, 22050, 44100, 48000, 96000]) {
     const report = await playPcmBuffer({
       samples: [],
       format: { sampleRateHz: rate },
-    });
+    }, { audioContext });
     assert.equal(report.framesPlayed, 0);
     assert.equal(report.durationSeconds, 0);
     assert.equal(report.sampleRateHz, rate);

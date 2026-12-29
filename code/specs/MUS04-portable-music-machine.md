@@ -384,7 +384,7 @@ Browsers should get a separate package:
 It should:
 
 - parse the canonical V2 text format in TypeScript or WebAssembly
-- create or receive an `AudioContext`
+- receive an `AudioContext` from the application; never create or look one up
 - schedule `OscillatorNode`s for `sine` instruments
 - control volume through `GainNode`
 - require callers to start playback from a user gesture when browsers require

@@ -93,7 +93,6 @@ test("CWE-20: createAudioBufferFromPcm rejects null or invalid audioContext", ()
 
 test("playPcmBuffer rejects when source.start throws", async () => {
   const failingContext: AudioContextLike = {
-    sampleRate: 44_100,
     currentTime: 0,
     destination: {},
     createBuffer(channels, length, sampleRate) {
@@ -133,7 +132,6 @@ test("playPcmBuffer rejects when source.start throws", async () => {
 
 test("playPcmBuffer closeContextWhenDone without close method", async () => {
   const noCloseContext: AudioContextLike = {
-    sampleRate: 44_100,
     currentTime: 0,
     destination: {},
     createBuffer(channels, length, sampleRate) {
@@ -177,7 +175,6 @@ test("playPcmBuffer closeContextWhenDone without close method", async () => {
 
 test("playPcmBuffer validates startTimeSeconds against hostile inputs", async () => {
   const mockContext: AudioContextLike = {
-    sampleRate: 44_100,
     currentTime: 0,
     destination: {},
     createBuffer(channels, length, sampleRate) {
@@ -234,7 +231,6 @@ test("playPcmBuffer applies gain exactly once without double-attenuation", async
   let gainNodeValue = 1.0;
 
   const mockContext: AudioContextLike = {
-    sampleRate: 44_100,
     currentTime: 1.0,
     destination: {},
     createBuffer(channels, length, sampleRate) {

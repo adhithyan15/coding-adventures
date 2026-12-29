@@ -14,28 +14,48 @@ floating-point format, and schedules them on an `AudioContext`.
 
 ## Usage
 
+The sink has no default audio device. The application creates an
+`AudioContext` and passes it in; the library never looks one up on
+`globalThis` and never constructs one.
+
 ```typescript
 import { playPcmBuffer } from "@coding-adventures/web-audio-sink";
 
-await playPcmBuffer({
+const buffer = {
   samples: new Int16Array([0, 4096, 8192, 4096, 0, -4096]),
-  format: {
-    sampleRateHz: 44100,
-    channelCount: 1,
-    bitDepth: 16,
-  },
-});
-```
+  format: { sampleRateHz: 44100, channelCount: 1, bitDepth: 16 as const },
+};
 
-Most browsers require playback to start from a user gesture such as a button
-click. Pass an existing `AudioContext` if your app owns the gesture handling:
-
-```typescript
+// Most browsers require playback to start from a user gesture, so the
+// application boundary is usually an event handler.
 button.addEventListener("click", async () => {
   const audioContext = new AudioContext();
   await playPcmBuffer(buffer, { audioContext, gain: 0.2 });
 });
 ```
+
+`options.audioContext` is typed as `AudioContextLike`, the narrow interface
+the sink actually calls:
+
+| Member | Use |
+|--------|-----|
+| `currentTime` | default start time |
+| `destination` | end of the audio graph |
+| `createBuffer` | holds the converted samples |
+| `createBufferSource` | plays the buffer |
+| `createGain` | applies the volume |
+| `state`, `resume()` | optional; wakes a suspended context |
+| `close()` | optional; used with `closeContextWhenDone` |
+
+A browser `AudioContext` satisfies it, and so does an in-memory fake in a test.
+
+## Capabilities
+
+Playback needs audio output. `required_capabilities.json` schema v1 has no
+audio or device category, so its `capabilities` list is empty and the need is
+recorded only in the justification text (a known gap, see issue 24092).
+Static capability tooling cannot check it; the injected parameter and the
+source check in `tests/host-boundary.test.ts` are what hold the boundary.
 
 ## API
 

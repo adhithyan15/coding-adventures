@@ -50,6 +50,8 @@
 8. **Indian Classical Theory & Instruments**: `indian-music-theory` (`IND01`), `indian-plucked-drone` (`IND02`), `indian-wind-bowed-reed` (`IND03`), `indian-percussion` (`IND04`)
 9. **PCM & Browser Output**: `pcm-audio` (`MUS01`), `web-audio-sink` (`MUS06`, TypeScript host only)
 
+Browser playback (`renderToWebAudioSink`) takes a required, caller-injected `AudioContext`; neither package looks up or creates an audio device.
+
 ---
 
 ## 2. Hard Bounds & Security Invariants (Zero-CVE)

@@ -94,11 +94,14 @@ export function renderSessionToPcmPlaybackBuffer(
 /**
  * Render `durationSeconds` from `session`, mix stereo to mono Int16 PCM, and
  * play through `@coding-adventures/web-audio-sink`.
+ *
+ * `options.audioContext` is required: the application creates it and passes it
+ * in. This library never looks an audio device up for itself.
  */
 export async function renderToWebAudioSink(
   session: StudioSession,
   durationSeconds: number,
-  options: WebAudioSinkOptions = {},
+  options: WebAudioSinkOptions,
 ): Promise<PlaybackReport> {
   const pcmBuffer = renderSessionToPcmPlaybackBuffer(session, durationSeconds);
   return playPcmBuffer(pcmBuffer, options);
@@ -160,7 +163,7 @@ export class StudioAudioWorkletHost {
   /** Convenience wrapper to bounce and play through `web-audio-sink`. */
   renderToWebAudioSink(
     durationSeconds: number,
-    options: WebAudioSinkOptions = {},
+    options: WebAudioSinkOptions,
   ): Promise<PlaybackReport> {
     return renderToWebAudioSink(this.session, durationSeconds, options);
   }

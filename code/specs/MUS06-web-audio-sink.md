@@ -85,8 +85,19 @@ createAudioBufferFromPcm(audio_context, buffer, options) -> AudioBuffer
 playPcmBuffer(buffer, options) -> Promise<PlaybackReport>
 ```
 
-`playPcmBuffer` accepts an optional injected `AudioContext`-like object. Tests
-must use this seam so CI does not need real speakers.
+`playPcmBuffer` requires an injected `AudioContext`-like object in
+`options.audioContext`. The library must not look one up on a global object or
+construct one: the application does that at its own boundary. A missing context
+is rejected with a `TypeError`, even for an empty buffer. Tests pass an
+in-memory fake through this parameter, so CI does not need real speakers.
+
+The interface is limited to what the sink uses: `currentTime`, `destination`,
+`createBuffer`, `createBufferSource`, `createGain`, and the optional `state`,
+`resume` and `close`.
+
+`required_capabilities.json` schema v1 has no audio or device category, so the
+audio-output need is recorded only in the manifest's justification text. Whether
+to add a category is open (issue 24092).
 
 ## 5. Playback Report
 

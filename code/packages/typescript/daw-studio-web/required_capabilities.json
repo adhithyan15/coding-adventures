@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/daw-studio-web",
   "capabilities": [],
-  "justification": "Pure browser-ready Float64Array multi-track DAW studio session engine, zero-regex iterative JSON serializer/parser, WAV bounce, and Web Audio sink host adapter. No filesystem, network, process, or environment access needed."
+  "justification": "Pure browser-ready Float64Array multi-track DAW studio session engine, zero-regex iterative JSON serializer/parser, WAV bounce, and Web Audio sink host adapter. No filesystem, network, process, or environment access needed. Audio output is needed for playback and is received only as a caller-injected AudioContextLike; schema v1 has no audio or device category to declare it (see issue 24092)."
 }

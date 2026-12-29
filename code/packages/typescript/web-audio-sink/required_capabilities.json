@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/web-audio-sink",
   "capabilities": [],
-  "justification": "No filesystem, network, process, or environment access. Runtime playback uses a caller-provided or browser-provided AudioContext."
+  "justification": "No filesystem, network, process, or environment access. Audio output is needed for playback and is received only as a caller-injected AudioContextLike; the library never acquires one. Schema v1 has no audio or device category to declare this as a capability (see issue 24092)."
 }

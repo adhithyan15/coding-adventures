@@ -8,6 +8,7 @@ import type {
   AudioBufferSourceNodeLike,
   AudioContextLike,
   GainNodeLike,
+  WebAudioSinkOptions,
 } from "@coding-adventures/web-audio-sink";
 
 import {
@@ -476,6 +477,11 @@ describe("daw-studio-web core engine & host suite", () => {
 
     const report2 = await renderToWebAudioSink(session, 0.05, { audioContext: ctx });
     assert.equal(report2.framesPlayed, Math.round(22050 * 0.05));
+
+    // There is no default device: untyped callers who omit it are refused.
+    const none = {} as unknown as WebAudioSinkOptions;
+    await assert.rejects(renderToWebAudioSink(session, 0.05, none), /audioContext is required/);
+    await assert.rejects(host.renderToWebAudioSink(0.05, none), /audioContext is required/);
   });
 
   it("supports live session track addition and Warrant v1 boundary validators", () => {

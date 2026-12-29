@@ -63,3 +63,20 @@ const right = new Float64Array(1024);
 session.renderBlock(left, right);
 const wavBytes = session.bounceWavBytes(1.0);
 ```
+
+## Playback takes an injected AudioContext
+
+There is no default audio device. The application creates the context and
+passes it to `renderToWebAudioSink`; tests pass an in-memory fake.
+
+```ts
+import { renderToWebAudioSink } from "@coding-adventures/daw-studio-web";
+
+// `session` is the StudioSession built above; `button` is in your page.
+button.addEventListener("click", async () => {
+  await renderToWebAudioSink(session, 1.0, { audioContext: new AudioContext() });
+});
+```
+
+`required_capabilities.json` schema v1 has no audio or device category, so this
+audio-output need is recorded only in the manifest's justification text.

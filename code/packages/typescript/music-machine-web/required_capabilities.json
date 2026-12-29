@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/music-machine-web",
   "capabilities": [],
-  "justification": "Browser-safe music score parsing, synthesis, and optional Web Audio playback. No filesystem, network, process, or environment access needed."
+  "justification": "Browser-safe music score parsing, synthesis, and optional Web Audio playback. No filesystem, network, process, or environment access needed. Audio output is needed for playback and is received only as a caller-injected AudioContextLike; schema v1 has no audio or device category to declare it (see issue 24092)."
 }
