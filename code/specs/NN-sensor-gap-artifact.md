@@ -188,10 +188,14 @@ successful model arm/family/seed identities. The snapshot function only
 projects bounded records; it does not train, refit, run a model, make a
 prediction, or compute a score.
 
-The strongest simple validation lock and its MAE are built using the existing
-UCI `_pooled`, `_family_eligible`, and `_lock_validation` helpers, preserving
-their three-seed mean, family eligibility, parameter-count, and ASCII tie
-ordering. This API does not implement a second lock rule. The returned
+The snapshot pools the three fixed-seed MAEs for each shared simple control and
+each eligible model arm/family with the same bounded binary64 mean used by the
+artifact exporter. It converts the admitted MAEs to binary64 and uses
+`math.fsum` divided by three. If the sum overflows, it divides the exact sum
+of those binary64 values by three before rounding once. Every admitted triple
+therefore has a finite pooled MAE. The existing UCI `_family_eligible` and
+`_lock_validation` helpers preserve family eligibility, parameter-count, and
+ASCII tie ordering. The returned
 `ArtifactExportState` contains the original tanh4 attempt and validation
 record objects in canonical arm/seed order, the three original typed scalers,
 the derived `ArtifactBaselineLock`, and the exact caller-supplied example and
