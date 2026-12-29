@@ -1574,10 +1574,20 @@ use their own transports.
   **Raw authority is granted only on a named list of endpoints**: a serial
   port (`serial://`, or `--port`), and `sim://`, the in-process board that is
   private to one session program and has one client. Every other endpoint is
-  refused: TCP (localhost included), `ble://`, Bluetooth classic, a virtual
-  board served to more than one client, and any endpoint added later until it
-  is added to the list. An endpoint the list does not name therefore fails
-  closed. `raw on` is an explicit choice made again in each session, and it
+  refused: TCP (localhost included), `ble://`, the Bluetooth classic endpoint
+  scheme, a virtual board served to more than one client, an endpoint written
+  with no scheme (today's parser reads a bare string as TCP), and any
+  endpoint added later until it is added to the list. An endpoint the list
+  does not name therefore fails closed.
+  **The serial grant rests on an assumption the session cannot check.** A
+  scheme says nothing about what is behind a serial path: a paired Bluetooth
+  serial port (`/dev/cu.<name>`, `/dev/rfcomm0`, a COM port), a `socat` or
+  `ser2net` pty and a shared bridge all open as serial ports, and the session
+  does not try to detect them. Raw authority on `--port` or `serial://`
+  assumes a locally attached, wired device used by this program alone.
+  Whoever grants it asserts that, and must not grant it on a Bluetooth serial
+  port, a network-backed pty or a shared bridge, although the session cannot
+  tell. `raw on` is an explicit choice made again in each session, and it
   is recorded in the session log.
   This changes today's BVM04h `asm` and `upload .. hex`, so DOC1 covers it.
 - **What the gate is, and is not.** The board protocol is unauthenticated
@@ -1664,7 +1674,7 @@ rewrites the same clients and deletes what they would otherwise have used.
 | F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 merged, including its security round (both change the Uno firmware crates) | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; a 249-byte module fails as on a board |
 | I1 | Integration: drivers and rules against the virtual board; `admit` wired in | F2, D1, D2c | D1's transcripts and each V1 rule run end to end; an actuator stays on after its module halts |
 | DOC1 | Update BVM04h (also the `output_state` verb), BVM04, BVM14 (latch before direction in the port contract, for `gpio.write` and `pwm.write`), BVM18, BVM20 (ejected native code latches before direction), BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache: BVM27 1.7, on branch `claude/bvm-spec-amend`) | — | Specs agree before code |
-| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, **`upload .. hex` and `upload_hex` without raw authority**, and raw authority on every endpoint but a serial port and the private `sim://` (TCP, `ble://`, Bluetooth classic, a shared virtual board, and an unrecognised scheme) are refused; `raw on` is logged |
+| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, **`upload .. hex` and `upload_hex` without raw authority**, and raw authority on every endpoint but a serial port and the private `sim://` (TCP, `ble://`, the Bluetooth classic scheme, a shared virtual board, an unrecognised scheme, and **an endpoint with no scheme**) are refused; `raw on` is logged |
 | PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | S1 | Session device, system and deploy verbs | F3, I1 | Each verb and error kind over the line protocol; end of input drives safe states and closes |
