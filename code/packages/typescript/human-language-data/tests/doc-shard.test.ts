@@ -163,6 +163,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/state-machine-tokenizer/CHANGELOG.md": 2,
   // One Unreleased section; sharded before the #23619 change.
   "code/packages/rust/html-tree-builder/CHANGELOG.md": 1,
+  // Six shards; sharded in b7e8f3c1587 with only its DOC_SHARD_PLANS entry.
+  "code/packages/rust/venture-browser-windows/CHANGELOG.md": 5,
   "code/sites/landing-page/CHANGELOG.md": 5,
   // CSS pipeline changelogs (#23118): small, but every CSS fix appends to them.
   "code/packages/ruby/css_lexer/CHANGELOG.md": 1,

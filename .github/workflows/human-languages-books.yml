@@ -170,6 +170,7 @@ jobs:
               'code/packages/rust/diagram-to-paint/CHANGELOG.d/*.md'
               'code/packages/rust/spice-netlist-parser/CHANGELOG.d/*.md'
               'code/packages/rust/venture-browser-core/CHANGELOG.d/*.md'
+              'code/packages/rust/venture-browser-windows/CHANGELOG.d/*.md'
               'code/packages/rust/oauth-broker/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-emit-compose/CHANGELOG.d/*.md'
@@ -409,6 +410,7 @@ jobs:
             code/packages/rust/diagram-to-paint/CHANGELOG.md \
             code/packages/rust/spice-netlist-parser/CHANGELOG.md \
             code/packages/rust/venture-browser-core/CHANGELOG.md \
+            code/packages/rust/venture-browser-windows/CHANGELOG.md \
             code/packages/rust/oauth-broker/CHANGELOG.md \
             code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.md \
             code/packages/rust/mosaic-emit-compose/CHANGELOG.md \
