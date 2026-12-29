@@ -1,0 +1,23 @@
+# Append-only snapshot of the BVM22 feature registry: `bit name`.
+# Add lines at the end. Never change or remove one.
+0 live_vm
+1 stored_programs
+2 pipelining
+3 gpio
+4 time
+5 pwm
+6 adc
+7 dac
+8 i2c
+9 spi
+10 uart
+11 can
+12 rtc
+13 watchdog
+14 storage
+15 led_matrix
+16 wifi
+17 tcp
+18 udp
+19 dns
+20 pin_interrupts
