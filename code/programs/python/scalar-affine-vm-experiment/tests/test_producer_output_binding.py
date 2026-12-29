@@ -2572,6 +2572,113 @@ class CapturedProducerOutputTests(unittest.TestCase):
 
         self.refuse(self.changed(edit), "frozen compiled projection")
 
+    def test_full_compilation_rows_match_the_final_affine_projection(self):
+        if not self.live_capture:
+            self.skipTest("compiler projection regression requires fresh public CLI output")
+
+        valid = json.loads(
+            run_local_producer_output_check(
+                compact_bytes(self.plan), capture=lambda _raw: self.actual
+            )
+        )
+        self.assertEqual(valid["status"], "LOCAL_DEVELOPMENT")
+        for name in ("producer_qualified", "descriptor_admitted", "publishable"):
+            self.assertIs(valid[name], False)
+        self.assertIsNone(valid["evidence_commit"])
+
+        full = json.loads(self.actual[1]["vm-state.json"])
+        fraction_final = cli_tests._fraction_steps(400)[-1]["after_parameters"]
+        for parameter in ("weight", "bias"):
+            self.assertAlmostEqual(
+                full["parameters"][parameter], float(fraction_final[parameter]), delta=1e-12
+            )
+
+        observation = json.loads(self.actual[0])
+        expected_opcodes = [
+            "LOAD_CONST",
+            "LOAD_INPUT",
+            "LOAD_EDGE_WEIGHT",
+            "MUL",
+            "LOAD_EDGE_WEIGHT",
+            "MUL",
+            "ADD",
+            "STORE_OUTPUT",
+        ]
+        expected_edge_ids = [
+            ("00-weight", "x", "affine"),
+            ("01-bias", "one", "affine"),
+            ("02-output", "affine", "y"),
+        ]
+        for command_index in (0, 3):
+            compilations = observation["commands"][command_index]["compilations"]
+            self.assertEqual(len(compilations), 4)
+            for projected in compilations:
+                self.assertEqual(projected["magic"], "CANN")
+                self.assertIs(type(projected["version"]), int)
+                self.assertEqual(projected["version"], 0)
+                self.assertIsNone(projected["model_id"])
+                self.assertIsNone(projected["training_version"])
+                self.assertEqual(projected["opcodes"], expected_opcodes)
+                self.assertEqual(
+                    [
+                        (edge["id"], edge["from_node"], edge["to_node"])
+                        for edge in projected["edges"]
+                    ],
+                    expected_edge_ids,
+                )
+                expected_weights = (
+                    full["parameters"]["weight"],
+                    full["parameters"]["bias"],
+                    1.0,
+                )
+                for edge, expected_weight in zip(
+                    projected["edges"], expected_weights, strict=True
+                ):
+                    self.assertIn(type(edge["weight"]), (int, float))
+                    self.assertEqual(edge["weight"], expected_weight)
+
+        before_lengths = [
+            tuple(len(command[key]) for key in ("steps", "compilations", "forwards"))
+            for command in observation["commands"]
+        ]
+
+        def wrong_full_endpoint(obs):
+            obs["commands"][0]["compilations"][0]["edges"][0]["from_node"] = "one"
+
+        mutated = self.changed(wrong_full_endpoint)
+        altered = json.loads(mutated[0])
+        self.assertEqual(
+            [
+                tuple(len(command[key]) for key in ("steps", "compilations", "forwards"))
+                for command in altered["commands"]
+            ],
+            before_lengths,
+        )
+        self.assertEqual(
+            altered["commands"][0]["compilations"][0]["edges"][0]["from_node"], "one"
+        )
+
+        try:
+            mutated_output = run_local_producer_output_check(
+                compact_bytes(self.plan), capture=lambda _raw: mutated
+            )
+        except ValueError as error:
+            self.assertIn("compiled projection", str(error))
+        else:
+            admitted = json.loads(mutated_output)
+            flags = tuple(
+                admitted.get(name)
+                for name in ("producer_qualified", "descriptor_admitted", "publishable")
+            )
+            self.fail(
+                "full compiler projection false admission: "
+                f"status={admitted.get('status')!r}, flags="
+                f"{flags}, "
+                f"evidence_commit={admitted.get('evidence_commit')!r}, "
+                "mutated_field=commands[0].compilations[0].edges[0].from_node, "
+                f"lengths={before_lengths}"
+            )
+
     def test_infer_scalar_containers_raise_declared_contract_error(self):
         from scalar_affine_vm_experiment.lifecycle import ContractError
 
