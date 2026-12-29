@@ -11,8 +11,8 @@ use std::collections::VecDeque;
 use board_vm_link_faults::SeededRng;
 use board_vm_uart::{BlockingUart, UartConfig};
 use board_vm_uno_r4_uart::{
-    drain, receive, transmit, SciRegisters, UnoR4UartError, UnoR4WifiSerialUart, Wait, SSR_FER,
-    SSR_ORER, SSR_PER, SSR_RDRF, SSR_TDRE, SSR_TEND,
+    drain, receive, status_without_errors, transmit, SciRegisters, UnoR4UartError,
+    UnoR4WifiSerialUart, Wait, SSR_FER, SSR_ORER, SSR_PER, SSR_RDRF, SSR_TDRE, SSR_TEND,
 };
 
 const SEED: u64 = 0xB0A2_5C19_0000_0001;
@@ -80,10 +80,19 @@ fn every_status_value_gives_the_documented_result_and_recovers() {
         let mut sci = FakeSci::with_status(&[status, SSR_RDRF]);
         match error {
             Some(error) => {
-                assert_eq!(receive(&mut sci, Wait::Forever), Err(error), "{status:#010b}");
-                // Which bits to write back is the board's `SciRegisters`
-                // implementation's to do; the loop hands it what it read.
+                assert_eq!(
+                    receive(&mut sci, Wait::Forever),
+                    Err(error),
+                    "{status:#010b}"
+                );
+                // The loop hands the registers what it read; the board writes
+                // back `status_without_errors` of it.
                 assert_eq!(sci.cleared, [status], "{status:#010b}");
+                assert_eq!(
+                    status_without_errors(status),
+                    status & !(SSR_ORER | SSR_FER | SSR_PER),
+                    "{status:#010b}"
+                );
                 assert!(sci.data.len() == 1, "consumed data on an error");
                 assert_eq!(receive(&mut sci, Wait::Forever), Ok(0x5A), "{status:#010b}");
             }

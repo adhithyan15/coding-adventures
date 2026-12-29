@@ -113,6 +113,13 @@ pub const SSR_ORER: u8 = 1 << 5;
 pub const SSR_RDRF: u8 = 1 << 6;
 pub const SSR_TDRE: u8 = 1 << 7;
 
+/// What the board writes back to SSR to clear a line error: the status it
+/// read with the three error flags off and every other bit as it was.  It is
+/// here, not in the register implementation, so the host tests can check it.
+pub const fn status_without_errors(status: u8) -> u8 {
+    status & !(SSR_PER | SSR_FER | SSR_ORER)
+}
+
 /// Wait for a received byte. A line error is reported (and its flag
 /// cleared) before a byte is taken:
 ///
@@ -315,7 +322,7 @@ pub const fn is_supported_config(config: UartConfig) -> bool {
 mod registers {
     use core::ptr::{read_volatile, write_volatile};
 
-    use super::{SciRegisters, SSR_FER, SSR_ORER, SSR_PER};
+    use super::{status_without_errors, SciRegisters};
 
     const MSTPCRB: *mut u32 = 0x4004_7000 as *mut u32;
     const SCI9_BASE: usize = 0x4007_0120;
@@ -351,7 +358,7 @@ mod registers {
             unsafe { read_volatile(SCI9_SSR) }
         }
         fn clear_errors(&mut self, status: u8) {
-            unsafe { write_volatile(SCI9_SSR, status & !(SSR_PER | SSR_FER | SSR_ORER)) }
+            unsafe { write_volatile(SCI9_SSR, status_without_errors(status)) }
         }
         fn read_data(&mut self) -> u8 {
             unsafe { read_volatile(SCI9_RDR) }
@@ -377,10 +384,7 @@ mod registers {
         write_volatile(SCI9_SEMR, 0);
         write_volatile(SCI9_MDDR, 0);
         write_volatile(SCI9_BRR, 12);
-        write_volatile(
-            SCI9_SSR,
-            read_volatile(SCI9_SSR) & !(SSR_PER | SSR_FER | SSR_ORER),
-        );
+        write_volatile(SCI9_SSR, status_without_errors(read_volatile(SCI9_SSR)));
         write_volatile(SCI9_SCR, SCR_TE_RE);
     }
 
