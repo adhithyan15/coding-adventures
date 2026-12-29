@@ -248,8 +248,11 @@ core contract; no additional dialect parity is claimed.
 
 In an otherwise well-formed source, a count of zero is refused as
 `UnsupportedSemantics`, a leading zero as `Syntax`, and a count above the limit
-as `AnalysisLimit`. Unterminated quotes and unbalanced or nested braces are
-`Syntax`.
+as `AnalysisLimit`. In a source the parser rejects, such a count is `Syntax` only
+when it directly follows `{`; otherwise the refusal is `NotImplemented`, as for
+`U+0041` or `::0`. Unterminated quotes are `Syntax`. Unbalanced or nested braces
+are `Syntax` within the five-token ceiling (four terminals plus end of input)
+and when no second count is met first; otherwise they are `NotImplemented`.
 
 Retained official observations cover 48 sources, 84 child invocations, 282 text
 observations and 846 scope cells. Of those sources, 36 are eligible here and 12

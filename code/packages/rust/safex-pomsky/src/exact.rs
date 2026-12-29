@@ -342,6 +342,16 @@ fn parse_with_storage(
         return Err(broken());
     }
     let mut tokens = snapshot.into_tokens();
+    // A number is only known to be a botched repeat count when it directly
+    // follows `{`. Anywhere else it may belong to syntax this profile does not
+    // read: in `U+0041` or `::0` the digits follow `+` or `:`. Calling those
+    // malformed would make the category depend on the number's spelling, since
+    // `U+41` and `::1` have no refused count and are simply unimplemented.
+    let count_after_brace = defect.as_ref().is_some_and(|(i, _)| {
+        i.checked_sub(1)
+            .and_then(|before| tokens.get(before))
+            .is_some_and(|t| kind(t, "LBRACE"))
+    });
     // A refused count may be arbitrarily long, so the parser must not copy it.
     // Its kind alone decides whether the source around it is well formed.
     if let Some((i, _)) = &defect {
@@ -355,7 +365,7 @@ fn parse_with_storage(
         Err(e) => {
             let category = if e.is_depth_exceeded() {
                 Category::AnalysisLimit
-            } else if defect.is_some() {
+            } else if count_after_brace {
                 Category::Syntax
             } else {
                 Category::NotImplemented

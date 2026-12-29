@@ -605,6 +605,15 @@ fn malformed_source_is_never_reported_as_an_internal_stage_refusal() {
             "{source:?}"
         );
     }
+    // A second count is refused where it is met, before the brace balance is
+    // known, just as the token ceiling is.
+    for source in ["{1 2", "1 2}"] {
+        assert_eq!(
+            refusal(source, &options).category,
+            Category::NotImplemented,
+            "{source:?}"
+        );
+    }
     // Unbalanced or nested braces. No caller limit could admit these.
     for source in [
         "'a'{2", "'a'}2{", "'a'2}", "'a'{{2", "'a'{{{", "{{", "{{}}", "'a'{257",
@@ -705,10 +714,18 @@ fn a_count_is_classified_only_inside_a_well_formed_source() {
             "{source:?}: {category:?}"
         );
     }
-    for source in ["0", "257", "1000", "'a' 0", "'a' 257", "{0}"] {
+    // Only a number that directly follows `{` is a botched repeat count.
+    for source in ["{0}", "{257}", "{02}", "x{1000}", "'a'{257"] {
         assert_eq!(
             refusal(source, &options).category,
             Category::Syntax,
+            "{source:?}"
+        );
+    }
+    for source in ["0", "257", "1000", "02", "'a' 0", "'a' 257", "0{'a'}"] {
+        assert_eq!(
+            refusal(source, &options).category,
+            Category::NotImplemented,
             "{source:?}"
         );
     }
@@ -717,6 +734,23 @@ fn a_count_is_classified_only_inside_a_well_formed_source() {
     let error = refusal(&long, &options);
     assert_eq!(error.category, Category::AnalysisLimit);
     assert_eq!(error.span, 4..4100);
+}
+
+/// Pomsky code points and group references hold numbers that are not repeat
+/// counts. Zero-led or large spellings must be refused in the same category as
+/// small ones: the difference between them is not a syntax error.
+#[test]
+fn a_number_outside_a_brace_does_not_change_the_category() {
+    let options = ExactLiteralOptions::default();
+    for source in [
+        "U+41", "U+0041", "U+300", "U+12345", "::0", "::1", "::257", "::02",
+    ] {
+        assert_eq!(
+            refusal(source, &options).category,
+            Category::NotImplemented,
+            "{source:?}"
+        );
+    }
 }
 
 /// The smallest value of one ledger that admits `source`; one less must be an
