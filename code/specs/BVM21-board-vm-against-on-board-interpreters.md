@@ -240,6 +240,14 @@ from saving the edit to the first correct trace: `#X`, upload the edited
 module through the interpreter's own file transfer (raw REPL), soft reset,
 `#T 1`.
 
+### Four more engines (design)
+
+[BVM21a](BVM21a-four-more-engines.md) designs the same comparison for Lua
+5.4, Berry, JerryScript and AtomVM: which boards each supports, how each
+is embedded, how each gets exact 32-bit results, and the check that
+refuses a row whose run differs from Board VM's. Nothing in it is built
+or measured yet.
+
 ## Workloads
 
 `mix`, `toggle` and `pulse` exactly as BVM20, written idiomatically in each
