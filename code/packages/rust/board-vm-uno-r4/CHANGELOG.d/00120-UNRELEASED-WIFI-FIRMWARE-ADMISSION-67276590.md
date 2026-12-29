@@ -1,3 +1,5 @@
+## Unreleased: wifi firmware admission
+
 ### Added
 
 - `wifi_firmware`: what the Uno R4 WiFi firmware allows beyond the pin
