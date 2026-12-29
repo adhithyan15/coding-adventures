@@ -97,8 +97,10 @@
         "fields": {"$ref": "#/$defs/params"},
         "retried": {"const": ["board_refused", "not_ready", "malformed_reading", "reading_out_of_range"]}, "max_total_ms": {"const": 10000},
         "read_must_be_idempotent": {"const": true}, "not_declared_idempotent": {"const": "config"},
-        "idempotent_declaration": {"type": "object", "required": ["name", "omitted_means", "spelling", "not_in"], "additionalProperties": false, "properties": {
-          "name": {"const": "idempotent"}, "omitted_means": {"const": false}, "spelling": {"$ref": "#/$defs/spellings"}, "not_in": {"const": ["awk"]}}},
+        "idempotent_declaration": {"type": "object", "required": ["name", "omitted_means", "declared_by", "not_a_boolean", "covers_partial_read", "inherited_when_read_is_overridden", "packages_test", "spelling", "not_in"], "additionalProperties": false, "properties": {
+          "name": {"const": "idempotent"}, "omitted_means": {"const": false}, "declared_by": {"const": true}, "not_a_boolean": {"const": "config"},
+          "covers_partial_read": {"const": true}, "inherited_when_read_is_overridden": {"const": false},
+          "packages_test": {"const": ["\"false\"", "0", "a subclass that overrides read"]}, "spelling": {"$ref": "#/$defs/spellings"}, "not_in": {"const": ["awk"]}}},
         "order": {"const": ["after_fault", "backoff", "read"]},
         "over_limit": {"const": "config"}, "on_actuator": {"const": "config"}}}}},
     "schedule": {"type": "object", "additionalProperties": false,

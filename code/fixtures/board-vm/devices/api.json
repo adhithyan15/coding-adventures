@@ -419,6 +419,11 @@
       "idempotent_declaration": {
         "name": "idempotent",
         "omitted_means": false,
+        "declared_by": true,
+        "not_a_boolean": "config",
+        "covers_partial_read": true,
+        "inherited_when_read_is_overridden": false,
+        "packages_test": ["\"false\"", "0", "a subclass that overrides read"],
         "spelling": [
           {"language": "python", "text": "idempotent = True"},
           {"language": "ruby", "text": "def idempotent? = true"},
@@ -781,6 +786,10 @@
     {"case": "A boolean, a string or a fraction for an integer option", "errors": ["config"]},
     {"case": "A PWM brightness whose duty rounds to zero at the board's PWM resolution", "errors": ["config"]},
     {"case": "retry on a user driver that has not declared its read idempotent", "errors": ["config"]},
+    {
+      "case": "A user driver whose idempotent is \"false\", 0 or anything but a boolean; retry on a subclass that overrides read and does not declare again",
+      "errors": ["config"]
+    },
     {"case": "led (device or rule output) with no load", "errors": ["config"]},
     {"case": "i2c on an unclaimed name; raw on or asm without raw authority; raw authority on a network or shared endpoint", "errors": ["config"]},
     {"case": "An unknown word or label in the user's own asm, under raw authority", "errors": ["config"]},

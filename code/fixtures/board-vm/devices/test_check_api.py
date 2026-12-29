@@ -305,6 +305,15 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
         d["devices"], "lsm6dsox").update(not_kinds=["Accelerometer"])),
     ("I11", "a device excluded from a kind nobody has", lambda d: pick(
         d["devices"], "lsm6dsox").update(not_kinds=["Barometer"])),
+    ("schema", "a truthy non-boolean accepted as idempotent", lambda d: d["system"][
+        "retry"]["idempotent_declaration"].update(not_a_boolean="closed")),
+    ("schema", "a subclass inheriting a declaration for a read it replaced",
+     lambda d: d["system"]["retry"]["idempotent_declaration"].update(
+         inherited_when_read_is_overridden=True)),
+    ("schema", "idempotent not covering a partial read", lambda d: d["system"][
+        "retry"]["idempotent_declaration"].update(covers_partial_read=False)),
+    ("schema", "the packages not testing a truthy non-boolean", lambda d: d["system"][
+        "retry"]["idempotent_declaration"]["packages_test"].pop(0)),
     ("schema", "a retried error that does not exist",
      lambda d: d["system"]["retry"]["retried"].append("oops")),
     ("I12", "an error field promised but not listed",
@@ -849,6 +858,10 @@ class FailsClosed(unittest.TestCase):
             "When the LED is not open each **raises**",
             "verbs `device`, `read`, `set`, `output_state`,",
             "**AWK has no declaration**",
+            "**Only the boolean `true` declares it.**",
+            "**Any other value is `config`**",
+            "**includes a re-run after a partial read**",
+            "**A driver that overrides `read` does not inherit the declaration.**",
             "library **first sends one best-effort `RESET_VM`**",
             "**Lua 5.3 or later**",
             'allowed **only with `load="indicator"`**',
@@ -869,6 +882,17 @@ class FailsClosed(unittest.TestCase):
                     lambda spec, old=old: spec.replace(old, f"{old} ({old})")
                 )
                 self.assertTrue(any("exactly once, not 2" in p for p in found), found)
+
+    def test_what_the_packages_must_test_about_idempotent(self) -> None:
+        for old, new in (
+            ('tests the values `"false"` and `0`', 'tests the values `"no"` and `0`'),
+            ("Each language package tests the values", "A package may test the values"),
+        ):
+            with self.subTest(new):
+                found = self.spec_problems_after(
+                    lambda spec, a=old, b=new: spec.replace(a, b)
+                )
+                self.assertTrue(any(p.startswith("spec:") for p in found), found)
 
     def test_a_section_that_is_gone_or_doubled(self) -> None:
         for heading in ("#### PWM LEDs", "## Open questions for the owner"):

@@ -228,7 +228,7 @@ ERROR_REFS = {
     "missing_channel", "same_names", "wrong_suffix", "bool_channel",
     "unlisted_channel", "other_unit_or_scale", "forever_in_foreground",
     "before_open", "after_close", "then", "reset_fails", "session_kinds_are",
-    "board_codes_are",
+    "board_codes_are", "number_exhausted", "not_a_boolean",
 }  # fmt: skip
 
 # Keys whose value is a *list* of error kinds.
@@ -1331,6 +1331,17 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         f"verbs `device`, `read`, `set`, `{state['session_verb']}`,",
     )
     said_once("### Composition", "**AWK has no declaration**")
+    # The idempotence declaration: what counts, and what does not carry over.
+    declaration = retry["idempotent_declaration"]
+    said_once("### Composition", "**Only the boolean `true` declares it.**")
+    said_once(
+        "### Composition", f"**Any other value is `{declaration['not_a_boolean']}`**"
+    )
+    said_once("### Composition", "**includes a re-run after a partial read**")
+    said_once(
+        "### Composition",
+        "**A driver that overrides `read` does not inherit the declaration.**",
+    )
     said_once("## 5. Errors", "library **first sends one best-effort `RESET_VM`**")
 
     # Strings that are decisions.  Each is compared with the spec's own
@@ -1422,6 +1433,15 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         f"{d['name']} {kind}" for d in doc["devices"] for kind in d.get("not_kinds", [])
     }
     compare("excluded device kind", found, wanted)
+
+    tested = only(
+        "what each package tests about the declaration",
+        r"Each language package tests the values (.*?) and the subclass that overrides",
+        part("### Composition"),
+    )
+    values = _ticked(tested.group(1))[:2] if tested else []
+    if [*values, "a subclass that overrides read"] != declaration["packages_test"]:
+        problems.append("spec: what the packages test about idempotent disagrees")
 
     # The indicator-only rule for a safe state of "on".
     safe = doc["actuator"]["safe"]

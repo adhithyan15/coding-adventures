@@ -684,7 +684,9 @@ second read can cure is retried: `board_refused`, `not_ready`,
 other kind ends the read at once. `retry` on an actuator is `config`.
 
 A retried read must be **idempotent**: running it twice must leave the part
-as running it once would. The built-in sensors' reads are (a forced
+as running it once would. That **includes a re-run after a partial read**: the
+failed attempt may have stopped after any of its steps, so the read must be
+safe to start again from each of them, not only after a complete one. The built-in sensors' reads are (a forced
 measurement, or a plain register read with nothing that clears on read). A
 user's driver is retried only if it declares its read idempotent; otherwise
 `retry` on it is `config`. The declaration is a property of the driver named
@@ -699,7 +701,22 @@ user's driver is retried only if it declares its read idempotent; otherwise
 | Lua | `idempotent = true` |
 
 These are a class attribute, a method, a callback and a field of the driver
-table. **AWK has no declaration**: an AWK program's own driver is a function
+table.
+
+- **Only the boolean `true` declares it.** The boolean `false`, or no
+  declaration, means not retried. **Any other value is `config`** when the
+  device is added, with or without `retry`: the string `"false"`, the number
+  `0` and `nil` are truthy or falsy in different ways in different
+  languages, and a declaration about what may be done twice to hardware must
+  not depend on that.
+- **A driver that overrides `read` does not inherit the declaration.** It
+  belongs to the code of one `read`. A subclass (or a Lua table that inherits
+  through a metatable) that defines its own `read` is undeclared until it
+  says `true` itself; one that keeps the parent's `read` keeps the parent's
+  declaration.
+- Each language package tests the values `"false"` and `0` (both `config`)
+  and the subclass that overrides `read` (`retry` on it is `config`).
+ **AWK has no declaration**: an AWK program's own driver is a function
 its loop calls, the session schedules only the built-in drivers, and so
 `retry` never applies to it. The order after a failed read is fixed: first the
 `RESET_VM` and the [after-a-fault](#after-a-fault) handling of §5, then the
@@ -1379,6 +1396,7 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | A boolean, a string or a fraction for an integer option | `config`; nothing sent |
 | A PWM brightness whose duty rounds to zero at the board's PWM resolution | `config`; nothing sent |
 | `retry` on a user driver that has not declared its read idempotent | `config`; nothing sent |
+| A user driver whose `idempotent` is `"false"`, `0` or anything but a boolean; `retry` on a subclass that overrides `read` and does not declare again | `config`; nothing sent |
 | `led` (device or rule output) with no `load` | `config`, naming `indicator` and `power`; nothing sent |
 | `i2c` on an unclaimed name; `raw on` or `asm` without raw authority; raw authority on a network or shared endpoint | `config`; nothing sent |
 | An unknown word or label in the user's own `asm`, under raw authority | `config`, never reported as a library defect; nothing sent |

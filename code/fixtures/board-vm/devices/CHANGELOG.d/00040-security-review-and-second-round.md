@@ -45,3 +45,7 @@
 - `not_kinds` on a device records what it must not be (`lsm6dsox` is not a
   `Thermometer`), so removing that sentence from the spec fails.
 - Every backticked word of a PWM duty cell is compared, not only the first.
+- The idempotence declaration is strict: only the boolean `true` declares
+  it, any non-boolean value is `config`, it covers a re-run after a partial
+  read, and a driver that overrides `read` does not inherit it. The contract
+  lists what each language package must test (`"false"`, `0`, the subclass).
