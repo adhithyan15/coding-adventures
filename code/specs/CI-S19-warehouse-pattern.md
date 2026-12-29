@@ -576,7 +576,8 @@ cannot loosen a gate this spec defines. Agreed on 2026-12-26:
   ghost, holds no runner and is not counted);
 - at least one run in progress;
 - no PR the coordinator opened still has queued checks;
-- one PR per 20-minute tick;
+- one PR per 20-minute UTC tick, beginning at :00, :20 and :40;
+- a same-turn correction does not consume another tick;
 - anything that cannot be read means closed.
 
 For now the coordinator also opens nothing while 50 or more PRs are open
@@ -607,12 +608,13 @@ coordinator PR already in CI, or another candidate in the plan, wait for that
 work. This checks declared dependencies and Git merge behavior. Authors still
 record dependencies that Git cannot see.
 
-Apply the issue's capacity and hourly rules before selecting the next release.
+Apply the issue's capacity and 20-minute UTC tick rules before selecting the next
+release.
 A PR waiting for CI results can coexist with independently eligible releases
 when it has no queued checks. A caller can put a verified repair first with
 `--main-fix BRANCH@SHA`. The planner must confirm a CI failure for the current
 `main` commit and apply the same head, dependency, conflict and capacity checks
-to the repair. Before returning a release, read the current slot, owner queue,
+to the repair. Before returning a release, read the current tick, owner queue,
 open PR heads, and capacity again. Immediately before opening the PR, the
 coordinator must recheck the current slot, gate, main SHA and reviewed branch
 head. A read failure leaves the gate closed. The planner performs no GitHub
