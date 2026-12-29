@@ -564,6 +564,8 @@ pub(crate) enum AfterCall {
 mod tests {
     extern crate std;
 
+    #[cfg(not(feature = "fast-form"))]
+    use super::{Dispatch, DISPATCH_FORM};
     use super::{DISPATCH_SOURCE_HASH, FAST_SOURCE_HASH};
     use std::vec::Vec;
 
@@ -619,6 +621,14 @@ mod tests {
         ]);
         assert_eq!(regions, 5);
         assert_eq!(hash, FAST_SOURCE_HASH, "{hash:#x}; see FAST_SOURCE_HASH");
+    }
+
+    /// The other half of the fast suite's check: a build without the fast form
+    /// names the stack interpreter, written out rather than worked out.
+    #[cfg(not(feature = "fast-form"))]
+    #[test]
+    fn a_build_without_the_fast_form_says_so() {
+        assert_eq!(DISPATCH_FORM.dispatch, Dispatch::Interpreter1);
     }
 
     #[test]
