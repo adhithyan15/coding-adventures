@@ -506,6 +506,15 @@ graphs and isolates are bipartite; a self-loop is not. Weights do not affect
 two-colorability. The C++ implementation uses an iterative queue and returns
 false on a loop or an edge between equally colored vertices.
 
+### `articulation_points(graph) → List[T]`
+
+A vertex is an articulation point when removing it and its incident edges
+increases the original connected-component count. This includes disconnected
+graphs; removing an isolate decreases the count, and loops do not create cut
+vertices. The C++ query returns sorted node IDs. Its iterative low-link walk
+uses `children > 1` at a DFS root and `low(child) >= discovery(parent)` at a
+non-root, without recursion proportional to path depth.
+
 ### `has_cycle(graph) → bool`
 
 An undirected graph has a cycle if DFS finds a "back edge" — an edge to a node already
@@ -802,6 +811,9 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
 - is_bipartite: include empty and isolated graphs, self-loops, odd/even cycles,
   disconnected components, weights that do not alter the result, exhaustive
   small color assignments, and an independent parity-constraint oracle.
+- articulation_points: include DFS roots with zero, one, and multiple children,
+  a non-root equality-threshold case, loops, disconnected components, sorted
+  results, and an independent vertex-removal component-count oracle.
 - vertex_connectivity: return zero for empty/singleton or disconnected graphs;
   otherwise return the minimum number of non-endpoint vertices whose removal
   separates a surviving pair. Complete graphs return V-1 (including K2=1).
