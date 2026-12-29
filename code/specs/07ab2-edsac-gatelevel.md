@@ -97,6 +97,54 @@ current order available to retry and preserves side effects from earlier
 successful steps. Invalid transport, tape replacement, and snapshot restore
 leave the entire current state intact.
 
+One terminal-output overflow schedule proves these are distinct public
+rollback boundaries. Install short orders O 101 (`0x90ca`), I 100 (`0x80c8`),
+and O 102 (`0x90cc`) at sequence locations 1021–1023; provide tape byte
+`0x15`; and seed cells 100–102 with `0x00100`, `0x1b000`, and `0x0e000`.
+The last O first prepares output code `0x0e`, then reports
+`SequenceControlOverflow` because its sequential successor is outside the
+store. From a fresh full image, `run(3)` rolls back both successful-prefix
+effects and the failed O, including tape consumption, cell 100, and output.
+From a second fresh image, two successful `step()` calls commit O 101 and I
+100; the failed final `step()` leaves that prefix intact, including exactly one
+output code `0x1b`, last-output `0x1b`, input cursor 1, and cell 100 `0x00115`.
+Neither failed boundary publishes the terminal O's `0x0e`.
+
+Patch only cell 1023 to Z 0 (`0xd000`) in both schedules. Retrying with `run(3)`
+for the first and `run(1)` for the second must halt with the same complete
+literal frame and the same three successful traces: O 101, I 100, and Z 0.
+The regression compares both `EdsacSimulator` and `EdsacGateLevel` with
+independent literal frames and trace values. A negative control that changes
+only `last_output` to `0x0e` must be rejected at that field. This is a finite
+software sequence-control fault and recovery check, not a hardware claim.
+
+A reset-after-fault schedule exercises the lifecycle boundary after committed
+host-visible I/O. Reuse the terminal fixture's public O 101 (`0x90ca`) and I
+100 (`0x80c8`) orders at 1021 and 1022, then require
+`SequenceControlOverflow` from `step()` at 1023. The preserved committed frame
+is memory[100]=`0x00115`, SCR 1023, input cursor 1, output `[0x1b]`,
+last-output `0x1b`, order tank `0x80c8`, multiplicand `[0x0040, 0, 0]`, and
+loaded extent 1021/3. Check this same typed error and complete frame on both
+the functional and gate simulators.
+
+Call public `reset()` on each simulator and compare every field with an
+independently constructed power-on frame: zero memory and registers, SCR zero,
+short multiplicand length, empty tape and output, input cursor zero,
+last-output zero, not halted, and loaded extent 0/0. Load the new literal
+three-word image `[0x80c8, 0x90ca, 0xd000]` at origin zero, set tape `[0x07]`,
+and seed memory[101]=`0x0e000`. Running exactly three orders must produce
+literal traces `(0→1, 0x80c8, I 100F, 0x07)`,
+`(1→2, 0x90ca, O 101F, 0x0e)`, and `(2→3, 0xd000, Z 0F, no I/O)` on both
+implementations. Independently construct the full final frame: only those
+three program words, memory[100]=7, memory[101]=`0x0e000`, SCR 3, order tank
+`0xd000`, zero accumulator/multiplier, multiplicand `[0x2032, 0, 0]` with
+short length, tape `[0x07]` at cursor 1, output `[0x0e]`, last-output `0x0e`,
+halted, and loaded extent 0/3. This exact state demonstrates that neither the
+old tape cursor nor old output prefix survives reset. A negative control that
+adds stale output `0x1b` to the independent final frame must be rejected at
+the `output` field. This is another finite in-process recovery test and does
+not add production hooks or claim physical I/O behavior.
+
 A deterministic recovery scenario uses a small synthetic input/output program.
 It tries malformed inputs at instruction boundaries, exhausts a run budget
 after speculative tape and teleprinter effects, and retries a tape read after
@@ -120,3 +168,49 @@ physical hardware or arbitrary host-adapter fault coverage.
 
 Debug and release tests, Clippy and rustdoc with warnings denied, the package
 BUILD recipe, and at least 80% line coverage must pass.
+
+## Paired full-step T/U store frames
+
+Add a bounded acceptance test for the T and U store orders in both the
+functional and gate-level simulators. Cross opcode T/U, F/D length, encoded
+addresses 0, 1, 510, 511, 1022, and 1023, and four unsigned 71-bit
+accumulator values: 1, 2^53, 2^70 + 2^36 + 1, and 2^71 - 1. This is exactly
+96 paired cases (24 for each opcode/length pair), each restoring a literal
+full frame with a two-word loaded extent at origin 17 and stepping once.
+Place each literal raw order `4096*opcode +
+2*address + length_bit` at memory[17]. Fill all 1024 memory cells with
+distinct legal sentinels before replacing memory[17] with that order. Seed
+nonzero multiplier and order tank, a padded multiplicand, the opposite old
+multiplicand length, a partially consumed input tape, and output with a
+matching last-output value.
+
+The independent oracle must construct the complete expected initial and
+post-step `EdsacState` frames from literals, not by calling an instruction
+encoder or by treating simulator agreement as the expected result. Represent
+the accumulator as five big-endian 15-bit digits of `A << 4`. The operand
+loaded before a store is derived from the old memory: F/short uses the
+addressed cell's low 17 bits shifted left 18; D/long reads the aligned even
+cell as junior and its odd neighbor as senior, then forms `(senior << 18) +
+junior`. The shared numeric value is shifted left 10 to form the expected
+three-digit multiplicand with the instruction's new length. T clears all five
+accumulator digits after storing; U preserves all five.
+
+F writes the high 17 bits of A (`A >> 54`) to the entire addressed cell,
+including clearing the even cell's former bit 17. D writes the low 18 bits
+of `A >> 36` to the aligned even/junior cell and `A >> 54` to its odd/senior
+neighbor, including when the encoded address is odd. The full expected frame
+must account for all memory cells and registers, SCR 18, the raw order tank,
+halted state, loaded extent, input and cursor, output, and last-output. Check
+all nine trace fields literally: PC 17 to 18, raw order, opcode, encoded
+address, length, mnemonic, description (for example `U 1023D`), and no I/O.
+
+Include three independent negative controls with named case diagnostics. For
+U 1023D with A=2^53, the correct even/odd pair is `(0x20000, 0)`; retaining
+the prior even value must be rejected specifically at memory[1022], even
+when both implementations agree and traces are correct. Replacing the
+pre-write multiplicand with one derived from post-write memory must fail at
+`multiplicand`. Clearing U's discarded low accumulator tail for A=1 must fail
+at `accumulator`. These controls establish oracle sensitivity, not additional
+simulator features. The matrix is exhaustive only for the stated cross
+product and one-step state contract; it makes no claim about arbitrary
+programs or physical hardware.

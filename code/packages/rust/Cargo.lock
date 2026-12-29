@@ -3337,6 +3337,7 @@ version = "0.1.0"
 dependencies = [
  "grammar-tools",
  "lexer",
+ "regex",
 ]
 
 [[package]]
@@ -8040,11 +8041,12 @@ dependencies = [
 
 [[package]]
 name = "hnl-bricks-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
 ]
 
@@ -8113,9 +8115,13 @@ dependencies = [
 name = "html-to-layout"
 version = "0.7.0"
 dependencies = [
+ "bit-blaster",
  "browser-form-controls",
+ "cdcl-sat",
+ "coding-adventures-css-lexer",
  "coding-adventures-css-parser",
  "coding-adventures-html-parser",
+ "drat-check",
  "layout-backgrounds",
  "layout-block",
  "layout-controls",
@@ -8609,7 +8615,9 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_aes",
  "coding_adventures_ct_compare",
+ "coding_adventures_zeroize",
  "ieee802154-core",
+ "ieee802154-security",
 ]
 
 [[package]]
@@ -8785,6 +8793,10 @@ dependencies = [
 name = "image-codec-jpeg"
 version = "0.1.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_test_bootstrap",
+ "drat-check",
  "dsp-dct",
  "pixel-container",
 ]
@@ -9011,6 +9023,15 @@ dependencies = [
  "hnl-builder",
  "ingot4-netlist",
  "intel4004-simulator",
+]
+
+[[package]]
+name = "ingot8-isa"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "ingot8-isa-table-check",
 ]
 
 [[package]]
@@ -13199,6 +13220,8 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
+ "regex",
+ "safex-vm",
  "serde_json",
 ]
 
@@ -13209,6 +13232,18 @@ dependencies = [
  "coding_adventures_test_bootstrap",
  "regex",
  "safex-vm",
+]
+
+[[package]]
+name = "safex-rosie"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "safex-vm",
+ "serde_json",
 ]
 
 [[package]]

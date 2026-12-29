@@ -2,7 +2,7 @@
 
 **Status:** Draft. A catalogue and a set of rules; no code, no crate and no
 generated document is added by this spec. Every pool row below is **queued**
-(track C of [the backlog](VOS-BACKLOG.md)) except `sched`, whose contract
+(track C of [the backlog](https://github.com/adhithyan15/coding-adventures/issues/23434)) except `sched`, whose contract
 exists (VOS10) and whose first implementation is in review (VOS-011). Sizes
 marked "arithmetic" are binder products worked out from widths and have **not
 been run**.
@@ -1555,7 +1555,8 @@ the internal `negctl` row.
 empty list, never an empty id, and every excuse carries a `reason` that is a backlog row
 (`VOS-D` and three digits) which **must be the first cell of exactly one row of `code/specs/VOS-BACKLOG.md`
 whose status cell begins `open` or `queued`** (an allowlist: `resolved`, `withdrawn`,
-`done in ...` and the rest are closed): an excuse is traceable and expires when its row is closed (the control must then
+`done in ...` and the rest are closed; since 2026-12-26 that file is a stub with no rows, so no
+excuse is accepted until the check reads [issues](https://github.com/adhithyan15/coding-adventures/issues/23529)): an excuse is traceable and expires when its row is closed (the control must then
 pass). `gen-build` writes `warrant/check_evidence.sh` from the list
 (it requires exit status 1, at least one `ok`, and exactly those ids failing).
 `check-component` requires the script byte-equal to the generated one, and refuses a
@@ -2136,7 +2137,7 @@ The owner chose serial execution. Parallel work on the same toolchain (the
 evidence generator, `vos-link`, the build tool) is what produced the stale-base
 conflicts of earlier PRs, and the pool multiplies the number of PRs by about
 ten. So the queue is explicit, one item at a time, and the backlog carries it
-as the "Priority order" section ([VOS-BACKLOG](VOS-BACKLOG.md)).
+as the "Priority order" section of the [VOS epic](https://github.com/adhithyan15/coding-adventures/issues/23434).
 
 **In flight first** (not renumbered here): VOS-033 (document generation, done)
 and VOS-011 (`vos-sched-fp-bitmap`, in review). Everything below starts after
@@ -2471,5 +2472,5 @@ the #19529 CI fixes, D077 and D078 from its security review).
   obligation kinds, decomposition, certificates, the capacity numbers.
 * [EMU00](EMU00-emulator-framework.md) sections 8 and 12: untrusted input
   bounds and the crate plan.
-* The delivery backlog, [VOS-BACKLOG](VOS-BACKLOG.md): the queue and every
-  `VOS-D` row cited above.
+* The delivery backlog: the queue in the [VOS epic](https://github.com/adhithyan15/coding-adventures/issues/23434) and every
+  `VOS-D` row cited above ([last full table](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md)).
