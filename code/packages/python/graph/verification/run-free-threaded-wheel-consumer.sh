@@ -41,12 +41,26 @@ assert free_threaded_build == 1, free_threaded_build
 assert gil_enabled is False, gil_enabled
 assert site_packages in module_path.parents, (site_packages, module_path)
 
-owner = ConcurrentGraph(GraphRepr.ADJACENCY_MATRIX)
-owner.add_edge("left", "right", 0.0)
-snapshot = owner.snapshot()
-assert snapshot.has_edge("left", "right")
-assert snapshot.edges() == frozenset({("left", "right", 0.0)})
-assert snapshot.neighbors("left") == frozenset({"right"})
+for repr in (GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX):
+    owner = ConcurrentGraph(repr)
+    owner.add_edge("left", "right", 0.0)
+    owner.add_edge("left", "left", 2.0)
+    assert owner.neighbors("left") == frozenset({"left", "right"})
+    assert owner.neighbors_weighted("left") == {"left": 2.0, "right": 0.0}
+    assert owner.degree("left") == 2
+    detached = owner.neighbors_weighted("left")
+    detached["right"] = 99.0
+    assert owner.neighbors_weighted("left")["right"] == 0.0
+    try:
+        owner.degree("missing")
+    except KeyError as error:
+        assert error.args == ("missing",)
+    else:
+        raise AssertionError("missing-node error")
+    snapshot = owner.snapshot()
+    assert snapshot.has_edge("left", "right")
+    assert snapshot.edges() == frozenset({("left", "left", 2.0), ("left", "right", 0.0)})
+    assert snapshot.neighbors("left") == frozenset({"left", "right"})
 assert sys._is_gil_enabled() is False
 print(f"PASS non-editable wheel consumer: {module_path}")
 PY

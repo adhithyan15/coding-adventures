@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import cast
 
 import pytest
+from coding_adventures_test_bootstrap import FuzzOptions, fuzz_function
 
 from graph import ConcurrentGraph, Graph, GraphRepr
 
@@ -100,6 +101,20 @@ class SequentialSpec:
             if key not in self.edges:
                 raise KeyError(key)
             return self.edges[key][0]
+        if call.name in ("neighbors", "neighbors_weighted", "degree"):
+            node = str(args[0])
+            if node not in self.nodes:
+                raise KeyError(node)
+            weighted = {
+                right if left == node else left: weight
+                for (left, right), (weight, _) in self.edges.items()
+                if left == node or right == node
+            }
+            if call.name == "neighbors":
+                return frozenset(weighted)
+            if call.name == "neighbors_weighted":
+                return weighted
+            return len(weighted)
         if call.name == "snapshot":
             return self.snapshot()
         raise AssertionError(f"unknown call: {call.name}")
@@ -129,6 +144,12 @@ def _invoke(owner: ConcurrentGraph, call: Call) -> object:
         return owner.has_edge(str(args[0]), str(args[1]))
     if call.name == "edge_weight":
         return owner.edge_weight(str(args[0]), str(args[1]))
+    if call.name == "neighbors":
+        return owner.neighbors(str(args[0]))
+    if call.name == "neighbors_weighted":
+        return owner.neighbors_weighted(str(args[0]))
+    if call.name == "degree":
+        return owner.degree(str(args[0]))
     if call.name == "snapshot":
         return _snapshot_state(owner.snapshot())
     raise AssertionError(f"unknown call: {call.name}")
@@ -340,6 +361,156 @@ def test_staggered_history_enforces_response_before_invocation(
     impossible = [
         insert,
         Record(read.call, read.invocation, read.response, ("value", False)),
+    ]
+    assert _linearizable(impossible, final_state, respect_realtime=False)
+    assert not _linearizable(impossible, final_state)
+
+
+def _accept_adjacency_outcome(
+    outcome: Outcome, model: SequentialSpec, call: Call
+) -> bool:
+    return outcome == _model_outcome(model, call)
+
+
+def _invoke_outcome(owner: ConcurrentGraph, call: Call) -> Outcome:
+    return _outcome(lambda: _invoke(owner, call))
+
+
+def _adjacency_reads_match_model(
+    owner: ConcurrentGraph, model: SequentialSpec, nodes: tuple[str, ...]
+) -> bool:
+    for node in nodes:
+        for name in ("neighbors", "neighbors_weighted", "degree"):
+            call = Call(name, (node,))
+            if not _accept_adjacency_outcome(_invoke_outcome(owner, call), model, call):
+                return False
+    return True
+
+
+@pytest.mark.parametrize("repr", REPRS)
+def test_adjacency_reads_finite_independent_model(repr: GraphRepr) -> None:
+    nodes = ("z", "", "a\x00b")
+    for state in range(729):  # 3^6 unordered node pairs, including loops.
+        owner = ConcurrentGraph(repr)
+        model = SequentialSpec()
+        for node in nodes:
+            call = Call("add_node", (node,))
+            assert _accept_adjacency_outcome(
+                _invoke_outcome(owner, call),
+                model,
+                call,
+            )
+        remaining = state
+        for i, left in enumerate(nodes):
+            for right in nodes[i:]:
+                choice = remaining % 3
+                remaining //= 3
+                if choice:
+                    call = Call(
+                        "add_edge", (left, right, float((0, 2)[choice - 1]), "")
+                    )
+                    assert _accept_adjacency_outcome(
+                        _invoke_outcome(owner, call),
+                        model,
+                        call,
+                    )
+        assert _adjacency_reads_match_model(owner, model, (*nodes, "missing"))
+
+
+def _replay_adjacency_reads(data: bytes) -> None:
+    nodes = ("", "z", "a\x00b", "é")
+    for repr in REPRS:
+        owner = ConcurrentGraph(repr)
+        model = SequentialSpec()
+        for action in data[:64]:
+            left = nodes[(action >> 3) % len(nodes)]
+            right = nodes[(action >> 5) % len(nodes)]
+            kind = action % 6
+            if kind == 0:
+                call = Call("add_node", (left,))
+            elif kind == 1:
+                call = Call(
+                    "add_edge", (left, right, float((0, 2, 5)[(action >> 1) % 3]), "")
+                )
+            elif kind == 2:
+                call = Call(
+                    "set_weight", (left, right, float((0, 2, 5)[(action >> 1) % 3]))
+                )
+            elif kind == 3:
+                call = Call("remove_edge", (left, right))
+            elif kind == 4:
+                call = Call("neighbors_weighted", (left,))
+            else:
+                call = Call("degree", (left,))
+            assert _accept_adjacency_outcome(
+                _invoke_outcome(owner, call),
+                model,
+                call,
+            )
+            assert _adjacency_reads_match_model(owner, model, nodes)
+
+
+@pytest.mark.parametrize("seed", [0, 17, 20261229, 0xC0FFEE])
+def test_adjacency_reads_seeded_replay(seed: int) -> None:
+    _replay_adjacency_reads(random.Random(seed).randbytes(64))
+
+
+def test_adjacency_reads_replayable_fuzz_and_model_negatives() -> None:
+    report = fuzz_function(
+        _replay_adjacency_reads,
+        [b"\x01\x12\x23\x34", bytes(range(48))],
+        FuzzOptions(max_iterations=64, seed=20261229, max_input_len=64),
+    )
+    assert report.is_clean
+    assert report.iterations > 0
+
+    owner = ConcurrentGraph()
+    model = SequentialSpec()
+    add = Call("add_edge", ("root", "a", 0.0, ""))
+    assert _outcome(lambda: _invoke(owner, add)) == _model_outcome(model, add)
+    read = Call("neighbors_weighted", ("root",))
+    actual = _outcome(lambda: _invoke(owner, read))
+    assert _accept_adjacency_outcome(actual, model, read)
+    assert not _accept_adjacency_outcome(("value", {}), model, read)
+    change = Call("set_weight", ("root", "a", 5.0))
+    assert _outcome(lambda: _invoke(owner, change)) == _model_outcome(model, change)
+    assert _accept_adjacency_outcome(
+        _outcome(lambda: _invoke(owner, read)), model, read
+    )
+    assert not _accept_adjacency_outcome(actual, model, read)
+
+
+@pytest.mark.parametrize("repr", REPRS)
+@pytest.mark.parametrize("seed", range(16))
+def test_adjacency_mixed_real_time_histories(repr: GraphRepr, seed: int) -> None:
+    owner = ConcurrentGraph(repr)
+    calls = [
+        Call("add_edge", ("a", "b", float(seed % 3), "mixed")),
+        Call("neighbors", ("a",)),
+        Call("neighbors_weighted", ("a",)),
+        Call("degree", ("a",)),
+        Call("snapshot", ()),
+    ]
+    random.Random(seed).shuffle(calls)
+    history = _run_history(owner, calls)
+    assert _linearizable(history, _snapshot_state(owner.snapshot()))
+
+
+@pytest.mark.parametrize("repr", REPRS)
+def test_adjacency_staggered_stale_read_rejected(repr: GraphRepr) -> None:
+    owner = ConcurrentGraph(repr)
+    history = _run_staggered_history(
+        owner,
+        [Call("add_edge", ("a", "b", 0.0, "")), Call("neighbors", ("a",))],
+    )
+    insert = next(record for record in history if record.call.name == "add_edge")
+    read = next(record for record in history if record.call.name == "neighbors")
+    assert insert.response < read.invocation
+    final_state = _snapshot_state(owner.snapshot())
+    assert _linearizable(history, final_state)
+    impossible = [
+        insert,
+        Record(read.call, read.invocation, read.response, ("error", "KeyError")),
     ]
     assert _linearizable(impossible, final_state, respect_realtime=False)
     assert not _linearizable(impossible, final_state)

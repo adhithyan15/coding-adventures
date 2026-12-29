@@ -81,6 +81,12 @@ view = owner.snapshot()
 print(shortest_path(view, "London", "Paris"))
 ```
 
+The owner also provides atomic `neighbors(node)`, `neighbors_weighted(node)`,
+and `degree(node)` reads. They require exact built-in string IDs and preserve
+ordinary graph missing-node errors. Neighbor sets are immutable; weighted
+neighbor maps are detached copies. Matrix zero-weight edges and self-loops
+remain visible, with a self-loop counted once by `degree`.
+
 Property bags must be exact dictionaries with exact string keys and immutable
 built-in scalar values (`str`, `int`, `float`, `bool`, or `None`). Input maps
 are copied. Snapshots are independent from the owner, but callers must

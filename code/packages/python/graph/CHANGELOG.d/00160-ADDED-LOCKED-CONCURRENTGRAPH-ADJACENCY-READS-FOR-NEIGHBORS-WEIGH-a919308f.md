@@ -1,0 +1,1 @@
+- Added locked ConcurrentGraph adjacency reads for neighbors, weighted neighbors, and degree with exact-string validation, detached results, zero-weight matrix parity, and bounded free-threaded histories.

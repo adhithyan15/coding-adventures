@@ -167,6 +167,24 @@ class ConcurrentGraph:
         with self._lock:
             return self._graph.edges()
 
+    def neighbors(self, node: str) -> frozenset[str]:
+        """Read one immutable neighbor set under the owner lock."""
+        safe_node = _check_node(node)
+        with self._lock:
+            return self._graph.neighbors(safe_node)
+
+    def neighbors_weighted(self, node: str) -> dict[str, float]:
+        """Read one detached weighted-neighbor map under the owner lock."""
+        safe_node = _check_node(node)
+        with self._lock:
+            return self._graph.neighbors_weighted(safe_node)
+
+    def degree(self, node: str) -> int:
+        """Read the ordinary graph's neighbor count under the owner lock."""
+        safe_node = _check_node(node)
+        with self._lock:
+            return self._graph.degree(safe_node)
+
     # ------------------------------------------------------------------
     # Scalar property operations
     # ------------------------------------------------------------------

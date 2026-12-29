@@ -123,6 +123,45 @@ class StrSubclass(str):
 
 
 @pytest.mark.parametrize("repr", REPRS)
+def test_adjacency_reads_match_ordinary_and_detach(repr: GraphRepr) -> None:
+    owner = ConcurrentGraph(repr)
+    ordinary: Graph[str] = Graph(repr)
+    for graph in (owner, ordinary):
+        graph.add_node("isolated")
+        graph.add_edge("root", "", 0)
+        graph.add_edge("root", "other", 2)
+        graph.add_edge("root", "root", 7)
+    for node in ("root", "", "other", "isolated"):
+        assert owner.neighbors(node) == ordinary.neighbors(node)
+        assert owner.neighbors_weighted(node) == ordinary.neighbors_weighted(node)
+        assert owner.degree(node) == ordinary.degree(node)
+    assert owner.neighbors("root") == frozenset(("", "other", "root"))
+    assert owner.neighbors_weighted("root") == {"": 0, "other": 2, "root": 7}
+    assert owner.degree("root") == 3
+    assert owner.degree("isolated") == 0
+    read = owner.neighbors_weighted("root")
+    read[""] = 99
+    del read["other"]
+    assert owner.neighbors_weighted("root") == {"": 0, "other": 2, "root": 7}
+    for name in ("neighbors", "neighbors_weighted", "degree"):
+        method = getattr(owner, name)
+        with pytest.raises(KeyError) as missing:
+            method("missing")
+        assert missing.value.args == ("missing",)
+
+    class CallbackStr(str):
+        def __hash__(self) -> int:
+            raise AssertionError("user callback ran")
+
+    for name in ("neighbors", "neighbors_weighted", "degree"):
+        method = getattr(owner, name)
+        with pytest.raises(TypeError, match="exact str"):
+            method(CallbackStr("root"))
+        with pytest.raises(TypeError, match="exact str"):
+            method(3)
+
+
+@pytest.mark.parametrize("repr", REPRS)
 def test_exact_input_types_and_map_isolation(repr: GraphRepr) -> None:
     owner = ConcurrentGraph(repr)
     source: dict[str, PropertyValue] = {"labels": "unchanged"}
