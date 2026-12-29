@@ -2211,6 +2211,122 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
         self.assertTrue(observed["owned_root_exists"])
 
 
+class InstalledReturnedRevisionTreeTests(unittest.TestCase):
+    """Require a matching current Git pair immediately before handoff."""
+
+    def _invoke(self, scenario, observed):
+        with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-return-tree-9b3cbb17-") as temporary:
+            root = Path(temporary)
+            inputs = tuple(root / name for name in ("dataset.jsonl", "run-config.json", "graph.json"))
+            for path, raw in zip(inputs, (b"synthetic dataset", b"synthetic config", b"synthetic graph"), strict=True):
+                path.write_bytes(raw)
+            profile = cli_tests.InstalledCliProfile(
+                root / "opaque-python", root, inputs, "a" * 40,
+                "Python 3.13.17", root / "captures",
+            )
+            events = []
+            case_calls = []
+            owned_root = root / "owned-case"
+
+            class InertOwnedCase:
+                def __init__(self):
+                    self.root = owned_root
+                    self.run_root = self.root / "runs"
+                    self.execution_profile = None
+
+                def setUp(self):
+                    self.root.mkdir()
+                    self.run_root.mkdir()
+                    case_calls.append("setup")
+
+                def doCleanups(self):
+                    import shutil
+                    case_calls.append("cleanup")
+                    shutil.rmtree(self.root)
+
+                def tearDown(self):
+                    case_calls.append("teardown")
+
+            class InertObserver:
+                def __init__(self):
+                    self.calls = 0
+
+                def current_commit_tree(self):
+                    self.calls += 1
+                    events.append("metadata")
+                    if self.calls == 1 or scenario == "stable":
+                        return ("a" * 40, "b" * 40)
+                    if scenario == "late_head":
+                        return ("f" * 40, "b" * 40)
+                    if scenario == "late_tree":
+                        return ("a" * 40, "c" * 40)
+                    if scenario == "late_malformed":
+                        return ("a" * 40, "c" * 39)
+                    if scenario == "late_refusal":
+                        raise SourceBindingError("synthetic late metadata refusal")
+                    raise AssertionError("unknown synthetic observer scenario")
+
+            def runtime(_executable, _cwd):
+                events.append("probe")
+                return {"version": "3.13.17", "abi": "cpython-313", "platform": "linux",
+                        "path": str(root / "opaque-python"), "sha256": "b" * 64,
+                        "purelib": str(root / "opaque-site")}
+
+            def context_provider(run_id):
+                return compact_bytes({"format": "NN59-context-v1", "run_id": run_id,
+                    "source_revision": profile.source_revision, "source_files": []}).decode("utf-8")
+
+            def source_identities(_context, _paths, _origins):
+                return ([{"path": "synthetic-source.py", "sha256": "c" * 64}],
+                        [{"test_id": "synthetic-test", "path": "synthetic-test.py", "sha256": "d" * 64}])
+
+            try:
+                result = installed_controller(
+                    profile,
+                    {"artifact_manifest_sha256": "e" * 64, "qualification_sha256": "f" * 64},
+                    source_revision=profile.source_revision,
+                    probe_observer=runtime,
+                    case_factory=lambda _name: InertOwnedCase(),
+                    context_provider=context_provider,
+                    source_identity_provider=source_identities,
+                    git_observer=InertObserver(),
+                )
+                observed["returned"] = True
+                observed["capture_callable"] = callable(result[1])
+            finally:
+                observed["events"] = list(events)
+                observed["metadata_calls"] = events.count("metadata")
+                observed["case_calls"] = list(case_calls)
+                observed["owned_root_exists"] = owned_root.exists()
+
+    def test_matching_pair_hands_off_without_cleaning_owned_case(self):
+        observed = {}
+        self._invoke("stable", observed)
+        self.assertTrue(observed["returned"])
+        self.assertTrue(observed["capture_callable"])
+        self.assertEqual(observed["events"][:2], ["metadata", "probe"])
+        self.assertGreaterEqual(observed["metadata_calls"], 1)
+        self.assertEqual(observed["case_calls"], ["setup"])
+        self.assertTrue(observed["owned_root_exists"])
+
+    def test_late_metadata_drift_malformed_and_refusal_clean_before_handoff(self):
+        cases = (
+            ("late_head", "revision does not match current HEAD"),
+            ("late_tree", "commit/tree changed before installed plan handoff"),
+            ("late_malformed", "invalid commit/tree pair"),
+            ("late_refusal", "synthetic late metadata refusal"),
+        )
+        for scenario, marker in cases:
+            observed = {}
+            with self.subTest(scenario=scenario), self.assertRaisesRegex(SourceBindingError, marker):
+                self._invoke(scenario, observed)
+            self.assertNotIn("returned", observed)
+            self.assertEqual(observed["events"], ["metadata", "probe", "metadata"])
+            self.assertEqual(observed["metadata_calls"], 2)
+            self.assertEqual(observed["case_calls"], ["setup", "cleanup"])
+            self.assertFalse(observed["owned_root_exists"])
+
+
 class InstalledPreProbeRevisionTreeTests(unittest.TestCase):
     """Require only a fake canonical Git metadata pair before inert probe."""
 
