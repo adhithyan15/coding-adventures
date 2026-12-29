@@ -734,14 +734,17 @@ func validateWindowsBuildLines(packages []discovery.Package) []string {
 		if data == nil {
 			continue
 		}
-		// A file saved by a Windows editor can start with a UTF-8 byte-order
-		// mark; TrimSpace keeps U+FEFF, which would hide the first line's `$`.
-		data = bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))
 		// A Starlark BUILD_windows is evaluated, not run line by line: a
-		// `"""` docstring line is not an unclosed quote (#24238).
+		// `"""` docstring line is not an unclosed quote (#24238). Classify the
+		// bytes as read, as discovery does: the classifier drops one byte-order
+		// mark itself, so trimming first would drop a second and call a file
+		// Starlark that runs as shell.
 		if starlark.IsStarlarkBuild(string(data)) {
 			continue
 		}
+		// A file saved by a Windows editor can start with a UTF-8 byte-order
+		// mark; TrimSpace keeps U+FEFF, which would hide the first line's `$`.
+		data = bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))
 		for number, line := range strings.Split(string(data), "\n") {
 			trimmed := strings.TrimSpace(line)
 			if trimmed == "" || strings.HasPrefix(trimmed, "#") {

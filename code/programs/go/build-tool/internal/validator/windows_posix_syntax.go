@@ -180,12 +180,14 @@ func validateWindowsPOSIXSyntax(packages []discovery.Package) []string {
 		if data == nil {
 			continue
 		}
-		data = bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))
 		// A Starlark BUILD_windows (`load(...)`, `go_library(...)`) is
 		// evaluated, not run line by line, so its `[ ... ]` lists are Starlark.
+		// Classified on the bytes as read, as discovery does (see
+		// validateWindowsBuildLines).
 		if starlark.IsStarlarkBuild(string(data)) {
 			continue
 		}
+		data = bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))
 		for number, line := range strings.Split(string(data), "\n") {
 			construct, alternative := WindowsPOSIXConstructInLine(line)
 			if construct == "" {
