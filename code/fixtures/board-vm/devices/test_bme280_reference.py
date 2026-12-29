@@ -69,6 +69,8 @@ def floating(cal: dict, adc_t: int, adc_p: int, adc_h: int) -> tuple:
 
 
 # Written by hand, not read from the file: what each hostile vector must give.
+# ``calibration`` is what ``open`` says and nothing else says; a step that
+# does not fit during a read is ``reading_out_of_range``.
 ERRORS = {
     "temperature skipped": "not_ready",
     "pressure skipped": "not_ready",
@@ -77,16 +79,17 @@ ERRORS = {
     "temperature above the range": "reading_out_of_range",
     "pressure above the range": "reading_out_of_range",
     "pressure below the range": "reading_out_of_range",
-    "raw pressure at its maximum": "calibration",
-    "blank calibration": "calibration",
-    "every calibration value at its maximum": "calibration",
-    "every calibration value at its minimum": "calibration",
+    "raw pressure at its maximum": "reading_out_of_range",
+    "blank calibration, every byte 0x00": "calibration",
+    "blank calibration, every byte 0xFF": "calibration",
+    "every calibration value at its maximum": "reading_out_of_range",
+    "every calibration value at its minimum": "calibration",  # dig_P1 is 0
     "dig_P1 zero": "calibration",
-    "dig_P1 of one": "calibration",
-    "dig_T2 at maximum": "calibration",
-    "dig_P4 at maximum": "calibration",
-    "dig_P4 at minimum": "calibration",
-    "dig_H2 at maximum": "calibration",
+    "dig_P1 of one": "reading_out_of_range",
+    "dig_T2 at maximum": "reading_out_of_range",
+    "dig_P4 at maximum": "reading_out_of_range",
+    "dig_P4 at minimum": "reading_out_of_range",
+    "dig_H2 at maximum": "reading_out_of_range",
     "a calibration value its register cannot hold": "calibration",
 }
 
@@ -151,7 +154,29 @@ class Checks(unittest.TestCase):
                            (ref.u32, -1), (ref.u32, 2**32)):  # fmt: skip
             with self.assertRaises(ref.DeviceError) as caught:
                 check(bad)
-            self.assertEqual(caught.exception.kind, "calibration")
+            self.assertEqual(caught.exception.kind, "reading_out_of_range")
+
+    def test_calibration_is_raised_only_by_the_open_check(self) -> None:
+        # Every vector that expects ``calibration`` fails the open check, and
+        # every other vector passes it: no read step can raise that kind.
+        for vector in VECTORS:
+            with self.subTest(vector["name"]):
+                refused = vector["expect"] == {"error": "calibration"}
+                try:
+                    ref.check_calibration(vector["calibration"])
+                except ref.DeviceError as error:
+                    self.assertEqual(error.kind, "calibration")
+                    self.assertTrue(refused)
+                else:
+                    self.assertFalse(refused)
+
+    def test_one_byte_short_of_blank_is_not_blank(self) -> None:
+        cal = dict(by_name("blank calibration, every byte 0xFF")["calibration"])
+        cal["dig_H6"] = 0
+        ref.check_calibration(cal)
+        cal = dict.fromkeys(ref.CALIBRATION, 0)
+        cal["dig_P1"] = 1
+        ref.check_calibration(cal)
 
     def test_shifts_floor_negative_values(self) -> None:
         # The whole file relies on this: -1 >> 1 is -1, not 0.

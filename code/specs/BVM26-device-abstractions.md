@@ -1042,7 +1042,7 @@ the board's code, and the [board code table](#board-codes) maps every code.
 | `board_feature_disagreement` | the board refused at upload what its own `HELLO_ACK` promised: a tooling fault, not the user's | not_sent | a board code |
 | `wrong_chip`, `calibration` | chip id or calibration block | unknown | driver |
 | `not_ready` | a bounded poll gave up, or "no measurement" | unknown | driver |
-| `reading_out_of_range` | a converted value outside the part's range (§10); raw bytes attached | unknown | driver |
+| `reading_out_of_range` | a converted value outside the part's range, or a step of the conversion that does not fit its type (§10); raw bytes attached | unknown | driver |
 | `config_lost` | the part's configuration no longer matches | unknown | driver |
 | `malformed_reading` | wrong type or length | unknown | driver |
 | `link` | cannot connect, timeout, closed, bad frame | unknown | `connect`, `transport`, `protocol` |
@@ -1137,7 +1137,7 @@ Each operation has its **own** kinds, listed here. An operation that
 | Operation | Own kinds | Exchanges |
 | --- | --- | --- |
 | `bme280` `open` | `wrong_chip`, `calibration`, `malformed_reading`, `board_refused` | yes |
-| `bme280` `read` | `closed`, `not_ready`, `calibration`, `reading_out_of_range`, `malformed_reading`, `board_refused` | yes |
+| `bme280` `read` | `closed`, `not_ready`, `reading_out_of_range`, `malformed_reading`, `board_refused` | yes |
 | `bme280` `close` | none | no |
 | `lsm6dsox` `open` | `wrong_chip`, `malformed_reading`, `board_refused` | yes |
 | `lsm6dsox` `read` | `closed`, `config_lost`, `malformed_reading`, `board_refused` | yes |
@@ -1352,7 +1352,8 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | The same, and `RESET_VM` fails | `internal` with `reset` `failed`; then `board_unsafe` for every operation, nothing sent |
 | The same, and `RESET_VM` fails too | then `board_unsafe` for every operation, nothing sent; outputs `unknown`; message says power-cycle |
 | BMP280, 0x00 or 0xFF chip id | `wrong_chip` |
-| Blank calibration; a calibration that would make a pressure step wrap | `calibration`; no division by zero; no wrapped value returned |
+| Blank calibration (all 0x00 or all 0xFF), or `dig_P1` of 0 | `calibration` at `open`; nothing read |
+| A calibration that passed `open` and makes a pressure step wrap or the divisor zero | `reading_out_of_range` at `read`; no division by zero; no wrapped value returned; re-reads bounded by `retry` |
 | An actuator's `close()` when the link has gone | the error reported; the device closed; last state `unknown` |
 | `measuring` never clears | `not_ready` after exactly the bound |
 | Out-of-range raw values; "no measurement" code | `reading_out_of_range`; `not_ready`; next sample normal |
@@ -1550,23 +1551,33 @@ unsigned step would **wrap silently into a believable pressure**. So:
 - **Compute exactly, in integers of at least 64 bits.** No step below can
   exceed 64 bits. `>>` is floor division by a power of two, `<<` is
   multiplication.
-- **After every operation, the value must fit the type the data sheet's code
-  gives it there**: signed 32-bit everywhere, except the pressure steps marked
-  *unsigned* below, which must lie in 0..2^32 − 1. A value that does not fit
-  is the error **`calibration`**, at `read` or at `open`. An extreme raw count
-  can trip it too; the raw bytes are attached either way.
+- **`open` checks the calibration block, and `calibration` is raised only
+  there.** It is `calibration` when a value does not fit its register, when
+  the block is blank (every byte 0x00, or every byte 0xFF), or when `dig_P1`
+  is 0, which makes the pressure divisor zero for every reading. A driver
+  that is handed a calibration instead of reading one makes the same check
+  first.
+- **After every operation of a `read`, the value must fit the type the data
+  sheet's code gives it there**: signed 32-bit everywhere, except the pressure
+  steps marked *unsigned* below, which must lie in 0..2^32 − 1. A value that
+  does not fit is **`reading_out_of_range`**, like a result outside the
+  table's range: the calibration passed its check at `open`, so what cannot
+  be computed is this reading. The raw bytes are attached. An extreme raw
+  count from a healthy part trips it too, and a second read can cure that,
+  which is why the kind is one `retry` re-reads. A calibration that passed
+  `open` and still makes every reading wrap fails every re-read the same
+  way, within the retry bound.
 - **Then the range**: a temperature or pressure that was computed but lies
-  outside the table's range is `reading_out_of_range`.
+  outside the table's range is also `reading_out_of_range`.
 - Order: a skipped measurement first (raw 0x80000 for temperature or pressure,
   0x8000 for humidity: `not_ready`); then temperature, pressure, humidity,
-  each with its arithmetic and then its range. A calibration value its
-  register cannot hold is `calibration` before anything else.
+  each with its arithmetic and then its range.
 
 The 32-bit pressure form, with `var1` and `var2` as the data sheet computes
 them from `t_fine` and the `dig_P` values (all signed steps):
 
 ```text
-d = var1                       must be > 0, else calibration
+d = var1                       must be > 0, else reading_out_of_range
                                (0 is the data sheet's "avoid division by zero")
 p = (1048576 − adc_P) − (var2 >> 12)       unsigned: 0 <= p <= 2^32 − 1
 p = p × 3125                               unsigned
@@ -1583,8 +1594,9 @@ P = p + ((var1 + var2 + dig_P7) >> 4)      p must fit signed here;
 `bme280_vectors.json` holds its vectors: the data sheet's worked example,
 readings a real part gives (cross-checked against the data sheet's
 floating-point formulas), the range and skip cases, and **hostile
-calibrations**: blank, every value at its extreme, a zero divisor, and inputs
-that make each unsigned step wrap in C. The Rust driver and BVM24's oracle
+calibrations**: blank (`calibration`, as `open` would say), every value at
+its extreme, a zero divisor, and inputs that make each unsigned step wrap in
+C (`reading_out_of_range`). The Rust driver and BVM24's oracle
 must give the same integers and the same error kinds.
 
 | Device | Option | Unit | Values | Required |

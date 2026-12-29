@@ -188,7 +188,7 @@
           "name": "read",
           "args": [],
           "returns": "reading",
-          "raises": ["closed", "not_ready", "calibration", "reading_out_of_range", "malformed_reading", "board_refused"],
+          "raises": ["closed", "not_ready", "reading_out_of_range", "malformed_reading", "board_refused"],
           "exchanges": true
         },
         {"name": "close", "args": [], "raises": [], "exchanges": false}

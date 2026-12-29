@@ -23,10 +23,25 @@ for unsigned ones it silently wraps to a plausible-looking pressure.
 
 So BVM26 says: compute **exactly** (64 bits is always enough; Python integers
 are wider still), and after every step check that the value fits the type the
-data sheet's code gives it.  A value that does not fit means the calibration is
-not one a real part has, and the answer is the error ``calibration``, never a
+data sheet's code gives it.  A value that does not fit is an error, never a
 wrapped number.  Think of a calculator that shows "E" instead of dropping the
 digits that did not fit on the display.
+
+Which error, and when
+=====================
+
+A driver meets the calibration once, at ``open``, and the raw counts at every
+``read``.  The two get different errors, because the user does different
+things about them:
+
+* ``calibration`` is raised only by the check ``open`` makes
+  (``check_calibration``): a value its register cannot hold, a blank block
+  (all 0x00 or all 0xFF), or a ``dig_P1`` of zero, with which no pressure can
+  ever be computed.  Nothing will cure it; the part or the wiring is wrong.
+* A step that does not fit during a ``read`` is ``reading_out_of_range``,
+  the same kind as a result outside the part's range.  The calibration
+  already passed, so what failed is this reading, and a second read may
+  succeed (BVM26 retries the kind).
 
 ``>>`` below is Python's: it floors, for negative numbers too, which is the
 arithmetic shift the data sheet assumes.
@@ -69,17 +84,42 @@ class DeviceError(Exception):
         self.kind = kind
 
 
+# What a block of bytes that are all 0xFF decodes to: the unsigned values at
+# their maximum and every signed one at -1.  All 0x00 decodes to all zeros.
+UNSIGNED = {"dig_T1", "dig_P1", "dig_H1", "dig_H3"}
+
+
+def check_calibration(cal: Mapping[str, int]) -> None:
+    """The check ``open`` makes; the only source of ``calibration``."""
+    for name, (low, high) in CALIBRATION.items():
+        if not low <= cal[name] <= high:
+            raise DeviceError("calibration", f"{name} cannot hold {cal[name]}")
+    if all(cal[name] == 0 for name in CALIBRATION):
+        raise DeviceError("calibration", "the block is blank: every byte is 0x00")
+    if all(
+        cal[name] == (high if name in UNSIGNED else -1)
+        for name, (_, high) in CALIBRATION.items()
+    ):
+        raise DeviceError("calibration", "the block is blank: every byte is 0xFF")
+    if cal["dig_P1"] == 0:
+        raise DeviceError("calibration", "dig_P1 is 0: the pressure divisor is zero")
+
+
 def s32(value: int) -> int:
-    """``value`` if it fits a signed 32-bit word, else ``calibration``."""
+    """``value`` if it fits a signed 32-bit word, else ``reading_out_of_range``."""
     if not S32_MIN <= value <= S32_MAX:
-        raise DeviceError("calibration", f"{value} does not fit a signed 32-bit word")
+        raise DeviceError(
+            "reading_out_of_range", f"{value} does not fit a signed 32-bit word"
+        )
     return value
 
 
 def u32(value: int) -> int:
-    """``value`` if it fits an unsigned 32-bit word, else ``calibration``."""
+    """``value`` if it fits 32 unsigned bits, else ``reading_out_of_range``."""
     if not 0 <= value <= U32_MAX:
-        raise DeviceError("calibration", f"{value} does not fit 32 unsigned bits")
+        raise DeviceError(
+            "reading_out_of_range", f"{value} does not fit 32 unsigned bits"
+        )
     return value
 
 
@@ -103,7 +143,7 @@ def pressure(cal: Mapping[str, int], t_fine: int, adc_p: int) -> int:
     In the C code ``p`` is unsigned.  Three steps there can wrap silently: the
     subtraction that starts it, the multiplication by 3125, and the cast of
     the divisor.  Here each must hold as written, or the answer is
-    ``calibration``.
+    ``reading_out_of_range``.
     """
     var1 = s32((t_fine >> 1) - 64000)
     quarter = s32((var1 >> 2) * (var1 >> 2))
@@ -119,11 +159,13 @@ def pressure(cal: Mapping[str, int], t_fine: int, adc_p: int) -> int:
     )
     var1 = s32((32768 + var1) * cal["dig_P1"]) >> 15
     if var1 <= 0:
-        # Zero is the data sheet's own "avoid division by zero" case (a
-        # dig_P1 of 0 or 1 reaches it).  A negative divisor would be cast to a
-        # huge unsigned one in C; no input reaches that, since 32768 + var1
-        # is at least 24576 here, and the check costs nothing.
-        raise DeviceError("calibration", f"pressure divisor is {var1}")
+        # Zero is the data sheet's own "avoid division by zero" case.  A
+        # dig_P1 of 0 always reaches it, which is why ``open`` refuses that
+        # value; a dig_P1 of 1 reaches it for some temperatures.  A negative
+        # divisor would be cast to a huge unsigned one in C; no input reaches
+        # that, since 32768 + var1 is at least 24576 here, and the check
+        # costs nothing.
+        raise DeviceError("reading_out_of_range", f"pressure divisor is {var1}")
     p = u32((1048576 - adc_p) - (var2 >> 12))  # unsigned subtraction
     p = u32(p * 3125)  # unsigned multiplication
     # The data sheet keeps one more bit of precision when there is room.
@@ -162,14 +204,13 @@ def compensate(
 ) -> dict[str, int]:
     """The three channel integers, or a ``DeviceError``.
 
-    Order matters and is part of the contract: skipped measurements first
-    (``not_ready``), then temperature, pressure, humidity in that order,
-    because the other two need the temperature; for each, its arithmetic
-    (``calibration``) and then its range (``reading_out_of_range``).
+    Order matters and is part of the contract: the calibration check that
+    ``open`` makes (``calibration``); skipped measurements (``not_ready``);
+    then temperature, pressure, humidity in that order, because the other two
+    need the temperature.  For each, its arithmetic and then its range are
+    both ``reading_out_of_range``.
     """
-    for name, (low, high) in CALIBRATION.items():
-        if not low <= cal[name] <= high:
-            raise DeviceError("calibration", f"{name} cannot hold {cal[name]}")
+    check_calibration(cal)
     if adc_t == SKIPPED_20 or adc_p == SKIPPED_20 or adc_h == SKIPPED_16:
         raise DeviceError("not_ready", "the part reports no measurement")
     t_fine = fine_temperature(cal, adc_t)
