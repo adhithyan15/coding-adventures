@@ -110,8 +110,8 @@ or called supported for, a real board until its firmware has a **bounded bus
 timeout or watchdog recovery** (item BT). This is separate from D6, which is
 about telling errors apart, and needs no new instruction.
 
-**So the sensor drivers in this spec work on real hardware only on the Uno R4
-WiFi today.** GPIO devices (button, LED) work on all three boards. I²C, ADC and
+**So the sensor drivers in this spec will work on real hardware on the Uno R4
+WiFi once BT lands, and are gated by BT today.** GPIO devices (button, LED) work on all three boards. I²C, ADC and
 PWM on the ESP32 and Pico are port work (items PT1 and PT2).
 
 ## Decisions
@@ -178,17 +178,30 @@ Until (a) exists, V1 allows an actuator only on its own:
 
 #### What an actuator's state means
 
+`led.state` is never a bare value: it carries `confirmed_ms`, when the board
+last answered for this pin, and `age_ms`, how long ago that was.
+
 With the clock check off (always so for an actuator without (a)), nothing tells
 the host that the board still holds the pin. So a successful `set` **returns**
-`driven(value, confirmed_ms)`, and every later read of `led.state` is
-`unknown`. `led.last_commanded` is a separate, plainly named value; it is what
-`skip_and_restore` re-drives, never evidence of the pin. With the clock check
-on, `state` stays `driven` until a check or an operation says otherwise.
+`driven(value, confirmed_ms, age_ms)`, and every later read of `led.state` is
+`unknown(confirmed_ms, age_ms)`. `led.last_commanded` is a separate, plainly
+named value; it is what `skip_and_restore` re-drives, never evidence of the
+pin. With the clock check on, `state` stays `driven`, its age growing, until a
+check or an operation says otherwise. A silent reset can go unnoticed for up
+to one `clock_check_ms` interval, so `driven` means no more than that.
 
 **Link loss leaves outputs held.** A kept or held output stays driven when the
 cable is pulled or the host dies, and V1 has nothing on the board that releases
-it. The library cannot tell an LED from a relay: do not wire a load that can
-cause harm to a V1 actuator.
+it.
+
+**An actuator declares its load class** when it is constructed:
+`load="indicator"` (nothing is harmed if it stays on) or `load="power"` (a
+motor, heater, valve, relay or lock). Only the `led` driver has a default,
+`indicator`; every other actuator must be given one. A `power` load is refused
+as `config` unless the board advertises a link-loss release, a further BVM22
+feature bit (`link_loss_release`) that no board has today. The class is the
+user's statement: the library cannot tell an LED from a relay, so do not
+declare `indicator` for a load that can cause harm.
 
 #### After a fault
 
@@ -709,7 +722,7 @@ pin, operation, any board code, message and offset, and
 
 | Kind | When | Effect | Comes from (BVM04h kinds) |
 | --- | --- | --- | --- |
-| `config` | bad option, value, pin, bus, address, a double claim, `scan()` with an actuator claimed, or a transaction too long for the transport | not_sent | `usage`, `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex` |
+| `config` | bad option, value, pin, bus, address, a double claim, `scan()` with an actuator claimed, a transaction too long for the transport, a `power` load without a link-loss release, an unclaimed address, or `asm` without raw authority | not_sent | `usage`, `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex` |
 | `unsupported_board` | unknown board, missing feature, outputs not held | not_sent | `unknown_capability` |
 | `rule_too_large` | jump range, module size, locals | not_sent | `branch_out_of_range`, `too_many_words`, `module_too_large` |
 | `busy` | a rule occupies the board | not_sent | new |
@@ -732,13 +745,20 @@ Assembly errors only the library's builder can cause (`unknown_op`,
 
 - After `board_refused` the library resets the VM before the next operation,
   and applies [After a fault](#after-a-fault) to any actuator.
-- After `board_fault` it sends `RESET_VM` once and reports both outcomes. Under
-  BVM22 step 1 as it is being written (#24175), the device calls its
-  `fault_stop` hook when a release fails, and a `RESET_VM` whose release fails
-  again fault-stops every pin and then abandons what is not a pin (sockets),
-  answering with an error that lists them. So a **successful** `RESET_VM` means
-  the pins were released or fault-stopped: actuators are `not_driven`, and the
-  session continues.
+- After `board_fault` it sends `RESET_VM` once and reports both outcomes.
+  **What a successful `RESET_VM` proves is conditional on BVM22 step 1's fix**
+  (#24175, branch `claude/bvm22-step1`, not merged): the device calls its
+  `fault_stop` hook when a release fails, and `RESET_VM` may then abandon
+  resources that are not pins. With that fix, success means the pins were
+  released or **fault-stopped**: undriven (high impedance), except the
+  transport pins, which stay as the link needs them (BVM22 also leaves
+  reserved pins, and the Pico W's wireless pins, alone). Actuators are
+  `not_driven` and the session continues. Abandoning a socket means the board
+  forgets it without closing it: a remote peer may be left with an open
+  connection until it times out, and no pin is driven. The board reports
+  abandoned sockets as an error answer, which the next point treats as a
+  failure. Without the fix, a successful `RESET_VM` proves nothing, so held
+  outputs are not claimed for a board that lacks it.
 - If that `RESET_VM` **fails** (an error answer or no answer), the board is
   `unsafe`: every further operation on that board object is refused as
   `board_unsafe` before anything is sent, the message says **power-cycle the
@@ -843,6 +863,8 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | Bus 7, address 0x80, reserved pin, A4 as analog with I²C bus 0 claimed, one handle claimed twice | `config`; nothing sent |
 | Sensor read or rule while an actuator is open, no `held_resources` | `unsupported_board` ("outputs are not held"); nothing sent |
 | `scan()` while an actuator is claimed | `config`; nothing sent |
+| `load="power"` on a board with no link-loss release; a non-LED actuator with no `load` | `config`; nothing sent |
+| `i2c` on an unclaimed name; `raw on` or `asm` without raw authority | `config`; nothing sent |
 | A module over the upload cap; `background` or `stored` | `rule_too_large`; `unsupported_board`; nothing sent |
 | `read` before `open`, after `close` | `closed` |
 | Sensor on an ESP32 | `unsupported_board` naming `i2c`; nothing sent |
@@ -885,17 +907,29 @@ a module.
 
 Session protocol additions for Lua and AWK: a `push_bytes:<hex>` word; the
 bytecode offset on error lines; a trace option that echoes each module's CRC;
-`i2c <bus> <addr> write <hex> read <n> [poll <reg> <mask> <want> <tries>]`;
+`claim i2c <name> <bus> <addr>` and then
+`i2c <name> write <hex> read <n> [poll <reg> <mask> <want> <tries>]`;
 verbs `device`, `read`, `set`, `system`, `tick`, `deploy` that run the Rust
 drivers inside the session program; and `sim` verbs refused on other endpoints.
 Python, Ruby and Elixir bind `board-vm-drivers` in their native extensions and
 use their own transports.
 
-**There is no raw path.** Every module the session program builds, from `asm`
-words including `push_bytes`, the `i2c` verb, a device or `deploy`, passes the
-same shared `admit` and the same upload cap before it is sent. `asm` and `i2c`
-do hold whole-board authority: per-device grants bind device handles, not a
-user writing bus operations by hand.
+**Bus operations act on grants; `asm` is the declared escape hatch.**
+
+- The `i2c` verb acts only through a **claim**: the same sealed, single-claim
+  handle for one bus and address that a device holds (rule 18). The line names
+  a claim made earlier in the session, and the host refuses an address that is
+  not claimed. An address a device holds cannot be claimed again.
+- `asm` words, `push_bytes` among them, have **whole-board authority**: they
+  can address any pin or bus part, whatever has been claimed. They need an
+  explicit board-level grant: the session program is opened with raw authority
+  by whoever starts it, and the session then says `raw on`. The host refuses
+  `raw on` in a session opened without it, and refuses `asm` before `raw on`.
+  This changes today's BVM04h `asm`, so DOC1 covers it.
+- Every module the session builds, raw or not, passes the same shared `admit`
+  and upload cap before it is sent. **These check the module, not its target:**
+  they say a board can run it, not that the user was granted the address or pin
+  it touches. Only the claim does that.
 
 ## 8. Testing bar
 
@@ -950,7 +984,7 @@ rewrites the same clients and deletes what they would otherwise have used.
 | F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 merged, including its security round (both change the Uno firmware crates) | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; a 249-byte module fails as on a board |
 | I1 | Integration: drivers and rules against the virtual board; `admit` wired in | F2, D1, D2c | D1's transcripts and each V1 rule run end to end; an actuator stays on after its module halts |
 | DOC1 | Update BVM04h, BVM04, BVM18, BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache; no text yet, being written as BVM27-live-control on branch `claude/board-vm-live-control`) | — | Specs agree before code |
-| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path |
+| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name and `asm` without raw authority are refused |
 | PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | S1 | Session device, system and deploy verbs | F3, I1 | Each verb and error kind over the line protocol; end of input drives safe states and closes |
