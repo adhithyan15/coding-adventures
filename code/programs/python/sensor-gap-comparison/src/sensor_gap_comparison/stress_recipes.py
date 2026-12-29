@@ -70,7 +70,7 @@ def _bounded(value: object, lowest: float) -> bool:
     return type(value) in (int, float) and lowest <= value <= _MAX_ABSOLUTE_ERROR_C
 
 
-def _check_metrics(metrics: PairedMetrics) -> None:
+def _check_metrics(metrics: PairedMetrics, sample_count: int) -> None:
     if not all(
         _bounded(value, -_MAX_ABSOLUTE_ERROR_C)
         for value in (
@@ -99,6 +99,15 @@ def _check_metrics(metrics: PairedMetrics) -> None:
         )
     ):
         raise ValueError("development bias or paired error excess is inconsistent")
+    rank = (19 * sample_count + 19) // 20
+    required_mae_factor = (sample_count - rank + 1) / sample_count
+    if (
+        metrics.candidate_mae_c + _ROUNDING_TOLERANCE_C
+        < metrics.candidate_p95_c * required_mae_factor
+        or metrics.simple_mae_c + _ROUNDING_TOLERANCE_C
+        < metrics.simple_p95_c * required_mae_factor
+    ):
+        raise ValueError("development nearest-rank p95 is inconsistent with MAE")
 
 
 def _covered_metrics(
@@ -139,7 +148,7 @@ def _covered_metrics(
         return None
     if type(row.metrics) is not PairedMetrics:
         raise ValueError("complete development coverage must carry family metrics")
-    _check_metrics(row.metrics)
+    _check_metrics(row.metrics, expected * len(_SEEDS))
     return row.metrics
 
 
