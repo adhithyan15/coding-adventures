@@ -60,11 +60,13 @@
 % quoted inside `simple-machines.adj`'s own provenance block, from the SAME
 % NASA Next Gen STEM "Simple Machines" classroom-connection educator notes
 % that table (and its sibling `simple-machine-alt-example.adj`) already
-% cite — no new WebFetch, only a different schema decoding the leading
-% function clause of each already-verified quote. An ADJ `table` carries
-% ONE provenance envelope (per `simple-machines.adj`'s own convention), so
-% `source`/`locator`/`trust` below hold the lever span; the other five
-% rows' own spans are listed above for independent auditability. `trust
+% cite — copied and not re-checked against the page at authoring; only the
+% schema differs, decoding the leading function clause of each already-verified
+% quote. An ADJ `table` has one envelope `source`; further sentences belong in
+% `cites` clauses, and a row may carry its own `{ … }` block (ADJ-TABLES
+% RS-5e). Here (per `simple-machines.adj`'s own convention),
+% `source`/`locator`/`trust` below hold the lever span; the other five rows'
+% own spans are listed above for independent auditability. `trust
 % authoritative` — the same tier `simple-machines.adj` already carries (a
 % primary U.S. government NASA education page).
 % (See ../README.md; feedback_nothing_human_authored,

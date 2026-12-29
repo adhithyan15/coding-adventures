@@ -86,12 +86,14 @@
 % deliberately dropped rather than filled in from memory: a flame-color recall
 % on copper abstains.)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the statement that fixes the
-% first row (barium → green). Every OTHER row's per-fact source and verbatim span
-% is listed above, so each color remains independently checkable. The source is
-% the University of Washington Department of Chemistry, a university chemistry
-% department teaching resource, so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the
+% statement that fixes the first row (barium → green). Every OTHER row's
+% per-fact source and verbatim span is listed above, so each color remains
+% independently checkable. The source is the University of Washington
+% Department of Chemistry, a university chemistry department teaching resource,
+% so `trust authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

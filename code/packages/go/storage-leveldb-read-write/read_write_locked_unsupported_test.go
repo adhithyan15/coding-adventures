@@ -45,6 +45,10 @@ func TestOpenLockedRootUnsupportedHasNoDatabaseEffects(t *testing.T) {
 	if boundedRecoveryDB.state != nil || boundedRecoveryReceipt != (storageleveldbwaltailrestore.Receipt{}) || !errors.Is(boundedRecoveryErr, storageleveldbdirectorylock.ErrUnsupported) {
 		t.Fatalf("unsupported recovery-bounded open returned state/receipt/error: %v %+v %v", boundedRecoveryDB.state, boundedRecoveryReceipt, boundedRecoveryErr)
 	}
+	receiptDB, cleanupReceipt, cleanupErr := OpenLockedRootWithRecoveryBudgetReceipt(root, testLimits(), 1, storageleveldbwalcatalogrecovery.Budget{})
+	if receiptDB.state != nil || cleanupReceipt != (LockedOpenReceipt{}) || !errors.Is(cleanupErr, storageleveldbdirectorylock.ErrUnsupported) {
+		t.Fatalf("unsupported receipt open returned state/receipt/error: %v %+v %v", receiptDB.state, cleanupReceipt, cleanupErr)
+	}
 	if _, err := root.Open("LOCK"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unsupported OpenLockedRootWithRecoveryBudget created LOCK: %v", err)
 	}

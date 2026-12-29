@@ -43,6 +43,8 @@ export type {
   Repetition,
   Alternation,
   Sequence,
+  AdjacencyPredicate,
+  AdjacencyPredicateElement,
   GrammarElement,
   GrammarRule,
   ParserGrammar,
@@ -57,6 +59,7 @@ export {
   grammarRuleReferences,
   MAX_RELEX_RULES,
   MAX_RELEX_FROM,
+  MAX_RELEX_PAIRS,
 } from "./parser-grammar.js";
 
 // Cross-validation

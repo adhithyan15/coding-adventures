@@ -3,7 +3,9 @@
 > **Status:** Long-range vision. The build-ready contracts are the numbered
 > companion specs (FM01-FM09), which are implemented; the delivery ledger is the
 > [completion roadmap](FM00-forme-completion-roadmap.md) (all 76 items done as
-> of its 2026-10-25 audit). This document itself is not a build-ready spec.
+> of its 2026-10-25 audit). [FM10](FM10-forme-interactive-demos.md) is a later
+> draft whose first milestone is not implemented. This document itself is not a
+> build-ready spec.
 > **Working name:** "Forme" — a printer's term for the locked block of type
 > ready to go on the press. Provisional; can be renamed in one pass.
 > **Spec prefix:** `FM`. Also provisional.
@@ -768,6 +770,15 @@ text, an exact content/config revision, exact Style IR rule usage, canonical
 source provenance, and deterministic degradation records for unsupported
 style, interactivity, raw nodes, and asset references. Authored fallback
 content remains in the text.
+
+Raw HTML is parsed with HTML5 tree construction only to extract that fallback
+text, under limits shared by all the raw HTML of one document: 1 MiB of input,
+20,000 parser-created nodes, 100,000 attributes and 2,097,152 UTF-16 code units
+of attribute names and values. Nodes and attributes are charged while the tree
+is built, each time the parser creates an element (rebuilt and cloned ones
+included), so content that never reaches the text, such as `<template>`
+contents, is charged too. Exceeding a budget fails closed with
+`HtmlNodeBudgetExceededError` or `HtmlAttributeBudgetExceededError`.
 
 `package-terminal` collects those buffers into a capability-free
 `DeployArtifact` containing one `.ansi` file and one canonical

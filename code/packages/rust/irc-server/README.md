@@ -64,6 +64,12 @@ let responses = server.on_disconnect(ConnId(1));
 | WHO       | List users in a channel or globally            |
 | OPER      | Gain IRC operator privileges                   |
 
+## Input limits
+
+Hostile or over-long input is refused before it changes state, and
+`validate_settings` checks a configuration before serving it. The limits are
+listed in [irc-server.md](../../../specs/irc-server.md).
+
 ## Running tests
 
 ```bash

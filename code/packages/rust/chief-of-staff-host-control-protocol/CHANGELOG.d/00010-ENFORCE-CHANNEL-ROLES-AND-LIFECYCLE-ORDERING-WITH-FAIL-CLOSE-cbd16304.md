@@ -1,0 +1,1 @@
+- Enforce channel roles and lifecycle ordering with fail-closed peer handling.

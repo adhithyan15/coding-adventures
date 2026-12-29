@@ -1,0 +1,1 @@
+- Add the immutable Go D18F message model with defensive byte ownership.

@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use chief_of_staff_agent_broker::protocol::{
-    Callback, CallbackOp, CallbackOutcome, CallbackReply, KeyKind, KeySlot,
+    Callback, CallbackOp, CallbackOutcome, CallbackReply, KeyKind, KeySlot, Refusal,
 };
 use chief_of_staff_agent_broker::{
     BrokerError, ChannelBroker, ChannelCallbacks, KeyError, LoadedKeys,
@@ -599,7 +599,7 @@ fn a_refused_commit_gives_the_reservation_back_and_the_channel_moves_on() {
                 self.honest.calls.push(CallbackOp::CommitAppend);
                 return Ok(CallbackOutcome::Refused {
                     op: CallbackOp::CommitAppend,
-                    refusal: chief_of_staff_agent_broker::protocol::Refusal::Unavailable,
+                    refusal: Refusal::Unavailable,
                 });
             }
             self.honest.call(request_id, call)
@@ -632,6 +632,98 @@ fn a_refused_commit_gives_the_reservation_back_and_the_channel_moves_on() {
         panic!("not published")
     };
     assert_eq!(Sequence(sequence), Sequence(1));
+}
+
+/// Refuses the commit, and answers the abandon as `abandon` says: `None`
+/// lets it through to the real server.
+struct RefuseCommit<'a> {
+    honest: Daemon<'a>,
+    abandon: Option<CallbackOutcome>,
+}
+
+impl ChannelCallbacks for RefuseCommit<'_> {
+    fn call(
+        &mut self,
+        request_id: RequestId,
+        call: Callback,
+    ) -> Result<CallbackOutcome, BrokerError> {
+        match call.op() {
+            // A refusal the broker maps to `Channel`, so that a different
+            // code in the response can only come from the abandon.
+            CallbackOp::CommitAppend => Ok(CallbackOutcome::Refused {
+                op: CallbackOp::CommitAppend,
+                refusal: Refusal::Conflict,
+            }),
+            CallbackOp::AbandonAppend => match self.abandon.clone() {
+                Some(outcome) => Ok(outcome),
+                None => self.honest.call(request_id, call),
+            },
+            _ => self.honest.call(request_id, call),
+        }
+    }
+}
+
+fn publish_refusing_commit(
+    abandon: Option<CallbackOutcome>,
+) -> Result<DataPlaneResponse, BrokerError> {
+    let world = World::new();
+    let request = publish(1, b"sunny");
+    let mut daemon = RefuseCommit {
+        honest: Daemon::new(&world.backend, &world.metadata, &world.weather),
+        abandon,
+    };
+    daemon.honest.in_flight = InFlight::for_request(&request);
+    publisher().serve(&request, &mut daemon)
+}
+
+fn refused_abandon(refusal: Refusal) -> CallbackOutcome {
+    CallbackOutcome::Refused {
+        op: CallbackOp::AbandonAppend,
+        refusal,
+    }
+}
+
+#[test]
+fn a_refused_abandon_answers_the_host_that_the_channel_is_not_ready() {
+    for refusal in [
+        Refusal::Unavailable,
+        Refusal::Unauthorized,
+        Refusal::Corrupt,
+        Refusal::DefinitionChanged,
+    ] {
+        assert_eq!(
+            failure(publish_refusing_commit(Some(refused_abandon(refusal))).unwrap()),
+            DataPlaneFailure::Unavailable,
+            "{refusal:?}"
+        );
+    }
+}
+
+#[test]
+fn an_abandon_that_succeeds_keeps_the_commit_s_failure() {
+    // The negative control: the real server takes the reservation back.
+    assert_eq!(
+        failure(publish_refusing_commit(None).unwrap()),
+        DataPlaneFailure::Channel
+    );
+    // Nothing pending is as good as given back.
+    let nothing = CallbackOutcome::Ok(CallbackReply::Abandoned { abandoned: false });
+    assert_eq!(
+        failure(publish_refusing_commit(Some(nothing)).unwrap()),
+        DataPlaneFailure::Channel
+    );
+}
+
+#[test]
+fn an_abandon_answered_with_another_reply_is_fatal() {
+    let wrong = CallbackOutcome::Refused {
+        op: CallbackOp::CommitAppend,
+        refusal: Refusal::Unavailable,
+    };
+    assert_eq!(
+        publish_refusing_commit(Some(wrong)).unwrap_err(),
+        BrokerError::WrongReply
+    );
 }
 
 #[test]

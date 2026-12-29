@@ -38,13 +38,14 @@
 %
 % This is a native `table` (ADJ-TABLES RS-5, an ordinary two-column EXACT
 % lookup): each `row` lowers to a ground relation
-% `vitamin_deficiency_symptom(vitamin, symptom)` carrying the citation, so
-% the lookup above is the ordinary SLD binding query — the engine returns
-% the symptom WITH its source, on the CPU, with zero model calls. Two of
-% the parent table's seven vitamins have NO symptom clause in their already-
-% quoted span — `vitamin_c`'s cited sentence only states the mg threshold
-% and the disease name ("...can get scurvy"), and `vitamin_b3`'s cited
-% sentence only names the disease ("...leads to a disease called
+% `vitamin_deficiency_symptom(vitamin, symptom)` carrying the provenance that
+% row states in its own `{ … }` block, and the envelope's for whatever the row
+% does not state, so the lookup above is the ordinary SLD binding query — the
+% engine returns the symptom WITH its source, on the CPU, with zero model
+% calls. Two of the parent table's seven vitamins have NO symptom clause in
+% their already-quoted span — `vitamin_c`'s cited sentence only states the mg
+% threshold and the disease name ("...can get scurvy"), and `vitamin_b3`'s
+% cited sentence only names the disease ("...leads to a disease called
 % pellagra") — so this sibling is HONESTLY NARROWER than its parent: it
 % grounds exactly the five vitamins whose cited span states a symptom, and
 % abstains on `vitamin_c`, `vitamin_b3`, or any other word, rather than
@@ -57,10 +58,10 @@
 %
 % Provenance: reproduces, byte-for-byte, five of the seven NIH Office of
 % Dietary Supplements spans already quoted inside `vitamins.adj`'s own
-% header — no new WebFetch, only a different schema decoding the symptom
-% half of each already-verified quote. `trust authoritative` — the same
-% tier `vitamins.adj` already carries (NIH ODS, a primary U.S. government
-% consumer fact sheet).
+% header — copied and not re-checked against the page at authoring; only the
+% schema differs, decoding the symptom half of each already-verified quote.
+% `trust authoritative` — the same tier `vitamins.adj` already carries (NIH
+% ODS, a primary U.S. government consumer fact sheet).
 %
 % EVERY ROW CARRIES ITS OWN SPAN AND ITS OWN LOCATOR, below, in the row's
 % `{ ... }` block (ADJ-TABLES RS-5e). Five rows, five NIH ODS fact sheets, one

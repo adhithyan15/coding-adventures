@@ -23,7 +23,7 @@ MANIFEST_RELATIVE_PATH = Path(
 )
 WORKFLOW_RELATIVE_PATH = Path(".github/workflows/build-ocaml-representative.yml")
 EXPECTED_WORKFLOW_SHA256 = (
-    "0293cb2c0d5c0c97d2513251f1a8bbfca64f27cc8f04acbec88035dcf8a7ad74"
+    "3ef682c84762c7134fc9738e34678ecb900e8d3f2c45c217ccc8e9c75fb98b2a"
 )
 WINDOWS_COVERAGE_PREFIX_BLOCK = (
     '          coverage_prefix="$PWD/bisect"\n'
@@ -420,6 +420,7 @@ def validate_workflow_policy_text(workflow_text: str) -> None:
     jobs = parsed.get("jobs")
     if not isinstance(jobs, Mapping) or set(jobs) != {"contract", "representative"}:
         raise ContractError("workflow jobs must be exactly contract and representative")
+    _validate_scheduled_macos(parsed, jobs)
     # The only reviewed integrity-bypass flag is the local-package pin line.
     try:
         ocaml_toolchain_lock.require_no_checksum_bypass(
@@ -445,6 +446,55 @@ def validate_workflow_policy_text(workflow_text: str) -> None:
         != ocaml_toolchain_lock.EXPECTED_ARCHIVE_MIRROR_RUN.rstrip()
     ):
         raise ContractError("workflow must contain exactly the reviewed opam archive mirror step")
+
+
+def _validate_scheduled_macos(
+    parsed: Mapping[str, object], jobs: Mapping[str, object]
+) -> None:
+    """Pin where the macOS target runs, independently of the workflow digest.
+
+    The macos-arm64 row runs only on the daily schedule and manual dispatch;
+    Linux and Windows run on every change. That needs three things to hold
+    together, so each is checked:
+
+    1. `matrix.include` is exactly the shared expression built from TARGETS
+       (ocaml_toolchain_lock.scheduled_matrix_include_expression), which fixes
+       the target set for both kinds of run;
+    2. the daily `schedule` exists, or macOS would run only when dispatched;
+    3. the concurrency group includes the event, or a push to main would
+       cancel the scheduled run in progress.
+    """
+
+    representative = jobs["representative"]
+    strategy = representative.get("strategy") if isinstance(representative, Mapping) else None
+    matrix = strategy.get("matrix") if isinstance(strategy, Mapping) else None
+    rows = [
+        {
+            "target": name,
+            "runner": target["runner"],
+            "runner-os": target["runner_os"],
+            "runner-arch": target["runner_arch"],
+            "build-file": target["build_file"],
+        }
+        for name, target in TARGETS.items()
+    ]
+    expected = ocaml_toolchain_lock.scheduled_matrix_include_expression(rows)
+    if not isinstance(matrix, Mapping) or matrix.get("include") != expected:
+        raise ContractError(
+            "workflow representative matrix must equal the reviewed scheduled target matrix"
+        )
+    triggers = parsed.get("on")
+    if not isinstance(triggers, Mapping) or triggers.get("schedule") != [
+        {"cron": ocaml_toolchain_lock.OCAML07_DAILY_CRON}
+    ]:
+        raise ContractError("workflow on.schedule must equal the reviewed daily run")
+    concurrency = parsed.get("concurrency")
+    if not isinstance(concurrency, Mapping) or concurrency.get("group") != (
+        "${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}"
+    ):
+        raise ContractError(
+            "workflow concurrency group must separate the scheduled run by event"
+        )
 
 
 def validate_repository(repo_root: Path, *, check_workflow: bool = True) -> dict[str, Any]:

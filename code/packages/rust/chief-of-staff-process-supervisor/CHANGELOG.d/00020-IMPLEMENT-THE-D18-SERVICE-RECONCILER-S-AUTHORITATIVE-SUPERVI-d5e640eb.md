@@ -1,0 +1,1 @@
+- Implement the D18 service reconciler's authoritative supervisor contract.

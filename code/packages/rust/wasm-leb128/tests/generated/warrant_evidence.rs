@@ -2674,6 +2674,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -5910,8 +5916,8 @@ fn neg_prop_encode_unsigned_matches_canonical_model(fault: Fault) -> Verdict {
     prop_encode_unsigned_matches_canonical_model(fault).0
 }
 
-fn neg_fuz_encode_unsigned_matches_canonical_model(fault: Fault) -> Verdict {
-    fuz_encode_unsigned_matches_canonical_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_unsigned_matches_canonical_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_unsigned_matches_canonical_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_unsigned_length_formula(fault: Fault) -> Verdict {
@@ -5922,8 +5928,8 @@ fn neg_prop_encode_unsigned_length_formula(fault: Fault) -> Verdict {
     prop_encode_unsigned_length_formula(fault).0
 }
 
-fn neg_fuz_encode_unsigned_length_formula(fault: Fault) -> Verdict {
-    fuz_encode_unsigned_length_formula(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_unsigned_length_formula(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_unsigned_length_formula(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_unsigned_at_least_one_byte(fault: Fault) -> Verdict {
@@ -5934,8 +5940,8 @@ fn neg_prop_encode_unsigned_at_least_one_byte(fault: Fault) -> Verdict {
     prop_encode_unsigned_at_least_one_byte(fault).0
 }
 
-fn neg_fuz_encode_unsigned_at_least_one_byte(fault: Fault) -> Verdict {
-    fuz_encode_unsigned_at_least_one_byte(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_unsigned_at_least_one_byte(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_unsigned_at_least_one_byte(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_unsigned_at_most_ten_bytes(fault: Fault) -> Verdict {
@@ -5946,8 +5952,8 @@ fn neg_prop_encode_unsigned_at_most_ten_bytes(fault: Fault) -> Verdict {
     prop_encode_unsigned_at_most_ten_bytes(fault).0
 }
 
-fn neg_fuz_encode_unsigned_at_most_ten_bytes(fault: Fault) -> Verdict {
-    fuz_encode_unsigned_at_most_ten_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_unsigned_at_most_ten_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_unsigned_at_most_ten_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_signed_matches_canonical_model(fault: Fault) -> Verdict {
@@ -5958,8 +5964,8 @@ fn neg_prop_encode_signed_matches_canonical_model(fault: Fault) -> Verdict {
     prop_encode_signed_matches_canonical_model(fault).0
 }
 
-fn neg_fuz_encode_signed_matches_canonical_model(fault: Fault) -> Verdict {
-    fuz_encode_signed_matches_canonical_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_signed_matches_canonical_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_signed_matches_canonical_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_signed_length_formula(fault: Fault) -> Verdict {
@@ -5970,8 +5976,8 @@ fn neg_prop_encode_signed_length_formula(fault: Fault) -> Verdict {
     prop_encode_signed_length_formula(fault).0
 }
 
-fn neg_fuz_encode_signed_length_formula(fault: Fault) -> Verdict {
-    fuz_encode_signed_length_formula(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_signed_length_formula(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_signed_length_formula(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_signed_at_least_one_byte(fault: Fault) -> Verdict {
@@ -5982,8 +5988,8 @@ fn neg_prop_encode_signed_at_least_one_byte(fault: Fault) -> Verdict {
     prop_encode_signed_at_least_one_byte(fault).0
 }
 
-fn neg_fuz_encode_signed_at_least_one_byte(fault: Fault) -> Verdict {
-    fuz_encode_signed_at_least_one_byte(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_signed_at_least_one_byte(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_signed_at_least_one_byte(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_encode_signed_at_most_ten_bytes(fault: Fault) -> Verdict {
@@ -5994,8 +6000,8 @@ fn neg_prop_encode_signed_at_most_ten_bytes(fault: Fault) -> Verdict {
     prop_encode_signed_at_most_ten_bytes(fault).0
 }
 
-fn neg_fuz_encode_signed_at_most_ten_bytes(fault: Fault) -> Verdict {
-    fuz_encode_signed_at_most_ten_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_encode_signed_at_most_ten_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_encode_signed_at_most_ten_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_empty_input_rejected(fault: Fault) -> Verdict {
@@ -6006,8 +6012,8 @@ fn neg_prop_decode_unsigned_empty_input_rejected(fault: Fault) -> Verdict {
     prop_decode_unsigned_empty_input_rejected(fault).0
 }
 
-fn neg_fuz_decode_unsigned_empty_input_rejected(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_empty_input_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_empty_input_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_empty_input_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_one_byte(fault: Fault) -> Verdict {
@@ -6018,8 +6024,8 @@ fn neg_prop_decode_unsigned_one_byte(fault: Fault) -> Verdict {
     prop_decode_unsigned_one_byte(fault).0
 }
 
-fn neg_fuz_decode_unsigned_one_byte(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_one_byte(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_one_byte(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_one_byte(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_round_trip(fault: Fault) -> Verdict {
@@ -6030,8 +6036,8 @@ fn neg_prop_decode_unsigned_round_trip(fault: Fault) -> Verdict {
     prop_decode_unsigned_round_trip(fault).0
 }
 
-fn neg_fuz_decode_unsigned_round_trip(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_round_trip(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_round_trip(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_round_trip(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_round_trip_after_prefix(fault: Fault) -> Verdict {
@@ -6042,8 +6048,8 @@ fn neg_prop_decode_unsigned_round_trip_after_prefix(fault: Fault) -> Verdict {
     prop_decode_unsigned_round_trip_after_prefix(fault).0
 }
 
-fn neg_fuz_decode_unsigned_round_trip_after_prefix(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_round_trip_after_prefix(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_round_trip_after_prefix(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_round_trip_after_prefix(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_ignores_trailing_bytes(fault: Fault) -> Verdict {
@@ -6054,8 +6060,8 @@ fn neg_prop_decode_unsigned_ignores_trailing_bytes(fault: Fault) -> Verdict {
     prop_decode_unsigned_ignores_trailing_bytes(fault).0
 }
 
-fn neg_fuz_decode_unsigned_ignores_trailing_bytes(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_ignores_trailing_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_ignores_trailing_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_ignores_trailing_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_offset_past_end_rejected(fault: Fault) -> Verdict {
@@ -6066,8 +6072,8 @@ fn neg_prop_decode_unsigned_offset_past_end_rejected(fault: Fault) -> Verdict {
     prop_decode_unsigned_offset_past_end_rejected(fault).0
 }
 
-fn neg_fuz_decode_unsigned_offset_past_end_rejected(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_offset_past_end_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_offset_past_end_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_offset_past_end_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_consumed_is_bounded(fault: Fault) -> Verdict {
@@ -6078,8 +6084,8 @@ fn neg_prop_decode_unsigned_consumed_is_bounded(fault: Fault) -> Verdict {
     prop_decode_unsigned_consumed_is_bounded(fault).0
 }
 
-fn neg_fuz_decode_unsigned_consumed_is_bounded(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_consumed_is_bounded(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_consumed_is_bounded(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_consumed_is_bounded(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_ten_byte_boundary(fault: Fault) -> Verdict {
@@ -6090,8 +6096,8 @@ fn neg_prop_decode_unsigned_ten_byte_boundary(fault: Fault) -> Verdict {
     prop_decode_unsigned_ten_byte_boundary(fault).0
 }
 
-fn neg_fuz_decode_unsigned_ten_byte_boundary(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_ten_byte_boundary(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_ten_byte_boundary(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_ten_byte_boundary(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_two_bytes(fault: Fault) -> Verdict {
@@ -6102,8 +6108,8 @@ fn neg_prop_decode_unsigned_two_bytes(fault: Fault) -> Verdict {
     prop_decode_unsigned_two_bytes(fault).0
 }
 
-fn neg_fuz_decode_unsigned_two_bytes(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_two_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_two_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_two_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_three_bytes(fault: Fault) -> Verdict {
@@ -6114,8 +6120,8 @@ fn neg_prop_decode_unsigned_three_bytes(fault: Fault) -> Verdict {
     prop_decode_unsigned_three_bytes(fault).0
 }
 
-fn neg_fuz_decode_unsigned_three_bytes(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_three_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_three_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_three_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_empty_input_rejected(fault: Fault) -> Verdict {
@@ -6126,8 +6132,8 @@ fn neg_prop_decode_signed_empty_input_rejected(fault: Fault) -> Verdict {
     prop_decode_signed_empty_input_rejected(fault).0
 }
 
-fn neg_fuz_decode_signed_empty_input_rejected(fault: Fault) -> Verdict {
-    fuz_decode_signed_empty_input_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_empty_input_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_empty_input_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_one_byte(fault: Fault) -> Verdict {
@@ -6138,8 +6144,8 @@ fn neg_prop_decode_signed_one_byte(fault: Fault) -> Verdict {
     prop_decode_signed_one_byte(fault).0
 }
 
-fn neg_fuz_decode_signed_one_byte(fault: Fault) -> Verdict {
-    fuz_decode_signed_one_byte(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_one_byte(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_one_byte(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_round_trip(fault: Fault) -> Verdict {
@@ -6150,8 +6156,8 @@ fn neg_prop_decode_signed_round_trip(fault: Fault) -> Verdict {
     prop_decode_signed_round_trip(fault).0
 }
 
-fn neg_fuz_decode_signed_round_trip(fault: Fault) -> Verdict {
-    fuz_decode_signed_round_trip(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_round_trip(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_round_trip(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_round_trip_after_prefix(fault: Fault) -> Verdict {
@@ -6162,8 +6168,8 @@ fn neg_prop_decode_signed_round_trip_after_prefix(fault: Fault) -> Verdict {
     prop_decode_signed_round_trip_after_prefix(fault).0
 }
 
-fn neg_fuz_decode_signed_round_trip_after_prefix(fault: Fault) -> Verdict {
-    fuz_decode_signed_round_trip_after_prefix(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_round_trip_after_prefix(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_round_trip_after_prefix(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_ignores_trailing_bytes(fault: Fault) -> Verdict {
@@ -6174,8 +6180,8 @@ fn neg_prop_decode_signed_ignores_trailing_bytes(fault: Fault) -> Verdict {
     prop_decode_signed_ignores_trailing_bytes(fault).0
 }
 
-fn neg_fuz_decode_signed_ignores_trailing_bytes(fault: Fault) -> Verdict {
-    fuz_decode_signed_ignores_trailing_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_ignores_trailing_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_ignores_trailing_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_offset_past_end_rejected(fault: Fault) -> Verdict {
@@ -6186,8 +6192,8 @@ fn neg_prop_decode_signed_offset_past_end_rejected(fault: Fault) -> Verdict {
     prop_decode_signed_offset_past_end_rejected(fault).0
 }
 
-fn neg_fuz_decode_signed_offset_past_end_rejected(fault: Fault) -> Verdict {
-    fuz_decode_signed_offset_past_end_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_offset_past_end_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_offset_past_end_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_consumed_is_bounded(fault: Fault) -> Verdict {
@@ -6198,8 +6204,8 @@ fn neg_prop_decode_signed_consumed_is_bounded(fault: Fault) -> Verdict {
     prop_decode_signed_consumed_is_bounded(fault).0
 }
 
-fn neg_fuz_decode_signed_consumed_is_bounded(fault: Fault) -> Verdict {
-    fuz_decode_signed_consumed_is_bounded(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_consumed_is_bounded(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_consumed_is_bounded(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_ten_byte_boundary(fault: Fault) -> Verdict {
@@ -6210,8 +6216,8 @@ fn neg_prop_decode_signed_ten_byte_boundary(fault: Fault) -> Verdict {
     prop_decode_signed_ten_byte_boundary(fault).0
 }
 
-fn neg_fuz_decode_signed_ten_byte_boundary(fault: Fault) -> Verdict {
-    fuz_decode_signed_ten_byte_boundary(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_ten_byte_boundary(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_ten_byte_boundary(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_two_bytes(fault: Fault) -> Verdict {
@@ -6222,8 +6228,8 @@ fn neg_prop_decode_signed_two_bytes(fault: Fault) -> Verdict {
     prop_decode_signed_two_bytes(fault).0
 }
 
-fn neg_fuz_decode_signed_two_bytes(fault: Fault) -> Verdict {
-    fuz_decode_signed_two_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_two_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_two_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_three_bytes(fault: Fault) -> Verdict {
@@ -6234,8 +6240,8 @@ fn neg_prop_decode_signed_three_bytes(fault: Fault) -> Verdict {
     prop_decode_signed_three_bytes(fault).0
 }
 
-fn neg_fuz_decode_signed_three_bytes(fault: Fault) -> Verdict {
-    fuz_decode_signed_three_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_three_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_three_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_bounded_one_byte_every_width(fault: Fault) -> Verdict {
@@ -6246,8 +6252,8 @@ fn neg_prop_decode_unsigned_bounded_one_byte_every_width(fault: Fault) -> Verdic
     prop_decode_unsigned_bounded_one_byte_every_width(fault).0
 }
 
-fn neg_fuz_decode_unsigned_bounded_one_byte_every_width(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_bounded_one_byte_every_width(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_bounded_one_byte_every_width(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_bounded_one_byte_every_width(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_bounded_at_64_is_decode_unsigned(fault: Fault) -> Verdict {
@@ -6258,8 +6264,8 @@ fn neg_prop_decode_unsigned_bounded_at_64_is_decode_unsigned(fault: Fault) -> Ve
     prop_decode_unsigned_bounded_at_64_is_decode_unsigned(fault).0
 }
 
-fn neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_bounded_at_64_is_decode_unsigned(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_bounded_at_64_is_decode_unsigned(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_bounded_round_trip_iff_fits(fault: Fault) -> Verdict {
@@ -6270,8 +6276,8 @@ fn neg_prop_decode_unsigned_bounded_round_trip_iff_fits(fault: Fault) -> Verdict
     prop_decode_unsigned_bounded_round_trip_iff_fits(fault).0
 }
 
-fn neg_fuz_decode_unsigned_bounded_round_trip_iff_fits(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_bounded_round_trip_iff_fits(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_bounded_round_trip_iff_fits(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_bounded_round_trip_iff_fits(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_bounded_result_fits_width(fault: Fault) -> Verdict {
@@ -6282,8 +6288,8 @@ fn neg_prop_decode_unsigned_bounded_result_fits_width(fault: Fault) -> Verdict {
     prop_decode_unsigned_bounded_result_fits_width(fault).0
 }
 
-fn neg_fuz_decode_unsigned_bounded_result_fits_width(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_bounded_result_fits_width(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_bounded_result_fits_width(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_bounded_result_fits_width(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_bounded_two_bytes_every_width(fault: Fault) -> Verdict {
@@ -6294,8 +6300,8 @@ fn neg_prop_decode_unsigned_bounded_two_bytes_every_width(fault: Fault) -> Verdi
     prop_decode_unsigned_bounded_two_bytes_every_width(fault).0
 }
 
-fn neg_fuz_decode_unsigned_bounded_two_bytes_every_width(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_bounded_two_bytes_every_width(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_bounded_two_bytes_every_width(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_bounded_two_bytes_every_width(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_bounded_rejects_width_above_64(fault: Fault) -> Verdict {
@@ -6306,8 +6312,8 @@ fn neg_prop_decode_unsigned_bounded_rejects_width_above_64(fault: Fault) -> Verd
     prop_decode_unsigned_bounded_rejects_width_above_64(fault).0
 }
 
-fn neg_fuz_decode_unsigned_bounded_rejects_width_above_64(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_bounded_rejects_width_above_64(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_bounded_rejects_width_above_64(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_bounded_rejects_width_above_64(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_bounded_rejects_max_width(fault: Fault) -> Verdict {
@@ -6318,8 +6324,8 @@ fn neg_prop_decode_unsigned_bounded_rejects_max_width(fault: Fault) -> Verdict {
     prop_decode_unsigned_bounded_rejects_max_width(fault).0
 }
 
-fn neg_fuz_decode_unsigned_bounded_rejects_max_width(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_bounded_rejects_max_width(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_bounded_rejects_max_width(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_bounded_rejects_max_width(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_unsigned_bounded_ten_byte_input_rejected_above_64(fault: Fault) -> Verdict {
@@ -6330,8 +6336,8 @@ fn neg_prop_decode_unsigned_bounded_ten_byte_input_rejected_above_64(fault: Faul
     prop_decode_unsigned_bounded_ten_byte_input_rejected_above_64(fault).0
 }
 
-fn neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64(fault: Fault) -> Verdict {
-    fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_bounded_one_byte_every_width(fault: Fault) -> Verdict {
@@ -6342,8 +6348,8 @@ fn neg_prop_decode_signed_bounded_one_byte_every_width(fault: Fault) -> Verdict 
     prop_decode_signed_bounded_one_byte_every_width(fault).0
 }
 
-fn neg_fuz_decode_signed_bounded_one_byte_every_width(fault: Fault) -> Verdict {
-    fuz_decode_signed_bounded_one_byte_every_width(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_bounded_one_byte_every_width(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_bounded_one_byte_every_width(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_bounded_at_64_is_decode_signed(fault: Fault) -> Verdict {
@@ -6354,8 +6360,8 @@ fn neg_prop_decode_signed_bounded_at_64_is_decode_signed(fault: Fault) -> Verdic
     prop_decode_signed_bounded_at_64_is_decode_signed(fault).0
 }
 
-fn neg_fuz_decode_signed_bounded_at_64_is_decode_signed(fault: Fault) -> Verdict {
-    fuz_decode_signed_bounded_at_64_is_decode_signed(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_bounded_at_64_is_decode_signed(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_bounded_at_64_is_decode_signed(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_bounded_round_trip_iff_fits(fault: Fault) -> Verdict {
@@ -6366,8 +6372,8 @@ fn neg_prop_decode_signed_bounded_round_trip_iff_fits(fault: Fault) -> Verdict {
     prop_decode_signed_bounded_round_trip_iff_fits(fault).0
 }
 
-fn neg_fuz_decode_signed_bounded_round_trip_iff_fits(fault: Fault) -> Verdict {
-    fuz_decode_signed_bounded_round_trip_iff_fits(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_bounded_round_trip_iff_fits(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_bounded_round_trip_iff_fits(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_bounded_result_fits_width(fault: Fault) -> Verdict {
@@ -6378,8 +6384,8 @@ fn neg_prop_decode_signed_bounded_result_fits_width(fault: Fault) -> Verdict {
     prop_decode_signed_bounded_result_fits_width(fault).0
 }
 
-fn neg_fuz_decode_signed_bounded_result_fits_width(fault: Fault) -> Verdict {
-    fuz_decode_signed_bounded_result_fits_width(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_bounded_result_fits_width(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_bounded_result_fits_width(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_bounded_two_bytes_every_width(fault: Fault) -> Verdict {
@@ -6390,8 +6396,8 @@ fn neg_prop_decode_signed_bounded_two_bytes_every_width(fault: Fault) -> Verdict
     prop_decode_signed_bounded_two_bytes_every_width(fault).0
 }
 
-fn neg_fuz_decode_signed_bounded_two_bytes_every_width(fault: Fault) -> Verdict {
-    fuz_decode_signed_bounded_two_bytes_every_width(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_bounded_two_bytes_every_width(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_bounded_two_bytes_every_width(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_bounded_rejects_width_above_64(fault: Fault) -> Verdict {
@@ -6402,8 +6408,8 @@ fn neg_prop_decode_signed_bounded_rejects_width_above_64(fault: Fault) -> Verdic
     prop_decode_signed_bounded_rejects_width_above_64(fault).0
 }
 
-fn neg_fuz_decode_signed_bounded_rejects_width_above_64(fault: Fault) -> Verdict {
-    fuz_decode_signed_bounded_rejects_width_above_64(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_bounded_rejects_width_above_64(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_bounded_rejects_width_above_64(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_bounded_rejects_max_width(fault: Fault) -> Verdict {
@@ -6414,8 +6420,8 @@ fn neg_prop_decode_signed_bounded_rejects_max_width(fault: Fault) -> Verdict {
     prop_decode_signed_bounded_rejects_max_width(fault).0
 }
 
-fn neg_fuz_decode_signed_bounded_rejects_max_width(fault: Fault) -> Verdict {
-    fuz_decode_signed_bounded_rejects_max_width(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_bounded_rejects_max_width(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_bounded_rejects_max_width(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_decode_signed_bounded_ten_byte_input_rejected_above_64(fault: Fault) -> Verdict {
@@ -6426,8 +6432,8 @@ fn neg_prop_decode_signed_bounded_ten_byte_input_rejected_above_64(fault: Fault)
     prop_decode_signed_bounded_ten_byte_input_rejected_above_64(fault).0
 }
 
-fn neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64(fault: Fault) -> Verdict {
-    fuz_decode_signed_bounded_ten_byte_input_rejected_above_64(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64(fault: Fault) -> (Verdict, Stats) {
+    fuz_decode_signed_bounded_ten_byte_input_rejected_above_64(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -7138,23 +7144,23 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_signed/off-by-one-consumed", "negctl", "decode_signed", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("decode_signed_empty_input_rejected", neg_fuz_decode_signed_empty_input_rejected), ("decode_signed_one_byte", neg_fuz_decode_signed_one_byte), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_offset_past_end_rejected", neg_fuz_decode_signed_offset_past_end_rejected), ("decode_signed_consumed_is_bounded", neg_fuz_decode_signed_consumed_is_bounded), ("decode_signed_ten_byte_boundary", neg_fuz_decode_signed_ten_byte_boundary), ("decode_signed_two_bytes", neg_fuz_decode_signed_two_bytes), ("decode_signed_three_bytes", neg_fuz_decode_signed_three_bytes), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed)];
-        let caught: Vec<&str> = attacking("decode_signed", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 11] = [("decode_signed_empty_input_rejected", neg_fuz_decode_signed_empty_input_rejected), ("decode_signed_one_byte", neg_fuz_decode_signed_one_byte), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_offset_past_end_rejected", neg_fuz_decode_signed_offset_past_end_rejected), ("decode_signed_consumed_is_bounded", neg_fuz_decode_signed_consumed_is_bounded), ("decode_signed_ten_byte_boundary", neg_fuz_decode_signed_ten_byte_boundary), ("decode_signed_two_bytes", neg_fuz_decode_signed_two_bytes), ("decode_signed_three_bytes", neg_fuz_decode_signed_three_bytes), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed)];
+        let caught: Vec<&str> = attacking("decode_signed", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_signed/drop-consumed", "negctl", "decode_signed", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("decode_signed_empty_input_rejected", neg_fuz_decode_signed_empty_input_rejected), ("decode_signed_one_byte", neg_fuz_decode_signed_one_byte), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_offset_past_end_rejected", neg_fuz_decode_signed_offset_past_end_rejected), ("decode_signed_consumed_is_bounded", neg_fuz_decode_signed_consumed_is_bounded), ("decode_signed_ten_byte_boundary", neg_fuz_decode_signed_ten_byte_boundary), ("decode_signed_two_bytes", neg_fuz_decode_signed_two_bytes), ("decode_signed_three_bytes", neg_fuz_decode_signed_three_bytes), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed)];
-        let caught: Vec<&str> = attacking("decode_signed", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 11] = [("decode_signed_empty_input_rejected", neg_fuz_decode_signed_empty_input_rejected), ("decode_signed_one_byte", neg_fuz_decode_signed_one_byte), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_offset_past_end_rejected", neg_fuz_decode_signed_offset_past_end_rejected), ("decode_signed_consumed_is_bounded", neg_fuz_decode_signed_consumed_is_bounded), ("decode_signed_ten_byte_boundary", neg_fuz_decode_signed_ten_byte_boundary), ("decode_signed_two_bytes", neg_fuz_decode_signed_two_bytes), ("decode_signed_three_bytes", neg_fuz_decode_signed_three_bytes), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed)];
+        let caught: Vec<&str> = attacking("decode_signed", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_signed/ok-as-err", "negctl", "decode_signed", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("decode_signed_empty_input_rejected", neg_fuz_decode_signed_empty_input_rejected), ("decode_signed_one_byte", neg_fuz_decode_signed_one_byte), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_offset_past_end_rejected", neg_fuz_decode_signed_offset_past_end_rejected), ("decode_signed_consumed_is_bounded", neg_fuz_decode_signed_consumed_is_bounded), ("decode_signed_ten_byte_boundary", neg_fuz_decode_signed_ten_byte_boundary), ("decode_signed_two_bytes", neg_fuz_decode_signed_two_bytes), ("decode_signed_three_bytes", neg_fuz_decode_signed_three_bytes), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed)];
-        let caught: Vec<&str> = attacking("decode_signed", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 11] = [("decode_signed_empty_input_rejected", neg_fuz_decode_signed_empty_input_rejected), ("decode_signed_one_byte", neg_fuz_decode_signed_one_byte), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_offset_past_end_rejected", neg_fuz_decode_signed_offset_past_end_rejected), ("decode_signed_consumed_is_bounded", neg_fuz_decode_signed_consumed_is_bounded), ("decode_signed_ten_byte_boundary", neg_fuz_decode_signed_ten_byte_boundary), ("decode_signed_two_bytes", neg_fuz_decode_signed_two_bytes), ("decode_signed_three_bytes", neg_fuz_decode_signed_three_bytes), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed)];
+        let caught: Vec<&str> = attacking("decode_signed", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_signed/missing-error", "negctl", "decode_signed", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("decode_signed_empty_input_rejected", neg_fuz_decode_signed_empty_input_rejected), ("decode_signed_one_byte", neg_fuz_decode_signed_one_byte), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_offset_past_end_rejected", neg_fuz_decode_signed_offset_past_end_rejected), ("decode_signed_consumed_is_bounded", neg_fuz_decode_signed_consumed_is_bounded), ("decode_signed_ten_byte_boundary", neg_fuz_decode_signed_ten_byte_boundary), ("decode_signed_two_bytes", neg_fuz_decode_signed_two_bytes), ("decode_signed_three_bytes", neg_fuz_decode_signed_three_bytes), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed)];
-        let caught: Vec<&str> = attacking("decode_signed", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 11] = [("decode_signed_empty_input_rejected", neg_fuz_decode_signed_empty_input_rejected), ("decode_signed_one_byte", neg_fuz_decode_signed_one_byte), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_offset_past_end_rejected", neg_fuz_decode_signed_offset_past_end_rejected), ("decode_signed_consumed_is_bounded", neg_fuz_decode_signed_consumed_is_bounded), ("decode_signed_ten_byte_boundary", neg_fuz_decode_signed_ten_byte_boundary), ("decode_signed_two_bytes", neg_fuz_decode_signed_two_bytes), ("decode_signed_three_bytes", neg_fuz_decode_signed_three_bytes), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed)];
+        let caught: Vec<&str> = attacking("decode_signed", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "example".into(), ..Meta::new("warrant/wasm_leb128/negctl/example/decode_signed_bounded/off-by-one-consumed", "negctl", "decode_signed_bounded", "") }, || {
@@ -7218,23 +7224,23 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_signed_bounded/off-by-one-consumed", "negctl", "decode_signed_bounded", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("decode_signed_bounded_one_byte_every_width", neg_fuz_decode_signed_bounded_one_byte_every_width), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits), ("decode_signed_bounded_result_fits_width", neg_fuz_decode_signed_bounded_result_fits_width), ("decode_signed_bounded_two_bytes_every_width", neg_fuz_decode_signed_bounded_two_bytes_every_width), ("decode_signed_bounded_rejects_width_above_64", neg_fuz_decode_signed_bounded_rejects_width_above_64), ("decode_signed_bounded_rejects_max_width", neg_fuz_decode_signed_bounded_rejects_max_width), ("decode_signed_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64)];
-        let caught: Vec<&str> = attacking("decode_signed_bounded", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("decode_signed_bounded_one_byte_every_width", neg_fuz_decode_signed_bounded_one_byte_every_width), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits), ("decode_signed_bounded_result_fits_width", neg_fuz_decode_signed_bounded_result_fits_width), ("decode_signed_bounded_two_bytes_every_width", neg_fuz_decode_signed_bounded_two_bytes_every_width), ("decode_signed_bounded_rejects_width_above_64", neg_fuz_decode_signed_bounded_rejects_width_above_64), ("decode_signed_bounded_rejects_max_width", neg_fuz_decode_signed_bounded_rejects_max_width), ("decode_signed_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64)];
+        let caught: Vec<&str> = attacking("decode_signed_bounded", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_signed_bounded/drop-consumed", "negctl", "decode_signed_bounded", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("decode_signed_bounded_one_byte_every_width", neg_fuz_decode_signed_bounded_one_byte_every_width), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits), ("decode_signed_bounded_result_fits_width", neg_fuz_decode_signed_bounded_result_fits_width), ("decode_signed_bounded_two_bytes_every_width", neg_fuz_decode_signed_bounded_two_bytes_every_width), ("decode_signed_bounded_rejects_width_above_64", neg_fuz_decode_signed_bounded_rejects_width_above_64), ("decode_signed_bounded_rejects_max_width", neg_fuz_decode_signed_bounded_rejects_max_width), ("decode_signed_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64)];
-        let caught: Vec<&str> = attacking("decode_signed_bounded", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("decode_signed_bounded_one_byte_every_width", neg_fuz_decode_signed_bounded_one_byte_every_width), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits), ("decode_signed_bounded_result_fits_width", neg_fuz_decode_signed_bounded_result_fits_width), ("decode_signed_bounded_two_bytes_every_width", neg_fuz_decode_signed_bounded_two_bytes_every_width), ("decode_signed_bounded_rejects_width_above_64", neg_fuz_decode_signed_bounded_rejects_width_above_64), ("decode_signed_bounded_rejects_max_width", neg_fuz_decode_signed_bounded_rejects_max_width), ("decode_signed_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64)];
+        let caught: Vec<&str> = attacking("decode_signed_bounded", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_signed_bounded/ok-as-err", "negctl", "decode_signed_bounded", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("decode_signed_bounded_one_byte_every_width", neg_fuz_decode_signed_bounded_one_byte_every_width), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits), ("decode_signed_bounded_result_fits_width", neg_fuz_decode_signed_bounded_result_fits_width), ("decode_signed_bounded_two_bytes_every_width", neg_fuz_decode_signed_bounded_two_bytes_every_width), ("decode_signed_bounded_rejects_width_above_64", neg_fuz_decode_signed_bounded_rejects_width_above_64), ("decode_signed_bounded_rejects_max_width", neg_fuz_decode_signed_bounded_rejects_max_width), ("decode_signed_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64)];
-        let caught: Vec<&str> = attacking("decode_signed_bounded", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("decode_signed_bounded_one_byte_every_width", neg_fuz_decode_signed_bounded_one_byte_every_width), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits), ("decode_signed_bounded_result_fits_width", neg_fuz_decode_signed_bounded_result_fits_width), ("decode_signed_bounded_two_bytes_every_width", neg_fuz_decode_signed_bounded_two_bytes_every_width), ("decode_signed_bounded_rejects_width_above_64", neg_fuz_decode_signed_bounded_rejects_width_above_64), ("decode_signed_bounded_rejects_max_width", neg_fuz_decode_signed_bounded_rejects_max_width), ("decode_signed_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64)];
+        let caught: Vec<&str> = attacking("decode_signed_bounded", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_signed_bounded/missing-error", "negctl", "decode_signed_bounded", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("decode_signed_bounded_one_byte_every_width", neg_fuz_decode_signed_bounded_one_byte_every_width), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits), ("decode_signed_bounded_result_fits_width", neg_fuz_decode_signed_bounded_result_fits_width), ("decode_signed_bounded_two_bytes_every_width", neg_fuz_decode_signed_bounded_two_bytes_every_width), ("decode_signed_bounded_rejects_width_above_64", neg_fuz_decode_signed_bounded_rejects_width_above_64), ("decode_signed_bounded_rejects_max_width", neg_fuz_decode_signed_bounded_rejects_max_width), ("decode_signed_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64)];
-        let caught: Vec<&str> = attacking("decode_signed_bounded", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("decode_signed_bounded_one_byte_every_width", neg_fuz_decode_signed_bounded_one_byte_every_width), ("decode_signed_bounded_at_64_is_decode_signed", neg_fuz_decode_signed_bounded_at_64_is_decode_signed), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits), ("decode_signed_bounded_result_fits_width", neg_fuz_decode_signed_bounded_result_fits_width), ("decode_signed_bounded_two_bytes_every_width", neg_fuz_decode_signed_bounded_two_bytes_every_width), ("decode_signed_bounded_rejects_width_above_64", neg_fuz_decode_signed_bounded_rejects_width_above_64), ("decode_signed_bounded_rejects_max_width", neg_fuz_decode_signed_bounded_rejects_max_width), ("decode_signed_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_signed_bounded_ten_byte_input_rejected_above_64)];
+        let caught: Vec<&str> = attacking("decode_signed_bounded", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "example".into(), ..Meta::new("warrant/wasm_leb128/negctl/example/decode_unsigned/off-by-one-consumed", "negctl", "decode_unsigned", "") }, || {
@@ -7298,23 +7304,23 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_unsigned/off-by-one-consumed", "negctl", "decode_unsigned", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("decode_unsigned_empty_input_rejected", neg_fuz_decode_unsigned_empty_input_rejected), ("decode_unsigned_one_byte", neg_fuz_decode_unsigned_one_byte), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_offset_past_end_rejected", neg_fuz_decode_unsigned_offset_past_end_rejected), ("decode_unsigned_consumed_is_bounded", neg_fuz_decode_unsigned_consumed_is_bounded), ("decode_unsigned_ten_byte_boundary", neg_fuz_decode_unsigned_ten_byte_boundary), ("decode_unsigned_two_bytes", neg_fuz_decode_unsigned_two_bytes), ("decode_unsigned_three_bytes", neg_fuz_decode_unsigned_three_bytes), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned)];
-        let caught: Vec<&str> = attacking("decode_unsigned", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 11] = [("decode_unsigned_empty_input_rejected", neg_fuz_decode_unsigned_empty_input_rejected), ("decode_unsigned_one_byte", neg_fuz_decode_unsigned_one_byte), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_offset_past_end_rejected", neg_fuz_decode_unsigned_offset_past_end_rejected), ("decode_unsigned_consumed_is_bounded", neg_fuz_decode_unsigned_consumed_is_bounded), ("decode_unsigned_ten_byte_boundary", neg_fuz_decode_unsigned_ten_byte_boundary), ("decode_unsigned_two_bytes", neg_fuz_decode_unsigned_two_bytes), ("decode_unsigned_three_bytes", neg_fuz_decode_unsigned_three_bytes), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned)];
+        let caught: Vec<&str> = attacking("decode_unsigned", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_unsigned/drop-consumed", "negctl", "decode_unsigned", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("decode_unsigned_empty_input_rejected", neg_fuz_decode_unsigned_empty_input_rejected), ("decode_unsigned_one_byte", neg_fuz_decode_unsigned_one_byte), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_offset_past_end_rejected", neg_fuz_decode_unsigned_offset_past_end_rejected), ("decode_unsigned_consumed_is_bounded", neg_fuz_decode_unsigned_consumed_is_bounded), ("decode_unsigned_ten_byte_boundary", neg_fuz_decode_unsigned_ten_byte_boundary), ("decode_unsigned_two_bytes", neg_fuz_decode_unsigned_two_bytes), ("decode_unsigned_three_bytes", neg_fuz_decode_unsigned_three_bytes), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned)];
-        let caught: Vec<&str> = attacking("decode_unsigned", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 11] = [("decode_unsigned_empty_input_rejected", neg_fuz_decode_unsigned_empty_input_rejected), ("decode_unsigned_one_byte", neg_fuz_decode_unsigned_one_byte), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_offset_past_end_rejected", neg_fuz_decode_unsigned_offset_past_end_rejected), ("decode_unsigned_consumed_is_bounded", neg_fuz_decode_unsigned_consumed_is_bounded), ("decode_unsigned_ten_byte_boundary", neg_fuz_decode_unsigned_ten_byte_boundary), ("decode_unsigned_two_bytes", neg_fuz_decode_unsigned_two_bytes), ("decode_unsigned_three_bytes", neg_fuz_decode_unsigned_three_bytes), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned)];
+        let caught: Vec<&str> = attacking("decode_unsigned", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_unsigned/ok-as-err", "negctl", "decode_unsigned", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("decode_unsigned_empty_input_rejected", neg_fuz_decode_unsigned_empty_input_rejected), ("decode_unsigned_one_byte", neg_fuz_decode_unsigned_one_byte), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_offset_past_end_rejected", neg_fuz_decode_unsigned_offset_past_end_rejected), ("decode_unsigned_consumed_is_bounded", neg_fuz_decode_unsigned_consumed_is_bounded), ("decode_unsigned_ten_byte_boundary", neg_fuz_decode_unsigned_ten_byte_boundary), ("decode_unsigned_two_bytes", neg_fuz_decode_unsigned_two_bytes), ("decode_unsigned_three_bytes", neg_fuz_decode_unsigned_three_bytes), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned)];
-        let caught: Vec<&str> = attacking("decode_unsigned", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 11] = [("decode_unsigned_empty_input_rejected", neg_fuz_decode_unsigned_empty_input_rejected), ("decode_unsigned_one_byte", neg_fuz_decode_unsigned_one_byte), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_offset_past_end_rejected", neg_fuz_decode_unsigned_offset_past_end_rejected), ("decode_unsigned_consumed_is_bounded", neg_fuz_decode_unsigned_consumed_is_bounded), ("decode_unsigned_ten_byte_boundary", neg_fuz_decode_unsigned_ten_byte_boundary), ("decode_unsigned_two_bytes", neg_fuz_decode_unsigned_two_bytes), ("decode_unsigned_three_bytes", neg_fuz_decode_unsigned_three_bytes), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned)];
+        let caught: Vec<&str> = attacking("decode_unsigned", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_unsigned/missing-error", "negctl", "decode_unsigned", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("decode_unsigned_empty_input_rejected", neg_fuz_decode_unsigned_empty_input_rejected), ("decode_unsigned_one_byte", neg_fuz_decode_unsigned_one_byte), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_offset_past_end_rejected", neg_fuz_decode_unsigned_offset_past_end_rejected), ("decode_unsigned_consumed_is_bounded", neg_fuz_decode_unsigned_consumed_is_bounded), ("decode_unsigned_ten_byte_boundary", neg_fuz_decode_unsigned_ten_byte_boundary), ("decode_unsigned_two_bytes", neg_fuz_decode_unsigned_two_bytes), ("decode_unsigned_three_bytes", neg_fuz_decode_unsigned_three_bytes), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned)];
-        let caught: Vec<&str> = attacking("decode_unsigned", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 11] = [("decode_unsigned_empty_input_rejected", neg_fuz_decode_unsigned_empty_input_rejected), ("decode_unsigned_one_byte", neg_fuz_decode_unsigned_one_byte), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_offset_past_end_rejected", neg_fuz_decode_unsigned_offset_past_end_rejected), ("decode_unsigned_consumed_is_bounded", neg_fuz_decode_unsigned_consumed_is_bounded), ("decode_unsigned_ten_byte_boundary", neg_fuz_decode_unsigned_ten_byte_boundary), ("decode_unsigned_two_bytes", neg_fuz_decode_unsigned_two_bytes), ("decode_unsigned_three_bytes", neg_fuz_decode_unsigned_three_bytes), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned)];
+        let caught: Vec<&str> = attacking("decode_unsigned", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "example".into(), ..Meta::new("warrant/wasm_leb128/negctl/example/decode_unsigned_bounded/off-by-one-consumed", "negctl", "decode_unsigned_bounded", "") }, || {
@@ -7378,23 +7384,23 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_unsigned_bounded/off-by-one-consumed", "negctl", "decode_unsigned_bounded", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("decode_unsigned_bounded_one_byte_every_width", neg_fuz_decode_unsigned_bounded_one_byte_every_width), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits), ("decode_unsigned_bounded_result_fits_width", neg_fuz_decode_unsigned_bounded_result_fits_width), ("decode_unsigned_bounded_two_bytes_every_width", neg_fuz_decode_unsigned_bounded_two_bytes_every_width), ("decode_unsigned_bounded_rejects_width_above_64", neg_fuz_decode_unsigned_bounded_rejects_width_above_64), ("decode_unsigned_bounded_rejects_max_width", neg_fuz_decode_unsigned_bounded_rejects_max_width), ("decode_unsigned_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64)];
-        let caught: Vec<&str> = attacking("decode_unsigned_bounded", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("decode_unsigned_bounded_one_byte_every_width", neg_fuz_decode_unsigned_bounded_one_byte_every_width), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits), ("decode_unsigned_bounded_result_fits_width", neg_fuz_decode_unsigned_bounded_result_fits_width), ("decode_unsigned_bounded_two_bytes_every_width", neg_fuz_decode_unsigned_bounded_two_bytes_every_width), ("decode_unsigned_bounded_rejects_width_above_64", neg_fuz_decode_unsigned_bounded_rejects_width_above_64), ("decode_unsigned_bounded_rejects_max_width", neg_fuz_decode_unsigned_bounded_rejects_max_width), ("decode_unsigned_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64)];
+        let caught: Vec<&str> = attacking("decode_unsigned_bounded", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_unsigned_bounded/drop-consumed", "negctl", "decode_unsigned_bounded", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("decode_unsigned_bounded_one_byte_every_width", neg_fuz_decode_unsigned_bounded_one_byte_every_width), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits), ("decode_unsigned_bounded_result_fits_width", neg_fuz_decode_unsigned_bounded_result_fits_width), ("decode_unsigned_bounded_two_bytes_every_width", neg_fuz_decode_unsigned_bounded_two_bytes_every_width), ("decode_unsigned_bounded_rejects_width_above_64", neg_fuz_decode_unsigned_bounded_rejects_width_above_64), ("decode_unsigned_bounded_rejects_max_width", neg_fuz_decode_unsigned_bounded_rejects_max_width), ("decode_unsigned_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64)];
-        let caught: Vec<&str> = attacking("decode_unsigned_bounded", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("decode_unsigned_bounded_one_byte_every_width", neg_fuz_decode_unsigned_bounded_one_byte_every_width), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits), ("decode_unsigned_bounded_result_fits_width", neg_fuz_decode_unsigned_bounded_result_fits_width), ("decode_unsigned_bounded_two_bytes_every_width", neg_fuz_decode_unsigned_bounded_two_bytes_every_width), ("decode_unsigned_bounded_rejects_width_above_64", neg_fuz_decode_unsigned_bounded_rejects_width_above_64), ("decode_unsigned_bounded_rejects_max_width", neg_fuz_decode_unsigned_bounded_rejects_max_width), ("decode_unsigned_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64)];
+        let caught: Vec<&str> = attacking("decode_unsigned_bounded", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_unsigned_bounded/ok-as-err", "negctl", "decode_unsigned_bounded", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("decode_unsigned_bounded_one_byte_every_width", neg_fuz_decode_unsigned_bounded_one_byte_every_width), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits), ("decode_unsigned_bounded_result_fits_width", neg_fuz_decode_unsigned_bounded_result_fits_width), ("decode_unsigned_bounded_two_bytes_every_width", neg_fuz_decode_unsigned_bounded_two_bytes_every_width), ("decode_unsigned_bounded_rejects_width_above_64", neg_fuz_decode_unsigned_bounded_rejects_width_above_64), ("decode_unsigned_bounded_rejects_max_width", neg_fuz_decode_unsigned_bounded_rejects_max_width), ("decode_unsigned_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64)];
-        let caught: Vec<&str> = attacking("decode_unsigned_bounded", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("decode_unsigned_bounded_one_byte_every_width", neg_fuz_decode_unsigned_bounded_one_byte_every_width), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits), ("decode_unsigned_bounded_result_fits_width", neg_fuz_decode_unsigned_bounded_result_fits_width), ("decode_unsigned_bounded_two_bytes_every_width", neg_fuz_decode_unsigned_bounded_two_bytes_every_width), ("decode_unsigned_bounded_rejects_width_above_64", neg_fuz_decode_unsigned_bounded_rejects_width_above_64), ("decode_unsigned_bounded_rejects_max_width", neg_fuz_decode_unsigned_bounded_rejects_max_width), ("decode_unsigned_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64)];
+        let caught: Vec<&str> = attacking("decode_unsigned_bounded", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/decode_unsigned_bounded/missing-error", "negctl", "decode_unsigned_bounded", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("decode_unsigned_bounded_one_byte_every_width", neg_fuz_decode_unsigned_bounded_one_byte_every_width), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits), ("decode_unsigned_bounded_result_fits_width", neg_fuz_decode_unsigned_bounded_result_fits_width), ("decode_unsigned_bounded_two_bytes_every_width", neg_fuz_decode_unsigned_bounded_two_bytes_every_width), ("decode_unsigned_bounded_rejects_width_above_64", neg_fuz_decode_unsigned_bounded_rejects_width_above_64), ("decode_unsigned_bounded_rejects_max_width", neg_fuz_decode_unsigned_bounded_rejects_max_width), ("decode_unsigned_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64)];
-        let caught: Vec<&str> = attacking("decode_unsigned_bounded", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("decode_unsigned_bounded_one_byte_every_width", neg_fuz_decode_unsigned_bounded_one_byte_every_width), ("decode_unsigned_bounded_at_64_is_decode_unsigned", neg_fuz_decode_unsigned_bounded_at_64_is_decode_unsigned), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits), ("decode_unsigned_bounded_result_fits_width", neg_fuz_decode_unsigned_bounded_result_fits_width), ("decode_unsigned_bounded_two_bytes_every_width", neg_fuz_decode_unsigned_bounded_two_bytes_every_width), ("decode_unsigned_bounded_rejects_width_above_64", neg_fuz_decode_unsigned_bounded_rejects_width_above_64), ("decode_unsigned_bounded_rejects_max_width", neg_fuz_decode_unsigned_bounded_rejects_max_width), ("decode_unsigned_bounded_ten_byte_input_rejected_above_64", neg_fuz_decode_unsigned_bounded_ten_byte_input_rejected_above_64)];
+        let caught: Vec<&str> = attacking("decode_unsigned_bounded", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/wasm_leb128/negctl/example/encode_signed/flip-result-bit", "negctl", "encode_signed", "") }, || {
@@ -7428,13 +7434,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/encode_signed/flip-result-bit", "negctl", "encode_signed", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("encode_signed_matches_canonical_model", neg_fuz_encode_signed_matches_canonical_model), ("encode_signed_length_formula", neg_fuz_encode_signed_length_formula), ("encode_signed_at_least_one_byte", neg_fuz_encode_signed_at_least_one_byte), ("encode_signed_at_most_ten_bytes", neg_fuz_encode_signed_at_most_ten_bytes), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits)];
-        let caught: Vec<&str> = attacking("encode_signed", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("encode_signed_matches_canonical_model", neg_fuz_encode_signed_matches_canonical_model), ("encode_signed_length_formula", neg_fuz_encode_signed_length_formula), ("encode_signed_at_least_one_byte", neg_fuz_encode_signed_at_least_one_byte), ("encode_signed_at_most_ten_bytes", neg_fuz_encode_signed_at_most_ten_bytes), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits)];
+        let caught: Vec<&str> = attacking("encode_signed", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/encode_signed/drop-last-result-byte", "negctl", "encode_signed", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("encode_signed_matches_canonical_model", neg_fuz_encode_signed_matches_canonical_model), ("encode_signed_length_formula", neg_fuz_encode_signed_length_formula), ("encode_signed_at_least_one_byte", neg_fuz_encode_signed_at_least_one_byte), ("encode_signed_at_most_ten_bytes", neg_fuz_encode_signed_at_most_ten_bytes), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits)];
-        let caught: Vec<&str> = attacking("encode_signed", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("encode_signed_matches_canonical_model", neg_fuz_encode_signed_matches_canonical_model), ("encode_signed_length_formula", neg_fuz_encode_signed_length_formula), ("encode_signed_at_least_one_byte", neg_fuz_encode_signed_at_least_one_byte), ("encode_signed_at_most_ten_bytes", neg_fuz_encode_signed_at_most_ten_bytes), ("decode_signed_round_trip", neg_fuz_decode_signed_round_trip), ("decode_signed_round_trip_after_prefix", neg_fuz_decode_signed_round_trip_after_prefix), ("decode_signed_ignores_trailing_bytes", neg_fuz_decode_signed_ignores_trailing_bytes), ("decode_signed_bounded_round_trip_iff_fits", neg_fuz_decode_signed_bounded_round_trip_iff_fits)];
+        let caught: Vec<&str> = attacking("encode_signed", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/wasm_leb128/negctl/example/encode_unsigned/flip-result-bit", "negctl", "encode_unsigned", "") }, || {
@@ -7468,13 +7474,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/encode_unsigned/flip-result-bit", "negctl", "encode_unsigned", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("encode_unsigned_matches_canonical_model", neg_fuz_encode_unsigned_matches_canonical_model), ("encode_unsigned_length_formula", neg_fuz_encode_unsigned_length_formula), ("encode_unsigned_at_least_one_byte", neg_fuz_encode_unsigned_at_least_one_byte), ("encode_unsigned_at_most_ten_bytes", neg_fuz_encode_unsigned_at_most_ten_bytes), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits)];
-        let caught: Vec<&str> = attacking("encode_unsigned", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("encode_unsigned_matches_canonical_model", neg_fuz_encode_unsigned_matches_canonical_model), ("encode_unsigned_length_formula", neg_fuz_encode_unsigned_length_formula), ("encode_unsigned_at_least_one_byte", neg_fuz_encode_unsigned_at_least_one_byte), ("encode_unsigned_at_most_ten_bytes", neg_fuz_encode_unsigned_at_most_ten_bytes), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits)];
+        let caught: Vec<&str> = attacking("encode_unsigned", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/wasm_leb128/negctl/fuzz/encode_unsigned/drop-last-result-byte", "negctl", "encode_unsigned", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 8] = [("encode_unsigned_matches_canonical_model", neg_fuz_encode_unsigned_matches_canonical_model), ("encode_unsigned_length_formula", neg_fuz_encode_unsigned_length_formula), ("encode_unsigned_at_least_one_byte", neg_fuz_encode_unsigned_at_least_one_byte), ("encode_unsigned_at_most_ten_bytes", neg_fuz_encode_unsigned_at_most_ten_bytes), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits)];
-        let caught: Vec<&str> = attacking("encode_unsigned", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 8] = [("encode_unsigned_matches_canonical_model", neg_fuz_encode_unsigned_matches_canonical_model), ("encode_unsigned_length_formula", neg_fuz_encode_unsigned_length_formula), ("encode_unsigned_at_least_one_byte", neg_fuz_encode_unsigned_at_least_one_byte), ("encode_unsigned_at_most_ten_bytes", neg_fuz_encode_unsigned_at_most_ten_bytes), ("decode_unsigned_round_trip", neg_fuz_decode_unsigned_round_trip), ("decode_unsigned_round_trip_after_prefix", neg_fuz_decode_unsigned_round_trip_after_prefix), ("decode_unsigned_ignores_trailing_bytes", neg_fuz_decode_unsigned_ignores_trailing_bytes), ("decode_unsigned_bounded_round_trip_iff_fits", neg_fuz_decode_unsigned_bounded_round_trip_iff_fits)];
+        let caught: Vec<&str> = attacking("encode_unsigned", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     suite

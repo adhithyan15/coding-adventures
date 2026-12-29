@@ -53,13 +53,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 
 // ---------------------------------------------------------------------------
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "@coding-adventures/cli-builder";
+import { Parser, flagValues, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -277,8 +277,8 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const rawArgs: string[] = result.args?.assignments_and_command || [];
+  const flags = flagValues(result);
+  const rawArgs = operands(result).assignments_and_command as string[];
 
   const opts: EnvOptions = {
     ignoreEnvironment: flags.ignore_environment || false,
@@ -297,25 +297,24 @@ function main(): void {
   }
 
   // Run mode: execute the command with the modified environment.
+  //
+  // The operands are handed to the program as they are, one argument each, as
+  // `execvp` does. Joining them into a string for a shell would let the shell
+  // read them again: `env printf %s 'a; rm x'` would run `rm`.
   try {
-    const cmdString = command.map(arg => {
-      // Quote arguments that contain spaces.
-      if (arg.includes(" ")) return `"${arg}"`;
-      return arg;
-    }).join(" ");
-
-    const cwd = opts.chdir || process.cwd();
-
-    execSync(cmdString, {
+    execFileSync(command[0], command.slice(1), {
       env,
-      cwd,
+      cwd: opts.chdir || process.cwd(),
       stdio: "inherit",
     });
   } catch (err: unknown) {
-    if (err && typeof err === "object" && "status" in err) {
-      process.exit((err as { status: number }).status || 126);
+    // POSIX: 127 if the command was not found, 126 if it could not be run.
+    const { code, status } = err as { code?: string; status?: number | null };
+    if (code === "ENOENT") {
+      process.stderr.write(`env: '${command[0]}': No such file or directory\n`);
+      process.exit(127);
     }
-    process.exit(126);
+    process.exit(status ?? 126);
   }
 }
 

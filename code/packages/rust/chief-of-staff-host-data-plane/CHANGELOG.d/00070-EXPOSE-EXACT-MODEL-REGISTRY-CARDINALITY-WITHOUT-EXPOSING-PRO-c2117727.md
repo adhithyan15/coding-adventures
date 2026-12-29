@@ -1,0 +1,1 @@
+- Expose exact model-registry cardinality without exposing provider clients.

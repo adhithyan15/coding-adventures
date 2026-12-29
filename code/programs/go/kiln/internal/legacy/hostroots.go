@@ -2,7 +2,6 @@ package legacy
 
 import (
 	"crypto/sha256"
-	"fmt"
 	"strings"
 )
 
@@ -44,48 +43,48 @@ type HostRoots struct {
 func ParseHostRoots(data []byte, tc *Toolchains) (*HostRoots, error) {
 	var h HostRoots
 	if err := policyDecode(data, &h); err != nil {
-		return nil, fmt.Errorf("host-roots: %w", err)
+		return nil, wrap(msgHostRoots, err)
 	}
 	h.Digest = sha256.Sum256(data)
 	for i, r := range h.Roots {
 		if i > 0 && h.Roots[i-1].Path >= r.Path {
-			return nil, fmt.Errorf("host-roots: roots not strictly sorted by path at %q", short(r.Path))
+			return nil, errRootsNotSorted(short(r.Path))
 		}
 		if err := checkPolicyPath(r.Path, true, false); err != nil {
-			return nil, fmt.Errorf("host-roots: %w", err)
+			return nil, wrap(msgHostRoots, err)
 		}
 		if r.Path == "$HOME" || r.Path == "$TMPDIR" || r.Path == "/" {
-			return nil, fmt.Errorf("host-roots: %q is too broad to be a root", r.Path)
+			return nil, errTooBroad(r.Path)
 		}
 		switch r.Kind {
 		case RootImage, RootEphemeral:
 			if r.Tool != "" || r.Ecosystem != "" || len(r.Fetchers) > 0 {
-				return nil, fmt.Errorf("host-roots: %s root %q may not name a tool, ecosystem or fetchers", r.Kind, short(r.Path))
+				return nil, errKindRootNamesTool(r.Kind, short(r.Path))
 			}
 		case RootTool:
 			if r.Ecosystem != "" || len(r.Fetchers) > 0 {
-				return nil, fmt.Errorf("host-roots: tool root %q may not name an ecosystem or fetchers", short(r.Path))
+				return nil, errToolRootEcosystem(short(r.Path))
 			}
 			if !tc.HasTool(r.Tool) {
-				return nil, fmt.Errorf("host-roots: tool root %q names %q, which toolchains.json does not pin", short(r.Path), short(r.Tool))
+				return nil, errToolRootUnpinned(short(r.Path), short(r.Tool))
 			}
 		case RootState:
 			if r.Tool != "" {
-				return nil, fmt.Errorf("host-roots: state root %q may not name a tool", short(r.Path))
+				return nil, errStateRootTool(short(r.Path))
 			}
 			if !validName(r.Ecosystem) {
-				return nil, fmt.Errorf("host-roots: state root %q needs an ecosystem", short(r.Path))
+				return nil, errStateRootEcosystem(short(r.Path))
 			}
 			if err := checkSorted("fetchers of "+r.Path, r.Fetchers); err != nil {
-				return nil, fmt.Errorf("host-roots: %w", err)
+				return nil, wrap(msgHostRoots, err)
 			}
 			for _, f := range r.Fetchers {
 				if err := checkPolicyPath(f, true, false); err != nil {
-					return nil, fmt.Errorf("host-roots: fetcher: %w", err)
+					return nil, wrap(msgFetcher, err)
 				}
 			}
 		default:
-			return nil, fmt.Errorf("host-roots: root %q has unknown kind %q", short(r.Path), short(r.Kind))
+			return nil, errRootUnknownKind(short(r.Path), short(r.Kind))
 		}
 	}
 	for _, l := range []struct {
@@ -94,14 +93,14 @@ func ParseHostRoots(data []byte, tc *Toolchains) (*HostRoots, error) {
 		glob bool
 	}{{"ephemeral", h.Ephemeral, true}, {"absent-ok", h.AbsentOK, false}} {
 		if err := checkSorted(l.what, l.xs); err != nil {
-			return nil, fmt.Errorf("host-roots: %w", err)
+			return nil, wrap(msgHostRoots, err)
 		}
 		for _, p := range l.xs {
 			if err := checkPolicyPath(p, true, l.glob); err != nil {
-				return nil, fmt.Errorf("host-roots: %s: %w", l.what, err)
+				return nil, wrap(msgHostRootsP+l.what, err)
 			}
 			if l.glob && literalSegments(p) < 2 {
-				return nil, fmt.Errorf("host-roots: ephemeral %q needs at least two literal segments before its first wildcard", short(p))
+				return nil, errEphemeralLiteral(short(p))
 			}
 		}
 	}
@@ -144,7 +143,7 @@ func (h *HostRoots) coversToolRoots(tc *Toolchains) error {
 				ok = ok || r.Kind == RootTool && r.Tool == tool && (d == r.Path || strings.HasPrefix(d, r.Path+"/"))
 			}
 			if !ok {
-				return fmt.Errorf("host-roots: toolchains.json puts %q on the PATH of %q but no tool root of that tool covers it", short(d), short(tool))
+				return errPathNotCovered(short(d), short(tool))
 			}
 		}
 	}

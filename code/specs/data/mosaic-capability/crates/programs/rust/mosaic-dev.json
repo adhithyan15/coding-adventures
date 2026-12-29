@@ -1,0 +1,16 @@
+{
+  "findings": {
+    "CAP001:fs:create:*": 3,
+    "CAP001:fs:list:*": 1,
+    "CAP001:fs:read:*": 3,
+    "CAP001:fs:write:*": 9,
+    "CAP001:proc:exec:*": 16,
+    "CAP001:proc:signal:*": 5,
+    "CAP001:stdout:write:*": 19,
+    "CAP001:thread:spawn:*": 1,
+    "CAP001:time:read:*": 5,
+    "CAP001:time:sleep:*": 2
+  },
+  "capabilities": [],
+  "exceptions": []
+}

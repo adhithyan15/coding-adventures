@@ -83,6 +83,31 @@ func (e *ProfileError) Error() string { return string(e.Code) }
 
 func fail(code ErrorCode) error { return &ProfileError{Code: code} }
 
+// ReservationNotReleasedError means a one-call append failed after reserving
+// Sequence and could not settle its own reservation (D18P, "One-call append").
+//
+// The channel may still be refusing appends with pending_append. Once storage
+// recovers, call ChannelStore.AbandonPendingAt with Sequence. Do not recover
+// with the unconditional AbandonPending: another writer may hold a newer
+// reservation by then, and that would consume it. Whether the message was
+// stored may be unknown, so read Sequence before publishing the same payload
+// again.
+//
+// The portable code is that of Cause, the failure of the commit: that is what
+// the operation failed with, so Unwrap exposes it alone. Release, the reason
+// the reservation could not then be settled, is diagnostic.
+type ReservationNotReleasedError struct {
+	Sequence       uint64
+	Cause, Release error
+}
+
+// Error names both failures by code, and so carries no record contents.
+func (e *ReservationNotReleasedError) Error() string {
+	return fmt.Sprintf("%v; the reservation at sequence %d was not released: %v", e.Cause, e.Sequence, e.Release)
+}
+
+func (e *ReservationNotReleasedError) Unwrap() error { return e.Cause }
+
 // ErrorIs reports whether err has the requested portable code.
 func ErrorIs(err error, code ErrorCode) bool {
 	var profileErr *ProfileError

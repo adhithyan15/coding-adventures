@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "supplementary-cooked-nul",
+  "scope": "Single finite official compile-only observation; independent expected literal U+0000. No matcher run. Does not modify the original 148-case fixture.",
+  "source": "\"\u0000\"",
+  "source_sha256": "924f5f1e2d738cab52b99fa18fb5287ed264ce3070a41c712168d04bc1ffe039",
+  "expected_literal": "\u0000",
+  "executable": "/workspace/safex-research/pomsky-official-v0.12.0/pomsky-bin-x86_64-unknown-linux-gnu/pomsky",
+  "executable_sha256": "afe0362508ec10ff0952c494273dd7f799a9979533dd401d0a78dd349998f2e9",
+  "argv": [
+    "/workspace/safex-research/pomsky-official-v0.12.0/pomsky-bin-x86_64-unknown-linux-gnu/pomsky",
+    "--flavor",
+    "rust",
+    "--json"
+  ],
+  "limits": {
+    "input_bytes": 65536,
+    "stdout_bytes": 262144,
+    "stderr_bytes": 65536,
+    "wall_seconds": 3,
+    "cpu_seconds": 2,
+    "address_space_bytes": 536870912,
+    "stack_bytes": 8388608,
+    "open_files": 32,
+    "file_bytes": 1048576,
+    "core_bytes": 0
+  },
+  "runner_sha256": "5c8dd56c633d8488bd29bde67c76ecef4bd62f4ffea18fcffa7d0fe44d9d99fb",
+  "protocol_sha256": "e5ec998aea9ea986bb94161e4041b554eb5ad8098bf0df1d73949669bd4cc9d8",
+  "original_fixture_sha256": "3e4c3572e80c8decf65523455de87fa3786a60c2df79f75947d44b3f5e157f55",
+  "status": 0,
+  "stdout_sha256": "24aba8671091749f13149ca9023e3b17f6cada036b5bd74b24e041f1e59278b2",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "response": {
+    "version": "1",
+    "success": true,
+    "path": null,
+    "output": "\\x00",
+    "diagnostics": [],
+    "timings": {
+      "all": 42,
+      "tests": 0
+    }
+  },
+  "observation": "compiled",
+  "rust_regex": "\\x00",
+  "rust_regex_sha256": "619a4dec6900da1feb21570a9a316b719f4802bf7686ce13e6cd6114d391b3e6"
+}

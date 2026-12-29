@@ -15,7 +15,7 @@ package legacy
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -79,7 +79,7 @@ func ReadGraphFile(path string) (*Graph, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("graph %s: not a regular file", path)
+		return nil, errNotRegular(msgGraph, path)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxGraphBytes+1))
 	if err != nil {
@@ -94,17 +94,17 @@ func ReadGraphFile(path string) (*Graph, error) {
 // parses" would key some packages with edges missing.
 func ParseGraph(data []byte) (*Graph, error) {
 	if len(data) > MaxGraphBytes {
-		return nil, fmt.Errorf("graph exceeds the %d byte limit", MaxGraphBytes)
+		return nil, errExceedsLimit(msgGraph, MaxGraphBytes)
 	}
 	var g Graph
 	if err := strictDecode(data, &g); err != nil {
-		return nil, fmt.Errorf("graph: %w", err)
+		return nil, wrap(msgGraph, err)
 	}
 	if g.Schema != GraphSchema {
-		return nil, fmt.Errorf("graph: schema %q, want %q", short(g.Schema), GraphSchema)
+		return nil, errSchema(msgGraph, short(g.Schema), GraphSchema)
 	}
 	if err := g.validate(); err != nil {
-		return nil, fmt.Errorf("graph: %w", err)
+		return nil, wrap(msgGraph, err)
 	}
 	return &g, nil
 }
@@ -118,7 +118,7 @@ func strictDecode(data []byte, v any) error {
 		return err
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return fmt.Errorf("unexpected data after the JSON value")
+		return errors.New(msgTrailingData)
 	}
 	return nil
 }
@@ -139,7 +139,7 @@ func short(s string) string {
 
 func (g *Graph) validate() error {
 	if len(g.Packages) > packageLimit {
-		return fmt.Errorf("%d packages exceed the limit of %d", len(g.Packages), packageLimit)
+		return errPackagesExceed(len(g.Packages), packageLimit)
 	}
 	edges := 0
 	for _, p := range g.Packages {
@@ -148,33 +148,33 @@ func (g *Graph) validate() error {
 		}
 		edges += len(p.DevDeps)
 		if edges > edgeLimit {
-			return fmt.Errorf("more than %d edges (deps and dev_deps)", edgeLimit)
+			return errMoreEdges(edgeLimit)
 		}
 	}
 	names := make(map[string]bool, len(g.Packages))
 	paths := make(map[string]string, len(g.Packages))
 	for i, p := range g.Packages {
 		if err := checkName(p.Name); err != nil {
-			return fmt.Errorf("package %d: %w", i, err)
+			return errPackageIndex(i, err)
 		}
 		if i > 0 && g.Packages[i-1].Name >= p.Name {
-			return fmt.Errorf("packages not strictly sorted by name at %q", short(p.Name))
+			return errNotSortedByName(short(p.Name))
 		}
 		names[p.Name] = true
 		if err := key.ValidatePath(p.RelPath); err != nil {
-			return fmt.Errorf("package %q: rel_path: %w", short(p.Name), err)
+			return errPackageRelPath(short(p.Name), err)
 		}
 		if other, dup := paths[p.RelPath]; dup {
-			return fmt.Errorf("packages %q and %q share rel_path %q", short(other), short(p.Name), short(p.RelPath))
+			return errShareRelPath(short(other), short(p.Name), short(p.RelPath))
 		}
 		paths[p.RelPath] = p.Name
 		if p.Language == "" || !utf8.ValidString(p.Language) || strings.ContainsFunc(p.Language, unicode.IsControl) {
-			return fmt.Errorf("package %q: bad language", short(p.Name))
+			return errBadLanguage(short(p.Name))
 		}
 	}
 	for _, p := range g.Packages {
 		if err := checkPackage(p, names); err != nil {
-			return fmt.Errorf("package %q: %w", short(p.Name), err)
+			return errPackageQ(short(p.Name), err)
 		}
 	}
 	return nil
@@ -182,28 +182,28 @@ func (g *Graph) validate() error {
 
 func checkName(n string) error {
 	if n == "" || len(n) > MaxNameBytes || !utf8.ValidString(n) || strings.ContainsFunc(n, unicode.IsControl) {
-		return fmt.Errorf("invalid name %q", short(n))
+		return errInvalidName(short(n))
 	}
 	return nil
 }
 
 func checkPackage(p Package, names map[string]bool) error {
 	if len(p.BuildFiles) != len(OSes) || len(p.Deps) != len(OSes) {
-		return fmt.Errorf("build_files and deps must name exactly %v", OSes)
+		return errMustNameExactly(OSes)
 	}
 	for _, plat := range OSes {
 		bf, ok := p.BuildFiles[plat]
 		if !ok {
-			return fmt.Errorf("build_files has no %q entry", plat)
+			return errBuildFilesNoEntry(plat)
 		}
 		if bf != nil {
 			if err := checkBaseName(*bf); err != nil {
-				return fmt.Errorf("build_files[%s]: %w", plat, err)
+				return errBuildFilesIdx(plat, err)
 			}
 		}
 		deps, ok := p.Deps[plat]
 		if !ok {
-			return fmt.Errorf("deps has no %q entry", plat)
+			return errDepsNoEntry(plat)
 		}
 		if err := checkNameList("deps["+plat+"]", deps, names); err != nil {
 			return err
@@ -217,7 +217,7 @@ func checkPackage(p Package, names map[string]bool) error {
 	}
 	for _, tc := range p.ExtraToolchains {
 		if tc == "" || !utf8.ValidString(tc) || strings.ContainsFunc(tc, unicode.IsControl) {
-			return fmt.Errorf("extra_toolchains: invalid entry %q", short(tc))
+			return errExtraToolchain(short(tc))
 		}
 	}
 	if err := checkSorted("repo_inputs", p.RepoInputs); err != nil {
@@ -225,7 +225,7 @@ func checkPackage(p Package, names map[string]bool) error {
 	}
 	for _, in := range p.RepoInputs {
 		if err := key.ValidatePath(in); err != nil {
-			return fmt.Errorf("repo_inputs: %w", err)
+			return wrap(msgRepoInputs, err)
 		}
 	}
 	if err := checkSorted("repo_input_globs", p.RepoInputGlobs); err != nil {
@@ -233,7 +233,7 @@ func checkPackage(p Package, names map[string]bool) error {
 	}
 	for _, gl := range p.RepoInputGlobs {
 		if err := source.ValidatePattern(gl); err != nil {
-			return fmt.Errorf("repo_input_globs: %w", err)
+			return wrap(msgRepoInputGlobs, err)
 		}
 	}
 	return nil
@@ -242,7 +242,7 @@ func checkPackage(p Package, names map[string]bool) error {
 // checkBaseName: a BUILD variant is a base name, never a path.
 func checkBaseName(n string) error {
 	if n == "" || n == "." || n == ".." || strings.ContainsAny(n, "/\\") || !utf8.ValidString(n) {
-		return fmt.Errorf("invalid file name %q", short(n))
+		return errInvalidFileName(short(n))
 	}
 	return nil
 }
@@ -252,7 +252,7 @@ func checkBaseName(n string) error {
 func checkSorted(what string, xs []string) error {
 	for i := 1; i < len(xs); i++ {
 		if xs[i-1] >= xs[i] {
-			return fmt.Errorf("%s not strictly sorted at %q", what, short(xs[i]))
+			return errNotSortedAt(what, short(xs[i]))
 		}
 	}
 	return nil
@@ -264,7 +264,7 @@ func checkNameList(what string, xs []string, names map[string]bool) error {
 	}
 	for _, x := range xs {
 		if !names[x] {
-			return fmt.Errorf("%s names unknown package %q", what, short(x))
+			return errNamesUnknown(what, short(x))
 		}
 	}
 	return nil

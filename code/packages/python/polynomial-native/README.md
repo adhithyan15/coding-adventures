@@ -76,7 +76,7 @@ Division functions raise `ValueError` if the divisor is the zero polynomial.
 ```bash
 cargo build --release
 cp target/release/libpolynomial_native.dylib src/polynomial_native/polynomial_native.so
-PYTHONPATH=src python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_polynomial_native.py
 ```
 
 Or use the `BUILD` file with the repo's build tool.

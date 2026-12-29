@@ -1,0 +1,8 @@
+{
+  "findings": {
+    "CAP001:ffi:call:*": 108,
+    "CAP002:unsafe_code": 15
+  },
+  "capabilities": [],
+  "exceptions": []
+}

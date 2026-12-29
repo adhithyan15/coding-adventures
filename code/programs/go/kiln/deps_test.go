@@ -16,6 +16,32 @@ import (
 
 const repoModulePrefix = "github.com/adhithyan15/coding-adventures/"
 
+// kiln is code/programs/go/kiln, so these reach code/packages/go and the
+// compiled-in language packs under code/kiln/plugins (KILN22 section 3).
+var replaceRoots = [...]string{"../../../packages/go/", "../../../kiln/plugins/"}
+
+// inRepoTarget accepts exactly one directory directly under a replace root.
+func inRepoTarget(to string) bool {
+	for _, root := range replaceRoots {
+		if name, ok := strings.CutPrefix(to, root); ok {
+			return name != "" && !strings.Contains(name, "..") && !strings.Contains(name, "/")
+		}
+	}
+	return false
+}
+
+func TestInRepoTarget(t *testing.T) {
+	for _, bad := range []string{"../../../packages/go/", "../../../packages/go/a/b", "../../../kiln/plugins/..",
+		"../../../kiln/other", "../x"} {
+		if inRepoTarget(bad) {
+			t.Error("accepted " + bad)
+		}
+	}
+	if !inRepoTarget("../../../kiln/plugins/one") {
+		t.Error("refused a pack")
+	}
+}
+
 // TestNoThirdPartyDependencies has three parts: every `require` in go.mod names
 // a repo module, every `replace` points at a relative in-repo path, and the
 // import graph the compiler actually builds (go list -deps, every package of
@@ -61,12 +87,9 @@ func TestNoThirdPartyDependencies(t *testing.T) {
 			if !strings.HasPrefix(to, "../") || strings.Contains(to, " ") {
 				t.Errorf("go.mod line %d: replace target is not a relative in-repo path: %q", n+1, to)
 			}
-			// kiln is code/programs/go/kiln, so this prefix reaches code/packages/go.
-			const wantPrefix = "../../../packages/go/"
-			if !strings.HasPrefix(to, wantPrefix) {
-				t.Errorf("go.mod line %d: replace target must start with %s: %q", n+1, wantPrefix, to)
-			} else if strings.Contains(to[len(wantPrefix):], "..") || strings.Contains(to[len(wantPrefix):], "/") {
-				t.Errorf("go.mod line %d: replace target must be one package directory: %q", n+1, to)
+			if !inRepoTarget(to) {
+				t.Errorf("go.mod line %d: replace target must be one directory under %s: %q",
+					n+1, strings.Join(replaceRoots[:], " or "), to)
 			}
 			replaces[from] = true
 		default:
