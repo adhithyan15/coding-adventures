@@ -12,7 +12,6 @@
 //! means `any`. As an `s33`, index 110 is `EE 00` and the lone byte `6E` is
 //! `any`; a reader using unsigned LEB128 cannot tell them apart.
 
-use wasm_opcodes::GcOp;
 use std::rc::Rc;
 use wasm_execution::{HostFunction, WasmEngineConfig, WasmExecutionEngine, WasmValue};
 use wasm_module_parser::WasmModuleParser;
@@ -21,13 +20,13 @@ use wasm_types::{FuncType, FunctionBody, ValueType};
 /// Function body; see the running total in the comments.
 const BODY: &[u8] = &[
     0x00, // no locals
-    0xFB, GcOp::StructNewDefault as u8, 0x01, //       struct.new_default 1
-    0xFB, GcOp::RefTest as u8, 0x6E, //       ref.test (ref any)              -> 1
-    0xFB, GcOp::StructNewDefault as u8, 0x6E, //       struct.new_default 110 (u32 index)
-    0xFB, GcOp::RefTest as u8, 0xEE, 0x00, // ref.test (ref 110)              -> 1
+    0xFB, 0x01, 0x01, //       struct.new_default 1
+    0xFB, 0x14, 0x6E, //       ref.test (ref any)              -> 1
+    0xFB, 0x01, 0x6E, //       struct.new_default 110 (u32 index)
+    0xFB, 0x14, 0xEE, 0x00, // ref.test (ref 110)              -> 1
     0x6A, //                   i32.add                            2
-    0x41, 0x07, 0xFB, GcOp::RefI31 as u8, // ref.i31 (i32.const 7)
-    0xFB, GcOp::RefTest as u8, 0xEE, 0x00, // ref.test (ref 110)              -> 0
+    0x41, 0x07, 0xFB, 0x1C, // ref.i31 (i32.const 7)
+    0xFB, 0x14, 0xEE, 0x00, // ref.test (ref 110)              -> 0
     0x6A, //                   i32.add                            2
     0xD0, 0xEE, 0x00, //       ref.null 110
     0xD1, //                   ref.is_null                     -> 1

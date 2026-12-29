@@ -12,7 +12,6 @@
 //! mirrors `table_init_copy_elem_drop.rs`'s own shape exactly (task #97's
 //! precedent).
 
-use wasm_opcodes::GcOp;
 use wasm_runtime::WasmRuntime;
 
 fn instantiate(wat: &str) -> (WasmRuntime, wasm_runtime::WasmInstance) {
@@ -147,7 +146,7 @@ fn array_new_elem_out_of_range_elem_idx_is_a_validation_error_not_a_trap() {
             code: vec![
                 0x41, 0, // s = 0
                 0x41, 0, // n = 0
-                0xFB, GcOp::ArrayNewElem as u8, 0x01, 0x01, // array.new_elem type=1 (the array type) elem=1 (no elem segment 1 exists)
+                0xFB, 0x0A, 0x01, 0x01, // array.new_elem type=1 (the array type) elem=1 (no elem segment 1 exists)
                 0x0B,
             ],
         }],

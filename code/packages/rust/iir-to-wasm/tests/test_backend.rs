@@ -15,7 +15,6 @@
 //! 5. Specific opcodes appear in the code bytes for known operations.
 //! 6. Error variants are reported correctly.
 
-use wasm_opcodes::GcOp;
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use iir_to_wasm::{encode_module, lower_iir_to_wasm, validate_for_wasm, IIRWasmConfig, IIRWasmError};
 use wasm_types::{ExternalKind, ImportTypeInfo, ValueType};
@@ -1182,7 +1181,7 @@ fn gc_field_load_car_emits_struct_get() {
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
     let code = &wm.code[0].code;
     // struct.get prefix = 0xFB 0x02
-    assert!(code.windows(2).any(|w| w == [0xFB, GcOp::StructGet as u8]),
+    assert!(code.windows(2).any(|w| w == [0xFB, 0x02]),
         "field_load should emit struct.get (0xFB 0x02); code: {:?}", code);
 }
 
@@ -1201,7 +1200,7 @@ fn gc_field_load_cdr_emits_struct_get() {
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
     let code = &wm.code[0].code;
     // struct.get prefix = 0xFB 0x02 then type_idx LEB then field=1
-    assert!(code.windows(2).any(|w| w == [0xFB, GcOp::StructGet as u8]),
+    assert!(code.windows(2).any(|w| w == [0xFB, 0x02]),
         "field_load (cdr) should emit struct.get (0xFB 0x02); code: {:?}", code);
     // The field index 1 should appear somewhere after the 0xFB 0x02 prefix.
     assert!(code.contains(&0x01), "field index 1 should be present; code: {:?}", code);
@@ -1916,11 +1915,11 @@ fn box_unbox_round_trip_lowers_and_emits_i31_opcodes() {
     // are now accepted (no longer in UNSUPPORTED_OPS).
     let bytes = lower_and_encode(&m);
     assert!(
-        contains_subseq(&bytes, &[0xFB, GcOp::RefI31 as u8]),
+        contains_subseq(&bytes, &[0xFB, 0x1C]),
         "box must emit ref.i31 (0xFB 0x1C)",
     );
     assert!(
-        contains_subseq(&bytes, &[0xFB, GcOp::I31GetS as u8]),
+        contains_subseq(&bytes, &[0xFB, 0x1D]),
         "unbox must emit i31.get_s (0xFB 0x1D)",
     );
 }

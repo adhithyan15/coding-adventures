@@ -6,8 +6,6 @@
 //! of "invalid" cases (every one must `Err`), covering each instruction
 //! family and the control-flow edge cases from `W02-wasm-validator.md` §2.
 
-use wasm_opcodes::MiscOp;
-
 fn parse(wat: &str) -> wasm_types::WasmModule {
     wasm_wast_parser::parse_module(wat).expect("test fixture should parse")
 }
@@ -132,14 +130,14 @@ fn valid_bulk_memory_copy_and_fill() {
     };
     let mut copy = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 0, 0x41, 4, 0x41, 8, 0xFC, MiscOp::MemoryCopy as u8, 0, 0, 0x0B],
+        vec![0x41, 0, 0x41, 4, 0x41, 8, 0xFC, 0x0A, 0, 0, 0x0B],
     );
     copy.memories.push(memory.clone());
     wasm_validator::validate(&copy).expect("memory.copy should validate");
 
     let mut fill = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 0, 0x41, 42, 0x41, 8, 0xFC, MiscOp::MemoryFill as u8, 0, 0x0B],
+        vec![0x41, 0, 0x41, 42, 0x41, 8, 0xFC, 0x0B, 0, 0x0B],
     );
     fill.memories.push(memory);
     wasm_validator::validate(&fill).expect("memory.fill should validate");
@@ -154,14 +152,14 @@ fn invalid_memory_copy_references_an_out_of_bounds_destination_or_source_memory_
 
     let mut bad_dst = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 0, 0x41, 4, 0x41, 8, 0xFC, MiscOp::MemoryCopy as u8, 5, 0, 0x0B], // dst_memidx=5, src_memidx=0
+        vec![0x41, 0, 0x41, 4, 0x41, 8, 0xFC, 0x0A, 5, 0, 0x0B], // dst_memidx=5, src_memidx=0
     );
     bad_dst.memories.push(memory.clone());
     assert!(wasm_validator::validate(&bad_dst).is_err(), "out-of-bounds destination memidx must be rejected");
 
     let mut bad_src = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 0, 0x41, 4, 0x41, 8, 0xFC, MiscOp::MemoryCopy as u8, 0, 5, 0x0B], // dst_memidx=0, src_memidx=5
+        vec![0x41, 0, 0x41, 4, 0x41, 8, 0xFC, 0x0A, 0, 5, 0x0B], // dst_memidx=0, src_memidx=5
     );
     bad_src.memories.push(memory);
     assert!(wasm_validator::validate(&bad_src).is_err(), "out-of-bounds source memidx must be rejected");
@@ -171,7 +169,7 @@ fn invalid_memory_copy_references_an_out_of_bounds_destination_or_source_memory_
 fn invalid_memory_fill_references_an_out_of_bounds_memory_index() {
     let mut fill = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 0, 0x41, 42, 0x41, 8, 0xFC, MiscOp::MemoryFill as u8, 5, 0x0B], // memidx=5
+        vec![0x41, 0, 0x41, 42, 0x41, 8, 0xFC, 0x0B, 5, 0x0B], // memidx=5
     );
     fill.memories.push(wasm_types::MemoryType { limits: wasm_types::Limits { min: 1, max: None }, shared: false, is64: false });
     assert!(wasm_validator::validate(&fill).is_err(), "out-of-bounds memidx must be rejected");
@@ -193,7 +191,7 @@ fn invalid_memory_init_references_an_out_of_bounds_memory_index() {
     // `memory.copy`/`memory.fill`.
     let mut init = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 0, 0x41, 0, 0x41, 2, 0xFC, MiscOp::MemoryInit as u8, 0, 5, 0x0B], // dataidx=0, memidx=5
+        vec![0x41, 0, 0x41, 0, 0x41, 2, 0xFC, 0x08, 0, 5, 0x0B], // dataidx=0, memidx=5
     );
     init.memories.push(wasm_types::MemoryType { limits: wasm_types::Limits { min: 1, max: None }, shared: false, is64: false });
     init.data.push(wasm_types::DataSegment { memory_index: 0, offset_expr: vec![], data: b"hi".to_vec(), is_passive: true });
@@ -920,7 +918,7 @@ fn invalid_table_init_references_an_out_of_bounds_elem_segment_index() {
     // deferred to a runtime trap, mirroring memory.init's data_idx check.
     let mut module = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 0, 0x41, 0, 0x41, 0, 0xFC, MiscOp::TableInit as u8, 0, 0, 0x0B],
+        vec![0x41, 0, 0x41, 0, 0x41, 0, 0xFC, 0x0C, 0, 0, 0x0B],
     );
     module.tables.push(wasm_types::TableType { element_type: 0x70, limits: wasm_types::Limits { min: 4, max: None }, is64: false });
     let result = wasm_validator::validate(&module);
@@ -933,7 +931,7 @@ fn invalid_table_copy_references_an_out_of_bounds_table_index() {
     // nonexistent destination table index 1.
     let mut module = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 0, 0x41, 0, 0x41, 0, 0xFC, MiscOp::TableCopy as u8, 1, 0, 0x0B],
+        vec![0x41, 0, 0x41, 0, 0x41, 0, 0xFC, 0x0E, 1, 0, 0x0B],
     );
     module.tables.push(wasm_types::TableType { element_type: 0x70, limits: wasm_types::Limits { min: 4, max: None }, is64: false });
     let result = wasm_validator::validate(&module);
@@ -942,7 +940,7 @@ fn invalid_table_copy_references_an_out_of_bounds_table_index() {
 
 #[test]
 fn invalid_elem_drop_references_an_out_of_bounds_elem_segment_index() {
-    let module = module_with_body(wasm_types::FuncType { params: vec![], results: vec![] }, vec![0xFC, MiscOp::ElemDrop as u8, 0, 0x0B]);
+    let module = module_with_body(wasm_types::FuncType { params: vec![], results: vec![] }, vec![0xFC, 0x0D, 0, 0x0B]);
     let result = wasm_validator::validate(&module);
     assert!(result.is_err(), "elem.drop with an out-of-bounds elem segment index must be rejected");
 }
@@ -4084,7 +4082,7 @@ fn valid_memory_copy_between_mixed_is64_and_is32_memories_type_checks_each_opera
     // dst=memory 0 (is32), src=memory 1 (is64): dest i32, src i64, len i32.
     let mut m32_to_64 = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 13, 0x42, 2, 0x41, 3, 0xFC, MiscOp::MemoryCopy as u8, 0, 1, 0x0B],
+        vec![0x41, 13, 0x42, 2, 0x41, 3, 0xFC, 0x0A, 0, 1, 0x0B],
     );
     m32_to_64.memories.push(mem32.clone());
     m32_to_64.memories.push(mem64.clone());
@@ -4093,7 +4091,7 @@ fn valid_memory_copy_between_mixed_is64_and_is32_memories_type_checks_each_opera
     // dst=memory 1 (is64), src=memory 0 (is32): dest i64, src i32, len i32.
     let mut m64_to_32 = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x42, 13, 0x41, 2, 0x41, 3, 0xFC, MiscOp::MemoryCopy as u8, 1, 0, 0x0B],
+        vec![0x42, 13, 0x41, 2, 0x41, 3, 0xFC, 0x0A, 1, 0, 0x0B],
     );
     m64_to_32.memories.push(mem32);
     m64_to_32.memories.push(mem64);
@@ -4109,7 +4107,7 @@ fn invalid_memory_copy_mixed_rejects_a_length_wider_than_the_smaller_index_type(
     // is is64.
     let mut bad_len = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![] },
-        vec![0x41, 13, 0x42, 2, 0x42, 3, 0xFC, MiscOp::MemoryCopy as u8, 0, 1, 0x0B],
+        vec![0x41, 13, 0x42, 2, 0x42, 3, 0xFC, 0x0A, 0, 1, 0x0B],
     );
     bad_len.memories.push(mem32);
     bad_len.memories.push(mem64);
@@ -5117,7 +5115,6 @@ fn invalid_cross_kind_sub_declarations_are_rejected() {
 // ── Heap-type immediates on hand-written bytes (#23661) ──────────────────────
 
 mod heap_type_bytes {
-    use wasm_opcodes::GcOp;
     use wasm_types::{FuncType, FunctionBody, ValueType, WasmModule};
     use wasm_validator::validate;
 
@@ -5162,15 +5159,15 @@ mod heap_type_bytes {
         // ref.null func; ref.test (ref 110); end
         // Type 110 is a function type, so the operand comes from the `func`
         // hierarchy.
-        let test = [0xD0, 0x70, 0xFB, GcOp::RefTest as u8, 0xEE, 0x00, 0x0B];
+        let test = [0xD0, 0x70, 0xFB, 0x14, 0xEE, 0x00, 0x0B];
         assert!(validate(&heap_type_module(ValueType::I32, &test)).is_ok());
         // ref.null func; ref.cast (ref null 110); br_on_cast 0 (110 -> 110); end
         let cast = [
-            0xD0, 0x70, 0xFB, GcOp::RefCastNull as u8, 0xEE, 0x00, 0xFB, GcOp::BrOnCast as u8, 0x03, 0x00, 0xEE, 0x00, 0xEE, 0x00, 0x0B,
+            0xD0, 0x70, 0xFB, 0x17, 0xEE, 0x00, 0xFB, 0x18, 0x03, 0x00, 0xEE, 0x00, 0xEE, 0x00, 0x0B,
         ];
         assert!(validate(&heap_type_module(ValueType::Funcref, &cast)).is_ok());
         // An unknown abstract heap type is an error, not a type index.
-        for sub in [GcOp::RefTest.sub_opcode(), GcOp::RefCast.sub_opcode()] {
+        for sub in [0x14, 0x16] {
             let body = [0xD0, 0x70, 0xFB, sub, 0x40, 0x1A, 0x0B];
             let module = heap_type_module(ValueType::I32, &body);
             let message = validate(&module).map(|_| ()).unwrap_err().to_string();
