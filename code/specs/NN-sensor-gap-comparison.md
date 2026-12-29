@@ -243,3 +243,11 @@ tolerance and check finite values, bias and paired excess, lower bounds,
 and upper bounds in that order. Accepted diagnostics retain the same
 selection and recipe bytes. These checks establish summary consistency
 without reconstructing or authenticating the individual errors.
+
+For each complete method summary, a p95 of `q` implies at least one
+absolute error of size `q` or greater. The other errors can cancel that
+error by at most their total magnitude. Using the same method-specific
+`N`, require `abs(bias) + MAE >= 2 * q / N` with the existing tolerance
+of 1e-12 °C. Apply this necessary consistency check after the existing
+p95/MAE checks, before ranking or generation. A single nonzero error in
+a three-step shared baseline must therefore have a nonzero signed bias.
