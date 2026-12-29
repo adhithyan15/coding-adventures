@@ -508,6 +508,8 @@ module CodingAdventures
         cargo_workspace: cargo_workspace,
         runner: runner,
         transport: simulated,
+        # Built here, so the connection's to close.
+        owns_transport: true,
         connection_option: {"transport" => "sim", "display_name" => simulated.label},
         endpoint: endpoint,
         baud_rate: DEFAULT_BAUD_RATE,

@@ -188,7 +188,7 @@ module CodingAdventures
         gpio = @board.gpio
         @board.close
         @board.close
-        assert @transport.closed?
+        refute @transport.closed?, "a transport passed in is the caller's"
         refuse(SessionClosedError) { live.hello }
         refuse(SessionClosedError) { @board.session }
         refuse(SessionClosedError) { @board.led }
@@ -306,6 +306,26 @@ module CodingAdventures
 
         assert_equal ["open /dev/fake", "close /dev/fake", "tool", "open /dev/fake", "close /dev/fake"], events
         assert_raises(SessionClosedError) { connection.flash! }
+      end
+
+      def test_close_leaves_an_injected_transport_open
+        closes = []
+        board = FakeTransactTransport.new
+        board.define_singleton_method(:close) { closes << true }
+        connection = BoardVM.connect(board: :uno_r4_wifi, port: "/dev/fake", transport: board)
+        connection.session.hello
+        connection.close
+
+        assert_empty closes
+        assert_raises(SessionClosedError) { connection.session.hello }
+      end
+
+      def test_close_closes_a_simulated_board_the_connection_built
+        connection = BoardVM.connect(endpoint: "sim://uno-r4-wifi")
+        transport = connection.transport
+        connection.close
+
+        assert_raises(TransportError) { transport.transact("\x00".b, timeout_ms: 10) }
       end
 
       def test_flash_leaves_an_injected_transport_open

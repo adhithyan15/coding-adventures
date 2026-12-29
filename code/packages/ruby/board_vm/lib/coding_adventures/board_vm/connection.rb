@@ -58,7 +58,8 @@ module CodingAdventures
         bluetooth_backend_plan: nil,
         console_prefix: "",
         settle_ms: SerialTransport::DEFAULT_SETTLE_MS,
-        serial_transport: SerialTransport.method(:new)
+        serial_transport: SerialTransport.method(:new),
+        owns_transport: transport.nil?
       )
         @board = board
         @port = port
@@ -66,7 +67,7 @@ module CodingAdventures
         @runner = runner
         @transport = transport
         # False for a transport passed in, which stays the caller's.
-        @owns_transport = transport.nil?
+        @owns_transport = owns_transport
         @serial_transport = serial_transport
         @connection_option = connection_option
         @endpoint = endpoint
@@ -109,11 +110,13 @@ module CodingAdventures
       end
 
       # Release the link.  Any later operation raises SessionClosedError.
+      # Closes what this connection opened.  A transport passed in stays the
+      # caller's, open, though this connection takes no more calls.
       def close
         return if @closed
 
         @closed = true
-        @transport.close if @transport.respond_to?(:close)
+        release_owned_transport
       end
 
       def remember_capabilities(descriptor)

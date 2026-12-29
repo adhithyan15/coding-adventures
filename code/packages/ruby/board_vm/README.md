@@ -325,9 +325,9 @@ typo never leaves the board half-programmed. A misspelled method is an ordinary
 | `ProtocolError` (a `TransportError`) | corrupt, missing, or echoed reply |
 | `BoardError` | the board refused a request, or the program faulted |
 
-`connection.close` releases the link. A transport object that only has `write`
-is fire-and-forget: its results carry no response, so they confirm nothing. A
-custom `transact` must return the reply or raise. `board.led.blink` still
+`connection.close` closes what the connection opened; a `transport:` you passed
+in stays open and is yours to close. A transport object that only has `write` is
+refused. A custom `transact` must return the reply or raise. `board.led.blink` still
 tolerates a missing report for its background RUN, as described above.
 
 The DSL also exposes the current board-agnostic blink ejection path:
