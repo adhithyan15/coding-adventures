@@ -19,7 +19,19 @@ use board_vm_runtime::{BoardHal, RuntimeError};
 pub const MAX_WIRE_BYTES: usize = 1024;
 pub const MAX_RAW_BYTES: usize = 512;
 pub const MAX_PAYLOAD_BYTES: usize = 256;
+/// The largest instruction budget a foreground `RUN` is admitted with.
+///
+/// This is a fuel limit, and the runtime rounds a fuel limit up to a check
+/// point (BVM03, "Instruction Budget"): a run with budget `b` executes at
+/// most `b - 1 + L` instructions, `L` being its code length in bytes. So
+/// the most a foreground run executes is `MAX_FOREGROUND_INSTRUCTIONS - 1 +
+/// L`, with `L` at most the endpoint's program capacity. The constant is
+/// the admitted budget, not a count of instructions.
 pub const MAX_FOREGROUND_INSTRUCTIONS: u32 = 100_000;
+/// The budget of one scheduled background slice. With a budget of 1 a slice
+/// ends at the first backward jump the program takes or the first waiting
+/// call that returns, so it executes at most `L` instructions and waits at
+/// most once. The device clamps any larger configured value to this.
 pub const DEFAULT_BACKGROUND_INSTRUCTION_SLICE: u32 = 1;
 pub const DEFAULT_FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(30);

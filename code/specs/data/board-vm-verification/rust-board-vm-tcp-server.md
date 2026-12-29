@@ -72,11 +72,19 @@ stack depth, virtual time, open handles, ordered HAL records, the offset of
 a scripted write fault, and the wire bytes of the `RUN_REPORT`) are not
 literals. They are computed by `lap_model` in `tests/owned_lifecycle.rs`, an
 interpreter of the fixture bytes that shares no code with the runtime and
-applies two rules: a slice ends at the first taken backward jump at which it
-has executed at least its budget (BVM03, "Instruction Budget"), and every
-background slice has a budget of 1. `the_device_and_the_server_default_to_the_models_budget`
-ties the second rule to the two crates' constants. Negative control: with
-the model's budget set to 13, five of the public tests fail.
+applies three rules: a slice ends at the first taken backward jump at which
+it has executed at least its budget, it also ends when a call that may wait
+(`time.sleep_ms`, the only one the fixtures make) returns with the budget
+reached and code left (BVM03, "Instruction Budget"), and every background
+slice has a budget of 1. `the_device_and_the_server_default_to_the_models_budget`
+ties the third rule to the two crates' constants. Negative controls: with
+the model's budget set to 13, five of the public tests fail; with the
+model's second rule removed, eight fail. When the runtime gained the second
+rule, adding it to the model was enough to make six of those eight pass
+again without touching them; the other two
+(`max_budget_uses_independent_finite_fixture` and
+`idle_background_failure_retains_exact_custody_without_extra_traffic`) had
+assumed how many slices a program takes and now ask the model.
 
 The command locator for a named unit is `cargo test -p board-vm-tcp-server
 <exact-name>`; the public locator is the same command with the public test

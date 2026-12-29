@@ -47,9 +47,9 @@ struct ScriptedHal {
     inner: FakeHal,
     fail_closes: Rc<Cell<usize>>,
     fail_writes: Rc<Cell<usize>>,
-    /// Writes that succeed before `fail_writes` starts to apply. A slice is
-    /// one lap, so the first slice of a run already writes; a test that
-    /// wants a later slice to fail lets the earlier slices' writes pass.
+    /// Writes that succeed before `fail_writes` starts to apply. The first
+    /// slice of a run already writes; a test that wants a later slice to
+    /// fail lets the earlier slices' writes pass.
     pass_writes: Rc<Cell<usize>>,
     close_attempts: Rc<Cell<usize>>,
     records: Rc<RefCell<Vec<HalRecord>>>,
@@ -86,34 +86,45 @@ impl ScriptedHal {
     }
 }
 
-/// # A reference model of the fixture programs under one-lap slices
+/// # A reference model of the fixture programs under the smallest slices
 ///
 /// The tests below need to know what a background run has done after each
 /// slice: how many instructions, which board calls, how much virtual time,
 /// where a scripted write fault lands. Those numbers used to be typed in by
 /// hand from an interpreter that stopped at exactly its budget. They are now
-/// computed, by this model, from the fixture's bytes and from two rules
+/// computed, by this model, from the fixture's bytes and from three rules
 /// stated in the specs, so that no expectation in this file is a copy of
 /// what the server was seen to do:
 ///
-/// 1. **Where a slice ends** (BVM03, "Instruction Budget"). The budget is
-///    checked at slice entry and immediately after a taken jump with a
-///    negative offset, and nowhere else. A slice ends at such a jump once it
-///    has executed at least its budget.
-/// 2. **What budget a background slice gets** (`board-vm-device`). Every
+/// 1. **A slice ends where a loop closes** (BVM03, "Instruction Budget").
+///    The budget is checked immediately after a taken jump with a negative
+///    offset. A slice ends at such a jump once it has executed at least its
+///    budget.
+/// 2. **A slice ends when a waiting call returns** (same section). The
+///    budget is also checked when a capability call that may have waited
+///    returns and code remains. Of the model's three capabilities only
+///    `time.sleep_ms` may wait; `gpio.open` and `gpio.write` return at once.
+/// 3. **What budget a background slice gets** (`board-vm-device`). Every
 ///    background slice, the first one a `RUN` makes included, gets a budget
 ///    of [`SLICE_BUDGET`], whatever the request or the server's
 ///    configuration asks for.
 ///
-/// With a budget of 1, rule 1 reads: a slice runs to the first backward
-/// jump it takes, or to the program's end. That is one lap.
+/// With a budget of 1, rules 1 and 2 read: a slice runs to the first
+/// backward jump it takes, the first sleep that returns, or the program's
+/// end. Blink's lap is two halves that each end in a sleep, and a jump:
+///
+/// ```text
+///   slice 1: open, write high, sleep     slice 4: write high, sleep
+///   slice 2: write low, sleep            slice 5: write low, sleep
+///   slice 3: jump                        slice 6: jump
+/// ```
 ///
 /// The model is deliberately not the runtime. It decodes the handful of
 /// opcodes the fixtures use with its own table, keeps its own stack, and
 /// knows three capabilities by number. It shares no code with
 /// `board-vm-runtime`, `board-vm-ir` or `board-vm-device`.
 mod lap_model {
-    /// The budget every background slice gets: one lap.
+    /// The budget every background slice gets: the smallest there is.
     pub const SLICE_BUDGET: u32 = 1;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,7 +136,8 @@ mod lap_model {
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum End {
-        /// Stopped by its budget at a backward jump; more slices follow.
+        /// Stopped by its budget, at a backward jump or when a sleep
+        /// returned; more slices follow.
         Running,
         Halted,
         /// The scripted write failed; `ip` is the offset of its `CALL`.
@@ -203,13 +215,16 @@ mod lap_model {
                     0x30 => {
                         let offset = isize::from(code[ip + 1] as i8);
                         ip = (ip as isize + 2 + offset) as usize;
-                        // Rule 1: the only check point inside a slice.
+                        // Rule 1: a taken backward jump.
                         if offset < 0 && in_slice >= SLICE_BUDGET {
                             break End::Running;
                         }
                     }
                     0x40 => {
-                        match code[ip + 1] {
+                        // Whether the call is one that may wait. Of the
+                        // three in the model only the sleep is; the pin
+                        // operations return at once.
+                        let may_wait = match code[ip + 1] {
                             // gpio.open(pin, mode) -> handle
                             0x01 => {
                                 let _mode = stack.pop().unwrap();
@@ -217,6 +232,7 @@ mod lap_model {
                                 calls.push(Call::Open { pin });
                                 open_handles += 1;
                                 stack.push(1);
+                                false
                             }
                             // gpio.write(handle, level)
                             0x02 => {
@@ -227,16 +243,23 @@ mod lap_model {
                                 if failing_write == Some(writes) {
                                     break End::WriteFault { ip: at };
                                 }
+                                false
                             }
                             // time.sleep_ms(duration)
                             0x10 => {
                                 let duration = stack.pop().unwrap() as u16;
                                 calls.push(Call::Sleep(duration));
                                 elapsed_ms += u32::from(duration);
+                                true
                             }
                             other => panic!("capability {other:#x} is not in the model"),
-                        }
+                        };
                         ip += 2;
+                        // Rule 2: a call that may have waited has returned
+                        // and there is more of the program to run.
+                        if may_wait && ip < code.len() && in_slice >= SLICE_BUDGET {
+                            break End::Running;
+                        }
                     }
                     other => panic!("opcode {other:#x} is not in the model"),
                 }
@@ -1716,14 +1739,14 @@ mod p1_26_instruction_budget {
     }
 
     /// The most one slice may execute: BVM03's bound, `b - 1 + L`, for the
-    /// one-lap budget and this module's code length.
+    /// background budget and this module's code length.
     fn slice_bound(module: &[u8]) -> u32 {
         lap_model::SLICE_BUDGET - 1 + u32::from(module[8])
     }
 
     #[test]
     fn the_device_and_the_server_default_to_the_models_budget() {
-        // The model's rule 2, checked against the two constants it stands
+        // The model's rule 3, checked against the two constants it stands
         // for. If either moves, every expectation below must be re-derived.
         assert_eq!(
             board_vm_device::DEFAULT_BACKGROUND_INSTRUCTION_SLICE,
@@ -1739,7 +1762,7 @@ mod p1_26_instruction_budget {
     fn direct_slice_clamp_rows_are_finite_and_hal_observable() {
         // Whatever a background RUN asks for, its first slice gets the one
         // budget there is. So every row is the model's first slice: the
-        // setup and one lap of the blink loop.
+        // setup and the blink loop up to its first sleep.
         let model = lap_model::run(&BLINK_MODULE, 1, None);
         let slice = &model[0];
         assert_eq!(slice.end, lap_model::End::Running);
@@ -1766,22 +1789,44 @@ mod p1_26_instruction_budget {
     #[test]
     fn max_budget_uses_independent_finite_fixture() {
         // The fixture is the blink module with its backward jump replaced by
-        // NOP and HALT. It never jumps back, so there is no check point after
-        // slice entry: the model's first slice runs it to its HALT, and that
-        // is all of it, on any budget.
+        // NOP and HALT. It never jumps back, but it sleeps twice, and a
+        // slice ends when a sleep returns: the model runs it in three
+        // slices (to each sleep, then NOP and HALT), on any budget. The
+        // largest budget a request can carry buys nothing more.
         assert_eq!(&FINITE_MODULE[33..], &[0x01, 0x00, 0x00]);
-        let model = lap_model::run(&FINITE_MODULE, 2, None);
-        assert_eq!(model.len(), 1);
-        let slice = &model[0];
-        assert_eq!(slice.end, lap_model::End::Halted);
-        assert!(slice.executed <= slice_bound(&FINITE_MODULE));
+        let model = lap_model::run(&FINITE_MODULE, 8, None);
+        assert_eq!(model.len(), 3);
+        let (last, earlier) = model.split_last().unwrap();
+        assert_eq!(last.end, lap_model::End::Halted);
+        let mut before = 0;
+        for slice in &model {
+            assert!(slice.executed - before <= slice_bound(&FINITE_MODULE));
+            before = slice.executed;
+        }
 
         let (mut device, report) = upload_and_run(&FINITE_MODULE, u32::MAX);
-        assert_eq!(report.status, RunStatus::Halted);
-        assert_eq!(report.instructions_executed, slice.executed);
-        assert_eq!(report.stack_depth, slice.stack_depth);
-        assert_eq!(report.open_handles, slice.open_handles);
-        assert_eq!(report.elapsed_ms, slice.elapsed_ms);
+        // The RUN's own slice, then one slice per poll until the HALT.
+        let (first, scheduled) = earlier.split_first().unwrap();
+        assert_eq!(first.end, lap_model::End::Running);
+        assert_eq!(report.status, RunStatus::Running);
+        assert_eq!(report.instructions_executed, first.executed);
+        assert_eq!(report.stack_depth, first.stack_depth);
+        assert_eq!(report.open_handles, first.open_handles);
+        assert_eq!(report.elapsed_ms, first.elapsed_ms);
+        for slice in scheduled.iter().chain([last]) {
+            assert!(device.is_background_running());
+            let report = device.poll_background(u32::MAX).unwrap().unwrap();
+            let status = match slice.end {
+                lap_model::End::Running => RunStatus::Running,
+                lap_model::End::Halted => RunStatus::Halted,
+                other => panic!("the model faulted: {other:?}"),
+            };
+            assert_eq!(report.status, status);
+            assert_eq!(report.instructions_executed, slice.executed);
+            assert_eq!(report.stack_depth, slice.stack_depth);
+            assert_eq!(report.open_handles, slice.open_handles);
+            assert_eq!(report.elapsed_ms, slice.elapsed_ms);
+        }
         // Nothing is left to schedule.
         assert!(!device.is_background_running());
         assert_eq!(device.poll_background(u32::MAX).unwrap(), None);
@@ -1798,7 +1843,7 @@ mod p1_26_instruction_budget {
         // Three slices of the model: the one the RUN request runs, the one
         // the same poll schedules after serving it, and the next poll's.
         // The configured budget does not appear in the model, because the
-        // device clamps every background slice to one lap: all four rows
+        // device clamps every background slice to a budget of 1: all four rows
         // must behave alike.
         let model = lap_model::run(&BLINK_MODULE, 3, None);
         assert_eq!(model.len(), 3);
@@ -1994,15 +2039,19 @@ mod p1_idle_background_failure {
             }
         ));
         // The model: the RUN slice, the slice the Served poll schedules,
-        // and the Idle poll's slice, whose first write is made to fail.
+        // and then one slice per Idle poll up to the one that makes the
+        // next write, which is made to fail. (Not every slice writes: the
+        // slice after a lap's second sleep is the backward jump alone.)
         let before_idle = lap_model::run(&BLINK_MODULE, 2, None);
         let failing = before_idle
             .iter()
             .map(lap_model::Slice::writes)
             .sum::<usize>()
             + 1;
-        let model = lap_model::run(&BLINK_MODULE, 3, Some(failing));
-        assert_eq!(model.len(), 3);
+        let model = lap_model::run(&BLINK_MODULE, 8, Some(failing));
+        let (faulting, healthy) = model.split_last().unwrap();
+        assert!(matches!(faulting.end, lap_model::End::WriteFault { .. }));
+        assert!(healthy.len() >= 2);
         let first_background = served.background.expect("first scheduled Idle predecessor");
         assert_eq!(first_background.instructions_executed, model[1].executed);
         assert_eq!(first_background.stack_depth, model[1].stack_depth);
@@ -2010,11 +2059,22 @@ mod p1_idle_background_failure {
         assert_eq!(first_background.elapsed_ms, model[1].elapsed_ms);
         drain_responses(&mut peer, 1);
 
-        // No bytes are written after the Served poll. The next poll is Idle,
-        // but its scheduled slice reaches the deliberately failing write.
+        // No bytes are written after the Served poll. Every poll from here
+        // is Idle and schedules one slice. The slices the model says make
+        // no write pass, although the next write is already set to fail;
+        // the slice that reaches that write does not.
         write_failures.set(1);
+        for slice in &healthy[2..] {
+            assert_eq!(slice.writes(), 0);
+            let idle = server.poll().unwrap();
+            assert!(matches!(idle.connection, ConnectionEvent::Idle));
+            let background = idle.background.expect("an Idle poll schedules a slice");
+            assert_eq!(background.instructions_executed, slice.executed);
+            assert_eq!(background.elapsed_ms, slice.elapsed_ms);
+            assert_eq!(background.open_handles, slice.open_handles);
+        }
         let pending = server.poll().unwrap_err();
-        let expected_ip = fault_ip(&model[2]);
+        let expected_ip = fault_ip(faulting);
         assert!(matches!(
             pending,
             TcpServerError::CleanupPending {
