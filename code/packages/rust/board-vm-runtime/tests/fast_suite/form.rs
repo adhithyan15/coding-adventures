@@ -1700,3 +1700,17 @@ fn mutated_and_random_bytecode_agrees() {
     println!("valid {valid}, ran fast {fast}");
     assert!(valid > 2_000 && fast > 500, "valid {valid}, fast {fast}");
 }
+
+// ---------------------------------------------------------------------------
+// RAM
+// ---------------------------------------------------------------------------
+
+/// BVM25, "RAM, all of it static": everything translation, the image check
+/// and a replay work in is one static. Its size is budgeted there; this fails
+/// when it grows past it. (A 32-bit board's is no larger.)
+#[test]
+fn the_workspace_stays_within_its_ram_budget() {
+    let bytes = std::mem::size_of::<Workspace>();
+    println!("Workspace: {bytes} bytes");
+    assert!(bytes <= 1_300, "{bytes}");
+}

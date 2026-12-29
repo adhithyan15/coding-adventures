@@ -11,4 +11,4 @@
   generated and random bytecode (every budget, every slicing quantum, every
   `HalError` at every call), directed tests, containment of unchecked and
   mutated images, and `code/scripts/check_board_vm_fast_mutants.py`, whose
-  23 deliberate weakenings must each make a test fail.
+  deliberate weakenings must each make a test fail.

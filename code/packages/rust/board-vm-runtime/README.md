@@ -93,6 +93,11 @@ runtime's run path does not use them yet.
 | --- | --- |
 | `fast-form` | type pass, translator, image check, replay |
 | `fast-model` | a model of the fast loop, for differential tests and tools |
+| `fast-test-hooks` | ways past the image check, for containment tests; a compile error on a `target_os = "none"` build |
+
+The model clears its saved cursor for its own runs and cache writes. A run in
+the stack interpreter and `release_all` must call `invalidate()` too; wiring
+that is work item 5.
 
 ```rust,ignore
 use board_vm_runtime::fast::{form_of, Port, Workspace, MAX_CODE_WORDS};
@@ -108,14 +113,19 @@ match form_of(&module, capabilities, Port::for_max_stack(16, 20), &mut words, &m
 Checks, from `code/packages/rust`:
 
 ```text
-cargo test -p board-vm-runtime --features fast-model
+cargo test --release -p board-vm-runtime --features fast-test-hooks \
+  --test fast16 --test fast32                     # the suite at both ports
 cargo test -p board-vm-eject                      # the same cases against ejected C
 python3 ../../scripts/check_board_vm_fast_mutants.py --check
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="node $PWD/../../scripts/run_board_vm_wasm_test.cjs" \
   cargo test --release --target wasm32-unknown-unknown -p board-vm-runtime \
-    --features fast-model --test fast_differential --test fast_form
+    --features fast-test-hooks --test fast16 --test fast32
 ```
 
-Not covered: Miri, any board, and timing. The mutant script and the wasm32 run
-are run by hand; only the `cargo test` lines are in a `BUILD` file.
+`fast16.rs` and `fast32.rs` compile the suite in `tests/fast_suite/` at
+`MAX_STACK` 16 and 32.
+
+Not covered: any board, and timing. Miri is not needed while the crate has no
+`unsafe`. The mutant script and the wasm32 run are run by hand; only the
+`cargo test` lines are in a `BUILD` file.
 

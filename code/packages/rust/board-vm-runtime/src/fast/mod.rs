@@ -62,8 +62,8 @@ pub const MAX_CODE_WORDS: usize = 2048;
 /// | ESP32, Pico | 32        | 8 | 49         | 64    |
 /// | Uno R4      | 16        | 6 | 31         | 32    |
 ///
-/// (BVM25 gives K = 6 for the Uno R4 and calls it "what its 32-slot frame
-/// leaves"; the frame in fact leaves 7. The stated number is followed.)
+/// (The Uno R4's 32-slot frame would leave room for 7 constant slots; 6 is
+/// BVM25's choice and keeps one slot spare.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Port {
     /// The board's `MAX_STACK`, 1..=32.
