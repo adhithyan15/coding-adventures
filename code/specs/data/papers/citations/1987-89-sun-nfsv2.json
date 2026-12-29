@@ -1,0 +1,83 @@
+{
+  "paper": "sun-xdr-onc-rpc-nfsv2-1987-89",
+  "title": "XDR, ONC RPC Version 2, and NFS Version 2",
+  "publication_records": [
+    {
+      "id": "rfc-1014",
+      "title": "XDR: External Data Representation Standard",
+      "authors": ["Sun Microsystems, Inc."],
+      "date": "1987-06",
+      "publisher": "RFC Editor",
+      "source_url": "https://www.rfc-editor.org/rfc/rfc1014.txt",
+      "source_identity": {
+        "bytes": 38198,
+        "sha256": "80087f90e4ad6e4ac3254216086d99ab122f9f05ea25bc1305bd45f2663e64fc"
+      },
+      "relevant_sections": ["3.8", "3.9"]
+    },
+    {
+      "id": "rfc-1050",
+      "title": "RPC: Remote Procedure Call Protocol Specification",
+      "authors": ["Sun Microsystems, Inc."],
+      "date": "1988-04",
+      "publisher": "RFC Editor",
+      "source_url": "https://www.rfc-editor.org/rfc/rfc1050.txt",
+      "source_identity": {
+        "bytes": 50194,
+        "sha256": "9ef0a8d80ca3a1bbd6f29c37790c2e7d3b8017d146130a1d2e0bd61fc3fa2a8b"
+      },
+      "role": "predecessor to RFC 1057"
+    },
+    {
+      "id": "rfc-1057",
+      "title": "RPC: Remote Procedure Call Protocol Specification Version 2",
+      "authors": ["Sun Microsystems, Inc."],
+      "date": "1988-06",
+      "publisher": "RFC Editor",
+      "source_url": "https://www.rfc-editor.org/rfc/rfc1057.txt",
+      "source_identity": {
+        "bytes": 51065,
+        "sha256": "1afe65c5c8efa3280183191c13e42b15505789fc9cbb86cf0f5cc9a095d95960"
+      },
+      "relevant_sections": ["4", "8"]
+    },
+    {
+      "id": "rfc-1094",
+      "title": "NFS: Network File System Protocol Specification",
+      "authors": ["Sun Microsystems, Inc."],
+      "date": "1989-03",
+      "publisher": "RFC Editor",
+      "source_url": "https://www.rfc-editor.org/rfc/rfc1094.txt",
+      "source_identity": {
+        "bytes": 49940,
+        "sha256": "04ffc70a4efab610faec5768d64a1adf6ab4025203424dec0b2b9982d2389c0b"
+      },
+      "relevant_sections": ["2.2.7", "2.2.18", "2.3.3", "2.3.4", "2.3.5", "3.5", "3.6"]
+    },
+    {
+      "id": "sandberg-nfs-account",
+      "title": "The Sun Network Filesystem: Design, Implementation and Experience",
+      "authors": ["Russel Sandberg", "David Goldberg", "Steve Kleiman", "Dan Walsh", "Bob Lyon"],
+      "publisher": "University of Central Florida hosted copy",
+      "source_url": "https://www.cs.ucf.edu/~eurip/papers/sandbergnfs.pdf",
+      "source_identity": {
+        "bytes": 44877,
+        "sha256": "c97406c54b0c56ce9febbbc8051ffca9bb744ade0e756c3d2b0f1c7b112446b4"
+      },
+      "date_status": "undated historical account by a Sun Microsystems author; do not conflate with the 1985 coauthored USENIX paper"
+    },
+    {
+      "id": "rfc-9110",
+      "title": "HTTP Semantics",
+      "authors": ["Roy T. Fielding", "Mark Nottingham", "Julian Reschke"],
+      "date": "2022-06",
+      "publisher": "RFC Editor",
+      "source_url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "relevant_sections": ["15.3.7.2"],
+      "role": "modern comparison for range combination; no historical-lineage claim"
+    }
+  ],
+  "rights": "Citation and source-identity metadata only. No source bytes, OCR, excerpts, or transformations are included. RFC text remains subject to the RFC Editor/IETF Trust rights notice; Sandberg PDF permission is not asserted.",
+  "synthetic_evidence": "Experiment output is generated locally and contains only synthetic range, cost, and policy observations. It is not a copy or transformation of historical source text.",
+  "claims": []
+}
