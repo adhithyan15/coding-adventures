@@ -395,33 +395,19 @@ extern "C" bool board_vm_uno_r4_pwm_write(uint8_t pin, uint16_t duty) {
   return pwm->pulse_perc(duty_percent);
 }
 
-extern "C" bool board_vm_uno_r4_adc_read(uint8_t pin, uint16_t *sample) {
-  if (sample == nullptr || !is_adc_header_pin(pin)) {
-    return false;
-  }
-
-  auto cfg = getPinCfgs(pin, PIN_CFG_REQ_ADC);
-  if (cfg[0] == 0) {
-    return false;
-  }
-
+// One conversion on `channel`, whose pin is already analog-enabled. Every
+// failure returns false; the caller releases the pin either way.
+static bool adc_sample(uint8_t channel, uint16_t *sample) {
   initialize_adc_config();
 
   if (g_board_vm_adc_ctrl.opened) {
     R_ADC_Close(&g_board_vm_adc_ctrl);
   }
 
-  uint8_t channel = GET_CHANNEL(cfg[0]);
   g_board_vm_adc_channel_cfg.scan_mask = 1u << channel;
   g_board_vm_adc_channel_cfg.scan_mask_group_b = 0;
   g_board_vm_adc_channel_cfg.add_mask = 0;
   g_board_vm_adc_channel_cfg.sample_hold_mask = 0;
-
-  fsp_err_t pin_status =
-      R_IOPORT_PinCfg(&g_ioport_ctrl, g_pin_cfg[pin].pin, IOPORT_CFG_ANALOG_ENABLE);
-  if (pin_status != FSP_SUCCESS) {
-    return false;
-  }
 
   if (R_ADC_Open(&g_board_vm_adc_ctrl, &g_board_vm_adc_cfg) != FSP_SUCCESS) {
     return false;
@@ -454,6 +440,29 @@ extern "C" bool board_vm_uno_r4_adc_read(uint8_t pin, uint16_t *sample) {
 
   *sample = normalize_adc_sample(raw);
   return true;
+}
+
+// An ADC read has no handle and nothing records its pin, so it leaves
+// nothing behind (BVM22, "Unrecorded state"): once the pin is analog-enabled,
+// every path returns it to the safe state before answering, and a read whose
+// release fails answers false. The source test in uno_r4_wifi_release.rs
+// checks that nothing returns between the two.
+extern "C" bool board_vm_uno_r4_adc_read(uint8_t pin, uint16_t *sample) {
+  if (sample == nullptr || !is_adc_header_pin(pin)) {
+    return false;
+  }
+
+  auto cfg = getPinCfgs(pin, PIN_CFG_REQ_ADC);
+  if (cfg[0] == 0) {
+    return false;
+  }
+  uint8_t channel = GET_CHANNEL(cfg[0]);
+
+  bool enabled =
+      R_IOPORT_PinCfg(&g_ioport_ctrl, g_pin_cfg[pin].pin, IOPORT_CFG_ANALOG_ENABLE) == FSP_SUCCESS;
+  bool sampled = enabled && adc_sample(channel, sample);
+  bool released = release_pin(pin);
+  return sampled && released;
 }
 
 extern "C" bool board_vm_uno_r4_dac_write_u12(uint8_t pin, uint16_t sample) {

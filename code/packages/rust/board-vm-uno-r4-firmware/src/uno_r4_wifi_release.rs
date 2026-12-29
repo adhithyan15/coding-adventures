@@ -330,4 +330,26 @@ mod tests {
             .collect();
         assert_eq!(descriptor_pwm, MODEL_PWM_PINS);
     }
+
+    /// BVM22, "Unrecorded state": an ADC read leaves no pin analog-enabled.
+    /// In the C++ read, once the pin is analog-enabled, nothing returns
+    /// before `release_pin(pin)`: the body after the enable holds exactly one
+    /// `return`, and it comes after the release and answers with it.
+    #[test]
+    fn an_adc_read_releases_its_pin_on_every_path() {
+        let start = BRIDGE_SOURCE
+            .find("extern \"C\" bool board_vm_uno_r4_adc_read(")
+            .expect("the ADC read");
+        let body = &BRIDGE_SOURCE[start..];
+        let body = &body[..body.find("\n}\n").expect("its end")];
+        let enable = body
+            .find("IOPORT_CFG_ANALOG_ENABLE")
+            .expect("the analog enable");
+        let after = &body[enable..];
+        let release = after.find("release_pin(pin)").expect("the release");
+        assert_eq!(after.matches("return").count(), 1, "{after}");
+        let answer = after.find("return").unwrap();
+        assert!(answer > release, "{after}");
+        assert!(after[answer..].contains("released"), "{after}");
+    }
 }

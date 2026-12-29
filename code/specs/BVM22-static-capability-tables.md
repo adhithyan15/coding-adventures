@@ -515,6 +515,16 @@ by the board with `ResourceBusy`, and a pin an open GPIO handle holds is
 refused by the runtime with `ResourceBusy` before the HAL is called, since
 the bus's close would otherwise undrive a pin the program still holds.
 
+**Unrecorded state.** A call that changes a pin and is neither a handle nor
+in the bitmap must leave nothing behind when it returns. `adc.read` is one:
+it analog-enables its pin to sample it, and on the Uno R4 it returns the pin
+to the safe state on every path before it answers (a read whose release
+fails answers an error), so there is nothing to record. The SPI chip select
+is recorded by the port and released by the bus's close, above. Wi-Fi
+association is not reachable from a program yet (no call joins a network),
+so it is neither recorded nor released; the call that adds it must add its
+release here.
+
 Releasing something the HAL never opened or drove returns `Ok`: a pin never
 driven, a bus never opened, a feature the board does not offer. The runtime
 records an output before the call that drives it, so it releases things
