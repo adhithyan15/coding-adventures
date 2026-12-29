@@ -13,16 +13,11 @@ and 00290, and cherry-picking the prep commits onto the new main produced two
 conflict, and nothing failed. The duplicate only showed up because the
 changelog directory was listed before pushing.
 
-**Fix:** `git mv` the later shard to the next free rank (00300). The rank is
-not part of the heading digest, so the content stays the same.
+**Now:** this is harmless. By owner decision on #24243, shards may share a
+rank; ties are ordered by full filename, so the render is the same on every
+machine, and CI-S20 R2 only warns.
 
-**Do instead:** after rebasing or cherry-picking any branch that adds a
-changelog shard, list the directory and look for a repeated rank before
-pushing:
-
-```bash
-ls CHANGELOG.d | cut -c1-5 | sort | uniq -d   # must print nothing
-```
-
-Choose ranks at push time, not at prep time. When several prep branches stack,
-pick ranks with a gap between them.
+**Do instead:** nothing is required. Choosing a fresh rank is a courtesy that
+keeps the order of entries meaningful. Do not rename a shard only to clear the
+warning, and never in an append-only changelog directory, where the rename is
+rejected as a deletion.

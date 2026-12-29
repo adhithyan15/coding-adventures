@@ -54,10 +54,27 @@ No baseline. Each shard directory must:
 "Parse" deliberately stops there. Shard names and heading levels differ across
 the repository; only the documents in `DOC_SHARD_PLANS` have a declared shape.
 
-### R2: ranks are unique within a shard directory
+### R2: a repeated rank is a warning
 
-`repeated-ranks-baseline.txt` lists the shard directories that already had a
-repeated rank. A directory not on the list must not repeat a rank.
+**Owner decision on #24243** (option 1). Shards in one directory may share a
+rank. R2 names the files that do, as a warning: it never changes the exit
+status. It used to fail, which forced queued branches to re-rank again and
+again, and two pull requests that each passed could still turn main red.
+
+**Tie-break.** Shards are ordered by rank, then by the full file name compared
+byte-wise. The rank is the fixed-width start of the name, so this is one plain
+sort of the names, with no locale or case folding and no dependence on the
+order a directory lists them in. A newest-first document reads that order
+backwards, ties included. So the order of two tied entries is stable on every
+machine, but says nothing about which was written first. Choosing a fresh rank
+is a courtesy, not a requirement.
+
+The order is implemented by `doc-shard.ts` (`listDocShardNames`,
+`joinDocShards`) and by `journal_release.py` (`changelog_entries`); each has a
+test with two shards at one rank.
+
+`repeated-ranks-baseline.txt` is still read. A directory on it is not warned
+about; that is all an entry does now.
 
 ### R3: no new monolithic changelogs
 
@@ -105,10 +122,12 @@ python3 code/scripts/changelog_shard_policy.py write   # regenerate the baseline
 ```
 
 `check` reads the index, so `git add` new shards and baseline edits first. It
-exits 0 when there is no new violation (warnings included), 1 on findings and 2
-when it cannot tell. `prune` never adds a line. `prune` and `write` refuse to
-write through a symbolic link or outside the repository, or to record a path
-holding a control character. Printed lines show control characters as `\xNN`. CI runs `check` from
+exits 0 when there is no new violation (warnings, R2 included, do not count), 1
+on findings and 2 when it cannot tell. `prune` never adds a line. `write` lists
+every directory that repeats a rank today; R5 still refuses lines added that
+way. `prune` and `write` refuse to write through a symbolic link or outside the
+repository, or to record a path holding a control character. Printed lines show
+control characters as `\xNN`. CI runs `check` from
 `code/scripts/portfolio_checks.d/changelog-shards.json` with
 `--base-ref origin/main`.
 
@@ -122,18 +141,11 @@ generated Warrant capability interface exists for Python scripts yet.
 
 ## Known gaps, accepted for phase 1
 
-- **Concurrent same-rank race.** Two pull requests that each add the same rank
-  to one directory pass separately. The second to merge turns main red;
-  renumber one shard.
-- **No renumbering in append-only directories.** A directory listed in
-  `doc_shard_globs` in `.github/workflows/human-languages-books.yml` rejects a
-  renamed shard as a deletion, so a same-rank race already on main cannot be
-  fixed by renumbering there. The directory stays in
-  `repeated-ranks-baseline.txt` until a rank-reassignment rule exists.
-  `web-app-scaffold-generator` is listed for this reason. Defining that rule is
-  a follow-up to #22916.
-- **Per-directory granularity.** A directory listed for R2 may gain further
-  repeated ranks. Listing individual ranks would close this.
+- **Tie order is not authoring order.** Two entries at one rank render in file
+  name order, whichever merged first. This is accepted (#24243). It also means
+  append-only directories (`doc_shard_globs` in
+  `.github/workflows/human-languages-books.yml`), where a shard cannot be
+  renamed, never need a renumbering.
 - **Unranked names.** A shard such as `0.1.0.md` cannot collide, so R2 does not
   see it, and nothing requires new shards to carry a rank.
 - **Appends to a monolith.** R3 does not stop new entries in a baselined

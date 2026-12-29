@@ -38,11 +38,9 @@ a CI cycle.
 - **Each change then adds one new shard file.** Two branches adding two shards
   never conflict. Follow the existing shard lessons for the filename (rank,
   uppercase slug, eight-hex digest of the exact heading) and the heading level.
-- **Pick the rank at push time, not at prep time.** After a rebase, list the
-  directory for repeated ranks
-  (`ls CHANGELOG.d | cut -c1-5 | sort | uniq -d` must print nothing). See
-  "Changelog shard ranks chosen on a prep branch can collide with a PR that
-  merges first".
+- **A repeated rank is allowed.** Ties are ordered by full filename, so
+  choosing a fresh rank is a courtesy, not a requirement (CI-S20 R2 only
+  warns; owner decision on #24243). Do not re-rank a queued branch for it.
 - **New packages start sharded.** Do not create a fresh monolithic
   `CHANGELOG.md`.
 
@@ -50,11 +48,3 @@ The same reasoning applies to any file that every change appends to, such as a
 spec's rule list or a README table. Before preparing parallel branches, check
 whether they all append to the same file. If they do, shard it first, or
 sequence the branches.
-
-**Parallel PRs.** A rank check against `origin/main` does not see shards that
-other open PRs add. #22529 and #22536 both added daemon rank `00430` while
-open at the same time. When several PRs touch the same package, list the
-shards each open PR adds (`git diff --name-only --diff-filter=A
-origin/main...<branch> -- '*/CHANGELOG.d/*'`) and pick ranks that none of
-them use.
-
