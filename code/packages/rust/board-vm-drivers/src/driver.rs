@@ -87,6 +87,10 @@ pub struct Requirements {
     pub features: FeatureSet,
     /// The largest `bytes` value any transaction reads.
     pub max_read_bytes: u8,
+    /// The largest module any of its transactions compiles to. The executor
+    /// refuses at `open` a board that cannot take it, so no operation fails
+    /// halfway for want of room. A test holds each driver to this number.
+    pub max_module_bytes: u16,
 }
 
 /// One sensor's register map, arithmetic and transactions.

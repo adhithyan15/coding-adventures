@@ -62,7 +62,8 @@ let bytes = session.transact(&device, &tx)?;
 
 ## Module sizes
 
-The cap today is 248 bytes. The largest module of each driver, pinned by
+The cap today is 248 bytes. A board whose cap is below a driver's largest module
+is refused at `open` (`unsupported_board`). The largest module of each driver, pinned by
 `tests/contract.rs`:
 
 | Transaction | bytes |

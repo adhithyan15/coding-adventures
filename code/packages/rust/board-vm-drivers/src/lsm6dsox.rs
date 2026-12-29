@@ -46,6 +46,8 @@ const CTRL3_VALUE: u8 = 0x44;
 const STATUS_REG: u8 = 0x1E;
 /// `XLDA` and `GDA`.
 const FRESH: u8 = 0b11;
+/// Bits 7:3 of `STATUS_REG` are always 0 on the part.
+const ALWAYS_ZERO: u8 = 0b1111_1000;
 /// Status, the reserved byte and seven words.
 const DATA: u8 = 16;
 
@@ -192,8 +194,9 @@ impl Lsm6dsox {
         let Ok(d) = <&[u8; 16]>::try_from(data) else {
             return self.malformed(data);
         };
-        // Every output byte 0xFF: nothing was driving the line.
-        if all_ones(&d[2..]) {
+        // Every output byte 0xFF: nothing was driving the line. A status
+        // byte with an always-zero bit set is not from this part either.
+        if all_ones(&d[2..]) || d[0] & ALWAYS_ZERO != 0 {
             return self.malformed(data);
         }
         if d[0] & FRESH != FRESH {
@@ -233,6 +236,7 @@ impl Driver for Lsm6dsox {
         Requirements {
             features: FeatureSet::EMPTY.with(Feature::I2c).with(Feature::Time),
             max_read_bytes: DATA,
+            max_module_bytes: 96,
         }
     }
 

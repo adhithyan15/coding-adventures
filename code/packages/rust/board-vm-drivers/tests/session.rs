@@ -489,6 +489,7 @@ impl Driver for Endless {
         board_vm_drivers::driver::Requirements {
             features: FeatureSet::EMPTY,
             max_read_bytes: 0,
+            max_module_bytes: 0,
         }
     }
     fn begin(&mut self, _: board_vm_drivers::Request) -> board_vm_drivers::Step {
@@ -645,4 +646,51 @@ fn a_session_owns_its_plan_and_can_be_sent() {
             .pin(),
         14
     );
+}
+
+/// A board too small for the driver is refused before anything is sent, so no
+/// operation fails halfway for want of room.
+#[test]
+fn a_cap_below_the_drivers_largest_module_is_unsupported_board_at_open() {
+    for (bytes, fits) in [(91, false), (92, true)] {
+        let (bus, clock) = bench();
+        let mut session = Session::new(
+            Link::new(bus, clock),
+            SharedClock(clock),
+            ResourcePlan::new(profile(), features()),
+            UploadCap::from_board(bytes, 256),
+        );
+        let handle = session.plan_mut().i2c_device(1, 0x76).unwrap();
+        let mut sensor = Sensor::new(Bme280::new(), handle);
+        let opened = sensor.open(&mut session);
+        if fits {
+            opened.unwrap();
+            sensor.read(&mut session).unwrap();
+        } else {
+            let error = opened.unwrap_err();
+            assert_eq!(error.kind, ErrorKind::UnsupportedBoard);
+            assert_eq!(session.link().counts.uploads, 0);
+        }
+    }
+}
+
+/// A session that has ended says `closed`, whatever else is wrong with the
+/// driver: the board is not there to be too small.
+#[test]
+fn a_closed_session_answers_closed_before_the_boards_fit_is_judged() {
+    let (bus, clock) = bench();
+    let mut session = Session::new(
+        Link::new(bus.clone(), clock),
+        SharedClock(clock),
+        ResourcePlan::new(profile(), features()),
+        UploadCap::from_board(64, 256),
+    );
+    let device = scratch(&mut session);
+    session.execute(&device, &id_read()).unwrap();
+    bus.borrow_mut().reset_board();
+    session.execute(&device, &id_read()).unwrap_err();
+    let handle = session.plan_mut().i2c_device(1, 0x76).unwrap();
+    let mut sensor = Sensor::new(Bme280::new(), handle);
+    let error = sensor.open(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Closed);
 }

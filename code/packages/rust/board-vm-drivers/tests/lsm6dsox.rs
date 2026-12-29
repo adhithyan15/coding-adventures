@@ -293,3 +293,12 @@ fn reading_before_open_is_closed() {
     );
     assert_eq!(session.link().counts.runs, 0);
 }
+
+#[test]
+fn a_status_byte_with_an_always_zero_bit_set_is_malformed() {
+    for bit in 3..8 {
+        let error = read_of(registers(0x03 | (1 << bit), &[1; 14])).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::MalformedReading, "bit {bit}");
+        assert_eq!(error.raw.as_ref().map(Vec::len), Some(16));
+    }
+}

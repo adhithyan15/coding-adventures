@@ -485,17 +485,19 @@ impl<D: Driver> Sensor<D> {
         session: &mut Session<L, C>,
     ) -> Result<(), DeviceError> {
         self.open = false;
-        let needed = self.driver.requirements().features;
-        let result = if needed.difference(session.plan.features()).bits() != 0 {
-            Err(DeviceError::because(
-                ErrorKind::UnsupportedBoard,
-                "the board lacks a feature this driver needs",
-            ))
-        } else {
-            session
-                .now()
-                .and_then(|_| self.drive(session, Request::Open))
-        };
+        let needs = self.driver.requirements();
+        let unsupported = |why| Err(DeviceError::because(ErrorKind::UnsupportedBoard, why));
+        let result = session.usable().and_then(|()| {
+            if needs.features.difference(session.plan.features()).bits() != 0 {
+                unsupported("the board lacks a feature this driver needs")
+            } else if usize::from(needs.max_module_bytes) > session.cap.bytes() {
+                unsupported("the board's upload cap is too small for this driver")
+            } else {
+                session
+                    .now()
+                    .and_then(|_| self.drive(session, Request::Open))
+            }
+        });
         result.map_err(|error| self.located(error, "open"))?;
         self.open = true;
         Ok(())

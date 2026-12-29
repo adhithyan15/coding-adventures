@@ -7,3 +7,6 @@
 - `Session::link_mut` forgets the uploaded module; `Session::link` reads it.
 - `ResourcePlan` owns its board table, so `Session` has no lifetime.
 - Builds on targets without atomics.
+- A board whose upload cap is below the driver's largest module is
+  `unsupported_board` at `open`.
+- An LSM6DSOX status byte with any of bits 7:3 set is `malformed_reading`.

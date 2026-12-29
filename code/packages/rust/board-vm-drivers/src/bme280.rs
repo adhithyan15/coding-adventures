@@ -374,6 +374,7 @@ impl Driver for Bme280 {
         Requirements {
             features: FeatureSet::EMPTY.with(Feature::I2c).with(Feature::Time),
             max_read_bytes: BLOCK_A,
+            max_module_bytes: 92,
         }
     }
 

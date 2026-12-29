@@ -181,6 +181,24 @@ fn every_driver_module_is_within_the_cap() {
         .map(|((part, index), size)| format!("{part}[{index}]={size}"))
         .collect();
     println!("{report:?}");
+    // What each driver declares is exactly its largest module, so that the
+    // check at `open` refuses no board that would have worked.
+    for (part, declared) in [
+        ("bme280", Bme280::new().requirements().max_module_bytes),
+        (
+            "lsm6dsox",
+            Lsm6dsox::new(Lsm6dsoxOptions::new(2, 250, 104).unwrap())
+                .requirements()
+                .max_module_bytes,
+        ),
+    ] {
+        let actual = largest.iter().filter(|((p, _), _)| *p == part);
+        assert_eq!(
+            actual.map(|(_, &size)| size).max(),
+            Some(declared.into()),
+            "{part}"
+        );
+    }
     let pinned = [30, 92, 30, 40, 92, 30, 72, 96];
     let sizes: Vec<usize> = largest.values().copied().collect();
     assert_eq!(sizes, pinned, "{report:?}");
@@ -413,7 +431,10 @@ fn check_raises(
                 .unwrap()
                 .iter()
                 .map(|k| k.as_str().unwrap())
-                .filter(|k| *k != "board_refused")
+                // Raised by the executor, never by a driver: a refused run, a
+                // bad clock, and `open` on a session that already ended.
+                .filter(|k| !matches!(*k, "board_refused" | "config"))
+                .filter(|k| !(operation == "open" && *k == "closed"))
                 .collect();
             let produced: BTreeSet<&str> = seen
                 .iter()
