@@ -130,7 +130,7 @@ def make_controls(
             self.assertEqual(observed["case_calls"], [])
             self.assertEqual(len(observed["source_reads"]), 1)
 
-        def _late_invoke(self, mismatch, source_rows=None, context_source_rows=None):
+        def _late_invoke(self, mismatch, source_rows=None, context_source_rows=None, origin_rows=None):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-source-only-113cdb1f-"
             ) as temporary:
@@ -187,10 +187,11 @@ def make_controls(
                     rows = source_rows if source_rows is not None else [
                         {"path": "synthetic-source.py", "sha256": "e" * 64}
                     ]
-                    return rows, [
+                    selected_origins = origin_rows if origin_rows is not None else [
                         {"test_id": test, "path": path, "sha256": "e" * 64}
                         for test, path in origins
                     ]
+                    return rows, selected_origins
 
                 def probe(_executable, _cwd):
                     events.append("probe")
@@ -271,6 +272,32 @@ def make_controls(
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
             self.assertIn("planned context sources", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_malformed_origin_record_refuses_before_handoff(self):
+            observed = self._late_invoke(
+                "match", origin_rows=[{"test_id": "synthetic-test", "path": "synthetic-origin.py"}]
+            )
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("unknown/missing/unordered fields", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_too_many_origin_records_refuse_before_handoff(self):
+            origin_rows = [
+                {"test_id": "synthetic-test", "path": "synthetic-origin.py", "sha256": "e" * 64}
+                for _ in range(6)
+            ]
+            observed = self._late_invoke("match", origin_rows=origin_rows)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("test origin cardinality", str(observed["error"]))
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["probe_calls"], 1)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
