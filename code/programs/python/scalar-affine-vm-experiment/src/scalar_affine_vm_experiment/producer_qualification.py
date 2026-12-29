@@ -538,12 +538,18 @@ def _installed_refs(binding):
         _need(binding[key] != "0" * 64, "installed external reference")
 
 
+def _installed_argv(argv):
+    _need(type(argv) is list and 0 < len(argv) <= 32 and all(type(t) is str and 0 < len(t.encode()) <= 4096 for t in argv), "installed argv bounds")
+
+
 def _installed_handoff(plan):
     binding = plan["installed"]
     _installed_paths(binding)
     _installed_refs(binding)
     _installed_inputs(binding)
     _tool(plan["tool"])
+    for row in plan["commands"]:
+        _installed_argv(row["argv"])
 
 
 def _installed_commands(plan, context):
@@ -577,7 +583,7 @@ def _installed_commands(plan, context):
             args = ["infer", "--bundle-root", root + "/full-run", "--input-file", root + "/full-run/inference-input.json",
                     "--output-root", binding["log_root"] + "/exact-asset-infer", "--expected-inventory-sha256", "<inventory-sha256>"]
         argv = row["argv"]
-        _need(type(argv) is list and 0 < len(argv) <= 32 and all(type(t) is str and 0 < len(t.encode()) <= 4096 for t in argv), "installed argv bounds")
+        _installed_argv(argv)
         _need(argv == prefix + args and row["cwd"] == binding["cwd"], "installed physical argv/cwd")
         env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
         for key, kind in (("STEP", "steps"), ("FORWARD", "forwards"), ("COMPILE", "compiles"), ("ORIGIN", "origins")):
