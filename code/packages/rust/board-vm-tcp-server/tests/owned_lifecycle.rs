@@ -114,6 +114,14 @@ impl BoardHal for ScriptedHal {
     }
 }
 
+/// Poll until something happens, for at most one second.
+///
+/// The server is non-blocking and caller-polled: a `poll` with nothing in the
+/// accept queue answers `Idle`, which is correct, not a lost connection. A
+/// client's `connect` returning does not mean the listener's queue already
+/// holds the connection (the kernel finishes its side of the handshake on its
+/// own schedule), so a test that wants `Accepted` must wait for it here
+/// rather than require it of the first poll.
 fn poll_until_non_idle<H, F, const W: usize, const R: usize, const P: usize>(
     server: &mut OwnedBoardVmTcpServer<'static, H, F, W, R, P>,
 ) -> TcpServerPoll
@@ -245,7 +253,7 @@ fn accepted_poll_never_schedules_background_and_second_peer_waits() {
     .unwrap();
     let address = server.local_addr().unwrap();
     let first = connect_peer(address);
-    let accepted = server.poll().unwrap();
+    let accepted = poll_until_non_idle(&mut server);
     assert!(matches!(accepted.connection, ConnectionEvent::Accepted(_)));
     assert_eq!(accepted.background, None);
     let _second = connect_peer(address);
@@ -268,7 +276,7 @@ fn literal_ping_is_served_without_background_dispatch() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     let poll = send_raw(&mut server, &mut peer, &PING_RAW);
@@ -311,7 +319,7 @@ fn eof_resets_before_fresh_factory_accept() {
     let address = server.local_addr().unwrap();
     let first = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     first.shutdown(Shutdown::Both).unwrap();
@@ -324,7 +332,7 @@ fn eof_resets_before_fresh_factory_accept() {
     ));
     let second = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     assert_eq!(factory_calls.get(), 2);
@@ -353,7 +361,7 @@ fn clean_eof_with_live_handle_runs_cleanup_before_next_accept() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     upload_blink(&mut server, &mut peer);
@@ -433,7 +441,7 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     upload_blink(&mut server, &mut peer);
@@ -532,7 +540,7 @@ fn scheduled_background_failure_with_successful_cleanup_allows_fresh_factory_pee
     let mut peer = connect_peer(address);
     let first_peer = peer.local_addr().unwrap();
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     upload_blink(&mut server, &mut peer);
@@ -577,7 +585,7 @@ fn scheduled_background_failure_with_successful_cleanup_allows_fresh_factory_pee
     );
     let next = connect_peer(address);
     let next_peer = next.local_addr().unwrap();
-    let accepted = server.poll().unwrap();
+    let accepted = poll_until_non_idle(&mut server);
     assert!(matches!(accepted.connection, ConnectionEvent::Accepted(peer) if peer == next_peer));
     assert_eq!(factory_calls.get(), 2);
     assert_eq!(accepted.background, None);
@@ -611,7 +619,7 @@ fn queued_peer_waits_for_explicit_retry_before_accept() {
     let mut first = connect_peer(address);
     let first_addr = first.local_addr().unwrap();
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     let error = drive_background_failure(&mut server, &mut first);
@@ -633,7 +641,7 @@ fn queued_peer_waits_for_explicit_retry_before_accept() {
     assert!(server.retry_cleanup().is_ok());
     assert_eq!(close_attempts.get(), 2);
     assert_eq!(factory_calls.get(), 1);
-    let accepted = server.poll().unwrap();
+    let accepted = poll_until_non_idle(&mut server);
     assert!(
         matches!(accepted.connection, ConnectionEvent::Accepted(peer) if peer == queued.local_addr().unwrap())
     );
@@ -663,7 +671,7 @@ fn pending_drop_does_not_implicitly_retry_cleanup() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     let error = drive_background_failure(&mut server, &mut peer);
@@ -757,7 +765,7 @@ mod p1_23_owned_server {
         let mut peer = connect_peer(address);
         let expected_peer = peer.local_addr().unwrap();
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         start_live_handle(&mut server, &mut peer);
@@ -812,7 +820,7 @@ mod p1_23_owned_server {
             let address = server.local_addr().unwrap();
             let mut peer = connect_peer(address);
             assert!(matches!(
-                server.poll().unwrap().connection,
+                poll_until_non_idle(&mut server).connection,
                 ConnectionEvent::Accepted(_)
             ));
             start_live_handle(&mut server, &mut peer);
@@ -849,7 +857,7 @@ mod p1_23_owned_server {
         let mut refused = connect_peer(address);
         let refused_peer = refused.local_addr().unwrap();
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let refusal = send_raw(&mut server, &mut refused, &ping_257_raw);
@@ -868,7 +876,7 @@ mod p1_23_owned_server {
 
         let mut control = connect_peer(address);
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let served = send_raw(&mut server, &mut control, &ping_256_raw);
@@ -919,7 +927,7 @@ mod p1_23_owned_server {
         let mut refused = connect_peer(address);
         let refused_peer = refused.local_addr().unwrap();
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let result = send_raw(&mut server, &mut refused, &RUN_100_001);
@@ -938,7 +946,7 @@ mod p1_23_owned_server {
 
         let mut admitted = connect_peer(address);
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let served = send_raw(&mut server, &mut admitted, &RUN_100_000);
