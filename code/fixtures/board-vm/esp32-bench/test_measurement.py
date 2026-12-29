@@ -397,6 +397,7 @@ class AcrossBoards(unittest.TestCase):
             boot.update(dict.fromkeys(analyze.XIP_REGISTERS, "1"))
         cell = {"mode": "live", "workload": "mix", "boot": boot, "boots": [boot]}
         cell.update(trials=1, match=1, effect_region_us=None, call_us=None)
+        cell.update(requested=1, corrupt=[])
         summary = {"cells": [cell], "footprint": {"live": flash}}
         (run / "summary.json").write_text(json.dumps(summary))
         return str(run)

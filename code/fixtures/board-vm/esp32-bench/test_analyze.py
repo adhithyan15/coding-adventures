@@ -146,6 +146,26 @@ class NothingAbsentIsAssumed(unittest.TestCase):
                     self.assertEqual(code, status, out.getvalue())
                     self.assertEqual("names no commit" in out.getvalue(), bool(status))
 
+    def test_a_summary_without_its_counts_is_not_compared(self):
+        cell = {"mode": "live", "workload": "mix", "boot": {}, "trials": 1, "match": 1}
+        with tempfile.TemporaryDirectory() as root:
+            run = Path(root)
+            (run / "meta.json").write_text(json.dumps({"commit": "c0"}))
+            for key, has in (
+                ("requested", {"corrupt": []}),
+                ("corrupt", {"requested": 1}),
+            ):
+                summary = {"cells": [{**cell, **has}], "footprint": {}}
+                (run / "summary.json").write_text(json.dumps(summary))
+                out = io.StringIO()
+                with self.subTest(key), contextlib.redirect_stderr(out):
+                    with contextlib.redirect_stdout(out):
+                        code = compare.main([str(run)])
+                    self.assertEqual(code, 1, out.getvalue())
+                    self.assertIn(
+                        f"summary.json records no '{key}' for 1 cell(s)", out.getvalue()
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()
