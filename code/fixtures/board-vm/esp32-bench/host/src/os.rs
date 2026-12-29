@@ -40,6 +40,9 @@ impl ByteLink for OsLink {
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
         Write::write_all(&mut self.0, bytes)
     }
+    fn write_some(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        Write::write(&mut self.0, bytes)
+    }
     fn flush(&mut self) -> io::Result<()> {
         Write::flush(&mut self.0)
     }

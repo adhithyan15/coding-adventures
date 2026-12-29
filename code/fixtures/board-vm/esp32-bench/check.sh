@@ -21,6 +21,8 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../interp/micropython/test_workloads.py
   python3 ../test_publish_copy.py
   python3 ../test_analyze.py
+  python3 ../test_w0_summary.py
+  python3 ../test_extra_features.py
 )
 # The firmware crate is no_std; only the release profile aborts on panic as the
 # firmware does. Embedded builds compile one module in, taken from the bench host.
@@ -32,6 +34,11 @@ here=$(cd "$(dirname "$0")" && pwd)
   cargo clippy --release --locked --features live,board-uno-r4 -- -D warnings
   BVM_BENCH_EMBEDDED_MODULE=target/bvm-emit/toggle.bvm cargo clippy --release --locked --features embedded,board-uno-r4 -- -D warnings
   cargo clippy --release --locked --features live,board-pico -- -D warnings
+  # BVM27 W0's measurement and static-RAM-comparison variants.
+  for board in esp32 uno-r4 pico; do
+    cargo clippy --release --locked --features "live,w0,board-$board" -- -D warnings
+    cargo clippy --release --locked --features "live,small-endpoint,board-$board" -- -D warnings
+  done
   BVM_BENCH_EMBEDDED_MODULE=target/bvm-emit/toggle.bvm cargo clippy --release --locked --features embedded,board-pico -- -D warnings
 )
 echo "check.sh: all checks passed"

@@ -51,9 +51,10 @@ CONFIG = """#define BVM_MODE_LIVE 1
 SESSION = b"\x00#I\n\x00#T 2\n\x00#T 0x\n\x00#X\n\x00#R\n"
 
 
-def build(workdir: Path, mode: str, core: Path) -> Path:
+def build(workdir: Path, mode: str, core: Path, extra: str = "") -> Path:
     """Compile the core, the fake port and the hand-written toggle."""
-    (workdir / "bench_config.h").write_text(CONFIG.format(mode=mode.upper(), name=mode))
+    config = CONFIG.format(mode=mode.upper(), name=mode) + extra
+    (workdir / "bench_config.h").write_text(config)
     exe = workdir / f"core-{mode}"
     subprocess.run(
         [
@@ -114,6 +115,14 @@ class CoreTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_the_boot_line_names_the_extra_features_the_build_was_given(self):
+        d = Path(self.tmp.name) / "features"
+        d.mkdir()
+        define = '#define BVM_BENCH_EXTRA_FEATURES_NAME "small-endpoint"\n'
+        exe = build(d, "native", HERE / "core" / "bench_core.c", define)
+        boot = [t for t in chunks(run(exe, b"\x00#I\n")) if t.startswith("#BVMBOOT")]
+        self.assertIn(" extra_features=small-endpoint", boot[0])
 
     def test_native_answers_every_command_with_sealed_chunks(self):
         out = run(self.exe["native"], SESSION)

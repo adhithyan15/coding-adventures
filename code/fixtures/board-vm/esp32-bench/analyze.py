@@ -167,6 +167,71 @@ def summarize(values: list[float]) -> dict:
     }
 
 
+def extra_features(record: dict) -> str:
+    """The firmware features a boot line or footprint says were added.
+
+    A record without the field predates BVM_BENCH_EXTRA_FEATURES (or comes
+    from a build that has no such knob, like BVM21's interpreters): "none".
+    """
+    return record.get("extra_features", "none")
+
+
+def feature_mismatch(labelled: list[tuple[str, str]]) -> str | None:
+    """A refusal if the images do not all have the same extra features.
+
+    `labelled` is (what, features). Images built with different features are
+    different firmware, so their figures are compared only when that
+    difference is the thing being measured (`--variable extra_features`).
+    """
+    by: dict[str, list[str]] = {}
+    for what, features in labelled:
+        by.setdefault(features, []).append(what)
+    if len(by) < 2:
+        return None
+    detail = "; ".join(
+        f"{features}: {', '.join(sorted(set(what)))}"
+        for features, what in sorted(by.items())
+    )
+    return f"images differ in extra_features ({detail}); not comparable"
+
+
+def variable_note(labelled: list[tuple[str, str]]) -> str:
+    """The line every output carries when --variable extra_features was given:
+    which features each run or image has. `labelled` as for
+    feature_mismatch."""
+    by: dict[str, set[str]] = {}
+    for what, features in labelled:
+        by.setdefault(what, set()).add(features)
+    named = "; ".join(f"{what}: {' and '.join(sorted(f))}" for what, f in by.items())
+    return f"Declared variable extra_features (images differ by design or may): {named or 'no images'}."
+
+
+def annotate(lines: list[str], note: str | None) -> list[str]:
+    """`lines` of Markdown with `note` before every table and under the run
+    status heading, so no table or verdict can be read without it."""
+    if note is None:
+        return lines
+    out: list[str] = []
+    previous = ""
+    for line in lines:
+        if line.startswith("|") and not previous.startswith("|"):
+            out += [note, ""]
+        out.append(line)
+        if line == "## Run status":
+            out += ["", note]
+        previous = line
+    return out
+
+
+def image_features(cells: list, feet: dict | None) -> list[tuple[str, str]]:
+    """(image, extra_features) for every boot line and footprint of a run."""
+    return [
+        (f"{c['mode']} {c['workload']}", extra_features(b))
+        for c in cells
+        for b in c["boots"]
+    ] + [(f"footprint {k}", extra_features(f)) for k, f in (feet or {}).items()]
+
+
 def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
     boot, meta, trials, boots = parse_collect(path, require_sums)
     if boot is None:
@@ -257,6 +322,8 @@ def footprint(path: Path) -> dict:
             out.setdefault("static_ram_bytes", int(line.split()[3]))
         for token in line.split():
             key, _, value = token.partition("=")
+            if key == "extra_features":
+                out[key] = value
             if key in keys and value.isdigit():
                 out[key.removeprefix("embedded_")] = int(value)
     return out
@@ -302,7 +369,13 @@ def iterate(path: Path) -> dict:
     }
 
 
-def run_problems(run: Path, cells: list, iters: dict) -> list[str]:
+def run_problems(
+    run: Path,
+    cells: list,
+    iters: dict,
+    feet: dict | None = None,
+    features_vary: bool = False,
+) -> list[str]:
     """Everything that keeps this run from being a complete, clean result.
 
     An empty list is the only "complete": a missing file, a failed or
@@ -329,6 +402,9 @@ def run_problems(run: Path, cells: list, iters: dict) -> list[str]:
             problems.append(
                 f"built from a tree with {dirty} uncommitted file(s): {files}"
             )
+    mismatch = feature_mismatch(image_features(cells, feet))
+    if mismatch and not features_vary:
+        problems.append(mismatch)
     have = {(c["mode"], c["workload"]): c for c in cells}
     for m in MODES:
         for w in WORKLOADS:
@@ -385,6 +461,14 @@ def main() -> int:
     # report then says its trials were not integrity-checked.
     require_sums = "--legacy-unchecked" not in args
     args = [a for a in args if a != "--legacy-unchecked"]
+    # Say so when a difference in extra_features is what the run measures.
+    features_vary = False
+    if "--variable" in args:
+        i = args.index("--variable")
+        if args[i + 1 : i + 2] != ["extra_features"]:
+            raise SystemExit("--variable takes one value: extra_features")
+        features_vary = True
+        args = args[:i] + args[i + 2 :]
     run = Path(args[0])
     raw = run / "raw"
     cells = [
@@ -410,8 +494,10 @@ def main() -> int:
         for m in ["live", "embedded", "native"]
         if (raw / f"iterate-{m}.csv").exists()
     }
-    problems = run_problems(run, cells, iters)
+    problems = run_problems(run, cells, iters, feet, features_vary)
+    note = variable_note(image_features(cells, feet)) if features_vary else None
     result = {
+        "extra_features_variable": note,
         "complete": not problems,
         "problems": problems,
         "cells": cells,
@@ -593,7 +679,7 @@ def main() -> int:
     md += ["", "## Mismatches", ""] + (
         [f"* {m} {w}: {json.dumps(b)}" for m, w, b in mismatches] or ["None."]
     )
-    out.write_text("\n".join(md) + "\n")
+    out.write_text("\n".join(annotate(md, note)) + "\n")
     print(out.read_text())
     return 1 if problems else 0
 

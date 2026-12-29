@@ -116,6 +116,7 @@ members = [
     "board-vm-browser",
     "board-vm-language-core",
     "board-vm-client",
+    "board-vm-port-tests",
     "board-vm-cli",
     "board-vm-stream",
     "board-vm-tcp",
