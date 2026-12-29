@@ -29,6 +29,7 @@ import (
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/starlark"
 )
 
 // Languages in this set are expected to materialize their transitive local
@@ -675,14 +676,12 @@ var commandPositionAssignment = regexp.MustCompile(`(?:^|[(;&|]\s*)([A-Za-z_][A-
 func validateWindowsEnvAssignments(r *reader, packages []discovery.Package) []string {
 	var problems []string
 	for _, pkg := range packages {
-		if pkg.IsStarlark {
-			continue
-		}
 		windowsBuild := discovery.GetBuildFileForPlatform(pkg.Path, "windows")
 		if windowsBuild == "" || filepath.Base(windowsBuild) != "BUILD" {
 			continue
 		}
-		for _, line := range readBuildLines(r, windowsBuild) {
+		lines, _ := readBuildLines(r, windowsBuild)
+		for _, line := range lines {
 			rewritten := executor.RewriteInlineEnvPrefixForWindows(line)
 			match := commandPositionAssignment.FindStringSubmatch(rewritten)
 			if match == nil {
@@ -727,9 +726,6 @@ func validateWindowsEnvAssignments(r *reader, packages []discovery.Package) []st
 func validateWindowsBuildLines(packages []discovery.Package) []string {
 	var problems []string
 	for _, pkg := range packages {
-		if pkg.IsStarlark {
-			continue
-		}
 		path := filepath.Join(pkg.Path, "BUILD_windows")
 		data, problem := readWindowsBuildFile(path)
 		if problem != "" {
@@ -741,6 +737,11 @@ func validateWindowsBuildLines(packages []discovery.Package) []string {
 		// A file saved by a Windows editor can start with a UTF-8 byte-order
 		// mark; TrimSpace keeps U+FEFF, which would hide the first line's `$`.
 		data = bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))
+		// A Starlark BUILD_windows is evaluated, not run line by line: a
+		// `"""` docstring line is not an unclosed quote (#24238).
+		if starlark.IsStarlarkBuild(string(data)) {
+			continue
+		}
 		for number, line := range strings.Split(string(data), "\n") {
 			trimmed := strings.TrimSpace(line)
 			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -953,9 +954,11 @@ func validateLuaIsolatedBuildFiles(r *reader, packages []discovery.Package) []st
 		}
 		selfRock := "coding-adventures-" + strings.ReplaceAll(filepath.Base(pkg.Path), "_", "-")
 		buildLines := make(map[string][]string)
+		starlarkFiles := make(map[string]bool)
 		for _, buildPath := range luaBuildFiles(pkg.Path) {
-			lines := readBuildLines(r, buildPath)
+			lines, isStarlark := readBuildLines(r, buildPath)
 			buildLines[filepath.Base(buildPath)] = lines
+			starlarkFiles[filepath.Base(buildPath)] = isStarlark
 			if len(lines) == 0 {
 				continue
 			}
@@ -998,6 +1001,11 @@ func validateLuaIsolatedBuildFiles(r *reader, packages []discovery.Package) []st
 			}
 		}
 
+		// A Starlark BUILD_windows has no commands to compare with BUILD's.
+		if starlarkFiles["BUILD_windows"] {
+			continue
+		}
+
 		missingWindowsDeps := missingLuaSiblingInstalls(buildLines["BUILD"], buildLines["BUILD_windows"])
 		if len(missingWindowsDeps) > 0 {
 			problems = append(problems, fmt.Sprintf(
@@ -1027,7 +1035,7 @@ func validatePerlBuildFiles(r *reader, packages []discovery.Package) []string {
 		}
 
 		for _, buildPath := range luaBuildFiles(pkg.Path) {
-			lines := readBuildLines(r, buildPath)
+			lines, _ := readBuildLines(r, buildPath)
 			for _, line := range lines {
 				if strings.Contains(line, "cpanm") &&
 					strings.Contains(line, "Test2::V0") &&
@@ -1238,13 +1246,21 @@ func luaBuildFiles(pkgPath string) []string {
 
 // readBuildLines reads through symlinks that stay in the repository, as
 // discovery does: a BUILD linked to a sibling package is run, so it is linted.
-func readBuildLines(r *reader, path string) []string {
+//
+// The lines are shell commands, so a Starlark file has none: it is evaluated,
+// not run line by line, and starlarkFile says that is why. Each file is
+// classified by its own content, not by pkg.IsStarlark, which speaks only for
+// the file this host selected: BUILD_windows can be Starlark beside a shell
+// BUILD, and the reverse (#24238).
+func readBuildLines(r *reader, path string) (lines []string, starlarkFile bool) {
 	data, ok := r.read(path, maxMetadataFileBytes)
 	if !ok {
-		return nil
+		return nil, false
+	}
+	if starlark.IsStarlarkBuild(string(data)) {
+		return nil, true
 	}
 
-	var lines []string
 	for _, line := range strings.Split(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -1252,7 +1268,7 @@ func readBuildLines(r *reader, path string) []string {
 		}
 		lines = append(lines, trimmed)
 	}
-	return lines
+	return lines, false
 }
 
 func firstForeignLuaRemove(lines []string, selfRock string) string {

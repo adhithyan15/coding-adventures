@@ -137,7 +137,7 @@ func TestHaskellDarwinLinkerIgnoresOtherLanguagesAndStarlark(t *testing.T) {
 		})
 	}
 	t.Run("starlark", func(t *testing.T) {
-		pkg := haskellPackage(t, "haskell", map[string]string{"BUILD": "haskell_library(name = \"pkg\")\n"})
+		pkg := haskellPackage(t, "haskell", map[string]string{"BUILD": "load(\"r.star\", \"haskell_library\")\n_targets = [haskell_library(name = \"pkg\")]\n"})
 		pkg.IsStarlark = true
 		if problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg}); len(problems) != 0 {
 			t.Fatalf("expected no problems, got %v", problems)

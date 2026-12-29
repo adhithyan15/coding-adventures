@@ -68,9 +68,9 @@ const utf8BOM = "\xEF\xBB\xBF"
 
 // starlarkLine matches a line that only a Starlark BUILD file holds: a load()
 // or a call of a known rule, with or without a space before the parenthesis,
-// a def statement, an assignment to _targets, or a load() that follows another
-// statement after a ";". RE2 matches it in linear time.
-var starlarkLine = regexp.MustCompile(`^(?:(?:load|(?:py|go|ruby|ts|rust|elixir|perl|java|kotlin|dotnet)_(?:library|binary))\s*\(|def\s|_targets\s*=)|;\s*load\s*\(`)
+// a def statement, an assignment to _targets or a method call on it, or a
+// load() that follows another statement after a ";". RE2 matches it in linear time.
+var starlarkLine = regexp.MustCompile(`^(?:(?:load|(?:py|go|ruby|ts|rust|elixir|perl|java|kotlin|dotnet)_(?:library|binary))\s*\(|def\s|_targets\s*[=.])|;\s*load\s*\(`)
 
 // IsStarlarkBuild checks whether a BUILD file contains Starlark code
 // (as opposed to shell commands).
@@ -79,7 +79,8 @@ var starlarkLine = regexp.MustCompile(`^(?:(?:load|(?:py|go|ruby|ts|rust|elixir|
 //   - load("...") statements
 //   - Known rule function calls: py_library(, go_library(, etc.
 //   - def statements (function definitions)
-//   - assignments to _targets, the list a BUILD file declares
+//   - assignments to _targets, the list a BUILD file declares, and method
+//     calls on it (_targets.append(...))
 //
 // Every top-level line is looked at, not only the first: a docstring or an
 // assignment before the load() must not turn a declaration into a shell
@@ -92,6 +93,7 @@ var starlarkLine = regexp.MustCompile(`^(?:(?:load|(?:py|go|ruby|ts|rust|elixir|
 //	X = 1 / then load(...)            yes, by the second line
 //	X = 1; load("x", "y")             yes
 //	_targets = [...]                  yes
+//	_targets.append(x)                yes
 //	    go_library(   (not first)     no, indented
 //	echo "load(x)"                    no, the line does not start with it
 //	echo "a; load(x)"                 yes: quoting is not parsed, and a

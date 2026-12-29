@@ -214,6 +214,16 @@ payload lives), any of these POSIX-only constructs:
 The diagnostic names the file, the 1-based line number, the construct and its
 `cmd` alternative. Blank lines, `#` comment lines and `rem` lines (a `cmd`
 no-op) are not checked. Shared `BUILD` files are not checked by this rule.
+
+**Starlark files are not shell.** Every validator rule that reads a BUILD
+file's lines as commands (the `cmd` syntax and `windows-posix-syntax` checks on
+`BUILD_windows`, the Windows `VAR=value` check, and the Lua, Perl and Haskell
+line rules) classifies the file it is reading and skips it if it is Starlark,
+whatever the package's other BUILD files are. A Starlark file is checked by the
+evaluator instead, on the platform that selects it: one that does not evaluate,
+or declares no target, fails with `STARLARK_EVAL_FAILED` or
+`STARLARK_NO_TARGETS`. `--validate-build-files` does not evaluate the files of
+other platforms.
 The Go reference tool implements it (`internal/validator/windows_posix_syntax.go`);
 it has no neutral conformance fixture yet.
 

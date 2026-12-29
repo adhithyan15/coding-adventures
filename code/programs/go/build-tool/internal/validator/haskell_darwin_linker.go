@@ -107,14 +107,15 @@ func HaskellLineSelectsDarwinCLT(line string) bool {
 func validateHaskellDarwinLinker(r *reader, packages []discovery.Package) []string {
 	var problems []string
 	for _, pkg := range packages {
-		if pkg.IsStarlark || pkg.Language != "haskell" {
+		if pkg.Language != "haskell" {
 			continue
 		}
 		darwinBuild := discovery.GetBuildFileForPlatform(pkg.Path, "darwin")
 		if darwinBuild == "" {
 			continue
 		}
-		for _, line := range readBuildLines(r, darwinBuild) {
+		lines, _ := readBuildLines(r, darwinBuild)
+		for _, line := range lines {
 			if haskellLineIsExempt(line) || HaskellLineSelectsDarwinCLT(line) {
 				continue
 			}
