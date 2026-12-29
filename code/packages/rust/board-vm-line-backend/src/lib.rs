@@ -37,4 +37,4 @@ pub use lines::{
 };
 pub use policy::{BoardPolicy, I2cBus};
 pub use recovery::{i2c_error, recover_bus, Recovery};
-pub use ring::RxRing;
+pub use ring::{NoHook, PopHook, PopPoint, RxRing};

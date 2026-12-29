@@ -22,12 +22,43 @@
 //! to the next frame delimiter (a zero byte), and delivers that delimiter. The
 //! server therefore sees the broken frame *end*, rejects it, and reports it,
 //! instead of gluing its first half to the next one.
+//!
+//! **The interrupt's duty.** A loss marks a hole *after* everything pushed so
+//! far. So an interrupt handler first pushes every byte the hardware still
+//! holds from before the hole, and only then calls [`RxRing::overrun`].
+//! Reporting first would leave the older bytes on the far side of the mark,
+//! where they would be glued to what follows the hole.
 
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
+/// Where inside [`RxRing::pop`] a [`PopHook`] is called.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PopPoint {
+    /// Before `head` is read.
+    BeforeHead,
+    /// After `head`, before `losses`: the gap an interrupt can fall into.
+    BetweenHeadAndLosses,
+    /// After `losses`, before anything is done about them.
+    AfterLosses,
+}
+
+/// A seam for tests: code that runs where an interrupt could. A test hook
+/// pushes into the ring it is handed, and so chooses the interleaving. The
+/// ring an image builds has [`NoHook`], which costs nothing.
+pub trait PopHook: Sized {
+    fn at<const N: usize>(&self, point: PopPoint, ring: &RxRing<N, Self>);
+}
+
+/// No hook.
+pub struct NoHook;
+
+impl PopHook for NoHook {
+    fn at<const N: usize>(&self, _: PopPoint, _: &RxRing<N, Self>) {}
+}
+
 /// A single-producer, single-consumer byte ring of `N` bytes, `N` a power of
 /// two. Two consumers would garble the stream (they could not corrupt memory).
-pub struct RxRing<const N: usize> {
+pub struct RxRing<const N: usize, H = NoHook> {
     bytes: [AtomicU8; N],
     head: AtomicUsize,
     tail: AtomicUsize,
@@ -37,13 +68,21 @@ pub struct RxRing<const N: usize> {
     seen: AtomicUsize,
     /// The consumer is skipping to a delimiter; consumer only.
     skipping: AtomicBool,
+    hook: H,
 }
 
 impl<const N: usize> RxRing<N> {
+    pub const fn new() -> Self {
+        Self::with_hook(NoHook)
+    }
+}
+
+impl<const N: usize, H: PopHook> RxRing<N, H> {
     /// Checked when a ring of this size is built.
     const SIZE_IS_A_POWER_OF_TWO: () = assert!(N.is_power_of_two());
 
-    pub const fn new() -> Self {
+    /// A ring that calls `hook` inside [`Self::pop`]. For tests.
+    pub const fn with_hook(hook: H) -> Self {
         #[allow(clippy::let_unit_value)]
         let () = Self::SIZE_IS_A_POWER_OF_TWO;
         Self {
@@ -53,6 +92,7 @@ impl<const N: usize> RxRing<N> {
             losses: AtomicUsize::new(0),
             seen: AtomicUsize::new(0),
             skipping: AtomicBool::new(false),
+            hook,
         }
     }
 
@@ -68,6 +108,9 @@ impl<const N: usize> RxRing<N> {
     }
 
     /// Producer: the hardware lost bytes before they reached [`Self::push`].
+    ///
+    /// Call this **after** pushing every byte received before the loss (drain
+    /// the hardware FIFO first, then report).
     pub fn overrun(&self) {
         let losses = self.losses.load(Ordering::Relaxed);
         self.losses.store(losses.wrapping_add(1), Ordering::Release);
@@ -84,12 +127,21 @@ impl<const N: usize> RxRing<N> {
         for _ in 0..=N {
             // `head` before `losses`: a loss that happened before a byte below
             // `head` was stored is then certainly visible.
+            self.hook.at(PopPoint::BeforeHead, self);
             let head = self.head.load(Ordering::Acquire);
+            self.hook.at(PopPoint::BetweenHeadAndLosses, self);
             let losses = self.losses.load(Ordering::Acquire);
+            self.hook.at(PopPoint::AfterLosses, self);
             if losses != self.seen.load(Ordering::Relaxed) {
                 self.seen.store(losses, Ordering::Relaxed);
                 self.skipping.store(true, Ordering::Relaxed);
-                self.tail.store(head, Ordering::Release);
+                // `head` again: the one read above may be older than the hole
+                // (the interrupt can run between the two loads), and keeping
+                // bytes from before the hole would glue them to those after.
+                // Read after `losses`, it covers everything pushed before the
+                // loss was reported.
+                self.tail
+                    .store(self.head.load(Ordering::Acquire), Ordering::Release);
                 continue;
             }
             let tail = self.tail.load(Ordering::Relaxed);

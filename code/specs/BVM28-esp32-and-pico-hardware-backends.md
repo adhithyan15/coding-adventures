@@ -186,6 +186,9 @@ sleep or a background slice. So:
   RAM and takes no lock;
 * it uses **atomic loads and stores only, no compare-and-swap**, so it works
   on the Pico's `thumbv6m` as well;
+* the interrupt **pushes the bytes it already holds before it reports a
+  loss**, so that the mark falls at the hole; the reader, on seeing a loss,
+  reads the ring's head again before discarding;
 * a full ring or a hardware overrun sets a sticky flag; the reader drops the
   frame in progress, resynchronises and reports it;
 * fakes test wrap-around, overflow, overrun and a push between every pair of
@@ -346,6 +349,9 @@ image.
   image's sources that may only go down.
 * `build_image.sh` fails when anything is missing, and checks the ELF's symbols
   for print and backtrace code.
+* The image's check asserts that the **`fakes` feature is off**. A lock file
+  does not record features, so it reads the manifest and the output of
+  `cargo tree -e features`.
 * The image evidence records a **hash of the source tree** it was built from,
   and reads as stale when the tree changes.
 
@@ -359,9 +365,9 @@ Each row is one pull request.
 | --- | --- | --- | --- |
 | E1 | Backend traits and slots, `Esp32Board` I²C/ADC/PWM, new table, device descriptor, host pin table | P12 and compile-fail tests pass; host table agrees; `board-vm-targets` shows **no** I²C | nothing |
 | E2 | `board-vm-line-backend`: line traits, `LineBackend`, recovery, `RxRing`, the DevKit policy, recording fakes | unit, property, fault and fuzz tests pass; 95% coverage | E1 |
-| E3a | Image crate manifest and lock file | the full dependency list with sizes, licences and checksums is shown and approved | owner approval |
+| E3a | Image crate manifest and lock file | the full dependency list with sizes, licences and checksums is shown and approved; a check asserts that `board-vm-line-backend`'s `fakes` feature is off in the image | owner approval |
 | E3b | Image: GPIO, time, UART with the receive interrupt, watchdog; `build_image.sh` | builds; declares `gpio` and `time` only; budgets set from the measurement; no print path | E2, E3a |
-| E4 | I²C on esp-hal | builds; a **qualification** build declares `i2c`; the released image does not | E3b |
+| E4 | I²C on esp-hal | builds; a **qualification** build declares `i2c`; the released image does not; its `I2cPins` only ever releases a line or pulls it low (open-drain), which the middle floor relies on and cannot check | E3b |
 | E5 | ADC and PWM on esp-hal | builds; declares `adc` and `pwm`; the capability report fits | E3b |
 | E6 | `FakeBus` line traits; virtual-board profile with every slot | each fault injected, handled, recovered | E2, BVM26 F2 merged |
 | E7 | Hardware qualification, **this board's BT gate** | the evidence below | E4, E5, owner |
