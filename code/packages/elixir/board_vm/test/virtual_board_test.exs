@@ -151,6 +151,76 @@ defmodule CodingAdventures.BoardVm.VirtualBoardTest do
     end
   end
 
+  # #24258: the fake link gives the board's loop the time a request takes to
+  # cross, so a background run moves between requests as it does on `sim://`.
+  describe "a background run over Transport.Fake" do
+    # The schedule `board-vm-cli`'s sim:// link is held to as well.
+    @schedule Path.expand(
+                "../../../../fixtures/board-vm/sim-background-blink.txt",
+                __DIR__
+              )
+    @external_resource @schedule
+
+    test "a blink advances between requests, as the same program does over sim://" do
+      ["module " <> hex | wanted] =
+        @schedule |> File.read!() |> String.split("\n", trim: true) |> Enum.reject(&comment?/1)
+
+      module = Base.decode16!(hex, case: :lower)
+      {:ok, link} = Link.start_link()
+      {:ok, transport} = Fake.connect(link: link)
+
+      {request, session} = ask(link, transport, Session.new(), {:hello, "t", 1})
+      assert request == []
+      {_, session} = ask(link, transport, session, {:program_begin, 1, module})
+      {:ok, chunk, ^module, session} = Session.program_chunk(session, 1, module, 0, 256)
+      {:ok, transport} = Fake.send_frame(transport, chunk.wire)
+      {:ok, _, transport} = Fake.recv_frame(transport, 0)
+      {_, session} = ask(link, transport, session, {:program_end, 1})
+
+      {seen, _} =
+        Enum.flat_map_reduce(
+          [run: {:run, 1, 0x04, 1, 0}, ping: :ping, ping: :ping, ping: :ping, stop: :stop],
+          session,
+          fn {name, request}, session ->
+            {events, session} = ask(link, transport, session, request)
+            # Every ping finds the blink further on than the last one left it.
+            assert events != []
+            {["request #{name}" | Enum.map(events, &event_line/1)], session}
+          end
+        )
+
+      assert seen == wanted
+    end
+
+    test "with nothing running, the time on the link does nothing" do
+      {:ok, link} = Link.start_link()
+      {:ok, transport} = Fake.connect(link: link)
+      {events, session} = ask(link, transport, Session.new(), :ping)
+      assert events == []
+      assert {[], _} = ask(link, transport, session, :ping)
+      assert {:ok, %{events: [], events_dropped: 0}} = Sim.link_time(Link.sim(link))
+    end
+
+    defp comment?(line), do: String.starts_with?(line, "#")
+
+    # One request and its reply; returns the events that came with it.
+    defp ask(link, transport, session, request) do
+      seen = length(Link.events(link))
+      {:ok, built, session} = Session.request(session, request)
+      {:ok, transport} = Fake.send_frame(transport, built.wire)
+      {:ok, reply, _} = Fake.recv_frame(transport, 0)
+      assert {:ok, %{message_type: type}} = Session.decode(reply)
+      refute type == :error
+      {Enum.drop(Link.events(link), seen), session}
+    end
+
+    defp event_line({:gpio_open, pin, :output}), do: "D#{pin} open Output"
+    defp event_line({:gpio_write, pin, true}), do: "D#{pin} HIGH"
+    defp event_line({:gpio_write, pin, false}), do: "D#{pin} LOW"
+    defp event_line({:gpio_close, pin}), do: "D#{pin} close"
+    defp event_line({:sleep_ms, ms}), do: "sleep #{ms} ms"
+  end
+
   describe "faults, and coming back from them" do
     test "a healthy part answers" do
       assert {{:ok, %{status: :halted, returns: [bytes: <<0x60>>]}}, _, _} =

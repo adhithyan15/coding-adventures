@@ -1525,11 +1525,13 @@ HAL is gone.
   and the reset button.
 - A background run advances only on `Sim.poll/2`, unlike `sim://`, which gives
   it slices on its own: the BEAM host owns the clock of a board it holds.
-- **Known divergence from `sim://` (#24258).** `Transport.Fake` does not tick
-  either, although it stands where `sim://` does: a `Board` process over it
-  sees a background run frozen between requests, which neither `sim://` nor a
-  real board does. Host code tested only on `Transport.Fake` can assume
-  something false about a board.
+- **`Transport.Fake` gives the board the same time as `sim://` (#24258,
+  fixed).** It runs `SLICES_PER_EXCHANGE` slices before each request on a
+  profile that advances background runs. The number and the loop are defined
+  once, in `board-vm-virtual` (`VirtualBoard::main_loop`), which the `sim://`
+  link and the Elixir NIF (`Sim.link_time/1`) both call, and one schedule in
+  `code/fixtures/board-vm/sim-background-blink.txt` holds both to it. A `Sim`
+  used directly still moves only when told.
 - **`sim://` moves only on a request: there is no idle tick.** A background
   run advances a few slices before each request and not while the host is
   silent, although a board's main loop goes on. Only `board-vm repl` ticks it

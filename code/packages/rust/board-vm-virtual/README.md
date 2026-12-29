@@ -34,6 +34,10 @@ assert!(outcome.events.is_empty());
 sources, set fault plans, and look at what a pin is doing.
 `board.restart()` is the reset button.
 
+A real board goes on with a background program between requests. Anything
+that stands in for a link to this one calls `main_loop(SLICES_PER_EXCHANGE)`
+before each request to say the same time has passed.
+
 ## Scenarios
 
 A board can be described as text: what is wired to it and what goes wrong.

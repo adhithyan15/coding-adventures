@@ -43,7 +43,9 @@ use std::io::Write;
 use board_vm_client::{RawFrameTransport, TransportError};
 use board_vm_protocol::{decode_wire_frame, encode_wire_frame};
 use board_vm_runtime::GpioMode;
-use board_vm_virtual::{Event, Options, Profile, SharedClock, VirtualBoard, MAX_BUDGET_CEILING};
+use board_vm_virtual::{
+    Event, Options, Profile, SharedClock, VirtualBoard, MAX_BUDGET_CEILING, SLICES_PER_EXCHANGE,
+};
 
 /// Endpoint scheme that selects the simulated board, e.g. `sim://`.
 pub const SIM_ENDPOINT_SCHEME: &str = "sim://";
@@ -52,9 +54,6 @@ pub const SIM_ENDPOINT_SCHEME: &str = "sim://";
 /// `CAPS_QUERY` yet, as its firmware cannot, so the default is a profile
 /// that can; BVM26 section 6 says when it changes.
 pub const DEFAULT_SIM_PROFILE: Profile = Profile::Esp32;
-
-/// Turns of the board's main loop that pass while a request crosses the link.
-pub const SLICES_PER_EXCHANGE: u32 = 4;
 
 /// The most events kept for one request.
 const MAX_EVENTS: usize = 100_000;
@@ -194,19 +193,10 @@ impl SimLink {
             .map_err(|_| TransportError::ResponseTooLarge)
     }
 
-    /// Up to `slices` slices of the background run, if there is one.
+    /// Up to `slices` turns of the board's loop (`VirtualBoard::main_loop`).
     fn turn(&mut self, slices: u32, activity: &mut Activity) {
-        if !self.board.profile().advances_background_runs() {
-            return;
-        }
-        for _ in 0..slices {
-            // A budget of one is one slice. With no run, a hung board or a
-            // faulted one there is nothing to add.
-            let Ok(poll) = self.board.poll(1) else {
-                return;
-            };
-            activity.take(poll.events, poll.dropped_events);
-        }
+        let (events, dropped) = self.board.main_loop(slices);
+        activity.take(events, dropped);
     }
 }
 

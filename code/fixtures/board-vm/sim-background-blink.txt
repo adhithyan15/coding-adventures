@@ -1,0 +1,44 @@
+# What a background blink does between requests, on a virtual esp32.
+#
+# Two tests read this file and must see the same thing: the sim:// link
+# (rust/board-vm-cli, sim_tests.rs) and the Elixir SDK's Transport.Fake
+# (elixir/board_vm, virtual_board_test.exs). Both sit on board-vm-virtual,
+# so a difference means one of them gives the board's loop a different
+# amount of time per request.
+#
+# The host says HELLO, uploads `module`, then sends the requests below in
+# order. `run` is a background RUN with a budget of 1. The lines under a
+# request are the events seen with it, those of the time it spent on the
+# link first.
+module 42564d31010104001a120d120140012011400213fa0040102010400213fa00401030ec00
+request run
+D13 open Output
+D13 HIGH
+sleep 250 ms
+request ping
+D13 LOW
+sleep 250 ms
+D13 HIGH
+sleep 250 ms
+D13 LOW
+sleep 250 ms
+request ping
+D13 HIGH
+sleep 250 ms
+D13 LOW
+sleep 250 ms
+request ping
+D13 HIGH
+sleep 250 ms
+D13 LOW
+sleep 250 ms
+D13 HIGH
+sleep 250 ms
+request stop
+D13 LOW
+sleep 250 ms
+D13 HIGH
+sleep 250 ms
+D13 LOW
+sleep 250 ms
+D13 close

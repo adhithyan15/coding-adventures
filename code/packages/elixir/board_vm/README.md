@@ -99,6 +99,9 @@ alias CodingAdventures.BoardVm.Transport.Fake
 {:ok, %{status: :halted, returns: [u32: 991_168_396]}} = Board.load_and_run(board, Workloads.mix())
 ```
 
+Over `Transport.Fake` a background run goes on between requests, as on a
+board. A `Sim` used directly moves only on `Sim.poll/2` or `Sim.link_time/1`.
+
 ## Which virtual board, and faults
 
 `Sim.new/1` is the `:esp32` profile unless told otherwise. `:uno_r4_wifi`,

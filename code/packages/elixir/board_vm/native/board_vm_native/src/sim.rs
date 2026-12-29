@@ -28,7 +28,7 @@ use board_vm_fake_peripherals::AttachError;
 use board_vm_runtime::{GpioMode, RuntimeErrorKind, Value as RuntimeValue};
 use board_vm_virtual::{
     Event, ExchangeError, Options, Outcome, Profile, SharedClock, VirtualBoard, MAX_BUDGET_CEILING,
-    MAX_EVENTS_CEILING, MAX_SCENARIO_BYTES,
+    MAX_EVENTS_CEILING, MAX_SCENARIO_BYTES, SLICES_PER_EXCHANGE,
 };
 use erl_nif_bridge::{ErlNifEnv, ERL_NIF_TERM};
 
@@ -246,6 +246,23 @@ pub unsafe fn poll(
             ),
         ],
     ))
+}
+
+/// The slices that pass on a link while one request crosses it
+/// ([`SLICES_PER_EXCHANGE`], none on a profile that does not advance runs),
+/// as the map `Sim.link_time/1` returns.
+pub unsafe fn link_time(env: ErlNifEnv, board: &mut VirtualBoard) -> ERL_NIF_TERM {
+    let (events, dropped) = board.main_loop(SLICES_PER_EXCHANGE);
+    make_atom_map(
+        env,
+        &[
+            ("events", events_term(env, &events)),
+            (
+                "events_dropped",
+                make_int(env, dropped.min(i64::MAX as u64) as i64),
+            ),
+        ],
+    )
 }
 
 /// Why a background run ended early: `:invalid_program`,

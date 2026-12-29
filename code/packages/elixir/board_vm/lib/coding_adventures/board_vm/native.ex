@@ -87,6 +87,9 @@ defmodule CodingAdventures.BoardVm.Native do
   @doc "Feed bytes to a virtual board and collect what it wrote back."
   def sim_exchange(_sim, _bytes), do: :erlang.nif_error(:not_loaded)
 
+  @doc "Run the background slices that pass while a request crosses a link."
+  def sim_link_time(_sim), do: :erlang.nif_error(:not_loaded)
+
   @doc "Run one background slice on a virtual board."
   def sim_poll(_sim, _budget), do: :erlang.nif_error(:not_loaded)
 

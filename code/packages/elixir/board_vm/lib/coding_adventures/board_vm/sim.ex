@@ -174,6 +174,16 @@ defmodule CodingAdventures.BoardVm.Sim do
   def poll(%__MODULE__{ref: ref}, budget), do: Native.sim_poll(ref, budget)
 
   @doc """
+  What passes on a link while one request crosses it: the board's loop runs a
+  background program a few slices, as many as the `sim://` link gives it (the
+  number is Rust's, in `board-vm-virtual`). Returns `{:ok, %{events:,
+  events_dropped:}}`. `Transport.Fake` calls this before each request; a
+  `Sim` used directly moves only when `poll/2` or this is called.
+  """
+  @spec link_time(t()) :: {:ok, map()} | {:error, atom()}
+  def link_time(%__MODULE__{ref: ref}), do: Native.sim_link_time(ref)
+
+  @doc """
   Hold `pin` at a level. A pin nobody holds reads as its pull says, and as
   noise with no pull. `{:error, :no_such_pin}` for a pin the fake hardware
   does not have.

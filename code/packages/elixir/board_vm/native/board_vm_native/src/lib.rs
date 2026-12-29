@@ -112,6 +112,7 @@ nif!(nif_encode_frame, 4, wire::encode_frame);
 nif!(nif_sim_new, 1, sim_new);
 nif!(nif_sim_exchange, 2, sim_exchange);
 nif!(nif_sim_poll, 2, sim_poll);
+nif!(nif_sim_link_time, 1, sim_link_time);
 nif!(nif_sim_set_input, 3, sim_set_input);
 nif!(nif_sim_hung, 1, sim_hung);
 nif!(nif_sim_restart, 1, sim_restart);
@@ -175,6 +176,13 @@ unsafe fn sim_exchange(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_
             Ok(outcome) => ok(env, sim::outcome_term(env, &outcome)),
             Err(reason) => error(env, sim::refusal(env, reason, 0)),
         }
+    }))
+}
+
+unsafe fn sim_link_time(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    let resource = sim_arg(env, argv[0])?;
+    Ok(with_board(env, resource, |board| {
+        ok(env, sim::link_time(env, board))
     }))
 }
 
@@ -316,7 +324,7 @@ macro_rules! func {
 
 /// `ErlNifFunc` holds raw pointers, so a static array of them needs a
 /// wrapper that promises it is never mutated.
-struct Funcs([ErlNifFunc; 20]);
+struct Funcs([ErlNifFunc; 21]);
 unsafe impl Sync for Funcs {}
 
 static FUNCS: Funcs = Funcs([
@@ -335,6 +343,7 @@ static FUNCS: Funcs = Funcs([
     func!("sim_new", 1, nif_sim_new, DIRTY),
     func!("sim_exchange", 2, nif_sim_exchange, DIRTY),
     func!("sim_poll", 2, nif_sim_poll, DIRTY),
+    func!("sim_link_time", 1, nif_sim_link_time, DIRTY),
     func!("sim_set_input", 3, nif_sim_set_input, DIRTY),
     func!("sim_hung", 1, nif_sim_hung, DIRTY),
     func!("sim_restart", 1, nif_sim_restart, DIRTY),

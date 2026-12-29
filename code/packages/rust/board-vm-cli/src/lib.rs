@@ -50,7 +50,6 @@ mod sim;
 pub use repl_input::{ChannelInput, ReplEvent, ReplInput};
 pub use sim::{
     is_sim_endpoint, Activity, SimLink, SimTransport, DEFAULT_SIM_PROFILE, SIM_ENDPOINT_SCHEME,
-    SLICES_PER_EXCHANGE,
 };
 
 pub const DEFAULT_PROGRAM_ID: u16 = 1;

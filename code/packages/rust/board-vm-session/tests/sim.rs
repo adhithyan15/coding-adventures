@@ -172,7 +172,7 @@ fn the_largest_module_uploads() {
 }
 
 /// Four slices of the board's loop cross the link with each request
-/// (`board_vm_cli::SLICES_PER_EXCHANGE`). Each lap of this program writes
+/// (`board_vm_virtual::SLICES_PER_EXCHANGE`). Each lap of this program writes
 /// once, so the number is what a reply shows.
 #[test]
 fn four_slices_pass_while_a_request_crosses_the_link() {

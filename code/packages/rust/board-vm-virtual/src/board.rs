@@ -198,6 +198,15 @@ impl DeviceRequestAdmission for BudgetCap {
     }
 }
 
+/// Turns of a board's main loop that pass while a request crosses a link.
+///
+/// A board goes on with a background program whenever no frame is waiting, so
+/// between two requests it has moved. Everything that stands in for a link to
+/// a virtual board runs this many slices before each request
+/// ([`VirtualBoard::main_loop`]): the `sim://` link and the Elixir SDK's
+/// `Transport.Fake`.
+pub const SLICES_PER_EXCHANGE: u32 = 4;
+
 /// The three device types behind one face: they differ in their HAL and in
 /// the sizes compiled into them.
 trait Served: Send {
@@ -504,6 +513,28 @@ impl VirtualBoard {
             events,
             dropped_events,
         })
+    }
+
+    /// Up to `turns` turns of the board's main loop with no frame waiting:
+    /// one slice of a background run each. Returns what the program did, and
+    /// how many events there was no room for. Nothing happens on a profile
+    /// whose loop does not advance runs, and a turn does nothing when there
+    /// is no run or the board is hung.
+    pub fn main_loop(&mut self, turns: u32) -> (Vec<Event>, u64) {
+        let (mut events, mut dropped) = (Vec::new(), 0_u64);
+        if !self.profile.advances_background_runs() {
+            return (events, dropped);
+        }
+        for _ in 0..turns {
+            // A budget of one is one slice. It is refused only by a board
+            // that admits no instructions at all.
+            let Ok(poll) = self.poll(1) else {
+                break;
+            };
+            events.extend(poll.events);
+            dropped = dropped.saturating_add(poll.dropped_events);
+        }
+        (events, dropped)
     }
 }
 

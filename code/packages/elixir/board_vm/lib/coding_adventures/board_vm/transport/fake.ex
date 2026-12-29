@@ -3,7 +3,9 @@ defmodule CodingAdventures.BoardVm.Transport.Fake do
   A transport to a virtual board, with faults injected from below.
 
   The far end of the "wire" is a `Fake.Link` process that owns a `Sim`
-  board (the real Rust device and VM) and a *fault plan*. Each request the host sends consumes the next
+  board (the real Rust device and VM) and a *fault plan*. A background program goes on between
+  requests, as on a board and on `sim://`: a few slices pass before each
+  request reaches the board. Each request the host sends consumes the next
   fault in the plan (or `:pass` when the plan is empty):
 
   | Fault             | What the host sees                                   |
@@ -211,7 +213,10 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
         [] -> {:pass, []}
       end
 
+    # The board went on while this request was on its way.
+    {:ok, %{events: before}} = Sim.link_time(s.sim)
     {:ok, %{reply: reply, events: events}} = Sim.exchange(s.sim, wire)
+    events = before ++ events
 
     s = %{
       s

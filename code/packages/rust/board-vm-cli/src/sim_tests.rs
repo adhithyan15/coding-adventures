@@ -1,9 +1,11 @@
 //! `sim://` through the real client: endpoints, events and the run going on.
 
 use super::*;
+use crate::{write_blink_module, BlinkProgram, BLINK_MODULE_LEN};
 use crate::{DEFAULT_HOST_NONCE, DEFAULT_PROGRAM_ID};
 use board_vm_client::BoardVmClient;
 use board_vm_protocol::{decode_frame, MessageType, RunStatus, RUN_FLAG_BACKGROUND_RUN};
+use board_vm_virtual::SLICES_PER_EXCHANGE;
 use std::io;
 
 type Client = BoardVmClient<SimTransport<Vec<u8>>, 512, 768, 768>;
@@ -223,4 +225,35 @@ fn a_closed_log_changes_nothing() {
         .run(DEFAULT_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, 14, 0)
         .unwrap();
     assert_eq!(run.status, RunStatus::Running);
+}
+
+/// The schedule shared with the Elixir SDK's `Transport.Fake` (#24258).
+const BACKGROUND_BLINK: &str =
+    include_str!("../../../../fixtures/board-vm/sim-background-blink.txt");
+
+#[test]
+fn a_background_blink_follows_the_schedule_the_elixir_sdk_follows() {
+    let mut client = uploaded("sim://");
+    let mut module = [0u8; BLINK_MODULE_LEN];
+    let len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+    let hex: String = module[..len].iter().map(|b| format!("{b:02x}")).collect();
+
+    let mut seen = format!("module {hex}\n");
+    for request in ["run", "ping", "ping", "ping", "stop"] {
+        let (_, log) = printed(&mut client, |c| match request {
+            "run" => drop(
+                c.run(DEFAULT_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, 1, 0)
+                    .unwrap(),
+            ),
+            "ping" => drop(c.ping().unwrap()),
+            _ => drop(c.stop().unwrap()),
+        });
+        seen += &format!("request {request}\n{}", log.replace("[sim] ", ""));
+    }
+    let wanted: String = BACKGROUND_BLINK
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(seen, wanted);
 }
