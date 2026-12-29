@@ -581,3 +581,52 @@ def test_an_expression_in_any_other_string_is_unresolved(target, key):
 def test_an_expression_as_a_key_is_unresolved():
     change = step("build", 4, env={INJECTED: "x"})
     both_ways(text_of(change), ELSEWHERE)
+
+
+# ── other jobs ──────────────────────────────────────────────────────────
+
+
+def side_job(*steps, needed=False):
+    def change(document, build, deploy):
+        document["jobs"]["side"] = {
+            "runs-on": "ubuntu-latest",
+            "steps": list(steps),
+        }
+        if needed:
+            deploy["needs"] = ["build", "side"]
+
+    return change
+
+
+@pytest.mark.parametrize("needed", [False, True], ids=["independent", "needed"])
+@pytest.mark.parametrize("kind", ["upload", "download"])
+def test_an_artifact_name_that_differs_only_in_case_is_unresolved(kind, needed):
+    uses = SHA[kind]
+    other = {"uses": uses, "with": {"name": "Site", "path": "x"}}
+    both_ways(text_of(side_job(other, needed=needed)), "differ only in case")
+
+
+@pytest.mark.parametrize(
+    "uses",
+    [
+        "actions/setup-go@v5",
+        "actions/checkout@v6",
+        "ruby/setup-ruby@v1",
+        "actions/setup-go@b7ad1da",
+        "actions/setup-go@main",
+    ],
+)
+def test_another_job_may_not_use_a_movable_action(uses):
+    refused(text_of(side_job({"uses": uses})), "is not pinned to a commit")
+
+
+@pytest.mark.parametrize(
+    "uses",
+    [
+        "actions/checkout@v7",
+        "actions/setup-node@v7",
+        "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e",
+    ],
+)
+def test_another_job_may_use_a_pinned_action_or_the_two_tags(uses):
+    assert load_workflow(text_of(side_job({"uses": uses}))).unresolved == ()

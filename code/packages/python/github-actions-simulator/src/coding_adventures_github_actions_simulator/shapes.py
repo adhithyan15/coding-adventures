@@ -17,8 +17,13 @@ repository's workflows really use::
     publish job   checkout code/scripts, re-run check, download, publish
     (generator)   re-run check, download, inline publisher
 
-Every other job may do as it likes as long as it cannot affect that path: it
-holds no write permission and uploads nothing the publisher downloads.
+Every other job may run what the rest of the model understands, provided it
+holds no write permission, names no upload the publisher downloads, and takes
+its actions from a commit or one of the two accepted tags.  That does **not**
+show it cannot affect the publication: ``permissions:`` does not govern the
+runner's own artifact and cache tokens, so hostile code in any job of the run
+could replace the artifact.  A proof assumes that none does (CI-S25, "What a
+proof still assumes").
 
 Anything else is a *problem*, the workflow is UNRESOLVED, and nothing is
 proved about it.  Adding a shape is a small change with a test; the test over
@@ -95,6 +100,7 @@ _BUILD_JOB_KEYS = {
 }
 _PUBLISH_JOB_KEYS = _BUILD_JOB_KEYS | {"if", "concurrency"}
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+_COMMIT_PINNED = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+@[0-9a-f]{40}")
 
 
 def _same(found: object, wanted: Mapping[str, object]) -> bool:
@@ -222,7 +228,7 @@ def _publisher_problems(raw: Mapping, job: Job, workflow: Workflow) -> list[str]
         other
         for other in workflow.jobs
         for step in other.steps
-        if step.kind == "upload" and step.input("name", "artifact") == wanted
+        if step.kind == "upload" and _artifact(step) == wanted.casefold()
     ]
     if len(producers) != 1 or producers[0].id not in workflow.ancestors(job.id):
         problems.append(f"`{wanted}` is not uploaded by exactly one job it needs")
@@ -244,6 +250,21 @@ def _build_problems(raw: Mapping) -> list[str]:
     return problems
 
 
+def _artifact(step) -> str:
+    """The artifact a step names, as the service compares names."""
+    return step.input("name", "artifact").casefold()
+
+
+def _loose_actions(raw: Mapping) -> list[str]:
+    """``uses:`` refs that can be moved and are not one of the two tags."""
+    tags = {BUILD_USES["checkout"][0], BUILD_USES["node"][0]}
+    return [
+        uses
+        for uses in (str(step["uses"]) for step in raw["steps"] if "uses" in step)
+        if uses not in tags and not _COMMIT_PINNED.fullmatch(uses)
+    ]
+
+
 def job_shape_problems(document: Mapping, workflow: Workflow) -> list[str]:
     """Everything that keeps ``workflow`` outside the shapes a proof covers."""
     extra = sorted(set(map(str, document)) - _WORKFLOW_KEYS)
@@ -256,15 +277,18 @@ def job_shape_problems(document: Mapping, workflow: Workflow) -> list[str]:
             f"{job.id}: {problem}"
             for problem in _publisher_problems(raw[job.id], job, workflow)
         ]
-        uploaded |= {s.input("name") for s in job.steps if s.kind == "download"}
+        uploaded |= {_artifact(s) for s in job.steps if s.kind == "download"}
     for job in workflow.jobs:
         if job in publishers:
             continue
         if workflow.holds_any_write(job):
             notes.append(f"{job.id}: a write permission outside a publishing job")
+        notes += [
+            f"{job.id}: `{uses}` is not pinned to a commit"
+            for uses in _loose_actions(raw[job.id])
+        ]
         if any(
-            step.kind == "upload" and step.input("name", "artifact") in uploaded
-            for step in job.steps
+            step.kind == "upload" and _artifact(step) in uploaded for step in job.steps
         ):
             notes += [f"{job.id}: {p}" for p in _build_problems(raw[job.id])]
     return notes

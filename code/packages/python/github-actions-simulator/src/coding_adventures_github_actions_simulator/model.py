@@ -770,6 +770,25 @@ def _checked_elsewhere(path: tuple) -> bool:
     )
 
 
+def _case_variants(jobs: tuple[Job, ...]) -> list[str]:
+    """Artifact names in one run that differ only in the case of letters.
+
+    The model keeps them apart; the artifact service may not, so nothing can
+    be said about what such a download receives.
+    """
+    spellings: dict[str, set[str]] = {}
+    for job in jobs:
+        for step in job.steps:
+            if step.kind in ("upload", "download"):
+                name = step.input("name", "artifact")
+                spellings.setdefault(name.casefold(), set()).add(name)
+    return [
+        f"artifact names differ only in case: {sorted(found)}"
+        for found in spellings.values()
+        if len(found) > 1
+    ]
+
+
 Shapes = Callable[[Mapping, "Workflow"], list[str]]
 
 
@@ -785,7 +804,7 @@ def load_workflow(text: str, shapes: Shapes | None = job_shape_problems) -> Work
     try:
         document = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 - safe subclass
         workflow = _build(document)
-        notes = []
+        notes = _case_variants(workflow.jobs)
         if any(character in text for character in _FOREIGN_BREAKS):
             notes.append("a line break that YAML 1.2 does not have")
         strings = list(_scalars(document))

@@ -397,6 +397,33 @@ class ScriptExpressionTests(unittest.TestCase):
                     self.assertEqual(proof.status, "unresolved", invariant)
 
 
+class CaseVariantArtifactTests(unittest.TestCase):
+    """Another job uploads `Nib-Web-Site` beside `nib-web-site`."""
+
+    SIDE = textwrap.indent(textwrap.dedent("""\
+        side:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/upload-artifact@v7
+              with:
+                name: Nib-Web-Site
+                path: x
+                overwrite: true
+        """), "  ")
+
+    def test_it_is_unresolved_whether_or_not_deploy_needs_it(self) -> None:
+        nib = workflow_text("nib-web")
+        needed = without(nib, r"    needs: build\n", "    needs: [build, side]\n")
+        for label, text in (("independent", nib), ("needed", needed)):
+            with self.subTest(side=label):
+                workflow = load_workflow(text + "\n" + self.SIDE)
+                self.assertIn("differ only in case",
+                              "; ".join(workflow.unresolved))
+                for invariant in (*PROVABLE, RERUN):
+                    proof = prove(workflow, invariant, CdclSolver(Solver))
+                    self.assertEqual(proof.status, "unresolved", invariant)
+
+
 class ScenarioBase:
     """The scenarios; one concrete class per workflow is built below."""
 

@@ -192,12 +192,17 @@ Build job (keys `needs`, `runs-on: ubuntu-latest`,
 An install step only changes into a package and runs `npm ci` or
 `npm install`. Build, check and upload name one app; the upload takes exactly
 its `dist`. Node versions are `20`, `20.20.2` and `22.23.5`. Some real build
-jobs name `actions/checkout@v7` and `actions/setup-node@v7` by tag; those two
-tags are accepted there, and only there.
+jobs name `actions/checkout@v7` and `actions/setup-node@v7` by tag. Those two
+tags are accepted in build jobs and other non-publishing jobs, never in a
+publishing job. Every other `uses:` in a non-publishing job is pinned to a
+40-character commit.
 
 The downloaded name must be uploaded by exactly one job, which the publishing
-job needs. Every other job may run anything the rest of the model
-understands, but may hold no write permission. The workflow has no keys but
+job needs. Every other job may run what the rest of the model understands,
+with no write permission and its actions pinned as above. That does not show
+it cannot affect the publication: `permissions:` does not govern the runner's
+artifact and cache tokens (see "What a proof still assumes"). Two artifact
+names in one workflow that differ only in case are UNRESOLVED. The workflow has no keys but
 `name`, `on`, `permissions`, `concurrency` and `jobs`, so no `env`, `defaults`
 or `run-name`.
 
@@ -447,10 +452,19 @@ prover and in the simulator's verdicts, when a job
   of it, or a path outside the workspace;
 - publishes something that is neither that `dist` nor a downloaded directory.
 
-What a proof still assumes, and nothing here checks: the build writes only its
-app's `dist`; `check-dist` inspects all of it; no action, and no process left
-running by an earlier step, changes it afterwards; a downloaded directory
-holds only the artifact; and the actions do what their documentation says.
+#### What a proof still assumes
+
+Nothing here checks any of these:
+
+- the build writes only its app's `dist`, `check-dist` inspects all of it, and
+  no action, or process left running by an earlier step, changes it afterwards;
+- a downloaded directory holds only the artifact, and the actions do what
+  their documentation says;
+- no code or action in **any** job of the run tampers with artifacts or caches
+  through the runner's own tokens, which `permissions:` does not govern;
+- `code/scripts/deploy_gh_pages.py` and `check-dist`, as they are at the run's
+  commit, behave as modelled; the workflow proof does not read their contents;
+- GitHub behaves as its documentation says, and the runner image is sound.
 
 The solver is injected: `solve(cnf)` returns `Sat(model)`, `Unsat()` or
 `Unknown(reason)`. `cdcl.CdclSolver` adapts `coding-adventures-sat-solver`.
@@ -537,4 +551,6 @@ and dispatches from a branch are refused. What remains:
   stay pending for up to 35 days (I9).
 - The generated workflow, and `deploy-macsyma`, `deploy-unix-history` and
   `deploy-visicalc`, queue only the deploy job. A slow older build can then
-  publish after a newer one (I3). This is shown in simulation, not observed.
+  publish after a newer one (I3). Simulation shows this for the generated
+  template only; the three workflows share its structure, by inspection. It
+  has not been observed.

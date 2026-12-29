@@ -196,7 +196,8 @@ def _check_timing_independent(workflow: Workflow) -> None:
     for job in workflow.jobs:
         for step in job.steps:
             if step.kind in ("upload", "download"):
-                touching.append((job.id, step.kind, step.input("name", "artifact")))
+                name = step.input("name", "artifact").casefold()
+                touching.append((job.id, step.kind, name))
             if step.kind == "publish":
                 touching.append((job.id, "publish", "gh-pages"))
     if len(touching) > MAX_SHARING_STEPS:
