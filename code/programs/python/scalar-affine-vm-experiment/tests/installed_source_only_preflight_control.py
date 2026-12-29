@@ -179,7 +179,7 @@ def make_controls(
                         "runtime": profile.runtime,
                         "format": "NN59-context-v1",
                         "platform": "linux-synthetic",
-                        "packages": [0],
+                        "packages": [{"name": "synthetic-package", "version": "1.0"}],
                         "source_files": [],
                     }).decode("utf-8")
 
@@ -402,7 +402,7 @@ def make_controls(
             self.assertTrue(observed["handed_off"])
             self.assertEqual(observed["plan_sources"], observed["expected"])
             self.assertEqual(observed["plan_origins"], observed["expected"])
-            self.assertEqual(observed["context_packages"], [0])
+            self.assertEqual(observed["context_packages"], [{"name": "synthetic-package", "version": "1.0"}])
             self.assertEqual(observed["root_reads"], [])
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["captured"], [])
@@ -530,12 +530,55 @@ def make_controls(
             self._assert_packages_refusal([None] * 9)
 
         def test_default_plan_eight_packages_hands_off(self):
-            packages = [None, 1, "synthetic", {}, [], False, 0, {"arbitrary": "value"}]
+            packages = [
+                {"name": None, "version": 7},
+                {"name": 1, "version": None},
+                {"name": "synthetic", "version": False},
+                {"name": [], "version": {}},
+                {"name": {}, "version": []},
+                {"name": False, "version": 0},
+                {"name": "", "version": ""},
+                {"name": "arbitrary", "version": "value"},
+            ]
             observed = self._default_plan_invoke(packages_value=packages)
             self.assertTrue(observed["handed_off"])
             self.assertEqual(observed["context_packages"], packages)
             self.assertEqual(observed["cleanup_calls"], [])
             self.assertTrue(observed["child_exists"])
+
+        def _assert_package_row_refusal(self, packages_value, row_index):
+            observed = self._default_plan_invoke(packages_value=packages_value)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("must have exact ordered keys", str(observed["error"]))
+            self.assertIn(f"packages[{row_index}]", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_nonobject_package_row_refuses_and_cleans(self):
+            self._assert_package_row_refusal([None], 0)
+
+        def test_default_plan_missing_package_key_refuses_and_cleans(self):
+            self._assert_package_row_refusal([{"name": "synthetic"}], 0)
+
+        def test_default_plan_extra_package_key_refuses_and_cleans(self):
+            self._assert_package_row_refusal(
+                [{"name": "synthetic", "version": "1.0", "extra": True}], 0
+            )
+
+        def test_default_plan_reordered_package_keys_refuses_and_cleans(self):
+            self._assert_package_row_refusal([{"version": "1.0", "name": "synthetic"}], 0)
+
+        def test_default_plan_malformed_later_package_row_refuses_and_cleans(self):
+            self._assert_package_row_refusal(
+                [
+                    {"name": "valid", "version": "1.0"},
+                    {"name": "malformed"},
+                ],
+                1,
+            )
 
         def test_pure_installed_context_parser_entrypoint(self):
             self.assertIsNotNone(installed_context_parser, "pure parser entrypoint is absent")
