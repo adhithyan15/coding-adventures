@@ -72,7 +72,9 @@ def _bounded(value: object, lowest: float) -> bool:
     )
 
 
-def _check_metrics(metrics: PairedMetrics, sample_count: int) -> None:
+def _check_metrics(
+    metrics: PairedMetrics, candidate_count: int, simple_count: int
+) -> None:
     if not all(
         _bounded(value, -_MAX_ABSOLUTE_ERROR_C)
         for value in (
@@ -101,29 +103,31 @@ def _check_metrics(metrics: PairedMetrics, sample_count: int) -> None:
         )
     ):
         raise ValueError("development bias or paired error excess is inconsistent")
-    rank = (19 * sample_count + 19) // 20
-    required_mae_factor = (sample_count - rank + 1) / sample_count
+    candidate_rank = (19 * candidate_count + 19) // 20
+    simple_rank = (19 * simple_count + 19) // 20
+    candidate_tail_fraction = (candidate_count - candidate_rank + 1) / candidate_count
+    simple_tail_fraction = (simple_count - simple_rank + 1) / simple_count
     if (
         metrics.candidate_mae_c + _ROUNDING_TOLERANCE_C
-        < metrics.candidate_p95_c * required_mae_factor
+        < metrics.candidate_p95_c * candidate_tail_fraction
         or metrics.simple_mae_c + _ROUNDING_TOLERANCE_C
-        < metrics.simple_p95_c * required_mae_factor
+        < metrics.simple_p95_c * simple_tail_fraction
     ):
         raise ValueError("development nearest-rank p95 is inconsistent with MAE")
     if (
         metrics.candidate_mae_c
         > (
-            rank * metrics.candidate_p95_c
-            + (sample_count - rank) * _MAX_ABSOLUTE_ERROR_C
+            candidate_rank * metrics.candidate_p95_c
+            + (candidate_count - candidate_rank) * _MAX_ABSOLUTE_ERROR_C
         )
-        / sample_count
+        / candidate_count
         + _ROUNDING_TOLERANCE_C
         or metrics.simple_mae_c
         > (
-            rank * metrics.simple_p95_c
-            + (sample_count - rank) * _MAX_ABSOLUTE_ERROR_C
+            simple_rank * metrics.simple_p95_c
+            + (simple_count - simple_rank) * _MAX_ABSOLUTE_ERROR_C
         )
-        / sample_count
+        / simple_count
         + _ROUNDING_TOLERANCE_C
     ):
         raise ValueError("development nearest-rank p95 is inconsistent with MAE")
@@ -135,6 +139,8 @@ def _covered_metrics(
     horizon: int,
     expected: int,
     failed: tuple[int, ...],
+    *,
+    shared_simple: bool,
 ) -> PairedMetrics | None:
     if (
         type(row) is not HorizonDiagnostic
@@ -167,14 +173,20 @@ def _covered_metrics(
         return None
     if type(row.metrics) is not PairedMetrics:
         raise ValueError("complete development coverage must carry family metrics")
-    _check_metrics(row.metrics, expected * len(_SEEDS))
+    candidate_count = expected * len(_SEEDS)
+    # A shared rule contributes the same error for each key across all seeds.
+    # Equal replication preserves its mean and nearest-rank percentile.
+    simple_count = expected if shared_simple else candidate_count
+    _check_metrics(row.metrics, candidate_count, simple_count)
     return row.metrics
 
 
 def _selection(diagnostic: DevelopmentDiagnostic) -> tuple[int, int] | None:
     if type(diagnostic) is not DevelopmentDiagnostic:
         raise ValueError("expected bounded development diagnostic")
-    _lock_record(ReplayLock(diagnostic.simple_family, diagnostic.simple_arm))
+    simple_family, _ = _lock_record(
+        ReplayLock(diagnostic.simple_family, diagnostic.simple_arm)
+    )
     failed = diagnostic.failed_seeds
     if (
         type(failed) is not tuple
@@ -187,7 +199,14 @@ def _selection(diagnostic: DevelopmentDiagnostic) -> tuple[int, int] | None:
         raise ValueError("invalid development evidence structure")
     complete = {}
     for row, (role, horizon, keys) in zip(diagnostic.horizons, _SCHEDULE, strict=True):
-        available = _covered_metrics(row, role, horizon, len(keys), failed)
+        available = _covered_metrics(
+            row,
+            role,
+            horizon,
+            len(keys),
+            failed,
+            shared_simple=simple_family != "linear",
+        )
         if available is not None:
             complete[role, horizon] = available
     ranked = sorted(

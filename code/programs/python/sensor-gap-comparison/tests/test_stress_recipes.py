@@ -488,5 +488,8 @@ def test_accepts_linear_p95_mae_from_distinct_seed_errors(profile, expected_mae)
         simple_arm="real",
     )
     first = diagnostic.horizons[0]
-    assert (first.metrics.simple_p95_c, first.metrics.simple_mae_c) == (10, expected_mae)
+    assert (first.metrics.simple_p95_c, first.metrics.simple_mae_c) == (
+        10,
+        expected_mae,
+    )
     assert _produce(diagnostic) is not None
