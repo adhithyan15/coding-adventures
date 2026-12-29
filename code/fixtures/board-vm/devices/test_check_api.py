@@ -439,9 +439,11 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
         pick(d["devices"], "button")["methods"], "close").update(exchanges=True)),
     ("I22", "a read that exchanges nothing", lambda d: pick(
         pick(d["devices"], "analog")["methods"], "read").update(exchanges=False)),
-    ("I22", "a retried kind no read raises", lambda d: pick(
-        pick(d["devices"], "bme280")["methods"], "read")["raises"].remove(
-            "not_ready")),
+    ("I22", "a retried kind no read raises", lambda d: [
+        method["raises"].remove("not_ready")
+        for device in d["devices"]
+        for method in device["methods"]
+        if method["name"] == "read" and "not_ready" in method["raises"]]),
     ("I23", "an argument that became optional", lambda d: pick(
         operator(d, "moving_average")["args"], "n").update(required=False)),
     ("I23", "a retry that must be given", lambda d: pick(

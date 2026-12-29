@@ -7,7 +7,12 @@
 //!
 //! The plan is **board-agnostic**: the board's pins and bus routes arrive as a
 //! [`BoardProfile`], built by the application from the host table for the
-//! board it is talking to. A driver never sees it.
+//! board it is talking to. A driver never sees it. The plan keeps its own
+//! copy, so a session borrows nothing and a language binding can hold it.
+//!
+//! **Grants are a host convention, not an isolation boundary** (BVM26 section
+//! 7): they stop accidents inside one program. Whoever can write to the
+//! board's link has full control of the board.
 //!
 //! ```text
 //!   bus 0 = SDA A4, SCL A5        claim i2c(0, 0x76)  takes A4 and A5
@@ -16,8 +21,14 @@
 //! ```
 
 use crate::error::{DeviceError, ErrorKind};
-use alloc::sync::Arc;
+use alloc::string::String;
 use alloc::vec::Vec;
+// Chips without atomic compare-and-swap (thumbv6m) have no `Arc`. Everywhere
+// else it is `Arc`, which keeps a session `Send` for native extensions.
+#[cfg(not(target_has_atomic = "ptr"))]
+use alloc::rc::Rc as Shared;
+#[cfg(target_has_atomic = "ptr")]
+use alloc::sync::Arc as Shared;
 use board_vm_ir::features::{Feature, FeatureSet};
 
 /// What one pin of a board can do.
@@ -77,11 +88,11 @@ pub enum PinMode {
 
 /// Which plan issued a grant, so that a grant from another plan is refused.
 #[derive(Debug, Clone)]
-struct Brand(Arc<u8>);
+struct Brand(Shared<u8>);
 
 impl Brand {
     fn matches(&self, other: &Brand) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Shared::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -128,21 +139,29 @@ fn config(detail: &'static str) -> DeviceError {
 
 /// What has been claimed on one board.
 #[derive(Debug)]
-pub struct ResourcePlan<'a> {
-    profile: BoardProfile<'a>,
+pub struct ResourcePlan {
+    /// The board's pins, each with its label copied out.
+    table: Vec<(PinCaps<'static>, String)>,
+    routes: Vec<I2cRoute>,
     features: FeatureSet,
     brand: Brand,
     i2c: Vec<(u8, u8)>,
     pins: Vec<u8>,
 }
 
-impl<'a> ResourcePlan<'a> {
+impl ResourcePlan {
     /// A plan with nothing claimed. `features` is the board's own feature set.
-    pub fn new(profile: BoardProfile<'a>, features: FeatureSet) -> Self {
+    pub fn new(profile: BoardProfile<'_>, features: FeatureSet) -> Self {
+        let table = profile
+            .pins
+            .iter()
+            .map(|pin| (PinCaps { label: "", ..*pin }, String::from(pin.label)))
+            .collect();
         Self {
-            profile,
+            table,
+            routes: profile.i2c.to_vec(),
             features,
-            brand: Brand(Arc::new(0)),
+            brand: Brand(Shared::new(0)),
             i2c: Vec::new(),
             pins: Vec::new(),
         }
@@ -160,13 +179,16 @@ impl<'a> ResourcePlan<'a> {
         }
     }
 
-    fn pin_caps(&self, pin: u8) -> Option<&PinCaps<'a>> {
-        self.profile.pins.iter().find(|caps| caps.number == pin)
+    fn pin_caps(&self, pin: u8) -> Option<&PinCaps<'static>> {
+        self.table
+            .iter()
+            .map(|(caps, _)| caps)
+            .find(|caps| caps.number == pin)
     }
 
     /// The lines of the buses that already have a claim.
     fn bus_holds(&self, pin: u8) -> bool {
-        self.profile.i2c.iter().any(|route| {
+        self.routes.iter().any(|route| {
             (route.sda == pin || route.scl == pin)
                 && self.i2c.iter().any(|(bus, _)| *bus == route.bus)
         })
@@ -176,8 +198,7 @@ impl<'a> ResourcePlan<'a> {
     pub fn i2c_device(&mut self, bus: u8, address: u8) -> Result<I2cDevice, DeviceError> {
         self.require(Feature::I2c, "the board has no i2c")?;
         let route = *self
-            .profile
-            .i2c
+            .routes
             .iter()
             .find(|route| route.bus == bus)
             .ok_or_else(|| config("the board has no such I2C bus"))?;
@@ -195,7 +216,7 @@ impl<'a> ResourcePlan<'a> {
                 return Err(config("a line of this bus is reserved"));
             }
             // Two buses routed to one pin cannot both be open.
-            let shared = self.profile.i2c.iter().any(|other| {
+            let shared = self.routes.iter().any(|other| {
                 other.bus != bus
                     && (other.sda == line || other.scl == line)
                     && self.i2c.iter().any(|(held, _)| *held == other.bus)
@@ -223,10 +244,10 @@ impl<'a> ResourcePlan<'a> {
         let caps = *match which {
             PinRef::Number(number) => self.pin_caps(number),
             PinRef::Label(label) => self
-                .profile
-                .pins
+                .table
                 .iter()
-                .find(|caps| !label.is_empty() && caps.label == label),
+                .find(|(_, name)| !label.is_empty() && name == label)
+                .map(|(caps, _)| caps),
         }
         .ok_or_else(|| config("the board has no such pin"))?;
         let able = match mode {

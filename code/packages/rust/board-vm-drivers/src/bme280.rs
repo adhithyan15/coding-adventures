@@ -337,7 +337,13 @@ impl Bme280 {
             (i32::from(d[i]) << 12) | (i32::from(d[i + 1]) << 4) | (i32::from(d[i + 2]) >> 4)
         };
         let adc_h = (i32::from(d[6]) << 8) | i32::from(d[7]);
-        match compensate(&calibration, twenty(3), twenty(0), adc_h) {
+        let (adc_t, adc_p) = (twenty(3), twenty(0));
+        // A field of all ones is what a tail lost as 0xFF looks like where the
+        // zero bits above do not reach: humidity has none.
+        if adc_t == 0xF_FFFF || adc_p == 0xF_FFFF || adc_h == 0xFFFF {
+            return self.malformed(data);
+        }
+        match compensate(&calibration, adc_t, adc_p, adc_h) {
             Ok(v) => {
                 let channel = |name, unit, scale, value| Channel {
                     name,

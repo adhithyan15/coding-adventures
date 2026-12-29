@@ -94,16 +94,16 @@ fn reads_the_environment_and_the_times() {
 fn exchanges_match_the_spec_and_identical_reads_are_not_uploaded_again() {
     let (bus, clock) = fake(FaultPlan::new());
     let (mut session, mut sensor) = open(&bus, clock);
-    let opened = session.link_mut().counts;
+    let opened = session.link().counts;
     // Four transactions, each uploaded and run: 16 exchanges (spec: 12 to 18).
     assert_eq!((opened.uploads, opened.runs), (4, 4));
     sensor.read(&mut session).unwrap();
     sensor.read(&mut session).unwrap();
-    let counts = session.link_mut().counts;
+    let counts = session.link().counts;
     assert_eq!((counts.uploads, counts.runs), (5, 6));
     session.forget_program();
     sensor.read(&mut session).unwrap();
-    assert_eq!(session.link_mut().counts.uploads, 6);
+    assert_eq!(session.link().counts.uploads, 6);
 }
 
 #[test]
@@ -142,10 +142,10 @@ fn a_nack_on_one_read_is_refused_then_the_next_read_matches() {
     let error = sensor.read(&mut session).unwrap_err();
     assert_eq!(error.kind, ErrorKind::BoardRefused);
     assert_located(&error, "read");
-    let resets = session.link_mut().counts.resets;
+    let resets = session.link().counts.resets;
     let third = sensor.read(&mut session).unwrap();
     // The library resets the VM before the next operation.
-    assert_eq!(session.link_mut().counts.resets, resets + 1);
+    assert_eq!(session.link().counts.resets, resets + 1);
     assert_eq!(third.value("temperature"), first.value("temperature"));
     assert_eq!(bus.borrow().took_effect(1, 0x76, 0), 1);
 }
@@ -168,13 +168,13 @@ fn a_reset_that_fails_makes_the_board_unsafe() {
         sensor.read(&mut session).unwrap_err().kind,
         ErrorKind::BoardUnsafe
     );
-    let runs = session.link_mut().counts.runs;
+    let runs = session.link().counts.runs;
     let error = sensor.read(&mut session).unwrap_err();
     assert_eq!(
         (error.kind, error.effect()),
         (ErrorKind::BoardUnsafe, Effect::NotSent)
     );
-    assert_eq!(session.link_mut().counts.runs, runs);
+    assert_eq!(session.link().counts.runs, runs);
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn another_chip_is_wrong_chip_and_nothing_is_written_to_it() {
         let error = sensor.open(&mut session).unwrap_err();
         assert_eq!(error.kind, ErrorKind::WrongChip, "{id:#x}");
         assert_located(&error, "open");
-        assert_eq!(session.link_mut().counts.runs, 1);
+        assert_eq!(session.link().counts.runs, 1);
     }
 }
 
@@ -271,7 +271,7 @@ fn measuring_that_never_clears_is_not_ready_after_exactly_five_reads() {
 #[test]
 fn bad_raw_values_are_typed_and_the_next_sample_is_normal() {
     for (extreme, kind) in [
-        (Extreme::High, ErrorKind::ReadingOutOfRange),
+        (Extreme::High, ErrorKind::MalformedReading),
         (Extreme::Low, ErrorKind::ReadingOutOfRange),
         (Extreme::NoMeasurement, ErrorKind::NotReady),
     ] {
@@ -345,14 +345,14 @@ fn a_board_reset_between_reads_is_board_reset() {
 fn closing_sends_nothing_and_a_closed_sensor_refuses_to_read() {
     let (bus, clock) = fake(FaultPlan::new());
     let (mut session, mut sensor) = open(&bus, clock);
-    let before = session.link_mut().counts;
+    let before = session.link().counts;
     sensor.close();
     let error = sensor.read(&mut session).unwrap_err();
     assert_eq!(
         (error.kind, error.effect()),
         (ErrorKind::Closed, Effect::NotSent)
     );
-    assert_eq!(session.link_mut().counts, before);
+    assert_eq!(session.link().counts, before);
 }
 
 // ------------------------------------------- known answers over the wire
@@ -417,7 +417,15 @@ fn every_fixture_vector_gives_the_same_answer_through_the_board() {
         let result = sensor
             .open(&mut session)
             .and_then(|()| sensor.read(&mut session));
-        match (&v.expect, result) {
+        // On the wire a field of all ones is refused before the arithmetic
+        // (it is what a part lost mid-read leaves behind).
+        let all_ones = v.adc_t == 0xF_FFFF || v.adc_p == 0xF_FFFF || v.adc_h == 0xFFFF;
+        let expect = if all_ones {
+            Err(String::from("malformed_reading"))
+        } else {
+            v.expect.clone()
+        };
+        match (&expect, result) {
             (Ok(want), Ok(got)) => {
                 assert_eq!(
                     got.value("temperature"),
@@ -686,4 +694,30 @@ fn a_blank_second_calibration_block_is_refused() {
         let error = sensor.open(&mut session).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Calibration, "{fill:#x}");
     }
+}
+
+/// Each of the three fields on its own: all ones is refused, one count less is
+/// not.
+#[test]
+fn an_adc_field_of_all_ones_is_malformed() {
+    let c = *open_default_calibration();
+    let (t, p, h) = (519_888, 415_148, 30_000);
+    for (adc_t, adc_p, adc_h) in [(0xF_FFFF, p, h), (t, 0xF_FFFF, h), (t, p, 0xFFFF)] {
+        let part = Part::Scripted(ScriptedPart::Registers(image(&c, adc_t, adc_p, adc_h)));
+        let (bus, clock) = bench(part, FaultPlan::new());
+        let (mut session, mut sensor) = open(&bus, clock);
+        let error = sensor.read(&mut session).unwrap_err();
+        assert_eq!(
+            error.kind,
+            ErrorKind::MalformedReading,
+            "{adc_t} {adc_p} {adc_h}"
+        );
+    }
+    let part = Part::Scripted(ScriptedPart::Registers(image(&c, t, p, 0xFFFE)));
+    let (bus, clock) = bench(part, FaultPlan::new());
+    let (mut session, mut sensor) = open(&bus, clock);
+    assert_eq!(
+        sensor.read(&mut session).unwrap().value("humidity"),
+        Some(100_000)
+    );
 }

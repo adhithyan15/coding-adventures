@@ -115,13 +115,17 @@ struct Emitter {
     depth: i16,
     max_depth: i16,
     instructions: u32,
+    /// Set if an instruction did not encode: the module is then refused.
+    broken: bool,
 }
 
 impl Emitter {
     fn op(&mut self, op: Op) {
         let mut buffer = [0; 5];
-        let written = encode_op(op, &mut buffer).unwrap_or(0);
-        self.code.extend_from_slice(&buffer[..written]);
+        match encode_op(op, &mut buffer) {
+            Some(written) => self.code.extend_from_slice(&buffer[..written]),
+            None => self.broken = true,
+        }
         let (pops, pushes) = stack_effect(op);
         self.depth = self.depth - pops + pushes;
         self.max_depth = self.max_depth.max(self.depth);
@@ -266,6 +270,7 @@ pub fn module(
         depth: 0,
         max_depth: 0,
         instructions: 0,
+        broken: false,
     };
     let mut steps = Vec::new();
     let mut worst = CALL_BOUND_MS;
@@ -327,6 +332,12 @@ pub fn module(
         worst = worst.saturating_add(I2C_TRANSFER_BOUND_MS);
     }
 
+    if e.broken {
+        return Err(DeviceError::because(
+            ErrorKind::Internal,
+            "an instruction did not encode",
+        ));
+    }
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&MODULE_MAGIC);
     bytes.extend_from_slice(&[MODULE_VERSION, 0, e.max_depth as u8, 0]);

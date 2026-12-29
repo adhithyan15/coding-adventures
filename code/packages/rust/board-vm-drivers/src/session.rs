@@ -131,10 +131,10 @@ pub enum Outcome {
 }
 
 /// One board connection.
-pub struct Session<'a, L: BoardLink, C: Clock> {
+pub struct Session<L: BoardLink, C: Clock> {
     link: L,
     clock: C,
-    plan: ResourcePlan<'a>,
+    plan: ResourcePlan,
     cap: UploadCap,
     /// The module the board's program slot holds, so that an identical one is
     /// re-run without another upload. Forgotten after any error.
@@ -143,8 +143,8 @@ pub struct Session<'a, L: BoardLink, C: Clock> {
     last_ms: i64,
 }
 
-impl<'a, L: BoardLink, C: Clock> Session<'a, L, C> {
-    pub fn new(link: L, clock: C, plan: ResourcePlan<'a>, cap: UploadCap) -> Self {
+impl<L: BoardLink, C: Clock> Session<L, C> {
+    pub fn new(link: L, clock: C, plan: ResourcePlan, cap: UploadCap) -> Self {
         Self {
             link,
             clock,
@@ -157,11 +157,20 @@ impl<'a, L: BoardLink, C: Clock> Session<'a, L, C> {
     }
 
     /// Claim handles here.
-    pub fn plan_mut(&mut self) -> &mut ResourcePlan<'a> {
+    pub fn plan_mut(&mut self) -> &mut ResourcePlan {
         &mut self.plan
     }
 
+    /// Look at the link.
+    pub fn link(&self) -> &L {
+        &self.link
+    }
+
+    /// Use the link directly. The caller may upload a module of its own, so
+    /// what the board's program slot holds is forgotten: a later transaction
+    /// is always uploaded again and can never run the caller's module.
     pub fn link_mut(&mut self) -> &mut L {
+        self.loaded = None;
         &mut self.link
     }
 
@@ -406,6 +415,9 @@ fn describe(action: emit::Action, (bus, address): (u8, u8)) -> String {
 }
 
 /// A driver bound to the one part it was granted.
+///
+/// The sensor owns its grant, so the address stays claimed for the life of the
+/// session: [`Sensor::close`] and a later [`Sensor::open`] use the same one.
 #[derive(Debug)]
 pub struct Sensor<D: Driver> {
     driver: D,
@@ -438,7 +450,7 @@ impl<D: Driver> Sensor<D> {
 
     fn drive<L: BoardLink, C: Clock>(
         &mut self,
-        session: &mut Session<'_, L, C>,
+        session: &mut Session<L, C>,
         request: Request,
     ) -> Result<Option<Reading>, DeviceError> {
         let mut step = self.driver.begin(request);
@@ -470,7 +482,7 @@ impl<D: Driver> Sensor<D> {
     /// Check the board, read the chip id and set the part up.
     pub fn open<L: BoardLink, C: Clock>(
         &mut self,
-        session: &mut Session<'_, L, C>,
+        session: &mut Session<L, C>,
     ) -> Result<(), DeviceError> {
         self.open = false;
         let needed = self.driver.requirements().features;
@@ -492,7 +504,7 @@ impl<D: Driver> Sensor<D> {
     /// One reading, stamped with the host's clock.
     pub fn read<L: BoardLink, C: Clock>(
         &mut self,
-        session: &mut Session<'_, L, C>,
+        session: &mut Session<L, C>,
     ) -> Result<Reading, DeviceError> {
         let result = self.read_inner(session);
         result.map_err(|error| self.located(error, "read"))
@@ -500,7 +512,7 @@ impl<D: Driver> Sensor<D> {
 
     fn read_inner<L: BoardLink, C: Clock>(
         &mut self,
-        session: &mut Session<'_, L, C>,
+        session: &mut Session<L, C>,
     ) -> Result<Reading, DeviceError> {
         session.usable()?;
         if !self.open {

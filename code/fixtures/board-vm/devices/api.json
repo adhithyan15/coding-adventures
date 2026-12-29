@@ -184,7 +184,7 @@
         {"name": "humidity", "unit": "percentRH", "scale": 1000, "range": {"min": 0, "max": 100000}}
       ],
       "methods": [
-        {"name": "open", "args": [], "raises": ["wrong_chip", "calibration", "malformed_reading", "board_refused"], "exchanges": true},
+        {"name": "open", "args": [], "raises": ["wrong_chip", "calibration", "not_ready", "malformed_reading", "board_refused"], "exchanges": true},
         {
           "name": "read",
           "args": [],
@@ -221,7 +221,7 @@
           "name": "read",
           "args": [],
           "returns": "reading",
-          "raises": ["closed", "config_lost", "malformed_reading", "board_refused"],
+          "raises": ["closed", "config_lost", "not_ready", "malformed_reading", "board_refused"],
           "exchanges": true
         },
         {"name": "close", "args": [], "raises": [], "exchanges": false}
@@ -630,7 +630,7 @@
     "max_bytes": 32,
     "drivers": [
       {"device": "bme280", "features": ["i2c", "time"], "max_read_bytes": 26},
-      {"device": "lsm6dsox", "features": ["i2c", "time"], "max_read_bytes": 14},
+      {"device": "lsm6dsox", "features": ["i2c", "time"], "max_read_bytes": 16},
       {"device": "button", "features": ["gpio"], "max_read_bytes": 0},
       {"device": "led", "features": ["gpio", "pwm"], "one_feature_per_handle": true, "max_read_bytes": 0},
       {"device": "analog", "features": ["adc"], "max_read_bytes": 0}

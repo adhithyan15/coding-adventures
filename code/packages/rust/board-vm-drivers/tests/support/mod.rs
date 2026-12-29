@@ -420,7 +420,7 @@ pub fn cap() -> UploadCap {
     UploadCap::from_board(256, 256)
 }
 
-pub type TestSession = Session<'static, Link, SharedClock>;
+pub type TestSession = Session<Link, SharedClock>;
 
 pub fn session(bus: &Bus, clock: &'static VirtualClock) -> TestSession {
     Session::new(

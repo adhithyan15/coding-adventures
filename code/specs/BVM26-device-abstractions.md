@@ -530,7 +530,7 @@ Step = Run(BusTransaction) | Done(Reading) | Fail(DeviceError)
 | Driver | Part | Notes |
 | --- | --- | --- |
 | `bme280` | temperature, pressure, humidity | Sequence and the data sheet's 32-bit integer formulas as BVM24 `sensor-log`. A BMP280 (chip id 0x56–0x58) is `wrong_chip` |
-| `lsm6dsox` | accelerometer, gyroscope, temperature | Sets block data update and address auto-increment. In one module: check the configuration registers it wrote (`CTRL1_XL`, `CTRL2_G`, `CTRL3_C`, each a `poll` with one try, giving `config_lost`), then read 0x20–0x2D (temperature, gyroscope, acceleration). 0x1A–0x1D are **not read**: they are interrupt-source registers, and this spec has not confirmed in the data sheet that reading them has no clear-on-read effect |
+| `lsm6dsox` | accelerometer, gyroscope, temperature | Sets block data update and address auto-increment. In one module: check the configuration registers it wrote (`CTRL1_XL`, `CTRL2_G`, `CTRL3_C`, each a `poll` with one try, giving `config_lost`), then read 16 bytes from 0x1E: `STATUS_REG`, the reserved 0x1F, and 0x20–0x2D (temperature, gyroscope, acceleration). The host requires `XLDA` (bit 0) and `GDA` (bit 1) of the status byte, else `not_ready`: with block data update on, a read faster than `rate_hz` returns `not_ready`, never a repeated sample. Reading through the reserved 0x1F is **[N]**: not confirmed on hardware until H1. 0x1A–0x1D are **not read**: they are interrupt-source registers, and this spec has not confirmed in the data sheet that reading them has no clear-on-read effect |
 | `button` | switch on a GPIO | Polarity and pull required. **A polled button misses a press shorter than the poll period** |
 | `led` | LED on a GPIO or PWM pin | Polarity, `safe` and `load` required; `brightness_permille` required on a PWM handle and refused on a GPIO one ([PWM LEDs](#pwm-leds)) |
 | `analog` | divider on an ADC pin | `reference_mv` required unless the board table gives it |
@@ -1286,11 +1286,11 @@ Each operation has its **own** kinds, listed here. An operation that
 
 | Operation | Own kinds | Exchanges |
 | --- | --- | --- |
-| `bme280` `open` | `wrong_chip`, `calibration`, `malformed_reading`, `board_refused` | yes |
+| `bme280` `open` | `wrong_chip`, `calibration`, `not_ready`, `malformed_reading`, `board_refused` | yes |
 | `bme280` `read` | `closed`, `not_ready`, `reading_out_of_range`, `malformed_reading`, `board_refused` | yes |
 | `bme280` `close` | none | no |
 | `lsm6dsox` `open` | `wrong_chip`, `malformed_reading`, `board_refused` | yes |
-| `lsm6dsox` `read` | `closed`, `config_lost`, `malformed_reading`, `board_refused` | yes |
+| `lsm6dsox` `read` | `closed`, `config_lost`, `not_ready`, `malformed_reading`, `board_refused` | yes |
 | `lsm6dsox` `close` | none | no |
 | `button` `open` | `board_refused` | yes |
 | `button` `read` | `closed`, `malformed_reading`, `board_refused` | yes |
@@ -1559,7 +1559,7 @@ Each driver declares `requirements()`, for example `features: [i2c, time]`.
 | Driver | Features | Claims | Largest read |
 | --- | --- | --- | --- |
 | `bme280` | `i2c`, `time` | one I²C address | `26` bytes (calibration 0x88–0xA1) |
-| `lsm6dsox` | `i2c`, `time` | one I²C address | `14` bytes (0x20–0x2D) |
+| `lsm6dsox` | `i2c`, `time` | one I²C address | `16` bytes (0x1E–0x2D) |
 | `button` | `gpio` | one input pin | `0` |
 | `led` | `gpio` on a GPIO handle, `pwm` on a PWM handle | one output pin | `0` |
 | `analog` | `adc` | one analog pin | `0` |
@@ -1688,26 +1688,55 @@ above, or fixes a choice the text left open:
 - **A poll is two I²C transfers a try** (`i2c.write_u8` of the register, then
   `i2c.read_u8`), because the VM cannot take a byte out of a `bytes` value.
   The builder therefore plans 61 ms a try, not 31. Without a repeated start
-  another controller could move the register pointer between the two.
+  another controller could move the register pointer between the two. This is
+  accepted for V2; the long-term fix is a register-read or byte-extract
+  operation in the IR.
 - **A transaction carries no bus or address.** The grant supplies them, so a
-  driver cannot name a part it was not given.
+  driver cannot name a part it was not given. A grant is a host convention
+  and not an isolation boundary (§7).
 - A driver's `open` ends in its own `Opened` step, not `Done(Reading)`.
 - A module that gives up returns the step's index as a `u8`.
+- **Open: the operation lists do not name everything the executor raises.**
+  `board_reset` (any request can be answered `NoSession` or `StaleSession`)
+  is in no sensor operation's list and not in the exchange set; nor are
+  `closed` from `open` on a closed session, `config` from a clock that goes
+  wrong, or `rule_too_large` from a board with a very small cap. The drivers'
+  own kinds do match `api.json`, and a test holds them to it.
+- **`bme280` `open` can be `not_ready`**: a part still copying its
+  non-volatile memory (`im_update`) after five tries. Trying again is safe.
 - **LSM6DSOX `open`** resets the part (`SW_RESET`, 2 ms) before writing
-  `CTRL3_C` = 0x44, `CTRL1_XL` and `CTRL2_G`, then sleeps 100 ms for the
-  first samples.
-- **A vanished part.** A BME280 data block that is all 0xFF, or has a set bit
-  in the low half of 0xF9 or 0xFC, is `malformed_reading`. An LSM6DSOX block
-  is `malformed_reading` only if every byte is 0xFF, and `not_ready` if every
-  byte is 0x00; a part that goes away partway through that read is not
-  detected. `not_ready` is not among `lsm6dsox` `read`'s errors in
-  `api.json`.
+  `CTRL3_C` = 0x44, `CTRL1_XL` and `CTRL2_G`, then sleeps 100 ms. The wait is
+  kept although `read` now checks `STATUS_REG`: the status bits say that a
+  sample exists, not that it has settled after turn-on (35 ms for the
+  gyroscope, then a period of up to 38.5 ms). H1 confirms the figure.
+- **A part lost in the middle of a burst reads as 0xFF from that byte on,
+  with no error. This is detected only in part, and is a V2 limit.**
+  - BME280: `malformed_reading` if the block is all 0xFF, if 0xF9 or 0xFC has
+    a set bit in its low half (which covers a loss starting at or before
+    0xFC), or if `adc_T`, `adc_P` or `adc_H` is all ones (a loss starting at
+    0xFD). **A loss starting at 0xFE, the low byte of humidity, passes.** The
+    all-ones rule also refuses a genuine `adc_H` of 0xFFFF, which the
+    arithmetic alone would clamp to 100 %RH (one of the K1 vectors): it is a
+    rule about the wire, not about the arithmetic.
+  - LSM6DSOX: `malformed_reading` only if all fourteen output bytes are 0xFF.
+    **A loss starting anywhere after 0x20 passes**, the lost words reading
+    -1 (or a high byte of 0xFF).
 - A BME280 that lost power has `ctrl_hum` back at 0: reads are `not_ready`
   until it is opened again.
-- **Module sizes** (cap 248): BME280 30, 92, 30, 40 (`open`) and 92 (`read`);
-  LSM6DSOX 30, 72 (`open`) and 96 (`read`).
-- `code/fixtures/board-vm/devices/d1_transcripts.json` holds D1's conformance
-  transcripts.
+- **`Sensor::close` keeps the address claimed** for the life of the session.
+  The sensor owns its grant and opens again with it; there is no release, so
+  a closed sensor's address cannot be handed to a second driver.
+- `ResourcePlan` keeps its own copy of the board table, so a `Session` borrows
+  nothing. On targets without atomic compare-and-swap (thumbv6m) the grant's
+  brand is an `Rc`; the drivers are not meant to run there (§1).
+- **Module sizes** (cap 248), pinned by a test: BME280 30, 92, 30, 40
+  (`open`) and 92 (`read`); LSM6DSOX 30, 72 (`open`) and 96 (`read`).
+- **What the tests are independent of.** The BME280 arithmetic is checked
+  against an independent oracle (K1's `bme280_reference.py`) and the data
+  sheet's floating-point formulas. `d1_transcripts.json` is a regression
+  record made by this crate, **not an oracle**. Register addresses, bit
+  positions and sensitivities are checked only against the F1 fake, which
+  reads the same data sheets, until H1 runs on hardware.
 - Not in D1: `scan`, the `level` and `sample` results and the pin devices
   (D2), retry, and `admit` (I1).
 

@@ -8,12 +8,13 @@ use board_vm_drivers::driver::TxResult;
 use board_vm_drivers::emit::{self, Action, UploadCap, CALL_BOUND_MS, I2C_TRANSFER_BOUND_MS};
 use board_vm_drivers::error::{classify_board_code, AnswerTo, Effect, ErrorKind};
 use board_vm_drivers::session::MAX_LINK_TIMEOUT_MS;
-use board_vm_drivers::transaction::{BusStep, Bytes, MAX_STEPS};
+use board_vm_drivers::transaction::{BusStep, Bytes, ResultSpec, MAX_STEPS};
 use board_vm_drivers::{
     Bme280, BusTransaction, DeviceError, Driver, Lsm6dsox, Lsm6dsoxOptions, Request, Step,
 };
 use board_vm_ir::{parse_module, validate, CapabilitySet};
 use serde_json::Value as Json;
+use std::collections::BTreeSet;
 use support::{cap, Rng, SEED};
 
 fn api() -> Json {
@@ -149,7 +150,8 @@ fn every_driver_module_is_within_the_cap() {
         &[&[0x60], &block_a, &block_b, &[], &data],
     );
     sizes.push(("bme280", bme));
-    let imu_data = [1u8; 14];
+    // Status bits set, then data that is neither all ones nor all zeros.
+    let imu_data = [3u8; 16];
     for a in [2, 4, 8, 16] {
         for g in [125, 250, 500, 1000, 2000] {
             for r in [26, 52, 104, 208] {
@@ -173,14 +175,15 @@ fn every_driver_module_is_within_the_cap() {
             *entry = module.bytes.len().max(*entry);
         }
     }
-    // The sizes BVM26 budgets for, pinned so that growth is noticed.
+    // Exactly the sizes the spec states: growth fails here.
     let report: Vec<String> = largest
         .iter()
         .map(|((part, index), size)| format!("{part}[{index}]={size}"))
         .collect();
     println!("{report:?}");
-    assert_eq!(report.len(), 8);
-    assert!(largest.values().all(|&size| size <= 128), "{report:?}");
+    let pinned = [30, 92, 30, 40, 92, 30, 72, 96];
+    let sizes: Vec<usize> = largest.values().copied().collect();
+    assert_eq!(sizes, pinned, "{report:?}");
 }
 
 #[test]
@@ -319,30 +322,38 @@ fn any_transaction_compiles_to_a_loadable_module_or_is_too_large() {
     assert!(built > 500 && refused > 100, "{built} {refused}");
 }
 
-/// Whatever a board sends back, a driver asks, finishes or fails: it never
-/// panics, and a failure is one of the kinds BVM26 lists for it.
-#[test]
-fn drivers_survive_any_sequence_of_replies() {
+/// The kinds each operation of each driver produced, over random replies.
+///
+/// Replies are mostly of the length asked for, so that runs get past `open`
+/// and reach the arithmetic.
+fn kinds_drivers_produce() -> BTreeSet<(&'static str, &'static str, &'static str)> {
     let mut rng = Rng::new(SEED ^ 1);
     let options = Lsm6dsoxOptions::new(4, 500, 104).unwrap();
     let mut drivers: [Box<dyn Driver>; 2] =
         [Box::new(Bme280::new()), Box::new(Lsm6dsox::new(options))];
-    for _ in 0..20_000 {
+    let mut seen = BTreeSet::new();
+    for _ in 0..60_000 {
         let driver = &mut drivers[rng.below(2) as usize];
-        let request = if rng.below(4) == 0 {
+        let request = if rng.below(6) == 0 {
             Request::Open
         } else {
             Request::Read
         };
-        assert_eq!(request.name() == "open", request == Request::Open);
         let mut step = driver.begin(request);
         let mut transactions = 0;
-        while let Step::Run(_) = step {
+        while let Step::Run(tx) = step {
             transactions += 1;
             assert!(transactions <= 5);
-            let lengths = [0, 1, 7, 8, 14, 26, 32];
-            let n = lengths[rng.below(7) as usize];
-            let fill = rng.below(3);
+            let asked = match *tx.result() {
+                ResultSpec::Read { n, .. } => usize::from(n),
+                ResultSpec::None => 0,
+            };
+            let n = if rng.below(8) == 0 {
+                rng.below(33) as usize
+            } else {
+                asked
+            };
+            let fill = rng.below(8);
             let mut bytes: Vec<u8> = (0..n)
                 .map(|_| match fill {
                     0 => 0x00,
@@ -350,38 +361,111 @@ fn drivers_survive_any_sequence_of_replies() {
                     _ => rng.byte(),
                 })
                 .collect();
-            if n == 1 && rng.below(2) == 0 {
+            if n == 1 && rng.below(4) != 0 {
                 bytes[0] = if driver.part() == "bme280" {
                     0x60
                 } else {
                     0x6C
                 };
             }
-            step = driver.resume(match rng.below(8) {
+            step = driver.resume(match rng.below(12) {
                 0 => TxResult::None,
                 1 => TxResult::GaveUp(rng.byte()),
+                _ if asked == 0 && rng.below(4) != 0 => TxResult::None,
                 _ => TxResult::Bytes(&bytes),
             });
         }
         if let Step::Fail(fault) = step {
             assert!(!fault.detail.is_empty());
-            assert!(matches!(
-                fault.kind,
-                ErrorKind::Closed
-                    | ErrorKind::NotReady
-                    | ErrorKind::WrongChip
-                    | ErrorKind::Calibration
-                    | ErrorKind::ReadingOutOfRange
-                    | ErrorKind::MalformedReading
-                    | ErrorKind::ConfigLost
-            ));
+            seen.insert((driver.part(), request.name(), fault.kind.name()));
         }
         // A reply nobody asked for is a defect, never a value.
-        assert!(
-            matches!(
-                driver.resume(TxResult::None),
-                Step::Fail(fault) if fault.kind == ErrorKind::Internal
-            ) || matches!(step, Step::Run(_))
-        );
+        assert!(matches!(
+            driver.resume(TxResult::None),
+            Step::Fail(fault) if fault.kind == ErrorKind::Internal
+        ));
     }
+    seen
+}
+
+/// The driver's own kinds are exactly api.json's lists, apart from
+/// `board_refused`, which only the executor raises.
+fn check_raises(
+    api: &Json,
+    seen: &BTreeSet<(&'static str, &'static str, &'static str)>,
+) -> Result<(), String> {
+    for part in ["bme280", "lsm6dsox"] {
+        for operation in ["open", "read"] {
+            let device = api["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|d| d["name"] == part)
+                .unwrap();
+            let method = device["methods"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["name"] == operation)
+                .unwrap();
+            let listed: BTreeSet<&str> = method["raises"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| k.as_str().unwrap())
+                .filter(|k| *k != "board_refused")
+                .collect();
+            let produced: BTreeSet<&str> = seen
+                .iter()
+                .filter(|(p, o, _)| *p == part && *o == operation)
+                .map(|(_, _, k)| *k)
+                .collect();
+            if listed != produced {
+                return Err(format!(
+                    "{part} {operation}: api.json lists {listed:?}, the driver raises {produced:?}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whatever a board sends back, a driver asks, finishes or fails: it never
+/// panics, and it fails only with the kinds api.json lists for it.
+#[test]
+fn drivers_survive_any_sequence_of_replies() {
+    check_raises(&api(), &kinds_drivers_produce()).unwrap();
+}
+
+/// The negative control of the check above: take any one of the drivers' kinds
+/// out of api.json and it fails.
+#[test]
+fn removing_a_kind_from_the_api_fixture_fails_the_check() {
+    let seen = kinds_drivers_produce();
+    let mut removed = 0;
+    for &(part, operation, kind) in &seen {
+        let mut broken = api();
+        let device = broken["devices"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|d| d["name"] == part)
+            .unwrap();
+        let method = device["methods"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|m| m["name"] == operation)
+            .unwrap();
+        method["raises"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|k| *k != kind);
+        assert!(
+            check_raises(&broken, &seen).is_err(),
+            "{part} {operation} {kind}"
+        );
+        removed += 1;
+    }
+    assert_eq!(removed, 4 + 4 + 2 + 4);
 }

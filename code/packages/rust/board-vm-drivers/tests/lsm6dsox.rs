@@ -4,7 +4,7 @@ mod support;
 
 use board_vm_drivers::error::{Effect, ErrorKind};
 use board_vm_drivers::lsm6dsox::{die_centi_c, Lsm6dsoxOptions};
-use board_vm_drivers::{Lsm6dsox, Sensor};
+use board_vm_drivers::{DeviceError, Lsm6dsox, Reading, Sensor};
 use board_vm_fake_peripherals::{
     BusConfig, Extreme, FakeBus, FaultKind, FaultPlan, FaultRule, Lsm6dsox as FakeImu, Motion,
     Part, RegisterMap, ScriptedPart, Selector, Signal, Timebase,
@@ -80,7 +80,7 @@ fn every_option_combination_reads_the_motion() {
                 near("gyro_y", -20_000, gyro_step);
                 near("gyro_z", 500, gyro_step);
                 near("die_temperature", 3125, 1);
-                assert_eq!(reading.raw().len(), 14);
+                assert_eq!(reading.raw().len(), 16);
                 assert_eq!(reading.channels().len(), 7);
             }
         }
@@ -173,7 +173,7 @@ fn a_wrong_who_am_i_is_wrong_chip() {
         let error = sensor.open(&mut session).unwrap_err();
         assert_eq!(error.kind, ErrorKind::WrongChip);
         assert_eq!(error.part, Some("lsm6dsox"));
-        assert_eq!(session.link_mut().counts.runs, 1);
+        assert_eq!(session.link().counts.runs, 1);
     }
 }
 
@@ -196,7 +196,7 @@ fn a_part_that_lost_power_is_config_lost_and_reopening_works() {
 #[test]
 fn a_nack_is_refused_and_an_absent_part_is_named() {
     let faults = FaultPlan::new().with(FaultRule::once(
-        Selector::Register(0x20),
+        Selector::Register(0x1E),
         0,
         FaultKind::AddressNack,
     ));
@@ -206,35 +206,71 @@ fn a_nack_is_refused_and_an_absent_part_is_named() {
     assert_eq!(error.kind, ErrorKind::BoardRefused);
     assert_eq!(
         error.step.as_deref(),
-        Some("reading register 0x20 at 0x6A on bus 1")
+        Some("reading register 0x1E at 0x6A on bus 1")
     );
     sensor.read(&mut session).expect("next read");
 }
 
+/// A register-map part with these status and output bytes.
+fn registers(status: u8, outputs: &[u8; 14]) -> Part<'static> {
+    Part::Scripted(ScriptedPart::Registers(
+        RegisterMap::new()
+            .with_reset(0x0F, &[0x6C])
+            .with_reset(0x1E, &[status])
+            .with_reset(0x20, outputs),
+    ))
+}
+
+fn read_of(part: Part<'static>) -> Result<Reading, DeviceError> {
+    let (bus, clock) = bench(part, FaultPlan::new());
+    let (mut session, mut sensor) = open(&bus, clock, options(2, 250, 104));
+    sensor.read(&mut session)
+}
+
 #[test]
-fn an_all_ones_block_is_malformed_and_an_all_zero_one_is_not_ready() {
-    for (fill, kind) in [
-        (0xFFu8, ErrorKind::MalformedReading),
-        (0x00, ErrorKind::NotReady),
-    ] {
-        let part = Part::Scripted(ScriptedPart::Registers(
-            RegisterMap::new()
-                .with_reset(0x0F, &[0x6C])
-                .with_reset(0x20, &[fill; 14]),
-        ));
-        let (bus, clock) = bench(part, FaultPlan::new());
-        let (mut session, mut sensor) = open(&bus, clock, options(2, 250, 104));
-        let error = sensor.read(&mut session).unwrap_err();
-        assert_eq!(error.kind, kind);
-        assert_eq!(error.raw, Some(vec![fill; 14]));
+fn a_reading_needs_both_status_bits() {
+    for status in [0x00, 0x01, 0x02, 0x04, 0x06] {
+        let error = read_of(registers(status, &[1; 14])).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::NotReady, "{status:#x}");
+        assert_eq!(error.raw.as_ref().map(Vec::len), Some(16));
     }
+    for status in [0x03, 0x07] {
+        read_of(registers(status, &[1; 14])).expect("both bits set");
+    }
+}
+
+#[test]
+fn all_zeros_with_a_new_sample_is_a_reading() {
+    let reading = read_of(registers(0x03, &[0; 14])).unwrap();
+    assert_eq!(reading.value("accel_z"), Some(0));
+    assert_eq!(reading.value("die_temperature"), Some(2500));
+}
+
+#[test]
+fn outputs_that_are_all_ones_are_malformed_whatever_the_status_says() {
+    for status in [0x00, 0x03, 0xFF] {
+        let error = read_of(registers(status, &[0xFF; 14])).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::MalformedReading, "{status:#x}");
+    }
+}
+
+#[test]
+fn reading_faster_than_the_rate_is_not_ready() {
+    let (bus, clock) = bench(Part::Lsm6dsox(FakeImu::new(motion())), FaultPlan::new());
+    let (mut session, mut sensor) = open(&bus, clock, options(2, 250, 26));
+    sensor.read(&mut session).expect("first sample");
+    let error = sensor.read(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::NotReady);
+    // One period at 26 Hz later there is a new one.
+    clock.elapse_us(40_000);
+    sensor.read(&mut session).expect("next sample");
 }
 
 #[test]
 fn extreme_counts_are_converted_not_clamped() {
     for (extreme, accel) in [(Extreme::High, 1998), (Extreme::Low, -1999)] {
         let faults = FaultPlan::new().with(FaultRule::forever(
-            Selector::Register(0x20),
+            Selector::Register(0x1E),
             0,
             FaultKind::OutOfRange(extreme),
         ));
@@ -255,5 +291,5 @@ fn reading_before_open_is_closed() {
         sensor.read(&mut session).unwrap_err().kind,
         ErrorKind::Closed
     );
-    assert_eq!(session.link_mut().counts.runs, 0);
+    assert_eq!(session.link().counts.runs, 0);
 }

@@ -5,11 +5,15 @@ mod support;
 
 use board_vm_drivers::emit::{self, UploadCap};
 use board_vm_drivers::error::{classify_board_code, AnswerTo, Effect, ErrorKind, ResetOutcome};
+use board_vm_drivers::plan::PinMode;
 use board_vm_drivers::session::{
     BoardLink, Clock, LinkFailure, Outcome, RunReply, RunStatus, Value,
 };
 use board_vm_drivers::transaction::Bytes;
-use board_vm_drivers::{Bme280, BusTransaction, Driver, I2cDevice, ResourcePlan, Sensor, Session};
+use board_vm_drivers::{
+    Bme280, BoardProfile, BusTransaction, Driver, I2cDevice, PinCaps, PinRef, ResourcePlan, Sensor,
+    Session,
+};
 use board_vm_fake_peripherals::{
     Bme280 as FakeBme280, BusConfig, Environment, FakeBus, FaultPlan, Part, RegisterMap, Script,
     ScriptStep, ScriptedPart,
@@ -149,7 +153,7 @@ fn transport_loss_at_each_request_is_link_then_closed() {
             sensor.read(&mut session).unwrap_err().kind,
             ErrorKind::Closed
         );
-        assert_eq!(session.link_mut().counts.resets, 0);
+        assert_eq!(session.link().counts.resets, 0);
     }
 }
 
@@ -170,7 +174,7 @@ fn every_board_code_reaches_its_kind_and_follow_up() {
             let kind = classify_board_code(code, answer);
             assert_eq!(error.kind, kind, "{code:#x} {answer:?}");
             assert_eq!(error.board_code, Some(code));
-            let resets = session.link_mut().counts.resets;
+            let resets = session.link().counts.resets;
             let next = sensor.read(&mut session);
             match kind {
                 ErrorKind::BoardFault => {
@@ -189,11 +193,11 @@ fn every_board_code_reaches_its_kind_and_follow_up() {
                 ErrorKind::BoardRefused => {
                     assert_eq!(error.reset, None);
                     next.expect("after a reset");
-                    assert_eq!(session.link_mut().counts.resets, 1);
+                    assert_eq!(session.link().counts.resets, 1);
                 }
                 _ => {
                     next.expect("nothing else changes");
-                    assert_eq!(session.link_mut().counts.resets, 0);
+                    assert_eq!(session.link().counts.resets, 0);
                 }
             }
         }
@@ -323,7 +327,7 @@ fn the_link_timeout_is_raised_for_a_long_run_and_restored() {
 fn a_timeout_that_cannot_be_raised_sends_nothing() {
     let (mut session, _) = ready();
     let device = scratch(&mut session);
-    let runs = session.link_mut().counts.runs;
+    let runs = session.link().counts.runs;
     let endless = BusTransaction::new()
         .sleep_ms(60_000)
         .unwrap()
@@ -342,7 +346,7 @@ fn a_timeout_that_cannot_be_raised_sends_nothing() {
         .push_back((Call::SetTimeout, LinkFailure::Transport));
     let error = session.transact(&device, &long).unwrap_err();
     assert_eq!(error.kind, ErrorKind::Config);
-    assert_eq!(session.link_mut().counts.runs, runs);
+    assert_eq!(session.link().counts.runs, runs);
 }
 
 /// A link that lets the timeout be raised but not put back.
@@ -406,7 +410,7 @@ fn a_foreign_handle_and_an_oversized_module_are_refused_before_sending() {
     let (mut session, _) = ready();
     let mut other = ResourcePlan::new(profile(), features());
     let foreign = other.i2c_device(1, 0x18).unwrap();
-    let runs = session.link_mut().counts.runs;
+    let runs = session.link().counts.runs;
     let error = session.transact(&foreign, &id_read()).unwrap_err();
     assert_eq!(error.kind, ErrorKind::Config);
     let device = scratch(&mut session);
@@ -419,7 +423,7 @@ fn a_foreign_handle_and_an_oversized_module_are_refused_before_sending() {
         (error.kind, error.effect()),
         (ErrorKind::RuleTooLarge, Effect::NotSent)
     );
-    assert_eq!(session.link_mut().counts.runs, runs);
+    assert_eq!(session.link().counts.runs, runs);
 }
 
 #[test]
@@ -437,7 +441,7 @@ fn a_board_lacking_a_driver_feature_is_refused_at_open() {
     let error = sensor.open(&mut session).unwrap_err();
     assert_eq!(error.kind, ErrorKind::UnsupportedBoard);
     assert_eq!(error.part, Some(sensor.driver().part()));
-    assert_eq!(session.link_mut().counts.uploads, 0);
+    assert_eq!(session.link().counts.uploads, 0);
 }
 
 /// Answers with the listed times, then repeats the last.
@@ -564,13 +568,13 @@ fn the_module_is_uploaded_again_after_an_error() {
         let (mut session, _) = ready();
         let device = scratch(&mut session);
         session.transact(&device, &id_read()).unwrap();
-        session.transact(&device, &id_read()).unwrap();
-        let uploads = session.link_mut().counts.uploads;
         let failure = LinkFailure::Board { code, offset: None };
         session.link_mut().fail.push_back((Call::Run, failure));
         session.transact(&device, &id_read()).unwrap_err();
+        // Counted after the failing run, which `link_mut` above made upload.
+        let uploads = session.link().counts.uploads;
         session.transact(&device, &id_read()).unwrap();
-        assert_eq!(session.link_mut().counts.uploads, uploads + 1, "{code:#x}");
+        assert_eq!(session.link().counts.uploads, uploads + 1, "{code:#x}");
     }
 }
 
@@ -589,4 +593,56 @@ fn a_users_read_of_the_wrong_length_is_malformed() {
         assert_eq!(error.kind, ErrorKind::MalformedReading, "{len}");
         assert_eq!(error.raw, Some(vec![7; len]));
     }
+}
+
+/// A caller's own upload through `link_mut` must not be run as the next
+/// granted transaction, which looks identical to the last one.
+#[test]
+fn using_the_link_directly_forces_the_next_upload() {
+    let (mut session, _) = ready();
+    let device = scratch(&mut session);
+    let first = session.transact(&device, &id_read()).unwrap();
+    // Somebody else's module goes into the board's program slot.
+    let other = BusTransaction::new().write(&[0x08, 0xEE]).unwrap();
+    let other = emit::module(&other, 1, 0x18, cap()).unwrap();
+    session.link_mut().upload(&other.bytes).unwrap();
+    let uploads = session.link().counts.uploads;
+    assert_eq!(session.transact(&device, &id_read()).unwrap(), first);
+    assert_eq!(session.link().counts.uploads, uploads + 1);
+}
+
+/// Built from a table that is gone by the time it is used, and moved to
+/// another thread: what a native extension needs.
+#[test]
+fn a_session_owns_its_plan_and_can_be_sent() {
+    fn assert_send<T: Send>() {}
+    assert_send::<ResourcePlan>();
+    assert_send::<I2cDevice>();
+    let mut plan = {
+        let label = String::from("A0");
+        let pins = vec![PinCaps {
+            number: 14,
+            label: &label,
+            input: true,
+            output: true,
+            pullup: false,
+            pulldown: false,
+            adc: true,
+            pwm: false,
+            reserved: false,
+        }];
+        ResourcePlan::new(
+            BoardProfile {
+                pins: &pins,
+                i2c: &[],
+            },
+            features(),
+        )
+    };
+    assert_eq!(
+        plan.pin(PinRef::Label("A0"), PinMode::Analog)
+            .unwrap()
+            .pin(),
+        14
+    );
 }

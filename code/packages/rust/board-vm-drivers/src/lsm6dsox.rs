@@ -15,11 +15,18 @@
 //!
 //! One module: check that the three registers written still hold what was
 //! written (a part that lost power has forgotten them, and would report
-//! believable zeros), then read 0x20..0x2D in one burst:
+//! believable zeros), then read 0x1E..0x2D in one burst:
 //!
 //! ```text
-//!   0x20 temperature | 0x22 gyro x y z | 0x28 accel x y z     (little-endian)
+//!   0x1E status | 0x1F reserved | 0x20 temperature | 0x22 gyro x y z
+//!               | 0x28 accel x y z                          (little-endian)
 //! ```
+//!
+//! `STATUS_REG` says whether there is a sample not yet read: bit 0 (`XLDA`)
+//! for the accelerometer, bit 1 (`GDA`) for the gyroscope. Without both the
+//! reading is `not_ready`, so reading faster than `rate_hz` is an error and
+//! not a repeated sample. Reading through the reserved 0x1F is **\[N\]**, not yet
+//! confirmed on hardware (BVM26 item H1).
 //!
 //! 0x1A..0x1D are not read: they are interrupt source registers.
 
@@ -36,7 +43,11 @@ const CTRL2_G: u8 = 0x11;
 const CTRL3_C: u8 = 0x12;
 /// Block data update and address auto-increment.
 const CTRL3_VALUE: u8 = 0x44;
-const DATA: u8 = 14;
+const STATUS_REG: u8 = 0x1E;
+/// `XLDA` and `GDA`.
+const FRESH: u8 = 0b11;
+/// Status, the reserved byte and seven words.
+const DATA: u8 = 16;
 
 /// The options, checked. There are no defaults: each changes a number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,20 +189,19 @@ impl Lsm6dsox {
 
     fn reading(&mut self, data: &[u8]) -> Step {
         self.state = State::Idle;
-        let Ok(d) = <&[u8; 14]>::try_from(data) else {
+        let Ok(d) = <&[u8; 16]>::try_from(data) else {
             return self.malformed(data);
         };
-        if all_ones(d) {
+        // Every output byte 0xFF: nothing was driving the line.
+        if all_ones(&d[2..]) {
             return self.malformed(data);
         }
-        // Seven zero words is a part with no sample yet (a real one at rest
-        // reads gravity on some axis).
-        if d.iter().all(|&b| b == 0) {
+        if d[0] & FRESH != FRESH {
             return Step::Fail(
-                Fault::new(ErrorKind::NotReady, "the part reports no measurement").with_raw(data),
+                Fault::new(ErrorKind::NotReady, "the part has no new sample yet").with_raw(data),
             );
         }
-        let word = |i: usize| i16::from_le_bytes([d[2 * i], d[2 * i + 1]]);
+        let word = |i: usize| i16::from_le_bytes([d[2 + 2 * i], d[3 + 2 * i]]);
         let o = &self.options;
         let channel = |name, unit, scale, value| Channel {
             name,
@@ -243,7 +253,7 @@ impl Driver for Lsm6dsox {
                     .poll(CTRL1_XL, 0xFF, c1, 1)
                     .and_then(|t| t.poll(CTRL2_G, 0xFF, c2, 1))
                     .and_then(|t| t.poll(CTRL3_C, 0xFF, CTRL3_VALUE, 1))
-                    .and_then(|t| t.read(&[0x20], DATA)))
+                    .and_then(|t| t.read(&[STATUS_REG], DATA)))
             }
         }
     }
@@ -269,6 +279,9 @@ impl Driver for Lsm6dsox {
                     .and_then(|t| t.write(&[CTRL3_C, CTRL3_VALUE]))
                     .and_then(|t| t.write(&[CTRL1_XL, c1]))
                     .and_then(|t| t.write(&[CTRL2_G, c2]))
+                    // Turn-on: the gyroscope takes 35 ms and then one period
+                    // of the slowest rate (38.5 ms at 26 Hz). The status bits
+                    // say that a sample exists, not that it has settled.
                     .and_then(|t| t.sleep_ms(100)))
             }
             (State::ChipId, TxResult::Bytes(&[_])) => {

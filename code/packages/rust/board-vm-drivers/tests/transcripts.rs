@@ -28,6 +28,7 @@ use board_vm_drivers::transaction::Bytes;
 use board_vm_drivers::{
     Bme280, DeviceError, Lsm6dsox, Lsm6dsoxOptions, Reading, ResourcePlan, Sensor, Session,
 };
+use board_vm_fake_peripherals::Timebase;
 use board_vm_fake_peripherals::{
     Bme280 as FakeBme280, BusConfig, Environment, FakeBus, FaultKind, FaultPlan, FaultRule,
     Lsm6dsox as FakeImu, Motion, Part, Selector, Signal,
@@ -62,6 +63,8 @@ struct Case {
     options: Option<[i64; 3]>,
     faults: fn() -> FaultPlan,
     reads: usize,
+    /// How long the host waits before each read, in ms.
+    gap_ms: u64,
 }
 
 fn none() -> FaultPlan {
@@ -76,6 +79,7 @@ fn cases() -> Vec<Case> {
         options: None,
         faults,
         reads,
+        gap_ms: 50,
     };
     let imu = |name, options, faults, reads| Case {
         name,
@@ -84,6 +88,7 @@ fn cases() -> Vec<Case> {
         options: Some(options),
         faults,
         reads,
+        gap_ms: 50,
     };
     vec![
         bme("bme280 open and two reads", none, 2),
@@ -91,6 +96,10 @@ fn cases() -> Vec<Case> {
         imu("lsm6dsox 16g 125dps 26Hz", [16, 125, 26], none, 1),
         imu("lsm6dsox 4g 2000dps 208Hz", [4, 2000, 208], none, 1),
         imu("lsm6dsox 8g 1000dps 52Hz", [8, 1000, 52], none, 1),
+        Case {
+            gap_ms: 0,
+            ..imu("lsm6dsox read faster than the rate", [2, 250, 26], none, 2)
+        },
         bme(
             "bme280 nack on the second read",
             || {
@@ -294,6 +303,7 @@ fn operate<L: BoardLink>(
     address: u8,
     options: Option<[i64; 3]>,
     reads: usize,
+    gap_ms: u64,
 ) -> Vec<Json> {
     let mut session = Session::new(
         link,
@@ -309,6 +319,7 @@ fn operate<L: BoardLink>(
         Err(error) => seen.push(error_json(&error)),
     }
     for _ in 0..reads {
+        clock.elapse_us(gap_ms * 1000);
         seen.push(match sensor.read(&mut session) {
             Ok(reading) => reading_json(&reading),
             Err(error) => error_json(&error),
@@ -332,6 +343,7 @@ fn record(case: &Case) -> Json {
         case.address,
         case.options,
         case.reads,
+        case.gap_ms,
     );
     let exchanges = log.borrow().clone();
     json!({
@@ -343,6 +355,7 @@ fn record(case: &Case) -> Json {
             "accel_range_g": a, "gyro_range_dps": g, "rate_hz": r
         })),
         "reads": case.reads,
+        "gap_ms": case.gap_ms,
         "exchanges": exchanges,
         "user": user,
     })
@@ -450,6 +463,7 @@ fn replays(case: &Json) -> bool {
         case["address"].as_u64().unwrap() as u8,
         options,
         case["reads"].as_u64().unwrap() as usize,
+        case["gap_ms"].as_u64().unwrap(),
     );
     Json::Array(seen) == case["user"]
 }
@@ -517,6 +531,23 @@ fn a_reordered_transaction_fails() {
 
 // ------------------------------------------------------- the fault matrix
 
+/// What api.json lets one operation of one part raise, plus `board_reset`.
+fn raises(part: &str, operation: &str) -> Vec<Json> {
+    let api: Json = serde_json::from_str(include_str!(
+        "../../../../fixtures/board-vm/devices/api.json"
+    ))
+    .unwrap();
+    let list = |v: &Json| v.as_array().unwrap().clone();
+    let named = |v: &Json, name: &str| list(v).into_iter().find(|x| x["name"] == name).unwrap();
+    let method = named(&named(&api["devices"], part)["methods"], operation);
+    let mut allowed = list(&method["raises"]);
+    allowed.extend(list(&api["errors"]["exchange_raises"]));
+    // A gap in the contract, noted in BVM26 "As built (D1)": the board code
+    // table gives `board_reset` to any request, and no list here names it.
+    allowed.push(Json::from("board_reset"));
+    allowed
+}
+
 /// One fault of each kind, at each transaction of an open and a read: the user
 /// gets either exactly the healthy answer or a typed error, never a different
 /// number.
@@ -541,7 +572,7 @@ fn a_single_fault_anywhere_never_changes_a_number() {
         let run = |faults| {
             let (bus, clock) = bench(address, fake_part(part), faults);
             let link = Link::new(bus.clone(), clock);
-            let seen = operate(link, clock, part, address, options, 2);
+            let seen = operate(link, clock, part, address, options, 2, 50);
             (seen, bus)
         };
         let healthy = run(FaultPlan::new()).0;
@@ -558,6 +589,14 @@ fn a_single_fault_anywhere_never_changes_a_number() {
                 for (got, want) in seen.iter().zip(&healthy) {
                     match got.get("error") {
                         Some(error) => {
+                            // api.json's list for that operation of that
+                            // part, plus what any exchange may raise.
+                            let operation = error["operation"].as_str().unwrap();
+                            let allowed = raises(part, operation);
+                            assert!(
+                                allowed.iter().any(|k| *k == error["kind"]),
+                                "{part} {kind:?} {from}: {got} not in {allowed:?}"
+                            );
                             let name = error["kind"].as_str().unwrap();
                             assert!(
                                 ErrorKind::ALL.iter().any(|k| k.name() == name)

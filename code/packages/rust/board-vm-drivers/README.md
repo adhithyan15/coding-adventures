@@ -34,6 +34,17 @@ assert_eq!(reading.channel("temperature").unwrap().scale, 100);
 (for example from `board-vm-targets`); `features` is the board's
 `board_vm_ir::features::FeatureSet`.
 
+## Grants are not a security boundary
+
+A grant keeps one program from using an address or pin it did not claim. It is
+a **host convention, not an isolation boundary**
+([BVM26 section 7](../../../specs/BVM26-device-abstractions.md)): the board
+protocol is unauthenticated, so whoever can write to the board's link, this
+program's `link_mut()` included, has full control of the board. Claims prevent
+accidents and are a second layer in front of the board.
+
+`Sensor::close` keeps the address claimed for the life of the session.
+
 Your own I2C part needs no driver here:
 
 ```rust,ignore
@@ -62,12 +73,19 @@ The cap today is 248 bytes. The largest module of each driver, pinned by
 ## What a driver cannot know
 
 A part that goes away in the middle of a read leaves `0xFF` on the pulled-up
-data line, with no error. The BME280 driver catches this through the data
-bytes whose low bits are always zero; the LSM6DSOX block has no such bits, so
-only an entirely `0xFF` block is caught.
+data line, with no error. This is caught only in part:
+
+- BME280: caught unless the loss starts at the very last byte (0xFE, the low
+  byte of humidity).
+- LSM6DSOX: caught only if the loss starts at or before 0x20, so that every
+  output byte is `0xFF`.
 
 A BME280 that lost power keeps answering, but has forgotten its humidity
-setting: reads fail with `not_ready` until the sensor is opened again.
+setting: reads fail with `not_ready` until the sensor is opened again. Reading
+an LSM6DSOX faster than its `rate_hz` is also `not_ready`.
+
+Register addresses and scale factors are checked against the fake parts only,
+until they run on hardware.
 
 ## Tests
 
