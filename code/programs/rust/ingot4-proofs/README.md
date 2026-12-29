@@ -663,20 +663,30 @@ This narrows `tcb.bitblast.encoding-correct`; it does not discharge it (VER18 6.
 ## The sweep of the specification: does anything notice an edit of `step`? (VER04y slice 9)
 
 The netlist sweep above edits gates. `gen-step-mutation` edits the **specification**: the Warrant ISA machine of
-`code/specs/hardware/ingot4-isa.warrant`, one small change at a time (`==` for `!=`, a negated or stuck condition, a
-flipped literal bit, a neighbouring register, swapped branches or arguments, ...). Each edit ends in one of:
+`code/specs/hardware/ingot4-isa.warrant`, one small change at a time. The catalogue (`src/step_sweep.rs`, module header)
+is: dual operators (parenthesised, so they cannot re-associate), negated and stuck conditions, each operand of `and`/`or`
+negated or stuck, removed `not`s, flipped literal bits, moved `bit` indices and `extract` windows, exchanged arguments,
+each parameter or field replaced by every other in scope of its type, and each call replaced by a call to every other
+model of the same signature. It is a catalogue, not every possible specification fault. Each edit of it ends in one of:
 
 | outcome | how it is shown |
 |---|---|
-| ill-typed | the checker refuses the edited document |
-| equivalent | a miter of the two `step` functions is UNSAT and `drat-check` accepts the proof (`sat-equal`; `inv-equal` where `isa_inv` holds; `ext-equal` where also the absent second byte is 0) |
-| caught by the claim | at a solver witness, the edited document's micro-architecture no longer matches it (run by the evaluator) |
-| caught by the netlist | at a solver witness, the CPU netlist does not do what the edited `step` says; this refutes edits of helpers both machines call, which the claim cannot see |
+| ill-typed | the checker refuses the edited document with W0301 (any other refusal is a survivor) |
+| equivalent | a miter of the two `step` functions is UNSAT and `drat-check` accepts the proof (`sat-equal`; `inv-equal` where `isa_inv` holds; `ext-equal` where also the absent second byte is 0), **and** the full discharge of the edited document accepts it |
+| caught by the claim, rung `tested` | at a solver witness the edited document's micro-architecture no longer matches it (run by the evaluator), or the full discharge of the edited document gives W0818 |
+| caught by the netlist, rung `tested` | no claim refutation; at the witness, one point, the CPU netlist (`hnl-aig` `step64`) does not do what the edited `step` says. This is not the Warrant engine. The line records what the discharge said |
 | **survivor** | none of the above, including a solver budget that ran out. The sweep fails |
 
-The committed `receipts/step-mutation.txt` holds the totals, a digest of the per-edit table and every line that is not a
-plain claim catch. Bounds: 8,192 edits, 10,000 conflicts per solve, 200,000 AND nodes per miter. The whole sweep takes
-about 40 s on one core and BUILD runs all of it.
+The full discharge matters on both sides. Equivalence is judged on `isa_step` alone, and helpers such as `two_byte` also
+feed the micro-architecture (`done1`, `fetch_only`), so an edit can leave `step` unchanged and break the claim. And an
+edit of a helper both machines call can pass at the solver's one witness and still be refuted by the whole claim.
+
+The committed `receipts/step-mutation.txt` holds the totals, a digest of the per-edit table, a sample of the full
+discharge (every 64th catch at a point, each exactly W0818) and every line that is not a claim catch at a point. Totals:
+5,730 edits, 5,674 well-typed (56 ill-typed), 5,599 caught by the claim (57 of them only by the full discharge), 60 by the
+netlist (59 the claim accepts; one the discharge refuses with W0820, not a counterexample), 13 `sat-equal`, 2 `inv-equal`,
+no survivor. Bounds: 8,192 edits, 10,000 conflicts per solve, 200,000 AND nodes per miter. The whole sweep takes about
+4 minutes on one core; BUILD runs it in `check-step-mutation` and once more in the release tests.
 
 ## The physical boundary: one clock, reset from `rst` (A5, #22228)
 

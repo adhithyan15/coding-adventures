@@ -3240,7 +3240,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	},
 	{
 		// ingot4-proofs includes the Ingot-4 Warrant document at compile time and its BUILD
-		// sweeps every single edit of its `step` (receipts/step-mutation.txt).
+		// sweeps every catalogued edit of its `step` (receipts/step-mutation.txt).
 		name:     "rust/ingot4-proofs",
 		language: "rust",
 		inputs:   "the Ingot-4 Warrant document its step mutation sweep edits",

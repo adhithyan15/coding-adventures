@@ -1,8 +1,24 @@
 # Changelog
 
+## Unreleased (VER04y slice 9 soundness review, #21625)
+
+- **Fixed: five edits of `two_byte` were recorded as equivalent although the claim refutes them.** The miter compares
+  `isa_step` only; shared helpers also feed `done1` and `fetch_only`. Every equivalence candidate is now discharged in full
+  and is equivalent only if the discharge accepts it.
+- An edit the witness replay does not refute is now discharged in full before the netlist is asked. Netlist catches are
+  comparisons at one point (`hnl-aig` `step64`), not the Warrant engine; their lines say `rung tested` and what the discharge said.
+- The engine sample requires exactly W0818. Only W0301 counts as ill-typed; another refusal is a survivor.
+- The catalogue is larger: `and`/`or` operands, every other parameter or field of the same type, calls to other models of
+  the same signature. `swap-branches` is removed (it is the same function as `negate`). `dual` is parenthesised. A `match`,
+  list or quantifier in a reached model is an error.
+- Receipt format `ingot4-step-mutation 2`: total and well-typed counts, rungs, `inv=isa_inv` on equivalences that lean on
+  the invariant. Totals: 5,730 edits of the catalogue, 56 ill-typed, 5,599 caught by the claim, 60 by the netlist, 15
+  equivalent, no survivor. The sweep takes about 4 minutes on one core. This supersedes the figures in the entry below.
+- API: `Discharge`, `FullDischarge`, `Engines`, `Outcome::Netlist`.
+
 ## Unreleased (VER04y slice 9, #21625: mutation sweep of the Warrant `step` model)
 
-- `gen-step-mutation` and `check-step-mutation` verbs, `src/step_sweep.rs` and `receipts/step-mutation.txt`: every single edit
+- `gen-step-mutation` and `check-step-mutation` verbs, `src/step_sweep.rs` and `receipts/step-mutation.txt`: every edit of this catalogue
   of the Ingot-4 ISA machine (`code/specs/hardware/ingot4-isa.warrant`), 1,950 edits, 56 refused by the checker, 1,838 refuted by
   the document's own claim, 47 refuted by the CPU netlist (edits of helpers both machines share), 9 shown equivalent with a
   DRAT-checked certificate (8 `sat-equal`, 1 `inv-equal`), no survivor. A budget that runs out is a survivor. Every 64th

@@ -1,147 +1,281 @@
-ingot4-step-mutation 1
+ingot4-step-mutation 2
 document warrant:85f0dd14906d7daf41d26df8da75002bb9d4a59707f8a8b9c7555bf6ce99431c
 mutation warrant/ingot4-isa/step module ingot4_top_w12 netlist hnlf-sha256:a6975a4a9a231802f934cb4da24ebfdec744e80eaa5be9a1baa25ad5606b9163
 budget conflicts 10000 ands 200000
-edits 1894 ill-typed 56 caught-claim 1838 caught-netlist 47 sat-equal 8 inv-equal 1 ext-equal 0 survivors 0
-table 4d0a50755df7271361b04b1f7a598034416196b5d5ba2e061b2f1cf62a06b6a6
+edits 5730 well-typed 5674 ill-typed 56 caught-claim 5599 of-which-full-discharge 57 caught-netlist 60 sat-equal 13 inv-equal 2 ext-equal 0 survivors 0
+table 3200547a86909fbfe890acdfad844e3abece01cc59cbf69eab218072a5180174
 engine reg_read/0/negate W0818
-engine reg_read/64/stuck-true W0818
-engine reg_read/128/stuck-false W0818
-engine isa_pc/22/field W0818
-engine isa_pc/87/literal W0818
-engine isa_acc/47/field W0818
-engine isa_acc/111/literal W0818
-engine isa_acc/178/swap-args W0818
-engine isa_acc/242/literal W0818
-engine isa_acc/307/literal W0818
-engine isa_cy/10/dual W0818
-engine isa_cy/77/swap-args W0818
-engine isa_cy/141/literal W0818
-engine isa_cy/205/stuck-false W0818
-engine isa_r0/11/dual W0818
-engine isa_r1/27/swap-branches W0818
-engine isa_r2/44/literal W0818
-engine isa_r4/11/dual W0818
-engine isa_r5/27/swap-branches W0818
-engine isa_r6/44/literal W0818
-engine isa_r8/11/dual W0818
-engine isa_r9/27/swap-branches W0818
-engine isa_r10/44/literal W0818
-engine isa_r12/11/dual W0818
-engine isa_r13/27/swap-branches W0818
-engine isa_r14/44/literal W0818
-engine isa_stack0/11/literal W0818
-engine isa_stack2/11/literal W0818
-engine isa_sp/40/field W0818
-hi/0/window caught netlist
+engine reg_read/64/param W0818
+engine reg_read/128/param W0818
+engine reg_read/192/param W0818
+engine reg_read/256/param W0818
+engine reg_read/320/negate W0818
+engine reg_read/384/param W0818
+engine reg_read/448/param W0818
+engine reg_read/512/param W0818
+engine reg_read/576/param W0818
+engine jcn_taken/16/swap-args W0818
+engine isa_pc/39/field W0818
+engine isa_pc/104/callee W0818
+engine isa_acc/22/stuck-true W0818
+engine isa_acc/87/field W0818
+engine isa_acc/151/field W0818
+engine isa_acc/215/field W0818
+engine isa_acc/279/field W0818
+engine isa_acc/344/swap-args W0818
+engine isa_acc/408/field W0818
+engine isa_acc/472/field W0818
+engine isa_acc/536/field W0818
+engine isa_acc/600/field W0818
+engine isa_acc/667/field W0818
+engine isa_acc/731/field W0818
+engine isa_acc/795/field W0818
+engine isa_acc/859/field W0818
+engine isa_acc/924/swap-args W0818
+engine isa_acc/990/field W0818
+engine isa_acc/1054/field W0818
+engine isa_acc/1118/field W0818
+engine isa_acc/1182/field W0818
+engine isa_acc/1246/literal W0818
+engine isa_acc/1310/operand-false W0818
+engine isa_acc/1375/field W0818
+engine isa_acc/1440/stuck-false W0818
+engine isa_acc/1504/field W0818
+engine isa_cy/60/field W0818
+engine isa_cy/124/field W0818
+engine isa_cy/188/field W0818
+engine isa_cy/252/field W0818
+engine isa_cy/316/negate W0818
+engine isa_cy/383/field W0818
+engine isa_cy/447/field W0818
+engine isa_cy/511/field W0818
+engine isa_cy/575/field W0818
+engine isa_cy/639/literal W0818
+engine isa_cy/703/operand-false W0818
+engine isa_cy/767/field W0818
+engine isa_cy/831/stuck-true W0818
+engine isa_r0/13/field W0818
+engine isa_r0/77/operand-false W0818
+engine isa_r1/27/operand-false W0818
+engine isa_r1/92/callee W0818
+engine isa_r2/41/literal W0818
+engine isa_r2/106/field W0818
+engine isa_r3/55/field W0818
+engine isa_r4/5/field W0818
+engine isa_r4/69/operand-true W0818
+engine isa_r5/19/field W0818
+engine isa_r5/83/literal W0818
+engine isa_r6/33/field W0818
+engine isa_r6/98/field W0818
+engine isa_r7/47/field W0818
+engine isa_r7/112/field W0818
+engine isa_r8/61/negate W0818
+engine isa_r9/11/field W0818
+engine isa_r9/75/operand-not W0818
+engine isa_r10/25/operand-not W0818
+engine isa_r10/89/dual W0818
+engine isa_r11/39/callee W0818
+engine isa_r11/104/field W0818
+engine isa_r12/53/field W0818
+engine isa_r13/3/field W0818
+engine isa_r13/67/operand-false W0818
+engine isa_r14/17/field W0818
+engine isa_r14/81/literal W0818
+engine isa_r15/31/dual W0818
+engine isa_r15/96/literal W0818
+engine isa_stack0/45/literal W0818
+engine isa_stack2/11/operand-not W0818
+engine isa_sp/18/dual W0818
+engine isa_step/12/swap-args W0818
+engine isa_step/84/callee W0818
+engine isa_step/152/callee W0818
+engine isa_step/220/callee W0818
+engine isa_step/288/callee W0818
+hi/0/window caught netlist rung tested discharge ok
 hi/1/window ill-typed W0301
-lo/0/window caught netlist
-carry_bit/0/negate caught netlist
-carry_bit/1/stuck-true caught netlist
-carry_bit/2/stuck-false caught netlist
-carry_bit/3/swap-branches caught netlist
-carry_bit/4/literal caught netlist
-carry_bit/5/literal caught netlist
-two_byte/0/dual caught netlist
-two_byte/1/dual equivalent sat-equal rung checked
-two_byte/2/dual caught netlist
-two_byte/3/dual caught netlist
-two_byte/4/literal caught netlist
-two_byte/5/literal caught netlist
-two_byte/6/literal caught netlist
-two_byte/7/literal caught netlist
-two_byte/8/dual caught netlist
-two_byte/9/literal equivalent sat-equal rung checked
-two_byte/10/literal caught netlist
-two_byte/11/literal caught netlist
-two_byte/12/literal equivalent sat-equal rung checked
-two_byte/13/dual caught netlist
-two_byte/14/literal equivalent sat-equal rung checked
-two_byte/15/literal caught netlist
-two_byte/16/literal equivalent sat-equal rung checked
-two_byte/17/literal caught netlist
-two_byte/18/dual caught netlist
-two_byte/19/dual caught netlist
-two_byte/20/literal caught netlist
-two_byte/21/literal caught netlist
-two_byte/22/literal caught netlist
-two_byte/23/literal caught netlist
-two_byte/24/dual caught netlist
-two_byte/25/index caught netlist
-two_byte/26/bool caught netlist
-add5/0/dual caught netlist
-add5/1/dual caught netlist
-jcn_any/0/dual caught netlist
-jcn_any/1/dual caught netlist
-jcn_any/2/dual caught netlist
-jcn_any/3/index caught netlist
-jcn_any/4/index caught netlist
-jcn_any/5/dual caught netlist
-jcn_any/6/literal caught netlist
-jcn_any/7/literal caught netlist
-jcn_any/8/literal caught netlist
-jcn_any/9/literal caught netlist
-jcn_any/10/dual caught netlist
-jcn_any/11/index caught netlist
-jcn_any/12/index caught netlist
-jcn_any/13/dual caught netlist
-jcn_any/14/index caught netlist
-jcn_taken/8/swap-args ill-typed W0301
-jcn_taken/11/swap-args ill-typed W0301
-isa_pc/18/swap-args ill-typed W0301
-isa_pc/25/window ill-typed W0301
-isa_acc/114/swap-args equivalent sat-equal rung checked
-isa_acc/115/swap-args ill-typed W0301
-isa_acc/163/swap-args ill-typed W0301
-isa_acc/271/swap-args equivalent sat-equal rung checked
-isa_acc/318/window ill-typed W0301
-isa_cy/18/swap-args equivalent sat-equal rung checked
-isa_cy/19/swap-args ill-typed W0301
-isa_cy/68/swap-args ill-typed W0301
-isa_r0/42/window ill-typed W0301
-isa_r1/42/window ill-typed W0301
-isa_r2/42/window ill-typed W0301
-isa_r3/42/window ill-typed W0301
-isa_r4/42/window ill-typed W0301
-isa_r5/42/window ill-typed W0301
-isa_r6/42/window ill-typed W0301
-isa_r7/42/window ill-typed W0301
-isa_r8/42/window ill-typed W0301
-isa_r9/42/window ill-typed W0301
-isa_r10/42/window ill-typed W0301
-isa_r11/42/window ill-typed W0301
-isa_r12/42/window ill-typed W0301
-isa_r13/42/window ill-typed W0301
-isa_r14/42/window ill-typed W0301
-isa_r15/42/window ill-typed W0301
-isa_stack2/19/literal equivalent inv-equal rung checked
+lo/0/window caught netlist rung tested discharge ok
+carry_bit/0/negate caught netlist rung tested discharge ok
+carry_bit/1/stuck-true caught claim rung tested by full-discharge W0818
+carry_bit/2/stuck-false caught claim rung tested by full-discharge W0818
+carry_bit/3/literal caught claim rung tested by full-discharge W0818
+carry_bit/4/literal caught claim rung tested by full-discharge W0818
+two_byte/0/dual caught netlist rung tested discharge W0820
+two_byte/1/operand-not caught claim rung tested by full-discharge W0818
+two_byte/2/operand-true caught claim rung tested by full-discharge W0818
+two_byte/3/operand-false caught claim rung tested by full-discharge W0818
+two_byte/4/operand-not caught claim rung tested by full-discharge W0818
+two_byte/5/operand-true caught claim rung tested by full-discharge W0818
+two_byte/6/operand-false caught claim rung tested by full-discharge W0818
+two_byte/7/dual caught claim rung tested by full-discharge W0818
+two_byte/8/operand-not caught claim rung tested by full-discharge W0818
+two_byte/9/operand-true caught claim rung tested by full-discharge W0818
+two_byte/10/operand-false caught claim rung tested by full-discharge W0818
+two_byte/11/operand-not caught claim rung tested by full-discharge W0818
+two_byte/12/operand-true caught claim rung tested by full-discharge W0818
+two_byte/13/operand-false caught claim rung tested by full-discharge W0818
+two_byte/14/dual caught claim rung tested by full-discharge W0818
+two_byte/15/operand-not caught claim rung tested by full-discharge W0818
+two_byte/16/operand-true caught claim rung tested by full-discharge W0818
+two_byte/17/operand-false caught claim rung tested by full-discharge W0818
+two_byte/18/operand-not caught claim rung tested by full-discharge W0818
+two_byte/19/operand-true caught claim rung tested by full-discharge W0818
+two_byte/20/operand-false caught claim rung tested by full-discharge W0818
+two_byte/21/dual caught claim rung tested by full-discharge W0818
+two_byte/22/callee caught claim rung tested by full-discharge W0818
+two_byte/23/literal caught claim rung tested by full-discharge W0818
+two_byte/24/literal caught claim rung tested by full-discharge W0818
+two_byte/25/literal caught claim rung tested by full-discharge W0818
+two_byte/26/literal caught claim rung tested by full-discharge W0818
+two_byte/27/dual caught claim rung tested by full-discharge W0818
+two_byte/28/callee caught claim rung tested by full-discharge W0818
+two_byte/29/literal caught claim rung tested by full-discharge W0818
+two_byte/30/literal caught claim rung tested by full-discharge W0818
+two_byte/31/literal caught claim rung tested by full-discharge W0818
+two_byte/32/literal caught claim rung tested by full-discharge W0818
+two_byte/33/dual caught claim rung tested by full-discharge W0818
+two_byte/34/callee caught claim rung tested by full-discharge W0818
+two_byte/35/literal caught claim rung tested by full-discharge W0818
+two_byte/36/literal caught claim rung tested by full-discharge W0818
+two_byte/37/literal caught claim rung tested by full-discharge W0818
+two_byte/38/literal caught claim rung tested by full-discharge W0818
+two_byte/39/dual caught claim rung tested by full-discharge W0818
+two_byte/40/operand-not caught claim rung tested by full-discharge W0818
+two_byte/41/operand-true caught claim rung tested by full-discharge W0818
+two_byte/42/operand-false caught claim rung tested by full-discharge W0818
+two_byte/43/operand-not caught claim rung tested by full-discharge W0818
+two_byte/44/operand-true caught netlist rung tested discharge ok
+two_byte/45/operand-false caught claim rung tested by full-discharge W0818
+two_byte/46/dual caught claim rung tested by full-discharge W0818
+two_byte/47/callee caught claim rung tested by full-discharge W0818
+two_byte/48/literal caught claim rung tested by full-discharge W0818
+two_byte/49/literal caught claim rung tested by full-discharge W0818
+two_byte/50/literal caught claim rung tested by full-discharge W0818
+two_byte/51/literal caught claim rung tested by full-discharge W0818
+two_byte/52/dual caught claim rung tested by full-discharge W0818
+two_byte/53/index caught claim rung tested by full-discharge W0818
+two_byte/54/bool caught claim rung tested by full-discharge W0818
+add5/0/dual caught netlist rung tested discharge ok
+add5/1/dual caught netlist rung tested discharge ok
+add5/2/param caught netlist rung tested discharge ok
+add5/3/param caught netlist rung tested discharge ok
+jcn_any/0/dual caught netlist rung tested discharge ok
+jcn_any/1/operand-not caught netlist rung tested discharge ok
+jcn_any/2/operand-true caught netlist rung tested discharge ok
+jcn_any/3/operand-false caught netlist rung tested discharge ok
+jcn_any/4/operand-not caught netlist rung tested discharge ok
+jcn_any/5/operand-true caught netlist rung tested discharge ok
+jcn_any/6/operand-false caught netlist rung tested discharge ok
+jcn_any/7/dual caught netlist rung tested discharge ok
+jcn_any/8/operand-not caught netlist rung tested discharge ok
+jcn_any/9/operand-true caught netlist rung tested discharge ok
+jcn_any/10/operand-false caught netlist rung tested discharge ok
+jcn_any/11/operand-not caught netlist rung tested discharge ok
+jcn_any/12/operand-true caught netlist rung tested discharge ok
+jcn_any/13/operand-false caught netlist rung tested discharge ok
+jcn_any/14/dual caught netlist rung tested discharge ok
+jcn_any/15/operand-not caught netlist rung tested discharge ok
+jcn_any/16/operand-true caught netlist rung tested discharge ok
+jcn_any/17/operand-false caught netlist rung tested discharge ok
+jcn_any/18/operand-not caught netlist rung tested discharge ok
+jcn_any/19/operand-true caught netlist rung tested discharge ok
+jcn_any/20/operand-false caught netlist rung tested discharge ok
+jcn_any/21/index caught netlist rung tested discharge ok
+jcn_any/22/index caught netlist rung tested discharge ok
+jcn_any/23/param caught netlist rung tested discharge ok
+jcn_any/24/dual caught netlist rung tested discharge ok
+jcn_any/25/param caught netlist rung tested discharge ok
+jcn_any/26/literal caught netlist rung tested discharge ok
+jcn_any/27/literal caught netlist rung tested discharge ok
+jcn_any/28/literal caught netlist rung tested discharge ok
+jcn_any/29/literal caught netlist rung tested discharge ok
+jcn_any/30/dual caught netlist rung tested discharge ok
+jcn_any/31/operand-not caught netlist rung tested discharge ok
+jcn_any/32/operand-true caught netlist rung tested discharge ok
+jcn_any/33/operand-false caught netlist rung tested discharge ok
+jcn_any/34/operand-not caught netlist rung tested discharge ok
+jcn_any/35/operand-true caught netlist rung tested discharge ok
+jcn_any/36/operand-false caught netlist rung tested discharge ok
+jcn_any/37/index caught netlist rung tested discharge ok
+jcn_any/38/index caught netlist rung tested discharge ok
+jcn_any/39/param caught netlist rung tested discharge ok
+jcn_any/40/param caught netlist rung tested discharge ok
+jcn_any/41/dual caught netlist rung tested discharge ok
+jcn_any/42/operand-not caught netlist rung tested discharge ok
+jcn_any/43/operand-true caught netlist rung tested discharge ok
+jcn_any/44/operand-false caught netlist rung tested discharge ok
+jcn_any/45/operand-not caught netlist rung tested discharge ok
+jcn_any/46/operand-true caught netlist rung tested discharge ok
+jcn_any/47/operand-false caught netlist rung tested discharge ok
+jcn_any/48/index caught netlist rung tested discharge ok
+jcn_any/49/param caught netlist rung tested discharge ok
+jcn_any/50/param caught netlist rung tested discharge ok
+jcn_taken/9/swap-args ill-typed W0301
+jcn_taken/15/callee equivalent sat-equal rung checked
+jcn_taken/17/swap-args ill-typed W0301
+isa_pc/26/callee equivalent sat-equal rung checked
+isa_pc/28/swap-args ill-typed W0301
+isa_pc/54/window ill-typed W0301
+isa_acc/43/callee equivalent sat-equal rung checked
+isa_acc/328/callee equivalent sat-equal rung checked
+isa_acc/616/swap-args equivalent sat-equal rung checked
+isa_acc/617/swap-args ill-typed W0301
+isa_acc/634/callee equivalent sat-equal rung checked
+isa_acc/923/callee equivalent sat-equal rung checked
+isa_acc/925/swap-args ill-typed W0301
+isa_acc/942/callee equivalent sat-equal rung checked
+isa_acc/1328/swap-args equivalent sat-equal rung checked
+isa_acc/1421/window ill-typed W0301
+isa_cy/21/swap-args equivalent sat-equal rung checked
+isa_cy/22/swap-args ill-typed W0301
+isa_cy/39/callee equivalent sat-equal rung checked
+isa_cy/329/callee equivalent sat-equal rung checked
+isa_cy/331/swap-args ill-typed W0301
+isa_cy/348/callee equivalent sat-equal rung checked
+isa_r0/91/window ill-typed W0301
+isa_r1/91/window ill-typed W0301
+isa_r2/91/window ill-typed W0301
+isa_r3/91/window ill-typed W0301
+isa_r4/91/window ill-typed W0301
+isa_r5/91/window ill-typed W0301
+isa_r6/91/window ill-typed W0301
+isa_r7/91/window ill-typed W0301
+isa_r8/91/window ill-typed W0301
+isa_r9/91/window ill-typed W0301
+isa_r10/91/window ill-typed W0301
+isa_r11/91/window ill-typed W0301
+isa_r12/91/window ill-typed W0301
+isa_r13/91/window ill-typed W0301
+isa_r14/91/window ill-typed W0301
+isa_r15/91/window ill-typed W0301
+isa_stack2/33/operand-false equivalent inv-equal rung checked under inv=isa_inv
+isa_stack2/38/literal equivalent inv-equal rung checked under inv=isa_inv
 isa_step/0/swap-args ill-typed W0301
 isa_step/1/swap-args ill-typed W0301
 isa_step/2/swap-args ill-typed W0301
 isa_step/18/swap-args ill-typed W0301
 isa_step/21/swap-args ill-typed W0301
 isa_step/22/swap-args ill-typed W0301
-isa_step/23/swap-args ill-typed W0301
-isa_step/24/swap-args ill-typed W0301
-isa_step/25/swap-args ill-typed W0301
 isa_step/26/swap-args ill-typed W0301
-isa_step/27/swap-args ill-typed W0301
-isa_step/28/swap-args ill-typed W0301
-isa_step/29/swap-args ill-typed W0301
-isa_step/30/swap-args ill-typed W0301
-isa_step/31/swap-args ill-typed W0301
-isa_step/32/swap-args ill-typed W0301
-isa_step/33/swap-args ill-typed W0301
-isa_step/34/swap-args ill-typed W0301
-isa_step/35/swap-args ill-typed W0301
-isa_step/36/swap-args ill-typed W0301
-isa_step/37/swap-args ill-typed W0301
-isa_step/38/swap-args ill-typed W0301
-isa_step/39/swap-args ill-typed W0301
-isa_step/40/swap-args ill-typed W0301
-isa_step/41/swap-args ill-typed W0301
-isa_step/42/swap-args ill-typed W0301
 isa_step/43/swap-args ill-typed W0301
-isa_step/44/swap-args ill-typed W0301
 isa_step/45/swap-args ill-typed W0301
-isa_step/46/swap-args ill-typed W0301
+isa_step/62/swap-args ill-typed W0301
+isa_step/79/swap-args ill-typed W0301
+isa_step/96/swap-args ill-typed W0301
+isa_step/113/swap-args ill-typed W0301
+isa_step/130/swap-args ill-typed W0301
+isa_step/147/swap-args ill-typed W0301
+isa_step/164/swap-args ill-typed W0301
+isa_step/181/swap-args ill-typed W0301
+isa_step/198/swap-args ill-typed W0301
+isa_step/215/swap-args ill-typed W0301
+isa_step/232/swap-args ill-typed W0301
+isa_step/249/swap-args ill-typed W0301
+isa_step/266/swap-args ill-typed W0301
+isa_step/283/swap-args ill-typed W0301
+isa_step/300/swap-args ill-typed W0301
+isa_step/317/swap-args ill-typed W0301
+isa_step/321/swap-args ill-typed W0301
+isa_step/325/swap-args ill-typed W0301
+isa_step/329/swap-args ill-typed W0301
+isa_step/330/swap-args ill-typed W0301
+isa_step/332/swap-args ill-typed W0301

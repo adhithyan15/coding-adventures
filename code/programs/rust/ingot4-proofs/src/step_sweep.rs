@@ -1,36 +1,67 @@
 //! # The mutation sweep of the Ingot-4 `step` model: `receipts/step-mutation.txt`
 //!
 //! `mutation.rs` asks, of every single-gate edit of the **netlist**, whether a claim notices.
-//! This module asks the same of every single edit of the **specification**: the Warrant ISA
-//! machine `isa_step` of `code/specs/hardware/ingot4-isa.warrant` (VER04y section 13,
-//! slice 9). A specification edit that nothing notices is a rule of the instruction set that
-//! no evidence constrains.
+//! This module asks the same of every edit of a fixed **catalogue** of single edits of the
+//! **specification**: the Warrant ISA machine `isa_step` of
+//! `code/specs/hardware/ingot4-isa.warrant` (VER04y section 13, slice 9). A specification edit
+//! that nothing notices is a rule of the instruction set that no evidence constrains. The
+//! catalogue is what is swept; it is not every possible specification fault.
 //!
 //! ## What an edit is
 //!
-//! One small change to the text of a model that `isa_step` reaches: `==` for `!=`, `+` for
-//! `-`, a negated or stuck condition, exchanged branches or arguments, one flipped literal
-//! bit, a neighbouring register, and so on ([`edits`] is the whole catalogue). The edits are
-//! a pure function of the document, in document order.
+//! One small change to the text of a model that `isa_step` reaches. The edits are a pure
+//! function of the document, in document order ([`edits`]):
+//!
+//! | operator | change |
+//! |---|---|
+//! | `dual` | `==`/`!=`, `and`/`or`, `+`/`-` exchanged, both operands parenthesised |
+//! | `negate`, `stuck-true`, `stuck-false` | the condition of an `if` |
+//! | `operand-not`, `operand-true`, `operand-false` | each operand of an `and` or an `or` |
+//! | `drop-not`, `bool` | a `not` removed, a Boolean literal flipped |
+//! | `literal`, `index`, `window` | one bit of a constant, a `bit` index, an `extract` window |
+//! | `swap-args` | two adjacent arguments of a call exchanged |
+//! | `param`, `field` | a parameter or field replaced by every other one in scope of its type |
+//! | `callee` | a call to a model replaced by a call to every other model of its signature |
+//!
+//! Three rules keep the catalogue honest. An exchange of the branches of an `if` is the same
+//! function as negating its condition, so only `negate` is an edit. A `callee` replacement that
+//! would make a model call itself is not a model, so it is not an edit. A `match`, a list or a
+//! quantifier in a reached model is an **error**, not a subtree silently left unedited.
+//!
+//! The `dual` edit is made on the tree, not on the text: `((a) or (b))` cannot re-associate
+//! with its neighbours as a bare `or` in the middle of `x and y or z` would.
 //!
 //! ## How each edit is classified
 //!
 //! ```text
-//!   edit --> parse and check ----- refused ------------------------------> ill-typed
-//!              |
+//!   edit --> parse and check -- refused with W0301 -------------------> ill-typed
+//!              |               (any other refusal) ------------------> SURVIVOR
 //!        miter: step(s, e) != step'(s, e)          (bit-blast both over the same variables)
-//!              |-- UNSAT (DRAT checked) -----------------------> equivalent: sat-equal
-//!              |-- UNSAT where isa_inv(s) ---------------------> equivalent: inv-equal
-//!              |-- UNSAT also where e is what `ext` produces --> equivalent: ext-equal
-//!              |-- budget ran out -----------------------------> SURVIVOR
+//!              |-- UNSAT (DRAT checked), plain / under isa_inv(s) /
+//!              |   and e is what `ext` produces ----- discharge the edited document IN FULL
+//!              |        |-- accepted ------> equivalent: sat-equal / inv-equal / ext-equal
+//!              |        |-- W0818 ---------> caught: claim  (the claim sees more than `step`)
+//!              |        `-- any other code --> SURVIVOR
+//!              |-- budget ran out ----------------------------------> SURVIVOR
 //!              `-- SAT: a witness (s, e), confirmed by the evaluator
-//!                      |-- the edited document's own claim fails there  --> caught: claim
-//!                      |-- the CPU netlist, run from s, disagrees       --> caught: netlist
-//!                      `-- neither                                      --> SURVIVOR
+//!                      |-- the edited claim fails at that point ----> caught: claim
+//!                      `-- otherwise discharge the edited document IN FULL
+//!                               |-- W0818 -------------------------> caught: claim
+//!                               |-- else, the CPU netlist run from s disagrees
+//!                               |         (the line records what the discharge said)
+//!                               |                                    -> caught: netlist
+//!                               `-- anything else -----------------> SURVIVOR
 //! ```
 //!
 //! A **survivor** is a failure of the sweep: an edit that is neither caught nor shown
 //! equivalent. A budget that runs out is a survivor, never a catch.
+//!
+//! ### Why the discharge is consulted for equivalent edits
+//!
+//! Equivalence is judged on `isa_step` alone, but shared models also feed `done1` and
+//! `fetch_only`, which are part of the micro-architecture and of the claim. So an edit of
+//! `two_byte` can leave `isa_step` unchanged as a function and still break the claim. Such an
+//! edit is caught, not equivalent.
 //!
 //! ### Why the three certificates
 //!
@@ -43,19 +74,21 @@
 //! `two_byte` in the last assumption is the **original** document's, so an edit of `two_byte`
 //! cannot widen its own excuse.
 //!
-//! ## Why there are two refuters
+//! ## Why there is a netlist refuter
 //!
 //! The claim of the document is that a clock-per-byte micro-architecture refines the ISA
-//! machine. Most edits of an ISA rule break it. But the two machines **share** model text
-//! (`hi`, `lo`, `carry_bit`, `add5`, `jcn_any`, `two_byte`): an edit there changes both
-//! sides, and the claim can still hold. Those edits are refuted by the CPU **netlist**, which
+//! machine. The two machines **share** model text (`hi`, `lo`, `carry_bit`, `add5`,
+//! `jcn_any`, `two_byte`): an edit there changes both sides, and for some such edits the claim
+//! still holds, as the full discharge shows. Those are refuted by the CPU **netlist**, which
 //! shares no text with the document: the witness state is loaded into its flip-flops, it is
 //! clocked through the instruction, and what it holds afterwards is compared with what the
 //! edited model says. Before that comparison counts, the netlist must agree with the
 //! **unedited** model at the same point; if it does not, the harness is wrong and the sweep
 //! stops with an error.
 //!
-//! Both refutations are concrete runs of one point, so neither trusts a solver.
+//! A netlist catch is therefore a comparison at **one point** on `hnl-aig`'s `step64`: rung
+//! `tested`, not the Warrant engine. So is a claim catch at one point. A full-discharge
+//! `W0818` is also reported as a concrete confirmed witness, so it carries `tested` too.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
@@ -65,10 +98,11 @@ use bit_blaster::bv::BitVec;
 use bit_blaster::tseitin::Tseitin;
 use cdcl_sat::Cnf;
 use coding_adventures_sha256::sha256_hex;
-use coding_adventures_warrant_grammar::checker::{CheckedWarrantModule, FlatLeaf};
+use coding_adventures_warrant_grammar::checker::{CheckedWarrantModule, FlatLeaf, Type};
 use coding_adventures_warrant_grammar::codegen::EvalValue;
 use coding_adventures_warrant_grammar::parser::{
-    BinaryOp, Declaration, Expression, Literal, ModelDecl, UnaryOp, WarrantFile, Width,
+    BinaryOp, Declaration, Expression, Literal, ModelDecl, QualifiedName, TypeExpr, UnaryOp,
+    WarrantFile, Width,
 };
 use hnl_aig::CutAig;
 use hw_proof::solve::{judge, solve_cnf, Judged};
@@ -92,11 +126,18 @@ pub const MAX_EDITS: usize = 8_192;
 pub const MAX_CONFLICTS: u64 = 10_000;
 /// AND nodes of one miter (both copies of `step`). Over it, the edit is a survivor.
 pub const MAX_ANDS: usize = 200_000;
-/// Every this-many-th claim-caught edit is also run through the full discharge engine.
+/// Every this-many-th edit refuted at one point is also run through the full discharge engine.
 pub const ENGINE_STRIDE: usize = 64;
 
 const ISA: &str = "Ingot4Isa";
 const CLAIM: &str = "step";
+/// The one front-end code that means "not a model": a type error. Any other refusal of an
+/// edited document is a survivor, so a parse error or a budget cannot pass for one.
+const ILL_TYPED: &str = "W0301";
+/// The discharge code of a refuted claim.
+const REFUTED: &str = "W0818";
+/// The receipt's name of a catch the full discharge made.
+const FULL_DISCHARGE: &str = "full-discharge";
 
 /// The work one miter may use. The sweep runs under [`Budget::default`]; a test starves it to
 /// see that an edit with no verdict is a survivor.
@@ -179,14 +220,26 @@ fn children<'e, 'a>(e: &'e Expression<'a>) -> Vec<&'e Expression<'a>> {
     }
 }
 
-/// The record fields of the document: record name to `(field, type text)`.
-type Fields = BTreeMap<String, Vec<(String, String)>>;
+/// The record fields of the document: record name to `(field, type)`.
+type Records = BTreeMap<String, Vec<(String, Type)>>;
+
+/// A model the `callee` edit can name: its parameter types and its result type.
+struct Signature {
+    name: String,
+    params: Vec<Type>,
+    result: Type,
+    /// The models it calls, directly or not, itself included.
+    reaches: BTreeSet<String>,
+}
 
 struct Catalogue<'s> {
     source: &'s str,
-    fields: Fields,
-    /// The record of each parameter of the model being walked.
-    params: BTreeMap<String, String>,
+    records: Records,
+    /// Every model of the document, in declaration order.
+    signatures: Vec<Signature>,
+    /// Everything of the model being walked that a reference can name, with its type: each
+    /// parameter, and each field of a record parameter.
+    atoms: Vec<(String, Type)>,
     model: String,
     n: usize,
     out: Vec<Edit>,
@@ -227,60 +280,110 @@ impl Catalogue<'_> {
         Ok(())
     }
 
-    /// The dual of the operator written between the two operands.
+    /// The dual operator, written over the two operands **as trees**: both are parenthesised,
+    /// and so is the whole, so no neighbouring operator can take an operand away.
     fn binary(
         &mut self,
         op: BinaryOp,
         left: &Expression<'_>,
         right: &Expression<'_>,
+        whole: (usize, usize),
     ) -> Result<(), String> {
-        let (from, to) = match op {
-            BinaryOp::Eq => ("==", "!="),
-            BinaryOp::NotEq => ("!=", "=="),
-            BinaryOp::And => ("and", "or"),
-            BinaryOp::Or => ("or", "and"),
-            BinaryOp::Add => ("+", "-"),
-            BinaryOp::Sub => ("-", "+"),
+        let to = match op {
+            BinaryOp::Eq => "!=",
+            BinaryOp::NotEq => "==",
+            BinaryOp::And => "or",
+            BinaryOp::Or => "and",
+            BinaryOp::Add => "-",
+            BinaryOp::Sub => "+",
             // No other operator exists on hardware values.
             _ => return Ok(()),
         };
-        let gap = (span(left).1, span(right).0);
-        let between = self.text(gap)?;
-        let at = between
-            .find(from)
-            .ok_or_else(|| format!("`{from}` is not between its operands in `{}`", self.model))?;
-        let lo = gap.0 + at;
-        self.one("dual", (lo, lo + from.len()), to);
+        let (l, r) = (self.text(span(left))?, self.text(span(right))?);
+        self.one("dual", whole, format!("(({l}) {to} ({r}))"));
         Ok(())
     }
 
-    /// Another field of the same type, the next one in declaration order.
-    fn neighbour(&mut self, segments: &[&str], s: (usize, usize)) {
-        let [base, field] = segments else { return };
-        let Some(fields) = self.params.get(*base).and_then(|r| self.fields.get(r)) else {
-            return;
-        };
-        let Some(at) = fields.iter().position(|(n, _)| n == field) else {
-            return;
-        };
-        let ty = &fields[at].1;
-        let next = (1..fields.len())
-            .map(|k| &fields[(at + k) % fields.len()])
-            .find(|(_, t)| t == ty);
-        if let Some((name, _)) = next {
-            let text = format!("{base}.{name}");
-            self.one("field", s, text);
+    /// Each operand of `and` / `or` negated, stuck true and stuck false.
+    fn operands(&mut self, operand: &Expression<'_>) -> Result<(), String> {
+        let at = span(operand);
+        let text = self.text(at)?;
+        self.one("operand-not", at, format!("(not ({text}))"));
+        for (operator, value) in [("operand-true", "true"), ("operand-false", "false")] {
+            if text != value {
+                self.one(operator, at, value);
+            }
         }
+        Ok(())
+    }
+
+    /// A reference to a parameter or a field, replaced by each other one of the same type.
+    fn replaced(&mut self, segments: &[&str], s: (usize, usize)) {
+        let name = segments.join(".");
+        let Some(ty) = self
+            .atoms
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, t)| t.clone())
+        else {
+            return;
+        };
+        let operator = if segments.len() == 1 {
+            "param"
+        } else {
+            "field"
+        };
+        let others: Vec<String> = self
+            .atoms
+            .iter()
+            .filter(|(n, t)| *n != name && *t == ty)
+            .map(|(n, _)| n.clone())
+            .collect();
+        for other in others {
+            self.one(operator, s, other);
+        }
+    }
+
+    /// A call to a model, made a call to each other model of the same signature. One that
+    /// would reach back to the model being edited is recursion, which is not a model.
+    fn callee(&mut self, name: &QualifiedName<'_>) -> Result<(), String> {
+        let [called] = name.segments.as_slice() else {
+            return Ok(());
+        };
+        let Some(sig) = self.signatures.iter().find(|s| s.name == *called) else {
+            return Ok(());
+        };
+        let others: Vec<String> = self
+            .signatures
+            .iter()
+            .filter(|o| o.name != sig.name && o.params == sig.params && o.result == sig.result)
+            .filter(|o| !o.reaches.contains(&self.model))
+            .map(|o| o.name.clone())
+            .collect();
+        if others.is_empty() {
+            return Ok(());
+        }
+        if self.text(name.span)? != *called {
+            return Err(format!(
+                "the name of a call in `{}` has no span",
+                self.model
+            ));
+        }
+        for other in others {
+            self.one("callee", name.span, other);
+        }
+        Ok(())
     }
 
     fn reference(
         &mut self,
-        segments: &[&str],
+        name: &QualifiedName<'_>,
         widths: &[Width<'_>],
-        args: &[Expression<'_>],
+        args: Option<&[Expression<'_>]>,
         s: (usize, usize),
     ) -> Result<(), String> {
-        let name = segments.join(".");
+        let segments = name.segments.as_slice();
+        let called = segments.join(".");
         let number = |e: &Expression<'_>| match e {
             Expression::Literal {
                 lit: Literal::U64(v) | Literal::Int(v),
@@ -292,7 +395,7 @@ impl Catalogue<'_> {
             } => Some(u64::from(*v)),
             _ => None,
         };
-        match (name.as_str(), widths, args) {
+        match (called.as_str(), widths, args.unwrap_or(&[])) {
             // `bits<W>(n)`: each bit of the constant flipped on its own.
             ("bits", [Width::Literal(w)], [a]) => {
                 if let Some(v) = number(a) {
@@ -321,11 +424,12 @@ impl Catalogue<'_> {
                 }
                 self.one("window", head, format!("extract<{},{}>", h + 1, l + 1));
             }
-            _ => {
-                if args.is_empty() {
-                    self.neighbour(segments, s);
+            (_, _, list) => {
+                if args.is_none() {
+                    self.replaced(segments, s);
                 } else {
-                    for pair in args.windows(2) {
+                    self.callee(name)?;
+                    for pair in list.windows(2) {
                         self.exchange("swap-args", span(&pair[0]), span(&pair[1]))?;
                     }
                 }
@@ -336,22 +440,25 @@ impl Catalogue<'_> {
 
     fn walk(&mut self, e: &Expression<'_>) -> Result<(), String> {
         match e {
-            Expression::Conditional {
-                condition,
-                then_branch,
-                else_branch,
-                ..
-            } => {
+            Expression::Conditional { condition, .. } => {
                 let c = span(condition);
                 let text = self.text(c)?;
                 self.one("negate", c, format!("not ({text})"));
                 self.one("stuck-true", c, "true");
                 self.one("stuck-false", c, "false");
-                self.exchange("swap-branches", span(then_branch), span(else_branch))?;
             }
             Expression::Binary {
-                op, left, right, ..
-            } => self.binary(*op, left, right)?,
+                op,
+                left,
+                right,
+                span: s,
+            } => {
+                self.binary(*op, left, right, *s)?;
+                if matches!(op, BinaryOp::And | BinaryOp::Or) {
+                    self.operands(left)?;
+                    self.operands(right)?;
+                }
+            }
             Expression::Unary {
                 op: UnaryOp::Not,
                 operand,
@@ -370,12 +477,18 @@ impl Catalogue<'_> {
                 args,
                 span: s,
             } => {
-                let args = args.as_deref().unwrap_or(&[]);
-                self.reference(&name.segments, widths, args, *s)?;
-                // The literal of `bits<W>(n)` and the index of `bit` are handled above.
+                self.reference(name, widths, args.as_deref(), *s)?;
+                // The literal of `bits<W>(n)` is handled above.
                 if matches!(name.segments.as_slice(), ["bits"]) {
                     return Ok(());
                 }
+            }
+            // The catalogue has no edit of these: refusing is better than skipping them.
+            Expression::Match { .. } | Expression::List { .. } | Expression::Quantified { .. } => {
+                return Err(format!(
+                    "`{}` has a `match`, a list or a quantifier, which the catalogue does not edit",
+                    self.model
+                ));
             }
             _ => {}
         }
@@ -396,51 +509,74 @@ fn model_map<'f, 'a>(file: &'f WarrantFile<'a>) -> BTreeMap<&'a str, &'f ModelDe
         .collect()
 }
 
-/// The text of a type, as far as two field types need comparing.
-fn type_text(t: &impl std::fmt::Debug) -> String {
-    // Spans are part of the debug form; drop them so equal types print equally.
-    let s = format!("{t:?}");
-    s.split("span:").next().unwrap_or_default().to_string()
+/// The type a record field is declared with, resolved through the document's type aliases.
+fn field_type(t: &TypeExpr<'_>, aliases: &BTreeMap<String, Type>) -> Result<Type, String> {
+    Ok(match t {
+        TypeExpr::Bits { width, .. } => Type::Bits(*width),
+        TypeExpr::Named { name: "Bool", .. } => Type::Bool,
+        TypeExpr::Named { name, .. } => aliases
+            .get(*name)
+            .cloned()
+            .unwrap_or_else(|| Type::Adt((*name).to_string())),
+        other => return Err(format!("a record field of an unexpected type: {other:?}")),
+    })
+}
+
+/// The models `root` calls, directly or not, itself included.
+fn reach(root: &str, models: &BTreeMap<&str, &ModelDecl<'_>>) -> BTreeSet<String> {
+    let names: HashSet<&str> = models.keys().copied().collect();
+    let mut reached = BTreeSet::new();
+    let mut todo = vec![root.to_string()];
+    while let Some(n) = todo.pop() {
+        if !reached.insert(n.clone()) {
+            continue;
+        }
+        if let Some(body) = models.get(n.as_str()).and_then(|m| m.body.as_ref()) {
+            let mut out = BTreeSet::new();
+            body.mentioned_names(&names, &mut out);
+            todo.extend(out);
+        }
+    }
+    reached
 }
 
 /// Every edit of the models `root` reaches, in document order.
 pub fn edits(source: &str, root: &str) -> Result<Vec<Edit>, String> {
-    let found = with_document(source.as_bytes(), |file, _| {
+    let found = with_document(source.as_bytes(), |file, checked| {
         let models = model_map(file);
         if !models.contains_key(root) {
             return Err(format!("the document has no model `{root}`"));
         }
-        let names: HashSet<&str> = models.keys().copied().collect();
-        let mut reached = BTreeSet::new();
-        let mut todo = vec![root.to_string()];
-        while let Some(n) = todo.pop() {
-            if !reached.insert(n.clone()) {
-                continue;
-            }
-            if let Some(body) = models.get(n.as_str()).and_then(|m| m.body.as_ref()) {
-                let mut out = BTreeSet::new();
-                body.mentioned_names(&names, &mut out);
-                todo.extend(out);
+        let reached = reach(root, &models);
+        let mut records = Records::new();
+        for d in &file.declarations {
+            if let Declaration::Record(r) = d {
+                let fields = r.fields.iter().map(|f| {
+                    let ty = field_type(&f.ty, &checked.type_aliases)?;
+                    Ok::<_, String>((f.name.to_string(), ty))
+                });
+                records.insert(r.name.to_string(), fields.collect::<Result<_, _>>()?);
             }
         }
-        let fields: Fields = file
+        let signatures = file
             .declarations
             .iter()
             .filter_map(|d| match d {
-                Declaration::Record(r) => Some((
-                    r.name.to_string(),
-                    r.fields
-                        .iter()
-                        .map(|f| (f.name.to_string(), type_text(&f.ty)))
-                        .collect(),
-                )),
+                Declaration::Model(m) => checked.models.get(m.name),
                 _ => None,
+            })
+            .map(|m| Signature {
+                name: m.name.clone(),
+                params: m.params.iter().map(|(_, t)| t.clone()).collect(),
+                result: m.target_type.clone(),
+                reaches: reach(&m.name, &models),
             })
             .collect();
         let mut c = Catalogue {
             source,
-            fields,
-            params: BTreeMap::new(),
+            records,
+            signatures,
+            atoms: Vec::new(),
             model: String::new(),
             n: 0,
             out: Vec::new(),
@@ -453,15 +589,16 @@ pub fn edits(source: &str, root: &str) -> Result<Vec<Edit>, String> {
             };
             c.model = m.name.to_string();
             c.n = 0;
-            c.params = m
-                .params
-                .iter()
-                .filter_map(|p| {
-                    let text = format!("{:?}", p.param_type);
-                    let record = c.fields.keys().find(|r| text.contains(&format!("\"{r}\"")));
-                    record.map(|r| (p.name.to_string(), r.clone()))
-                })
-                .collect();
+            c.atoms = Vec::new();
+            let params = checked.models.get(m.name).map(|m| m.params.as_slice());
+            for (name, ty) in params.unwrap_or(&[]) {
+                c.atoms.push((name.clone(), ty.clone()));
+                if let Type::Adt(record) = ty {
+                    for (field, ty) in c.records.get(record).into_iter().flatten() {
+                        c.atoms.push((format!("{name}.{field}"), ty.clone()));
+                    }
+                }
+            }
             c.walk(body)?;
             if c.out.len() > MAX_EDITS {
                 return Err(format!("more than {MAX_EDITS} edits"));
@@ -806,6 +943,37 @@ impl Refuter for NetlistRefuter<'_> {
     }
 }
 
+// ------------------------------------------------------------------ the discharge --
+
+/// The claim in full: every obligation of the edited document, solved and checked. It is
+/// injected, so a test can reach the outcomes a sound engine never gives.
+pub trait Discharge {
+    /// `"ok"` when the claim is accepted, else the diagnostic code.
+    fn code(&self, document: &str) -> String;
+}
+
+/// [`discharge_document`] with its default budgets.
+pub struct FullDischarge;
+
+impl Discharge for FullDischarge {
+    fn code(&self, document: &str) -> String {
+        match discharge_document(document.as_bytes(), CLAIM, &DischargeLimits::default()) {
+            Ok(_) => "ok".to_string(),
+            Err(d) => d.code,
+        }
+    }
+}
+
+/// What may refute an edit, in the order the flow of the module header asks them.
+pub struct Engines<'e> {
+    /// The claim run at the one witness point.
+    pub replay: &'e [&'e dyn Refuter],
+    /// The claim in full.
+    pub discharge: &'e dyn Discharge,
+    /// The CPU netlist at the witness point, asked only when no claim refutation was found.
+    pub netlist: &'e [&'e dyn Refuter],
+}
+
 // --------------------------------------------------------------------- the sweep --
 
 /// What became of one edit.
@@ -815,8 +983,12 @@ pub enum Outcome {
     IllTyped(String),
     /// Equivalent, with a DRAT-checked certificate.
     Equivalent(Certificate),
-    /// Refuted at a confirmed witness by the named refuter.
+    /// Refuted at a confirmed witness: `claim` (the claim run at the one point),
+    /// `full-discharge` (the claim solved in full), or the name of a replay refuter.
     Caught(&'static str),
+    /// Refuted at one point by the CPU netlist, and by no claim refutation; holds what the
+    /// full discharge of the edited document said (`ok`: the claim accepts the edit).
+    Netlist(String),
     /// Neither caught nor shown equivalent: a failure.
     Survivor(String),
 }
@@ -868,18 +1040,31 @@ fn witness_of(model: &[bool]) -> Result<Witness, String> {
     })
 }
 
+/// An edit the miter shows equivalent is still an edit of the document: the claim has models
+/// (`done1`, `fetch_only`) that the miter of `isa_step` does not see.
+fn equivalent(certificate: Certificate, discharge: &str) -> Outcome {
+    match discharge {
+        "ok" => Outcome::Equivalent(certificate),
+        REFUTED => Outcome::Caught(FULL_DISCHARGE),
+        code => Outcome::Survivor(format!(
+            "{} by the miter, and the discharge gives {code}",
+            certificate.form()
+        )),
+    }
+}
+
 /// Classify one edit of `source`.
 pub fn judge_edit(
     source: &str,
     edit: &Edit,
-    refuters: &[&dyn Refuter],
+    engines: &Engines<'_>,
     budget: Budget,
 ) -> Result<Outcome, String> {
     let text = apply(source, edit)?;
     let run = with_document(source.as_bytes(), |file, checked| {
         let inner = with_document(text.as_bytes(), |edited, echecked| {
             let found = match miter((file, checked), (edited, echecked), budget)? {
-                Miter::Equal(c) => return Ok(Outcome::Equivalent(c)),
+                Miter::Equal(c) => return Ok(equivalent(c, &engines.discharge.code(&text))),
                 Miter::NoVerdict(why) => return Ok(Outcome::Survivor(why)),
                 Miter::Differs(model) => model,
             };
@@ -891,20 +1076,33 @@ pub fn judge_edit(
                     "the evaluator does not confirm the solver's witness".to_string(),
                 ));
             }
-            for r in refuters {
+            for r in engines.replay {
                 if r.refutes(edited, echecked, &w)? {
                     return Ok(Outcome::Caught(r.name()));
                 }
             }
+            let code = engines.discharge.code(&text);
+            if code == REFUTED {
+                return Ok(Outcome::Caught(FULL_DISCHARGE));
+            }
+            for r in engines.netlist {
+                if r.refutes(edited, echecked, &w)? {
+                    return Ok(Outcome::Netlist(code));
+                }
+            }
             Ok(Outcome::Survivor(format!(
-                "differs at b1={:#04x} b2={:#04x} and nothing refutes it",
+                "differs at b1={:#04x} b2={:#04x}, the discharge gives {code} and nothing refutes it",
                 w.b1, w.b2
             )))
         });
         match inner {
             Ok(r) => r,
             // The parser or the checker refused the edited text.
-            Err(d) => Ok(Outcome::IllTyped(d.code)),
+            Err(d) if d.code == ILL_TYPED => Ok(Outcome::IllTyped(d.code)),
+            Err(d) => Ok(Outcome::Survivor(format!(
+                "the front end refuses with {}",
+                d.code
+            ))),
         }
     });
     run.map_err(|d| d.to_string())?
@@ -919,7 +1117,7 @@ pub struct Report {
     pub netlist: String,
     /// One per edit, in catalogue order.
     pub results: Vec<EditResult>,
-    /// `(edit, code)` for each sampled claim-caught edit run through `discharge_document`.
+    /// `(edit, code)` for each sampled edit refuted at one point, run through the discharge.
     pub engine: Vec<(String, String)>,
 }
 
@@ -930,7 +1128,7 @@ impl Report {
     }
 
     /// The edits that fail the sweep: survivors, and sampled claim catches the full engine
-    /// did not refuse.
+    /// did not refute with exactly `W0818`.
     pub fn failures(&self) -> Vec<String> {
         let mut out: Vec<String> = self
             .results
@@ -943,39 +1141,60 @@ impl Report {
         out.extend(
             self.engine
                 .iter()
-                .filter(|(_, code)| code == "ok")
-                .map(|(id, _)| format!("{id}: the full discharge accepts a claim-caught edit")),
+                .filter(|(_, code)| code != REFUTED)
+                .map(|(id, code)| {
+                    format!("{id}: the discharge of a claim-caught edit gives {code}")
+                }),
         );
         out
     }
 
+    /// One line of the table. A catch names its rung; an equivalence that leans on the
+    /// invariant names it, as `mutation.rs` does.
     fn line(r: &EditResult) -> String {
         match &r.outcome {
             Outcome::IllTyped(c) => format!("{} ill-typed {c}", r.id),
-            Outcome::Equivalent(c) => format!("{} equivalent {} rung checked", r.id, c.form()),
-            Outcome::Caught(by) => format!("{} caught {by}", r.id),
+            Outcome::Equivalent(c) => {
+                let under = match c {
+                    Certificate::SatEqual => "",
+                    Certificate::InvEqual | Certificate::ExtEqual => " under inv=isa_inv",
+                };
+                format!("{} equivalent {} rung checked{under}", r.id, c.form())
+            }
+            Outcome::Caught(FULL_DISCHARGE) => {
+                format!(
+                    "{} caught claim rung tested by full-discharge {REFUTED}",
+                    r.id
+                )
+            }
+            Outcome::Netlist(code) => {
+                format!("{} caught netlist rung tested discharge {code}", r.id)
+            }
+            Outcome::Caught(by) => format!("{} caught {by} rung tested", r.id),
             Outcome::Survivor(why) => format!("{} survivor {}", r.id, why.replace(' ', "_")),
         }
     }
 
     /// The receipt: totals, a digest of the whole per-edit table, and a line for every edit
-    /// that is not a plain claim catch.
+    /// that is not a claim catch at one point.
     pub fn render(&self) -> String {
         let caught = |by| self.count(|o| matches!(o, Outcome::Caught(b) if *b == by));
         let equal = |c| self.count(|o| matches!(o, Outcome::Equivalent(x) if *x == c));
         let table: String = self.results.iter().map(|r| Self::line(r) + "\n").collect();
         let ill = self.count(|o| matches!(o, Outcome::IllTyped(_)));
-        let mut out = String::from("ingot4-step-mutation 1\n");
+        let mut out = String::from("ingot4-step-mutation 2\n");
         let _ = writeln!(out, "document warrant:{}", self.document);
         // A `mutation` line, so `check-flatten` holds the netlist it names to its source.
         let _ = writeln!(out, "mutation warrant/ingot4-isa/step {}", self.netlist);
         let _ = writeln!(out, "budget conflicts {MAX_CONFLICTS} ands {MAX_ANDS}");
         let _ = writeln!(
             out,
-            "edits {} ill-typed {ill} caught-claim {} caught-netlist {} sat-equal {} inv-equal {} ext-equal {} survivors {}",
+            "edits {} well-typed {} ill-typed {ill} caught-claim {} of-which-full-discharge {} caught-netlist {} sat-equal {} inv-equal {} ext-equal {} survivors {}",
+            self.results.len(),
             self.results.len() - ill,
-            caught("claim"),
-            caught("netlist"),
+            caught("claim") + caught(FULL_DISCHARGE),
+            caught(FULL_DISCHARGE),
+            self.count(|o| matches!(o, Outcome::Netlist(_))),
             equal(Certificate::SatEqual),
             equal(Certificate::InvEqual),
             equal(Certificate::ExtEqual),
@@ -998,7 +1217,7 @@ impl Report {
 pub fn sweep(
     source: &str,
     netlist_id: &str,
-    refuters: &[&dyn Refuter],
+    engines: &Engines<'_>,
     stride: usize,
     budget: Budget,
 ) -> Result<Report, String> {
@@ -1007,16 +1226,11 @@ pub fn sweep(
     let mut engine = Vec::new();
     let mut claim_caught = 0usize;
     for edit in all.iter().step_by(stride.max(1)) {
-        let outcome = judge_edit(source, edit, refuters, budget)?;
+        let outcome = judge_edit(source, edit, engines, budget)?;
         if outcome == Outcome::Caught("claim") {
             if claim_caught.is_multiple_of(ENGINE_STRIDE) {
                 let text = apply(source, edit)?;
-                let limits = DischargeLimits::default();
-                let code = match discharge_document(text.as_bytes(), CLAIM, &limits) {
-                    Ok(_) => "ok".to_string(),
-                    Err(d) => d.code,
-                };
-                engine.push((edit.id.clone(), code));
+                engine.push((edit.id.clone(), engines.discharge.code(&text)));
             }
             claim_caught += 1;
         }
@@ -1033,7 +1247,8 @@ pub fn sweep(
     })
 }
 
-/// The committed sweep: [`DOCUMENT`], every edit, both refuters, the CPU netlist at `W = 12`.
+/// The committed sweep: [`DOCUMENT`], every edit of the catalogue, the claim at a point and in
+/// full, and the CPU netlist at `W = 12`.
 pub fn run() -> Result<Report, String> {
     let net = crate::cpu::flat_top(12)?;
     let bytes = hnl_flat::write(&net).map_err(|e| format!("cannot write the netlist: {e:?}"))?;
@@ -1046,8 +1261,76 @@ pub fn run() -> Result<Report, String> {
     sweep(
         DOCUMENT,
         &format!("module {} netlist {}", net.top, hnl_flat::identity(&bytes)),
-        &[&ClaimRefuter, &netlist],
+        &Engines {
+            replay: &[&ClaimRefuter],
+            discharge: &FullDischarge,
+            netlist: &[&netlist],
+        },
         1,
         Budget::default(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `match`, a list or a quantifier in a reached model is an error of the catalogue.
+    /// A machine document cannot hold one that checks, so the trees are built by hand.
+    #[test]
+    fn a_subtree_the_catalogue_cannot_edit_is_an_error() {
+        let leaf = || Expression::Literal {
+            lit: Literal::Bool(true),
+            span: (0, 4),
+        };
+        let forms = [
+            Expression::List {
+                elements: vec![leaf()],
+                span: (0, 0),
+            },
+            Expression::Match {
+                target: Box::new(leaf()),
+                arms: Vec::new(),
+                span: (0, 0),
+            },
+            Expression::Quantified {
+                is_forall: true,
+                binders: Vec::new(),
+                body: Box::new(leaf()),
+                span: (0, 0),
+            },
+        ];
+        for e in &forms {
+            let mut c = Catalogue {
+                source: "true",
+                records: Records::new(),
+                signatures: Vec::new(),
+                atoms: Vec::new(),
+                model: "m".to_string(),
+                n: 0,
+                out: Vec::new(),
+            };
+            let got = c.walk(e);
+            assert!(got.is_err_and(|w| w.contains("does not edit")));
+            assert!(c.out.is_empty());
+        }
+    }
+
+    /// Field types resolve through aliases; a type that is not a hardware one is refused.
+    #[test]
+    fn field_types_resolve_or_are_refused() {
+        let aliases = BTreeMap::from([("Nib".to_string(), Type::Bits(4))]);
+        let named = |name| TypeExpr::Named { name, span: (0, 0) };
+        assert_eq!(field_type(&named("Nib"), &aliases), Ok(Type::Bits(4)));
+        assert_eq!(field_type(&named("Bool"), &aliases), Ok(Type::Bool));
+        assert_eq!(
+            field_type(&named("R"), &aliases),
+            Ok(Type::Adt("R".to_string()))
+        );
+        let list = TypeExpr::List {
+            inner: Box::new(named("Bool")),
+            span: (0, 0),
+        };
+        assert!(field_type(&list, &aliases).is_err());
+    }
 }

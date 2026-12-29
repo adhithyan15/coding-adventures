@@ -9,8 +9,9 @@ use ingot4_proofs::cli::{parse, run, run_step_mutation, Cmd};
 use ingot4_proofs::cpu;
 use ingot4_proofs::cpu_spec::TopLayout;
 use ingot4_proofs::step_sweep::{
-    apply, edits, judge_edit, sweep, Budget, Certificate, ClaimRefuter, Edit, EditResult,
-    NetlistRefuter, Outcome, Refuter, Report, Witness, DEFAULT_RECEIPT, DOCUMENT,
+    apply, edits, judge_edit, sweep, Budget, Certificate, ClaimRefuter, Discharge, Edit,
+    EditResult, Engines, FullDischarge, NetlistRefuter, Outcome, Refuter, Report, Witness,
+    DEFAULT_RECEIPT, DOCUMENT,
 };
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -38,8 +39,25 @@ fn edit(id: &str) -> &'static Edit {
         .unwrap_or_else(|| panic!("no edit {id}"))
 }
 
-fn judged(id: &str, refuters: &[&dyn Refuter]) -> Outcome {
-    judge_edit(DOCUMENT, edit(id), refuters, Budget::default()).expect(id)
+/// The engines of the committed sweep, the netlist optional.
+fn engines<'e>(netlist: &'e [&'e dyn Refuter]) -> Engines<'e> {
+    Engines {
+        replay: &[&ClaimRefuter],
+        discharge: &FullDischarge,
+        netlist,
+    }
+}
+
+fn judged(id: &str, engines: &Engines<'_>) -> Outcome {
+    judge_edit(DOCUMENT, edit(id), engines, Budget::default()).expect(id)
+}
+
+/// A discharge that answers without looking.
+struct Gives(&'static str);
+impl Discharge for Gives {
+    fn code(&self, _: &str) -> String {
+        self.0.to_string()
+    }
 }
 
 #[test]
@@ -75,13 +93,107 @@ fn the_catalogue_covers_every_model_of_step_and_no_other() {
     assert!(!models
         .iter()
         .any(|m| m.starts_with("u_") || *m == "isa_inv"));
-    // Every edit changes the text.
+    // Every edit changes the text, and no two edits make the same document.
+    let mut texts = BTreeSet::new();
     for e in all.iter() {
-        assert_ne!(apply(DOCUMENT, e).expect("applies"), DOCUMENT, "{}", e.id);
+        let text = apply(DOCUMENT, e).expect("applies");
+        assert_ne!(text, DOCUMENT, "{}", e.id);
+        assert!(texts.insert(text), "{} repeats an earlier edit", e.id);
     }
-    assert!(all.len() > 1_500, "{}", all.len());
+    assert!(all.len() > 5_000, "{}", all.len());
+    // The operators of the module header, each present; `swap-branches` is `negate`.
+    let operators: BTreeSet<&str> = all.iter().map(|e| e.operator).collect();
+    let want = [
+        "bool",
+        "callee",
+        "drop-not",
+        "dual",
+        "field",
+        "index",
+        "literal",
+        "negate",
+        "operand-false",
+        "operand-not",
+        "operand-true",
+        "param",
+        "stuck-false",
+        "stuck-true",
+        "swap-args",
+        "window",
+    ];
+    assert_eq!(operators.into_iter().collect::<Vec<_>>(), want);
     assert!(edits(DOCUMENT, "no_such_model").is_err());
     assert!(edits("not a document", "isa_step").is_err());
+}
+
+/// The text each `callee` edit of `model` puts in place of `from`.
+fn callees(model: &str, from: &str) -> BTreeSet<String> {
+    all_edits()
+        .iter()
+        .filter(|e| e.operator == "callee" && e.id.starts_with(&format!("{model}/")))
+        .filter(|e| DOCUMENT.get(e.replace[0].0..e.replace[0].1) == Some(from))
+        .map(|e| e.replace[0].2.clone())
+        .collect()
+}
+
+#[test]
+fn calls_and_references_are_replaced_by_every_other_of_the_same_type() {
+    assert!(callees("isa_acc", "hi").contains("lo"));
+    assert!(callees("isa_acc", "lo").contains("hi"));
+    assert!(callees("isa_cy", "add5").contains("sub5"));
+    assert!(callees("isa_cy", "sub5").contains("add5"));
+    // A bare parameter: every other one of its type.
+    let into: BTreeSet<&str> = all_edits()
+        .iter()
+        .filter(|e| e.operator == "param" && e.id.starts_with("reg_read/"))
+        .filter(|e| DOCUMENT.get(e.replace[0].0..e.replace[0].1) == Some("r0"))
+        .map(|e| e.replace[0].2.as_str())
+        .collect();
+    assert!(into.contains("r1") && into.contains("r15") && into.contains("n"));
+    // A field: any other field of its type, not only the next one.
+    let into: BTreeSet<&str> = all_edits()
+        .iter()
+        .filter(|e| e.operator == "field" && e.id.starts_with("isa_r0/"))
+        .filter(|e| DOCUMENT.get(e.replace[0].0..e.replace[0].1) == Some("s.acc"))
+        .map(|e| e.replace[0].2.as_str())
+        .collect();
+    assert!(into.contains("s.r0") && into.contains("s.r9") && !into.contains("s.pc"));
+}
+
+/// `dual` is made on the tree: the operator of the inner `a or b or c` becomes `and` without
+/// taking `b` away from `a`, and a call that would recurse is not an edit.
+#[test]
+fn a_dual_cannot_re_associate_and_a_recursive_callee_is_no_edit() {
+    let doc = concat!(
+        "warrant t v1 profile machine\n",
+        "  model either(a: Bool, b: Bool, c: Bool, d: Bool) -> Bool = a or b or c or d\n",
+    );
+    let got = edits(doc, "either").expect("catalogue");
+    let duals: Vec<String> = got
+        .iter()
+        .filter(|e| e.operator == "dual")
+        .map(|e| apply(doc, e).expect("applies"))
+        .collect();
+    assert!(
+        duals
+            .iter()
+            .any(|t| t.ends_with("((a or b) and (c)) or d\n")),
+        "{duals:?}"
+    );
+    let doc = concat!(
+        "warrant t v1 profile machine\n",
+        "  model low(a: Bool) -> Bool = a\n",
+        "  model mid(a: Bool) -> Bool = low(a)\n",
+        "  model top(a: Bool) -> Bool = mid(a)\n",
+    );
+    let got = edits(doc, "top").expect("catalogue");
+    let calls: Vec<String> = got
+        .iter()
+        .filter(|e| e.operator == "callee")
+        .map(|e| format!("{} {}", e.id, e.replace[0].2))
+        .collect();
+    // `mid` may call nothing else (`top` would recurse); `top` may call `low`.
+    assert_eq!(calls, ["top/0/callee low"]);
 }
 
 #[test]
@@ -103,41 +215,116 @@ fn a_bad_edit_range_is_an_error() {
 fn each_outcome_has_an_edit_that_gives_it() {
     let (cut, layout) = netlist();
     let net = NetlistRefuter { cut, layout };
-    let both: [&dyn Refuter; 2] = [&ClaimRefuter, &net];
-    // A rule of the ISA alone: the claim's own micro-architecture disagrees.
-    assert_eq!(judged("isa_halted/0/dual", &both), Outcome::Caught("claim"));
-    // A helper both machines call: only the netlist can refute it.
+    let nets: [&dyn Refuter; 1] = [&net];
+    let all = engines(&nets);
+    // A rule of the ISA alone: the claim's own micro-architecture disagrees at the point.
+    assert_eq!(judged("isa_halted/0/dual", &all), Outcome::Caught("claim"));
+    // A helper both machines call: the claim accepts it, so only the netlist refutes it.
     assert_eq!(
-        judged("carry_bit/0/negate", &both),
-        Outcome::Caught("netlist")
+        judged("jcn_any/0/dual", &all),
+        Outcome::Netlist("ok".to_string())
+    );
+    // The netlist differs, and the discharge refuses without a counterexample: both are said.
+    assert_eq!(
+        judged("two_byte/0/dual", &all),
+        Outcome::Netlist("W0820".to_string())
     );
     assert_eq!(
-        judged("two_byte/1/dual", &both),
+        judged("isa_cy/21/swap-args", &all),
         Outcome::Equivalent(Certificate::SatEqual)
     );
     assert_eq!(
-        judged("isa_stack2/19/literal", &both),
+        judged("isa_stack2/38/literal", &all),
         Outcome::Equivalent(Certificate::InvEqual)
     );
     let refused = all_edits()
         .iter()
         .filter(|e| e.operator == "window")
-        .map(|e| judge_edit(DOCUMENT, e, &both, Budget::default()).expect("judged"))
-        .find(|o| matches!(o, Outcome::IllTyped(_)));
+        .map(|e| judge_edit(DOCUMENT, e, &all, Budget::default()).expect("judged"))
+        .find(|o| matches!(o, Outcome::IllTyped(c) if c == "W0301"));
     assert!(refused.is_some(), "a shifted window can leave the value");
 }
 
-/// The negative control of the sweep: without the netlist, an edit of a shared helper is not
-/// refuted by anything, and it is reported as a survivor.
+/// The review's blocking finding: the miter sees only `isa_step`, and an edit of `two_byte`
+/// that leaves it unchanged can still break `done1` and `fetch_only`. Judged on the miter
+/// alone (a discharge that says `ok`) such an edit looks equivalent; discharged, it is caught.
+#[test]
+fn a_miter_equal_edit_that_breaks_the_claim_is_caught_not_equivalent() {
+    let blind = Engines {
+        replay: &[],
+        discharge: &Gives("ok"),
+        netlist: &[],
+    };
+    let full = engines(&[]);
+    let fooled: Vec<&str> = all_edits()
+        .iter()
+        .filter(|e| e.id.starts_with("two_byte/"))
+        .filter(|e| {
+            let seen = judge_edit(DOCUMENT, e, &blind, Budget::default()).expect("judged");
+            matches!(seen, Outcome::Equivalent(_))
+        })
+        .map(|e| e.id.as_str())
+        .collect();
+    assert!(fooled.len() >= 5, "{fooled:?}");
+    for id in fooled {
+        assert_eq!(judged(id, &full), Outcome::Caught("full-discharge"), "{id}");
+    }
+}
+
+/// The negative control of the sweep: without the netlist, an edit of a shared helper that
+/// the claim accepts is refuted by nothing, and it is reported as a survivor.
 #[test]
 fn without_the_netlist_a_shared_helper_edit_survives() {
-    let got = judged("carry_bit/0/negate", &[&ClaimRefuter]);
+    let got = judged("jcn_any/0/dual", &engines(&[]));
     assert!(
-        matches!(&got, Outcome::Survivor(w) if w.contains("nothing refutes")),
+        matches!(&got, Outcome::Survivor(w) if w.contains("the discharge gives ok")),
         "{got:?}"
     );
-    let got = judged("isa_halted/0/dual", &[]);
-    assert!(matches!(got, Outcome::Survivor(_)), "{got:?}");
+}
+
+/// A discharge that gives neither `ok` nor `W0818` settles nothing, whatever the miter said.
+#[test]
+fn any_other_discharge_code_is_a_survivor() {
+    for code in ["W0819", "W0821"] {
+        let odd = Engines {
+            replay: &[],
+            discharge: &Gives(code),
+            netlist: &[],
+        };
+        // Miter-equal, and miter-different.
+        for id in ["isa_cy/21/swap-args", "isa_halted/0/dual"] {
+            let got = judged(id, &odd);
+            assert!(
+                matches!(&got, Outcome::Survivor(w) if w.contains(code)),
+                "{id}: {got:?}"
+            );
+        }
+    }
+    let refutes = Engines {
+        replay: &[],
+        discharge: &Gives("W0818"),
+        netlist: &[],
+    };
+    assert_eq!(
+        judged("isa_halted/0/dual", &refutes),
+        Outcome::Caught("full-discharge")
+    );
+}
+
+/// Only a type error (W0301) is "ill-typed". Another refusal of the front end is a survivor.
+#[test]
+fn a_front_end_refusal_that_is_not_a_type_error_is_a_survivor() {
+    let at = DOCUMENT.find("isa_reset()\n").expect("a call");
+    let broken = Edit {
+        id: "x/0/broken".to_string(),
+        operator: "broken",
+        replace: vec![(at, at, "(".to_string())],
+    };
+    let got = judge_edit(DOCUMENT, &broken, &engines(&[]), Budget::default()).expect("judged");
+    assert!(
+        matches!(&got, Outcome::Survivor(w) if w.contains("the front end refuses")),
+        "{got:?}"
+    );
 }
 
 /// A budget that runs out is a survivor, not a catch.
@@ -151,7 +338,7 @@ fn a_starved_budget_is_a_survivor() {
         .iter()
         .filter(|e| e.id.starts_with("isa_acc/"))
         .take(40)
-        .map(|e| judge_edit(DOCUMENT, e, &[&ClaimRefuter], budget).expect("judged"))
+        .map(|e| judge_edit(DOCUMENT, e, &engines(&[]), budget).expect("judged"))
         .find(|o| matches!(o, Outcome::Survivor(w) if w.contains("no verdict")));
     assert!(starved.is_some());
 }
@@ -179,10 +366,13 @@ impl Refuter for Says {
 #[test]
 fn the_first_refuter_that_refutes_is_named() {
     let (no, yes) = (Says("no", false), Says("yes", true));
-    assert_eq!(
-        judged("isa_halted/0/dual", &[&no, &yes]),
-        Outcome::Caught("yes")
-    );
+    let replay: [&dyn Refuter; 2] = [&no, &yes];
+    let two = Engines {
+        replay: &replay,
+        discharge: &Gives("ok"),
+        netlist: &[],
+    };
+    assert_eq!(judged("isa_halted/0/dual", &two), Outcome::Caught("yes"));
 }
 
 /// The netlist refuter is itself checked: it must agree with the unedited model before its
@@ -197,11 +387,17 @@ fn a_netlist_read_through_the_wrong_flops_is_an_error_not_a_catch() {
         layout: &wrong,
     };
     // `ADD`, `LD` and friends move data between ACC and R0: some edit's witness shows it.
+    let nets: [&dyn Refuter; 1] = [&net];
+    let only_netlist = Engines {
+        replay: &[],
+        discharge: &Gives("ok"),
+        netlist: &nets,
+    };
     let error = all_edits()
         .iter()
         .filter(|e| e.id.starts_with("isa_acc/"))
         .take(60)
-        .find_map(|e| judge_edit(DOCUMENT, e, &[&net], Budget::default()).err());
+        .find_map(|e| judge_edit(DOCUMENT, e, &only_netlist, Budget::default()).err());
     assert!(error.is_some_and(|e| e.contains("harness is wrong")));
 }
 
@@ -209,14 +405,8 @@ fn a_netlist_read_through_the_wrong_flops_is_an_error_not_a_catch() {
 fn a_strided_sweep_has_no_survivor_and_the_engine_agrees() {
     let (cut, layout) = netlist();
     let net = NetlistRefuter { cut, layout };
-    let r = sweep(
-        DOCUMENT,
-        "test",
-        &[&ClaimRefuter, &net],
-        40,
-        Budget::default(),
-    )
-    .unwrap();
+    let nets: [&dyn Refuter; 1] = [&net];
+    let r = sweep(DOCUMENT, "test", &engines(&nets), 40, Budget::default()).unwrap();
     assert_eq!(r.failures(), Vec::<String>::new());
     assert!(!r.engine.is_empty());
     assert!(
@@ -225,7 +415,7 @@ fn a_strided_sweep_has_no_survivor_and_the_engine_agrees() {
         r.engine
     );
     let text = r.render();
-    assert!(text.starts_with("ingot4-step-mutation 1\n"), "{text}");
+    assert!(text.starts_with("ingot4-step-mutation 2\n"), "{text}");
     assert!(text.contains(" survivors 0\n"), "{text}");
     assert_eq!(hw_proof::labels::forbidden_word_in(&text), None);
 }
@@ -247,25 +437,42 @@ fn report(outcomes: Vec<Outcome>, engine: &str) -> Report {
 }
 
 #[test]
-fn survivors_and_an_accepting_engine_fail_the_report() {
+fn survivors_and_an_engine_that_does_not_refute_fail_the_report() {
     let fine = report(
         vec![
             Outcome::Caught("claim"),
-            Outcome::Caught("netlist"),
+            Outcome::Netlist("ok".to_string()),
             Outcome::Equivalent(Certificate::ExtEqual),
             Outcome::IllTyped("W0301".to_string()),
+            Outcome::Caught("full-discharge"),
+            Outcome::Equivalent(Certificate::SatEqual),
+            Outcome::Equivalent(Certificate::InvEqual),
+            Outcome::Caught("other"),
         ],
         "W0818",
     );
     assert!(fine.failures().is_empty());
     let text = fine.render();
-    assert!(text.contains("edits 3 ill-typed 1 caught-claim 1 caught-netlist 1 sat-equal 0 inv-equal 0 ext-equal 1 survivors 0"), "{text}");
-    assert!(text.contains("m/2/x equivalent ext-equal rung checked\n"));
+    assert!(text.contains("edits 8 well-typed 7 ill-typed 1 caught-claim 2 of-which-full-discharge 1 caught-netlist 1 sat-equal 1 inv-equal 1 ext-equal 1 survivors 0"), "{text}");
+    for line in [
+        "m/1/x caught netlist rung tested discharge ok\n",
+        "m/2/x equivalent ext-equal rung checked under inv=isa_inv\n",
+        "m/4/x caught claim rung tested by full-discharge W0818\n",
+        "m/5/x equivalent sat-equal rung checked\n",
+        "m/6/x equivalent inv-equal rung checked under inv=isa_inv\n",
+        "m/7/x caught other rung tested\n",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
     assert!(!text.contains("m/0/x caught claim"));
-    let bad = report(vec![Outcome::Survivor("no verdict".to_string())], "ok");
-    let f = bad.failures();
-    assert_eq!(f.len(), 2, "{f:?}");
-    assert!(bad.render().contains("m/0/x survivor no_verdict\n"));
+    // Exactly `W0818`: an accepting engine and one with another code both fail.
+    for code in ["ok", "W0820"] {
+        let bad = report(vec![Outcome::Survivor("no verdict".to_string())], code);
+        let f = bad.failures();
+        assert_eq!(f.len(), 2, "{f:?}");
+        assert!(f[1].ends_with(code), "{f:?}");
+        assert!(bad.render().contains("m/0/x survivor no_verdict\n"));
+    }
 }
 
 #[test]
@@ -292,7 +499,7 @@ fn the_commands_parse_write_compare_and_fail_closed() {
     assert_eq!(run_step_mutation(&path, false, good).0, 0);
     assert_eq!(run_step_mutation(&path, true, good).0, 0);
     assert_eq!(run_step_mutation(&path, true, bad).0, 1);
-    let other = || Ok(report(vec![Outcome::Caught("netlist")], "W0818"));
+    let other = || Ok(report(vec![Outcome::Netlist("ok".to_string())], "W0818"));
     let (code, _, errors) = run_step_mutation(&path, true, other);
     assert!(code == 1 && errors[0].contains("stale"), "{errors:?}");
     let broken = || Err("boom".to_string());
@@ -318,7 +525,7 @@ fn a_miter_that_cannot_hold_the_original_step_is_an_error() {
         ands: 10,
         ..Budget::default()
     };
-    assert!(judge_edit(DOCUMENT, edit("isa_halted/0/dual"), &[], budget).is_err());
+    assert!(judge_edit(DOCUMENT, edit("isa_halted/0/dual"), &engines(&[]), budget).is_err());
 }
 
 /// The catalogue on a document of its own: `!=` has a dual, and a model that is not reached
@@ -331,9 +538,11 @@ fn a_small_document_has_exactly_the_edits_of_its_root() {
         "  model other(a: Bits<8>) -> Bits<8> = a\n",
     );
     let got = edits(doc, "same").expect("catalogue");
-    assert_eq!(got.len(), 1, "{got:?}");
+    // The dual, and each parameter for the other.
+    let ids: Vec<&str> = got.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(ids, ["same/0/dual", "same/1/param", "same/2/param"]);
     let text = apply(doc, &got[0]).expect("applies");
-    assert!(text.contains("a == b"), "{text}");
+    assert!(text.contains("((a) == (b))"), "{text}");
 }
 
 /// A witness that is not a state of the machine is an error of the harness, never a catch.
