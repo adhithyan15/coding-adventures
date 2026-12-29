@@ -94,9 +94,19 @@ pub struct Options {
     pub max_budget: u32,
     pub max_events: usize,
     pub bus: BusConfig,
+    /// Does the board's main loop advance a background run between requests?
     /// `false` for a board whose loop only answers frames, so that
-    /// [`VirtualBoard::main_loop`] does nothing. It can only take away: a
-    /// profile that does not advance background runs stays so.
+    /// [`VirtualBoard::main_loop`] does nothing. This is the one switch.
+    ///
+    /// The default, `true`, is what each profile stands for:
+    ///
+    /// | Profile | Loop it stands for |
+    /// | --- | --- |
+    /// | `uno-r4-wifi` | the **SerialUSB server**, which runs one slice whenever no frame is waiting. It is the server whose capabilities the profile has (PWM, ADC, I²C); the Serial1 UART server has the LED backend only and never polls |
+    /// | `esp32`, `pico`, `pico-w` | none: unqualified. Their firmware helpers serve a frame and do not poll yet (issue #24182) |
+    ///
+    /// The last row is a kindness no board gives today. BVM28 E6 gives
+    /// `esp32` a real server, and the default then follows what it does.
     pub polls_between_frames: bool,
 }
 
@@ -295,23 +305,6 @@ impl Profile {
             Profile::PicoW => Port::Pico(PicoBoard::pico_w(backend)),
         }
     }
-
-    /// Does the board's main loop advance a background run between requests?
-    ///
-    /// | Profile | Loop it stands for | Advances |
-    /// | --- | --- | --- |
-    /// | `uno-r4-wifi` | the **SerialUSB server**, which runs one slice whenever no frame is waiting. It is the server whose capabilities the profile has (PWM, ADC, I²C); the Serial1 UART server has the LED backend only and never polls | yes |
-    /// | `esp32`, `pico`, `pico-w` | none: unqualified. Their firmware helpers serve a frame and do not poll yet (issue #24182) | yes |
-    ///
-    /// The last row is a kindness no board gives today. So every profile
-    /// answers `true` and the caller's other branch is not reached yet: BVM28
-    /// E6 gives `esp32` a real server, and its arm here then says what that
-    /// server does.
-    pub fn advances_background_runs(self) -> bool {
-        match self {
-            Profile::UnoR4Wifi | Profile::Esp32 | Profile::Pico | Profile::PicoW => true,
-        }
-    }
 }
 
 fn device(profile: Profile, backend: Backend, nonce: u32) -> Box<dyn Served> {
@@ -351,8 +344,7 @@ impl VirtualBoard {
         let backend = Backend::new(clock, options.bus, max_events);
         Self {
             profile,
-            advances_between_frames: profile.advances_background_runs()
-                && options.polls_between_frames,
+            advances_between_frames: options.polls_between_frames,
             nonce: options.nonce,
             device: Some(device(profile, backend, options.nonce)),
             endpoint: Box::new(DeviceStreamEndpoint::new(Link::default())),

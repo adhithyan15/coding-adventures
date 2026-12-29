@@ -35,8 +35,8 @@
 //! carries the pin events of its own exchange, and a host that assumes a run
 //! is over when `RUN` is answered is wrong here as it is on a board.
 //!
-//! Whether a profile's loop advances runs at all is
-//! [`Profile::advances_background_runs`].
+//! Whether a board's loop advances runs at all is
+//! [`board_vm_virtual::Options::polls_between_frames`].
 
 use std::io::Write;
 

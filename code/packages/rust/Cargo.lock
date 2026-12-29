@@ -1110,10 +1110,8 @@ dependencies = [
  "board-vm-runtime",
  "board-vm-serial",
  "board-vm-session",
- "board-vm-stream",
  "board-vm-targets",
  "board-vm-tcp",
- "board-vm-virtual",
  "serialport",
 ]
 
@@ -1324,6 +1322,18 @@ dependencies = [
  "board-vm-targets",
  "board-vm-virtual",
  "serialport",
+]
+
+[[package]]
+name = "board-vm-session-bin"
+version = "0.1.0"
+dependencies = [
+ "board-vm-cli",
+ "board-vm-client",
+ "board-vm-loopback",
+ "board-vm-serial",
+ "board-vm-session",
+ "board-vm-stream",
 ]
 
 [[package]]

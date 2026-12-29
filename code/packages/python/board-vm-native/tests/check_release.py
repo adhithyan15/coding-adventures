@@ -11,8 +11,16 @@ from __future__ import annotations
 import board_vm_native
 from board_vm_native import board_vm_native as native
 
-assert hasattr(native, "sim_open"), "the control: the sim entries are there"
-assert not hasattr(native, "sim_panic_probe"), "a release build has the panic probe"
+
+
+def require(holds: bool, failure: str) -> None:
+    """Not ``assert``: ``python -O`` and ``PYTHONOPTIMIZE`` strip those."""
+    if not holds:
+        raise SystemExit(f"release check failed: {failure}")
+
+
+require(hasattr(native, "sim_open"), "the control: the sim entries are not there")
+require(not hasattr(native, "sim_panic_probe"), "the library has the panic probe")
 with open(native.__file__, "rb") as library:
-    assert b"panic_probe" not in library.read(), "a release build names the panic probe"
+    require(b"panic_probe" not in library.read(), "the library names the panic probe")
 print("release build: no panic probe")

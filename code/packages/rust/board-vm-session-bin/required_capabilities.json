@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/board-vm-session-bin",
+  "capabilities": [
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads its command-line arguments (--endpoint, --port, --board, --baud, --timeout-ms, --console-prefix)."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "board-vm-session passes a monotonic clock and wall-clock-seeded HELLO nonces to board-vm-serial when it starts a link."
+    },
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "*",
+      "justification": "board-vm-session only: one request per line, each capped at 8192 bytes."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "board-vm-session only: one response line per request on stdout, and usage or pipe errors on stderr (schema v1 has no stderr category)."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "The analyzer's category for std::process::ExitCode: The program only returns an exit status. It starts no process."
+    }
+  ],
+  "justification": "The board-vm-session program. It reads its arguments and standard input, writes standard output and error, and starts a clock. Devices and sockets are opened by board-vm-cli's open_hardware_stream and board-vm-serial, which are dependencies and are not analyzed from here."
+}

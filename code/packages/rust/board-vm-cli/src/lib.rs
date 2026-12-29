@@ -47,7 +47,6 @@ use board_vm_tcp::{BoardTcpTransport, TcpConfig, TcpTransportError};
 
 mod repl_input;
 pub use repl_input::{ChannelInput, ReplEvent, ReplInput};
-pub mod session_start;
 
 use board_vm_session::sim_link::{is_sim_endpoint, SimLink, SimTransport, SIM_ENDPOINT_SCHEME};
 use board_vm_session::DEFAULT_HOST_NONCE;

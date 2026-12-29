@@ -28,7 +28,7 @@ for _, event in ipairs(report.events) do print(event) end
 board:close()
 ```
 
-Build the program first: `cargo build -p board-vm-cli --bin board-vm-session` in
+Build the program first: `cargo build -p board-vm-session-bin` in
 `code/packages/rust`.
 
 ## Why a program instead of FFI

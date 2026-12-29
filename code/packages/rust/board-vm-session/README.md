@@ -22,14 +22,14 @@ There is one VM, one bytecode format and one protocol; this crate only spells
 them as text.
 
 This crate is the library. The `board-vm-session` program is built from
-`board-vm-cli`, which opens TCP and Bluetooth as well as serial; this crate
-does not depend on it, so the SDKs that link this crate do not carry the
-command line.
+[`board-vm-session-bin`](../board-vm-session-bin/README.md), which opens TCP
+and Bluetooth as well as serial through `board-vm-cli`; this crate depends on
+neither, so the SDKs that link this crate do not carry the command line.
 
 ## Try it
 
 ```sh
-cargo build -p board-vm-cli --bin board-vm-session
+cargo build -p board-vm-session-bin
 printf '%s\n' \
   'upload 1 asm push_u16:13 push_u8:1 call:gpio_open local_set:0 local_get:0 push_true call:gpio_write halt' \
   'run 1 100' 'quit' | ./target/debug/board-vm-session --endpoint sim://
@@ -120,5 +120,5 @@ cargo test -p board-vm-session
 End to end over `sim://`, seeded random and mutated request lines, injected
 transport faults with recovery, and a session over a faulty serial line. The
 program's own tests, a real TCP connection that goes silent among them, are in
-`board-vm-cli`. Start-up synchronisation, the console filter
+`board-vm-session-bin`. Start-up synchronisation, the console filter
 and `SerialLine` are tested where they live, in `board-vm-serial`.

@@ -153,11 +153,6 @@ while the REPL waits for you, so a blink keeps printing until you `stop` it.
 
 ## `board-vm-session`
 
-This package also builds `board-vm-session`, the line protocol for languages
-that cannot bind to Rust (BVM04h). The session is the `board-vm-session`
-library; this package gives it arguments, standard streams and the hardware
-transports.
-
-```sh
-cargo build -p board-vm-cli --bin board-vm-session
-```
+The line protocol for languages that cannot bind to Rust (BVM04h) is built by
+[`board-vm-session-bin`](../board-vm-session-bin/README.md), not by this
+package.

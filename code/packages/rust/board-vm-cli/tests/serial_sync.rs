@@ -122,3 +122,24 @@ fn without_getting_in_step_the_first_request_fails() {
     let mut client: BoardVmClient<_, 512, 768, 768> = BoardVmClient::new(transport);
     assert!(client.hello(1).is_err());
 }
+
+#[test]
+fn the_shared_transport_opener_refuses_the_simulator() {
+    let options = board_vm_cli::ReplOptions {
+        port: None,
+        endpoint: Some("sim://".to_owned()),
+        board: "auto".to_owned(),
+        baud_rate: 115_200,
+        timeout_ms: 100,
+        program_id: 1,
+        instruction_budget: 1,
+        host_nonce: 0,
+    };
+    let refused = board_vm_cli::open_hardware_transport(&options)
+        .err()
+        .unwrap();
+    assert!(refused.to_string().contains("sim://"), "{refused}");
+    // The stream opener the session itself uses refuses it too.
+    let refused = board_vm_cli::open_hardware_stream(&options).err().unwrap();
+    assert!(refused.to_string().contains("sim://"), "{refused}");
+}

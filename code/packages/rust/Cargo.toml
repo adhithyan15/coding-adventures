@@ -122,6 +122,7 @@ members = [
     "board-vm-port-tests",
     "board-vm-cli",
     "board-vm-session",
+    "board-vm-session-bin",
     "board-vm-stream",
     "board-vm-tcp",
     "board-vm-tcp-server",
