@@ -373,6 +373,11 @@ hands such a slot to an existing arm. The test runs every arm with every
 member of each accepted set for the same value and requires the same
 result, effects and faults.
 
+A second tested invariant covers every call marked "closes its handle
+operand": **if the arm returns an error, the handle table entry is still
+open and nothing was rewritten; if it succeeds, exactly the operand's entry
+is closed and no other.** The close masks rely on both halves.
+
 `gpio.open`'s mode is the case that shows why value-dependent faults belong
 in the table: mode 4 is a `u8`, passes any type rule, and is a `TypeMismatch`
 at run time with the mode popped and the pin still on the stack.
@@ -384,8 +389,13 @@ One array of untagged 32-bit slots holds everything a fast run computes with:
 ```text
   slot  0 .. 7                  the eight locals
   slot  8 .. 8 + max_stack-1    operand stack position 0, 1, 2, ...
+  then K constant slots         written only by the image's prologue
+  then 1 temporary              used only inside a swap
   the rest, to a power of two   never named by a checked image
 ```
+
+`K` is 8 on the ESP32 and Pico and 6 on the Uno R4 (what its 32-slot frame
+leaves). "Slot limit" below means `8 + max_stack + K + 1`.
 
 `max_stack` is 32 on the ESP32 and Pico and 16 on the Uno R4, so the frame is
 64 or 32 slots: 256 or 128 bytes. It is **added** to the runtime: the tagged
@@ -431,6 +441,7 @@ Examples from the prototype:
 | `MULK a b` + literal | `slot[a] = slot[b] * literal` |
 | `COUNT n` | count `n` instructions |
 | `JNZ a n off` | count `n` instructions; if `slot[a] != 0`, jump `off` words, and if `off` is negative this is a budget check point |
+| `JMP n off` | count `n`; jump `off` words; a check point if `off` is negative |
 | `GPIO_WRITE a b n` | count `n`; check handle `slot[a]`; write level `slot[b]` |
 | `HALT n d` | count `n`; the run halts with stack depth `d` |
 
@@ -456,6 +467,21 @@ needs no range test. The program-counter mask is not free: it is one
 instruction on every fetch (`extui`, `uxtb` or `ands`), and it is in every
 prototype figure below. Removing it needs `unsafe` or a bounds check that
 costs more.
+
+**What a jump offset is relative to.** `off` is a signed count of words
+added to the index of the word *after* the jump (the program counter has
+already been advanced past the jump when the offset is added). So `off =
+-1` is a jump to itself, and a jump's target is at or before its own word
+exactly when `off` is negative. Every such jump, conditional or not, is a
+check point when taken; there is no other way for the program counter to
+decrease, and the image check enforces that no other operation carries an
+offset.
+
+**Arithmetic on values an image supplies is total.** The counter is
+decreased with `wrapping_sub`; the index of a literal word is masked like
+any fetch; a jump target is `pc.wrapping_add_signed(off)` and then masked;
+the clock test is `now_ms.wrapping_sub(slice_start) >= wall_ms`. None of it
+can panic, whatever the words are.
 
 The masks are the last line of defence, not the argument for correctness.
 The image check below establishes, without the masks, that every field is in
@@ -575,7 +601,9 @@ per position). The close compares only those slots with the closed handle
 and rewrites the equal ones to `index` with generation 0. Condition 4 of the
 accepting pass is what makes the mask exact: a slot either always holds a
 handle or never does. Slots above the live depth are not in the mask and are
-never read before they are written.
+never read before they are written. Constant slots never hold a handle (a
+handle is not a literal), and the temporary is dead outside a swap, so a
+handle copy left in it is never read.
 
 **Every closing call does this, not only `gpio.close`.** The signature
 table marks each call that closes its handle operand (the network's
@@ -594,22 +622,48 @@ call); the figures below are of the prototype as it is.
 ### The translator
 
 One forward pass over the bytecode, after the accepting type pass, keeping a
-compile-time picture of the operand stack. Each entry says where that
-operand currently is:
+compile-time picture of the operand stack. The picture has one entry per
+stack position, and an entry can say only one of four things:
 
 | Entry | Meaning | Emitted when pushed |
 | --- | --- | --- |
-| small constant `k` (fits a field) | the value is known | nothing |
-| literal constant (needs a literal word) | the value is known | `LOADK32` into its home slot, once |
-| local `n` | the value is local `n`, unread | nothing |
-| home | the value is in the stack position's own slot | already there |
+| small constant `k` (fits a field) | the value is `k`; nothing is in a slot | nothing |
+| literal constant `c` | the value is in constant slot `c` | nothing at the push; the prologue loaded the slot |
+| local `n` | pushed by `LOCAL_GET n` and not yet read; the value is local `n`'s slot | nothing |
+| home | the value is in **this position's own slot** | already there |
 
-`PUSH_U8`, `PUSH_U16` of a small value, `LOCAL_GET`, `DUP`, `SWAP`, `OVER`
-and `DROP` only edit the picture. A literal constant is materialised once,
-when pushed; its copies (`DUP`, `OVER`) are picture entries that refer to
-that slot and become one `MOV` each if they must be made home. An operator
-pops its entries and emits the form that fits them: `AND` of a local and a
-small constant is one `ANDI` reading the local's slot.
+There is deliberately no entry that says "the value is in some other
+position's slot". An earlier draft let `DUP`, `SWAP` and `OVER` edit the
+picture for any entry; for a computed value that moved the type from one
+position to another while the contents stayed where they were, which no
+entry could describe and no image check could see. The rule now:
+
+* **Only constants move in the picture.** `DUP`, `SWAP` and `OVER` of a
+  constant entry (small or literal) copy or exchange the entry and emit
+  nothing.
+* **Everything else moves for real.** `DUP` or `OVER` of a local or home
+  entry emits a `MOV` into the new position's own slot, which is then home.
+  `SWAP` with a local or home entry on either side first makes both home
+  and then exchanges the two slots with three `MOV`s through the temporary
+  slot. `DROP` emits nothing and forgets the entry.
+* **Literal constants live in constant slots.** Each distinct literal value
+  the program pushes (a value too wide for a field) gets one of the `K`
+  constant slots, loaded once by a prologue at word 0 (`LOADK32` each). No
+  other operation may write a constant slot, so any number of entries can
+  refer to one safely, and making a copy home is one `MOV`. A program with
+  more than `K` distinct literals loads the rest into the home slot at the
+  push (`LOADK32`), where they are ordinary home entries. An operator that
+  consumes a literal directly still uses its inline form (`MULK`), and
+  needs no slot.
+* **Moves are parallel moves.** Whenever several entries are made home at
+  once, the sources are local and constant slots and the destinations are
+  stack slots, so no destination is another move's source and the order is
+  free. The swap is the only cycle, and the temporary breaks it. The
+  temporary is dead outside those three words, and no check point falls
+  inside them.
+
+An operator pops its entries and emits the form that fits them: `AND` of a
+local and a small constant is one `ANDI` reading the local's slot.
 
 The rules that keep the picture honest:
 
@@ -634,12 +688,13 @@ The rules that keep the picture honest:
 5. **Counts.** The translator counts instructions since the last counted
    word. That pending count is emitted (in the next jump, call, `HALT` or
    `RETURN`, or as a `COUNT` word) before every jump target reached by
-   falling through, and whenever it reaches 255. The 255 flush is made
-   before a counted word adds itself: if 255 instructions are pending when a
-   jump, call, `HALT` or `RETURN` is reached, a `COUNT 255` is emitted first
-   and the word carries only its own count, so no count field overflows
-   (a fused `NEZ`/jump carries 2). So every path arrives at a target owing
-   nothing.
+   falling through, and before any field could overflow: whenever the
+   pending count plus the next counted word's own count (1, or 2 for a fused
+   `NEZ`/jump) would exceed 255, a `COUNT` with the pending count is emitted
+   first and the word carries only its own. Tests cover pending counts of
+   253, 254, 255 and 256 instructions before a plain and before a fused
+   jump. So every path arrives at a target owing nothing, and no count field
+   overflows.
 6. **The end.** After the last instruction the translator appends `HALT`
    with a count of 0 and the depth there (running off the end of the code
    halts without executing anything), then `TRAP` words.
@@ -675,12 +730,20 @@ component it distrusts.
 | Check | Without relying on |
 | --- | --- |
 | every operation code is defined, and is not `TRAP` before the terminator | the dispatch default |
-| every slot field is below `8 + max_stack` | the slot mask |
+| every slot field, in operation words **and in the literal words that name a call's arguments or a close's stack mask**, is below the slot limit | the slot mask |
+| no operation after the prologue writes a constant slot; the temporary is written and read only by the three words of a swap | |
+| every call, dedicated or bridged, names a capability id in the set `validate` collected from this module's bytecode, and carries exactly the number of arguments the signature table gives that id | the bridge's own test |
+| only jump operations carry an offset; every jump with a negative offset has a count of at least 1 | |
 | every jump target is inside the image and is the start of an operation, not a literal word | the program-counter mask |
 | every jump has a count of at least 1 (it stands for itself) | the zero-count trap |
 | the counts of all words sum to the module's instruction count (which `validate` supplies) | the translator's bookkeeping |
-| every close mask names only slots below `8 + max_stack` | |
+| every close mask names only local and stack slots | |
 | the image ends with the zero-count `HALT` and at least two `TRAP` words, and every word after them is `TRAP` | |
+
+The check proves the image is **well formed**: it cannot leave the frame,
+cannot call a capability the module's bytecode does not call, and cannot
+loop without counting. It does not prove the image computes what the
+bytecode computes. That is the differential test's claim.
 
 A failed check leaves no image, with reason `ImageCheckFailed`, and the
 module runs in the stack interpreter. In a test build it is also a test
@@ -711,7 +774,7 @@ only at a check point or inside an owed sleep.
   | --- | --- |
   | slice entry | an owed sleep is continued first; a limit of 0 executes nothing |
   | after a taken backward jump | `counter <= H`; a count of 0 on a taken backward jump is a `TRAP` |
-  | after a waiting call returns, **and code remains** | `counter <= H`, or `now_ms - slice_start >= wall_ms`. A waiting call that is the last instruction is not a check point: the run is `Halted`, not `BudgetExceeded`, as in BVM03. The translator knows which calls are last and emits them without the test |
+  | after a waiting call returns, **and code remains** | `counter <= H`, or `now_ms.wrapping_sub(slice_start) >= wall_ms`. A waiting call that is the last instruction is not a check point: the run is `Halted`, not `BudgetExceeded`, as in BVM03. The translator knows which calls are last and emits them without the test |
 
   A slice of one instruction (`slice_instructions = 1`) works: every check
   point then ends the slice.
@@ -720,8 +783,9 @@ only at a check point or inside an owed sleep.
   and continued at slice entry exactly as in the stack interpreter. The call
   is counted once.
 * **A pause rebuilds nothing.** A paused fast run is its frame, left as it
-  is, and a cursor the board owns: word index, counter, owed sleep, and the
-  image's key. Resuming loads the cursor. No tagged stack is built at a
+  is, and a cursor the board owns: word index, counter, owed sleep, and a
+  copy of the image's whole key (slot index, upload generation, capability
+  set, `max_stack` and translation epoch; see "Where the image lives"). Resuming loads the cursor. No tagged stack is built at a
   pause. `HALT` and `RETURN` words carry the stack depth, so a halt's report
   needs no rebuild either.
 * **The form never changes during a run.** A run that starts in the fast
@@ -729,6 +793,14 @@ only at a check point or inside an owed sleep.
   paused run was started from is discarded, the run ends: under BVM27 a
   commit releases everything the VM holds, so this is the existing rule,
   and the cursor's key is the check that enforces it.
+* **What invalidates a saved cursor.** Starting any run (in either form, of
+  any slot), any release (BVM22's release table, however it was reached),
+  `RESET_VM`, and any write to the cache each invalidate every saved paused
+  cursor, by clearing it. A resume compares the cursor's key with the
+  image's key, field for field, and continues only on equality. A paused
+  run whose cursor is gone or does not match is not resumed and not
+  restarted: it ends, released, with the typed reason `CursorInvalidated`
+  in its run record.
 
 ### Faults, and the paths that end a run
 
@@ -740,7 +812,10 @@ only at a check point or inside an owed sleep.
 * **Fault offset.** A run-time fault reports the source bytecode offset of
   its call. It is not stored in the image: translation is a pure function of
   the bytes and the image's key, so the board replays the translator in
-  counting mode until it has emitted the faulting word. A bridged arm takes
+  counting mode until it has emitted the faulting word. If a replay does
+  not reach the target word, or overflows one of its fixed records, the run
+  ends with `BoardFault`: it never reports offset 0 and never writes a
+  partial stack. A bridged arm takes
   an offset argument for its error; the bridge passes a placeholder, and
   any error the arm returns has its offset replaced by the replayed one
   before it leaves the runtime. No path reports the placeholder; a test
@@ -768,7 +843,10 @@ only at a check point or inside an owed sleep.
   are the existing arm's own. For an argument whose set has several members
   the bridge writes the widest member's tag, which the table's tag invariant
   makes indistinguishable. A bridged call that closes its handle operand
-  carries the close masks (see "Handles").
+  carries the close masks (see "Handles"). Before it calls the arm, the
+  bridge tests its id against the board's capability set again, at run
+  time; an id the board does not have, or one with no arm, returns a typed
+  error (`BoardFault`) and never panics.
 * A capability the board's set does not have was refused by `validate`.
 
 ### Byte buffers
@@ -797,9 +875,19 @@ holding the image of one program slot.
   therefore changes nothing, the cache included: the image of the program
   that stays loaded is still there (BVM27 L14). The upload commits whether
   or not an image results.
-* The image is keyed by the slot's upload generation, the board's capability
-  set and `max_stack`. Any commit to that slot, and any change of the
-  capability set, discards it.
+* **The key.** An image is identified by five fields: the slot index, that
+  slot's upload generation, the board's capability set, `max_stack`, and a
+  **translation epoch** that counts writes of the cache. Any commit to the
+  slot and any change of the capability set discards the image.
+* **Order of writes.** The key is set to "no image" *before* the first word
+  of the cache is written, and is set to the new key only after the image
+  check has passed. So at no moment does a valid key describe words that
+  are being written or were refused.
+* **Widths and wrapping.** The upload generation and the translation epoch
+  are 32-bit counters, increased by one with wrapping, and 0 is never a
+  valid value (it means "no image"; an increment that would produce 0
+  produces 1). Every increment also clears every saved cursor, so a wrapped
+  counter can never match a cursor saved 2^32 writes earlier.
 * The image holds word indexes, never addresses.
 * With several slots (BVM27 W14) the cache holds the image of the slot
   translated last; a `RUN` of another slot translates it first, and the time
@@ -845,7 +933,7 @@ conditions, and adds four of its own.
 | (added) The image is well formed | The independent image check |
 | (added) The fast loop computes what the stack interpreter computes | The differential test, which fails closed |
 | (added) A stale handle copy cannot match a new handle | Close masks |
-| (added) A corrupted image is contained | `TRAP` as operation 0 and as fill; a zero count on a taken backward jump traps; the handle test and the HAL's pin checks run on every call; the frame is zeroed per run |
+| (added) A corrupted image is memory safe | `TRAP` as operation 0 and as fill; total arithmetic; masked indexes; a zero count on a taken backward jump traps; the frame is zeroed per run. **Authority is not bounded for an unchecked or post-check-corrupted image**: its words can name any call the board has, with any slot as argument. What still stands between such an image and hardware is the handle test, the bridge's capability test and the HAL's own pin checks |
 
 What stays at run time: the handle test on every call that takes one, every
 check the HAL makes, value-dependent faults on computed operands, the budget
@@ -973,7 +1061,7 @@ feature is enabled there.
 | --- | ---: | ---: | ---: |
 | Fast-image cache | 2,048 words = 8,192 | 8,192 | 512 words = 2,048 |
 | Frame (added; the tagged stack and locals stay) | 256 | 256 | 128 |
-| Workspace: picture (6 bytes per stack position), 16 live target records and 8 late-target records of 8 bytes, the 32-byte target ring, 16 pending forward jumps, local sets | about 500 | about 500 | about 400 |
+| Workspace: picture (6 bytes per stack position), the literal-to-constant-slot table (4 bytes per constant slot), 16 live target records and 8 late-target records of 8 bytes, the 32-byte target ring, 16 pending forward jumps, local sets | about 500 | about 500 | about 400 |
 | Fast cursor, image key, form and reason | about 24 | about 24 | about 24 |
 | The fast loop itself, where `hot-path-in-ram` places loops in RAM | about 2 KB of instruction RAM, not data RAM | about 2 KB of `.data` | 0 (runs from flash) |
 | **Static data RAM added** | **about 9.0 KB** | **about 11 KB** | **about 2.6 KB** |
@@ -1013,7 +1101,8 @@ the work breakdown) before any of it is on a board.
    | every fast operation, every dedicated call, the bridge, every fusion and retargeting, `COUNT`, the trailing `HALT`, and every "no image" reason was exercised at least once | an untested arm is not a tested arm |
    | every instruction budget from 0 to the run's length, not a sample | budget stops are where counts go wrong |
    | every `HalError` injected at every call index of the program | fault order and operands popped |
-   | a full handle table (`ResourceBusy`), stale handles, a handle reused after 255 reopens, **once closed by `gpio.close` and once by a bridged closing call**, wrong-kind handles | "Handles" |
+   | a full handle table (`ResourceBusy`), stale handles, `DUP`, `SWAP` and `OVER` over every pair of entry kinds (small constant, literal, local, home) with mixed handle and integer types, before a call, before a jump and before a `LOCAL_SET` of a referenced local | the picture |
+   | a handle reused after 255 reopens, **once closed by `gpio.close` and once by a bridged closing call**, wrong-kind handles | "Handles" |
    | the persistent-handles entry (one handle on the stack at entry), with and without a kept stack | entry state |
    | L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting | pauses |
    | the same suite on a 32-bit target | `usize` is 64 bits on the host and 32 on every board |
@@ -1023,7 +1112,12 @@ the work breakdown) before any of it is on a board.
    propagated to a second pass; the assignment mask ignored; **the
    assignment mask not tested at a backward jump**, caught by the program
    under the accepting conditions, which must get no image and fault in both
-   runs); a join that accepts differing stack sets; **the close mask removed, and the close
+   runs); a join that accepts differing stack sets; **`SWAP`, `OVER` or
+   `DUP` of a computed value done in the picture only; a copy of a literal
+   left referring to a stack slot that is then overwritten; the swap
+   sequenced without the temporary** (each caught by programs that shuffle
+   a handle and an integer, an integer and a `bool`, and a literal and a
+   computed value, then use each where only its own type is accepted); **the close mask removed, and the close
    mask replaced by a scan of the whole frame for an equal value** (the
    second must be caught by a program holding an integer equal to a handle's
    encoding), **each for `gpio.close` and for one bridged closing call**; an
@@ -1035,12 +1129,17 @@ the work breakdown) before any of it is on a board.
 3. **Containment.** Three claims, kept apart.
    *Checked images:* any image the independent check accepts, whatever
    produced it, ends within `limit + 255 × CODE_WORDS` counted instructions
-   of each slice. *Unchecked images:* a cache filled with random words, run
-   with the check bypassed, must not panic, must not touch memory outside
-   the frame and must not reach a pin whose handle is not open (under Miri
-   on the host, with the recording HAL). Termination is **not** claimed for
-   arbitrary unchecked words: a forward jump can step over any guard and the
-   masked program counter wraps. *The wrap guard:* the last word of the
+   of each slice, and calls only capabilities the module's bytecode calls.
+   *Unchecked images:* a cache filled with random words, run with the check
+   bypassed, is **memory safe**: it must not panic and must not touch
+   memory outside the frame (under Miri on the host, with the recording
+   HAL). **Authority is not bounded for an unchecked or post-check-corrupted
+   image**: it may open pins and call anything the board has; the test
+   asserts only that every such call passed the handle test, the bridge's
+   capability test and the HAL's checks. Termination is not claimed either:
+   a forward jump can step over any guard and the masked program counter
+   wraps, so the random-image harness runs the loop under its own step bound
+   and reports an image that reaches it as "did not end", not as a failure. *The wrap guard:* the last word of the
    cache is always `TRAP` and is never part of an image (the usable size is
    `CODE_WORDS - 1`), so execution that only runs forward ends there; the
    deterministic fills "all `COUNT 255`" and "all `ADD`" must each end at the
@@ -1049,7 +1148,13 @@ the work breakdown) before any of it is on a board.
    well formed, and every single-field mutation of a valid image that breaks
    one of its rules.
 4. **Staleness.** After a commit to the slot, or a change of capability set,
-   the image is gone and a paused run from it has ended.
+   the image is gone and a paused run from it has ended. A paused run does
+   not survive any other run starting, any release, or `RESET_VM`: it ends
+   with `CursorInvalidated`. A cursor whose key differs from the image's in
+   any one field (slot, generation, capability set, `max_stack`, epoch) is
+   refused. A translation interrupted between its first cache write and its
+   image check leaves "no image". A replay forced to fail ends the run with
+   `BoardFault`.
 5. **Determinism.** The form and reason for every module in the corpus are
    equal on the host, the virtual board and each real board.
 6. **Bench.** A full BVM20 run on all three boards, with the fast form on and
@@ -1170,6 +1275,11 @@ offset 11 on the path that skips the assignment). What changed:
 | Round 2, M-A. The assignment mask was not tested at a backward jump | a target kept its fall-through mask; a backward jump with fewer locals assigned was accepted | accepting condition 3; negative control with the catching program |
 | Round 2, M-B. A close through the bridge did not rewrite the frame's copies | only `gpio.close` carried masks | "closes its handle operand" in the signature table; bridged closes carry the masks |
 | Round 2, stated | | the 255 flush before a word's own count; the tag invariant of the table, tested; the bridge's placeholder offset; calls as producers for retargeting |
+| Security review, M1. The picture could separate a type from its contents | `DUP`, `SWAP`, `OVER` edited the picture for any entry; literal copies referred to a stack slot | only constants move in the picture; everything else is a real `MOV`; literals live in constant slots loaded by a prologue; the swap uses a temporary |
+| Security review, M2. Image and cursor keys | generation, capability set, `max_stack` | plus slot index and translation epoch, in the key and the cursor; key cleared before the first cache write and set after the check; every run start, release and reset clears saved cursors; `CursorInvalidated`; widths and wrap rule stated |
+| Security review, M3. Containment of authority | "a corrupted image is contained" | the image check ties every call to the ids `validate` collected and checks literal-word fields and arity; the bridge re-tests the capability set; the claim is "memory safe; authority not bounded for an unchecked or post-check-corrupted image"; the check proves well-formedness, not equivalence |
+| Security review, L1 to L4 | | the jump base defined, every non-forward jump a check point; flush when pending plus own count would exceed 255, tested at 253 to 256 with fusion; total arithmetic on image-supplied values and a step bound in the random-image harness; the closing-arm invariant, tested |
+| Security review, I1, I2 | | a failed replay ends with `BoardFault`; the clock test uses `wrapping_sub` |
 | Round 2, minor | | termination claimed for checked images only, with a wrap guard and deterministic fills; a waiting call is a check point only when code remains; headroom applies to the slice limit; the cache is written after the commit's release; the flagged entry's tag is tested |
 | Minor | | counter headroom without clamping; the image keyed on the capability set; the form fixed per run; form and reason required and deterministic; the trailing `HALT`; fusion not across a target; the wording on `validate`, on wasm3's operation count, on the prototype's slot naming and on the program-counter mask |
 
