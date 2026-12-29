@@ -517,6 +517,11 @@ def _installed_path(value):
           and "\\" not in value and all(p not in ("", ".", "..") for p in value[1:].split("/")), "installed absolute path")
 
 
+def _installed_paths(binding):
+    for key in ("executable", "cwd", "site_root", "instrumenter", "log_root"):
+        _installed_path(binding[key])
+
+
 def _installed_refs(binding):
     for key in ("artifact_manifest_sha256", "qualification_sha256"):
         _hash(binding[key])
@@ -528,8 +533,7 @@ def _installed_commands(plan, context):
     binding = _record(plan["installed"], INSTALLED_KEYS)
     _need(binding["format"] == "NN59-installed-zip-profile-v1", "installed profile format")
     _need((plan["tool"]["version"], plan["tool"]["abi"], plan["tool"]["platform"]) == ("3.13.17", "cpython-313", "linux"), "installed runtime profile")
-    for key in ("executable", "cwd", "site_root", "instrumenter", "log_root"):
-        _installed_path(binding[key])
+    _installed_paths(binding)
     _installed_refs(binding)
     inputs = binding["input_files"]
     _need(type(inputs) is list and len(inputs) == 3, "installed input bindings")

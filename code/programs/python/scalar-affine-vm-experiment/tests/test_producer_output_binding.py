@@ -38,6 +38,7 @@ from scalar_affine_vm_experiment.producer_qualification import (
     INSTRUMENT_PATH,
     TEST_PATH,
     TESTS,
+    _installed_paths,
     _installed_refs,
     _parse_installed_provider_context,
     _validate_installed_context_fields,
@@ -1698,6 +1699,7 @@ def installed_controller(
         if handoff_git_pair != initial_git_pair:
             raise SourceBindingError("source binding commit/tree changed before installed plan handoff")
         _bind_selected_source_rows(ROOT, handoff_git_pair[1], source_roles, handoff_git_metadata_observer, source_reader)
+        _installed_paths(installed)
         _installed_refs(installed)
         captured = []
         def capture(raw):
