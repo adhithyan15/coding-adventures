@@ -1632,6 +1632,15 @@ def installed_controller(
             raise ValueError("installed full-run context runtime mismatch")
         if context.get("format") != "NN59-context-v1":
             raise ValueError("installed full-run context format mismatch")
+        platform_value = context.get("platform")
+        platform_prefix = runtime["platform"] + "-"
+        if (
+            type(platform_value) is not str
+            or not platform_value.isascii()
+            or not len(platform_prefix) < len(platform_value) <= 64
+            or not platform_value.startswith(platform_prefix)
+        ):
+            raise ValueError("installed full-run context platform mismatch")
         paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
         origin_specs = [(test, TEST_PATH) for test in TESTS] + [("nn59-instrumented-cli", INSTRUMENT_PATH), ("nn59-local-output-controller", CONTROLLER_PATH)]
         def real_source_identities(selected_context, selected_paths, selected_origins):
