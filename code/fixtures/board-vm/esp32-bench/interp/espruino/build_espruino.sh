@@ -61,6 +61,11 @@
 # machine" in the bench README), and an image that still holds a local path
 # is refused.
 set -euo pipefail
+# Every build runs with the network denied (BVM21a, nonet.sh): re-run this
+# script inside the wrapper unless the network is already unreachable. If the
+# wrapper cannot set the sandbox up, it exits and nothing is built.
+nonet="$(cd "$(dirname "$0")" && pwd)/../../nonet.sh"
+"$nonet" --check || exec "$nonet" /bin/bash "$0" "$@"
 if [[ $# -ne 3 ]]; then
     echo "usage: build_espruino.sh <esp32|linux> <emit-dir> <out-dir>" >&2
     exit 2
@@ -297,12 +302,18 @@ python "$IDF_PATH/components/esptool_py/esptool/esptool.py" --chip esp32 merge_b
 # What a sweep and a comparison hold this image to (interp/sweep_common.py).
 flags=$(python -I "$bench/interp/opt_flags.py" "$build/compile_commands.json" \
     interpreter=src/jsparse.c bench=libs/bvmbench/bench_core.c idf=driver/gpio.c)
+# Where the interpreter's statement loop runs from (placement.py). Espruino
+# has no bytecode dispatch loop: it parses the source as it runs, and
+# jspeStatement is what every statement of a loop goes through.
+placed=$(python -I "$bench/placement.py" xtensa-esp32-elf-objdump \
+    "$build/espruino.elf" esp32 '^jspeStatement(\..*)?$')
 {
     echo "engine=$engine"
     echo "opt_flags=$flags"
     echo "idf_version=$idf_version"
     echo "flash_hz=80000000"
     echo "flash_mode=qio"
+    echo "$placed"
 } > "$out/footprint.txt"
 python "$IDF_PATH/tools/idf_size.py" "$build/espruino.map" | tee "$out/size.txt"
 (cd "$out" && shasum -a 256 firmware.bin | tee firmware.sha256)

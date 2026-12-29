@@ -53,14 +53,23 @@
 # release builds) with `#pragma GCC optimize`, so the bench's own files keep
 # the board's flags, exactly as in BVM20's builds.
 set -euo pipefail
+# Every build runs with the network denied (BVM21a, nonet.sh): re-run this
+# script inside the wrapper unless the network is already unreachable. If the
+# wrapper cannot set the sandbox up, it exits and nothing is built.
+nonet="$(cd "$(dirname "$0")" && pwd)/../../nonet.sh"
+"$nonet" --check || exec "$nonet" /bin/bash "$0" "$@"
 if [[ $# -ne 4 ]]; then
     echo "usage: build_wasm.sh <wasm3|wamr_classic|wamr_fast|wamr_aot> <esp32|pico|uno_r4> <emit-dir> <out-dir>" >&2
     exit 2
 fi
 runtime=$1 board=$2
+# dispatch: the function whose placement is recorded. wasm3 has no one loop:
+# each operation is a function, and ContinueLoopIf is the back edge every
+# iteration of the workloads takes.
 case "$runtime" in
-    wasm3) mode_name=wasm3_interp ;;
-    wamr_classic | wamr_fast | wamr_aot) mode_name=$runtime ;;
+    wasm3) mode_name=wasm3_interp dispatch='^op_ContinueLoopIf(\..*)?$' ;;
+    wamr_classic | wamr_fast | wamr_aot)
+        mode_name=$runtime dispatch='^wasm_interp_call_func_bytecode(\..*)?$' ;;
     *) echo "build_wasm.sh: runtime $runtime is not wasm3, wamr_classic, wamr_fast or wamr_aot" >&2; exit 2 ;;
 esac
 case "$board" in esp32 | pico | uno_r4) ;; *) echo "build_wasm.sh: bad board $board" >&2; exit 2 ;; esac
@@ -343,6 +352,7 @@ for wl in toggle mix pulse; do
     python3 -I "$here/wasm_module.py" header "$dir/module.wasm" "$dir/hosted/bvm_wasm_module.h" $writable
     stage_runtime "$dir/hosted"
     BVM_BENCH_HOSTED_DIR="$dir/hosted" BVM_BENCH_HOSTED_MODE="$mode_name" \
+        BVM_BENCH_DISPATCH="$dispatch" \
         "$builder" "$board" hosted "$wl" "$dir/image" > "$dir/build.log" 2>&1 \
         || { tail -30 "$dir/build.log" >&2; echo "build_wasm.sh: $board $wl failed" >&2; exit 1; }
     # Every file flash.sh writes to the board for this image: sweep.py

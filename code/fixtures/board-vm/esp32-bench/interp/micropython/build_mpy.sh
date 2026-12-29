@@ -23,6 +23,11 @@
 #           is also what Board VM's image uses; the build checks it
 #   uno_r4  internal flash: nothing to set, recorded as n/a
 set -euo pipefail
+# Every build runs with the network denied (BVM21a, nonet.sh): re-run this
+# script inside the wrapper unless the network is already unreachable. If the
+# wrapper cannot set the sandbox up, it exits and nothing is built.
+nonet="$(cd "$(dirname "$0")" && pwd)/../../nonet.sh"
+"$nonet" --check || exec "$nonet" /bin/bash "$0" "$@"
 board=$1
 emit=$(cd "$2" && pwd)
 out=$3
@@ -107,6 +112,7 @@ case "$board" in
         flags=$(python3 -I "$bench/interp/opt_flags.py" "$build/compile_commands.json" \
             interpreter=py/vm.c bench=bench_core.c)
         flash_hz=80000000 flash_mode=qio
+        elf="$build/micropython.elf" objdump=xtensa-esp32-elf-objdump
         ;;
     pico)
         # cmake with the flags ports/rp2/Makefile would pass.
@@ -139,6 +145,7 @@ case "$board" in
             exit 1
         fi
         idf_version=none flash_hz=62500000 flash_mode=quad
+        elf="$build/firmware.elf" objdump=arm-none-eabi-objdump
         [[ $(head -c 256 "$build/firmware.bin" | wc -c) -eq 256 ]] \
             || { echo "no boot2 stage in $build/firmware.bin" >&2; exit 1; }
         boot2_sha=$(head -c 256 "$build/firmware.bin" | shasum -a 256 | cut -d' ' -f1)
@@ -175,6 +182,7 @@ case "$board" in
             || { echo "build_mpy.sh: the renesas-ra Makefile's flags have changed" >&2; exit 1; }
         flags=interpreter:-Os,bench:-Os
         idf_version=none flash_hz=n/a flash_mode=n/a
+        elf="$build/firmware.elf" objdump=arm-none-eabi-objdump
         ;;
     *)
         echo "build_mpy.sh: board $board is not supported yet" >&2
@@ -182,12 +190,15 @@ case "$board" in
         ;;
 esac
 (cd "$out" && shasum -a 256 "$(basename "$image")" > firmware.sha256)
+# Where the bytecode loop runs from (placement.py); a failure fails the build.
+placed=$(python3 -I "$bench/placement.py" "$objdump" "$elf" "$board" '^mp_execute_bytecode(\..*)?$')
 {
     echo "engine=micropython"
     echo "opt_flags=$flags"
     echo "idf_version=$idf_version"
     echo "flash_hz=$flash_hz"
     echo "flash_mode=$flash_mode"
+    echo "$placed"
     if [[ -n "${boot2_lines:-}" ]]; then echo "$boot2_lines"; fi
 } > "$out/footprint.txt"
 echo "built $image"

@@ -59,6 +59,11 @@ def fake_toolchain(root: Path) -> dict[str, str]:
         'else echo ".text 10 268435456"; fi\n',
     )
     script(gcc / "arm-none-eabi-nm", ":\n")
+    # What placement.py reads: the live image's interpreter loop, in RAM.
+    script(
+        gcc / "arm-none-eabi-objdump",
+        'printf "20000000 g     F .data\\t00000400 run_code_slice_with_const_pool\\n"\n',
+    )
     env = dict(os.environ)
     env.update(
         PATH=f"{path}:{env['PATH']}",
@@ -110,6 +115,9 @@ class Build(unittest.TestCase):
                 out = Path(d) / "out"
                 r = build(fake_toolchain(Path(d)), "live", out, features)
                 self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(
+                    "\ndispatch_region=ram\n", (out / "footprint.txt").read_text()
+                )
                 self.assertIn(
                     f"\nextra_features={recorded}\n",
                     (out / "footprint.txt").read_text(),
