@@ -54,6 +54,7 @@
 mod backend;
 mod board;
 mod clock;
+mod reach;
 mod scenario;
 
 pub use backend::{Backend, Event};

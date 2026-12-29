@@ -35,7 +35,8 @@
 //! | `fault board reset at_ms=<t>` | |
 //!
 //! A physical value is one number, or `a..b`: uniform seeded noise within
-//! that range. A `<pin>` is a number, or `A0` to `A5` on the Uno R4.
+//! that range. A `<pin>` is a number, or `A0` to `A5` on the Uno R4. An I²C
+//! address is 0x08 to 0x77, as the drivers take it.
 //!
 //! | Fault kind | Keys |
 //! | --- | --- |
@@ -56,11 +57,17 @@
 //! ## Refusal
 //!
 //! Anything not listed is refused: an unknown word or key, a key twice, a
-//! value out of range, a fault the part cannot act out. The text, its lines
+//! value out of range, a fault the part cannot act out (named by the fault's
+//! own line). So is anything a program on this board could never reach: an
+//! I²C bus it cannot open, or a pin it cannot open that way. The profile's
+//! own HAL is asked ([`reach`]), so a scenario widens when a firmware does.
+//! The text, its lines
 //! and every number are bounded, so loading it costs a bounded amount, and no
 //! text makes the parser panic.
 
 use std::fmt;
+
+use board_vm_uno_r4::UNO_R4_DIGITAL_PINS;
 
 use board_vm_fake_peripherals::{
     AnalogShape, AnalogSource, Bme280, Button, Count, Environment, Extreme, FaultKind, FaultPlan,
@@ -68,7 +75,9 @@ use board_vm_fake_peripherals::{
     Timebase, MAX_PRESSES, MAX_RULES, PINS,
 };
 
-use crate::{Options, Profile, SharedClock, VirtualBoard};
+use crate::backend::Backend;
+use crate::reach::{self, Use};
+use crate::{BusConfig, Options, Profile, SharedClock, VirtualBoard};
 
 /// The longest scenario text.
 pub const MAX_SCENARIO_BYTES: usize = 16 * 1024;
@@ -194,9 +203,12 @@ impl<'a> Keys<'a> {
     }
 }
 
-struct I2cPart {
+struct I2cPart<'t> {
     bus: u8,
     address: u8,
+    /// The words the part was made from, to make another for checking.
+    kind: &'t str,
+    words: Vec<&'t str>,
     part: Part<'static>,
     plan: Plan,
     line: usize,
@@ -209,23 +221,62 @@ struct Pin {
     line: usize,
 }
 
-/// A fault plan being filled, with the limits `FaultPlan` would panic on.
-#[derive(Default)]
-struct Plan {
-    faults: FaultPlan,
-    rules: usize,
-    unplug: bool,
-    blink: bool,
+/// One thing a `fault` statement adds to a plan.
+#[derive(Clone, Copy)]
+enum FaultOp {
+    Rule(FaultRule),
+    Unplug(u64, Option<u64>),
+    Blink(u64),
 }
 
-struct Parsed {
+impl FaultOp {
+    fn onto(self, plan: FaultPlan) -> FaultPlan {
+        match self {
+            FaultOp::Rule(rule) => plan.with(rule),
+            FaultOp::Unplug(from, until) => plan.unplugged(from, until),
+            FaultOp::Blink(at) => plan.power_cycle_at(at),
+        }
+    }
+}
+
+/// The faults of one part or pin, each with its line, within the limits
+/// `FaultPlan` would panic on.
+#[derive(Default)]
+struct Plan(Vec<(usize, FaultOp)>);
+
+impl Plan {
+    fn add(&mut self, line: usize, op: FaultOp) -> Result<(), String> {
+        let count = |of: fn(&FaultOp) -> bool| self.0.iter().filter(|(_, had)| of(had)).count();
+        match op {
+            FaultOp::Rule(_) if count(|op| matches!(op, FaultOp::Rule(_))) >= MAX_RULES => {
+                return Err(format!("a part or pin takes {MAX_RULES} faults"));
+            }
+            FaultOp::Unplug(..) if count(|op| matches!(op, FaultOp::Unplug(..))) > 0 => {
+                return Err("one unplug may be given".into());
+            }
+            FaultOp::Blink(_) if count(|op| matches!(op, FaultOp::Blink(_))) > 0 => {
+                return Err("one power blink may be given".into());
+            }
+            _ => self.0.push((line, op)),
+        }
+        Ok(())
+    }
+
+    fn whole(&self) -> FaultPlan {
+        self.0
+            .iter()
+            .fold(FaultPlan::new(), |plan, &(_, op)| op.onto(plan))
+    }
+}
+
+struct Parsed<'t> {
     profile: Profile,
-    parts: Vec<I2cPart>,
+    parts: Vec<I2cPart<'t>>,
     pins: Vec<Pin>,
     reset_at_us: Option<u64>,
 }
 
-impl Parsed {
+impl<'t> Parsed<'t> {
     /// Where `pin` is in the list, adding it if it is new.
     fn pin(&mut self, pin: u16, line: usize) -> &mut Pin {
         let at = self.pins.iter().position(|had| had.pin == pin);
@@ -242,24 +293,42 @@ impl Parsed {
     }
 
     fn pin_number(&self, word: &str) -> Result<u16, String> {
-        if let Some(analog) = word.strip_prefix('A') {
+        if word.starts_with('A') {
             if self.profile != Profile::UnoR4Wifi {
                 return Err(format!("{} names pins by number here", shown(word)));
             }
-            return number(analog, 5).map(|n| 14 + n as u16);
+            // The port's own table labels them, as in `A0/D14`.
+            return UNO_R4_DIGITAL_PINS
+                .iter()
+                .find(|pin| pin.label.split('/').next() == Some(word))
+                .map(|pin| pin.arduino_pin.into())
+                .ok_or_else(|| format!("{} is not an analogue pin", shown(word)));
         }
         number(word, PINS as u64 - 1).map(|n| n as u16)
     }
 
-    fn statement(&mut self, words: &[&str], start_us: u64, line: usize) -> Result<(), String> {
+    /// Refuse what no program on this board could reach.
+    fn reachable(&self, what: Use) -> Result<(), String> {
+        reach::admits(self.profile, what)
+            .then_some(())
+            .ok_or_else(|| format!("a program on this board cannot reach {what}"))
+    }
+
+    fn statement(&mut self, words: &[&'t str], start_us: u64, line: usize) -> Result<(), String> {
         match words {
             ["i2c", bus, address, kind, rest @ ..] => {
                 let (bus, address) = (byte(bus)?, byte(address)?);
+                if !(0x08..=0x77).contains(&address) {
+                    return Err("an I2C address is 0x08 to 0x77".into());
+                }
+                self.reachable(Use::I2c(bus))?;
                 let part = part(kind, rest)?;
                 // A second part at one address is refused when it is wired.
                 self.parts.push(I2cPart {
                     bus,
                     address,
+                    kind,
+                    words: rest.to_vec(),
                     part,
                     plan: Plan::default(),
                     line,
@@ -268,11 +337,13 @@ impl Parsed {
             }
             ["gpio", pin, "button", rest @ ..] => {
                 let pin = self.pin_number(pin)?;
+                self.reachable(Use::Input(pin))?;
                 let input = Input::Button(button(rest, start_us)?);
                 self.wire(pin, input, line)
             }
             ["adc", pin, shape, value, rest @ ..] => {
                 let pin = self.pin_number(pin)?;
+                self.reachable(Use::Adc(pin))?;
                 let input = Input::Analog(analog(shape, value, rest)?);
                 self.wire(pin, input, line)
             }
@@ -293,11 +364,17 @@ impl Parsed {
                     .iter_mut()
                     .find(|p| (p.bus, p.address) == (bus, address))
                     .ok_or("no part is declared there")?;
-                fault(&mut part.plan, kind, rest, start_us)
+                part.plan.add(line, fault(kind, rest, start_us)?)
             }
-            ["fault", "gpio" | "adc", pin, kind, rest @ ..] => {
+            ["fault", family @ ("gpio" | "adc"), pin, kind, rest @ ..] => {
                 let pin = self.pin_number(pin)?;
-                fault(&mut self.pin(pin, line).plan, kind, rest, start_us)
+                self.reachable(if *family == "adc" {
+                    Use::Adc(pin)
+                } else {
+                    Use::Gpio(pin)
+                })?;
+                let op = fault(kind, rest, start_us)?;
+                self.pin(pin, line).plan.add(line, op)
             }
             ["board", ..] => Err("board is named once".into()),
             _ => Err(unknown("statement", &words.join(" "))),
@@ -458,7 +535,7 @@ fn analog(shape: &str, value: &str, words: &[&str]) -> Result<AnalogSource<'stat
     Ok(AnalogSource::new(shape, seed))
 }
 
-fn fault(plan: &mut Plan, kind: &str, words: &[&str], start_us: u64) -> Result<(), String> {
+fn fault(kind: &str, words: &[&str], start_us: u64) -> Result<FaultOp, String> {
     let mut keys = Keys::new(words)?;
     let time = |word| number(word, MAX_TIME_MS).map(|ms| start_us.saturating_add(ms * 1000));
     match kind {
@@ -469,20 +546,12 @@ fn fault(plan: &mut Plan, kind: &str, words: &[&str], start_us: u64) -> Result<(
             if until.is_some_and(|until| until <= from) {
                 return Err("until_ms is not after from_ms".into());
             }
-            if std::mem::replace(&mut plan.unplug, true) {
-                return Err("one unplug may be given".into());
-            }
-            plan.faults = std::mem::take(&mut plan.faults).unplugged(from, until);
-            return Ok(());
+            return Ok(FaultOp::Unplug(from, until));
         }
         "power_blink" => {
             let at = time(keys.need("at_ms")?)?;
             keys.finish()?;
-            if std::mem::replace(&mut plan.blink, true) {
-                return Err("one power blink may be given".into());
-            }
-            plan.faults = std::mem::take(&mut plan.faults).power_cycle_at(at);
-            return Ok(());
+            return Ok(FaultOp::Blink(at));
         }
         _ => {}
     }
@@ -521,20 +590,52 @@ fn fault(plan: &mut Plan, kind: &str, words: &[&str], start_us: u64) -> Result<(
         word => Count::Times(word.map_or(Ok(1), |w| number(w, u32::MAX.into()))? as u32),
     };
     keys.finish()?;
-    if plan.rules >= MAX_RULES {
-        return Err(format!("a part or pin takes {MAX_RULES} faults"));
-    }
-    plan.rules += 1;
-    plan.faults = std::mem::take(&mut plan.faults).with(FaultRule {
+    Ok(FaultOp::Rule(FaultRule {
         select,
         from,
         count,
         kind,
-    });
+    }))
+}
+
+/// Try every fault by itself on a bus of its own, so that a fault its part or
+/// pin cannot act out is refused with the fault's line.
+fn check_faults(parsed: &Parsed<'_>, config: BusConfig) -> Result<(), ScenarioError> {
+    let scratch = || Backend::new(SharedClock::default(), config, 0);
+    let fail = |line, error| ScenarioError {
+        line,
+        reason: format!("this fault cannot be acted out here: {error:?}"),
+    };
+    for declared in &parsed.parts {
+        for &(line, op) in &declared.plan.0 {
+            let fresh = part(declared.kind, &declared.words)
+                .map_err(|reason| ScenarioError { line, reason })?;
+            scratch()
+                .bus()
+                .attach(
+                    declared.bus,
+                    declared.address,
+                    fresh,
+                    op.onto(FaultPlan::new()),
+                )
+                .map_err(|error| fail(line, error))?;
+        }
+    }
+    for pin in &parsed.pins {
+        for &(line, op) in &pin.plan.0 {
+            let mut backend = scratch();
+            let plan = op.onto(FaultPlan::new());
+            match pin.input {
+                Some(input) => backend.bus().connect(pin.pin, input, plan),
+                None => backend.bus().set_pin_faults(pin.pin, plan),
+            }
+            .map_err(|error| fail(line, error))?;
+        }
+    }
     Ok(())
 }
 
-fn parse(text: &str, start_us: u64) -> Result<Parsed, ScenarioError> {
+fn parse(text: &str, start_us: u64) -> Result<Parsed<'_>, ScenarioError> {
     let fail = |line, reason: String| ScenarioError { line, reason };
     if text.len() > MAX_SCENARIO_BYTES {
         return Err(fail(0, format!("over {MAX_SCENARIO_BYTES} bytes")));
@@ -584,19 +685,21 @@ impl VirtualBoard {
     ) -> Result<Self, ScenarioError> {
         let start_us = clock.now_us();
         let parsed = parse(text, start_us)?;
+        check_faults(&parsed, options.bus)?;
         let mut board = VirtualBoard::new(parsed.profile, clock, options);
         let bus = board.bus();
         for part in parsed.parts {
-            bus.attach(part.bus, part.address, part.part, part.plan.faults)
+            bus.attach(part.bus, part.address, part.part, part.plan.whole())
                 .map_err(|error| ScenarioError {
                     line: part.line,
                     reason: format!("the part declared here or a fault on it: {error:?}"),
                 })?;
         }
         for pin in parsed.pins {
+            let plan = pin.plan.whole();
             match pin.input {
-                Some(input) => bus.connect(pin.pin, input, pin.plan.faults),
-                None => bus.set_pin_faults(pin.pin, pin.plan.faults),
+                Some(input) => bus.connect(pin.pin, input, plan),
+                None => bus.set_pin_faults(pin.pin, plan),
             }
             .map_err(|error| ScenarioError {
                 line: pin.line,

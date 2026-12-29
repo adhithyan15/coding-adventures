@@ -53,6 +53,11 @@ The statements, keys and fault kinds are tabled at the top of
 `src/scenario.rs`. Anything else is refused with its line number, and the
 text is bounded (16 KiB, 256 lines, 512 bytes a line).
 
+A scenario must also be one a program could use. An I²C bus or a pin that the
+profile's HAL will not open is refused when the text is loaded (`i2c` on
+`esp32`; bus 1, a button or GPIO input on `uno-r4-wifi`), and so is an I²C
+address outside 0x08 to 0x77.
+
 ## It is no kinder than a board
 
 | Behaviour | Where it comes from |

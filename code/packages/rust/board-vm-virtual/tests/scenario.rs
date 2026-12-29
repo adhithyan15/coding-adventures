@@ -164,7 +164,7 @@ fn every_statement_and_key_loads() {
     let text = "board uno-r4-wifi
 i2c 0 0x76 bme280 pressure_pa=90000 humidity_milli_pct=0..1
 i2c 0 0x6a lsm6dsox accel_y_mg=1 accel_z_mg=2 gyro_x_mdps=3 gyro_y_mdps=4 temperature_centi_c=-100
-i2c 1 0x18 script reg.0xfe=0102
+i2c 0 0x19 script reg.0xfe=0102
 fault i2c 0 0x76 data_nack after=1
 fault i2c 0 0x76 arbitration_lost at=2 count=3
 fault i2c 0 0x76 stretch us=10
@@ -179,9 +179,10 @@ fault i2c 0 0x6a out_of_range value=high
 fault i2c 0 0x6a stuck pulses=9
 fault i2c 0 0x6a board_reset at=100
 fault adc A5 out_of_range value=high
-adc A5 constant 1
-gpio 2 button seed=4";
+adc A5 constant 1";
     VirtualBoard::from_scenario(text, SharedClock::default(), Options::default()).unwrap();
+    let pins = "board pico\ngpio 2 button seed=4\nfault gpio 2 stuck\nfault gpio 3 nack";
+    VirtualBoard::from_scenario(pins, SharedClock::default(), Options::default()).unwrap();
 }
 
 fn refuse(text: &str) -> ScenarioError {
@@ -193,7 +194,7 @@ fn refuse(text: &str) -> ScenarioError {
 
 #[test]
 fn what_is_not_listed_is_refused_with_its_line() {
-    let eight = "fault gpio 2 nack\n".repeat(9);
+    let eight = "fault gpio 13 nack\n".repeat(9);
     let presses = format!("gpio 2 button press_at_ms={}", ["1"; 17].join(","));
     let cases: &[&str] = &[
         "bord x",
@@ -205,46 +206,41 @@ fn what_is_not_listed_is_refused_with_its_line() {
         "i2c 4 0x76 bme280",
         "i2c 0 0x80 bme280",
         "i2c 0 0x100 bme280",
-        "i2c 0 +1 bme280",
-        "i2c 0 1_0 bme280",
+        "i2c 0 +9 bme280",
+        "i2c 0 2_0 bme280",
         "i2c 0 0x bme280",
-        "i2c 0 1 bme280 colour=red",
-        "i2c 0 1 bme280 seed=1 seed=2",
-        "i2c 0 1 bme280 seed",
-        "i2c 0 1 bme280 temperature_centi_c=99999",
-        "i2c 0 1 bme280 temperature_centi_c=2..1",
-        "i2c 0 1 bme280 temperature_centi_c=--1",
-        "i2c 0 1 script reg.0=0",
-        "i2c 0 1 script reg.0=zz",
-        "i2c 0 1 script reg.0=",
-        "i2c 0 1 script reg.0xff=0102",
-        "i2c 0 1 script reg.1=0102 reg.2=03",
-        "i2c 0 1 script seed=1",
+        "i2c 0 0x20 bme280 colour=red",
+        "i2c 0 0x20 bme280 seed=1 seed=2",
+        "i2c 0 0x20 bme280 seed",
+        "i2c 0 0x20 bme280 temperature_centi_c=99999",
+        "i2c 0 0x20 bme280 temperature_centi_c=2..1",
+        "i2c 0 0x20 bme280 temperature_centi_c=--1",
+        "i2c 0 0x20 script reg.0=0",
+        "i2c 0 0x20 script reg.0=zz",
+        "i2c 0 0x20 script reg.0=",
+        "i2c 0 0x20 script reg.0xff=0102",
+        "i2c 0 0x20 script reg.1=0102 reg.2=03",
+        "i2c 0 0x20 script seed=1",
         "gpio 48 button",
         "gpio A6 button",
-        "gpio 2 switch",
-        "gpio 2 button to=moon",
-        "gpio 2 button press_at_ms=1,,2",
-        "gpio 2 button press_at_ms=86400001",
-        &presses,
         "adc A0 sine 1",
         "adc A0 constant 65536",
         "adc A0 ramp 5",
         "adc A0 ramp 5..1",
         "adc A0 ramp 1..5 step=0",
         "adc A0 constant 1 step=2",
-        "fault i2c 0 1 nack",
+        "fault i2c 0 0x20 nack",
         "fault board reset",
         "fault board reset at_ms=1 extra=2",
-        "fault gpio 2 nack register=1",
-        "fault gpio 2 gremlin",
-        "fault gpio 2 nack count=0",
-        "fault gpio 2 never_ready",
-        "fault gpio 2 out_of_range value=low",
-        "fault gpio 2 out_of_range value=mid",
-        "fault gpio 2 power_blink at_ms=1",
-        "fault gpio 2 stretch",
-        "fault gpio 2 unplug from_ms=2 until_ms=2",
+        "fault gpio 13 nack register=1",
+        "fault gpio 13 gremlin",
+        "fault gpio 13 nack count=0",
+        "fault gpio 13 never_ready",
+        "fault gpio 13 out_of_range value=low",
+        "fault gpio 13 out_of_range value=mid",
+        "fault gpio 13 power_blink at_ms=1",
+        "fault gpio 13 stretch",
+        "fault gpio 13 unplug from_ms=2 until_ms=2",
         &eight,
     ];
     for case in cases {
@@ -253,13 +249,23 @@ fn what_is_not_listed_is_refused_with_its_line() {
             assert!(error.line >= 2, "{case}: {error}");
         }
     }
+    // Buttons go where a pin can be read.
     for case in [
-        "i2c 0 1 bme280\ni2c 0 1 lsm6dsox",
-        "gpio 2 button\nadc 2 constant 1",
+        "gpio 2 switch",
+        "gpio 2 button to=moon",
+        "gpio 2 button press_at_ms=1,,2",
+        "gpio 2 button press_at_ms=86400001",
+        &presses,
+    ] {
+        assert_eq!(refuse(&format!("board esp32\n{case}")).line, 2, "{case}");
+    }
+    for case in [
+        "i2c 0 0x20 bme280\ni2c 0 0x20 lsm6dsox",
+        "adc A0 constant 1\nadc 14 constant 1",
         "fault board reset at_ms=1\nfault board reset at_ms=2",
-        "i2c 0 1 bme280\nfault i2c 0 1 unplug from_ms=1\nfault i2c 0 1 unplug from_ms=2",
-        "i2c 0 1 bme280\nfault i2c 0 1 power_blink at_ms=1\nfault i2c 0 1 power_blink at_ms=2",
-        "i2c 0 1 script reg.0=00\nfault i2c 0 1 wrong_id id=1",
+        "i2c 0 0x20 bme280\nfault i2c 0 0x20 unplug from_ms=1\nfault i2c 0 0x20 unplug from_ms=2",
+        "i2c 0 0x20 bme280\nfault i2c 0 0x20 power_blink at_ms=1\nfault i2c 0 0x20 power_blink at_ms=2",
+        "i2c 0 0x20 script reg.0=00\nfault i2c 0 0x20 wrong_id id=1",
     ] {
         refuse(&format!("board uno-r4-wifi\n{case}"));
     }
@@ -272,7 +278,7 @@ fn what_is_not_listed_is_refused_with_its_line() {
     ] {
         assert_eq!(refuse(text).line, line, "{text:?}");
     }
-    let twice = refuse("board uno-r4-wifi\ni2c 0 1 bme280 seed=1 seed=2");
+    let twice = refuse("board uno-r4-wifi\ni2c 0 0x20 bme280 seed=1 seed=2");
     assert_eq!(twice.reason, "\"seed\" is given twice");
     let shown = refuse("board esp32\nnonsense").to_string();
     assert_eq!(shown, "scenario line 2: unknown statement \"nonsense\"");
@@ -364,7 +370,7 @@ fn no_text_panics() {
     for seed in 0..20_000u64 {
         let pick = |stream, index, bound: usize| noise(seed, stream, index) as usize % bound;
         let mut text = String::from(if seed % 2 == 0 {
-            "board uno-r4-wifi\ni2c 0 1 bme280\n"
+            "board uno-r4-wifi\ni2c 0 0x20 bme280\n"
         } else {
             ""
         });
@@ -398,7 +404,7 @@ fn load(text: &str) -> Option<VirtualBoard> {
 fn use_it(board: &mut VirtualBoard) {
     let bus = board.bus();
     let mut into = [0; 6];
-    for address in [0x01, 0x18, 0x6A, 0x76] {
+    for address in [0x20, 0x18, 0x6A, 0x76] {
         for _ in 0..3 {
             let _ = bus.i2c_write(0, address, &[0xF4, 0x25]);
             let _ = bus.i2c_write_read(0, address, &[0xF7], &mut into);
@@ -417,16 +423,17 @@ fn no_damaged_or_extreme_scenario_panics() {
     let extreme = "board uno-r4-wifi
 i2c 0 0x76 bme280 seed=18446744073709551615 temperature_centi_c=-4000..8500 pressure_pa=30000..110000 humidity_milli_pct=0..100000
 i2c 0 0x6a lsm6dsox accel_x_mg=-16000..16000 gyro_x_mdps=-2000000..2000000
-i2c 0 1 bme280
-gpio 2 button press_at_ms=86400000 held_ms=86400000 bounce_us=1000000
+i2c 0 0x20 bme280
 adc 14 ramp 0..65535 step=65535
 adc 19 noise 0..65535
-fault i2c 0 1 stretch us=4294967295 at=4294967295 count=4294967295
+fault i2c 0 0x20 stretch us=4294967295 at=4294967295 count=4294967295
 fault i2c 0 0x6a out_of_range value=low count=forever
 fault board reset at_ms=86400000";
     let all = VirtualBoard::from_scenario(extreme, SharedClock::default(), Options::default());
     use_it(&mut all.unwrap());
-    for base in [EXAMPLE, extreme] {
+    let pressed = "board esp32
+gpio 2 button press_at_ms=86400000 held_ms=86400000 bounce_us=1000000";
+    for base in [EXAMPLE, extreme, pressed] {
         for (index, _) in base.char_indices() {
             for (nth, damage) in ["", " ", "9", "=", ".", "-", "é", "\n"].iter().enumerate() {
                 if (index + nth) % 3 != 0 {
@@ -440,5 +447,52 @@ fault board reset at_ms=86400000";
                 }
             }
         }
+    }
+}
+
+#[test]
+fn what_no_program_can_reach_is_refused_with_its_line() {
+    for (text, what) in [
+        ("board esp32\ni2c 0 0x20 bme280", "I2C bus 0"),
+        ("board pico\ni2c 0 0x20 bme280", "I2C bus 0"),
+        ("board uno-r4-wifi\ni2c 1 0x20 bme280", "I2C bus 1"),
+        ("board uno-r4-wifi\ngpio 4 button", "pin 4 as an input"),
+        ("board uno-r4-wifi\ngpio 13 button", "pin 13 as an input"),
+        ("board uno-r4-wifi\nfault gpio 2 nack", "pin 2 as GPIO"),
+        ("board uno-r4-wifi\nadc 13 constant 1", "pin 13 as ADC"),
+        ("board esp32\nadc 4 constant 1", "pin 4 as ADC"),
+        ("board esp32\nfault adc 4 nack", "pin 4 as ADC"),
+    ] {
+        let error = refuse(text);
+        assert_eq!(error.line, 2, "{text}: {error}");
+        assert!(error.reason.ends_with(what), "{text}: {error}");
+    }
+}
+
+#[test]
+fn a_reserved_i2c_address_is_refused() {
+    for address in ["0", "7", "0x78", "0x7f"] {
+        let error = refuse(&format!("board uno-r4-wifi\ni2c 0 {address} bme280"));
+        assert_eq!(error.reason, "an I2C address is 0x08 to 0x77", "{address}");
+    }
+    for address in ["8", "0x77"] {
+        load(&format!("board uno-r4-wifi\ni2c 0 {address} bme280")).unwrap();
+    }
+}
+
+#[test]
+fn a_fault_that_cannot_be_acted_out_names_its_own_line() {
+    for (text, line) in [
+        (
+            "i2c 0 0x20 script reg.0=00\n\nfault i2c 0 0x20 nack\nfault i2c 0 0x20 wrong_id id=1",
+            5,
+        ),
+        ("fault gpio 13 nack\nfault gpio 13 never_ready", 3),
+        // The fault comes before the wiring that makes it impossible.
+        ("fault gpio 14 out_of_range value=low", 2),
+        ("adc A0 constant 1\nfault adc A0 nack count=0", 3),
+    ] {
+        let error = refuse(&format!("board uno-r4-wifi\n{text}"));
+        assert_eq!(error.line, line, "{text}: {error}");
     }
 }

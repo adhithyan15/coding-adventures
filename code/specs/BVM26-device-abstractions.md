@@ -1558,7 +1558,15 @@ fault kind, and that table is the vocabulary.
   script borrows its data and has no scenario form.
 - Times are milliseconds from when the scenario is loaded, at most one day.
 - Bounds: 16 KiB, 256 lines, 512 bytes a line, 16 presses a button, 8 faults
-  a part or pin. A fault the part or pin cannot act out is refused.
+  a part or pin. A fault the part or pin cannot act out is refused, with the
+  fault's own line.
+- **What no program could reach is refused at load**, with the line: an I²C
+  bus or a pin that the profile's own HAL will not open that way (`i2c` on
+  `esp32`, `pico` and `pico-w`; bus 1, a button and GPIO input on
+  `uno-r4-wifi`). The HAL is asked, so a scenario widens when a firmware does
+  (#24247). A scenario that loads and can do nothing would read as a passing
+  test; this fails by construction.
+- An I²C address is 0x08 to 0x77, as the drivers take it (§5).
 
 **As built (F2c).** `sim://`, in `board-vm` and `board-vm-session`, is the
 virtual board.
