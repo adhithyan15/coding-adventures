@@ -1244,9 +1244,11 @@ mod tests {
                     summary: EjectedFirmwareProgram::blink().summary(),
                 },
                 run_status: Some(RunStatus::BudgetExceeded),
-                // 3 setup instructions, then whole 11-instruction laps: the
-                // ninth is the first to end at or past the budget of 100.
-                instructions_executed: Some(3 + 9 * 11),
+                // 3 setup instructions, then 11-instruction laps whose two
+                // sleeps return 5 and 10 instructions in. The run stops at
+                // the first sleep to return at or past the budget of 100:
+                // the ninth lap's second (96 falls short, 101 does not).
+                instructions_executed: Some(3 + 8 * 11 + 10),
                 open_handles: Some(1),
             })
         );
@@ -1301,9 +1303,11 @@ mod tests {
                     summary: EjectedFirmwareProgram::blink().summary(),
                 }),
                 run_status: Some(RunStatus::BudgetExceeded),
-                // 3 setup instructions, then whole 11-instruction laps: the
-                // ninth is the first to end at or past the budget of 100.
-                instructions_executed: Some(3 + 9 * 11),
+                // 3 setup instructions, then 11-instruction laps whose two
+                // sleeps return 5 and 10 instructions in. The run stops at
+                // the first sleep to return at or past the budget of 100:
+                // the ninth lap's second (96 falls short, 101 does not).
+                instructions_executed: Some(3 + 8 * 11 + 10),
                 open_handles: Some(1),
                 error: None,
             }

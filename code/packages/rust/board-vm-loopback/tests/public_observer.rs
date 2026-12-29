@@ -643,8 +643,8 @@ fn public_run_and_reset_frames_report_ids_status_and_empty_cleanup() {
     assert_eq!(decoder.finish(), Ok(()));
     assert_eq!(report.program_id, 9);
     assert_eq!(report.status, RunStatus::BudgetExceeded);
-    assert_eq!(report.instructions_executed, 14);
-    assert_eq!(report.elapsed_ms, 500);
+    assert_eq!(report.instructions_executed, 8);
+    assert_eq!(report.elapsed_ms, 250);
     assert_eq!(report.stack_depth, 1);
     assert_eq!(report.open_handles, 1);
     assert_eq!(report.return_count, 0);
@@ -665,7 +665,7 @@ fn public_run_and_reset_frames_report_ids_status_and_empty_cleanup() {
         })
     );
     assert_eq!(events.last(), Some(&FakeEvent::GpioClose { token: 1 }));
-    assert_eq!(events.len(), 6);
+    assert_eq!(events.len(), 4);
 }
 // Successor external tests for the frozen public loopback test source.
 //
