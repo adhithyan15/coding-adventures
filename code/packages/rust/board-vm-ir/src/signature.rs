@@ -657,11 +657,10 @@ calls! {
         closes: false,
         at_once: false,
     }
-    // The length is not tested against the buffer here: the HAL is handed it as it is.
     CAP_NETWORK_UDP_READ_BYTES => "network.udp.read_bytes" {
         pops: [U8, HANDLE],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
-        faults: [HandleNotLive => 2, Hal => 2],
+        faults: [LengthAboveBuffer => 1, HandleNotLive => 2, Hal => 2],
         handle: Some(HandleKind::NetworkUdp),
         closes: false,
         at_once: false,

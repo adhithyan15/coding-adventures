@@ -770,7 +770,7 @@ fn every_value_fault_row_is_raised_with_its_operands_popped() {
         }
     }
     // Pinned, so that a row cannot quietly lose a fault.
-    assert_eq!(rows, 107);
+    assert_eq!(rows, 108);
 }
 
 /// Where two faults apply at once, the one listed first is raised.
@@ -1350,6 +1350,46 @@ fn an_unassigned_local_reads_as_unit() {
     let (outcome, vm) = run(&program, None);
     assert!(outcome.is_ok());
     assert_eq!(&vm.stack[..vm.stack_len], &[Slot::Unit]);
+}
+
+// ------------------------------------------------------------- regressions
+
+/// `network.udp.read_bytes` handed any length to the board, unlike every
+/// other bounded read. A length above the byte buffer is now refused with the
+/// handle still on the stack, and the board is never asked for it.
+#[test]
+fn a_udp_read_longer_than_a_buffer_never_reaches_the_board() {
+    let row = call_signature(CAP_NETWORK_UDP_READ_BYTES).unwrap();
+    for len in [32, 33, 255] {
+        let case = Case {
+            args: vec![(0, Arg::U8(len))],
+            ..Case::default()
+        };
+        let built = build(row, &case);
+        let (outcome, vm) = run(&built.program, None);
+        let asked: Vec<u32> = vm
+            .hal
+            .calls
+            .iter()
+            .filter(|(method, _)| *method == "network_udp_read_bytes")
+            .map(|(_, args)| args[1])
+            .collect();
+        if usize::from(len) <= MAX_BYTE_BUFFER_LEN {
+            assert!(outcome.is_ok(), "{len}: {outcome:?}");
+            assert_eq!(asked, [u32::from(len)]);
+        } else {
+            assert_eq!(
+                outcome,
+                Err(RuntimeError {
+                    ip: built.call_at,
+                    kind: RuntimeErrorKind::ByteBufferTooLarge
+                }),
+                "{len}"
+            );
+            assert_eq!(asked, [0u32; 0], "{len}: the board was asked");
+            assert_eq!(vm.stack_len, SENTINELS + 1, "{len}");
+        }
+    }
 }
 
 // -------------------------------------------------- BVM25's review probes

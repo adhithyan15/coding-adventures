@@ -2083,6 +2083,14 @@ where
             }
             CAP_NETWORK_UDP_READ_BYTES => {
                 let len = self.pop_u8(ip)?;
+                // As the I2C, SPI and storage reads: a length no buffer can
+                // hold is refused before the board is asked for it.
+                if len as usize > MAX_BYTE_BUFFER_LEN {
+                    return Err(RuntimeError {
+                        ip,
+                        kind: RuntimeErrorKind::ByteBufferTooLarge,
+                    });
+                }
                 let handle = self.pop_handle(ip)?;
                 let token = self.handle_token(handle, HandleKind::NetworkUdp, ip)?;
                 let bytes =
