@@ -43,8 +43,9 @@ def test_the_rerun_check_is_what_proves_i5r():
     ("condition", "status"),
     [
         # Skips the check on the very attempts it exists for.
-        ("github.run_attempt == 1", "counterexample"),
-        ("github.run_attempt == '1'", "counterexample"),
+        # Not listed shapes, so nothing is claimed either way.
+        ("github.run_attempt == 1", "unresolved"),
+        ("github.run_attempt == '1'", "unresolved"),
         ("always()", "proved"),
     ],
 )
@@ -58,10 +59,17 @@ def test_a_wrongly_gated_check_proves_nothing(condition, status):
     [
         (None, "counterexample"),
         ("github.ref == 'refs/heads/main'", "proved"),
-        ("github.event_name == 'push'", "proved"),
-        ("'push' == github.event_name", "proved"),
-        ("github.event_name != 'workflow_dispatch'", "proved"),
-        ("github.event_name == 'workflow_dispatch'", "counterexample"),
+        (
+            "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+            "proved",
+        ),
+        (
+            "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'",
+            "proved",
+        ),
+        ("github.event_name != 'pull_request'", "counterexample"),
+        ("github.event_name == 'push'", "unresolved"),
+        ("'push' == github.event_name", "unresolved"),
         # Nothing can publish, which is not a proof of anything.
         ("github.event_name == 'schedule'", "unresolved"),
     ],

@@ -51,6 +51,10 @@ fake with the real script and the real shell, fault by fault.
 
 ## Proofs
 
+A proof rests only on exact texts: the listed `if:` shapes (`conditions.py`),
+plain concurrency names and `ubuntu-*` runners. Anything else is unresolved.
+The expression evaluator is used by simulations only.
+
 ```python
 from coding_adventures_github_actions_simulator.sat import prove
 prove(workflow, "I1", solver)   # proved | counterexample | unresolved

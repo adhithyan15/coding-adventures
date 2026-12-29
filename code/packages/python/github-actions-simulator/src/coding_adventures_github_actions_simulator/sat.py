@@ -322,49 +322,29 @@ class Encoder:
         return c.all(-stopped, failed if name == "failure" else -failed)
 
     def term(self, node: Node, status) -> int:
+        # Only the listed shapes of :mod:`.conditions` get this far: a status
+        # call, a literal, `!`, `&&`, and a context compared with a constant.
         c, kind = self.c, node[0]
         if kind == "call":
             return status(node[1])
         if kind == "bool":
             return c.true if node[1] else c.false
-        if kind == "str":
-            return c.true if node[1] else c.false
-        if kind in ("ref", "attempt", "event"):
-            return c.true
-        if kind == "num":
-            return c.true if node[1] else c.false
         if kind == "not":
             return -self.term(node[1], status)
         if kind == "and":
             return c.all(self.term(node[1], status), self.term(node[2], status))
-        if kind == "or":
-            return c.any(self.term(node[1], status), self.term(node[2], status))
-        # A proof covers one attempt, so its number is a constant.
-        number = ("num", self.attempt)
-        left = number if node[1] == ("attempt",) else node[1]
-        right = number if node[2] == ("attempt",) else node[2]
-        if ("attempt",) in node[1:]:
-            left, right = (
-                ("num", int(x[1])) if x[0] == "str" and x[1].isdigit() else x
-                for x in (left, right)
-            )
-        if right == ("event",):
-            left, right = right, left
-        if left == ("event",) and right[0] == "str":
-            named = right[1].lower()
+        if kind not in ("eq", "ne"):
+            raise Unresolved(f"`{kind}` is not encoded")
+        context, (_, constant) = node[1], node[2]
+        if context == ("attempt",):
+            # A proof covers one attempt, so its number is a constant.
+            same = c.true if self.attempt == int(constant) else c.false
+        elif context == ("event",):
             dispatched = self.dispatched()
             same = {"push": -dispatched, "workflow_dispatch": dispatched}.get(
-                named, c.false
+                constant, c.false
             )
-            return same if kind == "eq" else -same
-        if left[0] == "num" and right[0] == "num":
-            same = c.true if left[1] == right[1] else c.false
-            return same if kind == "eq" else -same
-        if right == ("ref",):
-            left, right = right, left
-        if left[0] == "str" and right[0] == "str":
-            same = c.true if left[1].lower() == right[1].lower() else c.false
-        elif left == ("ref",) and right[0] == "str" and right[1].lower() == MAIN:
+        elif context == ("ref",) and constant == MAIN:
             same = self.ref_main
         else:
             raise Unresolved("only comparisons of github.ref with main are encoded")

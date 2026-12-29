@@ -294,7 +294,10 @@ def simulate(
         simulator.rerun_failed("old", at=EIGHT_DAYS)
     elif story == "other-app":
         neighbour = replace(workflow, name=f"neighbour of {workflow.name}")
-        if workflow.concurrency and workflow.concurrency.group != "gh-pages-deployment":
+        if (
+            workflow.concurrency
+            and workflow.concurrency.group.lower() != "gh-pages-deployment"
+        ):
             # A per-app group: the neighbour has its own.
             neighbour = replace(
                 neighbour, concurrency=replace(workflow.concurrency, group="neighbour")

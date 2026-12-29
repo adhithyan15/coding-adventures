@@ -13,6 +13,7 @@ from conftest import BAD, DIST, GOOD
 from corpus import CHECKOUT, publisher
 
 from coding_adventures_github_actions_simulator import load_workflow
+from coding_adventures_github_actions_simulator.conditions import SHAPES
 from coding_adventures_github_actions_simulator.sat import (
     MAX_SHARING_STEPS,
     PROVABLE,
@@ -100,16 +101,7 @@ def test_what_cannot_be_encoded_is_unresolved(old, new):
     assert prove(variant(old, new), "I1", SOLVER).status == "unresolved"
 
 
-@pytest.mark.parametrize(
-    "condition",
-    [
-        "github.ref == 'refs/heads/main'",
-        "'refs/heads/main' != github.ref",
-        "'a' == 'A' && github.ref",
-        "!cancelled() && 'x'",
-        "false || always()",
-    ],
-)
+@pytest.mark.parametrize("condition", [c for c in SHAPES if "run_attempt" not in c])
 def test_conditions_agree_with_enumeration(condition):
     text = BAD.replace(
         "      - uses: actions/upload-artifact@v7\n",
@@ -203,6 +195,7 @@ def graph_text(jobs, dispatch):
     lines += ["permissions: {contents: read}", "jobs:"]
     for number, (steps, condition, write, needs) in enumerate(jobs):
         lines.append(f"  j{number}:")
+        lines.append("    runs-on: ubuntu-latest")
         if number and needs:
             lines.append(f"    needs: j{number - 1}")
         if CONDITIONS[condition]:

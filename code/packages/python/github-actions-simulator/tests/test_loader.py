@@ -156,7 +156,7 @@ def test_non_text_is_refused():
         ("    branches: [main]\n", "    branches: ['!x']\n", "negated"),
         ("    branches: [main]\n", "    tags: [v1]\n", "on.push.tags"),
         ("  push:\n", "  schedule: []\n  push:\n", "trigger"),
-        ("group: app-pages", "group: ${{ github.run_id }}", "expression other than"),
+        ("group: app-pages", "group: ${{ github.run_id }}", "concurrency group is not"),
         ("group: app-pages", "group: a\n  extra: 1", "concurrency.extra"),
         (
             "cancel-in-progress: false",

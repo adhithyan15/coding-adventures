@@ -3,9 +3,9 @@
 GitHub's expression language is large.  We understand exactly this much::
 
     or    := and ('||' and)*
-    and   := unary ('&&' unary)*
-    unary := '!' unary | cmp
-    cmp   := atom (('==' | '!=') atom)?
+    and   := cmp ('&&' cmp)*
+    cmp   := unary (('==' | '!=') unary)?
+    unary := '!' unary | atom
     atom  := status '(' ')' | 'github.ref' | 'github.run_attempt'
            | 'github.event_name' | 'string' | number | true | false
            | '(' or ')'
@@ -97,19 +97,23 @@ class _Parser:
         return self.binary(depth, "||", "or", self.parse_and)
 
     def parse_and(self, depth: int) -> Node:
-        return self.binary(depth, "&&", "and", self.parse_unary)
+        return self.binary(depth, "&&", "and", self.parse_comparison)
+
+    def parse_comparison(self, depth: int) -> Node:
+        left = self.parse_unary(depth)
+        if self.peek() in ("==", "!="):
+            name = "eq" if self.take()[1] == "==" else "ne"
+            return (name, left, self.parse_unary(depth))
+        return left
 
     def parse_unary(self, depth: int) -> Node:
+        """``!`` binds tighter than ``==``: ``!a == b`` is ``(!a) == b``."""
         if depth > MAX_DEPTH:
             raise Unresolved("expression nests too deeply")
         if self.peek() == "!":
             self.take()
             return ("not", self.parse_unary(depth + 1))
-        left = self.parse_atom(depth)
-        if self.peek() in ("==", "!="):
-            name = "eq" if self.take()[1] == "==" else "ne"
-            return (name, left, self.parse_atom(depth))
-        return left
+        return self.parse_atom(depth)
 
     def parse_atom(self, depth: int) -> Node:
         kind, value = self.take()
@@ -139,9 +143,14 @@ class _Parser:
 
 
 def parse(text: str) -> Node:
-    """Parse an ``if:`` value, with or without the ``${{ }}`` wrapper."""
-    text = text.strip()
-    if text.startswith("${{") and text.endswith("}}"):
+    """Parse an ``if:`` value, with or without the ``${{ }}`` wrapper.
+
+    With anything outside the wrapper, even a newline, GitHub treats the value
+    as a string to format, which is always truthy.  That is not modelled.
+    """
+    if "${{" in text:
+        if not (text.startswith("${{") and text.endswith("}}")):
+            raise Unresolved("text around `${{ }}` makes a condition always true")
         text = text[3:-2]
     parser = _Parser(tokenize(text))
     node = parser.parse_or(0)

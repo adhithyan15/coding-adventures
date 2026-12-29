@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 import yaml
 
+from .conditions import shape_of
 from .errors import Unresolved, WorkflowError
 from .expressions import Node, parse
 from .recognise import (
@@ -79,6 +80,9 @@ _PUBLISHER_CHECKOUT_INPUTS = {"sparse-checkout", "persist-credentials"}
 PUBLISH_ENV_ALLOWLIST: frozenset[str] = frozenset()
 # What each publisher runs from, relative to the workspace.
 _PROTECTED = {"script": "code/scripts", "inline": "pages"}
+# A literal name, optionally followed by the ref: the shapes the workflows use.
+_GROUP = re.compile(r"[A-Za-z0-9._/-]+(?:-\$\{\{ github\.ref \}\})?")
+_UBUNTU = re.compile(r"ubuntu-(?:latest|[0-9]{2}\.[0-9]{2}(?:-arm)?)")
 _ACTIONS = {
     "actions/checkout": "checkout",
     "actions/upload-artifact": "upload",
@@ -258,7 +262,12 @@ class _StrictLoader(yaml.SafeLoader):
 
 @dataclass(frozen=True)
 class Condition:
-    """An ``if:``: the parsed tree, or why it could not be parsed."""
+    """An ``if:``: its tree, or why there is none.
+
+    The tree of a listed shape (:mod:`.conditions`) may support a proof.  Any
+    other tree comes from the evaluator, for simulations only: its workflow is
+    unresolved.
+    """
 
     node: Node | None
     problem: str = ""
@@ -480,6 +489,10 @@ def _condition(mapping: dict, what: str, notes: list[str]) -> Condition | None:
     if "if" not in mapping:
         return None
     raw = mapping["if"]
+    listed = shape_of(raw)
+    if listed is not None:
+        return Condition(listed)
+    notes.append(f"{what}: a condition that is not one of the listed shapes")
     text = str(raw).lower() if isinstance(raw, bool) else str(raw)
     try:
         return Condition(parse(text))
@@ -659,6 +672,28 @@ def _job(job_id: str, raw: object, notes: list[str], inherited: bool) -> Job:
     )
 
 
+def _runner_hazards(jobs: tuple[Job, ...], raw_jobs: dict) -> list[str]:
+    """Publishing jobs, and every job they wait for, must run on Ubuntu.
+
+    macOS finds ``Code/Scripts`` and ``code/scripts`` to be one directory, and
+    Windows runs scripts in PowerShell; the model assumes neither.
+    """
+    by_id = {job.id: job for job in jobs}
+    wanted = [j.id for j in jobs if any(step.publisher for step in j.steps)]
+    seen: set[str] = set()
+    while wanted:
+        name = wanted.pop()
+        if name not in seen:
+            seen.add(name)
+            wanted.extend(by_id[name].needs)
+    labels = {str(k): v.get("runs-on") for k, v in raw_jobs.items()}
+    return [
+        f"{name}: `runs-on` is not a literal ubuntu label"
+        for name in sorted(seen)
+        if not (isinstance(labels[name], str) and _UBUNTU.fullmatch(labels[name]))
+    ]
+
+
 def _ordered(jobs: list[Job]) -> tuple[Job, ...]:
     """Topological order (Kahn), keeping file order among equals."""
     known = {job.id for job in jobs}
@@ -703,15 +738,16 @@ def _concurrency(raw: object, notes: list[str]) -> Concurrency | None:
     if isinstance(raw, str):
         raw = {"group": raw}
     mapping = _mapping(raw, "`concurrency`")
-    group = str(mapping.get("group") or "")
+    raw_group = mapping.get("group") or ""
+    group = str(raw_group)
     if not group:
         raise WorkflowError("`concurrency` needs a `group`")
     for key in sorted(
         set(map(str, mapping)) - {"group", "cancel-in-progress", "queue"}
     ):
         notes.append(f"`concurrency.{key}` is not modelled")
-    if "${{" in re.sub(r"\$\{\{\s*github\.ref\s*\}\}", "", group):
-        notes.append("concurrency group uses an expression other than github.ref")
+    if not (isinstance(raw_group, str) and _GROUP.fullmatch(raw_group)):
+        notes.append("concurrency group is not a name, or a name and github.ref")
     cancel = mapping.get("cancel-in-progress", False)
     if not isinstance(cancel, bool):
         notes.append("`cancel-in-progress` is not a literal boolean")
@@ -766,6 +802,7 @@ def _build(document: object) -> Workflow:
     inherited = _changes_scripts(mapping.get("defaults"))
     jobs = _ordered([_job(str(k), v, notes, inherited) for k, v in raw_jobs.items()])
     permissions = _permissions(mapping.get("permissions"), "permissions")
+    notes += _runner_hazards(jobs, raw_jobs)
     environment = mapping.get("env") or {}
     extra = set(map(str, environment)) - PUBLISH_ENV_ALLOWLIST
     if extra and any(step.publisher for job in jobs for step in job.steps):

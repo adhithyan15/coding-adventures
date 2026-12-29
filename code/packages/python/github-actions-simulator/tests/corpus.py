@@ -47,7 +47,7 @@ PUBLISH = publisher("site")
 
 
 def job(name, steps, needs=(), condition="", write=None):
-    lines = [f"  {name}:"]
+    lines = [f"  {name}:", "    runs-on: ubuntu-latest"]
     if needs:
         lines.append(f"    needs: [{', '.join(needs)}]")
     if condition:
@@ -101,14 +101,14 @@ WORKFLOWS = {
     "job failure()": _after("failure()"),
     "job cancelled()": _after("cancelled()"),
     "job always()": _after("always()"),
-    "job !failure && !cancelled": _after("!failure() && !cancelled()"),
+    "job !cancelled": _after("!cancelled()"),
     "job success()": _after("success()"),
     "job ref": _after("github.ref == 'refs/heads/main'"),
     "skipped middle job": _three("failure()"),
     "skipped middle, tolerant end": pipeline(
         job("build", _ALWAYS_UPLOADS),
         job("middle", [WORK], ("build",), "failure()"),
-        _publisher("!failure() && !cancelled()", ("middle",)),
+        _publisher("!cancelled()", ("middle",)),
     ),
     "always() middle job": _three("always()"),
     "step failure()": pipeline(

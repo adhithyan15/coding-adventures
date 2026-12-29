@@ -130,17 +130,48 @@ environment rules, default token permissions), GitHub Pages' own build after
 the push, runner images, caches, billing limits and how long a runner really
 takes to be assigned.
 
-### Expression grammar
+### Conditions a proof may rest on
+
+A general expression evaluator can differ from GitHub in ways not yet noticed,
+so no proof depends on one. An `if:` supports a proof only when its raw YAML
+value is exactly one of these, optionally inside a `${{ }}` that spans the
+whole value (nothing outside it, not even a newline):
+
+    github.ref == 'refs/heads/main'
+    github.event_name == 'push' && github.ref == 'refs/heads/main'
+    github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    github.event_name != 'pull_request'
+    github.run_attempt != '1'
+    github.run_attempt != 1
+    success()   failure()   always()   cancelled()   !cancelled()
+    false
+
+Each has a meaning written by hand (`conditions.py`). Anything else makes the
+workflow UNRESOLVED. In the same way:
+
+- a concurrency group is a literal name, optionally followed by
+  `-${{ github.ref }}`; `cancel-in-progress` is a literal boolean; group names
+  are compared without regard to case;
+- every publishing job, and every job it waits for, has a literal `runs-on` of
+  `ubuntu-latest` or `ubuntu-NN.NN` (optionally `-arm`). macOS treats
+  `Code/Scripts` and `code/scripts` as one directory, and Windows uses
+  PowerShell.
+
+### Expression grammar (simulation only)
+
+Unlisted conditions are still evaluated in simulations, where a mistake can
+raise a false alarm but never a proof:
 
     or    := and ('||' and)*
-    and   := unary ('&&' unary)*
-    unary := '!' unary | cmp
-    cmp   := atom (('==' | '!=') atom)?
+    and   := cmp ('&&' cmp)*
+    cmp   := unary (('==' | '!=') unary)?
+    unary := '!' unary | atom
     atom  := status '(' ')' | 'github.ref' | 'github.run_attempt'
            | 'github.event_name' | 'string' | number | true | false
            | '(' or ')'
 
-Input is limited to 1000 characters and 32 levels. `eval` is never used.
+`!` binds tighter than `==`. Text outside `${{ }}` is not evaluated. Input is
+limited to 1000 characters and 32 levels. `eval` is never used.
 `run_attempt` compared with a string of digits is compared as a number, as
 GitHub coerces it.
 
