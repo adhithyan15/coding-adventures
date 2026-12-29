@@ -30,7 +30,6 @@ from typing import ClassVar
 from unittest.mock import patch
 
 import test_public_cli as cli_tests
-
 from scalar_affine_vm_experiment import cli as app_cli
 from scalar_affine_vm_experiment.lifecycle import compact_bytes
 from scalar_affine_vm_experiment.producer_qualification import (
