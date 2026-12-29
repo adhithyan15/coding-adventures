@@ -24,7 +24,19 @@ pub const ARDUINO_USB_LINK_ENV_VAR: &str = "BOARD_VM_UNO_R4_LINK_ARDUINO_USB";
 pub const ARDUINO_ARM_GCC_ENV_VAR: &str = "BOARD_VM_UNO_R4_ARM_GCC";
 pub const ARDUINO_ARM_GXX_ENV_VAR: &str = "BOARD_VM_UNO_R4_ARM_GXX";
 pub const ARDUINO_ARM_AR_ENV_VAR: &str = "BOARD_VM_UNO_R4_ARM_AR";
-pub const ARDUINO_ARM_COMPAT_ROOT_ENV_VAR: &str = "BOARD_VM_UNO_R4_ARM_COMPAT_ROOT";
+
+/// The toolchain package the Arduino Renesas core 1.5.3 installs
+/// (`arduino/tools/arm-none-eabi-gcc/7-2017q4`) and the version its
+/// compilers report. The only compiler this image is built with.
+pub const ARDUINO_ARM_GCC_PACKAGE: &str = "7-2017q4";
+pub const ARDUINO_ARM_GCC_COMPILER_VERSION: &str = "7.2.1";
+
+/// Whether a compiler may build the Arduino sources, from what
+/// `-dumpfullversion -dumpversion` printed. Anything that is not exactly the
+/// pinned version is refused, including no answer at all.
+pub fn is_pinned_arm_compiler_version(reported: &str) -> bool {
+    reported.trim() == ARDUINO_ARM_GCC_COMPILER_VERSION
+}
 
 pub const ARDUINO_USB_START_SYMBOL: &str = "_Z10__USBStartv";
 pub const BOARD_VM_UNO_R4_PWM_WRITE_SYMBOL: &str = "board_vm_uno_r4_pwm_write";
@@ -227,10 +239,14 @@ mod tests {
         assert_eq!(UNO_R4_WIFI_MUTABLE_VECTOR_TABLE_ENTRIES, 48);
         assert_eq!(UNO_R4_WIFI_MUTABLE_VECTOR_TABLE_ALIGNMENT_BYTES, 256);
         assert_eq!(ARDUINO_USB_LINK_ENV_VAR, "BOARD_VM_UNO_R4_LINK_ARDUINO_USB");
-        assert_eq!(
-            ARDUINO_ARM_COMPAT_ROOT_ENV_VAR,
-            "BOARD_VM_UNO_R4_ARM_COMPAT_ROOT"
-        );
+    }
+
+    #[test]
+    fn only_the_pinned_compiler_is_accepted() {
+        assert!(is_pinned_arm_compiler_version("7.2.1\n"));
+        for other in ["6.3.1", "7.2.0", "8.3.1", "13.2.1", "7.2.1x", "17.2.1", ""] {
+            assert!(!is_pinned_arm_compiler_version(other), "{other}");
+        }
     }
 
     #[test]

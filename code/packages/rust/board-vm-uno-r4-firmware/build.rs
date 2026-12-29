@@ -9,8 +9,9 @@ mod arduino_usb_link {
 }
 
 use arduino_usb_link::{
-    ArduinoSourceLanguage, ARDUINO_ARM_AR_ENV_VAR, ARDUINO_ARM_COMPAT_ROOT_ENV_VAR,
-    ARDUINO_ARM_GCC_ENV_VAR, ARDUINO_ARM_GXX_ENV_VAR, ARDUINO_CORE_ENV_VAR,
+    is_pinned_arm_compiler_version, ArduinoSourceLanguage, ARDUINO_ARM_AR_ENV_VAR,
+    ARDUINO_ARM_GCC_COMPILER_VERSION, ARDUINO_ARM_GCC_ENV_VAR, ARDUINO_ARM_GCC_PACKAGE,
+    ARDUINO_ARM_GXX_ENV_VAR, ARDUINO_CORE_ENV_VAR, ARDUINO_RENESAS_UNO_CORE_VERSION,
     ARDUINO_USB_LINK_CFLAGS, ARDUINO_USB_LINK_CXXFLAGS, ARDUINO_USB_LINK_DEFINES,
     ARDUINO_USB_LINK_ENV_VAR, ARDUINO_USB_LINK_INCLUDE_DIRS, ARDUINO_USB_LINK_SOURCES,
     BOARD_VM_UNO_R4_PWM_BRIDGE_SOURCE, UNO_R4_WIFI_FSP_ARCHIVE,
@@ -20,7 +21,6 @@ const UNO_R4_SKETCH_FLASH_ORIGIN: u32 = 0x0000_4000;
 const UNO_R4_CODE_FLASH_BYTES: u32 = 0x0004_0000;
 const UNO_R4_RAM_ORIGIN: u32 = 0x2000_0000;
 const UNO_R4_RAM_BYTES: u32 = 0x8000;
-const ARDUINO_ARM_GCC_VERSION: &str = "7-2017q4";
 const ARDUINO_USB_ARCHIVE: &str = "board_vm_uno_r4_arduino_usb";
 const FIRMWARE_BINS: [&str; 6] = [
     "uno-r4-vm-blink-smoke",
@@ -57,7 +57,6 @@ fn emit_rerun_hints() {
     println!("cargo:rerun-if-env-changed={ARDUINO_ARM_GCC_ENV_VAR}");
     println!("cargo:rerun-if-env-changed={ARDUINO_ARM_GXX_ENV_VAR}");
     println!("cargo:rerun-if-env-changed={ARDUINO_ARM_AR_ENV_VAR}");
-    println!("cargo:rerun-if-env-changed={ARDUINO_ARM_COMPAT_ROOT_ENV_VAR}");
 }
 
 fn write_memory_x(out_dir: &Path) {
@@ -77,8 +76,8 @@ fn compile_and_link_arduino_usb(out_dir: &Path) {
     let gcc = resolve_tool(ARDUINO_ARM_GCC_ENV_VAR, &packages_dir, "gcc");
     let gxx = resolve_tool(ARDUINO_ARM_GXX_ENV_VAR, &packages_dir, "g++");
     let ar = resolve_tool(ARDUINO_ARM_AR_ENV_VAR, &packages_dir, "ar");
-    let compat_root = resolve_compat_root(&packages_dir);
-    let compat_header = write_compat_header(out_dir);
+    require_pinned_compiler(&gcc);
+    require_pinned_compiler(&gxx);
 
     let object_dir = out_dir.join("arduino-usb-objects");
     fs::create_dir_all(&object_dir).expect("create Arduino USB object dir");
@@ -97,7 +96,6 @@ fn compile_and_link_arduino_usb(out_dir: &Path) {
                     &source_path,
                     &object,
                     ARDUINO_USB_LINK_CFLAGS,
-                    &c_compat_args(&compat_root),
                 );
                 objects.push(object);
             }
@@ -109,7 +107,6 @@ fn compile_and_link_arduino_usb(out_dir: &Path) {
                     &source_path,
                     &object,
                     ARDUINO_USB_LINK_CXXFLAGS,
-                    &cxx_compat_args(&compat_root, &compat_header),
                 );
                 objects.push(object);
             }
@@ -131,7 +128,6 @@ fn compile_and_link_arduino_usb(out_dir: &Path) {
         &bridge_source,
         &bridge_object,
         ARDUINO_USB_LINK_CXXFLAGS,
-        &cxx_compat_args(&compat_root, &compat_header),
     );
     objects.push(bridge_object);
 
@@ -172,13 +168,11 @@ fn compile_source(
     source_path: &Path,
     object_path: &Path,
     flags: &[&str],
-    compat_args: &[String],
 ) {
     assert_path_exists(source_path, "Arduino source");
 
     let mut command = Command::new(compiler);
     command.args(flags);
-    command.args(compat_args);
     for define in ARDUINO_USB_LINK_DEFINES {
         command.arg(format!("-D{define}"));
     }
@@ -242,73 +236,39 @@ fn resolve_tool(env_var: &str, packages_dir: &Path, suffix: &str) -> PathBuf {
     let exe_suffix = if cfg!(windows) { ".exe" } else { "" };
     let tool = packages_dir
         .join("arduino/tools/arm-none-eabi-gcc")
-        .join(ARDUINO_ARM_GCC_VERSION)
+        .join(ARDUINO_ARM_GCC_PACKAGE)
         .join("bin")
         .join(format!("arm-none-eabi-{suffix}{exe_suffix}"));
     assert_path_exists(&tool, "Arduino ARM tool");
     tool
 }
 
-fn resolve_compat_root(packages_dir: &Path) -> PathBuf {
-    if let Some(path) = env::var_os(ARDUINO_ARM_COMPAT_ROOT_ENV_VAR) {
-        let path = PathBuf::from(path);
-        assert_path_exists(&path, "Arduino ARM compatibility root");
-        return path;
-    }
-
-    let compat_root = packages_dir
-        .join("arduino/tools/arm-none-eabi-gcc")
-        .join(ARDUINO_ARM_GCC_VERSION);
-    assert_path_exists(&compat_root, "Arduino ARM compatibility root");
-    compat_root
-}
-
-fn c_compat_args(compat_root: &Path) -> Vec<String> {
-    let c_include = compat_root.join("arm-none-eabi/include");
-    assert_path_exists(&c_include, "Arduino ARM Newlib include directory");
-
-    vec![
-        "-Wno-error=implicit-function-declaration".to_string(),
-        "-Wno-error=return-mismatch".to_string(),
-        "-include".to_string(),
-        "string.h".to_string(),
-        "-isystem".to_string(),
-        c_include.display().to_string(),
-    ]
-}
-
-fn cxx_compat_args(compat_root: &Path, compat_header: &Path) -> Vec<String> {
-    let cxx_include = compat_root.join("arm-none-eabi/include/c++/7.2.1");
-    let cxx_target_include = cxx_include.join("arm-none-eabi");
-    let c_include = compat_root.join("arm-none-eabi/include");
-
-    assert_path_exists(&cxx_include, "Arduino ARM libstdc++ include directory");
-    assert_path_exists(
-        &cxx_target_include,
-        "Arduino ARM target libstdc++ include directory",
+// The Arduino core is compiled with the compiler Arduino ships for it and with
+// no other. The check runs before the first object so that a different one is
+// named plainly, not met as an unknown flag or a template error.
+fn require_pinned_compiler(compiler: &Path) {
+    let output = Command::new(compiler)
+        .args(["-dumpfullversion", "-dumpversion"])
+        .output()
+        .unwrap_or_else(|error| {
+            panic!(
+                "{} failed to start: {error}. Arduino's macOS build of this compiler is x86_64; on Apple silicon it needs Rosetta.",
+                compiler.display()
+            )
+        });
+    let reported = if output.status.success() {
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    } else {
+        String::new()
+    };
+    assert!(
+        is_pinned_arm_compiler_version(&reported),
+        "the Uno R4 WiFi USB image needs arm-none-eabi-gcc {ARDUINO_ARM_GCC_COMPILER_VERSION} \
+         (Arduino package {ARDUINO_ARM_GCC_PACKAGE}, installed with the arduino:renesas_uno@\
+         {ARDUINO_RENESAS_UNO_CORE_VERSION} core), but {} reports {:?}",
+        compiler.display(),
+        reported.trim()
     );
-    assert_path_exists(&c_include, "Arduino ARM Newlib include directory");
-
-    vec![
-        "-include".to_string(),
-        compat_header.display().to_string(),
-        "-isystem".to_string(),
-        cxx_include.display().to_string(),
-        "-isystem".to_string(),
-        cxx_target_include.display().to_string(),
-        "-isystem".to_string(),
-        c_include.display().to_string(),
-    ]
-}
-
-fn write_compat_header(out_dir: &Path) -> PathBuf {
-    let header = out_dir.join("board_vm_uno_r4_arduino_compat.h");
-    fs::write(
-        &header,
-        "#pragma once\n#include <stddef.h>\n#ifdef __cplusplus\nextern \"C\" {\nvoid *memset(void *, int, size_t);\nvoid *memcpy(void *, const void *, size_t);\nsize_t strlen(const char *);\n}\n#endif\n",
-    )
-    .expect("write Arduino compatibility header");
-    header
 }
 
 fn assert_path_exists(path: &Path, label: &str) {
@@ -328,7 +288,7 @@ fn emit_serial_usb_link_arg(arg: &str) {
 fn run_command(command: &mut Command, action: &str) {
     let status = command.status().unwrap_or_else(|error| {
         panic!(
-            "{action} failed to start: {error}. If the Arduino-packaged ARM toolchain cannot run on this host, set {ARDUINO_ARM_GCC_ENV_VAR}, {ARDUINO_ARM_GXX_ENV_VAR}, and {ARDUINO_ARM_AR_ENV_VAR} to compatible arm-none-eabi tools."
+            "{action} failed to start: {error}. Arduino's macOS toolchain is x86_64; on Apple silicon it needs Rosetta."
         );
     });
     assert!(status.success(), "{action} failed with status {status}");

@@ -35,7 +35,6 @@ module CodingAdventures
         arm_gcc: nil,
         arm_gxx: nil,
         arm_ar: nil,
-        arm_compat_root: nil,
         bossac_path: nil,
         arduino_cli: nil,
         objcopy: nil,
@@ -73,7 +72,6 @@ module CodingAdventures
         @arm_gcc = arm_gcc
         @arm_gxx = arm_gxx
         @arm_ar = arm_ar
-        @arm_compat_root = arm_compat_root
         @bossac_path = bossac_path
         @arduino_cli = arduino_cli
         @objcopy = objcopy
@@ -1096,7 +1094,6 @@ module CodingAdventures
         append_option(command, "--arm-gcc", @arm_gcc)
         append_option(command, "--arm-gxx", @arm_gxx)
         append_option(command, "--arm-ar", @arm_ar)
-        append_option(command, "--arm-compat-root", @arm_compat_root)
         append_option(command, "--target-dir", @target_dir)
         append_option(command, "--objcopy", @objcopy)
         append_option(command, "--arduino-cli", @arduino_cli)

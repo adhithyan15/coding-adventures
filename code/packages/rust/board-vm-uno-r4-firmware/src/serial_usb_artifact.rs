@@ -15,10 +15,9 @@ use board_vm_serial::{
 };
 
 use crate::arduino_usb_link::{
-    ARDUINO_ARM_AR_ENV_VAR, ARDUINO_ARM_COMPAT_ROOT_ENV_VAR, ARDUINO_ARM_GCC_ENV_VAR,
-    ARDUINO_ARM_GXX_ENV_VAR, ARDUINO_CORE_ENV_VAR, ARDUINO_USB_LINK_ENV_VAR,
-    UNO_R4_WIFI_BOOTLOADER_USB_PID, UNO_R4_WIFI_FQBN, UNO_R4_WIFI_RUNTIME_USB_PID,
-    UNO_R4_WIFI_RUNTIME_USB_VID,
+    ARDUINO_ARM_AR_ENV_VAR, ARDUINO_ARM_GCC_ENV_VAR, ARDUINO_ARM_GXX_ENV_VAR, ARDUINO_CORE_ENV_VAR,
+    ARDUINO_USB_LINK_ENV_VAR, UNO_R4_WIFI_BOOTLOADER_USB_PID, UNO_R4_WIFI_FQBN,
+    UNO_R4_WIFI_RUNTIME_USB_PID, UNO_R4_WIFI_RUNTIME_USB_VID,
 };
 
 pub const SERIAL_USB_SERVER_BIN: &str = "uno-r4-wifi-serialusb-server";
@@ -102,7 +101,6 @@ pub struct SerialUsbArtifactOptions {
     pub arm_gcc: Option<PathBuf>,
     pub arm_gxx: Option<PathBuf>,
     pub arm_ar: Option<PathBuf>,
-    pub arm_compat_root: Option<PathBuf>,
     pub bossac_path: Option<PathBuf>,
     pub target_dir: PathBuf,
     pub objcopy: PathBuf,
@@ -127,7 +125,6 @@ impl Default for SerialUsbArtifactOptions {
             arm_gcc: env::var_os(ARDUINO_ARM_GCC_ENV_VAR).map(PathBuf::from),
             arm_gxx: env::var_os(ARDUINO_ARM_GXX_ENV_VAR).map(PathBuf::from),
             arm_ar: env::var_os(ARDUINO_ARM_AR_ENV_VAR).map(PathBuf::from),
-            arm_compat_root: env::var_os(ARDUINO_ARM_COMPAT_ROOT_ENV_VAR).map(PathBuf::from),
             bossac_path: env::var_os(ARDUINO_BOSSAC_PATH_ENV_VAR).map(PathBuf::from),
             target_dir: PathBuf::from("target"),
             objcopy: PathBuf::from("llvm-objcopy"),
@@ -150,23 +147,6 @@ impl SerialUsbArtifactOptions {
     pub fn fill_host_defaults(&mut self) {
         if self.rustc.is_none() {
             self.rustc = resolve_rustup_stable_rustc();
-        }
-
-        if self.arm_gcc.is_none() {
-            self.arm_gcc = find_on_path("arm-none-eabi-gcc");
-        }
-        if self.arm_gxx.is_none() {
-            self.arm_gxx = find_on_path("arm-none-eabi-g++");
-        }
-        if self.arm_ar.is_none() {
-            self.arm_ar = find_on_path("arm-none-eabi-ar");
-        }
-
-        if self.arm_compat_root.is_none() {
-            self.arm_compat_root = self
-                .arduino_core
-                .as_deref()
-                .and_then(arduino_arm_compat_root_from_core);
         }
 
         if self.bossac_path.is_none() {
@@ -244,9 +224,6 @@ impl SerialUsbArtifactOptions {
         }
         if let Some(ar) = &self.arm_ar {
             command = command.env_path(ARDUINO_ARM_AR_ENV_VAR, ar);
-        }
-        if let Some(root) = &self.arm_compat_root {
-            command = command.env_path(ARDUINO_ARM_COMPAT_ROOT_ENV_VAR, root);
         }
 
         command
@@ -518,10 +495,6 @@ where
             "--arm-ar" => {
                 options.arm_ar = Some(PathBuf::from(next_value(&mut args, "--arm-ar")?));
             }
-            "--arm-compat-root" => {
-                options.arm_compat_root =
-                    Some(PathBuf::from(next_value(&mut args, "--arm-compat-root")?));
-            }
             "--target-dir" => {
                 options.target_dir = PathBuf::from(next_value(&mut args, "--target-dir")?);
             }
@@ -578,7 +551,7 @@ where
 }
 
 pub fn usage() -> &'static str {
-    "usage:\n  uno-r4-wifi-serialusb-artifact [--core <arduino-core>] [--rustc <path>] [--arm-toolchain-bin <dir>] [--arm-gcc <path>] [--arm-gxx <path>] [--arm-ar <path>] [--arm-compat-root <dir>] [--target-dir <dir>] [--objcopy <path>] [--arduino-cli <path>] [--bossac-path <dir>] [--print-only] [--upload --port <bootloader-or-runtime-port>] [--no-bootloader-touch] [--bootloader-touch-timeout-ms <ms>] [--bootloader-touch-settle-ms <ms>] [--bootloader-port-wait-ms <ms>] [--smoke --port <serial-port>] [--baud <rate>] [--timeout-ms <ms>]"
+    "usage:\n  uno-r4-wifi-serialusb-artifact [--core <arduino-core>] [--rustc <path>] [--arm-toolchain-bin <dir>] [--arm-gcc <path>] [--arm-gxx <path>] [--arm-ar <path>] [--target-dir <dir>] [--objcopy <path>] [--arduino-cli <path>] [--bossac-path <dir>] [--print-only] [--upload --port <bootloader-or-runtime-port>] [--no-bootloader-touch] [--bootloader-touch-timeout-ms <ms>] [--bootloader-touch-settle-ms <ms>] [--bootloader-port-wait-ms <ms>] [--smoke --port <serial-port>] [--baud <rate>] [--timeout-ms <ms>]"
 }
 
 pub fn resolve_rust_llvm_objcopy() -> Option<PathBuf> {
@@ -628,14 +601,6 @@ pub fn find_on_path(program: &str) -> Option<PathBuf> {
     env::split_paths(&paths)
         .map(|dir| dir.join(executable_name(program)))
         .find(|candidate| candidate.exists())
-}
-
-pub fn arduino_arm_compat_root_from_core(core_dir: &Path) -> Option<PathBuf> {
-    let packages_dir = core_dir.ancestors().nth(4)?;
-    let root = packages_dir
-        .join("arduino/tools/arm-none-eabi-gcc")
-        .join("7-2017q4");
-    root.exists().then_some(root)
 }
 
 pub fn arduino_bossac_root_from_core(core_dir: &Path) -> Option<PathBuf> {
@@ -723,7 +688,6 @@ mod tests {
             arm_gcc: Some(PathBuf::from("/opt/toolchain/bin/arm-none-eabi-gcc")),
             arm_gxx: Some(PathBuf::from("/opt/toolchain/bin/arm-none-eabi-g++")),
             arm_ar: Some(PathBuf::from("/opt/toolchain/bin/arm-none-eabi-ar")),
-            arm_compat_root: Some(PathBuf::from("/arduino/tools/arm-none-eabi-gcc/7-2017q4")),
             bossac_path: Some(PathBuf::from("/tmp/arduino-bossa/bin")),
             target_dir: PathBuf::from("target"),
             objcopy: PathBuf::from("/rust/llvm-objcopy"),
@@ -843,10 +807,6 @@ mod tests {
         assert!(build.env.contains(&(
             OsString::from(ARDUINO_ARM_AR_ENV_VAR),
             OsString::from("/opt/toolchain/bin/arm-none-eabi-ar")
-        )));
-        assert!(build.env.contains(&(
-            OsString::from(ARDUINO_ARM_COMPAT_ROOT_ENV_VAR),
-            OsString::from("/arduino/tools/arm-none-eabi-gcc/7-2017q4")
         )));
     }
 
@@ -1170,8 +1130,6 @@ mod tests {
                 "/rustc",
                 "--arm-toolchain-bin",
                 "/native/bin",
-                "--arm-compat-root",
-                "/compat",
                 "--target-dir",
                 "out",
                 "--objcopy",
@@ -1210,7 +1168,6 @@ mod tests {
             run.options.arm_ar,
             Some(native_tool("/native/bin", "arm-none-eabi-ar"))
         );
-        assert_eq!(run.options.arm_compat_root, Some(PathBuf::from("/compat")));
         assert_eq!(run.options.target_dir, PathBuf::from("out"));
         assert_eq!(run.options.objcopy, PathBuf::from("/bin/llvm-objcopy"));
         assert_eq!(run.options.bossac_path, Some(PathBuf::from("/bossac/bin")));
@@ -1271,16 +1228,6 @@ mod tests {
                 .join("aarch64-apple-darwin")
                 .join("bin")
                 .join(format!("llvm-objcopy{}", std::env::consts::EXE_SUFFIX))
-        );
-    }
-
-    #[test]
-    fn derives_arduino_arm_compat_root_from_core_dir() {
-        assert_eq!(
-            arduino_arm_compat_root_from_core(Path::new(
-                "/Arduino15/packages/arduino/hardware/renesas_uno/1.5.3"
-            )),
-            None
         );
     }
 }

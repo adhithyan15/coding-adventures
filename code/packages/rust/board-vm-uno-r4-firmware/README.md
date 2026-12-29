@@ -192,6 +192,20 @@ cargo test -p board-vm-uno-r4-firmware -- --nocapture
 RUSTC="$(rustup which rustc)" rustup run stable cargo build --target thumbv7em-none-eabihf -p board-vm-uno-r4-firmware --lib
 ```
 
+### Toolchain for the SerialUSB image
+
+The image compiles C and C++ from the Arduino Renesas core, and is built with
+exactly the compiler that core installs:
+
+| Part | Version | Where it comes from |
+|------|---------|---------------------|
+| Arduino Renesas UNO core | 1.5.3 | `arduino-cli core install arduino:renesas_uno@1.5.3` |
+| `arm-none-eabi-gcc` and `g++` | 7.2.1 (Arduino package `7-2017q4`, GNU Arm Embedded 7-2017-q4) | installed by the same command, under `packages/arduino/tools/arm-none-eabi-gcc/7-2017q4` |
+
+The build script refuses any other compiler version before compiling anything.
+Arduino's macOS build of this compiler is x86_64, so Apple silicon needs
+Rosetta. A compiler from `PATH` is not picked up.
+
 Build the SerialUSB server with the Arduino/TinyUSB link path enabled:
 
 ```sh
@@ -210,13 +224,10 @@ a small archive under Cargo's `OUT_DIR`, links it with the Uno R4 WiFi
 `libfsp.a` for `uno-r4-wifi-serialusb-server`, and leaves the other firmware
 binaries on the pure-Rust link path. With that link enabled, the SerialUSB
 server swaps in the PWM-capable firmware backend and advertises `pwm.write` for
-the board's PWM-capable digital pins plus `adc.read` for A0-A5. Override
-`BOARD_VM_UNO_R4_ARM_GCC`,
-`BOARD_VM_UNO_R4_ARM_GXX`, or `BOARD_VM_UNO_R4_ARM_AR` if the Arduino-packaged
-toolchain cannot run on the host. When using a native ARM compiler that does
-not carry Newlib/libstdc++ headers, point `BOARD_VM_UNO_R4_ARM_COMPAT_ROOT` at
-Arduino's packaged `arm-none-eabi-gcc/7-2017q4` root so the build script can
-reuse those headers.
+the board's PWM-capable digital pins plus `adc.read` for A0-A5.
+`BOARD_VM_UNO_R4_ARM_GCC`, `BOARD_VM_UNO_R4_ARM_GXX` and
+`BOARD_VM_UNO_R4_ARM_AR` name the tools when they are not inside the Arduino
+data directory; the version check still applies.
 
 For the built-in USB route, the host artifact helper wraps the repeatable
 hardware path: build the linked SerialUSB firmware, convert the ELF to the
@@ -256,7 +267,7 @@ installed Arduino Renesas UNO core, it also discovers Arduino's packaged
 `bossac` root and passes it to Arduino CLI as the upload tool path. On Apple
 Silicon this keeps the upload path on Arduino's patched BOSSA build; install
 Rosetta if that packaged uploader is x86-only. Override `--rustc`, `--arm-gcc`,
-`--arm-gxx`, `--arm-ar`, `--arm-compat-root`, `--objcopy`, `--arduino-cli`,
+`--arm-gxx`, `--arm-ar`, `--objcopy`, `--arduino-cli`,
 `--bossac-path`, `--target-dir`, `--baud`, or `--timeout-ms` for local tooling
 differences. Before upload, the helper performs the Arduino-compatible
 1200-baud bootloader touch on the requested port and waits for the UNO R4 WiFi

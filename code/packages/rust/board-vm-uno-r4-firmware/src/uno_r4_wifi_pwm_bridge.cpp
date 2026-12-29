@@ -261,6 +261,13 @@ void operator delete(void *, size_t) noexcept {}
 
 void operator delete[](void *, size_t) noexcept {}
 
+// A function-local static with a destructor (IRQManager::getInstance) asks
+// libc to run that destructor at exit. This image links no libc and never
+// exits, so there is nothing to record.
+extern "C" int atexit(void (*)(void)) {
+  return 0;
+}
+
 // Wire.cpp uses micros() only as a transaction timeout clock in this firmware.
 unsigned long micros() {
   static unsigned long ticks = 0;
