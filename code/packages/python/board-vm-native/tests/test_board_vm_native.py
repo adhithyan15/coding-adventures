@@ -61,6 +61,7 @@ from board_vm_native import (
     select_device,
     select_runtime_device,
 )
+from fake_board import AnsweringBoard
 
 
 class FakeWriteTransport:
@@ -256,6 +257,18 @@ def test_connect_smoke_fails_on_any_reply_that_is_not_the_steps_own():
         assert str(error) == "Board VM board answered capabilities with a raw reply"
     else:
         raise AssertionError("a smoke step with the wrong reply passed")
+
+
+def test_connect_smoke_fails_when_no_reply_is_read():
+    # Nothing came back, so nothing was tested: a write-only transport, a
+    # silent one, and a serial connection with no transport at all.
+    for transport in (FakeWriteTransport(), _ResponseTransport(), None):
+        try:
+            connect("esp32", transport=transport, port="/dev/never-opened", smoke=True)
+        except BoardError as error:
+            assert str(error) == "Board VM board sent no reply to hello"
+        else:
+            raise AssertionError(f"a smoke test with no reply passed: {transport}")
 
 
 def test_smoke_hands_refusals_back_and_raise_for_errors_judges_them():
@@ -1680,7 +1693,7 @@ def test_connect_records_the_rust_selected_serial_connection_option():
 
 
 def test_connect_can_use_a_wireless_connection_option_with_an_injected_endpoint():
-    transport = FakeWriteTransport()
+    transport = AnsweringBoard()
 
     connection = connect(
         "uno-r4-wifi",
@@ -2145,7 +2158,7 @@ def test_python_connect_auto_selects_device_and_dispatches_native_session():
 
 def test_python_connect_can_smoke_auto_selected_device():
     found = devices(["/dev/tty.usbserial-CP2102-esp32"])
-    transport = FakeWriteTransport()
+    transport = AnsweringBoard()
 
     connection = connect(
         "esp32",
@@ -2245,7 +2258,7 @@ def test_python_pico_flash_rediscover_runtime_port():
 
 def test_python_pico_flash_can_smoke_rediscovered_runtime_port():
     runner = FakeRunner()
-    transport = FakeWriteTransport()
+    transport = AnsweringBoard()
     runtime_devices = devices(["/dev/serial/by-id/usb-Raspberry_Pi_Pico_Board_VM-if00"])
 
     connection = pico(

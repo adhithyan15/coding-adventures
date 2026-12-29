@@ -100,7 +100,9 @@ class BoardError(RuntimeError):
         detail = " ".join(
             str(part) for part in (self.code, self.board_message) if part is not None
         )
-        if result.refused:
+        if result.decoded_response is None:
+            what = f"sent no reply to {result.command}"
+        elif result.refused:
             what = f"rejected {result.command}: {detail or 'an error reply'}"
         else:
             what = f"answered {result.command} with a {result.kind} reply"
@@ -2739,13 +2741,18 @@ def _connect_sim(
 
 
 def _require_smoke(connection: Connection, *, owns_transport: bool) -> None:
-    """``connect(smoke=True)``: fail if the board refuses any step.
+    """``connect(smoke=True)``: pass only if the board answered every step.
+
+    A step with no reply read judged nothing, so it fails too: a write-only
+    transport, or a serial connection given no transport, cannot smoke test.
 
     The connection is not handed out on failure, so a transport ``connect``
     opened itself is closed here; one the caller passed in is left alone.
     """
     try:
-        connection.smoke().raise_for_errors()
+        for result in connection.smoke().raise_for_errors().results:
+            if result.decoded_response is None:
+                raise BoardError(result)
     except BaseException:
         close = getattr(connection.transport, "close", None)
         if owns_transport and close is not None:
