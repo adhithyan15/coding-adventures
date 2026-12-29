@@ -461,6 +461,18 @@ pub trait TransitionSystem {
         None
     }
 
+    /// The DRAT text of an obligation's UNSAT answer, on its way from the solver to the
+    /// checkers. Every system in use leaves it alone. A test's system alters it, to see end
+    /// to end that an altered certificate is refused (`HW04`).
+    ///
+    /// ```text
+    ///   solver --DRAT--> certificate_in_transit --> drat-check, lrat-check (same CNF)
+    /// ```
+    ///
+    /// It cannot make a false claim pass: the checkers still hold the text against the CNF,
+    /// so whatever they accept refutes that CNF.
+    fn certificate_in_transit(&self, _drat: &mut String) {}
+
     /// For a system built from a document of machines: what its rows say about it, and the
     /// sign that its `refine` row carries the labels of VER04y 7.5. A netlist has none.
     fn description(&self) -> Option<SystemDescription> {

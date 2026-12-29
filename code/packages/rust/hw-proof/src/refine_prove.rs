@@ -2790,7 +2790,10 @@ fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
     nonvacuity(ctx, &rb)?;
     let enc = rb.encode();
     check_checker_size(&enc.cnf)?;
-    let out = solve_cnf(&enc.cnf, ctx.limits.max_conflicts, true);
+    let mut out = solve_cnf(&enc.cnf, ctx.limits.max_conflicts, true);
+    if let Some(drat) = out.drat.as_mut() {
+        ctx.sys.certificate_in_transit(drat);
+    }
     let evidence = match judge(&enc.cnf, &out, ctx.limits)? {
         Judged::Holds(ev) => ev,
         Judged::Model(model) => {
