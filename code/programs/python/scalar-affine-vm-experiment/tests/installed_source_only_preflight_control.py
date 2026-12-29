@@ -179,6 +179,7 @@ def make_controls(
                         "runtime": profile.runtime,
                         "format": "NN59-context-v1",
                         "platform": "linux-synthetic",
+                        "packages": [0],
                         "source_files": [],
                     }).decode("utf-8")
 
@@ -268,7 +269,7 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic"):
+        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__"):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
@@ -312,12 +313,15 @@ def make_controls(
                     return good_reader(selected_root, path, limit)
 
                 def context_provider(run_id):
+                    package_rows = ([0]
+                                    if packages_value == "__single_package__" else packages_value)
                     document = {
                         "run_id": run_id,
                         "source_revision": profile.source_revision,
                         "source_files": context_rows,
                         "format": format_value,
                         "platform": platform_value,
+                        "packages": package_rows,
                     }
                     if runtime_value != "missing":
                         document["runtime"] = profile.runtime if runtime_value == "__profile_runtime__" else runtime_value
@@ -325,6 +329,8 @@ def make_controls(
                         del document["format"]
                     if platform_value == "__missing__":
                         del document["platform"]
+                    if packages_value == "__missing__":
+                        del document["packages"]
                     return compact_bytes(document).decode("utf-8")
 
                 def probe(_executable, _cwd):
@@ -388,6 +394,7 @@ def make_controls(
                     "source_reads": len(source_reads), "root_reads": list(fake_root.calls),
                     "cleanup_calls": list(cleanup_calls), "child_exists": child.exists(),
                     "captured": captured, "capture": capture, "context_rows": context_rows,
+                    "context_packages": plan["context"]["packages"],
                 }
 
         def test_default_plan_test_source_digests_reuse_selected_bindings(self):
@@ -395,6 +402,7 @@ def make_controls(
             self.assertTrue(observed["handed_off"])
             self.assertEqual(observed["plan_sources"], observed["expected"])
             self.assertEqual(observed["plan_origins"], observed["expected"])
+            self.assertEqual(observed["context_packages"], [0])
             self.assertEqual(observed["root_reads"], [])
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["captured"], [])
@@ -496,6 +504,38 @@ def make_controls(
             for platform_value in (31317, "linux-", "linux-μ", "linux-" + "x" * 59):
                 with self.subTest(platform_value=platform_value):
                     self._assert_platform_refusal(platform_value)
+
+        def _assert_packages_refusal(self, packages_value):
+            observed = self._default_plan_invoke(packages_value=packages_value)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(
+                str(observed["error"]),
+                "installed full-run context packages must be a list of 1 to 8 entries",
+            )
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_wrong_packages_container_refuses_and_cleans(self):
+            self._assert_packages_refusal({"0": "synthetic"})
+
+        def test_default_plan_missing_or_empty_packages_refuse_and_clean(self):
+            for packages_value in ("__missing__", []):
+                with self.subTest(packages_value=packages_value):
+                    self._assert_packages_refusal(packages_value)
+
+        def test_default_plan_nine_packages_refuses_and_cleans(self):
+            self._assert_packages_refusal([None] * 9)
+
+        def test_default_plan_eight_packages_hands_off(self):
+            packages = [None, 1, "synthetic", {}, [], False, 0, {"arbitrary": "value"}]
+            observed = self._default_plan_invoke(packages_value=packages)
+            self.assertTrue(observed["handed_off"])
+            self.assertEqual(observed["context_packages"], packages)
+            self.assertEqual(observed["cleanup_calls"], [])
+            self.assertTrue(observed["child_exists"])
 
         def test_pure_installed_context_parser_entrypoint(self):
             self.assertIsNotNone(installed_context_parser, "pure parser entrypoint is absent")
