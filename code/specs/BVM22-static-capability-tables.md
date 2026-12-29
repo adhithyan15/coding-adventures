@@ -1,7 +1,8 @@
 # BVM22 — Static capabilities: one feature bit set
 
 **Status:** proposed design, 2026-12-28; owner decisions recorded the same day
-(see [Decisions](#decisions)). No implementation yet. Scope: V1. What is left
+(see [Decisions](#decisions)). [Migration](#6-migration) step 2 is implemented,
+in `board-vm-ir/src/features.rs`; nothing uses that module until step 3. Scope: V1. What is left
 for later is listed in [Later](#later).
 **Changes:** [BVM00](BVM00-board-vm-architecture.md),
 [BVM01](BVM01-board-vm-protocol.md), [BVM02](BVM02-board-vm-bytecode-ir.md),
@@ -1010,7 +1011,7 @@ no stub firmware that answers for such a board.
 | P2 | Over any sequence of uploads and runs of validated modules (with and without the reset flag, after a halt that left values, after a fault, after a budget pause and resume, with and without the persistent-handles flag): every run the board starts never returns `UnsupportedCapability`, `StackOverflow` or `StackUnderflow`, and every run it does not start is refused with `InvalidProgram` and changes nothing, except that a paused background run it discarded stays released and a reset-flagged `RUN` has already released everything and reset the VM (both before the check; "Run entry state") | Stateful property test over generated sequences; exhaustive for bounded code lengths and sequence lengths |
 | P3 | Under `Interactive` and `Shipping`, an accepted module never gets `InvalidPin` or `UnsupportedMode` from the HAL | Property test with each port's own pin check against its host table |
 | P4 | For every `u16` id: the validator accepts the call ⇔ the id has a bit and the bit is in `FEATURES` ⇔ dispatch reaches a non-default arm | Exhaustive: 65,536 ids for every image in the tree, and for generated sets |
-| P5 | For every `n` in `0..=255` and every set: decode(encode(s)) = s; a payload too short or too long for `n` is refused; bits the host does not know never make a call admissible and never cause a refusal; a shorter set's missing bits are absent | Exhaustive over `n`, property test over contents |
+| P5 | For every `n` in `0..=255` and every set: decode(encode(s)) = s; a payload too short or too long for `n` is refused; bits the host does not know never make a call admissible and never cause a refusal; a shorter set's missing bits are absent. `encode` always writes `n = 1`, so "every `n`" is a statement about decoding | Exhaustive over `n`, property test over contents |
 | P6 | For any bytes at all: the board answers or stays silent per BVM01, executes at most the budget, closes its handles, and still answers `PING` | Fuzzing the device with raw frames, with modules mutated from ones the host refuses, and with modules that call features whose bits are clear and open pins and modes the HAL refuses, constant and computed |
 | P7 | The registry is append-only and every call id has exactly one bit | Snapshot test of `(bit, name)` pairs; a test over every `CAP_*` constant |
 | P8 | An image contains no HAL code for a feature whose bit is clear | Symbol check on the linked target image |
