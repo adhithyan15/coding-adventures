@@ -1856,11 +1856,11 @@ export class GrammarLexer {
     const tokens: Token[] = [];
     const indentStack: number[] = [0];
     let bracketDepth = 0;
-    let atLineStart = true;
+    let atLogicalLineStart = true;
 
     while (this._pos < this._source.length) {
       // Process line start (indentation)
-      if (atLineStart && bracketDepth === 0) {
+      if (atLogicalLineStart) {
         const result = this._processLineStart(indentStack);
         if (result === "skip") {
           continue;
@@ -1868,7 +1868,7 @@ export class GrammarLexer {
         for (const token of result) {
           this._emitToken(tokens, token);
         }
-        atLineStart = false;
+        atLogicalLineStart = false;
         if (this._pos >= this._source.length) {
           break;
         }
@@ -1879,7 +1879,10 @@ export class GrammarLexer {
       // Newline handling
       if (char === "\n") {
         this._recordGap("\n");
-        if (bracketDepth === 0) {
+        // A break inside brackets joins the physical lines. A closer later
+        // on the continuation line must not reopen indentation processing.
+        atLogicalLineStart = bracketDepth === 0;
+        if (atLogicalLineStart) {
           const newlineTok: Token = {
             type: "NEWLINE",
             value: "\\n",
@@ -1892,7 +1895,6 @@ export class GrammarLexer {
         } else {
           this._advance();
         }
-        atLineStart = true;
         continue;
       }
 
@@ -1941,18 +1943,8 @@ export class GrammarLexer {
       );
     }
 
-    // EOF: emit remaining DEDENTs
-    while (indentStack.length > 1) {
-      indentStack.pop();
-      this._emitToken(tokens, this._withOptionalSourceInfo({
-        type: "DEDENT",
-        value: "",
-        line: this._line,
-        column: this._column,
-      }, this._pos));
-    }
-
-    // Final NEWLINE if needed
+    // Terminate the final statement before closing its enclosing blocks.
+    // A physical NEWLINE already emitted at this boundary counts too.
     if (
       tokens.length === 0 ||
       tokens[tokens.length - 1].type !== "NEWLINE"
@@ -1960,6 +1952,17 @@ export class GrammarLexer {
       this._emitToken(tokens, this._withOptionalSourceInfo({
         type: "NEWLINE",
         value: "\\n",
+        line: this._line,
+        column: this._column,
+      }, this._pos));
+    }
+
+    // EOF: emit remaining DEDENTs.
+    while (indentStack.length > 1) {
+      indentStack.pop();
+      this._emitToken(tokens, this._withOptionalSourceInfo({
+        type: "DEDENT",
+        value: "",
         line: this._line,
         column: this._column,
       }, this._pos));
