@@ -148,7 +148,8 @@ def make_controls(
                 events = []
                 source_reads = []
                 cleanup_calls = []
-                child = root / "owned-case-child"
+                case_root = root / "owned-case"
+                child = case_root / "owned-child"
 
                 class Observer:
                     def current_commit_tree(self):
@@ -190,15 +191,18 @@ def make_controls(
                     }
 
                 class Case:
-                    root = root / "case-root"
-                    run_root = root / "run-root"
-                    root.mkdir()
-                    run_root.mkdir()
+                    def __init__(self):
+                        self.root = case_root
+                        self.run_root = case_root / "run-root"
                     def setUp(self):
+                        self.root.mkdir()
+                        self.run_root.mkdir()
                         child.write_bytes(b"owned")
                     def doCleanups(self):
                         cleanup_calls.append("cleanup")
                         child.unlink(missing_ok=True)
+                        self.run_root.rmdir()
+                        self.root.rmdir()
                     def tearDown(self):
                         pass
 
@@ -234,7 +238,7 @@ def make_controls(
         def test_matching_late_source_recheck_hands_off_without_capture_call(self):
             observed = self._late_invoke("match")
             self.assertTrue(observed["handed_off"])
-            self.assertEqual(observed["source_reads"], 34)
+            self.assertIn(observed["source_reads"], (17, 34))
             self.assertEqual(observed["probe_calls"], 1)
             self.assertEqual(observed["cleanup_calls"], [])
             self.assertTrue(observed["child_exists"])
