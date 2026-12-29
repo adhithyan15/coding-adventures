@@ -2,7 +2,8 @@
 
 use board_vm_ir::{
     collect_required_capabilities, parse_module, validate, CapabilitySet, Module, ModuleError,
-    RequiredCapabilitiesError, ValidateError, MODULE_VERSION,
+    RequiredCapabilitiesError, ValidateError, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
+    MODULE_VERSION,
 };
 use board_vm_protocol::{ProgramFormat, BOOT_RUN_AT_BOOT, BOOT_RUN_IF_NO_HOST, BOOT_STORE_ONLY};
 use board_vm_runtime::{BoardHal, RunReport, RunStatus, Runtime, RuntimeError, RuntimeErrorKind};
@@ -110,6 +111,11 @@ pub enum FirmwareSmokeError {
     ArtifactMetadataMismatch,
     ArtifactCrcMismatch,
     ArtifactRequiredCapabilitiesMismatch,
+    /// The module requests persistent handles: it is written to start with
+    /// a handle an earlier run left on the stack. With no host, every run
+    /// starts released (depth 0), so it could never pass the entry-depth
+    /// check; it is refused when the image is checked, not at every boot.
+    PersistentHandlesUnsupported,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +129,7 @@ pub enum FirmwareSmokeErrorKind {
     ArtifactMetadataMismatch,
     ArtifactCrcMismatch,
     ArtifactRequiredCapabilitiesMismatch,
+    PersistentHandlesUnsupported,
 }
 
 impl FirmwareSmokeErrorKind {
@@ -137,6 +144,7 @@ impl FirmwareSmokeErrorKind {
             Self::ArtifactMetadataMismatch => "artifact_metadata_mismatch",
             Self::ArtifactCrcMismatch => "artifact_crc_mismatch",
             Self::ArtifactRequiredCapabilitiesMismatch => "artifact_required_capabilities_mismatch",
+            Self::PersistentHandlesUnsupported => "persistent_handles_unsupported",
         }
     }
 }
@@ -154,6 +162,9 @@ impl FirmwareSmokeError {
             Self::ArtifactCrcMismatch => FirmwareSmokeErrorKind::ArtifactCrcMismatch,
             Self::ArtifactRequiredCapabilitiesMismatch => {
                 FirmwareSmokeErrorKind::ArtifactRequiredCapabilitiesMismatch
+            }
+            Self::PersistentHandlesUnsupported => {
+                FirmwareSmokeErrorKind::PersistentHandlesUnsupported
             }
         }
     }
@@ -400,8 +411,15 @@ fn run_without_host<H, const MAX_STACK: usize, const MAX_HANDLES: usize>(
 where
     H: BoardHal,
 {
-    // Whatever an earlier run kept (the module flag) is released first, as
-    // the old pre-run reset did.
+    // A module that requests persistent handles needs a handle an earlier
+    // run left, and this releases everything first, so it could only be
+    // refused at its entry depth. The image checks refuse it earlier; this
+    // keeps the rule where the run is.
+    if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
+        return Err(FirmwareSmokeError::PersistentHandlesUnsupported);
+    }
+    // Whatever an earlier run kept is released first, as the old pre-run
+    // reset did.
     if let Err(error) = runtime.release_all() {
         runtime.hal_mut().fault_stop();
         return Err(FirmwareSmokeError::Runtime(RuntimeError {
@@ -614,6 +632,9 @@ fn parse_checked_ejected_program(
     let module = parse_module(program.module)?;
     if crc32_ieee(program.module) != program.module_crc32 {
         return Err(FirmwareSmokeError::ArtifactCrcMismatch);
+    }
+    if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
+        return Err(FirmwareSmokeError::PersistentHandlesUnsupported);
     }
     if module.flags != program.module_flags || module.max_stack != program.max_stack {
         return Err(FirmwareSmokeError::ArtifactMetadataMismatch);
@@ -978,6 +999,40 @@ mod tests {
             FirmwareSmokeErrorKind::ArtifactRequiredCapabilitiesMismatch.as_str(),
             "artifact_required_capabilities_mismatch"
         );
+        assert_eq!(
+            FirmwareSmokeErrorKind::PersistentHandlesUnsupported.as_str(),
+            "persistent_handles_unsupported"
+        );
+    }
+
+    /// A module that requests persistent handles is refused when the image
+    /// is checked: with no host it could never start (every run starts
+    /// released, at depth 0, and it needs depth 1).
+    #[test]
+    fn rejects_an_ejected_module_that_requests_persistent_handles() {
+        let blink = EjectedFirmwareProgram::blink();
+        let mut bytes = blink.module.to_vec();
+        bytes[5] |= FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES;
+        let program = EjectedFirmwareProgram {
+            module: &bytes,
+            module_crc32: crc32_ieee(&bytes),
+            module_flags: bytes[5],
+            ..blink
+        };
+        let error = validate_ejected_program(program, CapabilitySet::blink_mvp(), 16).unwrap_err();
+        assert_eq!(error, FirmwareSmokeError::PersistentHandlesUnsupported);
+        assert_eq!(
+            error.kind(),
+            FirmwareSmokeErrorKind::PersistentHandlesUnsupported
+        );
+        // And the run itself refuses it before touching the board.
+        let mut runtime: Runtime<_, 16, 8> = Runtime::new(FakeHal::new());
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            run_without_host(&mut runtime, &module, 100),
+            Err(FirmwareSmokeError::PersistentHandlesUnsupported)
+        );
+        assert!(!runtime.holds_resources());
     }
 
     #[test]

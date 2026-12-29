@@ -402,6 +402,13 @@ test) that runs two modules in turn. Giving a live session a way to hand a
 handle across an upload is a protocol change, and is left to a later
 specification.
 
+An image with no host (the Uno R4 firmware's embedded and ejected programs,
+the BVM20 bench's embedded mode) starts every run released, at depth 0, so a
+flagged module could never start there either. Such an image refuses a
+flagged module when it checks the module (at build or boot), with its own
+typed error (`PersistentHandlesUnsupported` in the Uno R4 firmware), rather
+than at every run.
+
 **A resumed run refused before it starts.** `run_module_slice` validates
 the module on every slice, resumes included. A new run that fails
 validation never started, and its refusal changes nothing. A *resumed* run
