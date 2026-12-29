@@ -1,0 +1,1 @@
+- Add opt-in WorkerGraph neighbor, weighted-neighbor, and degree reads with detached array results, representation-specific order, zero-weight and self-loop semantics, and no revision change. Verify both representations with independent adjacency model/replay, mixed histories, and a strict packed consumer.

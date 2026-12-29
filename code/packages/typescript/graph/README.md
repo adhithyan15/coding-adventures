@@ -63,6 +63,9 @@ try {
   await owner.addEdge("London", "Paris", 0, { route: "train" });
   console.log(await owner.hasEdge("Paris", "London")); // true
   console.log(await owner.edgeWeight("London", "Paris")); // 0
+  console.log(await owner.neighbors("London")); // ["Paris"]
+  console.log(await owner.neighborsWeighted("London")); // [["Paris", 0]]
+  console.log(await owner.degree("London")); // 1
   await owner.setGraphProperty("region", "Europe");
   await owner.setNodeProperty("London", "kind", "capital");
   await owner.setEdgeProperty("Paris", "London", "weight", 2);
@@ -94,6 +97,11 @@ an existing target. Property keys must be strings other than `__proto__`,
 booleans, or null. Setting edge `weight` requires a nonnegative finite number;
 removing it resets canonical weight to 1. See
 [`DT00J`](../../../specs/DT00J-typescript-graph-worker-properties.md).
+Adjacency reads return detached arrays (`neighborsWeighted` returns detached
+label/weight entry pairs) and do not advance revision. Their order follows the
+selected representation: list insertion order or matrix node registration
+order. Zero-weight edges remain present and a self-loop counts once. See
+[`DT00K`](../../../specs/DT00K-typescript-graph-worker-neighbor-reads.md).
 Queued requests complete before orderly close. Rejected inputs do not reach
 the worker. The protocol and its limits are specified in
 [`DT00H`](../../../specs/DT00H-typescript-graph-worker-owner.md).

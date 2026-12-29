@@ -19,12 +19,12 @@ import {
 
 export type { WorkerGraphSnapshot } from "./worker-graph-wire.js";
 
-type Pending = { resolve(value: number | boolean | GraphPropertyBag | WorkerGraphSnapshot): void; reject(reason: Error): void };
+type Pending = { resolve(value: number | boolean | string[] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot): void; reject(reason: Error): void };
 type State = "open" | "closing" | "closed" | "failed";
 type CallRequest =
   | { kind: "addNode"; label: string; properties: GraphPropertyBag }
   | { kind: "addEdge"; left: string; right: string; weight: number; properties: GraphPropertyBag }
-  | { kind: "removeNode" | "hasNode"; label: string }
+  | { kind: "removeNode" | "hasNode" | "neighbors" | "neighborsWeighted" | "degree"; label: string }
   | { kind: "removeEdge" | "hasEdge" | "edgeWeight"; left: string; right: string }
   | { kind: "graphProperties" }
   | { kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
@@ -126,6 +126,33 @@ export class WorkerGraph {
       assertLabel(left);
       assertLabel(right);
       return this.request({ kind: "edgeWeight", left, right }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  neighbors(label: string): Promise<string[]> {
+    try {
+      assertLabel(label);
+      return this.request({ kind: "neighbors", label }) as Promise<string[]>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  neighborsWeighted(label: string): Promise<Array<[string, number]>> {
+    try {
+      assertLabel(label);
+      return this.request({ kind: "neighborsWeighted", label }) as Promise<Array<[string, number]>>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  degree(label: string): Promise<number> {
+    try {
+      assertLabel(label);
+      return this.request({ kind: "degree", label }) as Promise<number>;
     } catch (error) {
       return Promise.reject(error);
     }

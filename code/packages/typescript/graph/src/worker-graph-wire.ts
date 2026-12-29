@@ -35,6 +35,7 @@ export type WorkerGraphRequest =
   | { id: number; kind: "hasNode"; label: string }
   | { id: number; kind: "hasEdge"; left: string; right: string }
   | { id: number; kind: "edgeWeight"; left: string; right: string }
+  | { id: number; kind: "neighbors" | "neighborsWeighted" | "degree"; label: string }
   | { id: number; kind: "graphProperties" }
   | { id: number; kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
   | { id: number; kind: "removeGraphProperty"; key: string }
@@ -47,7 +48,7 @@ export type WorkerGraphRequest =
   | { id: 0; kind: "close" };
 
 export type WorkerGraphReply =
-  | { id: number; ok: true; value: number | boolean | GraphPropertyBag | WorkerGraphSnapshot | null }
+  | { id: number; ok: true; value: number | boolean | string[] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot | null }
   | { id: number; ok: false; error: string };
 
 export function assertRepr(value: unknown): asserts value is GraphRepr {

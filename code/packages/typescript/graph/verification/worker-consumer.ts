@@ -16,6 +16,9 @@ try {
   assert.equal(await owner.hasNode("A"), true);
   assert.equal(await owner.hasEdge("B", "A"), true);
   assert.equal(await owner.edgeWeight("B", "A"), 0);
+  assert.deepEqual(await owner.neighbors("A"), ["B"]);
+  assert.deepEqual(await owner.neighborsWeighted("A"), [["B", 0]]);
+  assert.equal(await owner.degree("A"), 1);
   assert.equal(await owner.setGraphProperty("site", "external"), 3);
   assert.deepEqual(await owner.graphProperties(), { site: "external" });
   assert.equal(await owner.setNodeProperty("A", "kind", "origin"), 4);
@@ -37,6 +40,9 @@ try {
   await assert.rejects(owner.setEdgeProperty("A", "B", "weight", -1), /weight/i);
   await assert.rejects(owner.setGraphProperty("__proto__", "bad"), /property/i);
   assert.equal(await owner.removeEdge("B", "A"), 11);
+  assert.deepEqual(await owner.neighbors("A"), []);
+  assert.deepEqual(await owner.neighborsWeighted("B"), []);
+  assert.equal(await owner.degree("A"), 0);
   assert.equal(await owner.hasEdge("A", "B"), false);
   await assert.rejects(owner.edgeWeight("A", "B"), /Edge not found/);
   assert.equal(await owner.removeNode("A"), 12);
@@ -50,6 +56,8 @@ try {
     void owner.removeNode({ id: "A" });
     // @ts-expect-error property values must be finite scalar types at call sites
     void owner.setGraphProperty("bad", { mutable: true });
+    // @ts-expect-error object labels cannot cross adjacency-read boundary
+    void owner.neighbors({ id: "A" });
   }
   console.log("strict packed WorkerGraph consumer PASS");
 } finally {

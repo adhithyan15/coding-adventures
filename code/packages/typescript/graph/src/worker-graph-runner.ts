@@ -51,7 +51,7 @@ port.on("message", (raw: unknown) => {
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return;
 
   try {
-    let value: number | boolean | GraphPropertyBag | WorkerGraphSnapshot;
+    let value: number | boolean | string[] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot;
     switch (request.kind) {
       case "addNode": {
         assertLabel(request.label);
@@ -103,6 +103,18 @@ port.on("message", (raw: unknown) => {
         assertLabel(request.left);
         assertLabel(request.right);
         value = graph.edgeWeight(request.left, request.right);
+        break;
+      case "neighbors":
+        assertLabel(request.label);
+        value = [...graph.neighbors(request.label)];
+        break;
+      case "neighborsWeighted":
+        assertLabel(request.label);
+        value = [...graph.neighborsWeighted(request.label)];
+        break;
+      case "degree":
+        assertLabel(request.label);
+        value = graph.degree(request.label);
         break;
       case "graphProperties":
         value = graph.graphProperties();

@@ -12,16 +12,22 @@ class OrderedModel {
   readonly graphProperties: GraphPropertyBag = {};
   readonly nodes = new Map<string, GraphPropertyBag>();
   readonly edges = new Map<string, Map<string, { weight: number; properties: GraphPropertyBag }>>();
+  readonly adjacency = new Map<string, Map<string, number>>();
   revision = 0;
 
   addNode(label: string, properties: GraphPropertyBag = {}): number {
     this.nodes.set(label, { ...(this.nodes.get(label) ?? {}), ...properties });
+    if (!this.adjacency.has(label)) this.adjacency.set(label, new Map());
     return ++this.revision;
   }
 
   addEdge(left: string, right: string, weight: number, properties: GraphPropertyBag = {}): number {
     if (!this.nodes.has(left)) this.nodes.set(left, {});
     if (!this.nodes.has(right)) this.nodes.set(right, {});
+    if (!this.adjacency.has(left)) this.adjacency.set(left, new Map());
+    if (!this.adjacency.has(right)) this.adjacency.set(right, new Map());
+    this.adjacency.get(left)!.set(right, weight);
+    this.adjacency.get(right)!.set(left, weight);
     const order = [...this.nodes.keys()];
     const a = order.indexOf(left) <= order.indexOf(right) ? left : right;
     const b = a === left ? right : left;
@@ -51,9 +57,24 @@ class OrderedModel {
     return this.edge(left, right)?.weight;
   }
 
+  neighbors(label: string, repr: GraphRepr): string[] | undefined {
+    const adjacent = this.adjacency.get(label);
+    if (adjacent === undefined) return undefined;
+    return repr === GraphRepr.ADJACENCY_LIST
+      ? [...adjacent.keys()]
+      : [...this.nodes.keys()].filter((candidate) => adjacent.has(candidate));
+  }
+
+  neighborsWeighted(label: string, repr: GraphRepr): Array<[string, number]> | undefined {
+    const labels = this.neighbors(label, repr);
+    return labels?.map((neighbor) => [neighbor, this.adjacency.get(label)!.get(neighbor)!]);
+  }
+
   removeEdge(left: string, right: string): number | undefined {
     if (!this.hasEdge(left, right)) return undefined;
     if (this.edges.get(left)?.delete(right) !== true) this.edges.get(right)?.delete(left);
+    this.adjacency.get(left)!.delete(right);
+    this.adjacency.get(right)!.delete(left);
     return ++this.revision;
   }
 
@@ -61,6 +82,8 @@ class OrderedModel {
     if (!this.nodes.delete(label)) return undefined;
     this.edges.delete(label);
     for (const neighbors of this.edges.values()) neighbors.delete(label);
+    this.adjacency.delete(label);
+    for (const neighbors of this.adjacency.values()) neighbors.delete(label);
     return ++this.revision;
   }
 
@@ -101,7 +124,11 @@ class OrderedModel {
   setEdgeProperty(left: string, right: string, key: string, value: GraphPropertyValue): number | undefined {
     const edge = this.edge(left, right);
     if (edge === undefined) return undefined;
-    if (key === "weight") edge.weight = value as number;
+    if (key === "weight") {
+      edge.weight = value as number;
+      this.adjacency.get(left)!.set(right, edge.weight);
+      this.adjacency.get(right)!.set(left, edge.weight);
+    }
     edge.properties[key] = value;
     return ++this.revision;
   }
@@ -112,6 +139,8 @@ class OrderedModel {
     if (key === "weight") {
       edge.weight = 1;
       edge.properties.weight = 1;
+      this.adjacency.get(left)!.set(right, 1);
+      this.adjacency.get(right)!.set(left, 1);
     } else {
       delete edge.properties[key];
     }
@@ -157,69 +186,81 @@ async function replay(owner: WorkerGraph, model: OrderedModel, repr: GraphRepr, 
     const byte = bytes[step];
     const left = labels[(byte >>> 2) % labels.length];
     const right = labels[(byte >>> 5) % labels.length];
-    if (byte % 17 === 0) {
+    if (byte % 20 === 0) {
       const properties = { mark: `${step % 13}` };
       assert.equal(await owner.addNode(left, properties), model.addNode(left, properties));
-    } else if (byte % 17 === 1) {
+    } else if (byte % 20 === 1) {
       const weight = (byte >>> 1) % 5;
       const properties = { tag: `${step % 17}` };
       assert.equal(await owner.addEdge(left, right, weight, properties), model.addEdge(left, right, weight, properties));
-    } else if (byte % 17 === 2) {
+    } else if (byte % 20 === 2) {
       const expected = model.removeNode(left);
       if (expected === undefined) await assert.rejects(owner.removeNode(left), /Node not found/);
       else assert.equal(await owner.removeNode(left), expected);
-    } else if (byte % 17 === 3) {
+    } else if (byte % 20 === 3) {
       const expected = model.removeEdge(left, right);
       if (expected === undefined) await assert.rejects(owner.removeEdge(left, right), /Edge not found/);
       else assert.equal(await owner.removeEdge(left, right), expected);
-    } else if (byte % 17 === 4) {
+    } else if (byte % 20 === 4) {
       assert.equal(await owner.hasNode(left), model.hasNode(left));
-    } else if (byte % 17 === 5) {
+    } else if (byte % 20 === 5) {
       assert.equal(await owner.hasEdge(left, right), model.hasEdge(left, right));
-    } else if (byte % 17 === 6) {
+    } else if (byte % 20 === 6) {
       const expected = model.edgeWeight(left, right);
       if (expected === undefined) await assert.rejects(owner.edgeWeight(left, right), /Edge not found/);
       else assert.equal(await owner.edgeWeight(left, right), expected);
-    } else if (byte % 17 === 7) {
+    } else if (byte % 20 === 7) {
       assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
-    } else if (byte % 17 === 8) {
+    } else if (byte % 20 === 8) {
       assert.deepEqual(await owner.graphProperties(), { ...model.graphProperties });
-    } else if (byte % 17 === 9) {
+    } else if (byte % 20 === 9) {
       const key = `g${step % 3}`;
       const value = (byte >>> 1) % 4;
       assert.equal(await owner.setGraphProperty(key, value), model.setGraphProperty(key, value));
-    } else if (byte % 17 === 10) {
+    } else if (byte % 20 === 10) {
       const key = `g${step % 3}`;
       assert.equal(await owner.removeGraphProperty(key), model.removeGraphProperty(key));
-    } else if (byte % 17 === 11) {
+    } else if (byte % 20 === 11) {
       const expected = model.nodeProperties(left);
       if (expected === undefined) await assert.rejects(owner.nodeProperties(left), /Node not found/);
       else assert.deepEqual(await owner.nodeProperties(left), expected);
-    } else if (byte % 17 === 12) {
+    } else if (byte % 20 === 12) {
       const key = `n${step % 3}`;
       const expected = model.setNodeProperty(left, key, true);
       if (expected === undefined) await assert.rejects(owner.setNodeProperty(left, key, true), /Node not found/);
       else assert.equal(await owner.setNodeProperty(left, key, true), expected);
-    } else if (byte % 17 === 13) {
+    } else if (byte % 20 === 13) {
       const key = `n${step % 3}`;
       const expected = model.removeNodeProperty(left, key);
       if (expected === undefined) await assert.rejects(owner.removeNodeProperty(left, key), /Node not found/);
       else assert.equal(await owner.removeNodeProperty(left, key), expected);
-    } else if (byte % 17 === 14) {
+    } else if (byte % 20 === 14) {
       const expected = model.edgeProperties(left, right);
       if (expected === undefined) await assert.rejects(owner.edgeProperties(left, right), /Edge not found/);
       else assert.deepEqual(await owner.edgeProperties(left, right), expected);
-    } else if (byte % 17 === 15) {
+    } else if (byte % 20 === 15) {
       const key = (byte & 32) === 0 ? "weight" : "tag";
       const value = key === "weight" ? (byte >>> 4) % 3 : `v${step % 5}`;
       const expected = model.setEdgeProperty(left, right, key, value);
       if (expected === undefined) await assert.rejects(owner.setEdgeProperty(left, right, key, value), /Edge not found/);
       else assert.equal(await owner.setEdgeProperty(left, right, key, value), expected);
-    } else {
+    } else if (byte % 20 === 16) {
       const key = (byte & 32) === 0 ? "weight" : "tag";
       const expected = model.removeEdgeProperty(left, right, key);
       if (expected === undefined) await assert.rejects(owner.removeEdgeProperty(left, right, key), /Edge not found/);
       else assert.equal(await owner.removeEdgeProperty(left, right, key), expected);
+    } else if (byte % 20 === 17) {
+      const expected = model.neighbors(left, repr);
+      if (expected === undefined) await assert.rejects(owner.neighbors(left), /Node not found/);
+      else assert.deepEqual(await owner.neighbors(left), expected);
+    } else if (byte % 20 === 18) {
+      const expected = model.neighborsWeighted(left, repr);
+      if (expected === undefined) await assert.rejects(owner.neighborsWeighted(left), /Node not found/);
+      else assert.deepEqual(await owner.neighborsWeighted(left), expected);
+    } else {
+      const expected = model.neighbors(left, repr);
+      if (expected === undefined) await assert.rejects(owner.degree(left), /Node not found/);
+      else assert.equal(await owner.degree(left), expected.length);
     }
   }
   assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
@@ -292,9 +333,16 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
           }
         }
         assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
+        for (const label of ["A", "B"]) {
+          assert.deepEqual(await owner.neighbors(label), model.neighbors(label, repr));
+          assert.deepEqual(await owner.neighborsWeighted(label), model.neighborsWeighted(label, repr));
+          assert.equal(await owner.degree(label), model.neighbors(label, repr)!.length);
+        }
         assert.equal(await owner.removeNode("A"), model.removeNode("A"));
         assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
         assert.equal(await owner.hasNode("A"), false);
+        assert.deepEqual(await owner.neighbors("B"), model.neighbors("B", repr));
+        await assert.rejects(owner.neighbors("A"), /Node not found/);
       } finally {
         await owner.close();
       }
