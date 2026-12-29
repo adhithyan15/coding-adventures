@@ -13,15 +13,17 @@
 //!   it is pinned in the file for UI97 brick 28 and only the facts behind it are
 //!   checked here: accepted or refused, and which character was refused.
 //!
-//! One case is a known, **open** difference: the old page has no length limit,
-//! while the Rust layout refuses more than 4096 characters. Its strict test is
-//! at the bottom, ignored until the owner decides.
+//! There is one **approved divergence** from P1: the old page has no length
+//! limit, while the Rust layout refuses more than 4096 characters. The corpus
+//! marks that case with a `divergence` record, and the test at the bottom holds
+//! both sides of it.
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
 
+use barcode_layout_1d::{layout_barcode_1d, Barcode1DError};
 use code39::{
     encode_code39, encode_code39_char, expand_code39_runs, layout_code39, normalize_code39,
     PaintBarcode1DOptions, RunColor,
@@ -31,9 +33,10 @@ use paint_instructions::{PaintInstruction, PaintScene};
 /// The committed file is about 120 KiB. Anything far larger is not our fixture.
 const MAX_FIXTURE_BYTES: u64 = 512 * 1024;
 
-/// The case names whose layout Rust does not yet match. Adding a name here needs
-/// the owner's decision, not a developer's.
-const OPEN_DIVERGENCES: [&str; 1] = ["one-past-rust-cap"];
+/// The case names where Rust is meant to differ from the old page. The fixture
+/// may mark no others: adding a name needs the owner's decision, not a
+/// developer's.
+const APPROVED_DIVERGENCES: [&str; 1] = ["one-past-rust-cap"];
 
 /// The longest value the Rust layout accepts.
 const RUST_LONGEST: usize = 4096;
@@ -87,6 +90,8 @@ struct Case {
     ok: bool,
     status: String,
     accepted: Option<Accepted>,
+    /// Why Rust is not held to the old page's picture here, if it is not.
+    divergence: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -198,13 +203,25 @@ fn parse_case(lines: &mut Lines<'_>, name: String) -> Result<Case, FixtureError>
     } else {
         None
     };
-    lines.expect::<0>("end")?;
+    // An accepted case may say, before `end`, that Rust diverges from it.
+    let (line, fields) = lines.next()?.ok_or(FixtureError::Truncated)?;
+    let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+    let divergence = match fields.as_slice() {
+        ["end"] => None,
+        ["divergence", reason] if ok && !reason.is_empty() => {
+            let reason = reason.to_string();
+            lines.expect::<0>("end")?;
+            Some(reason)
+        }
+        _ => return Err(FixtureError::UnexpectedLine(line)),
+    };
     Ok(Case {
         name,
         value,
         ok,
         status,
         accepted,
+        divergence,
     })
 }
 
@@ -415,6 +432,13 @@ fn the_corpus_covers_what_p1_names() {
         corpus.case("one-past-rust-cap").value.chars().count(),
         RUST_LONGEST + 1
     );
+    let marked: Vec<&str> = corpus
+        .cases
+        .iter()
+        .filter(|case| case.divergence.is_some())
+        .map(|case| case.name.as_str())
+        .collect();
+    assert_eq!(marked, APPROVED_DIVERGENCES);
 }
 
 #[test]
@@ -450,7 +474,8 @@ fn p1_scenes_match_the_old_page() {
             assert!(rust_scene(&case.value).is_err(), "{}", case.name);
             continue;
         };
-        if OPEN_DIVERGENCES.contains(&case.name.as_str()) {
+        // Held to the other side by the divergence test at the bottom.
+        if case.divergence.is_some() {
             continue;
         }
         if let Err(difference) = check_scene(case, accepted) {
@@ -615,19 +640,54 @@ fn the_reader_refuses_bad_input_with_a_typed_error() {
         error(&format!("{head}case\tx\nvalue\tA\n")),
         FixtureError::Truncated
     );
+    // A refused case has no picture to diverge from, and a reason is required.
+    let refused = format!("{head}case\tx\nvalue\t*\nstatus\terror\tno\n");
+    assert_eq!(
+        error(&format!("{refused}divergence\twhy\nend\n")),
+        FixtureError::UnexpectedLine(5)
+    );
     assert_eq!(
         error(&format!("{head}eof\t0\t0\t1\n")),
         FixtureError::Truncated
     );
 }
 
-/// OPEN, awaiting the owner: the old page draws any length; the Rust layout
-/// refuses more than 4096 characters. Run with `cargo test -- --ignored` to see
-/// the difference.
+/// APPROVED DIVERGENCE (owner, 2026-12-29): the old page draws a value of any
+/// length, and the Rust layout refuses more than 4096 characters. Real scanners
+/// read a few dozen, and the limit bounds the scene built from untrusted input.
+/// Both sides are held here, so neither can change unnoticed.
 #[test]
-#[ignore = "open parity difference: Rust refuses more than 4096 characters, the old page does not"]
-fn p1_one_past_the_rust_cap_matches_the_old_page() {
+fn p1_divergence_one_past_the_cap_is_refused_where_the_old_page_drew_it() {
     let corpus = load();
+
+    // At the limit there is no difference at all.
+    let longest = corpus.case("longest-accepted");
+    let at_the_cap = longest.accepted.as_ref().unwrap();
+    assert_eq!(check_scene(longest, at_the_cap), Ok(()));
+
+    // One past it, the old page still drew every symbol: five bars each, for
+    // the value and the two `*`.
     let case = corpus.case("one-past-rust-cap");
-    check_scene(case, case.accepted.as_ref().unwrap()).unwrap();
+    assert!(case.divergence.is_some());
+    assert!(case.ok);
+    let old = case.accepted.as_ref().expect("the old page's scene");
+    assert_eq!(old.bars, 5 * (RUST_LONGEST + 1 + 2));
+    assert_eq!(old.scene.elements.len(), 2 * old.bars - 1);
+    assert!(old.scene.width_modules > at_the_cap.scene.width_modules);
+
+    // Rust refuses it with the layout's typed error ...
+    let runs = expand_code39_runs(&case.value).unwrap();
+    let options = PaintBarcode1DOptions {
+        human_readable_text: Some(old.normalized.clone()),
+        ..PaintBarcode1DOptions::default()
+    };
+    assert_eq!(
+        layout_barcode_1d(&runs, &options, None).err(),
+        Some(Barcode1DError::LabelTooLong)
+    );
+    // ... which `code39`, whose errors are strings, passes on unchanged.
+    assert_eq!(
+        rust_scene(&case.value).err(),
+        Some(Barcode1DError::LabelTooLong.to_string())
+    );
 }

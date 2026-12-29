@@ -7,7 +7,9 @@
   character table and the refused characters (UI97 brick 26). The corpus and
   its one-off generator are in `code/specs/data/ui97-parity/`.
 
-### Known difference
+### Documented divergence
 
 - The old page draws a value of any length; `layout_code39` refuses more than
-  4096 characters. The strict test for this is ignored until it is decided.
+  4096 characters. The owner approved keeping the limit (2026-12-29): real
+  scanners read a few dozen characters, and it bounds the scene built from
+  untrusted input. The corpus marks the case and a test holds both sides.

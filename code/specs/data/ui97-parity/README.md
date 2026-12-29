@@ -64,6 +64,7 @@ a leading or trailing space are written `\u{hex}`.
 | `stats` | the "Encoded chars", "Runs", "Bars", "Spaces" and "Scene" rows |
 | `scene` | total width in modules, height in pixels, the module where the first bar starts, then one digit per element: bar width, gap, bar width, ... bar width |
 | `label` | the scene's text alternative |
+| `divergence` | only on a case where Rust is meant to differ from the old page: the reason. The records above it still say what the old page did |
 | `eof` | how many `symbol`, `accepts` and `case` records there are |
 
 A refused value has no `normalized`, `stats`, `scene` or `label`: the page
@@ -93,9 +94,19 @@ Pinned here for **UI97 brick 28** (`code39-mosaic-app`) to assert:
 - the text formatting of the statistics rows and card captions
   (`Start / Stop`, `Character N`).
 
-## Open difference
+## Documented divergence: the 4096-character limit
 
-The old page has no length limit. The Rust layout refuses more than 4096
-characters. `longest-accepted` (4096) matches. `one-past-rust-cap` (4097) does
-not: the old page draws it and Rust returns an error. The strict test for it is
-`#[ignore]`d until the owner decides; it is the only case left out of P1.
+The old page has no length limit. The Rust layout refuses a label longer than
+4096 characters (counted after uppercasing, so `ß` counts twice) with
+`Barcode1DError::LabelTooLong`. This is the one documented divergence from P1,
+and the owner approved it on 2026-12-29:
+
+- real scanners read a few dozen characters;
+- the limit bounds the size of the scene built from untrusted input.
+
+`longest-accepted` (4096) matches exactly. `one-past-rust-cap` (4097) carries a
+`divergence` record: the corpus keeps the scene the old page drew, and
+`p1_divergence_one_past_the_cap_is_refused_where_the_old_page_drew_it` checks
+that Rust refuses the value. It is the only case left out of the P1 scene
+comparison; P2 still checks its normalized value, statistics and character
+table.

@@ -35,6 +35,6 @@ output.
 ## Parity with the old web page
 
 `tests/ui97_parity.rs` compares this crate with what the TypeScript Code 39
-Visualizer showed (UI97 §4.1, P1 and P2). The expected values, and one open
-difference (values over 4096 characters), are described in
-`code/specs/data/ui97-parity/README.md`.
+Visualizer showed (UI97 §4.1, P1 and P2). The expected values, and the one
+documented divergence (values over 4096 characters are refused), are described
+in `code/specs/data/ui97-parity/README.md`.

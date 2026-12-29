@@ -44,6 +44,20 @@ const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
  */
 const RUST_LONGEST = 4096;
 
+/**
+ * Cases where the Rust stack is meant to differ from the old page. The file
+ * still records what the old page did; the extra `divergence` record says why
+ * Rust is held to something else. Adding one needs the owner's decision.
+ */
+const DIVERGENCES = new Map<string, string>([
+  [
+    "one-past-rust-cap",
+    "Rust refuses more than 4096 characters. Real scanners read a few dozen, " +
+      "and the limit bounds the scene built from untrusted input. " +
+      "Approved by the owner on 2026-12-29.",
+  ],
+]);
+
 /** `length` characters, walking the alphabet round and round. */
 function cycle(length: number): string {
   return Array.from({ length }, (_, index) => ALPHABET[index % ALPHABET.length]).join("");
@@ -273,7 +287,10 @@ it("writes the UI97 Code 39 parity corpus", { timeout: 600_000 }, () => {
 
   const cases = corpus();
   for (const [name, value] of cases) {
-    lines.push(line("case", name), line("value", value), ...observe(value, symbols), "end");
+    lines.push(line("case", name), line("value", value), ...observe(value, symbols));
+    const divergence = DIVERGENCES.get(name);
+    if (divergence !== undefined) lines.push(line("divergence", divergence));
+    lines.push("end");
   }
   lines.push(line("eof", symbols.size, accepted, cases.length), "");
   writeFileSync(OUTPUT, lines.join("\n"), "utf8");
