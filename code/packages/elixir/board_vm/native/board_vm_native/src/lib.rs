@@ -218,6 +218,8 @@ unsafe fn sim_restart(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_N
     }))
 }
 
+/// A deliberate panic, exported so the tests can prove the safety net holds:
+/// calling it must return `{:error, :native_panic}` and leave the BEAM up.
 unsafe fn panic_probe(_env: ErlNifEnv, _argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
     panic!("panic_probe: a deliberate panic to test catch_unwind")
 }

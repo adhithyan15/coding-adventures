@@ -62,6 +62,24 @@ defmodule CodingAdventures.BoardVm.VirtualBoardTest do
   end
 
   describe "which board" do
+    test "the Elixir and Rust scenario limits are the same number" do
+      # `n` bytes of a valid scenario: the board line and then comments, each
+      # within the scenario's line limit.
+      scenario = fn n ->
+        comment = "#" <> String.duplicate("x", 98) <> "\n"
+        binary_part("board esp32\n" <> String.duplicate(comment, 200), 0, n)
+      end
+
+      limit = 16 * 1024
+      assert %Sim{} = Sim.new(scenario: scenario.(limit))
+      assert {:ok, _} = Native.sim_new(%{scenario: scenario.(limit)})
+      assert_raise ArgumentError, fn -> Native.sim_new(%{scenario: scenario.(limit + 1)}) end
+
+      assert_raise ArgumentError, ~r/at most #{limit}/, fn ->
+        Sim.new(scenario: scenario.(limit + 1))
+      end
+    end
+
     test "every profile, esp32 unless said" do
       assert hello_name(Sim.new()) == "esp32-devkit-v1"
       assert hello_name(Sim.new(profile: :esp32)) == "esp32-devkit-v1"
@@ -173,7 +191,11 @@ defmodule CodingAdventures.BoardVm.VirtualBoardTest do
                talk(sim, s, {:run, 1, 0x01, 100, 0}, :run_report)
     end
 
-    test "over a board process, the hang is a timeout" do
+    # A stuck bus cannot be reached through a Board process: only the Uno R4
+    # WiFi profile has I2C, and its capability reply does not fit a frame
+    # (#24245), so no Board can start on it. The stuck path is covered on the
+    # raw Sim above; a reset is the silence a Board process can meet.
+    test "over a board process, a reset during a run is a timeout" do
       {:ok, link} =
         Link.start_link(sim_opts: [scenario: "board esp32\nfault board reset at_ms=1"])
 
