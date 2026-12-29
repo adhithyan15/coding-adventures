@@ -37,8 +37,8 @@ use crate::plan::Pull;
 use crate::transaction::{BusStep, BusTransaction, ResultSpec};
 use alloc::vec::Vec;
 use board_vm_ir::{
-    encode_op, stack_effect, Op, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN,
-    CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
+    encode_op, stack_effect, Op, CAP_ADC_READ, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
+    CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
     CAP_PWM_WRITE, CAP_TIME_SLEEP_MS, MODULE_MAGIC, MODULE_VERSION,
 };
 
@@ -118,6 +118,7 @@ pub enum Action {
     OpenPin,
     ReadPin,
     WritePin,
+    SamplePin,
 }
 
 /// The whole of what a module does with one pin.
@@ -127,6 +128,7 @@ pub enum Action {
 ///   GpioRead    PUSH pin; PUSH mode; CALL gpio.open; CALL gpio.read; RETURN_TOP
 ///   GpioDrive   PUSH pin; PUSH 1;    CALL gpio.open; PUSH level; CALL gpio.write
 ///   PwmDrive    PUSH pin; PUSH duty; CALL pwm.write
+///   AdcRead     PUSH pin; CALL adc.read; RETURN_TOP
 /// ```
 ///
 /// None of them closes anything. Whether what the module claimed stays
@@ -142,6 +144,8 @@ pub enum PinProgram {
     GpioDrive(bool),
     /// Drive a PWM duty.
     PwmDrive(u16),
+    /// Return one ADC sample, scaled to 16 bits by the board.
+    AdcRead,
 }
 
 /// The code being built.
@@ -412,6 +416,10 @@ pub fn pin_module(program: PinProgram, pin: u8, cap: UploadCap) -> Result<Module
             call(&mut e, CAP_GPIO_OPEN, Action::OpenPin);
             e.op(if high { Op::PushTrue } else { Op::PushFalse });
             call(&mut e, CAP_GPIO_WRITE, Action::WritePin);
+        }
+        PinProgram::AdcRead => {
+            call(&mut e, CAP_ADC_READ, Action::SamplePin);
+            e.op(Op::ReturnTop);
         }
         PinProgram::PwmDrive(duty) => {
             e.push(duty);

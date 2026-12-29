@@ -1298,7 +1298,7 @@ Each operation has its **own** kinds, listed here. An operation that
 | `led` `open` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
 | `led` `set` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
 | `led` `close` | `closed`, `malformed_reading`, `board_refused` | yes |
-| `analog` `open` | `closed`, `config`, `board_refused` | yes |
+| `analog` `open` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
 | `analog` `read` | `config`, `closed`, `malformed_reading`, `board_refused` | yes |
 | `analog` `close` | none | no |
 | `bus` `transact` | `config`, `rule_too_large`, `closed`, `not_ready`, `board_refused` | yes |
@@ -1784,6 +1784,20 @@ above, or fixes a choice the text left open:
   pull resistor is enabled; **[N]** until H1 for long wires.
 - **Module sizes:** button 16 (open) and 19 (read); LED 19 on GPIO; 16 (off)
   and 17 (a duty over 255) on PWM.
+
+**As built (D2b): `analog`.**
+
+- **One module for `open` and `read`** (`adc.read`, 15 bytes): `open` takes a
+  sample and discards it, so a board that cannot read the pin says so then.
+- **The reference** is the `reference_mv` option, else the board table's
+  `adc_reference_mv` (a new profile field), else `config` at `open` with
+  nothing sent. Both are held to 1..=5500. `board-vm-targets` records no
+  reference yet, so today the option is needed.
+- **The pin** must be claimed as analog; a pin without an ADC, a reserved pin
+  or a line of a claimed bus is refused at the claim.
+- **A railed converter is a reading** (0 or 65535), not an error.
+- **`raw`** is the code, high byte first. `analog` `open` gained
+  `malformed_reading`.
 
 ## 9. Work breakdown
 

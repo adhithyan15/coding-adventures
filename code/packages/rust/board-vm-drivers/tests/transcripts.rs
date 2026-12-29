@@ -222,7 +222,7 @@ impl BoardLink for Recorder {
                 Value::U8(byte) => json!({ "u8": byte }),
                 Value::Bytes(bytes) => json!({ "bytes": hex(bytes.as_slice()) }),
                 // No I2C module returns a level.
-                Value::Bool(_) | Value::Other => json!({ "other": true }),
+                Value::Bool(_) | Value::U16(_) | Value::Other => json!({ "other": true }),
             },
             Err(failure) => failure_json(failure),
         });

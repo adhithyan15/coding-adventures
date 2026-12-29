@@ -25,7 +25,7 @@
 //! | [`plan`] | the BVM18 resource plan and the sealed grants |
 //! | [`driver`] | the sans-I/O driver contract and [`Reading`] |
 //! | [`bme280`], [`lsm6dsox`] | the two I²C sensors |
-//! | [`button`], [`led`] | the pin devices: a switch in, a lamp out |
+//! | [`analog`], [`button`], [`led`] | the pin devices: a voltage and a switch in, a lamp out |
 //! | [`session`] | the executor: the only code that talks to a board |
 //! | [`error`] | BVM26's one error taxonomy and the board code table |
 //!
@@ -37,6 +37,7 @@
 
 extern crate alloc;
 
+pub mod analog;
 pub mod bme280;
 pub mod button;
 pub mod driver;
@@ -48,6 +49,7 @@ pub mod plan;
 pub mod session;
 pub mod transaction;
 
+pub use analog::Analog;
 pub use bme280::Bme280;
 pub use button::Button;
 pub use driver::{Driver, Reading, Request, Step};

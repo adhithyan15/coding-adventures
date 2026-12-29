@@ -1,4 +1,4 @@
-//! `button` and `led` against the F1 pins, through the real runtime.
+//! `analog`, `button` and `led` against the F1 pins, through the real runtime.
 //!
 //! The question every actuator test asks is the same: **what is the pin doing
 //! now, and did the library say anything about it that is not true?**
@@ -10,13 +10,14 @@ use board_vm_drivers::emit::{self, PinProgram, UploadCap};
 use board_vm_drivers::error::{ErrorKind, ResetOutcome};
 use board_vm_drivers::plan::{PinMode, Pull};
 use board_vm_drivers::session::{Clock, LinkFailure, Value};
+use board_vm_drivers::Analog;
 use board_vm_drivers::{
     ActuatorState, BusTransaction, DeviceError, Led, LedOptions, Load, PinRef, ResourcePlan,
     RunMode, Session,
 };
 use board_vm_fake_peripherals::{
-    BusConfig, Button as FakeButton, FakeBus, FaultKind, FaultPlan, FaultRule, Input, PinChange,
-    PinDrive, Selector, Timebase, VirtualClock,
+    AnalogShape, AnalogSource, BusConfig, Button as FakeButton, Extreme, FakeBus, FaultKind,
+    FaultPlan, FaultRule, Input, PinChange, PinDrive, Selector, Timebase, VirtualClock,
 };
 use board_vm_ir::features::{Feature, FeatureSet};
 use board_vm_ir::{parse_module, validate, CapabilitySet};
@@ -29,6 +30,7 @@ use support::*;
 const LAMP: u8 = 13;
 const DIMMER: u8 = 3;
 const KEY: u8 = 2;
+const WIPER: u8 = 14;
 
 fn bench() -> (Bus, &'static VirtualClock) {
     let clock = leak_clock();
@@ -262,6 +264,239 @@ fn a_button_types_its_faults_and_recovers() {
         button.read(&mut session).unwrap_err().kind,
         ErrorKind::Closed
     );
+}
+
+// ---------------------------------------------------------------- analog
+
+fn analog(session: &mut Rig, reference_mv: Option<u16>) -> Analog {
+    let grant = session
+        .plan_mut()
+        .pin(PinRef::Label("A0"), PinMode::Analog)
+        .unwrap();
+    Analog::new(grant, reference_mv).unwrap()
+}
+
+fn wired(bus: &Bus, shape: AnalogShape<'static>, faults: FaultPlan) {
+    let source = AnalogSource::new(shape, SEED);
+    bus.borrow_mut()
+        .connect(WIPER.into(), Input::Analog(source), faults)
+        .unwrap();
+}
+
+/// Worked by hand: `floor(code x reference / 65535)`.
+#[test]
+fn known_codes_give_known_millivolts() {
+    let cases: [(u16, u16, i32); 8] = [
+        (0, 3300, 0),
+        (1, 3300, 0),
+        (20, 3300, 1),
+        (32_767, 3300, 1649),
+        (32_768, 3300, 1650),
+        (65_535, 3300, 3300),
+        (65_534, 5500, 5499),
+        (65_535, 1, 1),
+    ];
+    for (code, reference, millivolts) in cases {
+        let (mut session, bus, _) = rig();
+        wired(&bus, AnalogShape::Constant(code), FaultPlan::new());
+        let mut input = analog(&mut session, Some(reference));
+        input.open(&mut session).unwrap();
+        let reading = input.read(&mut session).unwrap();
+        assert_eq!(reading.value("sample"), Some(code.into()));
+        assert_eq!(reading.value("voltage"), Some(millivolts), "{code}");
+        let voltage = reading.channel("voltage").unwrap();
+        assert_eq!((voltage.unit, voltage.scale), ("mV", 1));
+        assert_eq!(reading.channel("sample").unwrap().unit, "raw");
+        assert_eq!(reading.raw(), code.to_be_bytes());
+    }
+}
+
+/// Over every reference and a spread of codes: the voltage is the floor of
+/// the exact quotient, never above the reference, and samples come through
+/// in order.
+#[test]
+fn every_reading_is_the_floor_of_its_code() {
+    let (mut session, bus, _) = rig();
+    wired(
+        &bus,
+        AnalogShape::Noise {
+            mean: 32_768,
+            spread: 32_767,
+        },
+        FaultPlan::new(),
+    );
+    let mut expected = AnalogSource::new(
+        AnalogShape::Noise {
+            mean: 32_768,
+            spread: 32_767,
+        },
+        SEED,
+    );
+    let mut rng = Rng::new(SEED);
+    let grant = session
+        .plan_mut()
+        .pin(PinRef::Number(WIPER), PinMode::Analog)
+        .unwrap();
+    let reference = 1 + rng.below(5500) as u16;
+    let mut input = Analog::new(grant, Some(reference)).unwrap();
+    input.open(&mut session).unwrap();
+    expected.sample();
+    for _ in 0..500 {
+        let code = expected.sample();
+        let reading = input.read(&mut session).unwrap();
+        assert_eq!(reading.value("sample"), Some(code.into()));
+        let exact = u64::from(code) * u64::from(reference) / 65_535;
+        assert_eq!(reading.value("voltage"), Some(exact as i32));
+        assert!(exact <= u64::from(reference));
+    }
+    assert_eq!(drive_of(&bus, WIPER), PinDrive::Undriven);
+    assert!(session.link().modes.iter().all(|m| *m == RunMode::Release));
+}
+
+#[test]
+fn the_reference_is_the_option_or_the_boards_table_and_never_a_guess() {
+    for (option, table, expect) in [
+        (Some(3300), None, Some(3300)),
+        (None, Some(5000), Some(5000)),
+        (Some(1100), Some(5000), Some(1100)),
+        (None, None, None),
+        (None, Some(0), None),
+        (None, Some(5501), None),
+    ] {
+        let (bus, clock) = bench();
+        let mut board = profile();
+        board.adc_reference_mv = table;
+        let mut session = Session::new(
+            Link::new(bus, clock),
+            Scripted(clock, Times::default()),
+            ResourcePlan::new(board, features()),
+            cap(),
+        );
+        let mut input = analog(&mut session, option);
+        match input.open(&mut session) {
+            Ok(()) => assert_eq!(input.reference_mv(), expect),
+            Err(error) => {
+                assert_eq!(expect, None, "{error}");
+                assert_eq!(error.kind, ErrorKind::Config);
+                assert_eq!(session.link().counts.uploads, 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_analog_input_refuses_what_it_cannot_do_before_sending() {
+    let (mut session, _, _) = rig();
+    let grant = |session: &mut Rig, pin, mode| session.plan_mut().pin(PinRef::Number(pin), mode);
+    for reference in [0, 5501] {
+        let handle = grant(&mut rig().0, WIPER, PinMode::Analog).unwrap();
+        let error = Analog::new(handle, Some(reference)).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Config);
+    }
+    let handle = grant(&mut session, KEY, PinMode::Output).unwrap();
+    assert_eq!(
+        Analog::new(handle, Some(3300)).unwrap_err().kind,
+        ErrorKind::Config
+    );
+    // A pin with no ADC is refused at the claim.
+    let error = grant(&mut session, LAMP, PinMode::Analog).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Config);
+    let mut plan = ResourcePlan::new(profile(), FeatureSet::EMPTY.with(Feature::Gpio));
+    let error = plan
+        .pin(PinRef::Number(WIPER), PinMode::Analog)
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::UnsupportedBoard);
+
+    let mut input = analog(&mut session, Some(3300));
+    let error = input.read(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Closed);
+    assert_eq!((error.part, error.pin), (Some("analog"), Some(WIPER)));
+    input.open(&mut session).unwrap();
+    input.close();
+    assert_eq!(input.reference_mv(), None);
+    assert_eq!(
+        input.read(&mut session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
+
+    for (bytes, fits) in [(14, false), (15, true)] {
+        let (mut small, _, _) = rig_with(features(), UploadCap::from_board(bytes, 256));
+        let mut input = analog(&mut small, Some(3300));
+        match input.open(&mut small) {
+            Ok(()) => assert!(fits, "{bytes}"),
+            Err(error) => {
+                assert!(!fits, "{bytes}: {error}");
+                assert_eq!(error.kind, ErrorKind::UnsupportedBoard);
+                assert_eq!(small.link().counts.uploads, 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_analog_input_types_its_faults_and_recovers() {
+    let (mut session, bus, _) = rig();
+    let faults = FaultPlan::new()
+        .with(FaultRule::once(Selector::Any, 1, FaultKind::AddressNack))
+        .with(FaultRule::once(
+            Selector::Any,
+            2,
+            FaultKind::OutOfRange(Extreme::High),
+        ));
+    wired(&bus, AnalogShape::Constant(100), faults);
+    let mut input = analog(&mut session, Some(3300));
+    input.open(&mut session).unwrap();
+    let error = input.read(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::BoardRefused);
+    assert_eq!(error.step.as_deref(), Some("sampling pin 14"));
+    // A railed converter is a reading, not an error: the code is what it is.
+    let railed = input.read(&mut session).unwrap();
+    assert_eq!(railed.value("voltage"), Some(3300));
+    assert_eq!(input.read(&mut session).unwrap().value("sample"), Some(100));
+    for rule in [0, 1] {
+        assert_eq!(bus.borrow().pin_took_effect(WIPER.into(), rule), 1);
+    }
+
+    session.link_mut().rewrite.push_back(Box::new(|mut reply| {
+        reply.value = Value::Bool(true);
+        reply
+    }));
+    assert_eq!(
+        input.read(&mut session).unwrap_err().kind,
+        ErrorKind::MalformedReading
+    );
+    input.read(&mut session).unwrap();
+
+    bus.borrow_mut().reset_board();
+    assert_eq!(
+        input.read(&mut session).unwrap_err().kind,
+        ErrorKind::BoardReset
+    );
+    assert_eq!(
+        input.read(&mut session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
+}
+
+/// Sampling is a module like any other, so an open lamp forbids it.
+#[test]
+fn an_open_lamp_refuses_a_sample() {
+    let (mut session, bus, _) = rig();
+    let mut input = analog(&mut session, Some(3300));
+    input.open(&mut session).unwrap();
+    let mut led = lamp(&mut session, options(Active::High, true));
+    led.open(&mut session).unwrap();
+    let before = session.link().counts;
+    assert_eq!(
+        input.read(&mut session).unwrap_err().kind,
+        ErrorKind::UnsupportedBoard
+    );
+    assert_eq!(
+        input.open(&mut session).unwrap_err().kind,
+        ErrorKind::UnsupportedBoard
+    );
+    assert_eq!(session.link().counts, before);
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
 }
 
 // ---------------------------------------------------------------- led
@@ -895,6 +1130,8 @@ fn every_listed_kind_is_raised_and_no_other() {
     for (part, operation) in [
         ("button", "open"),
         ("button", "read"),
+        ("analog", "open"),
+        ("analog", "read"),
         ("led", "open"),
         ("led", "set"),
         ("led", "close"),
@@ -907,8 +1144,10 @@ fn every_listed_kind_is_raised_and_no_other() {
                 let (mut session, _, times) = rig();
                 let mut led = lamp(&mut session, options(Active::High, false));
                 let mut button = key(&mut session, Pull::Up, Active::Low);
+                let mut input = analog(&mut session, Some(3300));
                 match (part, operation) {
                     ("button", "read") => button.open(&mut session).unwrap(),
+                    ("analog", "read") => input.open(&mut session).unwrap(),
                     ("led", "set" | "close") => {
                         led.open(&mut session).unwrap();
                     }
@@ -921,6 +1160,8 @@ fn every_listed_kind_is_raised_and_no_other() {
                 let result = match (part, operation) {
                     ("button", "open") => button.open(&mut session).err(),
                     ("button", "read") => button.read(&mut session).err(),
+                    ("analog", "open") => input.open(&mut session).err(),
+                    ("analog", "read") => input.read(&mut session).err(),
                     ("led", "open") => led.open(&mut session).err(),
                     ("led", "set") => led.set(&mut session, true).err(),
                     _ => led.close(&mut session).err(),
@@ -966,12 +1207,14 @@ fn every_pin_module_is_pinned_and_within_the_cap() {
         (PinProgram::GpioRead(Pull::Up), 19),
         (PinProgram::GpioDrive(true), 19),
         (PinProgram::GpioDrive(false), 19),
+        (PinProgram::AdcRead, 15),
         (PinProgram::PwmDrive(0), 16),
         (PinProgram::PwmDrive(65_535), 17),
     ];
     let mut caps = CapabilitySet::empty();
     caps.gpio_digital = true;
     caps.pwm = true;
+    caps.adc = true;
     for (program, size) in programs {
         // The largest pin number the handle can carry.
         for pin in [2, 255] {

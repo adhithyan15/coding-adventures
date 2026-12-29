@@ -383,6 +383,7 @@ impl BoardLink for Link {
         let value = match report.return_value {
             board_vm_runtime::Value::Unit => Value::Unit,
             board_vm_runtime::Value::Bool(level) => Value::Bool(level),
+            board_vm_runtime::Value::U16(code) => Value::U16(code),
             board_vm_runtime::Value::U8(byte) => Value::U8(byte),
             board_vm_runtime::Value::Bytes(bytes) => {
                 Value::Bytes(Bytes::new(bytes.as_slice()).expect("32 at most"))
@@ -445,7 +446,8 @@ const fn pwm(number: u8, label: &'static str) -> PinCaps<'static> {
     caps
 }
 
-pub static PINS: [PinCaps<'static>; 6] = [
+pub static PINS: [PinCaps<'static>; 7] = [
+    gpio(14, "A0", true),
     pwm(3, "D3"),
     PinCaps {
         reserved: true,
@@ -475,6 +477,7 @@ pub fn profile() -> BoardProfile<'static> {
         i2c: &ROUTES,
         pwm_bits: 8,
         latch_before_direction: true,
+        adc_reference_mv: None,
     }
 }
 

@@ -70,6 +70,13 @@ led.set(&mut session, true)?;     // stays lit after the module has halted
 led.close(&mut session)?;         // off, released
 ```
 
+```rust,ignore
+let grant = session.plan_mut().pin(PinRef::Label("A0"), PinMode::Analog)?;
+let mut input = Analog::new(grant, Some(3300))?;   // reference_mv
+input.open(&mut session)?;
+let millivolts = input.read(&mut session)?.value("voltage");
+```
+
 **An open actuator reserves the session.** Any other module would release its
 pin, so until `close` every other operation is `unsupported_board`.
 
@@ -85,6 +92,7 @@ refused on every board today.
 | `bme280` | none | `temperature` (degC/100), `pressure` (Pa), `humidity` (%RH/1000) |
 | `lsm6dsox` | `accel_range_g`, `gyro_range_dps`, `rate_hz` (all required) | `accel_x/y/z` (g/1000), `gyro_x/y/z` (dps/1000), `die_temperature` (degC/100) |
 | `button` | `active`; the pull is chosen when the pin is claimed | `pressed` (bool) |
+| `analog` | `reference_mv`, unless the board table gives it | `sample` (0..65535), `voltage` (mV) |
 | `led` | `active`, `load`, `safe_on`, `brightness_permille` (PWM only) | none: an `ActuatorState` |
 
 ## Module sizes
@@ -98,6 +106,7 @@ is refused at `open` (`unsupported_board`). The largest module of each driver, p
 | BME280 chip id / reset and calibration A / calibration B / configure / read | 30 / 92 / 30 / 40 / 92 |
 | LSM6DSOX chip id / configure / read | 30 / 72 / 96 |
 | button open / read | 16 / 19 |
+| analog | 15 |
 | LED on GPIO; on PWM (duty under 256 / over) | 19; 16 / 17 |
 
 ## What a driver cannot know

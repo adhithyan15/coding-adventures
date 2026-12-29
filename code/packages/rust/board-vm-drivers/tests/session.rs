@@ -640,6 +640,7 @@ fn a_session_owns_its_plan_and_can_be_sent() {
             BoardProfile {
                 pwm_bits: 0,
                 latch_before_direction: false,
+                adc_reference_mv: None,
                 pins: &pins,
                 i2c: &[],
             },

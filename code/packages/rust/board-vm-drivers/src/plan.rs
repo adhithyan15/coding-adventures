@@ -66,6 +66,8 @@ pub struct BoardProfile<'a> {
     /// the level before it enables the driver (BVM26, "latch before
     /// direction"). `false` unless someone has checked.
     pub latch_before_direction: bool,
+    /// The ADC's reference voltage in millivolts, if the table gives it.
+    pub adc_reference_mv: Option<u16>,
 }
 
 /// A pin, by number or by the board's name for it.
@@ -151,6 +153,7 @@ pub struct ResourcePlan {
     routes: Vec<I2cRoute>,
     pwm_bits: u8,
     latch_before_direction: bool,
+    adc_reference_mv: Option<u16>,
     features: FeatureSet,
     brand: Brand,
     i2c: Vec<(u8, u8)>,
@@ -170,6 +173,7 @@ impl ResourcePlan {
             routes: profile.i2c.to_vec(),
             pwm_bits: profile.pwm_bits,
             latch_before_direction: profile.latch_before_direction,
+            adc_reference_mv: profile.adc_reference_mv,
             features,
             brand: Brand(Shared::new(0)),
             i2c: Vec::new(),
@@ -183,6 +187,10 @@ impl ResourcePlan {
 
     pub fn pwm_bits(&self) -> u8 {
         self.pwm_bits
+    }
+
+    pub fn adc_reference_mv(&self) -> Option<u16> {
+        self.adc_reference_mv
     }
 
     pub fn latch_before_direction(&self) -> bool {

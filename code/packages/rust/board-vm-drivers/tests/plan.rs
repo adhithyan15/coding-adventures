@@ -57,6 +57,7 @@ fn bus_zero_and_a4_as_an_analog_input_cannot_both_be_claimed() {
     let profile = BoardProfile {
         pwm_bits: 0,
         latch_before_direction: false,
+        adc_reference_mv: None,
         pins: &pins,
         i2c: &i2c,
     };
@@ -82,6 +83,7 @@ fn claims_are_single_and_range_checked() {
     let profile = BoardProfile {
         pwm_bits: 0,
         latch_before_direction: false,
+        adc_reference_mv: None,
         pins: &pins,
         i2c: &i2c,
     };
@@ -150,6 +152,7 @@ fn a_pin_can_only_do_what_the_table_says() {
     let profile = BoardProfile {
         pwm_bits: 0,
         latch_before_direction: false,
+        adc_reference_mv: None,
         pins: &pins,
         i2c: &i2c,
     };
@@ -187,6 +190,7 @@ fn two_buses_on_one_line_cannot_both_be_claimed() {
         BoardProfile {
             pwm_bits: 0,
             latch_before_direction: false,
+            adc_reference_mv: None,
             pins: &[],
             i2c: &i2c,
         },
@@ -202,6 +206,7 @@ fn a_board_without_the_feature_refuses_the_claim() {
     let profile = BoardProfile {
         pwm_bits: 0,
         latch_before_direction: false,
+        adc_reference_mv: None,
         pins: &pins,
         i2c: &i2c,
     };
@@ -221,6 +226,7 @@ fn a_grant_from_another_plan_is_not_recognised() {
     let profile = BoardProfile {
         pwm_bits: 0,
         latch_before_direction: false,
+        adc_reference_mv: None,
         pins: &pins,
         i2c: &i2c,
     };

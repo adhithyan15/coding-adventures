@@ -18,9 +18,11 @@ mod support;
 use board_vm_drivers::button::{Active, Button};
 use board_vm_drivers::plan::{PinMode, Pull};
 use board_vm_drivers::session::{BoardLink, LinkFailure, RunReply, Value};
+use board_vm_drivers::Analog;
 use board_vm_drivers::{Led, LedOptions, Load, PinRef, ResourcePlan, RunMode, Session};
 use board_vm_fake_peripherals::{
-    BusConfig, Button as FakeButton, FakeBus, FaultPlan, Input, Timebase, VirtualClock,
+    AnalogShape, AnalogSource, BusConfig, Button as FakeButton, FakeBus, FaultPlan, Input,
+    Timebase, VirtualClock,
 };
 use serde_json::{json, Value as Json};
 use std::cell::RefCell;
@@ -60,6 +62,7 @@ impl BoardLink for Recorder {
         let value = match reply.value {
             Value::Unit => json!("unit"),
             Value::Bool(level) => json!({ "bool": level }),
+            Value::U16(code) => json!({ "u16": code }),
             _ => json!("other"),
         };
         self.log
@@ -108,7 +111,10 @@ impl BoardLink for Replay {
         let entry = self.expect(&json!({ "run": mode_name(mode) }))?;
         let value = match &entry["value"] {
             Json::String(_) => Value::Unit,
-            other => Value::Bool(other["bool"].as_bool().unwrap()),
+            other => match other["bool"].as_bool() {
+                Some(level) => Value::Bool(level),
+                None => Value::U16(other["u16"].as_u64().unwrap() as u16),
+            },
         };
         Ok(RunReply {
             status: board_vm_drivers::session::RunStatus::Halted,
@@ -136,9 +142,12 @@ enum Case {
         active: Active,
         permille: Option<u16>,
     },
+    /// Three samples against a 3300 mV reference.
+    Analog,
 }
 
-const CASES: [(&str, Case); 4] = [
+const CASES: [(&str, Case); 5] = [
+    ("analog, 3300 mV", Case::Analog),
     ("button, pull up, active low", Case::Button),
     (
         "led on gpio, active high",
@@ -196,6 +205,25 @@ fn run_case<L: BoardLink>(case: Case, link: L, clock: &'static VirtualClock) -> 
                 clock.elapse_us(100_000);
             }
         }
+        Case::Analog => {
+            let grant = session
+                .plan_mut()
+                .pin(PinRef::Number(14), PinMode::Analog)
+                .unwrap();
+            let mut input = Analog::new(grant, Some(3300)).unwrap();
+            saw.push(seen(input.open(&mut session).map(|()| "open".into())));
+            for _ in 0..3 {
+                let read = input.read(&mut session);
+                saw.push(seen(read.map(|r| {
+                    format!(
+                        "sample={} voltage={} raw={}",
+                        r.value("sample").unwrap(),
+                        r.value("voltage").unwrap(),
+                        hex(r.raw())
+                    )
+                })));
+            }
+        }
         Case::Lamp { active, permille } => {
             let (pin, mode) = match permille {
                 None => (13, PinMode::Output),
@@ -226,6 +254,12 @@ fn record(name: &str, case: Case) -> Json {
     if matches!(case, Case::Button) {
         let part = FakeButton::to_ground(1).press(50_000, 100_000);
         bus.connect(2, Input::Button(part), FaultPlan::new())
+            .unwrap();
+    }
+    if matches!(case, Case::Analog) {
+        let codes = AnalogShape::Replay(&[7, 0, 32_768, 65_535]);
+        let part = AnalogSource::new(codes, 1);
+        bus.connect(14, Input::Analog(part), FaultPlan::new())
             .unwrap();
     }
     let bus = Rc::new(RefCell::new(bus));

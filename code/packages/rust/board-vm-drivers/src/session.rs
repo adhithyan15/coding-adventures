@@ -85,6 +85,7 @@ pub enum Value {
     U8(u8),
     Bytes(Bytes),
     Bool(bool),
+    U16(u16),
     /// Any other type: no module of this crate returns one.
     Other,
 }
@@ -533,6 +534,7 @@ fn describe(action: emit::Action, target: Target) -> String {
             let what = match action {
                 Action::OpenPin => "opening",
                 Action::ReadPin => "reading",
+                Action::SamplePin => "sampling",
                 _ => "writing",
             };
             return format!("{what} pin {pin}");
@@ -545,9 +547,11 @@ fn describe(action: emit::Action, target: Target) -> String {
         Action::Poll(register) => format!("polling register {register:#04X}"),
         Action::Read(Some(register)) => format!("reading register {register:#04X}"),
         // A pin action is never in an I2C module.
-        Action::Read(None) | Action::OpenPin | Action::ReadPin | Action::WritePin => {
-            String::from("reading")
-        }
+        Action::Read(None)
+        | Action::OpenPin
+        | Action::ReadPin
+        | Action::WritePin
+        | Action::SamplePin => String::from("reading"),
     };
     format!("{what} at {address:#04X} on bus {bus}")
 }

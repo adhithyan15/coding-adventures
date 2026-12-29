@@ -3,6 +3,44 @@
     {
       "link": [
         {
+          "upload": "42564d310100010005120e40215000"
+        },
+        {
+          "run": "release",
+          "value": {
+            "u16": 7
+          }
+        },
+        {
+          "run": "release",
+          "value": {
+            "u16": 0
+          }
+        },
+        {
+          "run": "release",
+          "value": {
+            "u16": 32768
+          }
+        },
+        {
+          "run": "release",
+          "value": {
+            "u16": 65535
+          }
+        }
+      ],
+      "name": "analog, 3300 mV",
+      "saw": [
+        "open",
+        "sample=0 voltage=0 raw=0000",
+        "sample=32768 voltage=1650 raw=8000",
+        "sample=65535 voltage=3300 raw=ffff"
+      ]
+    },
+    {
+      "link": [
+        {
           "upload": "42564d31010002000612021202400100"
         },
         {
