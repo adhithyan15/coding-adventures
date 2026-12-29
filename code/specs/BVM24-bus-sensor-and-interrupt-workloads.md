@@ -717,10 +717,16 @@ second), so one offset is not enough.
    passes this check. Likewise a released CS reads high through the
    breakout's own pull-up, the same as an idle driven CS. The analyzer
    shows only that the line left its last driven level at the right time.
-   Proof that outputs, PWM and CS are undriven is BVM22 P10's board-side
-   release test (reading back each pin's mode from its registers).
+   Proof that outputs, PWM and CS are undriven is this specification's
+   read-back check: after release, the bench image reads back the
+   direction, pull and function-select registers of every output, PWM and
+   CS pin the trial used, and reports them in the trace. A pin not in the
+   safe (undriven input) state fails the trial. BVM22 P10 covers only the
+   runtime's release bookkeeping, against a recording fake; it reads no
+   registers.
 
-**Negative controls.** The cross-check must reject: a trace with one bus
+**Negative controls.** The read-back check must reject a port that drives
+a line low instead of releasing it. The cross-check must reject: a trace with one bus
 byte changed; a GPIO edge moved outside its window; a fit with the rate
 error set to 200 ppm; a trial number that does not match; a STOP where a
 repeated START belongs; a capture with one extra transaction; a capture
@@ -741,7 +747,7 @@ bounds from what the trace recorded.
 | `sensor-log` | The init sequence with exact write bytes; per sample: trigger `[F4 25]`, `SLEEP(10)`, 1..K status reads (all but the last with `measuring` set, `SLEEP(1)` between), an 8-byte read at 0xF7, three emits, one GPIO write, then a sleep; after the last sample, exactly one final `gpio.write(out, true)` and no other write. Exact handles, addresses, lengths. On hardware runs, exactly S compensated samples: any `emit(4)` fails the trial | T, P, H of every sample equal the oracle's compensation of the recorded raw and calibration bytes, exactly. The GPIO level equals `T > thr`, with `thr` the first valid sample's T. The return value equals the count | Each sleep argument equals the deadline minus the recorded `now_ms` value. Each sleep hook lasts at least its argument and less than argument + 1 ms + the port's stated slack. Lateness above `P` is a late sample |
 | `imu-burst` | Init writes exact; `N` reads of 12 bytes at 0x22 (I²C `w=[22]`, SPI `w=[A2]`) | The two sums equal the oracle's sums of the recorded bytes | None beyond completion |
 | `imu-paced` | As above, each read preceded by 1..K status reads, the last with `XLDA` set | As above | None; the read intervals are a measure |
-| `adc-filter` | `N + 1` ADC reads, each followed by one PWM write; then exactly one final `pwm.write(pin, 0xFFFF)` and no other write | Every duty before the final write equals the oracle's filter over the recorded samples (the final 0xFFFF is excluded from that check); final emit and return value equal | Paced variant: as `sensor-log`'s sleeps |
+| `adc-filter` | One initial ADC read with no write, then `N` ADC reads each followed by one PWM write; then exactly one final `pwm.write(pin, 0xFFFF)` and no other write | Every duty before the final write equals the oracle's filter over the recorded samples (the final 0xFFFF is excluded from that check); final emit and return value equal | Paced variant: as `sensor-log`'s sleeps |
 | `irq-latency` | Polling: each output write follows a read run that ended in a level change, and its level equals the new input level. Interrupt: each output write follows an `irq_wait` with `n` ≥ 1 and a read, and its level equals that read. Both: 64 such writes, then exactly one final `gpio.write(out, true)` and no other write | — | Lap limit not reached; analyzer: every stimulus edge has a following output edge before the next stimulus edge, otherwise a missed edge |
 
 The oracle also flags, without failing the trial: readings outside the
