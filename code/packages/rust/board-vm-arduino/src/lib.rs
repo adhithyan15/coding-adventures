@@ -229,8 +229,13 @@ where
             Err(error) => {
                 // An open that fails returns no token, so the runtime can
                 // never close it: release the pin here (BVM22, "a failing
-                // open leaves nothing attached").
-                let _ = self.backend.gpio_close(u32::from(pin));
+                // open leaves nothing attached"). If that release fails too,
+                // the pin may be driven and nothing records it: stop every
+                // pin and report a board fault.
+                if self.backend.gpio_close(u32::from(pin)).is_err() {
+                    self.fault_stop();
+                    return Err(HalError::BoardFault);
+                }
                 Err(error)
             }
         }

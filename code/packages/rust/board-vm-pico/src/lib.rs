@@ -331,8 +331,14 @@ where
         if let Err(error) = self.backend.configure_gpio(pin, mode) {
             // An open that fails returns no token, so the runtime can never
             // close it: the HAL must leave the pin as it found it (BVM22,
-            // "a failing open leaves nothing attached").
-            let _ = self.backend.release_gpio(pin);
+            // "a failing open leaves nothing attached"). If even that
+            // release fails, the pin may be driven and nothing records it:
+            // stop every pin and report a board fault (the run then faults
+            // and releases the rest).
+            if self.backend.release_gpio(pin).is_err() {
+                self.fault_stop();
+                return Err(HalError::BoardFault);
+            }
             return Err(error);
         }
         Ok(pin as u32)

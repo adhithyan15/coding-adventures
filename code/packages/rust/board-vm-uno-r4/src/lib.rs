@@ -1039,6 +1039,18 @@ where
         &mut self.backend
     }
 
+    /// The error a failed open returns: its own, if the release that undid
+    /// it succeeded; otherwise `BoardFault`, after the fault-stop hook has
+    /// undriven every pin (what the open attached may still be driven, and
+    /// no token records it).
+    fn failed_open(&mut self, error: HalError, released: Result<(), HalError>) -> HalError {
+        if released.is_err() {
+            self.fault_stop();
+            return HalError::BoardFault;
+        }
+        error
+    }
+
     pub fn into_device(self, board_nonce: u32) -> UnoR4Device<B> {
         let capabilities = self.resolved_capabilities();
         let descriptor =
@@ -1104,12 +1116,14 @@ where
     // An open that fails returns no token, so the runtime can never close
     // it: each open below releases what it may have attached before it
     // returns the error (BVM22, "a failing open leaves nothing attached").
-    // The release's own result cannot improve on that error.
+    // If that release fails too, something may be driven that nothing
+    // records: the open stops every pin (the fault-stop hook) and reports
+    // a board fault, so the run faults and releases the rest.
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let pin = normalize_gpio_pin(pin, mode)?;
         if let Err(error) = self.backend.configure_gpio(pin, mode) {
-            let _ = self.backend.release_gpio(pin);
-            return Err(error);
+            let released = self.backend.release_gpio(pin);
+            return Err(self.failed_open(error, released));
         }
         Ok(pin as u32)
     }
@@ -1161,8 +1175,8 @@ where
     fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
         let bus = normalize_i2c_bus(self.variant, bus)?;
         if let Err(error) = self.backend.open_i2c(bus) {
-            let _ = self.backend.close_i2c(bus);
-            return Err(error);
+            let released = self.backend.close_i2c(bus);
+            return Err(self.failed_open(error, released));
         }
         Ok(bus as u32)
     }
@@ -1170,8 +1184,8 @@ where
     fn spi_open(&mut self, bus: u16) -> Result<u32, HalError> {
         let bus = normalize_spi_bus(self.variant, bus)?;
         if let Err(error) = self.backend.open_spi(bus) {
-            let _ = self.backend.close_spi(bus);
-            return Err(error);
+            let released = self.backend.close_spi(bus);
+            return Err(self.failed_open(error, released));
         }
         Ok(bus as u32)
     }
@@ -1179,8 +1193,8 @@ where
     fn uart_open(&mut self, bus: u16) -> Result<u32, HalError> {
         let bus = normalize_uart_bus(self.variant, bus)?;
         if let Err(error) = self.backend.open_uart(bus) {
-            let _ = self.backend.close_uart(bus);
-            return Err(error);
+            let released = self.backend.close_uart(bus);
+            return Err(self.failed_open(error, released));
         }
         Ok(bus as u32)
     }
@@ -1198,8 +1212,8 @@ where
     fn can_open(&mut self, bus: u16) -> Result<u32, HalError> {
         let bus = normalize_can_bus(self.variant, bus)?;
         if let Err(error) = self.backend.open_can(bus) {
-            let _ = self.backend.close_can(bus);
-            return Err(error);
+            let released = self.backend.close_can(bus);
+            return Err(self.failed_open(error, released));
         }
         Ok(bus as u32)
     }

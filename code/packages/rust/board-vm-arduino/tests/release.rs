@@ -15,13 +15,18 @@ struct Recorder {
     opened: Vec<u8>,
     closed: Vec<u32>,
     fail_open: bool,
+    /// Every `gpio_close` fails (after being recorded).
+    fail_close: bool,
 }
 
 impl ArduinoBackend for Recorder {
     fn gpio_open(&mut self, pin: u8, _mode: GpioMode) -> Result<u32, HalError> {
         self.opened.push(pin);
         if self.fail_open {
-            Err(HalError::BoardFault)
+            // Not BoardFault: a failed open whose close succeeds returns the
+            // open's own error, which must be told apart from the BoardFault
+            // a failed close turns it into.
+            Err(HalError::ResourceBusy)
         } else {
             Ok(u32::from(pin))
         }
@@ -31,7 +36,11 @@ impl ArduinoBackend for Recorder {
     }
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         self.closed.push(token);
-        Ok(())
+        if self.fail_close {
+            Err(HalError::BoardFault)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -54,7 +63,7 @@ fn a_failing_open_releases_the_pin() {
     .unwrap();
     assert_eq!(
         board.gpio_open(u16::from(pin), GpioMode::Output),
-        Err(HalError::BoardFault)
+        Err(HalError::ResourceBusy)
     );
     assert_eq!(board.backend().opened, [pin]);
     assert_eq!(board.backend().closed, [u32::from(pin)]);
@@ -133,5 +142,40 @@ fn releasing_what_was_never_opened_succeeds() {
         for descriptor in target.digital_pins {
             assert_eq!(board.gpio_close(u32::from(descriptor.pin)), Ok(()));
         }
+    }
+}
+
+/// A failing open whose own close fails too may leave its pin driven with
+/// no token to record it: the HAL runs its fault-stop hook and answers
+/// `BoardFault`.
+#[test]
+fn a_failing_open_whose_close_fails_stops_every_pin() {
+    for target in ARDUINO_TARGETS.iter() {
+        let mut stopped = ArduinoBoard::new(target, Recorder::default()).unwrap();
+        stopped.fault_stop();
+        let mut board = ArduinoBoard::new(
+            target,
+            Recorder {
+                fail_open: true,
+                fail_close: true,
+                ..Recorder::default()
+            },
+        )
+        .unwrap();
+        let pin = target
+            .digital_pins
+            .iter()
+            .find(|d| d.supports_output)
+            .unwrap()
+            .pin;
+        assert_eq!(
+            board.gpio_open(u16::from(pin), GpioMode::Output),
+            Err(HalError::BoardFault),
+            "{}",
+            target.board_id
+        );
+        let mut expected = vec![u32::from(pin)];
+        expected.extend(stopped.backend().closed.iter().copied());
+        assert_eq!(board.backend().closed, expected, "{}", target.board_id);
     }
 }

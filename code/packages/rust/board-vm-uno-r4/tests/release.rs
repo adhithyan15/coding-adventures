@@ -52,7 +52,8 @@ impl Recorder {
     fn open(&mut self, what: &'static str, bus: u8) -> Result<(), HalError> {
         self.touches.push(Touch::Open(what, bus));
         if self.fail_opens {
-            Err(HalError::BoardFault)
+            // Not BoardFault, which a failed release turns it into.
+            Err(HalError::ResourceBusy)
         } else {
             Ok(())
         }
@@ -74,7 +75,8 @@ impl UnoR4Backend for Recorder {
     fn configure_gpio(&mut self, pin: u8, _mode: GpioMode) -> Result<(), HalError> {
         self.touches.push(Touch::Configure(pin));
         if self.fail_opens {
-            Err(HalError::BoardFault)
+            // Not BoardFault, which a failed release turns it into.
+            Err(HalError::ResourceBusy)
         } else {
             Ok(())
         }
@@ -169,14 +171,15 @@ fn an_open_that_fails_releases_what_it_attached() {
         fail_opens: true,
         ..Recorder::default()
     });
+    // The release succeeded, so each open returns its own error.
     assert_eq!(
         board.gpio_open(13, GpioMode::Output),
-        Err(HalError::BoardFault)
+        Err(HalError::ResourceBusy)
     );
-    assert_eq!(board.i2c_open(0), Err(HalError::BoardFault));
-    assert_eq!(board.spi_open(0), Err(HalError::BoardFault));
-    assert_eq!(board.uart_open(0), Err(HalError::BoardFault));
-    assert_eq!(board.can_open(0), Err(HalError::BoardFault));
+    assert_eq!(board.i2c_open(0), Err(HalError::ResourceBusy));
+    assert_eq!(board.spi_open(0), Err(HalError::ResourceBusy));
+    assert_eq!(board.uart_open(0), Err(HalError::ResourceBusy));
+    assert_eq!(board.can_open(0), Err(HalError::ResourceBusy));
     assert_eq!(
         board.backend().touches,
         [
@@ -192,6 +195,46 @@ fn an_open_that_fails_releases_what_it_attached() {
             Touch::Close("can", 0),
         ]
     );
+}
+
+/// An open that fails and whose own release fails too may leave something
+/// driven that no token records: the HAL runs its fault-stop hook (every
+/// release it has) and answers `BoardFault`. For the GPIO open and each bus.
+#[test]
+fn an_open_whose_release_fails_stops_everything() {
+    type Open = fn(&mut UnoR4Board<Recorder>) -> Result<u32, HalError>;
+    let opens: [(Open, Vec<Touch>); 5] = [
+        (
+            |b| b.gpio_open(13, GpioMode::Output),
+            vec![Touch::Configure(13), Touch::ReleaseGpio(13)],
+        ),
+        (
+            |b| b.i2c_open(0),
+            vec![Touch::Open("i2c", 0), Touch::Close("i2c", 0)],
+        ),
+        (
+            |b| b.spi_open(0),
+            vec![Touch::Open("spi", 0), Touch::Close("spi", 0)],
+        ),
+        (
+            |b| b.uart_open(0),
+            vec![Touch::Open("uart", 0), Touch::Close("uart", 0)],
+        ),
+        (
+            |b| b.can_open(0),
+            vec![Touch::Open("can", 0), Touch::Close("can", 0)],
+        ),
+    ];
+    for (open, mut expected) in opens {
+        let mut board = UnoR4Board::wifi(Recorder {
+            fail_opens: true,
+            fail_releases: true,
+            ..Recorder::default()
+        });
+        assert_eq!(open(&mut board), Err(HalError::BoardFault));
+        expected.extend(fault_stop_expectation(true));
+        assert_eq!(board.backend().touches, expected);
+    }
 }
 
 /// What `fault_stop` must reach, in its order, from this crate's tables:

@@ -37,13 +37,18 @@ struct Recorder {
     touches: Vec<Touch>,
     fail_configure: bool,
     fail_write: bool,
+    /// Every `release_gpio` fails (after being recorded).
+    fail_release: bool,
 }
 
 impl Esp32Backend for Recorder {
     fn configure_gpio(&mut self, pin: u8, _mode: GpioMode) -> Result<(), HalError> {
         self.touches.push(Touch::Configure(pin));
         if self.fail_configure {
-            Err(HalError::BoardFault)
+            // Not BoardFault: a failed open whose release succeeds returns
+            // the open's own error, which must be told apart from the
+            // BoardFault a failed release turns it into.
+            Err(HalError::ResourceBusy)
         } else {
             Ok(())
         }
@@ -67,7 +72,11 @@ impl Esp32Backend for Recorder {
     }
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
         self.touches.push(Touch::Release(pin));
-        Ok(())
+        if self.fail_release {
+            Err(HalError::BoardFault)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -79,7 +88,7 @@ fn a_failing_open_releases_the_pin_it_configured() {
     });
     assert_eq!(
         board.gpio_open(2, GpioMode::Output),
-        Err(HalError::BoardFault)
+        Err(HalError::ResourceBusy)
     );
     assert_eq!(
         board.backend().touches,
@@ -183,4 +192,26 @@ fn releasing_what_was_never_opened_succeeds() {
     for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS {
         assert_eq!(board.gpio_close(u32::from(descriptor.gpio)), Ok(()));
     }
+}
+
+/// A failing open whose own release fails too may leave its pin driven with
+/// no token to record it: the HAL runs its fault-stop hook (every pin with a
+/// mode) and answers `BoardFault`.
+#[test]
+fn a_failing_open_whose_release_fails_stops_every_pin() {
+    let mut stopped = Esp32Board::devkit_v1(Recorder::default());
+    stopped.fault_stop();
+    let mut board = Esp32Board::devkit_v1(Recorder {
+        fail_configure: true,
+        fail_release: true,
+        ..Recorder::default()
+    });
+    assert_eq!(
+        board.gpio_open(2, GpioMode::Output),
+        Err(HalError::BoardFault)
+    );
+    let mut expected = vec![Touch::Configure(2), Touch::Release(2)];
+    expected.extend(stopped.backend().touches.iter().copied());
+    assert_eq!(board.backend().touches, expected);
+    assert!(expected.len() > 20);
 }

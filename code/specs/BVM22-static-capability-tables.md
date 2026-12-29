@@ -473,7 +473,12 @@ trait, so it is compiled only into images whose feature bit is set.
 
 An `*.open` that returns an error has given the runtime no token, so the
 runtime cannot undo it. The HAL contract is therefore: an open that fails
-leaves every pin it touched in the safe state and nothing claimed.
+leaves every pin it touched in the safe state and nothing claimed. An open
+that fails and whose own undoing then fails too may leave a pin driven that
+nothing records: the HAL runs its fault-stop hook and returns `BoardFault`,
+never the open's own error, so the run faults, releases the rest and the
+host learns that the board needed the hook. (The open's own error, when the
+undoing succeeded, is returned unchanged.)
 
 Releasing something the HAL never opened or drove returns `Ok`: a pin never
 driven, a bus never opened, a feature the board does not offer. The runtime
