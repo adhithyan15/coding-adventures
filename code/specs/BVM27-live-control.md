@@ -830,7 +830,8 @@ there is no fake board with limits of its own.
   to nothing.
 
   The engine calls it with the runtime's **wrapping instruction counter**
-  ([2.2](#22-what-ends-a-slice)) immediately before **every** read of the
+  ([2.2](#22-what-ends-a-slice)), plus what the current block has executed so
+  far when the read is not at a check point, immediately before **every** read of the
   clock, whoever asked for it. The runtime reads the clock through one
   function, `read_clock()`, which is `executed(counter)` and then `now_ms`,
   and nothing else in the runtime or the device calls `now_ms`:
@@ -1027,7 +1028,7 @@ sleep, as today. A longer sleep is an **owed sleep**, kept in the run cursor:
 owed sleep: start_ms (the clock when the call began), duration d,
             the call's offset
 
-each quantum:   elapsed = now_ms.wrapping_sub(start_ms)
+each quantum:   elapsed = read_clock().wrapping_sub(start_ms)   # read_clock: below
                 if elapsed >= d: the sleep is complete         # tested first
                 hal_sleep(min(poll_interval_ms, d - elapsed))  # below
 ```
@@ -1038,8 +1039,10 @@ sleep; the implementation also writes it as a saturating subtraction.
 
 **A clock that is not advancing ends the run.** The accounting belongs to
 the run, not to one sleep call, so that many short sleeps are caught as
-surely as one long one. The run cursor keeps two words, set to
-`(now_ms, 0)` when the run starts:
+surely as one long one. The run cursor keeps two words here and a third
+below. All three are set when the run starts, to
+`(read_clock(), 0, exact())`: the clock reading, no sleep requested, and
+the instruction counter as it stands at that moment:
 
 ```text
 stuck_at_ms   the clock reading at which the sum below was last reset
@@ -1047,9 +1050,11 @@ stuck_ms      milliseconds of sleep requested from the HAL since then (saturatin
 
 hal_sleep(q):                  # every HAL sleep: a short sleep, or one quantum
     hal.sleep_ms(q)
-    t = now_ms                 # the read check point 3 makes anyway
-    if t != stuck_at_ms:  stuck_at_ms = t;  stuck_ms = 0      # the clock moved
-    else:                 stuck_ms = stuck_ms.saturating_add(q)
+    before = stuck_at_ms
+    t = read_clock()           # below: the only path to the clock. It is the read
+                               # check point 3 makes anyway, and it resets the
+                               # accounting if the clock moved
+    if t == before:       stuck_ms = stuck_ms.saturating_add(q)
                           if stuck_ms > 2 * poll_interval_ms:
                               the run faults: ClockStuck
 ```
@@ -1117,16 +1122,40 @@ stuck_count_at       `counter` when stuck_at_ms was last set
 since()              = counter.wrapping_sub(stuck_count_at): instructions executed
                        since the clock reading last changed
 
+exact()              = counter.wrapping_add(instructions of the current block
+                       executed so far): the meter charges `counter` a block at
+                       a time at check points, so between check points it lags
+                       by the part of the block already run. At a check point
+                       the second term is 0
+
 read_clock():        # the only way the runtime reads the clock (1.8)
-    hal.executed(counter)                                 # empty on firmware
+    hal.executed(exact())                                 # empty on firmware
     t = hal.now_ms()
-    if t != stuck_at_ms:  stuck_at_ms = t;  stuck_ms = 0;  stuck_count_at = counter
+    if t != stuck_at_ms:  stuck_at_ms = t;  stuck_ms = 0;  stuck_count_at = exact()
     return t
+
+at run start:        stuck_at_ms = read_clock();  stuck_ms = 0;  stuck_count_at = exact()
 
 at slice entry, after read_clock() and any owed sleep:
     if since() > STUCK_CLOCK_INSTRUCTIONS:  the run faults: ClockStuck
     instructions = min(instructions, STUCK_CLOCK_INSTRUCTIONS + 1 - since())
 ```
+
+**The third word is set at run start, not left at 0.** `counter` belongs to
+the runtime and is never reset, so by the second run it is wherever the
+earlier runs left it. A `stuck_count_at` of 0 would make `since()` the whole
+history of the board, and the first slice entry of every run after the
+first could fault with `ClockStuck` on a clock that is working. Setting it
+from `exact()` at run start makes `since()` 0 there.
+
+**A clock read that is not at a check point passes the exact count.** The
+program's own `time.now_ms` is such a read: it can come in the middle of a
+block. `read_clock()` therefore passes `exact()`, the counter plus what the
+current block has executed so far, both to `executed` and into
+`stuck_count_at`. The counted clock's time at that read then includes every
+instruction executed up to it, and the value does not depend on where
+blocks or slices end. On firmware `executed` is empty and the sum is
+computed only where `stuck_count_at` is written, when the clock moved.
 
 **Why a separate counter.** With the saturating count, `since()` would be 0
 for ever once the count reached `u32::MAX`: about 32 minutes of a background
@@ -1955,7 +1984,7 @@ defect is rewritten to assert the fix, keeps its place, and loses the
 | L21 | An ordinary upload of a module that is already loaded is one exchange on every profile and releases nothing; with `force` it uploads. On a profile where chunk sizes differ, a background `RUN` during an idle-sized upload starts, and the uploader gets `UploadDiscardedByRun` and completes at the smaller size | Property test |
 | L22 | **`STORE_PROGRAM` stores only what it names.** For every loaded program and every `STORE_PROGRAM` whose `program_id`, `total_len` or `program_crc32` differs from the loaded program's in any one field, any two, or all three (each field also off by one and with one bit flipped): the answer is `ProgramNotLoaded`, the fake flash records no erase and no write, the stored program is byte for byte what it was, and a background run is not discarded. With all three equal the store happens and what is stored has that length and CRC. Stateful: for every interleaving in which a second host commits a program (the same id included, the same id and length included) between the first host's `PROGRAM_END` and its `STORE_PROGRAM`, the first host's store gets `ProgramNotLoaded` and flash is untouched, unless the second host's bytes have the same id, length and CRC (the deliberate case the Trust model leaves open) | Exhaustive over the field combinations on the fake flash; stateful property test with two hosts |
 | L23 | **A stopped clock is found without a sleep, and a working clock is never accused.** (a) For every `PORT_LIMITS` in the tree, `STUCK_CLOCK_INSTRUCTIONS` is the largest `n` with `n · 1000 <= (2 · poll_interval_ms + clock_tick_ms) · peak_instructions_per_second`, checked in 128-bit arithmetic. (b) **On the counted clock of 1.8**, at every rate from one instruction a second to 20 times `peak_instructions_per_second` (the default rate, the peak, included), with any per-instruction durations at or above `1 / (20 · peak)` and any HAL durations: no run of any program, sleeping or not, ends with `ClockStuck`; in particular a compute loop of 10 · `STUCK_CLOCK_INSTRUCTIONS` instructions with no HAL call runs to its end on every profile of the virtual board **and through the TCP server**, in the foreground and in the background. With a clock reading that changes in the middle of a slice (seen at check point 3), the count restarts at that read: a program arranged so that `STUCK_CLOCK_INSTRUCTIONS` instructions precede such a read and as many follow it does not fault. (c) On a clock that never advances: a run that does not otherwise end faults with `ClockStuck` at the first check point at which its count is at least `STUCK_CLOCK_INSTRUCTIONS + 1`, the same instruction for every `slice_instructions`, and is released. (d) On a clock that stops at any instant and stays stopped: `ClockStuck` within `STUCK_CLOCK_INSTRUCTIONS + slice_instructions + 2 · L` instructions of the stop. (e) On a clock that stops and restarts: no fault if at most `STUCK_CLOCK_INSTRUCTIONS` instructions ran between the last change of reading the engine saw before the stop and the first it saw after, and no more than `2 · poll_interval_ms` of sleep was requested in the stopped stretch. (The count starts at the last reading seen, which can be up to one tick and one slice before the stop, so the stretch itself must be that much shorter.) Foreground and background alike | Exhaustive at `STUCK_CLOCK_INSTRUCTIONS - 1`, the limit and `+ 1`; property test over programs, instruction durations and clock schedules |
-| L24 | **Nothing about time depends on the saturating count.** Starting the runtime's wrapping counter at `2^32 - k` for every `k` in 0..=`2 · STUCK_CLOCK_INSTRUCTIONS`, and the report count at `u32::MAX - k` likewise, and (as a slow test) one background run of a compute loop executed for more than 2^32 + 2^20 real instructions on the virtual board and through the TCP server: fake time advances by `instructions / rate` throughout, before and after the report count saturates and across the counter's wrap; no `ClockStuck` on the counted clock; after the counted clock's `stop()` at any point, saturated or not, `ClockStuck` follows within the bound of L23 (d); the report's count is `u32::MAX` and stays there; a `time.now_ms` read by the program and `elapsed_ms` at the end include the instructions executed up to that read, with no slice boundary between | Exhaustive over `k`; one long run, in the nightly set |
+| L24 | **Nothing about time depends on the saturating count, on earlier runs, or on where a block ends.** A second, third and 1,000th run on one runtime, each after runs that left the wrapping counter anywhere (above `STUCK_CLOCK_INSTRUCTIONS` and just below 2^32 included), starts with `since()` = 0 and does not fault with `ClockStuck` on a working clock at its first slice entry or anywhere else. A program that calls `time.now_ms` at every offset inside a block of straight-line code reads, on the counted clock, the time of exactly the instructions executed before that call. Starting the runtime's wrapping counter at `2^32 - k` for every `k` in 0..=`2 · STUCK_CLOCK_INSTRUCTIONS`, and the report count at `u32::MAX - k` likewise, and (as a slow test) one background run of a compute loop executed for more than 2^32 + 2^20 real instructions on the virtual board and through the TCP server: fake time advances by `instructions / rate` throughout, before and after the report count saturates and across the counter's wrap; no `ClockStuck` on the counted clock; after the counted clock's `stop()` at any point, saturated or not, `ClockStuck` follows within the bound of L23 (d); the report's count is `u32::MAX` and stays there; a `time.now_ms` read by the program and `elapsed_ms` at the end include the instructions executed up to that read, with no slice boundary between | Exhaustive over `k`; one long run, in the nightly set |
 | L19 | On a `Drops` profile, a host that follows 1.6 with a run in progress never overflows the receive buffer; with `max_chunk_bytes` raised by one the buffer does overflow in some schedule | Property test over slice and arrival schedules |
 
 ### 4.3 Fault injection
@@ -2027,7 +2056,7 @@ Each must make the named test fail.
 | L21 | `restart` also switching off `already_loaded`; a background `RUN` answered `Busy` while an upload is staged |
 | L22 | The length not compared; the CRC not compared; the id alone compared (today's behaviour); the comparison made after the erase; the check never switched on, so the board accepts any value as it does between W2 and W3; a background run discarded before the comparison |
 | L23 | The instruction test removed, so a loop with no sleep on a stopped clock runs to the cap; the limit computed from the lowest measured rate instead of the peak, so straight-line code on a working clock is accused; `>=` in place of `>`; the limit's product computed in 32 bits; the count not reset when the clock moves; the count kept per slice instead of across slices; the count reset at slice entry whether or not the clock moved; a whole slice's instructions charged to a reading taken in the middle of it; the fake clock advancing only on HAL calls, so a compute loop on the virtual board is accused; `executed` not called before the read at check point 3 or before the program's own `time.now_ms`; the TCP server on the host's wall clock with a board's peak; the `min` on the slice's quantum removed, so the faulting instruction depends on `slice_instructions`; the tick left out of the limit |
-| L24 | `since()` computed from the saturating report count; `executed` given the report count; the counted clock taking the counter as a total instead of a wrapping difference; `executed` not called before the program's `time.now_ms` or before the read that ends a run; a second path to `now_ms` beside `read_clock()`; `executed` with a default body, so a fake that forgets it compiles |
+| L24 | `stuck_count_at` left at 0, or at the previous run's value, when a run starts; `read_clock()` passing the block-granular counter, so a `time.now_ms` in the middle of a block reads the time of the block's start; a HAL sleep reading `now_ms` directly; `since()` computed from the saturating report count; `executed` given the report count; the counted clock taking the counter as a total instead of a wrapping difference; `executed` not called before the program's `time.now_ms` or before the read that ends a run; a second path to `now_ms` beside `read_clock()`; `executed` with a default body, so a fake that forgets it compiles |
 | VM stack guard | The handler's one-shot flag removed, so a faulting `fault_stop` is called again; the canary not checked after `poll`; checked only when a run ended; one canary word instead of both; `fault_stop` not called before the halt; the board serving another frame after a damaged canary. Each must make the virtual board's deep-recursion test fail |
 | L18 | The write deadline removed; `poll` returning before the slice on a read error; no delimiter after a partial write |
 | L19 | The idle `max_chunk_bytes` stated while a run exists |
