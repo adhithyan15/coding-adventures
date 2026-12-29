@@ -123,9 +123,12 @@ jobs:
               --output-dir code/packages/typescript/twig-vscode \
               --description "Twig language support and debugging for Visual Studio Code"
 
+      # The extension was generated a moment ago, so there is no lockfile to
+      # `npm ci` from. Lifecycle scripts stay off: what this job packages is
+      # what gets released, and `tsc` needs none of them.
       - name: Install extension dependencies
         working-directory: code/packages/typescript/twig-vscode
-        run: npm install --silent
+        run: npm install --silent --ignore-scripts
 
       - name: Compile TypeScript
         working-directory: code/packages/typescript/twig-vscode
@@ -133,7 +136,11 @@ jobs:
 
       - name: Package .vsix
         working-directory: code/packages/typescript/twig-vscode
-        run: npx --yes @vscode/vsce@4.1.0 package --allow-missing-repository
+        # Version-pinned at the top level only; vsce's own dependencies are
+        # resolved at run time, with their lifecycle scripts off.
+        run: >-
+          npm exec --yes --ignore-scripts --package=@vscode/vsce@4.1.0 --
+          vsce package --allow-missing-repository
 
       - name: Upload .vsix as workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
