@@ -28,6 +28,10 @@ def _validate_installed_context_fields(context, platform):
         raise ValueError("installed full-run context packages must be a list of 1 to 8 entries")
     for index, package in enumerate(packages):
         _keys(package, ("name", "version"), f"installed full-run context packages[{index}]")
+    for package in packages:
+        version = package["version"]
+        if type(version) is not str or not version.isascii() or len(version.encode()) > 32:
+            raise ContractError("invalid package version")
 
 
 def _parse_installed_provider_context(raw, expected_run_id, label):
