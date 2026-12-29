@@ -15,6 +15,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 from . import board_vm_native as _native
+from . import workloads
+from .program import Program
+from .serial_link import NativeSerialLink, SerialTransport, SerialTransportError
 
 DEFAULT_RUST_WORKSPACE = pathlib.Path(__file__).resolve().parents[4] / "rust"
 DEFAULT_HOST_NAME = "python-board-vm"
@@ -2731,8 +2734,12 @@ __all__ = [
     "Capability",
     "Connection",
     "EspUploadOptions",
+    "NativeSerialLink",
     "PicoUf2UploadOptions",
+    "Program",
     "ProtocolResult",
+    "SerialTransport",
+    "SerialTransportError",
     "Session",
     "SessionResult",
     "TcpTransport",
@@ -2770,4 +2777,5 @@ __all__ = [
     "select_device",
     "select_runtime_device",
     "uno_r4_wifi",
+    "workloads",
 ]

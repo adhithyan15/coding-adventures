@@ -400,6 +400,14 @@ impl BoardHal for ScriptedHal {
     }
 }
 
+/// Poll until something happens, for at most one second.
+///
+/// The server is non-blocking and caller-polled: a `poll` with nothing in the
+/// accept queue answers `Idle`, which is correct, not a lost connection. A
+/// client's `connect` returning does not mean the listener's queue already
+/// holds the connection (the kernel finishes its side of the handshake on its
+/// own schedule), so a test that wants `Accepted` must wait for it here
+/// rather than require it of the first poll.
 fn poll_until_non_idle<H, F, const W: usize, const R: usize, const P: usize>(
     server: &mut OwnedBoardVmTcpServer<'static, H, F, W, R, P>,
 ) -> TcpServerPoll

@@ -12258,7 +12258,7 @@ mod tests {
         let handoff = arduino_cli_upload_runtime_handoff_for_execution_plan(
             &arduino_cli_upload_execution_plan_for_target(
                 "arduino-nano-r4",
-                "/dev/cu.usbmodem9070692469E42",
+                "/dev/cu.usbmodemFAKE0000000001",
                 "/tmp/board-vm-nano-r4.bin",
             )
             .unwrap(),
@@ -21674,7 +21674,7 @@ mod tests {
         );
         assert_eq!(
             arduino_cli_new_upload_port(
-                "New upload port: /dev/cu.usbmodem9070692469E42 (serial)\n\
+                "New upload port: /dev/cu.usbmodemFAKE0000000001 (serial)\n\
                  New upload port: /dev/cu.usbmodem1101 (serial)\n"
             ),
             Some("/dev/cu.usbmodem1101".to_owned())
@@ -21686,7 +21686,7 @@ mod tests {
 
         let native_plan = arduino_cli_upload_execution_plan_for_target(
             "arduino-nano-r4",
-            "/dev/cu.usbmodem9070692469E42",
+            "/dev/cu.usbmodemFAKE0000000001",
             "/tmp/board-vm-nano-r4.bin",
         )
         .unwrap();
@@ -21698,7 +21698,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(handoff.board_id, "arduino-nano-r4");
-        assert_eq!(handoff.upload_port, "/dev/cu.usbmodem9070692469E42");
+        assert_eq!(handoff.upload_port, "/dev/cu.usbmodemFAKE0000000001");
         assert_eq!(handoff.runtime_port, "/dev/cu.usbmodem1101");
         assert_eq!(handoff.runtime_port_source, "arduino_cli_new_upload_port");
         assert!(handoff.wait_for_runtime_rediscovery);
@@ -21721,7 +21721,7 @@ mod tests {
             "",
         )
         .unwrap();
-        assert_eq!(fallback.runtime_port, "/dev/cu.usbmodem9070692469E42");
+        assert_eq!(fallback.runtime_port, "/dev/cu.usbmodemFAKE0000000001");
         assert_eq!(fallback.runtime_port_source, "selected_upload_port");
         assert!(fallback.wait_for_runtime_rediscovery);
         assert!(fallback

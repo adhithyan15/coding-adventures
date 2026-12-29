@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Adopt bounded `sim://` observer accounting: retain up to 128 events and print

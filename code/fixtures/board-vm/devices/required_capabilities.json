@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/board-vm-device-api-fixture",
+  "capabilities": [
+    {"category": "fs", "action": "read", "target": "api.json", "justification": "The fixture under check."},
+    {"category": "fs", "action": "read", "target": "api.schema.json", "justification": "The schema the fixture is checked against."},
+    {"category": "fs", "action": "read", "target": "../../../specs/BVM26-device-abstractions.md", "justification": "The spec tables the fixture must agree with."},
+    {"category": "fs", "action": "read", "target": "../../../specs/BVM04h-board-vm-session-protocol.md", "justification": "The session error kinds, each of which the contract must map."},
+    {"category": "fs", "action": "read", "target": "../../../specs/BVM01-board-vm-protocol.md", "justification": "The board error codes, each of which the contract must map."},
+    {"category": "fs", "action": "read", "target": "bme280_vectors.json", "justification": "The BME280 vectors the reference arithmetic is tested against."},
+    {"category": "stdout", "action": "write", "target": "*", "justification": "Report the problems found."}
+  ],
+  "justification": "A read-only checker of six named files. The check functions take text; only the entry point reads, through an injected reader."
+}

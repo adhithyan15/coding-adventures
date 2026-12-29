@@ -75,6 +75,10 @@ parsing endpoint strings. The default run budget is intentionally small because
 the current firmware executes blink bytecode synchronously while it prepares
 the run report.
 
+On a serial port, `smoke`, `repl` and the bootloader reboot first get the
+line in step (BVM04h 2.2), so a half frame an aborted session left in the
+board's decoder does not cost the first command.
+
 `repl` opens the same serial-plan-backed transport, sends `HELLO`, and then
 accepts a small interactive command set: `caps`, `upload-blink`, `upload-gpio-read <pin>
 [mode]`, `upload-time-now`, `run [budget]`, `blink [budget]`, `gpio-read <pin>
@@ -94,6 +98,13 @@ language frontends can stay thin over the Rust-owned artifact contract instead
 of parsing generated Rust constants. The output is intentionally board-agnostic
 so Uno R4, ESP32, Pico, and future firmware backends can consume the same
 ejected artifact format while owning their own HAL and startup behavior.
+
+## Driving a board from a program
+
+`board-vm` prints for people. A program that wants to drive a board over pipes
+should use [`board-vm-session`](../board-vm-session/README.md), which shares
+this crate's endpoints through `open_hardware_stream` (the byte streams, on
+which it puts its own per-request deadline) and `open_hardware_transport`.
 
 ## Try it without hardware
 

@@ -28,7 +28,7 @@ File.write("Makefile", <<~MAKEFILE)
   \t@mkdir -p $(INSTALL_DIR)
   \tcp $(CARGO_LIB) $(TARGET)
 
-  $(CARGO_LIB): src/lib.rs Cargo.toml build.rs
+  $(CARGO_LIB): src/lib.rs src/serial_link.rs Cargo.toml build.rs
   \tcd $(CARGO_DIR) && cargo build --release
 
   clean:

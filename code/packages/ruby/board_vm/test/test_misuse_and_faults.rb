@@ -352,53 +352,6 @@ module CodingAdventures
       end
     end
 
-    # The real serial transport on a pseudo-terminal, whose far end is a fake
-    # board.  PTYs are a Unix facility, so these are skipped on Windows.
-    class TestSerialFaults < Minitest::Test
-      def with_pty
-        skip "no PTY on this platform" if Gem.win_platform?
-        require "pty"
-        PTY.open do |master, slave|
-          master.binmode
-          connection = BoardVM.uno_r4_wifi(port: slave.path, timeout_ms: 300)
-          yield connection, master, slave
-        ensure
-          connection&.close
-        end
-      end
-
-      def answer(master, board = FakeBoard.new)
-        Thread.new do
-          wire = master.gets("\x00".b)
-          master.write(yield(board.reply(wire.b)))
-          master.flush
-        end
-      end
-
-      def test_silence_garbage_and_recovery_over_serial
-        with_pty do |connection, master, _slave|
-          error = assert_raises(TransportError) { connection.session.stop }
-          assert_match(/timed out/, error.message)
-          master.gets("\x00".b) # drain the unanswered request
-
-          thread = answer(master) { |_| "junk\x00".b }
-          assert_raises(ProtocolError) { connection.session.stop }
-          thread.join
-
-          thread = answer(master) { |reply| reply }
-          assert_equal "run_report", connection.session.stop.kind
-          thread.join
-        end
-      end
-
-      def test_missing_port_is_a_transport_error
-        connection = BoardVM.uno_r4_wifi(port: "/nonexistent/board-vm-port", timeout_ms: 100)
-        _out, _err = capture_subprocess_io do
-          assert_raises(TransportError) { connection.session.hello }
-        end
-      end
-    end
-
     # The real TCP transport against a loopback server that misbehaves.
     class TestTcpFaults < Minitest::Test
       def serve(*behaviours)

@@ -1,0 +1,8 @@
+REM # build-tool: deps=elixir/test_bootstrap,rust/erl-nif-bridge,rust/board-vm-asm,rust/board-vm-client,rust/board-vm-device,rust/board-vm-host,rust/board-vm-ir,rust/board-vm-language-core,rust/board-vm-protocol,rust/board-vm-runtime,rust/board-vm-serial,rust/board-vm-stream
+REM # Windows: the same steps as BUILD, in cmd syntax (each line runs as its own cmd /C).
+REM # The NIF DLL has no enif_* imports: erl-nif-bridge calls through the callback
+REM # table the BEAM passes to nif_init. :erlang.load_nif appends ".dll" itself.
+cd native\board_vm_native && cargo build --release --locked
+if not exist priv mkdir priv
+copy /Y native\board_vm_native\target\release\board_vm_native.dll priv\board_vm_native.dll
+mix deps.get --quiet && mix format --check-formatted && mix test --cover

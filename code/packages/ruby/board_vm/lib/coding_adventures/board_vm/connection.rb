@@ -55,7 +55,9 @@ module CodingAdventures
         pico_runtime_port: true,
         pico_runtime_port_wait_ms: DEFAULT_PICO_RUNTIME_PORT_WAIT_MS,
         pico_runtime_port_poll_ms: DEFAULT_PICO_RUNTIME_PORT_POLL_MS,
-        bluetooth_backend_plan: nil
+        bluetooth_backend_plan: nil,
+        console_prefix: "",
+        settle_ms: SerialTransport::DEFAULT_SETTLE_MS
       )
         @board = board
         @port = port
@@ -91,6 +93,8 @@ module CodingAdventures
         @pico_runtime_port_wait_ms = pico_runtime_port_wait_ms
         @pico_runtime_port_poll_ms = pico_runtime_port_poll_ms
         @bluetooth_backend_plan = bluetooth_backend_plan
+        @console_prefix = console_prefix
+        @settle_ms = settle_ms
         @closed = false
         @advertised_capabilities = nil
         @native_session = nil
@@ -1189,7 +1193,13 @@ module CodingAdventures
           raise TransportError, "USB/serial Board VM connection requires a serial port"
         end
 
-        @transport = SerialTransport.new(port: port, baud_rate: baud_rate, timeout_ms: timeout_ms)
+        @transport = SerialTransport.new(
+          port: port,
+          baud_rate: baud_rate,
+          timeout_ms: timeout_ms,
+          console_prefix: @console_prefix,
+          settle_ms: @settle_ms
+        )
       end
 
       def tcp_endpoint_connection?

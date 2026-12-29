@@ -515,6 +515,26 @@ Language-specific async support:
 | Lua | sync first |
 | Rust host | sync client first, async feature later |
 
+## Ruby and Python serial transport
+
+`coding_adventures_board_vm` (Ruby) and `board_vm_native` (Python) reach a
+board on a serial port through their native extensions, which call
+`board_vm_session::link` ([BVM04h 2.3](BVM04h-board-vm-session-protocol.md)).
+The start-up synchronisation, console-text filter, per-exchange deadline and
+quiet close are therefore the ones the session program uses; neither SDK
+implements serial behaviour of its own. Each SDK offers the link as a
+`SerialTransport` with the `transact(frame, timeout_ms)` shape its session
+layer already accepts, plus `ping` and `close`. The transport takes the link
+itself as a constructor parameter, so tests pass a fake.
+Ruby's default serial transport is this one (it replaces an `stty` and
+`File.open` implementation that had never run on a board); Python callers
+pass it as `transport=`.
+
+Each SDK also has a small program builder in its own style (a block in Ruby,
+a `with` statement in Python). The builder only writes assembly words; Rust
+assembles and validates them. The builders are tested to produce modules
+byte-identical to the BVM20 bench host's `mix`, `toggle` and `pulse`.
+
 ## Public API
 
 The conceptual client interface:

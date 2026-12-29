@@ -8,7 +8,31 @@
       "action": "exec",
       "target": "cargo",
       "justification": "Runs the Rust Board VM flash, smoke, and eject tools that own the hardware-specific implementation."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "/dev/tty*, /dev/cu*, COM* (the port the caller names)",
+      "justification": "The native extension opens the board's serial port through board-vm-session."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "/dev/tty*, /dev/cu*, COM* (the port the caller names)",
+      "justification": "The native extension opens the board's serial port through board-vm-session."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "board_vm_native",
+      "justification": "The Rust native extension."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Exchange deadlines and HELLO nonces, in the Rust link."
     }
   ],
-  "justification": "The Ruby DSL is a high-level frontend over existing Rust Board VM tools, so it must spawn cargo commands to flash firmware and drive protocol sessions."
+  "justification": "The Ruby DSL drives Rust Board VM tools (cargo) for flashing, and talks to a board on a user-named serial port through its Rust native extension."
 }
