@@ -132,4 +132,10 @@ coverage from `tests/instrument.awk`, not branch coverage.
 
 There was no AWK package before this one. It follows the repository's
 `code/packages/<language>/<package>` shape with `src/`, `tests/`, `examples/`
-and `experiments/`. The build tool does not yet list `awk` as a language.
+and `experiments/`.
+
+The build tool does not yet list `awk` as a language. It discovers this package
+as `unknown/board_vm_session`, runs its `BUILD`, and cannot infer any of its
+dependencies, so `BUILD` declares the Rust one with `# build-tool: deps=`. A
+second AWK package of the same directory name, or a new program it runs, needs
+the same care.
