@@ -23,6 +23,7 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../test_analyze.py
   python3 ../test_w0_summary.py
   python3 ../test_extra_features.py
+  python3 ../test_fast_size.py
 )
 # The firmware crate is no_std; only the release profile aborts on panic as the
 # firmware does. Embedded builds compile one module in, taken from the bench host.
@@ -40,5 +41,12 @@ here=$(cd "$(dirname "$0")" && pwd)
     cargo clippy --release --locked --features "live,small-endpoint,board-$board" -- -D warnings
   done
   BVM_BENCH_EMBEDDED_MODULE=target/bvm-emit/toggle.bvm cargo clippy --release --locked --features embedded,board-pico -- -D warnings
+  # BVM25 5.4's size probe, which no image ships.
+  for board in esp32 uno-r4 pico; do
+    cargo clippy --release --locked --features "size-probe-fast,board-$board" -- -D warnings
+  done
 )
+# BVM25 5.4: what the fast form costs each board, against its budget. Builds
+# for all three targets (needs the toolchains build.sh uses); fails closed.
+python3 "$here/fast_size.py"
 echo "check.sh: all checks passed"

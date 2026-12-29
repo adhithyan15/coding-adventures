@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""BVM25 5.4: what the fast form costs each board, held to a budget.
+
+No board enables the fast form yet, so no shipped image contains it. This
+builds the bench firmware's size probe (``firmware/src/size_probe.rs``) twice
+for each port, with that port's limits, HAL and features::
+
+    live,board-X,size-probe        the stack interpreter's entries only
+    live,board-X,size-probe-fast   the same, plus the fast form's
+
+and subtracts one from the other. Three figures come out of each port::
+
+    data RAM   the image cache, the frame's owner, the workspace, and whatever
+               the build's own .data and .bss grew by
+    instr RAM  what the .iram sections grew by
+    flash      what code, literals and read-only data grew by
+
+Each has a budget below. The script **fails closed**: a port it cannot build,
+a toolchain it cannot find, a section it does not recognise, a size symbol
+that is missing, or a fast build that holds no more code than the baseline
+(the probe measured nothing) are all failures, never skips.
+
+These are link-time-optimised static libraries, which is how the Pico's image
+is linked; the two Arduino images link without it, so their flash figures
+will differ somewhat. BVM25 5.5 records what the real images report.
+
+Run: ``python3 code/fixtures/board-vm/esp32-bench/fast_size.py``. It needs the
+Rust toolchains ``build.sh`` uses (1.100.0 with the two thumb targets and
+llvm-tools, and espup's ``bvm-esp``). It builds only; it touches no board.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+LIBRARY = "libboard_vm_esp32_bench_firmware.a"
+STABLE = "1.100.0"
+
+
+class Unmeasured(Exception):
+    """A figure could not be taken. Never treated as within budget."""
+
+
+@dataclass(frozen=True)
+class Budget:
+    data_ram: int
+    instr_ram: int
+    flash: int
+
+
+@dataclass(frozen=True)
+class Port:
+    name: str
+    toolchain: str
+    target: str
+    extra: tuple[str, ...]
+    budget: Budget
+
+
+# The budgets. The data RAM ones are BVM27 1.4's figures with little slack:
+# the Uno R4 has no more to give. The instruction-RAM allowance is BVM25's
+# 2 KB for the loop, where a port places it in RAM.
+PORTS = (
+    Port("esp32", "bvm-esp", "xtensa-esp32-none-elf", ("-Zbuild-std=core",),
+         Budget(data_ram=9_900, instr_ram=2_048, flash=42_000)),
+    Port("pico", STABLE, "thumbv6m-none-eabi", (),
+         Budget(data_ram=9_900, instr_ram=0, flash=35_000)),
+    Port("uno-r4", STABLE, "thumbv7em-none-eabihf", (),
+         Budget(data_ram=3_700, instr_ram=0, flash=33_000)),
+)
+
+# A fast build that added less than this did not keep the translator and the
+# loop: the probe is broken, and a small figure would pass every budget.
+LEAST_FLASH = 12_000
+
+# The symbols the probe exports, and which build has them.
+BOTH = ("BVM_SIZE_RUNTIME", "BVM_SIZE_CURSOR")
+FAST_ONLY = ("BVM_SIZE_CACHE", "BVM_SIZE_FORM", "BVM_SIZE_WORKSPACE", "BVM_SIZE_FRAME")
+
+# Section name prefixes: what each is counted as. None is not loaded.
+KINDS = (
+    (".ARM.attributes", None),
+    (".ARM.exidx", "flash"),
+    (".ARM.extab", "flash"),
+    (".text", "flash"),
+    (".literal", "flash"),
+    (".rodata", "flash"),
+    (".iram", "instr_ram"),
+    (".data", "data_ram"),
+    (".bss", "data_ram"),
+    (".comment", None),
+    (".debug", None),
+    (".note", None),
+    (".llvmbc", None),
+    (".llvmcmd", None),
+    (".xtensa.info", None),
+    (".xt.", None),
+)
+
+
+@dataclass(frozen=True)
+class Sections:
+    """One build: bytes loaded by kind, and the size symbols' values."""
+
+    kinds: dict[str, int]
+    symbols: dict[str, int]
+
+
+def read_sections(size_output: str, symbol_names: tuple[str, ...]) -> Sections:
+    """``llvm-size -A`` of a static library.
+
+    ``compiler_builtins`` is left out: a static library carries all of it,
+    whatever is used, so it says nothing about either build.
+    """
+    kinds = {"flash": 0, "instr_ram": 0, "data_ram": 0}
+    symbols: dict[str, int] = {}
+    member = None
+    for line in size_output.splitlines():
+        header = re.match(r"^(\S+)\s+\(ex .*\):$", line)
+        if header:
+            member = header[1]
+            continue
+        fields = line.split()
+        if len(fields) != 3 or not fields[0].startswith(".") or not fields[1].isdigit():
+            continue
+        if member is None:
+            raise Unmeasured("a section before any archive member")
+        if member.startswith("compiler_builtins-"):
+            continue
+        name, size = fields[0], int(fields[1])
+        marker = re.search(r"\.(BVM_SIZE_[A-Z]+)$", name)
+        if marker:
+            # The probe's own carrier: its size is the figure, not a cost.
+            symbols[marker[1]] = size
+            continue
+        for prefix, kind in KINDS:
+            if name.startswith(prefix):
+                if kind:
+                    kinds[kind] += size
+                break
+        else:
+            if size:
+                raise Unmeasured(f"section {name} ({size} bytes) is of no known kind")
+    missing = [name for name in symbol_names if not symbols.get(name)]
+    if missing:
+        raise Unmeasured(f"no size symbol {', '.join(missing)}")
+    return Sections(kinds, symbols)
+
+
+def added(base: Sections, fast: Sections) -> dict[str, int]:
+    """What the fast build costs over the baseline."""
+    cost = {kind: fast.kinds[kind] - base.kinds[kind] for kind in base.kinds}
+    if cost["flash"] < LEAST_FLASH:
+        raise Unmeasured(
+            f"the fast build added {cost['flash']} bytes of flash: the probe kept no fast code"
+        )
+    # The statics a board must own for the fast form. The frame is a field of
+    # the form, so it is not added a second time; the runtime's and the
+    # cursor's growth is in .data already, where the firmware keeps them.
+    cost["data_ram"] += sum(
+        fast.symbols[name]
+        for name in ("BVM_SIZE_CACHE", "BVM_SIZE_FORM", "BVM_SIZE_WORKSPACE")
+    )
+    return cost
+
+
+def over_budget(port: Port, cost: dict[str, int]) -> list[str]:
+    return [
+        f"{port.name}: {kind} {cost[kind]} is over its budget of {limit}"
+        for kind, limit in vars(port.budget).items()
+        if cost[kind] > limit
+    ]
+
+
+def run(command: list[str], env: dict[str, str] | None = None) -> str:
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, env=env)
+    except OSError as error:
+        raise Unmeasured(f"{command[0]}: {error}") from error
+    if done.returncode != 0:
+        raise Unmeasured(f"{' '.join(command)} failed:\n{done.stderr[-4000:]}")
+    return done.stdout
+
+
+def llvm_size() -> str:
+    sysroot = run(["rustc", f"+{STABLE}", "--print", "sysroot"]).strip()
+    found = sorted(Path(sysroot).glob("lib/rustlib/*/bin/llvm-size"))
+    if len(found) != 1:
+        raise Unmeasured(f"no llvm-size under {sysroot} (rustup component add llvm-tools)")
+    return str(found[0])
+
+
+def build(port: Port, feature: str, target_dir: Path) -> Path:
+    # A caller's flags would change the machine code being weighed.
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS")
+    }
+    directory = target_dir / f"{port.name}-{feature}"
+    env["CARGO_TARGET_DIR"] = str(directory)
+    library = directory / port.target / "release" / LIBRARY
+    library.unlink(missing_ok=True)
+    run(
+        [
+            "cargo", f"+{port.toolchain}", "rustc", "--locked", "--offline", "--release",
+            "--manifest-path", str(HERE / "firmware" / "Cargo.toml"),
+            "--crate-type", "staticlib", "--target", port.target, *port.extra,
+            "--features", f"live,board-{port.name},{feature}",
+        ],
+        env=env,
+    )
+    if not library.is_file():
+        raise Unmeasured(f"the build made no {library}")
+    return library
+
+
+def measure(port: Port, size_tool: str, target_dir: Path) -> tuple[Sections, Sections]:
+    base = read_sections(
+        run([size_tool, "-A", str(build(port, "size-probe", target_dir))]), BOTH
+    )
+    fast = read_sections(
+        run([size_tool, "-A", str(build(port, "size-probe-fast", target_dir))]),
+        BOTH + FAST_ONLY,
+    )
+    return base, fast
+
+
+def report(port: Port, base: Sections, fast: Sections, cost: dict[str, int]) -> str:
+    sizes = " ".join(
+        f"{name.removeprefix('BVM_SIZE_').lower()}={fast.symbols[name]}"
+        for name in BOTH + FAST_ONLY
+    )
+    grew = " ".join(
+        f"{name.removeprefix('BVM_SIZE_').lower()}+{fast.symbols[name] - base.symbols[name]}"
+        for name in BOTH
+    )
+    figures = " ".join(
+        f"{kind}={cost[kind]}/{limit}" for kind, limit in vars(port.budget).items()
+    )
+    return f"{port.name}: {figures}\n  {sizes} ({grew})"
+
+
+def main(argv: list[str] | None = None, ports=PORTS, find_tool=llvm_size, take=measure) -> int:
+    """Measure and judge every port. The defaults are the real ones; the
+    tests pass their own."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--target-dir", type=Path, default=HERE / "firmware" / "target" / "fast-size"
+    )
+    args = parser.parse_args(argv)
+    failures: list[str] = []
+    try:
+        size_tool = find_tool()
+    except Unmeasured as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    for port in ports:
+        try:
+            base, fast = take(port, size_tool, args.target_dir.resolve())
+            cost = added(base, fast)
+        except Unmeasured as error:
+            failures.append(f"{port.name}: not measured: {error}")
+            continue
+        print(report(port, base, fast, cost))
+        failures += over_budget(port, cost)
+    for failure in failures:
+        print(f"FAIL: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

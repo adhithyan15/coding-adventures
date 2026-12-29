@@ -24,6 +24,11 @@ embedded = []
 # the static RAM that would save.
 w0 = ["live"]
 small-endpoint = ["live"]
+# BVM25 5.4, measurement only, never a published image: make the runtime's
+# entries reachable so `fast_size.py` can weigh them, without and with the fast
+# form (src/size_probe.rs).
+size-probe = ["live"]
+size-probe-fast = ["size-probe", "board-vm-runtime/fast-form"]
 # `meter-in-memory` picks the compilation of the runtime's budget meter that
 # measured faster on the Xtensa LX6 (toggle 1,319 against 1,414 cycles per
 # gap). On the Cortex-M0+ it measured slower (1,429 against 1,346) and on the

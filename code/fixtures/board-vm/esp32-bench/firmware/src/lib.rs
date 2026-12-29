@@ -586,3 +586,7 @@ mod live {
 fn panic(_: &PanicInfo<'_>) -> ! {
     unsafe { port_panic() }
 }
+
+/// BVM25 5.4's size measurement (`fast_size.py`); in no shipped image.
+#[cfg(feature = "size-probe")]
+mod size_probe;

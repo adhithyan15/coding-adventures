@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""The size gate must refuse: each way of passing without having measured."""
+
+import contextlib
+import io
+import unittest
+
+from fast_size import (
+    BOTH,
+    FAST_ONLY,
+    PORTS,
+    Budget,
+    Sections,
+    Unmeasured,
+    added,
+    main,
+    over_budget,
+    read_sections,
+)
+
+
+def listing(*sections, member="board_vm_esp32_bench_firmware-1.o"):
+    lines = [f"{member}   (ex lib.a):", "section   size   addr"]
+    lines += [f"{name}   {size}   0" for name, size in sections]
+    return "\n".join(lines + ["Total   1"]) + "\n"
+
+
+def built(flash, data=100, instr=0, symbols=()):
+    values = dict(symbols)
+    return Sections({"flash": flash, "instr_ram": instr, "data_ram": data}, values)
+
+
+FAST_SYMBOLS = {
+    "BVM_SIZE_CACHE": 2048,
+    "BVM_SIZE_FORM": 320,
+    "BVM_SIZE_WORKSPACE": 1204,
+    "BVM_SIZE_FRAME": 256,
+}
+
+
+class Reading(unittest.TestCase):
+    def test_sections_are_counted_by_kind_and_builtins_are_not(self):
+        text = listing(
+            (".text.a", 10),
+            (".literal.a", 1),
+            (".rodata.b", 4),
+            (".iram1.run", 3),
+            (".data.x", 5),
+            (".bss.y", 7),
+            (".debug_info", 999),
+            (".rodata.BVM_SIZE_CURSOR", 80),
+        ) + listing((".text.memcpy", 5000), member="compiler_builtins-9.o")
+        read = read_sections(text, ("BVM_SIZE_CURSOR",))
+        self.assertEqual(read.kinds, {"flash": 15, "instr_ram": 3, "data_ram": 12})
+        self.assertEqual(read.symbols, {"BVM_SIZE_CURSOR": 80})
+
+    def test_an_unknown_loaded_section_is_refused(self):
+        with self.assertRaisesRegex(Unmeasured, "no known kind"):
+            read_sections(listing((".rwtext.run", 2)), ())
+
+    def test_a_missing_size_symbol_is_refused(self):
+        with self.assertRaisesRegex(Unmeasured, "BVM_SIZE_WORKSPACE"):
+            read_sections(listing((".text.a", 1)), ("BVM_SIZE_WORKSPACE",))
+
+    def test_an_empty_listing_is_refused(self):
+        with self.assertRaises(Unmeasured):
+            read_sections("", BOTH + FAST_ONLY)
+
+
+class Gate(unittest.TestCase):
+    def test_the_cost_is_the_difference_plus_the_statics(self):
+        cost = added(built(1_000), built(31_000, data=156, symbols=FAST_SYMBOLS))
+        self.assertEqual(cost, {"flash": 30_000, "instr_ram": 0, "data_ram": 3628})
+
+    def test_a_fast_build_with_no_fast_code_is_refused(self):
+        with self.assertRaisesRegex(Unmeasured, "kept no fast code"):
+            added(built(1_000), built(1_000, symbols=FAST_SYMBOLS))
+
+    def test_each_budget_fails_on_its_own_one_byte_over(self):
+        for port in PORTS:
+            at = vars(port.budget).copy()
+            self.assertEqual(over_budget(port, at), [])
+            for kind in at:
+                over = dict(at, **{kind: at[kind] + 1})
+                self.assertEqual(len(over_budget(port, over)), 1, (port.name, kind))
+
+    def test_every_board_has_a_budget(self):
+        self.assertEqual({port.name for port in PORTS}, {"esp32", "pico", "uno-r4"})
+        self.assertTrue(all(isinstance(port.budget, Budget) for port in PORTS))
+
+
+class ExitStatus(unittest.TestCase):
+    """The whole gate, with the build replaced by figures."""
+
+    def status(self, flash, find_tool=lambda: "llvm-size", fails_for=()):
+        def take(port, _tool, _directory):
+            if port.name in fails_for:
+                raise Unmeasured("no toolchain")
+            symbols = dict.fromkeys(BOTH, 100) | FAST_SYMBOLS
+            return built(0, symbols=symbols), built(flash, symbols=symbols)
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return main([], find_tool=find_tool, take=take)
+
+    def test_within_every_budget_passes(self):
+        self.assertEqual(self.status(20_000), 0)
+
+    def test_one_port_over_fails(self):
+        self.assertEqual(self.status(34_000), 1)
+
+    def test_one_port_unmeasured_fails(self):
+        self.assertEqual(self.status(20_000, fails_for=("pico",)), 1)
+
+    def test_no_size_tool_fails(self):
+        def missing():
+            raise Unmeasured("no llvm-size")
+
+        self.assertEqual(self.status(20_000, find_tool=missing), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
