@@ -1,0 +1,37 @@
+### Security
+
+- After `internal` the contract has the library send one best-effort
+  `RESET_VM` before it closes the handles, report the outcome in a new `reset`
+  error field, and treat a failed reset as `board_unsafe` (`errors.after`).
+  Before, a kept output could stay driven while the user saw `closed`.
+- `check_api.py` refuses a number too large to hold (`1e999`) and nesting
+  deep enough to exhaust the stack, instead of crashing or comparing with
+  infinity.
+
+### Changed
+
+- `0x0101` as the answer to a run is `board_refused`; elsewhere it stays
+  `busy`. A row for `upload` or `run` now overrides a code's `any` row.
+- A BME280 step that does not fit its type during a read is
+  `reading_out_of_range`; `calibration` comes only from the check `open`
+  makes (register widths, a blank block, `dig_P1` of 0). `bme280` `read` no
+  longer lists `calibration`. Eight vectors changed kind.
+- A forever schedule that runs out of tick numbers raises the new kind
+  `schedule_exhausted`, not `config`.
+- Actuator state access: Lua raises when the LED is not open; AWK clears the
+  value for `unknown` and `not_driven`; the session verb is `output_state`.
+- The floor-division, on-duty and active-low texts are the spec's own.
+
+### Added
+
+- `errors.answers` (what `upload`, `run` and `any` cover), `errors.run_statuses`
+  and `errors.raw_authority`, each compared with BVM26 and, for the first
+  two, with BVM01's message-type and status tables.
+- `system.retry.idempotent_declaration`: the property a user's driver sets to
+  be retried, spelled per language.
+- `actuator.latch_before_direction_covers`: `gpio.write`, `pwm.write` and
+  code from `board-vm-eject`.
+- Comparisons of the string-valued decisions with the spec's words, with
+  controls that edit the spec as well as the fixture.
+- BME280 vectors for an all-0xFF blank block and for the zero pressure
+  divisor (27 vectors).

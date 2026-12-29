@@ -15,7 +15,7 @@ It sits below those packages and above nothing: it is data.
 | `api.schema.json` | its shape (JSON Schema, a small subset) |
 | `check_api.py` | schema, invariants `I01`-`I23`, agreement with BVM26's tables, and with the kinds and codes of BVM04h and BVM01 |
 | `test_check_api.py` | negative controls: each rule must reject a broken fixture; and a sweep that nudges every number, flag and named error |
-| `bme280_reference.py` | the BME280 arithmetic of BVM26 section 10, in plain Python: exact integers, with a width check after every step |
+| `bme280_reference.py` | the BME280 arithmetic of BVM26 section 10, in plain Python: exact integers, the calibration check `open` makes, and a width check after every step of a read |
 | `bme280_vectors.json` | its vectors: the data sheet's worked example, ordinary readings, range and skip cases, hostile calibrations |
 | `test_bme280_reference.py` | the vectors against the reference, against the data sheet's floating-point formulas, and against error kinds written by hand |
 
@@ -73,18 +73,35 @@ print([o["name"] for o in led["options"] if o.get("required") is True])
   and inputs; kind channels; driver names, features and largest read; tick
   fields; every channel's unit, scale and range; every option's unit, values
   and whether it is required; the bus, schedule and other numeric limits;
-  unit suffixes; state shapes; rule names; the refusals of section 6; and
-  that the I2C bound stays a proposal while owner question 15 is open.
+  unit suffixes; state shapes; rule names; the refusals of section 6; what
+  follows `board_fault`, `internal` and `link`; the answer classes, the
+  run-status table and the raw-authority exception; the latch rule's cases;
+  and that the I2C bound stays a proposal while owner question 15 is open.
+- Decisions that are text are compared with the spec's words too: the
+  per-language spellings (forever, floor division, actuator state, the
+  idempotence declaration), the PWM duties, a Reading's fields and methods,
+  each device's kinds, the retried set, the exchange set, the session verb
+  and the indicator-only rule for `safe="on"`. Some of these are found by a
+  phrase of the spec's prose, so rewording that phrase fails the check until
+  the checker is told the new one.
+- What it ties to BVM01: every error code, every request a host can send
+  (the `any` answer class) and every run status, by name and value. To
+  BVM04h: every session kind.
 - The sweep in `test_check_api.py` moves every integer by one, flips every
   boolean and swaps every named error, one at a time, and requires a
-  complaint each time: 154 integers, 110 booleans and every error reference
-  are held. Strings are not all held: 825 of 955 single-string changes are
+  complaint each time: 164 integers, 114 booleans and every error reference
+  are held. Strings are not all held: 934 of 1,036 single-string changes are
   caught. The rest are argument and field names that appear only in the
-  spec's prose (`source`, `output`, `module_bytes`), and free text such as
-  `meaning`. Those were transcribed by hand.
+  spec's prose (a rule builder's `source` and `output`, `module_bytes`), and
+  free text such as `meaning`. Those were transcribed by hand.
+- The checker refuses, and does not crash on, JSON with a duplicate key, a
+  number too large to hold (`1e999`) or nesting deep enough to exhaust the
+  stack.
 - The validator implements only the keywords the schema uses and rejects any
   other.
-- `bme280_reference.py` is a reference for vectors, not the driver. Its
+- `bme280_reference.py` is a reference for vectors, not the driver.
+  `calibration` comes only from its open check; a step of a read that does
+  not fit is `reading_out_of_range`. Its
   vectors' values are cross-checked against the data sheet's floating-point
   formulas (0.02 degC, 5 Pa, 0.01 %RH); the 32-bit pressure form differs from
   the floating-point one by up to 3.7 Pa in these vectors.
