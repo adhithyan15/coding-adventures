@@ -347,12 +347,20 @@ fn recognize(
         .with_max_depth(limits.max_parser_depth.min(MAX_PARSER_DEPTH))
         .parse()
         .map_err(|error| {
-            let span = tokens
+            let mut span = tokens
                 .iter()
                 .position(|t| *t == error.token)
                 .and_then(|i| spans.get(i))
                 .cloned()
                 .unwrap_or(source.len()..source.len());
+            // An unclosed quote or class holds everything it swallowed; report
+            // the delimiter. A class is outside the profile either way, since
+            // upstream classes can nest and span lines.
+            let kind = error.token.type_name.as_deref();
+            let open_quote = kind == Some("UNTERMINATED");
+            if open_quote || kind == Some("UNTERMINATED_CLASS") {
+                span.end = span.end.min(span.start + 1);
+            }
             if error.is_depth_exceeded() {
                 diagnostic(
                     "SFX-ROS-008",
@@ -362,7 +370,8 @@ fn recognize(
                     "shared parser depth limit exceeded",
                 )
             } else if error.token.type_ == TokenType::Eof
-                || matches!(error.token.value.as_str(), "\"" | "{" | "}")
+                || open_quote
+                || matches!(error.token.value.as_str(), "{" | "}")
             {
                 diagnostic(
                     "SFX-ROS-005",

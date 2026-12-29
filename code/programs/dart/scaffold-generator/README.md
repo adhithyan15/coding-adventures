@@ -8,7 +8,7 @@ coding-adventures monorepo.
 This is the Dart bootstrap implementation of `scaffold-generator`. It focuses
 on the Dart lane first so future Dart ports can start from a correct package
 layout instead of hand-crafting `pubspec.yaml`, `BUILD`, `README.md`,
-`CHANGELOG.md`, `required_capabilities.json`, `.gitignore`, `lib/`, `bin/`,
+`CHANGELOG.d/`, `required_capabilities.json`, `.gitignore`, `lib/`, `bin/`,
 and `test/` files.
 
 ## Usage

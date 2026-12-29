@@ -1,0 +1,3 @@
+# CI-S20 R4: shard files that were already 0 bytes.
+# This list may only shrink. Remove a line when the entry is written.
+code/programs/go/build-tool/CHANGELOG.d/00433-unreleased-db-e07-go-nand-fixture-routing.md

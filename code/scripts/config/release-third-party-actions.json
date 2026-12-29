@@ -37,34 +37,6 @@
       ]
     },
     {
-      "action": "peaceiris/actions-gh-pages",
-      "justification": "Pushes built sites to gh-pages with a contents write token. Highest-priority follow-up: a first-party git push script.",
-      "workflows": [
-        "deploy-arithmetic.yml",
-        "deploy-arm1-web.yml",
-        "deploy-busicom.yml",
-        "deploy-code39.yml",
-        "deploy-commonmark.yml",
-        "deploy-crypto.yml",
-        "deploy-electronics-visualizers.yml",
-        "deploy-engram-docs.yml",
-        "deploy-engram.yml",
-        "deploy-eniac.yml",
-        "deploy-journal.yml",
-        "deploy-lattice-docs.yml",
-        "deploy-logic-gates.yml",
-        "deploy-macsyma.yml",
-        "deploy-ml-learning.yml",
-        "deploy-mosaic-docs.yml",
-        "deploy-nib-web.yml",
-        "deploy-task-app.yml",
-        "deploy-transistors.yml",
-        "deploy-unix-history.yml",
-        "deploy-visicalc.yml",
-        "human-languages-books.yml"
-      ]
-    },
-    {
       "action": "pyo3/maturin-action",
       "justification": "Builds native Python wheels and sdists, only in publish.yml's read-only build jobs (no token, no secrets). It builds Linux wheels in a manylinux container, which pip-installed maturin on the runner does not. Follow-up: a digest-pinned manylinux image running a hash-pinned maturin.",
       "workflows": [
