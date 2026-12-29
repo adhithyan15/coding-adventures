@@ -17,10 +17,18 @@ and subtracts one from the other. Three figures come out of each port::
 
 Each has a budget below. Where a port places its loops in RAM
 (``hot-path-in-ram``), the fast loop's symbol must also be in its RAM section:
-a lost ``link_section`` would otherwise read as a saving. For the same reason
-a negative figure fails, and so does the stack interpreter's own code in RAM
-getting smaller in the fast build (something it runs often may have moved to
-flash), except by an amount each port names with its cause. Code placed in
+a lost ``link_section`` would otherwise read as a saving. A negative figure
+fails too. And the stack interpreter must not have become slower behind the
+new code, by something it runs often moving to flash. That is checked as a
+property of the relocations of its RAM sections, the list of what they reach::
+
+    board_vm_run    the same targets in both builds, no more and no fewer
+    board_vm_call   no function of the runtime's that it did not reach before
+
+(``call`` may reach a HAL method the compiler stops inlining: that is the
+port's code, and here the probe's.) A port that runs nothing from RAM has no
+loop section, and fails if a build of it has a ``board_vm_*`` section after
+all, so a port cannot start placing loops in RAM unnoticed. Code placed in
 ``.data`` counts as data RAM here; the copy of it in flash is not counted.
 
 The script **fails closed**: a port it cannot build,
@@ -44,7 +52,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -72,9 +80,6 @@ class Port:
     budget: Budget
     # Where the fast loop must land; None where the port runs it from flash.
     loop_section: str | None
-    # How much smaller each of the stack interpreter's RAM sections may be in
-    # the fast build, in bytes. Every entry needs its cause beside it.
-    may_shrink: tuple[tuple[str, int], ...] = ()
 
 
 # The budgets: BVM27 1.4's measured figures with little slack in RAM (the Uno
@@ -83,22 +88,10 @@ class Port:
 PORTS = (
     Port("esp32", "bvm-esp", "xtensa-esp32-none-elf", ("-Zbuild-std=core",),
          Budget(data_ram=9_900, instr_ram=3_072, flash=38_500),
-         ".iram1.board_vm_fast_run",
-         may_shrink=(
-             # The Xtensa back end lays the loop out differently (362 bytes);
-             # it calls the same functions, compared relocation by relocation
-             # on 2026-12-29.
-             ("board_vm_run", 400),
-             # BenchHal::gpio_open gains a second caller, the fast bridge,
-             # and is no longer inlined (105 bytes). It runs when a pin is
-             # opened, not per write.
-             ("board_vm_call", 128),
-         )),
+         ".iram1.board_vm_fast_run"),
     Port("pico", STABLE, "thumbv6m-none-eabi", (),
          Budget(data_ram=12_300, instr_ram=0, flash=33_000),
-         ".data.board_vm_fast_run",
-         # BenchHal::gpio_open, as on the ESP32 (92 bytes).
-         may_shrink=(("board_vm_call", 128),)),
+         ".data.board_vm_fast_run"),
     Port("uno-r4", STABLE, "thumbv7em-none-eabihf", (),
          Budget(data_ram=3_700, instr_ram=0, flash=33_000),
          None),
@@ -141,6 +134,8 @@ class Sections:
     symbols: dict[str, int]
     # The runtime's own named sections (``…board_vm_run`` and the like).
     named: dict[str, int] = field(default_factory=dict)
+    # What each of those sections' relocations reach.
+    targets: dict[str, frozenset[str]] = field(default_factory=dict)
 
 
 def read_sections(size_output: str, symbol_names: tuple[str, ...]) -> Sections:
@@ -245,23 +240,71 @@ def misplaced(port: Port, symbol_table: str) -> list[str]:
     ]
 
 
-def shrunk(port: Port, base: Sections, fast: Sections) -> list[str]:
-    """Where the port runs the stack interpreter from RAM, its sections there
-    must be in both builds, and no smaller in the fast one than is named."""
+def normalised(target: str) -> str:
+    """A relocation target without what differs between two builds of the same
+    code: an offset, a crate's hash, a back-reference's position and the name
+    of an anonymous constant."""
+    target = re.sub(r"[+-]0x[0-9a-f]+$", "", target)
+    target = re.sub(r"Cs[0-9A-Za-z]{8,}_", "C_", target)
+    target = re.sub(r"B[0-9A-Za-z]{0,2}_", "B_", target)
+    return re.sub(r"\.Lanon\.[0-9a-f]+\.\d+", ".Lanon", target)
+
+
+def relocation_targets(output: str) -> dict[str, frozenset[str]]:
+    """``llvm-objdump -r``: what each ``board_vm_*`` section reaches outside
+    itself. A section's literal pool (Xtensa) counts as the section."""
+    found: dict[str, set[str]] = {}
+    section = None
+    for line in output.splitlines():
+        header = re.match(r"^RELOCATION RECORDS FOR \[(.+)\]:$", line)
+        if header:
+            named = re.match(r"^(.*\.board_vm_[a-z_]+?)(\.literal)?$", header[1])
+            # Unwind and debug tables name a section; they do not run it.
+            section = named[1] if named and named[1].startswith((".data.", ".iram")) else None
+            continue
+        fields = line.split(None, 2)
+        if section is None or len(fields) != 3 or fields[0] == "OFFSET":
+            continue
+        target = normalised(fields[2].strip())
+        if not target.startswith(section):
+            found.setdefault(section, set()).add(target)
+    return {name: frozenset(targets) for name, targets in found.items()}
+
+
+def runtimes_own(target: str) -> bool:
+    """A function the runtime crate defines, a trait implementation apart (the
+    HAL's methods carry the runtime's trait in their names)."""
+    symbol = re.sub(r"^\.text(\.unlikely)?\.", "", target)
+    return (
+        symbol.startswith("_R")
+        and "16board_vm_runtime" in symbol
+        and not re.match(r"_RI?NvX", symbol)
+    )
+
+
+def hot_code(port: Port, base: Sections, fast: Sections) -> list[str]:
+    """What the port runs from RAM, compared between the two builds."""
     if port.loop_section is None:
-        return []
+        placed = sorted(set(base.named) | set(fast.named))
+        return [
+            f"{port.name}: {name} is in a build, but the port names no loop section"
+            for name in placed
+        ]
     failures = []
     prefix = port.loop_section.removesuffix("board_vm_fast_run")
-    allowed = dict(port.may_shrink)
     for short in ("board_vm_run", "board_vm_call"):
-        before, after = (build.named.get(prefix + short, 0) for build in (base, fast))
-        if not before or not after:
-            failures.append(f"{port.name}: no {prefix + short} in a build ({before}, {after})")
-        elif before - after > allowed.get(short, 0):
-            failures.append(
-                f"{port.name}: {prefix + short} is {before - after} bytes smaller in the "
-                f"fast build, over the {allowed.get(short, 0)} named"
-            )
+        section = prefix + short
+        reached = [build.targets.get(section, frozenset()) for build in (base, fast)]
+        if not all(build.named.get(section) for build in (base, fast)) or not all(reached):
+            failures.append(f"{port.name}: no {section}, or nothing it reaches, in a build")
+            continue
+        before, after = reached
+        if short == "board_vm_run":
+            changed = [f"lost {name}" for name in sorted(before - after)]
+            changed += [f"gained {name}" for name in sorted(after - before)]
+        else:
+            changed = [f"gained {name}" for name in sorted(after - before) if runtimes_own(name)]
+        failures += [f"{port.name}: {section} {change} in the fast build" for change in changed]
     return failures
 
 
@@ -376,12 +419,16 @@ def build(
 
 def measure(port: Port, size_tool: str, target_dir: Path) -> tuple[Sections, Sections, str]:
     """Both builds' sections, and the fast build's symbol table."""
-    base = read_sections(
-        run([size_tool, "-A", str(build(port, "size-probe", target_dir))]), BOTH
-    )
-    library = str(build(port, "size-probe-fast", target_dir))
-    fast = read_sections(run([size_tool, "-A", library]), BOTH + FAST_ONLY)
     objdump = str(Path(size_tool).with_name("llvm-objdump"))
+
+    def read(library: str, symbols: tuple[str, ...]) -> Sections:
+        sections = read_sections(run([size_tool, "-A", library]), symbols)
+        reached = relocation_targets(run([objdump, "-r", library]))
+        return replace(sections, targets=reached)
+
+    base = read(str(build(port, "size-probe", target_dir)), BOTH)
+    library = str(build(port, "size-probe-fast", target_dir))
+    fast = read(library, BOTH + FAST_ONLY)
     return base, fast, run([objdump, "--syms", library])
 
 
@@ -423,7 +470,7 @@ def main(argv: list[str] | None = None, ports=PORTS, find_tool=llvm_size, take=m
             continue
         print(report(port, base, fast, cost))
         failures += over_budget(port, cost) + misplaced(port, symbols)
-        failures += shrunk(port, base, fast)
+        failures += hot_code(port, base, fast)
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)
     return 1 if failures else 0

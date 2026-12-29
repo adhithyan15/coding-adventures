@@ -22,7 +22,8 @@ from fast_size import (
     misplaced,
     over_budget,
     read_sections,
-    shrunk,
+    hot_code,
+    relocation_targets,
 )
 
 
@@ -32,16 +33,27 @@ def listing(*sections, member="board_vm_esp32_bench_firmware-1.o"):
     return "\n".join(lines + ["Total   1"]) + "\n"
 
 
-def built(flash, data=100, instr=0, symbols=(), named=()):
+def built(flash, data=100, instr=0, symbols=(), named=(), targets=()):
     values = dict(symbols)
     kinds = {"flash": flash, "instr_ram": instr, "data_ram": data}
-    return Sections(kinds, values, dict(named))
+    return Sections(kinds, values, dict(named), dict(targets))
 
 
-def hot(port, run=4000, call=1000):
-    """The stack interpreter's RAM sections, as a port that has them."""
+def hot(port, run=("bvm_hook_now_ms",), call=("bvm_hook_gpio_open",)):
+    """The stack interpreter's RAM sections and what they reach, for a port
+    that has them; hand it to ``built`` as keyword arguments."""
     prefix = (port.loop_section or ".text.board_vm_fast_run").removesuffix("board_vm_fast_run")
-    return {prefix + "board_vm_run": run, prefix + "board_vm_call": call}
+    reached = {prefix + "board_vm_run": run, prefix + "board_vm_call": call}
+    return {
+        "named": {name: 100 for name in reached},
+        "targets": {name: frozenset(to) for name, to in reached.items()},
+    }
+
+
+PICO = next(port for port in PORTS if port.name == "pico")
+# The runtime's own helper, and a HAL method, as their symbols read.
+HELPER = ".text._RNvMsa_C_16board_vm_runtimeINtB_7RuntimeE13pop_gpio_mode"
+HAL = ".text._RNvXC_fwNtB_8BenchHalNtC_16board_vm_runtime8BoardHal9gpio_open"
 
 
 FAST_SYMBOLS = {
@@ -118,26 +130,6 @@ class Gate(unittest.TestCase):
                 cost = dict(vars(port.budget), **{kind: -1})
                 self.assertEqual(len(over_budget(port, cost)), 1, (port.name, kind))
 
-    def test_hot_code_may_shrink_only_by_what_is_named(self):
-        for port in PORTS:
-            if port.loop_section is None:
-                self.assertEqual(shrunk(port, built(0), built(0)), [])
-                continue
-            allowed = dict(port.may_shrink)
-            base = built(0, named=hot(port))
-            for short, size in (("run", 4000), ("call", 1000)):
-                named = allowed.get(f"board_vm_{short}", 0)
-                at = built(0, named=hot(port, **{short: size - named}))
-                over = built(0, named=hot(port, **{short: size - named - 1}))
-                self.assertEqual(shrunk(port, base, at), [], (port.name, short))
-                self.assertEqual(len(shrunk(port, base, over)), 1, (port.name, short))
-
-    def test_hot_code_that_left_its_section_fails(self):
-        pico = next(port for port in PORTS if port.name == "pico")
-        base = built(0, named=hot(pico))
-        self.assertEqual(len(shrunk(pico, base, built(0))), 2)
-        self.assertEqual(len(shrunk(pico, built(0), base)), 2)
-
     def test_every_board_has_a_budget(self):
         self.assertEqual({port.name for port in PORTS}, {"esp32", "pico", "uno-r4"})
         self.assertTrue(all(isinstance(port.budget, Budget) for port in PORTS))
@@ -145,6 +137,63 @@ class Gate(unittest.TestCase):
 
 def symbols_in(section, name="_RNv7Runtime12execute_fast"):
     return f"00000000 l     F {section}\t00000ca0 {name}\n"
+
+
+class HotCode(unittest.TestCase):
+    """What runs from RAM reaches in the fast build what it reached before."""
+
+    def judged(self, **fast):
+        return hot_code(PICO, built(0, **hot(PICO)), built(0, **hot(PICO, **fast)))
+
+    def test_the_same_targets_pass(self):
+        self.assertEqual(self.judged(), [])
+
+    def test_the_loop_may_neither_gain_nor_lose_a_target(self):
+        self.assertEqual(len(self.judged(run=("bvm_hook_now_ms", HAL))), 1)
+        self.assertEqual(len(self.judged(run=("another",))), 2)
+
+    def test_call_may_not_reach_a_runtime_helper_it_did_not(self):
+        self.assertEqual(len(self.judged(call=("bvm_hook_gpio_open", HELPER))), 1)
+
+    def test_call_may_reach_a_hal_method_that_is_no_longer_inlined(self):
+        self.assertEqual(self.judged(call=(HAL,)), [])
+
+    def test_a_section_that_is_gone_or_reaches_nothing_fails(self):
+        full = built(0, **hot(PICO))
+        self.assertEqual(len(hot_code(PICO, full, built(0))), 2)
+        self.assertEqual(len(hot_code(PICO, built(0), full)), 2)
+        self.assertEqual(len(self.judged(run=())), 1)
+
+    def test_a_port_without_a_loop_section_may_have_nothing_in_ram(self):
+        uno = next(port for port in PORTS if port.name == "uno-r4")
+        self.assertEqual(hot_code(uno, built(0), built(0)), [])
+        for name in (".data.board_vm_run", ".data.board_vm_fast_run"):
+            placed = built(0, named={name: 4})
+            self.assertEqual(len(hot_code(uno, built(0), placed)), 1)
+            self.assertEqual(len(hot_code(uno, placed, built(0))), 1)
+
+    def test_targets_are_read_without_what_differs_between_builds(self):
+        listing = "\n".join(
+            (
+                "RELOCATION RECORDS FOR [.iram1.board_vm_run.literal]:",
+                "OFFSET   TYPE             VALUE",
+                "00000000 R_XTENSA_32      .text._RNvNtCsAAAAAAAAAAAAA_1a1f+0x10",
+                "00000004 R_XTENSA_32      .rodata..Lanon.0123abc.5",
+                "00000008 R_XTENSA_32      .iram1.board_vm_run.literal+0x4",
+                "RELOCATION RECORDS FOR [.iram1.board_vm_run]:",
+                "00000000 R_XTENSA_32      <a::B as c::D>::e",
+                "RELOCATION RECORDS FOR [.ARM.exidx.data.board_vm_run]:",
+                "00000000 R_ARM_PREL31     unwinding",
+            )
+        )
+        self.assertEqual(
+            relocation_targets(listing),
+            {
+                ".iram1.board_vm_run": frozenset(
+                    {".text._RNvNtC_1a1f", ".rodata..Lanon", "<a::B as c::D>::e"}
+                )
+            },
+        )
 
 
 class Placement(unittest.TestCase):
@@ -250,10 +299,10 @@ class ExitStatus(unittest.TestCase):
                 raise Unmeasured("no toolchain")
             symbols = dict.fromkeys(BOTH, 100) | FAST_SYMBOLS
             section = ".text.x" if port.name in in_flash else port.loop_section or ".text.x"
-            named = hot(port)
+            placed = hot(port) if port.loop_section else {}
             return (
-                built(0, symbols=symbols, named=named),
-                built(flash, symbols=symbols, named=named),
+                built(0, symbols=symbols, **placed),
+                built(flash, symbols=symbols, **placed),
                 symbols_in(section),
             )
 
