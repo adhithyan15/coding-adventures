@@ -418,6 +418,61 @@ class TestWamrFast(RuntimeTests, unittest.TestCase):
         cls.host = WamrHost(cls.dir, fast=True)
 
 
+# A stand-in for build.sh: writes the files a real build leaves in its
+# output directory, except those named in $BVM_TEST_OMIT.
+FAKE_BUILD = """#!/bin/bash
+set -eu
+out=$4
+mkdir -p "$out"
+for f in bvm_bench.ino.bootloader.bin bvm_bench.ino.partitions.bin boot_app0.bin \\
+    bvm_bench.ino.bin; do
+    case " ${BVM_TEST_OMIT:-} " in *" $f "*) continue ;; esac
+    echo "$3 $f" > "$out/$f"
+done
+printf 'program_bytes=1\\nstatic_ram_bytes=1\\nimage_bytes=1\\nimage_sha256=x\\n' \\
+    > "$out/footprint.txt"
+"""
+
+
+@unittest.skipUnless(WASI and WASM3, "needs BVM_WASI_SDK and BVM_WASM3_DIR")
+class TestBuildRecords(unittest.TestCase):
+    """build_wasm.sh's records, with build.sh replaced by FAKE_BUILD."""
+
+    def build(self, omit: str) -> tuple[subprocess.CompletedProcess, Path]:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        tmp = Path(holder.name)
+        fake = tmp / "fake_build.sh"
+        fake.write_text(FAKE_BUILD)
+        fake.chmod(0o755)
+        out = tmp / "out"
+        env = dict(os.environ, BVM_BENCH_BUILD=str(fake), BVM_TEST_OMIT=omit)
+        r = subprocess.run(
+            [str(HERE / "build_wasm.sh"), "wasm3", "esp32", str(EMIT), str(out)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return r, out
+
+    def test_every_flashed_file_is_recorded(self):
+        r, out = self.build("")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = (out / "images.sha256").read_text().splitlines()
+        self.assertEqual(len(lines), 12)  # 3 workloads x 4 files
+        for line in lines:
+            self.assertRegex(line, r"^[0-9a-f]{64}  (toggle|mix|pulse)/image/\S+$")
+
+    def test_a_missing_flashed_file_fails_the_build(self):
+        r, out = self.build("boot_app0.bin")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse((out / "firmware.sha256").exists())
+        listing = out / "images.sha256"
+        text = listing.read_text() if listing.exists() else ""
+        self.assertNotIn("boot_app0.bin", text)
+
+
 @unittest.skipUnless(WASI, "needs BVM_WASI_SDK")
 class TestModuleCheck(unittest.TestCase):
     def setUp(self):
@@ -528,6 +583,18 @@ class TestModuleCheck(unittest.TestCase):
         module = b"\0asm\x01\0\0\0" + b"\x07" + bytes([1 + 2 * len(entry)])
         module += b"\x02" + entry + entry
         self.assertIn("export 'workload' appears twice", wasm_module.problems(module))
+
+    def test_limits_flags_must_be_0_or_1(self):
+        head = b"\0asm\x01\0\0\0"
+        # A memory with flags 2 (shared) and a table with flags 3.
+        self.assertEqual(
+            wasm_module.problems(head + b"\x05\x03\x01\x02\x00"),
+            ["malformed module: limits flags 0x2, not 0 or 1"],
+        )
+        self.assertEqual(
+            wasm_module.problems(head + b"\x04\x04\x01\x70\x03\x00"),
+            ["malformed module: limits flags 0x3, not 0 or 1"],
+        )
 
     def test_malformed_input(self):
         self.assertEqual(

@@ -111,6 +111,18 @@ class Reader:
         return self.pos == len(self.data)
 
 
+def limits_flags(body: Reader) -> int:
+    """A table's or memory's limits flags: 0 (minimum) or 1 (and maximum).
+
+    Other values (shared memory, 64-bit memory) are proposals a runtime may
+    read differently, so they are refused rather than skipped.
+    """
+    flags = body.byte()
+    if flags not in (0, 1):
+        raise ValueError(f"limits flags {flags:#x}, not 0 or 1")
+    return flags
+
+
 def problems(data: bytes) -> list[str]:
     """Every reason the module is not a workload module; empty if it is."""
     try:
@@ -173,7 +185,7 @@ def _problems(data: bytes) -> list[str]:
         elif sid == 4:
             for _ in range(body.uleb()):
                 body.byte()  # element type
-                flags, minimum = body.byte(), body.uleb()
+                flags, minimum = limits_flags(body), body.uleb()
                 if flags & 1:
                     body.uleb()
                 if minimum > 1:
@@ -182,7 +194,7 @@ def _problems(data: bytes) -> list[str]:
             count = body.uleb()
             memories += count
             for _ in range(count):
-                flags, minimum = body.byte(), body.uleb()
+                flags, minimum = limits_flags(body), body.uleb()
                 if flags & 1:
                     body.uleb()
                 if minimum:

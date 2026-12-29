@@ -37,6 +37,8 @@
 #   BVM_WAMR_DIR      a wasm-micro-runtime checkout at WAMR-2.4.6 [wamr_*]
 #   BVM_WAMRC         wamrc 2.4.6                                [wamr_aot]
 #   and build.sh's own (BVM_BENCH_HOST, BVM_ESP32_TOOLS, ...).
+#   BVM_BENCH_BUILD   the image builder; default ../../build.sh. Tests
+#                     pass a stand-in to check this script's own refusals.
 #
 # Neither checkout is edited, and neither is read directly: the runtime's
 # sources are exported from the pinned commit with `git archive` into
@@ -133,13 +135,21 @@ done
 rm -rf "$out/toggle" "$out/mix" "$out/pulse" "$out/images.sha256" "$out/firmware.sha256" "$out/build.txt" \
     "$out/runtime-src"
 
-# The runtime's sources, exactly as the pinned commit holds them.
+# The runtime's sources, exactly as the pinned commit holds them. Replace
+# refs are ignored (GIT_NO_REPLACE_OBJECTS) and no line endings are
+# converted (core.autocrlf=false). The checkout's own .git directory (its
+# config, and attributes in .git/info/attributes) is trusted: it was
+# cloned by us from the project's tag, and git archive still reads it.
 tree="$out/runtime-src"
 mkdir -p "$tree"
 case "$runtime" in
-    wasm3) git -C "$src" archive --format=tar "$want" -- source | tar -x -f - -C "$tree" ;;
-    wamr_*) git -C "$src" archive --format=tar "$want" -- core | tar -x -f - -C "$tree" ;;
+    wasm3) part=source ;;
+    wamr_*) part=core ;;
 esac
+GIT_NO_REPLACE_OBJECTS=1 git -C "$src" -c core.autocrlf=false \
+    archive --format=tar "$want" -- "$part" | tar -x -f - -C "$tree"
+
+builder=${BVM_BENCH_BUILD:-$bench/build.sh}
 
 # The optimisation level of the runtime's sources (see the header).
 opt=${BVM_WASM_OPT:-3}
@@ -318,7 +328,7 @@ for wl in toggle mix pulse; do
     python3 -I "$here/wasm_module.py" header "$dir/module.wasm" "$dir/hosted/bvm_wasm_module.h" $writable
     stage_runtime "$dir/hosted"
     BVM_BENCH_HOSTED_DIR="$dir/hosted" BVM_BENCH_HOSTED_MODE="$mode_name" \
-        "$bench/build.sh" "$board" hosted "$wl" "$dir/image" > "$dir/build.log" 2>&1 \
+        "$builder" "$board" hosted "$wl" "$dir/image" > "$dir/build.log" 2>&1 \
         || { tail -30 "$dir/build.log" >&2; echo "build_wasm.sh: $board $wl failed" >&2; exit 1; }
     # Every file flash.sh writes to the board for this image: sweep.py
     # flashes it only if each one still has the hash recorded here.
@@ -328,7 +338,15 @@ for wl in toggle mix pulse; do
         pico) flashed="bvm_bench.elf" ;;
     esac
     for f in $flashed; do
-        echo "$(shasum -a 256 < "$dir/image/$f" | cut -c1-64)  $wl/image/$f" >> "$out/images.sha256"
+        # On its own line, so set -e stops the build if the file is missing
+        # (a failed command inside an echo's argument would not), and
+        # checked, so no line without a digest is ever written.
+        digest=$(shasum -a 256 < "$dir/image/$f" | cut -c1-64)
+        if [[ ! $digest =~ ^[0-9a-f]{64}$ ]]; then
+            echo "build_wasm.sh: no SHA-256 for $dir/image/$f" >&2
+            exit 1
+        fi
+        echo "$digest  $wl/image/$f" >> "$out/images.sha256"
     done
     echo "$board $runtime $wl: $(grep -E '^(program_bytes|static_ram_bytes)=' "$dir/image/footprint.txt" | paste -sd' ' -)"
 done
