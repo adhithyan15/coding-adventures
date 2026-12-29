@@ -1,8 +1,9 @@
 REM # build-tool: deps=python/test-bootstrap
 cargo build --release --features panic-probe
-if exist target\release\board_vm_native.dll copy target\release\board_vm_native.dll src\board_vm_native\board_vm_native.pyd
+copy /y target\release\board_vm_native.dll src\board_vm_native\board_vm_native.pyd
 set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_board_vm_native.py
 set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_sim.py
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\check_release_control.py
 cargo build --release
-if exist target\release\board_vm_native.dll copy target\release\board_vm_native.dll src\board_vm_native\board_vm_native.pyd
+copy /y target\release\board_vm_native.dll src\board_vm_native\board_vm_native.pyd
 set PYTHONPATH=src;..\test-bootstrap\src&& python tests\check_release.py
