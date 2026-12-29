@@ -5,4 +5,3 @@
   #21974). Every BUILD front now runs the monkey-patch policy
   scoped to this package, and its CI-S16 allowlist entry is
   deleted. Verdicts and TAP output are unchanged.
-

@@ -1,7 +1,7 @@
 # ISA-ingot8-step-model - the Ingot-8 ISA step model (the specification side of the refinement check, ING07 6.5; target rung `checked`, reached only when I8-04a is written and run)
 
 **Status:** Written before the code (ING07 slice I8-03, issue #21799; epic #20816). The crate it
-specifies is `code/packages/rust/ingot8-isa` (slice I8-04a, **not written yet**). The data half of
+specifies is `code/packages/rust/ingot8-isa` (slice I8-04a, **written: the model part**; the `BvDomain` form is I8-04b, see section 11). The data half of
 this slice, the 256-row `isa-table`, is committed and compared against both oracles (exhaustive over the probe states used): section 7.
 **Reads with:** [ING07](ING07-ingot-8.md) (the chip: sections 3.5 and 3.6 the profile and subset,
 4.1 the state, 4.4 the execution model and cycles per instruction, 5 the model, 6.5 the refinement
@@ -47,7 +47,7 @@ composition check (ING07 6.6).
 ```
 
 Three artefacts say what each first byte means and they are written differently on purpose
-(ING07 section 5, "What anchors the table"): this model's own `match` (to be written, I8-04a), the
+(ING07 section 5, "What anchors the table"): this model's own `match` (written, I8-04a), the
 `isa-table` data of section 7 (written and checked here), and the two oracles. This document
 fixes the first; the table is the second.
 
@@ -118,20 +118,20 @@ the table; section 7); the register letters and the condition come from the row.
 | **Halted** | If `halted`, nothing changes: `state' = state`, `fx` all zero, `cycles = 0`, **clocks = 1** (a one-clock stutter, ING07 6.5 `done_1 = halted`). The oracles return `Halted` and change nothing. | `tests/boundary.rs` `*_halt_rule` |
 | **Undefined** | If `defined(b0)` is false (the 63 undefined first bytes): **`halted <- 1`, `fault <- 1`, everything else unchanged, `pc` NOT advanced**, `cycles = 1`, `fx.fault = 1`. The oracles return `UnknownOpcode` and change nothing; the model's `fault` is the same event. Atomic: no register, flag, stack word, depth or `fx` write happens. | `tests/oracles.rs` `*_undefined_bytes_fault_atomically` |
 | `MOV d,s` | `d <- s` (either may be `M`, never both); no flags. 37 valid `(d,s)` slots; see F8. | table + `oracles.rs` |
-| `MVI d` | `d <- b1`; no flags. `d = M`: write `b1` to memory. | table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
-| `INR d` / `DCR d` | `r = d +/- 1` (mod 256); `d <- r`; **`z s p` from `r`, `cy` unchanged**. `d = M`: read-modify-write. | table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
-| `ALU s` (`ADD ADC SUB SBB ANA XRA ORA CMP`) | `b = s` (register, or `mval` for `M`); result `r` and flags as below; `A <- r` except `CMP`. | table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
-| `ALUI` (`ADI ACI SUI SBI ANI XRI ORI CPI`) | the same eight operations with `b = b1`. | table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
-| rotates | `RLC`: `cy <- A[7]`, `A <- {A[6:0], A[7]}`. `RRC`: `cy <- A[0]`, `A <- {A[0], A[7:1]}`. `RAL`: `cy <- A[7]`, `A <- {A[6:0], cy_old}`. `RAR`: `cy <- A[0]`, `A <- {cy_old, A[7:1]}`. **`z s p` unchanged.** | source-read; checked by I8-04a |
+| `MVI d` | `d <- b1`; no flags. `d = M`: write `b1` to memory. | table + `oracles.rs` (fields); flag and value semantics: source-read, tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
+| `INR d` / `DCR d` | `r = d +/- 1` (mod 256); `d <- r`; **`z s p` from `r`, `cy` unchanged**. `d = M`: read-modify-write. | table + `oracles.rs` (fields); flag and value semantics: source-read, tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
+| `ALU s` (`ADD ADC SUB SBB ANA XRA ORA CMP`) | `b = s` (register, or `mval` for `M`); result `r` and flags as below; `A <- r` except `CMP`. | table + `oracles.rs` (fields); flag and value semantics: source-read, tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
+| `ALUI` (`ADI ACI SUI SBI ANI XRI ORI CPI`) | the same eight operations with `b = b1`. | table + `oracles.rs` (fields); flag and value semantics: source-read, tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
+| rotates | `RLC`: `cy <- A[7]`, `A <- {A[6:0], A[7]}`. `RRC`: `cy <- A[0]`, `A <- {A[0], A[7:1]}`. `RAL`: `cy <- A[7]`, `A <- {A[6:0], cy_old}`. `RAR`: `cy <- A[0]`, `A <- {cy_old, A[7:1]}`. **`z s p` unchanged.** | source-read; tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
 | `IN p` | `A <- pin`; no flags. | `oracles.rs` (A equals the port value) |
 | `OUT p` | `fx.io_we <- (p < 24)`, `io_port <- p`, `io_wdata <- A`; no flags, no state change. | F4 |
-| `JMP` | `pc <- target`; depth unchanged. | `oracles.rs` (target, depth unchanged); the target formula: source-read, checked by I8-04a |
+| `JMP` | `pc <- target`; depth unchanged. | `oracles.rs` (target, depth unchanged); the target formula: source-read, tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
 | `Jcc` | `taken = (sense = T) ? flag : NOT flag`; if taken `pc <- target` else `pc <- pc'`. | `oracles.rs` over six flag setups |
-| `CAL` | push `pc'`, then `pc <- target` (below). | `oracles.rs` (target, depth, return address); overflow: F12 / source-read; checked by I8-04a |
+| `CAL` | push `pc'`, then `pc <- target` (below). | `oracles.rs` (target, depth, return address); overflow: F12 / source-read; tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
 | `Ccc` | as `Jcc`, taken pushes. | as `CAL`, over six flag setups |
-| `RET` (`0x3F`) | pop. | `oracles.rs` at depth 1; underflow: F12 / source-read; checked by I8-04a |
-| `Rcc` | `taken` as above; if taken pop, else `pc <- pc'`. **15 bytes** (`00 DDD 011` and `00 DDD 111`, `0x3F` excepted); the flag is `DDD & 3`, so `0x23` is `RFC` like `0x03` (F9). | `oracles.rs` at depth 1; underflow: F12 / source-read; checked by I8-04a |
-| `RST n` | push `pc'`, then `pc <- {n, 3'b000}` (address `n * 8`, `n` = bits 5:3). | `oracles.rs` (target, depth 2); overflow: F12 / source-read; checked by I8-04a |
+| `RET` (`0x3F`) | pop. | `oracles.rs` at depth 1; underflow: F12 / source-read; tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
+| `Rcc` | `taken` as above; if taken pop, else `pc <- pc'`. **15 bytes** (`00 DDD 011` and `00 DDD 111`, `0x3F` excepted); the flag is `DDD & 3`, so `0x23` is `RFC` like `0x03` (F9). | `oracles.rs` at depth 1; underflow: F12 / source-read; tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
+| `RST n` | push `pc'`, then `pc <- {n, 3'b000}` (address `n * 8`, `n` = bits 5:3). | `oracles.rs` (target, depth 2); overflow: F12 / source-read; tested by I8-04a (`ingot8-isa/tests/oracles.rs`) |
 | `HLT` (`0x76`, `0xFF`) | `halted <- 1`, `pc <- pc'` (the program counter **is** advanced past the `HLT` byte). | `boundary.rs` `*_halt_rule` |
 | everything else | `pc <- pc'`. | |
 
@@ -153,7 +153,7 @@ are the same eight operations in the same order (`ADI ACI SUI SBI ANI XRI ORI CP
 flags set from six values, and checks *which* registers, flags-conditions, ports and memory
 bytes an instruction touches, **not** the numeric ALU results, the flag values it produces, or
 the stack at depth 0 and 7. The ALU table above and the stack rules below are
-"F12 / source-read; checked by I8-04a" (the model against both oracles with randomised state).
+"F12 / source-read; tested by I8-04a (`ingot8-isa/tests/oracles.rs`)" (the model against both oracles with randomised state).
 
 ### 4.1 The stack (ING07 F12)
 
@@ -365,3 +365,55 @@ encoder's `HLT`, `MVI A`, `JMP` and `CAL` constants and `encode_*` functions agr
   data is the TSV of section 7; the `opcodes` module of `ingot8-isa` must be built from that file
   (for example `include_str!`), never hand-copied, so there is one source.
 * F13 now records the **precedence** of the undefined-byte fault over the truncation error.
+
+## 11. I8-04a as built (`code/packages/rust/ingot8-isa`), and what changed from sections 1 to 9
+
+Delivered: `state`, `opcodes`, `step`, `concrete`; `cargo test -p ingot8-isa --release`. Changes
+from the text above, each recorded here because the contract is amended in the same commit:
+
+1. **The step is a scalar `match`, not written over `BvDomain`.** ING07 9.1 gives I8-04a as "own
+   `match`" and I8-04b as "the symbolic form"; a `match` on the first byte cannot be run over a
+   symbolic byte. Sections 1, 3 and 9 describe the target, written once over `BvDomain` (as
+   `ingot4-isa` is); that form is I8-04b, which must then be checked equal to this scalar form by
+   simulation. `State` is therefore not generic over a value type here.
+2. **`concrete` is not bit-sliced.** `step_lanes` steps up to 64 independent cases per call as a loop
+   over the scalar step; the bit-sliced evaluation over `hw_proof::Concrete` goes with item 1.
+3. **`fx` is canonical.** `mem_addr` is `{H[5:0], L}` whenever `M` is read or written and 0
+   otherwise; `mem_wdata` is 0 unless `mem_we`; `io_port` is set for `IN` and `OUT` only; `io_wdata`
+   is `A` for `OUT` only; a halted state has an all-zero `fx`. Section 3 said "`mem_addr` is
+   `{H[5:0], L}`" for rows that write; the don't-care fields are fixed to 0 so two `fx` are equal
+   exactly when the observable effect is. `Fx::clocks` returns 16 bits (3 x a public byte cannot overflow); `tests/common::expected_fx` states the canonical form independently, from the table row and the pre-state, and every byte is checked against it.
+4. **`opcodes` wraps `ingot8-isa-table-check`** (which `include_str!`s the committed
+   `isa-table.tsv`), so there is one source of the data, and `OpInfo` carries every table column (`dst`, `src`, `cond`, `sense`, `port`, `bus` included). `step` never reads it; `tests/model.rs`
+   compares the two byte by byte (exhaustive over the 256 first bytes).
+5. **The lock-step runs over reachable states only.** The oracles have no setters, so a state is
+   reached by running code from reset: random 16 KiB images (uniform, call-heavy, return-heavy,
+   ALU-heavy, `MVI`-heavy, `M`/port-heavy), random input latches, forced `MVI`s and `CAL`s so that
+   every depth 0..=7 is a starting depth, and a forced program counter (`JMP`) including
+   `0x3FFC..=0x3FFF`. In every state reached, the stack words above `depth` are zero: a pop zero-fills
+   and a push shifts, so garbage above `depth` is not reachable from reset. The model's push and pop
+   on such unreachable states follow section 4.1 and are pinned by a unit test against the
+   formulas, **not** against an oracle.
+6. **Rung.** Equality with both oracles over the randomised campaigns is **tested** (4 campaigns of
+   144 states, 56 to 67 distinct (registers, flags, depth) contexts each: a sample, not an
+   enumeration). The following are **exhaustive over the axes they name** and no more: the model
+   decoder against the table over the 256 first bytes; the ALU (8 operations x every `A` x every
+   second operand x `CY` x 9 source forms) against the simulator, and `INR`/`DCR` of every
+   destination and the rotates, with the six boundary values against the gate-level model; every
+   control-transfer byte and all 63 undefined bytes x 10 flag combinations x depths `0..=9` x the
+   page-end program counters (operand pair sampled); a depth x flags grid of 80 states x 256 bytes;
+   every `IN`/`OUT` byte x flags x latch/pin/`A` values; every `MOV` (37), `MVI` (8), `IN` (8) and
+   `OUT` byte x all 256 values against the simulator; every byte that touches `M` (19) with `M` at
+   `0x0000`, `0x00FF`, `0x3F00`, `0x3FFF`. The 63 undefined bytes and `HLT` run at all five
+   program counters (`63 * 500` cases). For states the oracles cannot reach (arbitrary stacks and
+   flags), `tests/model.rs` asserts *frame conditions* derived from the table class (nothing
+   changes but what the class says), halted and halted+fault stutters, and loops the ALU forms over
+   all 16 prior `CY z s p` patterns; `step_lanes` is compared lane by lane with `step` over 64
+   distinct cases; every `OpInfo` column equals the table's. **Program counter on illegal states:**
+   every running instruction ends with the program counter masked to 14 bits (a popped wide return
+   address included), the other stack words pass through unchanged, and a halted or faulting step
+   returns the state as it was; this changes nothing on reachable states. Nothing is claimed at
+   `checked`.
+7. **Disagreements found with the oracles: none unplanned.** The by-design differences (section 4
+   "Undefined", "Halted"; section 6, F13) are tagged and counted by the harness, not hidden. No oracle
+   crate was edited.

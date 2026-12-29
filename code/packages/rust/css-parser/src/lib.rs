@@ -1,7 +1,10 @@
 //! CSS parser backed by compiled parser grammar.
 
-use coding_adventures_css_lexer::tokenize_css;
-use parser::grammar_parser::{GrammarASTNode, GrammarParser};
+#![forbid(unsafe_code)]
+
+use coding_adventures_css_lexer::{try_tokenize_css_with_options, CssLexerOptions};
+use lexer::token::{LexerError, Token, TOKEN_PRECEDED_BY_SPACE};
+use parser::grammar_parser::{GrammarParseError, ASTNodeOrToken, GrammarASTNode, GrammarParser};
 
 mod _grammar;
 
@@ -11,8 +14,8 @@ mod _grammar;
 /// guard exists at all (deep recursion through `parse_rule` can overflow the
 /// *native* thread stack — an uncatchable process abort — before this
 /// crate's own callers ever get a chance to report anything). Before this
-/// constant was added, `create_css_parser` never called `with_max_depth` at
-/// all, leaving every caller (including this crate's own `parse_css`)
+/// constant was added, the parser constructor never called `with_max_depth` at
+/// all, leaving every caller (including this crate's own tests)
 /// exposed to a native-stack-overflow DoS from adversarial input.
 ///
 /// # Five recursion shapes, measured independently
@@ -47,42 +50,286 @@ mod _grammar;
 ///    `at_rule -> block -> block_contents -> block_item -> at_rule -> …`
 ///    — the **binding** shape. Safe at **247**, crashes at **248**.
 ///
-/// `MAX_RULE_DEPTH` is set to **170** — about 31% below the binding
-/// nested-`@media` floor of 247 (comparable margin to `apl-parser`'s own
-/// ~26.5%, `j-parser`'s ~30%, `reduce-parser`'s ~28.5%), and therefore
-/// safely below all four other floors (248, 248, 289, 289) as well.
+/// # The cap: 1 MiB of stack, in debug and release
 ///
-/// Measured real-input headroom at `170` (using the CAPPED parser, so no
-/// crash risk at all — confirmed directly, not extrapolated from the
-/// floors above, since different shapes cost different amounts of native
-/// stack per rule-frame and headroom does not scale uniformly with the
-/// floor ratios): nested qualified rules parse cleanly to 33 levels (34
-/// trips); nested `@media` at-rules parse cleanly to 39 levels (40 trips);
-/// `@supports` paren nesting parses cleanly to 55 levels (56 trips);
-/// `calc()` nesting parses cleanly to 79 levels (80 trips); `:not()`
-/// nesting parses cleanly to 81 levels (82 trips) — all comfortably
-/// beyond anything a hand-written stylesheet needs, and all five
-/// independently confirmed not to crash a default-stack thread even
-/// thousands of levels/links past the cap (see this crate's tests).
-const MAX_RULE_DEPTH: usize = 170;
+/// The floors above are for a 2 MiB thread. A `wasm32` build and many worker
+/// threads have 1 MiB, so the cap is chosen for that. Stack needed to reach
+/// the cap, over every shape above (x86-64, default profiles):
+///
+/// ```text
+///   cap   debug     release
+///   170   1179 KiB  235 KiB     debug overflows 1 MiB
+///   128    891 KiB  179 KiB     about 6.9 KiB per rule level in debug
+/// ```
+///
+/// `MAX_RULE_DEPTH` is **128**, leaving about 13% of 1 MiB spare in the
+/// larger profile. The `cwe_674` test runs on exactly 1 MiB in both.
+///
+/// What that accepts: nested qualified rules to 24 levels, nested `@media`
+/// to 29, `@supports` parentheses to 41, `calc()` to 58 and `:not()` to 60,
+/// all far beyond hand-written stylesheets. One level more is a parse error.
+const MAX_RULE_DEPTH: usize = 128;
 
-pub fn create_css_parser(source: &str) -> GrammarParser {
-    let tokens = tokenize_css(source);
-    let grammar = _grammar::parser_grammar();
-    GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH)
+// ---------------------------------------------------------------------------
+// The descendant combinator
+// ---------------------------------------------------------------------------
+//
+// In CSS the space in `.a .b` is an operator, but the lexer skips whitespace,
+// so the grammar sees the same tokens for `.a .b` and `.a.b` and builds one
+// compound selector for both:
+//
+//   source    grammar tree                      after the split
+//   ------    -------------------------------   ----------------------------
+//   .a.b      compound(.a .b)                   compound(.a .b)
+//   .a .b     compound(.a .b)                   compound(.a)  compound(.b)
+//   div .a    compound(div .a)                  compound(div) compound(.a)
+//
+// The lexer does remember the gap, as a flag on the token that follows it, so
+// after parsing we cut each compound wherever a part begins with that flag.
+// The lexer sets the flag for comments too, but CSS gives a comment no token,
+// so `.a/**/.b` is `.a.b`: before parsing, the flag is cleared where the gap
+// holds only comments.
+// Two adjacent compounds with no combinator between them already mean
+// "descendant", so nothing else in the tree has to change.
+
+/// Clear [`TOKEN_PRECEDED_BY_SPACE`] on each token separated from the one
+/// before it only by comments.
+///
+/// Tokens carry a line and a column (counted in characters, after the byte
+/// order mark the lexer drops), so one pass indexes every position. A token
+/// that is not written in the source as its value reads (a string, whose
+/// quotes are gone) leaves its successor's flag alone; no compound selector
+/// part ends in one.
+fn ignore_comment_only_gaps(source: &str, tokens: &mut [Token]) -> Result<(), LexerError> {
+    if !source.contains("/*") {
+        return Ok(());
+    }
+    let text = source.strip_prefix('\u{feff}').unwrap_or(source);
+    // Both tables are sized by the input, so their space is asked for first
+    // and a refusal is an error, not an abort (CWE-789).
+    let mut characters = Vec::new();
+    let mut lines = Vec::new();
+    let line_count = text.matches('\n').count().saturating_add(1);
+    characters
+        .try_reserve_exact(text.len().saturating_add(1))
+        .and_then(|()| lines.try_reserve_exact(line_count))
+        .map_err(|_| LexerError {
+            message: OUT_OF_MEMORY_MESSAGE.to_string(),
+            line: 1,
+            column: 1,
+        })?;
+    lines.push(0);
+    for (offset, character) in text.char_indices() {
+        characters.push(offset);
+        if character == '\n' {
+            lines.push(characters.len());
+        }
+    }
+    characters.push(text.len());
+    let offset = |token: &Token| {
+        let line = lines.get(token.line.checked_sub(1)?)?;
+        characters
+            .get(line.checked_add(token.column.checked_sub(1)?)?)
+            .copied()
+    };
+    let mut previous_end = None;
+    for token in tokens {
+        let start = offset(token);
+        let gap = previous_end
+            .zip(start)
+            .and_then(|(end, start)| text.get(end..start));
+        if gap.is_some_and(is_only_comments) {
+            token.flags = token.flags.map(|flags| flags & !TOKEN_PRECEDED_BY_SPACE);
+        }
+        previous_end = start
+            .filter(|&start| {
+                text.get(start..)
+                    .is_some_and(|rest| rest.starts_with(token.value.as_str()))
+            })
+            .map(|start| start.saturating_add(token.value.len()));
+    }
+    Ok(())
 }
 
-pub fn parse_css(source: &str) -> GrammarASTNode {
-    let mut parser = create_css_parser(source);
-    parser
-        .parse()
-        .unwrap_or_else(|e| panic!("CSS parse failed: {e}"))
+/// Whether `gap` is empty or a run of `/* ... */` comments.
+fn is_only_comments(mut gap: &str) -> bool {
+    while !gap.is_empty() {
+        let Some((_, rest)) = gap
+            .strip_prefix("/*")
+            .and_then(|comment| comment.split_once("*/"))
+        else {
+            return false;
+        };
+        gap = rest;
+    }
+    true
+}
+
+/// The first and last token under `node`, if it has any.
+fn first_token(node: &ASTNodeOrToken) -> Option<&Token> {
+    match node {
+        ASTNodeOrToken::Token(token) => Some(token),
+        ASTNodeOrToken::Node(node) => node.children.iter().find_map(first_token),
+    }
+}
+
+fn last_token(node: &ASTNodeOrToken) -> Option<&Token> {
+    match node {
+        ASTNodeOrToken::Token(token) => Some(token),
+        ASTNodeOrToken::Node(node) => node.children.iter().rev().find_map(last_token),
+    }
+}
+
+/// A `compound_selector` holding `parts`, with the positions they span.
+fn compound_of(parts: Vec<ASTNodeOrToken>) -> ASTNodeOrToken {
+    let start = parts.first().and_then(first_token);
+    let end = parts.last().and_then(last_token);
+    ASTNodeOrToken::Node(GrammarASTNode {
+        rule_name: "compound_selector".to_string(),
+        start_line: start.map(|token| token.line),
+        start_column: start.map(|token| token.column),
+        end_line: end.map(|token| token.line),
+        end_column: end.map(|token| token.column),
+        children: parts,
+    })
+}
+
+/// One `compound_selector` cut into the compounds the source wrote.
+fn split_at_gaps(compound: GrammarASTNode) -> Vec<ASTNodeOrToken> {
+    let mut compounds = Vec::new();
+    let mut parts: Vec<ASTNodeOrToken> = Vec::new();
+    for part in compound.children {
+        let spaced = first_token(&part)
+            .is_some_and(|token| token.flags.unwrap_or(0) & TOKEN_PRECEDED_BY_SPACE != 0);
+        if spaced && !parts.is_empty() {
+            compounds.push(compound_of(std::mem::take(&mut parts)));
+        }
+        parts.push(part);
+    }
+    compounds.push(compound_of(parts));
+    compounds
+}
+
+/// Apply [`split_at_gaps`] to every selector in the tree. The recursion is as
+/// deep as the tree, which [`MAX_RULE_DEPTH`] already bounds.
+fn split_descendant_compounds(mut node: GrammarASTNode) -> GrammarASTNode {
+    let mut children = Vec::with_capacity(node.children.len());
+    for child in node.children {
+        match child {
+            ASTNodeOrToken::Node(child) if child.rule_name == "compound_selector" => {
+                children.extend(split_at_gaps(child));
+            }
+            ASTNodeOrToken::Node(child) => {
+                children.push(ASTNodeOrToken::Node(split_descendant_compounds(child)));
+            }
+            token => children.push(token),
+        }
+    }
+    node.children = children;
+    node
+}
+
+/// The message of the error for a source whose tables do not fit in memory.
+pub const OUT_OF_MEMORY_MESSAGE: &str = "CSS source is too large for the memory available";
+
+/// Say where and why a parse failed without quoting the stylesheet.
+///
+/// The text of a [`GrammarParseError`] quotes the token it stopped at, and a
+/// stylesheet may hold credentials (`url(https://user:password@host/)`).
+/// Anything that logs or shows a failure should use this instead (CWE-209).
+pub fn describe_parse_error(error: &GrammarParseError) -> String {
+    let reason = if error.depth_exceeded {
+        "the stylesheet nests deeper than supported"
+    } else {
+        "syntax error"
+    };
+    format!("{reason} at {}:{}", error.token.line, error.token.column)
+}
+
+/// How much input [`try_create_css_parser_with_options`] accepts: the lexer's
+/// byte and token limits, with the same defaults (2 MiB and 262144 tokens).
+///
+/// The nesting limit is not here. It protects the native stack, and no caller
+/// can make that safe by asking.
+pub type CssParserOptions = CssLexerOptions;
+
+/// Lex `source` and build a depth-capped parser over its tokens, within the
+/// default size limits.
+///
+/// The tree the parser returns has one `compound_selector` per compound the
+/// source wrote: `.a .b` has two, `.a.b` has one.
+///
+/// The last declaration of a block may omit its `;`. There is no per-rule
+/// error recovery: any grammar error rejects the whole stylesheet.
+///
+/// There is no panicking variant: stylesheets are network input, and failing to
+/// lex is an ordinary outcome for them (CWE-248, issue #23118).
+///
+/// # Errors
+///
+/// Returns the lexer's error for text that is not a CSS token, or for a source
+/// over a size limit. Grammar errors come later, from [`GrammarParser::parse`].
+pub fn try_create_css_parser(source: &str) -> Result<GrammarParser, LexerError> {
+    try_create_css_parser_with_options(source, &CssParserOptions::default())
+}
+
+/// [`try_create_css_parser`] with the caller's size limits.
+///
+/// # Errors
+///
+/// As [`try_create_css_parser`], with the limits taken from `options`.
+pub fn try_create_css_parser_with_options(
+    source: &str,
+    options: &CssParserOptions,
+) -> Result<GrammarParser, LexerError> {
+    let mut tokens = try_tokenize_css_with_options(source, options)?;
+    ignore_comment_only_gaps(source, &mut tokens)?;
+    let grammar = _grammar::parser_grammar();
+    let mut parser = GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH);
+    parser.add_post_parse(Box::new(split_descendant_compounds));
+    Ok(parser)
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
+)]
 mod tests {
     use super::*;
-    use parser::grammar_parser::ASTNodeOrToken;
+    /// A parser for input that the test knows lexes.
+    fn create_css_parser(source: &str) -> GrammarParser {
+        try_create_css_parser(source).expect("test CSS lexes")
+    }
+
+    /// Parse input that the test knows is a valid stylesheet.
+    fn parse_css(source: &str) -> GrammarASTNode {
+        create_css_parser(source)
+            .parse()
+            .unwrap_or_else(|e| panic!("CSS parse failed: {e}"))
+    }
+
+    #[test]
+    fn unlexable_input_is_an_error_not_a_panic() {
+        let error = match try_create_css_parser("p{color:red;} $") {
+            Ok(_) => panic!("a stray dollar sign is not a token"),
+            Err(error) => error,
+        };
+        assert_eq!((error.line, error.column), (1, 15));
+    }
 
     // -----------------------------------------------------------------------
     // Helpers
@@ -380,3 +627,67 @@ mod tests {
     }
 }
 
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
+)]
+mod comment_gap_tests {
+    use super::*;
+
+    fn compounds(source: &str) -> usize {
+        fn count(node: &GrammarASTNode) -> usize {
+            usize::from(node.rule_name == "compound_selector")
+                + node
+                    .children
+                    .iter()
+                    .map(|child| match child {
+                        ASTNodeOrToken::Node(node) => count(node),
+                        ASTNodeOrToken::Token(_) => 0,
+                    })
+                    .sum::<usize>()
+        }
+        count(&try_create_css_parser(source).unwrap().parse().unwrap())
+    }
+
+    /// CSS Syntax: a comment produces no token at all, so only whitespace
+    /// outside it separates compounds.
+    #[test]
+    fn a_comment_alone_is_not_a_descendant_combinator() {
+        for one in [
+            ".a/**/.b{}",
+            ".a/* x y */.b{}",
+            ".a/**//* */.b{}",
+            ".a/* /* */.b{}",
+            "p/*\n*/.b{}",
+            "\u{feff}.a/**/.b{}",
+            "@media screen{\r\n.é/**/.b{}}",
+        ] {
+            assert_eq!(compounds(one), 1, "{one:?}");
+        }
+        for two in [
+            ".a /**/.b{}",
+            ".a/**/ .b{}",
+            ".a/**/\n/**/.b{}",
+            ".a\r\n.b{}",
+            "[x='y'] .b{}",
+            "[x='y']/**/ .b{}",
+        ] {
+            assert_eq!(compounds(two), 2, "{two:?}");
+        }
+    }
+}
