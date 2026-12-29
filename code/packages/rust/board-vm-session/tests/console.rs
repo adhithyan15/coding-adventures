@@ -1,8 +1,10 @@
 //! The console filter against scripted streams.
 
+use std::cell::Cell;
 use std::io::{self, Read, Write};
+use std::rc::Rc;
 
-use board_vm_session::console::{ConsoleFilter, MAX_CHUNK_BYTES, MAX_SKIPPED_CHUNKS};
+use board_vm_session::console::{ConsoleFilter, Micros, MAX_CHUNK_BYTES, MAX_SKIPPED_CHUNKS};
 
 /// Hands out `data` one byte at a time, then end of input. `fail_at` makes
 /// that one read time out.
@@ -122,4 +124,65 @@ fn an_endless_console_and_an_endless_chunk_are_errors() {
     let mut data = b"#BVM\x00".repeat(MAX_SKIPPED_CHUNKS);
     data.extend_from_slice(b"ok\x00");
     assert_eq!(passed(&data), b"ok\x00");
+}
+
+/// A clock the test moves by hand.
+fn hand_clock() -> (Rc<Cell<u64>>, Micros) {
+    let now = Rc::new(Cell::new(0));
+    let shared = now.clone();
+    (now, Rc::new(move || shared.get()))
+}
+
+fn timed_out(result: io::Result<usize>) {
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+}
+
+/// Reading before anything was sent (a board that speaks first) is bounded
+/// too: the time starts at the first read, and what was half collected when
+/// it ran out is not glued onto the next exchange's answer.
+#[test]
+fn a_read_with_no_request_before_it_is_bounded_from_its_first_byte() {
+    let (now, clock) = hand_clock();
+    let mut script = Script::new(b"ab\x00half");
+    script.fail_at = Some(6);
+    let mut filter = ConsoleFilter::new(script, "#BVM").with_exchange_limit(clock, 100);
+    let mut out = [0; 8];
+    now.set(1_000);
+    assert_eq!(filter.read(&mut out).unwrap(), 3);
+    timed_out(filter.read(&mut out)); // the stream's own timeout, "hal" held
+    now.set(1_100);
+    timed_out(filter.read(&mut out)); // the exchange's deadline
+                                      // The next request starts a fresh exchange, without the old "hal".
+    filter.write_all(b"again").unwrap();
+    filter.stream_mut().data.extend_from_slice(b"\x00");
+    assert_eq!(filter.read(&mut out).unwrap(), 2);
+    assert_eq!(&out[..2], b"f\x00");
+}
+
+/// A request sent with a single `write` starts the time just as `write_all`
+/// does.
+#[test]
+fn a_single_write_starts_the_exchange() {
+    let (now, clock) = hand_clock();
+    let mut filter =
+        ConsoleFilter::new(Script::new(b"ab\x00cd\x00"), "#BVM").with_exchange_limit(clock, 100);
+    let mut out = [0; 8];
+    assert_eq!(filter.write(b"one").unwrap(), 3);
+    now.set(99);
+    // Control: in time.
+    assert_eq!(filter.read(&mut out).unwrap(), 3);
+    assert_eq!(filter.write(b"two").unwrap(), 3);
+    now.set(199);
+    timed_out(filter.read(&mut out));
+    assert_eq!(filter.stream_mut().written, b"onetwo");
+}
+
+/// Changing the limit of a filter that has none does not invent one.
+#[test]
+fn a_filter_without_a_time_bound_stays_without_one() {
+    let mut filter = ConsoleFilter::new(Script::new(b"ab\x00"), "#BVM");
+    filter.set_exchange_limit_us(0);
+    filter.write_all(b"x").unwrap();
+    let mut out = [0; 8];
+    assert_eq!(filter.read(&mut out).unwrap(), 3);
 }
