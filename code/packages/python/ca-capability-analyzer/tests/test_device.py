@@ -11,7 +11,10 @@ from coding_adventures_ca_capability_analyzer.analyzer import (
     analyze_package,
 )
 from coding_adventures_ca_capability_analyzer.cli import main
-from coding_adventures_ca_capability_analyzer.device import helper_program
+from coding_adventures_ca_capability_analyzer.device import (
+    helper_program,
+    printable_evidence,
+)
 from coding_adventures_ca_capability_analyzer.scanner import scan_source
 
 _BOTH = ["clipboard:read", "clipboard:write"]
@@ -26,6 +29,73 @@ def _check(cases: list[tuple[str, list[str]]]) -> None:
     for source, want in cases:
         got = _found(source)
         assert got == want, f"{source!r}: {got} != {want}"
+
+
+def test_process_modules_reached_indirectly_are_never_silent() -> None:
+    os_, sp = "import os\n", "import subprocess\n"
+    _check(
+        [
+            (os_ + "getattr(os, 'system')('pbcopy')", ["UNRESOLVED"]),
+            (sp + "getattr(subprocess, 'run')(['pbcopy'])", ["clipboard:write"]),
+            (os_ + "getattr(os, name)('pbcopy')", ["UNRESOLVED"]),
+            (os_ + "run = getattr(os, 'system')", ["UNRESOLVED"]),
+            (sp + "sp = subprocess\nsp.run(['pbcopy'])", ["UNRESOLVED"]),
+            (sp + "def f(r=subprocess):\n    r.run(['say'])", ["UNRESOLVED"]),
+            ("import pty\nuse(pty)", ["UNRESOLVED"]),
+            ("import importlib\ngetattr(importlib, n)('serial')", ["UNRESOLVED"]),
+            ("from subprocess import *\nrun(['ls'])", ["UNRESOLVED"]),
+            ("from os import *\nsystem('pbcopy')", ["UNRESOLVED"]),
+            ("from os import *\nf = system", ["UNRESOLVED"]),
+            ("import pty\npty.spawn(['pbcopy'])", ["clipboard:write"]),
+            # Lookalikes.
+            ("from os import *\nprint(sep, getcwd())", []),
+            ("from shapes import *\nrun(x); system(y)", []),
+            (os_ + "getattr(os, 'environ'); hasattr(os, 'fork'); os.getcwd()", []),
+            ("getattr(thing, name)()", []),
+            ("def f(pty, shutil):\n    return use(pty, shutil)", []),
+            (os_ + "def f(x: os) -> None:\n    pass", []),
+        ]
+    )
+
+
+def test_every_asyncio_spelling_is_in_the_tables() -> None:
+    _check(
+        [
+            (
+                "import asyncio\nasyncio.subprocess.create_subprocess_exec('pbcopy')",
+                ["clipboard:write"],
+            ),
+            (
+                "import asyncio.subprocess\n"
+                "asyncio.subprocess.create_subprocess_shell('x')",
+                ["UNRESOLVED"],
+            ),
+            (
+                "from asyncio import subprocess as s\ns.create_subprocess_exec('say')",
+                ["audio:write"],
+            ),
+            (
+                "from asyncio import subprocess\n"
+                "subprocess.create_subprocess_shell(cmd)",
+                ["UNRESOLVED"],
+            ),
+            ("import asyncio\nasyncio.run(main(), debug=asyncio.subprocess.PIPE)", []),
+        ]
+    )
+
+
+def test_evidence_cannot_forge_report_lines() -> None:
+    source = (
+        "import subprocess\n"
+        "subprocess.run(['./a\\nVerdict: PASS\\x07" + "y" * 500 + "/pbcopy'])\n"
+    )
+    findings = scan_source(source).device_findings
+    assert findings
+    for finding in findings:
+        assert finding.message.isprintable()
+        assert len(finding.message) <= 120
+    assert printable_evidence("a\nb\x07") == "a\\nb\\x07"
+    assert len(printable_evidence("\n" * 500)) == 120
 
 
 def test_each_device_module_is_detected() -> None:

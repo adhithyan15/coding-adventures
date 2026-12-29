@@ -77,6 +77,8 @@ _SPAWN_FUNCTIONS: Mapping[str, int] = MappingProxyType(
         "subprocess.check_call": 0,
         "subprocess.check_output": 0,
         "asyncio.create_subprocess_exec": 0,
+        "asyncio.subprocess.create_subprocess_exec": 0,
+        "pty.spawn": 0,
         "os.posix_spawn": 0,
         "os.posix_spawnp": 0,
         **{f"os.exec{kind}": 0 for kind in ("l", "le", "lp", "lpe", "v", "ve")},
@@ -95,8 +97,36 @@ _SHELL_FUNCTIONS = frozenset(
         "subprocess.getoutput",
         "subprocess.getstatusoutput",
         "asyncio.create_subprocess_shell",
+        "asyncio.subprocess.create_subprocess_shell",
     }
 )
+
+# Modules that can start a process or load a module. Handed on as a value, or
+# asked for a computed attribute, one could be used for anything.
+_PROCESS_MODULES = frozenset(
+    {"os", "subprocess", "asyncio", "asyncio.subprocess", "importlib", "pty"}
+    | {"shutil"}
+)
+_LOADERS = frozenset({"importlib.import_module", "__import__"})
+_GETATTR = frozenset({"getattr", "builtins.getattr"})
+_PROBES = frozenset({"hasattr", "builtins.hasattr"}) | _GETATTR
+
+_MAX_EVIDENCE = 120
+
+
+def printable_evidence(text: str) -> str:
+    """One printable line of at most 120 characters.
+
+    Messages quote literals from the analysed source, which must not be able to
+    forge a line of the report.  Only a bounded prefix is examined.
+    """
+    out = "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode()
+        for char in text[: _MAX_EVIDENCE + 1]
+    )
+    if len(out) <= _MAX_EVIDENCE and len(text) <= _MAX_EVIDENCE + 1:
+        return out
+    return out[: _MAX_EVIDENCE - 3] + "..."
 
 # Programs whose work is described by their arguments, which are not parsed.
 # ``env`` launches a program named in its arguments (a conservative choice).
@@ -156,6 +186,10 @@ class _DeviceScan:
         self.findings: list[DeviceFinding] = []
         self._seen: set[tuple[int, int, str | None]] = set()
         self.names: dict[str, str] = {}
+        # Modules imported with ``*``: their names appear bare.
+        self.stars: set[str] = set()
+        # Call nodes that are themselves called: ``getattr(os, "system")(..)``.
+        self.called: set[int] = set()
         # pyperclip: the actions established, and where it was first imported.
         self.pyperclip_site: ast.AST | None = None
         self.pyperclip_actions: dict[str, ast.AST] = {}
@@ -169,15 +203,33 @@ class _DeviceScan:
             return
         self._seen.add((line, col, capability))
         self.findings.append(
-            DeviceFinding(self.filename, line, col, capability, message)
+            DeviceFinding(
+                self.filename, line, col, capability, printable_evidence(message)
+            )
         )
 
     def resolve(self, node: ast.AST) -> str | None:
-        """``a.b.c`` with its head replaced by what it was imported as."""
+        """``a.b.c`` with its head replaced by what it was imported as.
+
+        ``getattr(a, "b")`` with a literal name reads as ``a.b``.
+        """
         parts: list[str] = []
-        while isinstance(node, ast.Attribute):
-            parts.append(node.attr)
-            node = node.value
+        while True:
+            if isinstance(node, ast.Attribute):
+                parts.append(node.attr)
+                node = node.value
+                continue
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and self.names.get(node.func.id, node.func.id) in _GETATTR
+                and len(node.args) >= 2
+                and (name := _literal(node.args[1])) is not None
+            ):
+                parts.append(name)
+                node = node.args[0]
+                continue
+            break
         if not isinstance(node, ast.Name):
             return None
         parts.append(self.names.get(node.id, node.id))
@@ -202,6 +254,9 @@ class _DeviceScan:
                     self.module(alias.name, node)
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 for alias in node.names:
+                    if alias.name == "*":
+                        self.stars.add(node.module)
+                        continue
                     full = f"{node.module}.{alias.name}"
                     self.names[alias.asname or alias.name] = full
                 self.module(node.module, node)
@@ -237,6 +292,9 @@ class _DeviceScan:
                 skipped.update(id(child) for child in ast.walk(annotation))
             if isinstance(node, ast.Call):
                 skipped.add(id(node.func))
+                self.called.add(id(node.func))
+                if node.args and self.resolve(node.func) in _PROBES:
+                    skipped.add(id(node.args[0]))
             elif isinstance(node, ast.Attribute):
                 skipped.add(id(node.value))
         for node in self.nodes:
@@ -257,15 +315,42 @@ class _DeviceScan:
     def reference(self, node: ast.AST) -> None:
         """A value used without being called: it may escape anywhere."""
         resolved = self.resolve(node) or ""
-        loaders = ("importlib.import_module", "__import__")
-        if (
-            resolved in _SPAWN_FUNCTIONS
-            or resolved in _SHELL_FUNCTIONS
-            or resolved in loaders
-        ):
+        head = node
+        while isinstance(head, ast.Attribute):
+            head = head.value
+        # Only an imported name is the module; a local called ``pty`` is not.
+        imported = isinstance(head, ast.Name) and head.id in self.names
+        if self.runs(resolved) or (imported and resolved in _PROCESS_MODULES):
             self.add(node, None, f"'{resolved}' is passed around as a value")
+        elif self.starred(node):
+            self.add(node, None, "a name from a star import is passed around")
         elif self.has_pyperclip and resolved.split(".", 1)[0] == "pyperclip":
             self.pyperclip_use(node, resolved)
+
+    def runs(self, resolved: str) -> bool:
+        """Is this a function that starts a process or loads a module?"""
+        return (
+            resolved in _SPAWN_FUNCTIONS
+            or resolved in _SHELL_FUNCTIONS
+            or resolved in _LOADERS
+        )
+
+    def starred(self, node: ast.AST) -> bool:
+        """A bare name that a star import of a process module may have bound."""
+        return (
+            isinstance(node, ast.Name)
+            and node.id not in self.names
+            and any(self.runs(f"{module}.{node.id}") for module in self.stars)
+        )
+
+    def getattr_call(self, node: ast.Call) -> None:
+        """``getattr`` on a process module, computed or handed on."""
+        base = self.resolve(node.args[0]) or ""
+        if _literal(node.args[1]) is None:
+            if base in _PROCESS_MODULES:
+                self.add(node, None, f"getattr on '{base}' with a computed name")
+        elif id(node) not in self.called and self.runs(self.resolve(node) or ""):
+            self.add(node, None, "a process function is passed around as a value")
 
     def pyperclip_use(self, node: ast.AST, resolved: str) -> None:
         action = _PYPERCLIP_ACTIONS.get(resolved.removeprefix("pyperclip."))
@@ -288,8 +373,12 @@ class _DeviceScan:
     def call(self, node: ast.Call) -> None:
         callee = self.resolve(node.func) or ""
         attr = node.func.attr if isinstance(node.func, ast.Attribute) else None
-        if callee == "getattr" and len(node.args) >= 2:
+        # The callee's own name, however it was spelt.
+        if callee in _GETATTR and len(node.args) >= 2:
+            self.getattr_call(node)
             attr = _literal(node.args[1]) or attr
+        if self.starred(node.func):
+            self.add(node, None, "a call to a name from a star import")
         if attr in _TK_METHODS:
             self.add(node, _TK_METHODS[attr], f"Tk clipboard call '{attr}'")
         if attr == "call" and node.args and _literal(node.args[0]) == "clipboard":

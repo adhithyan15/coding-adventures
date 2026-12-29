@@ -48,7 +48,12 @@ exit status is unchanged; `--device-mode enforce` makes them fail.
 A computed program or module name, a shell string, `env`, and a spawn function
 passed around as a value are **UNRESOLVED**: never a clean pass, and no
 declaration covers them.
+So are a process module (`os`, `subprocess`, `asyncio`, `importlib`, `pty`,
+`shutil`) used as a bare value or given a computed `getattr` name, and names
+taken from a star import of one. Evidence is escaped and capped at 120
+characters.
 
-Limits: programs started through APIs other than `subprocess`, `os` and `asyncio`,
+Limits: programs started through APIs other than `subprocess`, `os`, `asyncio` and
+`pty.spawn`, `sys.modules[...]`,
 helper names behind wrappers such as `sudo`, and dependencies that reach devices
 themselves are not seen.
