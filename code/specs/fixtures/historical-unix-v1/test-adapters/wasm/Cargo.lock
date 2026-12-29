@@ -19,6 +19,7 @@ name = "wasm-module-encoder"
 version = "0.2.14"
 dependencies = [
  "wasm-leb128",
+ "wasm-opcodes",
  "wasm-types",
 ]
 
