@@ -131,6 +131,11 @@ fn scenario_faults_happen() {
     ));
     assert_eq!(read(&mut board, 0x18, 0, 1), Ok(bytes(&[0xAA])));
 
+    let mut board = scripted(&format!("{base}fault i2c 0 0x18 nack count=forever"));
+    for _ in 0..3 {
+        assert!(read(&mut board, 0x18, 0, 1).is_err());
+    }
+
     let mut board = scripted(&format!("{base}fault i2c 0 0x18 stuck count=forever"));
     assert_eq!(read(&mut board, 0x18, 0, 1), Err(LinkFailure::Transport));
     assert!(board.board.is_hung());
@@ -267,6 +272,8 @@ fn what_is_not_listed_is_refused_with_its_line() {
     ] {
         assert_eq!(refuse(text).line, line, "{text:?}");
     }
+    let twice = refuse("board uno-r4-wifi\ni2c 0 1 bme280 seed=1 seed=2");
+    assert_eq!(twice.reason, "\"seed\" is given twice");
     let shown = refuse("board esp32\nnonsense").to_string();
     assert_eq!(shown, "scenario line 2: unknown statement \"nonsense\"");
 }

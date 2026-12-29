@@ -256,13 +256,7 @@ impl Parsed {
             ["i2c", bus, address, kind, rest @ ..] => {
                 let (bus, address) = (byte(bus)?, byte(address)?);
                 let part = part(kind, rest)?;
-                if self
-                    .parts
-                    .iter()
-                    .any(|p| (p.bus, p.address) == (bus, address))
-                {
-                    return Err("that address already has a part".into());
-                }
+                // A second part at one address is refused when it is wired.
                 self.parts.push(I2cPart {
                     bus,
                     address,
@@ -299,11 +293,11 @@ impl Parsed {
                     .iter_mut()
                     .find(|p| (p.bus, p.address) == (bus, address))
                     .ok_or("no part is declared there")?;
-                fault(&mut part.plan, kind, rest, true, start_us)
+                fault(&mut part.plan, kind, rest, start_us)
             }
             ["fault", "gpio" | "adc", pin, kind, rest @ ..] => {
                 let pin = self.pin_number(pin)?;
-                fault(&mut self.pin(pin, line).plan, kind, rest, false, start_us)
+                fault(&mut self.pin(pin, line).plan, kind, rest, start_us)
             }
             ["board", ..] => Err("board is named once".into()),
             _ => Err(unknown("statement", &words.join(" "))),
@@ -464,13 +458,7 @@ fn analog(shape: &str, value: &str, words: &[&str]) -> Result<AnalogSource<'stat
     Ok(AnalogSource::new(shape, seed))
 }
 
-fn fault(
-    plan: &mut Plan,
-    kind: &str,
-    words: &[&str],
-    on_a_part: bool,
-    start_us: u64,
-) -> Result<(), String> {
+fn fault(plan: &mut Plan, kind: &str, words: &[&str], start_us: u64) -> Result<(), String> {
     let mut keys = Keys::new(words)?;
     let time = |word| number(word, MAX_TIME_MS).map(|ms| start_us.saturating_add(ms * 1000));
     match kind {
@@ -525,7 +513,6 @@ fn fault(
     };
     let select = match keys.take("register") {
         None => Selector::Any,
-        Some(_) if !on_a_part => return Err("a pin has no registers".into()),
         Some(word) => Selector::Register(byte(word)?),
     };
     let from = keys.number("at", 0, u32::MAX.into())? as u32;
