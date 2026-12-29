@@ -81,9 +81,18 @@ print([o["name"] for o in led["options"] if o.get("required") is True])
   per-language spellings (forever, floor division, actuator state, the
   idempotence declaration), the PWM duties, a Reading's fields and methods,
   each device's kinds, the retried set, the exchange set, the session verb
-  and the indicator-only rule for `safe="on"`. Some of these are found by a
-  phrase of the spec's prose, so rewording that phrase fails the check until
-  the checker is told the new one.
+  and the indicator-only rule for `safe="on"`.
+- **How prose is read, and what that cannot catch.** A sentence is looked for
+  only in the section that owns it (the spec is cut at that section's
+  heading, which must appear once), and it must stand there exactly once. A
+  list read out of prose must have exactly one match too. So a copy placed
+  elsewhere, or earlier in the same section, cannot stand in for a sentence
+  that changed, and rewording a checked phrase fails until the checker is
+  told the new one. What a device must not be (`not_kinds`) is listed in the
+  fixture, so removing that sentence fails as well. **Prose that contradicts
+  a checked sentence cannot be caught mechanically**: a new sentence saying
+  the opposite, in other words or without backticks, passes. Only a reader
+  catches that.
 - What it ties to BVM01: every error code, every request a host can send
   (the `any` answer class) and every run status, by name and value. To
   BVM04h: every session kind.

@@ -297,6 +297,14 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
         d["devices"], "led")["kinds"].append("Switch")),
     ("schema", "safe on allowed with a power load", lambda d: d["actuator"][
         "safe"].update(on_requires_load="power")),
+    ("spec", "the die temperature no longer excluded", lambda d: pick(
+        d["devices"], "lsm6dsox").pop("not_kinds")),
+    ("spec", "an exclusion the spec does not make", lambda d: pick(
+        d["devices"], "button").update(not_kinds=["Thermometer"])),
+    ("I11", "a device excluded from a kind it has", lambda d: pick(
+        d["devices"], "lsm6dsox").update(not_kinds=["Accelerometer"])),
+    ("I11", "a device excluded from a kind nobody has", lambda d: pick(
+        d["devices"], "lsm6dsox").update(not_kinds=["Barometer"])),
     ("schema", "a retried error that does not exist",
      lambda d: d["system"]["retry"]["retried"].append("oops")),
     ("I12", "an error field promised but not listed",
@@ -695,7 +703,10 @@ class FailsClosed(unittest.TestCase):
             "board code", "refusal", "error field",
         ):  # fmt: skip
             self.assertIn(f"spec: cannot find the {what} list", found)
-        self.assertIn("spec: cannot find open question 15 (the I2C bound)", found)
+        self.assertIn(
+            "spec: open question 15 (the I2C bound) must appear exactly once, not 0 times",
+            found,
+        )
 
     def test_an_emptied_session_spec(self) -> None:
         found = check_api.check(API, SCHEMA, SPEC, "", BVM01)
@@ -776,6 +787,120 @@ class FailsClosed(unittest.TestCase):
                 found = check_api.check(API, SCHEMA, edited, BVM04H, BVM01)
                 self.assertTrue(any(p.startswith("spec:") for p in found), found)
                 self.assertFalse(any("could not run" in p for p in found), found)
+
+    def spec_problems_after(self, edit: Callable[[str], str]) -> list[str]:
+        edited = edit(SPEC)
+        self.assertNotEqual(edited, SPEC, "the edit changed nothing")
+        found = check_api.check(API, SCHEMA, edited, BVM04H, BVM01)
+        self.assertFalse(any("could not run" in p for p in found), found)
+        return found
+
+    def test_a_decoy_cannot_stand_in_for_a_changed_sentence(self) -> None:
+        # Each lookup reads prose.  Here the real sentence is changed and an
+        # unchanged copy is planted where a first-match search would find it:
+        # before the original, inside the section that owns it.
+        def planted(heading: str, old: str, new: str) -> Callable[[str], str]:
+            def edit(spec: str) -> str:
+                self.assertEqual(spec.count(old), 1, old)
+                changed = spec.replace(old, new)
+                return changed.replace(heading + "\n", f"{heading}\n\n{old}\n", 1)
+
+            return edit
+
+        retried = (
+            "second read can cure is retried: `board_refused`, `not_ready`,\n"
+            "`malformed_reading` and `reading_out_of_range` (open question 19)"
+        )
+        exchange = (
+            "raise any of the exchange set:\n"
+            "`busy`, `unsupported_board`, `board_feature_disagreement`, `board_fault`,\n"
+            "`board_unsafe`, `link`, `internal`. They are not repeated"
+        )
+        kinds = (
+            "`bme280` is a `Thermometer`, `lsm6dsox` an `Accelerometer`, `button` a\n"
+            "`Switch`. **`lsm6dsox` is not a `Thermometer`**"
+        )
+        question = SPEC[SPEC.index("15. **The I²C operation bound.**") :]
+        question = question[: question.index("16. **")]
+        self.assertIn("plans **30 ms**", question)
+        for what, edit in (
+            ("retried", planted("### Composition", retried,
+                                retried.replace("`not_ready`,", "`not_ready`, `link`,"))),
+            ("exchange", planted("#### What an operation may raise", exchange,
+                                 exchange.replace("`link`, ", ""))),
+            ("kinds", planted("### Device, reading and kinds", kinds,
+                              kinds.replace("an `Accelerometer`", "a `Thermometer`"))),
+            ("question 15", planted("## Open questions for the owner", question,
+                                    question.replace("plans **30 ms**", "plans **90 ms**"))),
+            ("question 15, two figures", lambda spec: spec.replace(
+                "plans **30 ms**", "plans **30 ms** (some say plans **90 ms**)")),
+        ):  # fmt: skip
+            with self.subTest(what):
+                found = self.spec_problems_after(edit)
+                self.assertTrue(
+                    any("exactly once, not 2 times" in p for p in found), found
+                )
+
+    def test_a_sentence_counts_only_in_its_own_section(self) -> None:
+        # The sentence is changed where it belongs and left, word for word,
+        # somewhere else.  Presence anywhere must not be enough.
+        for old in (
+            "Both use\nthe session verb `output_state`",
+            "When the LED is not open each **raises**",
+            "verbs `device`, `read`, `set`, `output_state`,",
+            "**AWK has no declaration**",
+            "library **first sends one best-effort `RESET_VM`**",
+            "**Lua 5.3 or later**",
+            'allowed **only with `load="indicator"`**',
+            'With `load="power"` it is\n`config`',
+            "overrides the `any` row of the same code",
+            "**Anything else is `board_fault`**",
+        ):
+            with self.subTest(old=old):
+                self.assertEqual(SPEC.count(old), 1)
+                elsewhere = f"\n\n## Appendix\n\nIt used to say: {old}.\n"
+                found = self.spec_problems_after(
+                    lambda spec, old=old, more=elsewhere: (
+                        spec.replace(old, "(reworded)") + more
+                    )
+                )
+                self.assertTrue(any("exactly once, not 0" in p for p in found), found)
+                found = self.spec_problems_after(
+                    lambda spec, old=old: spec.replace(old, f"{old} ({old})")
+                )
+                self.assertTrue(any("exactly once, not 2" in p for p in found), found)
+
+    def test_a_section_that_is_gone_or_doubled(self) -> None:
+        for heading in ("#### PWM LEDs", "## Open questions for the owner"):
+            for new in ("#### Elsewhere", f"{heading}\n\ntext\n\n{heading}"):
+                with self.subTest(heading=heading, new=new):
+                    found = self.spec_problems_after(
+                        lambda spec, a=heading, b=new: spec.replace(a + "\n", b + "\n")
+                    )
+                    self.assertTrue(
+                        any("must appear exactly once" in p for p in found), found
+                    )
+
+    def test_what_a_device_must_not_be_cannot_be_dropped(self) -> None:
+        for new in ("`lsm6dsox` also measures temperature", "**`lsm6dsox` differs**"):
+            with self.subTest(new):
+                found = self.spec_problems_after(
+                    lambda spec, new=new: spec.replace(
+                        "**`lsm6dsox` is not a `Thermometer`**", new
+                    )
+                )
+                self.assertTrue(any(p.startswith("spec:") for p in found), found)
+
+    def test_a_heading_inside_a_code_fence_does_not_end_a_section(self) -> None:
+        spec = "## A\n\none\n\n```sh\n# not a heading\n```\n\ntwo\n\n## B\n\nthree\n"
+        self.assertEqual(
+            check_api.section(spec, "## A"), "one ```sh # not a heading ``` two"
+        )
+        self.assertEqual(check_api.section(spec, "## B"), "three")
+        self.assertIsNone(check_api.section(spec, "## C"))
+        self.assertIsNone(check_api.section(spec + "\n## A\n", "## A"))
+        deeper = "## A\n\none\n\n### A1\n\ntwo\n\n## B\n"
+        self.assertEqual(check_api.section(deeper, "## A"), "one ### A1 two")
 
     def test_a_table_that_appears_twice(self) -> None:
         # The second copy could say anything; reading only the first is a skip.

@@ -35,3 +35,13 @@
   controls that edit the spec as well as the fixture.
 - BME280 vectors for an all-0xFF blank block and for the zero pressure
   divisor (27 vectors).
+
+### Security (second round)
+
+- The checker's prose lookups no longer fail open. Each sentence is searched
+  for only in its owning section and must stand there exactly once; each list
+  read from prose, the device-kind sentence and owner question 15 must match
+  exactly once, so an earlier decoy cannot answer for a changed original.
+- `not_kinds` on a device records what it must not be (`lsm6dsox` is not a
+  `Thermometer`), so removing that sentence from the spec fails.
+- Every backticked word of a PWM duty cell is compared, not only the first.

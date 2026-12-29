@@ -492,6 +492,18 @@ def i11_references(doc: dict) -> Iterator[str]:
                 yield f"{path}: a rule output must be an actuator"
             if obj.get("handle", device["handles"][0]) not in device["handles"]:
                 yield f"{path}: {obj['device']} has no handle {obj['handle']!r}"
+    yield from _excluded_kinds(doc)
+
+
+def _excluded_kinds(doc: dict) -> Iterator[str]:
+    """A kind a device must not be: a real kind, and not one it also is."""
+    known = {kind["name"] for kind in doc["kinds"]}
+    for device in doc["devices"]:
+        for kind in device.get("not_kinds", []):
+            if kind not in known:
+                yield f"device {device['name']}: unknown excluded kind {kind!r}"
+            if kind in device["kinds"]:
+                yield f"device {device['name']}: is and must not be a {kind}"
 
 
 def i12_errors(doc: dict) -> Iterator[str]:
@@ -978,6 +990,35 @@ def table(spec: str, header: str) -> list[list[str]] | None:
     return rows
 
 
+def section(spec: str, heading: str) -> str | None:
+    """The text under ``heading``, as one line, up to the next heading that
+    is not deeper.  ``None`` unless the heading appears exactly once.
+
+    Prose lookups are cut to the section that owns the sentence, so the same
+    words elsewhere in the spec (an old copy, a quotation, a decoy) can
+    neither satisfy a check nor hide a changed original.  Lines inside a
+    code fence are not headings, whatever they start with.
+    """
+    lines = spec.splitlines()
+    if lines.count(heading) != 1:
+        return None
+    level = len(heading) - len(heading.lstrip("#"))
+    body: list[str] = []
+    inside = fenced = False
+    for line in lines:
+        if line.startswith("```"):
+            fenced = not fenced
+        marks = len(line) - len(line.lstrip("#"))
+        is_heading = not fenced and marks > 0 and line[marks : marks + 1] == " "
+        if line == heading:
+            inside = True
+        elif inside and is_heading and marks <= level:
+            break
+        elif inside:
+            body.append(line)
+    return " ".join(" ".join(body).split())
+
+
 def _ticked(cell: str) -> list[str]:
     return re.findall(r"`([^`]+)`", cell)
 
@@ -1261,15 +1302,36 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
     compare(
         "state access", texts(state["access"]), spelled("| Language | Actuator state |")
     )
-    flat = " ".join(spec.split())
-    for sentence in (
-        f"Both use the session verb `{state['session_verb']}`",
+
+    def part(heading: str) -> str:
+        """The owning section's text, or ``""`` (reported) when it is gone."""
+        text = section(spec, heading)
+        if text is None:
+            problems.append(f"spec: the section {heading!r} must appear exactly once")
+        return text or ""
+
+    def said_once(heading: str, sentence: str) -> None:
+        """``sentence`` must stand exactly once in the section that owns it.
+
+        Presence anywhere is not enough: a copy elsewhere would let the real
+        sentence change.  Twice in its own section is refused too, because
+        only one of the two would be the one that was read.
+        """
+        count = part(heading).count(sentence)
+        if count != 1:
+            problems.append(
+                f"spec: {heading!r} must say {sentence!r} exactly once, not {count} times"
+            )
+
+    states = "#### What an actuator's state means"
+    said_once(states, f"Both use the session verb `{state['session_verb']}`")
+    said_once(states, "When the LED is not open each **raises**")
+    said_once(
+        "## 7. Capabilities",
         f"verbs `device`, `read`, `set`, `{state['session_verb']}`,",
-        "When the LED is not open each **raises**",
-        "**AWK has no declaration**",
-    ):
-        if sentence not in flat:
-            problems.append(f"spec: no longer says {sentence!r}")
+    )
+    said_once("### Composition", "**AWK has no declaration**")
+    said_once("## 5. Errors", "library **first sends one best-effort `RESET_VM`**")
 
     # Strings that are decisions.  Each is compared with the spec's own
     # words, so a reworded fixture or a reworded spec is noticed.
@@ -1278,8 +1340,10 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         texts(doc["reading"]["floor_division"]),
         spelled("| Language | Floor division |"),
     )
-    if f"**Lua {doc['reading']['lua_needs']} or later**" not in flat:
-        problems.append("spec: the Lua version the floor division needs disagrees")
+    said_once(
+        "### Device, reading and kinds",
+        f"**Lua {doc['reading']['lua_needs']} or later**",
+    )
 
     # The forever row: ``Python `count="forever"`, Ruby `count: :forever`, ...``.
     rows = [r for r in table(spec, "| | Rule |") or [] if r[0] == "forever"]
@@ -1290,24 +1354,53 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
     }
     compare("forever spelling", texts(doc["schedule"]["forever_spelling"]), wanted)
 
-    def between(start: str, end: str) -> set[str] | None:
-        """The backticked words between two phrases of the spec's prose."""
-        found = re.search(re.escape(start) + "(.*?)" + re.escape(end), flat)
+    def only(what: str, pattern: str, text: str) -> re.Match | None:
+        """The one match of ``pattern`` in ``text``; reported unless exactly one.
+
+        Taking the first of several would read whichever copy came first and
+        ignore the rest, so a decoy placed earlier could stand in for a
+        sentence that had changed.
+        """
+        matches = list(re.finditer(pattern, text))
+        if len(matches) != 1:
+            problems.append(
+                f"spec: {what} must appear exactly once, not {len(matches)} times"
+            )
+            return None
+        return matches[0]
+
+    def between(heading: str, start: str, end: str) -> set[str] | None:
+        """The backticked words between two phrases of one section's prose."""
+        pattern = re.escape(start) + "(.*?)" + re.escape(end)
+        found = only(f"the list after {start!r}", pattern, part(heading))
         return set(_ticked(found.group(1))) if found else None
 
     compare(
         "retried kind",
         set(retry["retried"]),
-        between("second read can cure is retried:", "(open question 19)"),
+        between(
+            "### Composition",
+            "second read can cure is retried:",
+            "(open question 19)",
+        ),
     )
     compare(
         "exchange kind",
         set(doc["errors"]["exchange_raises"]),
-        between("raise any of the exchange set:", "They are not repeated"),
+        between(
+            "#### What an operation may raise",
+            "raise any of the exchange set:",
+            "They are not repeated",
+        ),
     )
 
     # ``bme280`` is a ``Thermometer``, ``lsm6dsox`` an ``Accelerometer``, ...
-    sentence = re.search(r"(`\w+` is a `\w+`,.*?)\. \*\*", flat)
+    kinds_text = part("### Device, reading and kinds")
+    sentence = only(
+        "the sentence that gives each device its kind",
+        r"(`\w+` is an? `\w+`,.*?)\. \*\*",
+        kinds_text,
+    )
     wanted = sentence and {
         f"{device} {kind}"
         for device, kind in re.findall(
@@ -1316,22 +1409,31 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
     }
     found = {f"{d['name']} {kind}" for d in doc["devices"] for kind in d["kinds"]}
     compare("device kind", found, wanted)
-    for device, kind in re.findall(r"\*\*`(\w+)` is not a `(\w+)`\*\*", spec):
-        if f"{device} {kind}" in found:
-            problems.append(f"spec: {device} must not be a {kind}")
+    # What a device must *not* be is a decision too.  The fixture lists it,
+    # so a sentence that was removed or reworded shows as a missing entry
+    # instead of a loop that ran zero times.
+    wanted = {
+        f"{device} {kind}"
+        for device, kind in re.findall(
+            r"\*\*`(\w+)` is not an? `(\w+)`\*\*", kinds_text
+        )
+    }
+    found = {
+        f"{d['name']} {kind}" for d in doc["devices"] for kind in d.get("not_kinds", [])
+    }
+    compare("excluded device kind", found, wanted)
 
     # The indicator-only rule for a safe state of "on".
     safe = doc["actuator"]["safe"]
-    for sentence in (
-        f'allowed **only with `load="{safe["on_requires_load"]}"`**',
-        f'With `load="power"` it is `{safe["on_with_power"]}`',
-    ):
-        if sentence not in flat:
-            problems.append(f"spec: no longer says {sentence!r}")
+    said_once(
+        "#### PWM LEDs", f'allowed **only with `load="{safe["on_requires_load"]}"`**'
+    )
+    said_once("#### PWM LEDs", f'With `load="power"` it is `{safe["on_with_power"]}`')
 
     # The PWM table: the duty for on, for off, and for an active-low pin.
     pwm = doc["actuator"]["pwm"]
-    cells = {r[0]: _ticked(r[2])[:1] for r in table(spec, "| | GPIO handle |") or []}
+    # Every backticked word of the cell: a second one would be a second duty.
+    cells = {r[0]: _ticked(r[2]) for r in table(spec, "| | GPIO handle |") or []}
     found = {
         f"on {pwm['on_duty']}",
         f"off {pwm['off_duty']}",
@@ -1371,8 +1473,7 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         for entry in doc["errors"]["answers"]
     }
     compare("answer class", found_rows, wanted_rows)
-    if "overrides the `any` row of the same code" not in " ".join(spec.split()):
-        problems.append("spec: section 5 no longer says a specific row overrides any")
+    said_once("#### Board codes", "overrides the `any` row of the same code")
 
     # Section 5: what each status of a run report means.
     rows = table(spec, "| Run status | Outcome | Then |")
@@ -1417,8 +1518,8 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
     compare("recovery", found_rows, wanted_rows)
 
     default = doc["errors"]["board_code_default"]
-    if f"**Anything else is `{default}`**" not in spec:
-        problems.append("spec: the board code default disagrees with section 5")
+    said_once("#### Board codes", f"**Anything else is `{default}`**")
+    said_once("#### Board codes", "**Anything else is")
 
     # Section 6: every refusal that must send nothing.
     names = {kind["name"] for kind in doc["errors"]["kinds"]}
@@ -1433,14 +1534,24 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
     compare("refusal", found_rows, wanted_rows)
 
     # Open question 15: while it is open, the bound is only a proposal.
-    question = re.search(
-        r"\n15\. \*\*The I²C operation bound\.\*\*(.*?)\n16\. ", spec, re.DOTALL
+    # The question is looked for in the owners' section only, and must be
+    # there once: an earlier copy that still said 30 would otherwise answer
+    # for a question whose figure had changed.
+    owners = section(spec, "## Open questions for the owner")
+    if owners is None:
+        problems.append("spec: the owner questions section must appear exactly once")
+    question = only(
+        "open question 15 (the I2C bound)",
+        r" 15\. \*\*The I²C operation bound\.\*\*(.*?) 16\. \*\*",
+        " " + (owners or ""),
     )
     bound = transaction["i2c_operation_bound_ms"]
-    if question is None:
-        problems.append("spec: cannot find open question 15 (the I2C bound)")
-    else:
-        planned = re.search(r"plans \*\*(\d+) ms\*\*", question.group(1))
+    if question is not None:
+        planned = only(
+            "the planned figure of question 15",
+            r"plans \*\*(\d+) ms\*\*",
+            question.group(1),
+        )
         if not isinstance(bound, dict):
             problems.append("spec: question 15 is open, so the I2C bound is a proposal")
         elif planned is None or bound["proposed"] != int(planned.group(1)):

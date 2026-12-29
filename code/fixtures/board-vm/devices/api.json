@@ -200,6 +200,7 @@
       "role": "sensor",
       "handles": ["i2c_device"],
       "kinds": ["Accelerometer"],
+      "not_kinds": ["Thermometer"],
       "options": [
         {"name": "accel_range_g", "type": "integer", "unit": "g", "required": true, "range": {"one_of": [2, 4, 8, 16]}},
         {"name": "gyro_range_dps", "type": "integer", "unit": "dps", "required": true, "range": {"one_of": [125, 250, 500, 1000, 2000]}},
