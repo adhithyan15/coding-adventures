@@ -133,7 +133,7 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         false,
         true,
-        true,
+        false,
         "GPIO / touch-capable",
     ),
     pin(
@@ -734,6 +734,21 @@ mod tests {
         assert_eq!(gpio2.label, "GPIO2/LED");
         assert!(gpio2.supports_output);
         assert_eq!(ESP32_DEVKIT_V1.onboard_led_pin, Some(2));
+    }
+
+    /// The ESP32 samples five strapping pins at reset: GPIO0, GPIO2, GPIO5,
+    /// GPIO12 (MTDI) and GPIO15 (MTDO), per the ESP32 Series Datasheet's
+    /// "Strapping Pins" section. GPIO4 is not one; the table once said it
+    /// was.
+    #[test]
+    fn boot_strap_flags_are_exactly_the_five_strapping_pins() {
+        let mut strapping: Vec<u8> = ESP32_DEVKIT_V1_DIGITAL_PINS
+            .iter()
+            .filter(|descriptor| descriptor.boot_strap)
+            .map(|descriptor| descriptor.gpio)
+            .collect();
+        strapping.sort_unstable();
+        assert_eq!(strapping, [0, 2, 5, 12, 15]);
     }
 
     #[test]
