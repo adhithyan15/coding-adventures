@@ -225,6 +225,7 @@ fn incremental_core_uses_entry_roots_and_barrier_then_reclaims_cold_object() {
     stack.0[8] = base;
     stack.0[9] = 0;
     stack.0[12] = caller_live;
+    core::hint::black_box(&stack.0);
 
     let mut global = [global_live as i64];
     let _reset = crate::global_roots::ResetOnDrop;
