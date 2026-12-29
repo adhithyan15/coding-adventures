@@ -98,8 +98,10 @@ included:
 
 - 10,000,000 units of work (a pair of values or a pairing step is one unit; so
   are 16 typed-array elements compared, or listed to find extra properties);
-- 1,000 levels of nesting, where a `Set` or `Map` level counts as two;
-- 1,000 matchers as direct members of one `Set` or `Map`;
+- 400 levels of nesting (`MAX_COMPARE_DEPTH`), where a `Set` or `Map` level
+  counts as two. The cap is sized so that a cold comparison just under it uses
+  less than half of V8's ~984 KB stack; a test checks that in a fresh process;
+- 1,000 matchers as direct members of one `Set` or `Map` (`MAX_MATCHER_MEMBERS`);
 - the call stack.
 
 A large unordered `Set` of objects, or of large typed arrays, in very different
