@@ -704,9 +704,11 @@ These are a class attribute, a method, a callback and a field of the driver
 table.
 
 - **Only the boolean `true` declares it.** The boolean `false`, or no
-  declaration, means not retried. **Any other value is `config`** when the
-  device is added, with or without `retry`: the string `"false"`, the number
-  `0` and `nil` are truthy or falsy in different ways in different
+  declaration, means not retried. **An absent field is undeclared**, and in
+  Lua that includes a field set to `nil`, which Lua cannot tell from one that
+  was never set. **Any other value is `config`** when the device is added,
+  with or without `retry`: the string `"false"`, the number `0` and (outside
+  Lua) an explicit null are truthy or falsy in different ways in different
   languages, and a declaration about what may be done twice to hardware must
   not depend on that.
 - **A driver that overrides `read` does not inherit the declaration.** It
@@ -716,7 +718,8 @@ table.
   declaration.
 - Each language package tests the values `"false"` and `0` (both `config`)
   and the subclass that overrides `read` (`retry` on it is `config`).
- **AWK has no declaration**: an AWK program's own driver is a function
+
+**AWK has no declaration**: an AWK program's own driver is a function
 its loop calls, the session schedules only the built-in drivers, and so
 `retry` never applies to it. The order after a failed read is fixed: first the
 `RESET_VM` and the [after-a-fault](#after-a-fault) handling of §5, then the

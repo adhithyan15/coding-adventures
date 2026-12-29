@@ -310,6 +310,10 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
     ("schema", "a subclass inheriting a declaration for a read it replaced",
      lambda d: d["system"]["retry"]["idempotent_declaration"].update(
          inherited_when_read_is_overridden=True)),
+    ("schema", "a nil idempotent in Lua treated as a bad value", lambda d: d["system"][
+        "retry"]["idempotent_declaration"].update(lua_nil_is="config")),
+    ("schema", "an absent idempotent treated as declared", lambda d: d["system"][
+        "retry"]["idempotent_declaration"].update(absent_means="declared")),
     ("schema", "idempotent not covering a partial read", lambda d: d["system"][
         "retry"]["idempotent_declaration"].update(covers_partial_read=False)),
     ("schema", "the packages not testing a truthy non-boolean", lambda d: d["system"][
@@ -861,6 +865,8 @@ class FailsClosed(unittest.TestCase):
             "**Only the boolean `true` declares it.**",
             "**Any other value is `config`**",
             "**includes a re-run after a partial read**",
+            "**An absent field is undeclared**",
+            "in\n  Lua that includes a field set to `nil`",
             "**A driver that overrides `read` does not inherit the declaration.**",
             "library **first sends one best-effort `RESET_VM`**",
             "**Lua 5.3 or later**",

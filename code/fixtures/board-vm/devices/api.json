@@ -421,6 +421,8 @@
         "omitted_means": false,
         "declared_by": true,
         "not_a_boolean": "config",
+        "absent_means": "undeclared",
+        "lua_nil_is": "absent",
         "covers_partial_read": true,
         "inherited_when_read_is_overridden": false,
         "packages_test": ["\"false\"", "0", "a subclass that overrides read"],

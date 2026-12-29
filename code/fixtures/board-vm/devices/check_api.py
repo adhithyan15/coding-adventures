@@ -1379,6 +1379,8 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         "### Composition", f"**Any other value is `{declaration['not_a_boolean']}`**"
     )
     said_once("### Composition", "**includes a re-run after a partial read**")
+    said_once("### Composition", "**An absent field is undeclared**")
+    said_once("### Composition", "in Lua that includes a field set to `nil`")
     said_once(
         "### Composition",
         "**A driver that overrides `read` does not inherit the declaration.**",

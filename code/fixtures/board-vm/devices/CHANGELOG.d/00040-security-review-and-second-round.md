@@ -52,3 +52,5 @@
 - Headings, tables and sentences inside a code fence (backticks or tildes)
   or an HTML comment are no longer read (`visible()`), so a hidden copy of a
   renamed section cannot pass for it.
+- An absent `idempotent` is undeclared, and in Lua a field set to `nil` is
+  absent (`absent_means`, `lua_nil_is`).
