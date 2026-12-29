@@ -402,6 +402,16 @@ test) that runs two modules in turn. Giving a live session a way to hand a
 handle across an upload is a protocol change, and is left to a later
 specification.
 
+**A resumed run refused before it starts.** `run_module_slice` validates
+the module on every slice, resumes included. A new run that fails
+validation never started, and its refusal changes nothing. A *resumed* run
+that fails it (the board's capabilities changed under a paused background
+run, or a different module was passed in with the cursor) is over: it can
+never run on, so nothing owns what it holds. It is released like a fault and
+its cursor discarded, and the error is the validation failure, or
+`CleanupFailed` if the release fails. This holds for any user of the
+`Runtime`, not only the device.
+
 **Preconditions for ever removing the run-time stack depth checks.** All of
 them, each with its own test, and with array accesses still bounds-checked or
 proven in bounds:
@@ -480,6 +490,24 @@ never the open's own error, so the run faults, releases the rest and the
 host learns that the board needed the hook. (The open's own error, when the
 undoing succeeded, is returned unchanged.)
 
+**A second open of a live pin or bus.** Each handle records the pin or bus
+number it was opened on. An open of a kind (GPIO, I²C, SPI, UART, CAN) on a
+pin or bus that an open handle of the same kind already holds is refused
+with `ResourceBusy` before the HAL is called. On the ports a token is the pin
+or bus number, so a second open that reached the HAL and failed would
+release the first handle's pin as it undid itself, and one that succeeded
+would alias the first (closing either would undrive both). A pin held by a
+handle of a different kind (a GPIO pin that is also a bus's line) is the
+HAL's to refuse, as before. Sockets carry no number and are not checked.
+
+**The SPI chip select.** `spi.transfer` names its chip-select pin per call,
+with no handle of its own; the port drives it for the transfer and records
+it, so the bus's close (or the fault-stop hook) undrives it. The pin must be
+free: one of the bus's own lines (on the Uno R4, D11, D12 or D13) is refused
+by the board with `ResourceBusy`, and a pin an open GPIO handle holds is
+refused by the runtime with `ResourceBusy` before the HAL is called, since
+the bus's close would otherwise undrive a pin the program still holds.
+
 Releasing something the HAL never opened or drove returns `Ok`: a pin never
 driven, a bus never opened, a feature the board does not offer. The runtime
 records an output before the call that drives it, so it releases things
@@ -510,6 +538,7 @@ program ends" and extends it to what has no handle.
 | Event | Release |
 | --- | --- |
 | Any run-time fault, on any run path | Everything, inside the runtime, before the error is returned; the run's cursor is discarded. Keep does not apply |
+| A resumed run refused by validation | Everything, as for a fault ("A resumed run refused before it starts"). A new run refused by validation started nothing and releases nothing |
 | `STOP`, `RESET_VM`, `PROGRAM_BEGIN`, a reset-flagged `RUN` | Everything, as today, now complete |
 | A foreground run ends with `BudgetExceeded` | Everything. The run is over: its cursor is gone and it cannot be resumed, so nothing owns its outputs. Keep does not apply |
 | A paused background run is discarded for any reason other than its own resume (a new foreground `RUN`, `STORE_PROGRAM`, anything that drops its cursor) | Everything, before the new run's entry-depth check or the store proceeds. Keep does not apply. If the release fails, the `RUN` or `STORE_PROGRAM` is refused with `BoardFault` |

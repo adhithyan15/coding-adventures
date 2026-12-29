@@ -81,6 +81,8 @@ struct PinHal {
     releases: u32,
     /// Calls the HAL could not attribute to anything it handed out.
     misuse: BTreeSet<u32>,
+    /// What `capabilities()` answers instead of the full set, if set.
+    capabilities: Option<CapabilitySet>,
 }
 
 impl PinHal {
@@ -154,6 +156,9 @@ impl BoardHal for PinHal {
     const PIN_COUNT: u16 = 40;
 
     fn capabilities(&self) -> CapabilitySet {
+        if let Some(capabilities) = self.capabilities {
+            return capabilities;
+        }
         CapabilitySet::blink_mvp()
             .with_pwm()
             .with_dac()
@@ -560,9 +565,9 @@ fn generated_programs_are_released_by_every_ending() {
             .map(|_| STEPS[rng.below(STEPS.len() as u64) as usize])
             .collect();
         let tail = [Tail::Halt, Tail::Spin, Tail::TypeFault][rng.below(3) as usize];
-        // A step repeated reopens a handle into the same local, leaving the
-        // first open with no reference: the release must close it all the
-        // same.
+        // A step repeated opens the same pin or bus again: the runtime
+        // refuses that with ResourceBusy before the HAL hears of it, and the
+        // fault releases the first open.
         let label = format!("case {case} seed {seed:#x} {steps:?} {tail:?}");
         cases += sweep(&program(&steps, tail), &label);
     }
@@ -617,4 +622,142 @@ fn a_halt_with_keep_keeps_everything_recorded_until_the_host_releases() {
     vm.release_all().unwrap();
     assert_released(&vm, "after release_all");
     assert_eq!(vm.hal().releases, 8);
+}
+
+/// BVM22, "A second open of a live pin or bus": refused with
+/// `ResourceBusy` before the HAL is called, so a failing second open can
+/// never release the first handle's pin. That holds across runs (a handle a
+/// halt kept) as well as within one. Another pin or bus opens; the same one
+/// opens again once the first is closed or released.
+#[test]
+fn a_second_open_of_a_live_pin_or_bus_is_refused_before_the_hal() {
+    let opens: [(&str, Vec<Op>); 5] = [
+        ("gpio", vec![Op::PushU8(1), call(CAP_GPIO_OPEN)]),
+        ("i2c", vec![call(CAP_I2C_OPEN)]),
+        ("spi", vec![call(CAP_SPI_OPEN)]),
+        ("uart", vec![call(CAP_UART_OPEN)]),
+        ("can", vec![call(CAP_CAN_OPEN)]),
+    ];
+    let keep = RunEnd {
+        background: false,
+        keep: true,
+    };
+    for (name, open) in opens {
+        let open_on = |resource: u16| {
+            let mut ops = vec![Op::PushU16(resource)];
+            ops.extend(open.iter().copied());
+            ops
+        };
+        let run = |vm: &mut Vm, ops: &[Op], end: RunEnd| {
+            vm.run_code_slice(&assemble(ops), &mut RunCursor::new(), 100, end)
+        };
+        // The same resource twice in one run: the second open is refused at
+        // its own offset, the HAL saw one open, and the fault released it.
+        let mut ops = open_on(2);
+        ops.push(Op::LocalSet(0));
+        ops.extend(open_on(2));
+        let call_at = assemble(&ops).len() - assemble(&ops[ops.len() - 1..]).len();
+        ops.push(Op::Halt);
+        let mut vm = Vm::new(PinHal::default());
+        let error = run(&mut vm, &ops, RunEnd::FOREGROUND).unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::ResourceBusy, "{name}");
+        assert_eq!(error.ip, call_at, "{name}: the second open's offset");
+        assert_eq!(vm.hal().calls, 2, "{name}: one open and its release");
+        assert_released(&vm, name);
+
+        // Across runs: a halt with keep holds it; the next run's open of the
+        // same resource is refused without a HAL call, another one opens.
+        let mut vm = Vm::new(PinHal::default());
+        let mut first = open_on(2);
+        first.extend([Op::LocalSet(0), Op::Halt]);
+        run(&mut vm, &first, keep).unwrap();
+        let calls = vm.hal().calls;
+        let error = run(&mut vm, &first, keep).unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::ResourceBusy, "{name}");
+        assert_eq!(vm.hal().calls, calls + 1, "{name}: only the release");
+        assert_released(&vm, name);
+        let mut other = open_on(3);
+        other.extend([Op::LocalSet(0), Op::Halt]);
+        run(&mut vm, &first, keep).unwrap();
+        assert_eq!(
+            run(&mut vm, &other, keep).unwrap().status,
+            RunStatus::Halted
+        );
+        // Released, the same resource opens again.
+        vm.release_all().unwrap();
+        assert_eq!(
+            run(&mut vm, &first, keep).unwrap().status,
+            RunStatus::Halted
+        );
+    }
+    // A GPIO handle the program closed frees its pin within the run.
+    let mut ops = vec![Op::PushU16(2), Op::PushU8(1), call(CAP_GPIO_OPEN)];
+    ops.push(call(CAP_GPIO_CLOSE));
+    ops.extend([Op::PushU16(2), Op::PushU8(1), call(CAP_GPIO_OPEN), Op::Halt]);
+    let mut vm = Vm::new(PinHal::default());
+    let report = vm
+        .run_code_slice(
+            &assemble(&ops),
+            &mut RunCursor::new(),
+            100,
+            RunEnd::FOREGROUND,
+        )
+        .unwrap();
+    assert_eq!(report.status, RunStatus::Halted);
+}
+
+/// A paused background run whose resume fails validation (the board's
+/// capabilities changed under it) is over, so it is released like a fault
+/// and its cursor reset; a new run that fails validation changes nothing.
+#[test]
+fn a_resume_refused_by_validation_releases_the_paused_run() {
+    use board_vm_ir::{parse_module, MODULE_MAGIC, MODULE_VERSION};
+    let code = program(&[Step::Gpio, Step::Pwm], Tail::Spin);
+    let mut bytes = MODULE_MAGIC.to_vec();
+    bytes.extend([MODULE_VERSION, 0, 8, 0, code.len() as u8]);
+    bytes.extend_from_slice(&code);
+    bytes.push(0);
+    let module = parse_module(&bytes).unwrap();
+    let background = RunEnd {
+        background: true,
+        keep: false,
+    };
+    let mut vm = Vm::new(PinHal::default());
+    let mut cursor = RunCursor::new();
+    let report = vm
+        .run_module_slice(&module, &mut cursor, 40, background)
+        .unwrap();
+    assert_eq!(report.status, RunStatus::BudgetExceeded);
+    assert!(vm.holds_resources() && !vm.hal().is_safe());
+    // The board no longer offers GPIO: the resume is refused and released.
+    vm.hal_mut().capabilities = Some(CapabilitySet::empty());
+    let error = vm
+        .run_module_slice(&module, &mut cursor, 40, background)
+        .unwrap_err();
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+    assert_eq!(cursor, RunCursor::new(), "the refused resume is over");
+    assert_released(&vm, "refused resume");
+    // A fresh run refused by validation leaves a kept state alone.
+    vm.hal_mut().capabilities = None;
+    let keep = RunEnd {
+        background: false,
+        keep: true,
+    };
+    let held = assemble(&[
+        Op::PushU16(2),
+        Op::PushU8(1),
+        call(CAP_GPIO_OPEN),
+        Op::LocalSet(0),
+        Op::Halt,
+    ]);
+    vm.run_code_slice(&held, &mut RunCursor::new(), 10, keep)
+        .unwrap();
+    vm.hal_mut().capabilities = Some(CapabilitySet::empty());
+    let releases = vm.hal().releases;
+    let error = vm
+        .run_module_slice(&module, &mut RunCursor::new(), 40, keep)
+        .unwrap_err();
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+    assert_eq!(vm.hal().releases, releases, "a refused new run released");
+    assert!(vm.holds_resources());
 }

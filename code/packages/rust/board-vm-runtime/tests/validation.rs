@@ -689,7 +689,10 @@ fn module_slice_revalidates_and_resumes_with_each_requested_budget() {
         runtime.run_module_slice(&invalid, &mut cursor, 1, RunEnd::BACKGROUND),
         RuntimeErrorKind::ValidationFailed,
     );
-    assert_eq!(cursor.ip, 3);
+    // The cursor was not fresh, so the refused resume ended the run: its
+    // cursor is reset and nothing can resume past the refusal (BVM22, "A
+    // resumed run refused before it starts").
+    assert_eq!(cursor, RunCursor::default());
 }
 
 #[test]

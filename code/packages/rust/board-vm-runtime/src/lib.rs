@@ -576,6 +576,10 @@ struct HandleSlot {
     generation: u8,
     kind: HandleKind,
     token: u32,
+    /// The pin or bus number the program opened (0 for a socket). Two open
+    /// handles of one kind never name the same one: see
+    /// [`Runtime::free_slot_for`].
+    resource: u16,
     open: bool,
 }
 
@@ -585,6 +589,7 @@ impl HandleSlot {
         generation: 0,
         kind: HandleKind::Empty,
         token: 0,
+        resource: 0,
         open: false,
     };
 }
@@ -1007,10 +1012,21 @@ where
         end: RunEnd,
     ) -> Result<RunReport, RuntimeError> {
         self.ensure_cleanup_complete()?;
-        validate(module, self.hal.capabilities(), MAX_STACK as u8).map_err(|_| RuntimeError {
-            ip: 0,
-            kind: RuntimeErrorKind::ValidationFailed,
-        })?;
+        if validate(module, self.hal.capabilities(), MAX_STACK as u8).is_err() {
+            let refused = RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::ValidationFailed,
+            };
+            // A new run that fails validation never started: nothing to
+            // release, and the refusal changes nothing. A *resumed* run that
+            // fails it (the board's capabilities changed under a paused
+            // background run) is over: it can never run on, so nothing owns
+            // what it holds, and it is released like a fault.
+            if is_fresh(cursor) {
+                return Err(refused);
+            }
+            return self.finish(Err(refused), cursor, end);
+        }
         self.start(
             module.code,
             module.const_pool,
@@ -1444,12 +1460,12 @@ where
             CAP_GPIO_OPEN => {
                 let mode = self.pop_gpio_mode(ip)?;
                 let pin = self.pop_u16(ip)?;
-                let slot = self.free_handle_slot(ip)?;
+                let slot = self.free_slot_for(HandleKind::Gpio, pin, ip)?;
                 let token = self.hal.gpio_open(pin, mode).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(slot, HandleKind::Gpio, token);
+                let handle = self.alloc_handle(slot, HandleKind::Gpio, token, pin);
                 self.push_slot(Slot::Handle(handle), ip)
             }
             CAP_GPIO_WRITE => {
@@ -1556,12 +1572,12 @@ where
             }
             CAP_I2C_OPEN => {
                 let bus = self.pop_u16(ip)?;
-                let slot = self.free_handle_slot(ip)?;
+                let slot = self.free_slot_for(HandleKind::I2c, bus, ip)?;
                 let token = self.hal.i2c_open(bus).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(slot, HandleKind::I2c, token);
+                let handle = self.alloc_handle(slot, HandleKind::I2c, token, bus);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_I2C_WRITE_U8 => {
@@ -1644,12 +1660,12 @@ where
             }
             CAP_SPI_OPEN => {
                 let bus = self.pop_u16(ip)?;
-                let slot = self.free_handle_slot(ip)?;
+                let slot = self.free_slot_for(HandleKind::Spi, bus, ip)?;
                 let token = self.hal.spi_open(bus).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(slot, HandleKind::Spi, token);
+                let handle = self.alloc_handle(slot, HandleKind::Spi, token, bus);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_SPI_TRANSFER => {
@@ -1664,6 +1680,15 @@ where
                 let cs_pin = self.pop_u16(ip)?;
                 let handle = self.pop_handle(ip)?;
                 let token = self.handle_token(handle, HandleKind::Spi, ip)?;
+                // The chip select has no handle; the bus's close undrives
+                // it. A pin a GPIO handle holds would be undriven under that
+                // handle, so it is refused (BVM22, "The SPI chip select").
+                if self.holds(HandleKind::Gpio, cs_pin) {
+                    return Err(RuntimeError {
+                        ip,
+                        kind: RuntimeErrorKind::ResourceBusy,
+                    });
+                }
                 let bytes = self
                     .hal
                     .spi_transfer(token, cs_pin, write_bytes.as_slice(), read_len)
@@ -1675,12 +1700,12 @@ where
             }
             CAP_UART_OPEN => {
                 let bus = self.pop_u16(ip)?;
-                let slot = self.free_handle_slot(ip)?;
+                let slot = self.free_slot_for(HandleKind::Uart, bus, ip)?;
                 let token = self.hal.uart_open(bus).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(slot, HandleKind::Uart, token);
+                let handle = self.alloc_handle(slot, HandleKind::Uart, token, bus);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_UART_WRITE => {
@@ -1705,12 +1730,12 @@ where
             }
             CAP_CAN_OPEN => {
                 let bus = self.pop_u16(ip)?;
-                let slot = self.free_handle_slot(ip)?;
+                let slot = self.free_slot_for(HandleKind::Can, bus, ip)?;
                 let token = self.hal.can_open(bus).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(slot, HandleKind::Can, token);
+                let handle = self.alloc_handle(slot, HandleKind::Can, token, bus);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_CAN_WRITE => {
@@ -1808,7 +1833,7 @@ where
                         ip,
                         kind: hal_error_kind(err),
                     })?;
-                let handle = self.alloc_handle(slot, HandleKind::NetworkTcp, token);
+                let handle = self.alloc_handle(slot, HandleKind::NetworkTcp, token, 0);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_NETWORK_TCP_WRITE => {
@@ -1881,7 +1906,7 @@ where
                         ip,
                         kind: hal_error_kind(err),
                     })?;
-                let handle = self.alloc_handle(slot, HandleKind::NetworkUdp, token);
+                let handle = self.alloc_handle(slot, HandleKind::NetworkUdp, token, 0);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_NETWORK_UDP_WRITE => {
@@ -2446,7 +2471,42 @@ where
             })
     }
 
-    fn alloc_handle(&mut self, index: u8, kind: HandleKind, token: u32) -> Handle {
+    /// A free slot for a handle of `kind` on pin or bus `resource`, or
+    /// `ResourceBusy` if a handle of that kind on that resource is already
+    /// open (BVM22, "A second open of a live pin or bus"). Checked before the
+    /// HAL is asked: on the ports a token is the pin or bus number, so a
+    /// second open that failed would release the first handle's pin as it
+    /// cleaned up after itself, and a second that succeeded would alias the
+    /// first (closing either undrives both). One pass finds both answers.
+    fn free_slot_for(
+        &self,
+        kind: HandleKind,
+        resource: u16,
+        ip: usize,
+    ) -> Result<u8, RuntimeError> {
+        let busy = RuntimeError {
+            ip,
+            kind: RuntimeErrorKind::ResourceBusy,
+        };
+        let mut free = None;
+        for (index, slot) in self.handles.iter().take(u8::MAX as usize).enumerate() {
+            if !slot.open {
+                free = free.or(Some(index as u8));
+            } else if slot.kind == kind && slot.resource == resource {
+                return Err(busy);
+            }
+        }
+        free.ok_or(busy)
+    }
+
+    /// Whether an open handle of `kind` holds pin or bus `resource`.
+    fn holds(&self, kind: HandleKind, resource: u16) -> bool {
+        self.handles
+            .iter()
+            .any(|slot| slot.open && slot.kind == kind && slot.resource == resource)
+    }
+
+    fn alloc_handle(&mut self, index: u8, kind: HandleKind, token: u32, resource: u16) -> Handle {
         // `free_handle_slot` returns only an in-range, currently vacant index.
         // The VM holds `&mut self` throughout the HAL open and this insertion,
         // so no second allocation can consume the selected slot.
@@ -2454,6 +2514,7 @@ where
         slot.generation = slot.generation.wrapping_add(1).max(1);
         slot.kind = kind;
         slot.token = token;
+        slot.resource = resource;
         slot.open = true;
         Handle {
             index,
@@ -2500,6 +2561,7 @@ where
         slot.open = false;
         slot.kind = HandleKind::Empty;
         slot.token = 0;
+        slot.resource = 0;
         // `Handle` is `Copy`, so Dup/Over may leave aliases on the active
         // stack. Tombstone the exact generation before this slot can be reused.
         // Locals hold copies too (`LOCAL_SET`), so they are tombstoned as
@@ -4023,7 +4085,7 @@ mod tests {
                         continue;
                     }
                     let token = 100 + index as u32;
-                    let handle = runtime.alloc_handle(index as u8, kind, token);
+                    let handle = runtime.alloc_handle(index as u8, kind, token, 0);
                     handles[index] = Some(handle);
                     let close_kind = match kind {
                         HandleKind::Gpio => Some(CloseKind::Gpio),
@@ -4114,7 +4176,7 @@ mod tests {
     #[test]
     fn reset_generation_advances_once_across_persistent_close_failures() {
         let mut runtime: Runtime<FakeHal, 2, 1> = Runtime::new(FakeHal::new());
-        let handle = runtime.alloc_handle(0, HandleKind::Gpio, 13);
+        let handle = runtime.alloc_handle(0, HandleKind::Gpio, 13, 0);
         let mut quarantined_generation = None;
         for _ in 0..300 {
             runtime
@@ -4216,7 +4278,7 @@ mod tests {
     fn dns_operation_error_wins_over_simultaneous_close_error_without_losing_token() {
         for fail_write in [true, false] {
             let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
-            let handle = runtime.alloc_handle(0, HandleKind::Gpio, 13);
+            let handle = runtime.alloc_handle(0, HandleKind::Gpio, 13, 0);
             if fail_write {
                 runtime.hal_mut().udp_write_failures_remaining = 1;
             } else {
@@ -4283,7 +4345,7 @@ mod tests {
             for index in 0..expected {
                 let slot = runtime.free_handle_slot(0).unwrap();
                 assert_eq!(slot as usize, index);
-                runtime.alloc_handle(slot, HandleKind::I2c, index as u32);
+                runtime.alloc_handle(slot, HandleKind::I2c, index as u32, 0);
             }
             assert_eq!(runtime.open_handle_count() as usize, expected);
             assert_eq!(
@@ -4549,7 +4611,10 @@ mod tests {
                 kind: RuntimeErrorKind::ValidationFailed,
             })
         );
-        assert_eq!(cursor.ip, 65_518);
+        // A resumed run that fails validation is over: its cursor is reset
+        // and what it held released (here, nothing), so it cannot be
+        // resumed into the bad branch.
+        assert_eq!(cursor, RunCursor::new());
         assert_eq!(runtime.hal().events, vec![]);
 
         let mut legal_16_bit_module_code = vec![0x01; 32_755];
@@ -4576,7 +4641,7 @@ mod tests {
                 kind: RuntimeErrorKind::ValidationFailed,
             })
         );
-        assert_eq!(narrow_cursor.ip, 32_753);
+        assert_eq!(narrow_cursor, RunCursor::new());
         assert_eq!(runtime.hal().events, vec![]);
     }
 
@@ -5019,10 +5084,10 @@ mod tests {
     #[test]
     fn fault_stop_and_abandon_reports_sockets_and_forgets_pins() {
         let mut runtime: Runtime<FakeHal, 4, 4> = Runtime::new(FakeHal::new());
-        let gpio = runtime.alloc_handle(0, HandleKind::Gpio, 2);
-        runtime.alloc_handle(1, HandleKind::NetworkTcp, 20);
-        runtime.alloc_handle(2, HandleKind::NetworkTcp, 21);
-        runtime.alloc_handle(3, HandleKind::NetworkUdp, 30);
+        let gpio = runtime.alloc_handle(0, HandleKind::Gpio, 2, 0);
+        runtime.alloc_handle(1, HandleKind::NetworkTcp, 20, 0);
+        runtime.alloc_handle(2, HandleKind::NetworkTcp, 21, 0);
+        runtime.alloc_handle(3, HandleKind::NetworkUdp, 30, 0);
         runtime.pending_dns_udp = Some(31);
         runtime.pwm_driven.insert(9);
         runtime.dac_driven.insert(15);
@@ -5932,6 +5997,78 @@ mod tests {
         );
     }
 
+    /// BVM22, "The SPI chip select": a chip-select pin an open GPIO handle
+    /// holds is refused with `ResourceBusy` before the HAL is asked (the
+    /// bus's close would undrive it under the handle); a free pin, or one
+    /// whose GPIO handle was closed, reaches the HAL.
+    #[test]
+    fn spi_transfer_refuses_a_chip_select_a_gpio_handle_holds() {
+        let program = |cs: u16, close_first: bool| {
+            let mut ops = vec![
+                Op::PushU16(10),
+                Op::PushU8(1),
+                Op::CallU16(CAP_GPIO_OPEN),
+                Op::LocalSet(0),
+                Op::PushU16(0),
+                Op::CallU16(CAP_SPI_OPEN),
+                Op::LocalSet(1),
+            ];
+            if close_first {
+                ops.extend([Op::LocalGet(0), Op::CallU16(CAP_GPIO_CLOSE)]);
+            }
+            ops.extend([
+                Op::LocalGet(1),
+                Op::PushU16(cs),
+                Op::PushBytes { offset: 0, len: 1 },
+                Op::PushU8(1),
+                Op::CallU16(CAP_SPI_TRANSFER),
+                Op::Halt,
+            ]);
+            let mut code = Vec::new();
+            for op in ops {
+                let mut buffer = [0u8; 8];
+                let len = board_vm_ir::encode_op(op, &mut buffer).unwrap();
+                code.extend_from_slice(&buffer[..len]);
+            }
+            code
+        };
+        let transfers = |runtime: &Runtime<FakeHal, 8, 4>| {
+            runtime
+                .hal()
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::SpiTransfer(..)))
+                .count()
+        };
+        // Pin 0 is the SPI handle's own bus number: only a GPIO handle's pin
+        // counts.
+        for (cs, close_first, refused) in [
+            (10, false, true),
+            (9, false, false),
+            (0, false, false),
+            (10, true, false),
+        ] {
+            let code = program(cs, close_first);
+            let module = Module {
+                flags: 0,
+                max_stack: 8,
+                code: &code,
+                const_pool: &[0x9f],
+            };
+            let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+            let result = runtime.run_module(&module, 100);
+            if refused {
+                let error = result.unwrap_err();
+                assert_eq!(error.kind, RuntimeErrorKind::ResourceBusy, "cs {cs}");
+                assert_eq!(transfers(&runtime), 0, "cs {cs}: the HAL was asked");
+            } else {
+                assert_eq!(result.unwrap().status, RunStatus::Halted, "cs {cs}");
+                assert_eq!(transfers(&runtime), 1, "cs {cs}");
+            }
+            assert!(!runtime.holds_resources(), "cs {cs}");
+        }
+    }
+
     #[test]
     fn i2c_write_u8_dispatches_handle_address_and_byte() {
         let mut runtime: Runtime<FakeHal, 4, 2> = Runtime::new(FakeHal::new());
@@ -6100,12 +6237,14 @@ mod tests {
                     generation,
                     kind: HandleKind::Gpio,
                     token: 13,
+                    resource: 13,
                     open: true,
                 };
                 runtime.handles[1] = HandleSlot {
                     generation: 211,
                     kind: HandleKind::I2c,
                     token: 27,
+                    resource: 27,
                     open: true,
                 };
                 runtime.stack_len = ACTIVE;
@@ -6616,13 +6755,13 @@ mod tests {
             ip: 5,
             kind: RuntimeErrorKind::HandleNotFound,
         });
-        let first = runtime.alloc_handle(0, HandleKind::Gpio, 13);
+        let first = runtime.alloc_handle(0, HandleKind::Gpio, 13, 0);
         assert_eq!(runtime.close_handle(first, 5), Ok(()));
         assert_eq!(runtime.close_handle(first, 5), refused);
 
         // The slot is opened again: a new generation, which the stale
         // handle does not name.
-        let second = runtime.alloc_handle(0, HandleKind::Gpio, 14);
+        let second = runtime.alloc_handle(0, HandleKind::Gpio, 14, 0);
         assert_eq!(second.index, first.index);
         assert_ne!(second.generation, first.generation);
         assert_eq!(runtime.close_handle(first, 5), refused);

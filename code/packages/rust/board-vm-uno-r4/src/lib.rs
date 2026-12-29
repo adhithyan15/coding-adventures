@@ -1468,6 +1468,16 @@ where
     ) -> Result<ByteBuffer, HalError> {
         let bus = normalize_spi_token(self.variant, token)?;
         let cs_pin = normalize_gpio_pin(cs_pin, GpioMode::Output)?;
+        // The chip select must not be one of the bus's own lines: driving
+        // it as a GPIO would fight the controller, and the bus's close
+        // would release it twice (BVM22, "The SPI chip select").
+        if spi_buses(self.variant)
+            .iter()
+            .filter(|d| d.bus == bus)
+            .any(|d| [d.copi_pin, d.cipo_pin, d.sck_pin].contains(&cs_pin))
+        {
+            return Err(HalError::ResourceBusy);
+        }
         self.backend
             .transfer_spi(bus, cs_pin, write_bytes, read_len)
     }
@@ -3709,6 +3719,29 @@ mod tests {
             board.spi_transfer(0, 99, &[0x9f], 3),
             Err(HalError::InvalidPin)
         );
+    }
+
+    /// BVM22, "The SPI chip select": the bus's own lines (D11 COPI, D12
+    /// CIPO, D13 SCK) are refused as a chip select before the backend is
+    /// asked; D10, the conventional one, and any other header pin with an
+    /// output mode pass.
+    #[test]
+    fn spi_transfer_refuses_a_chip_select_on_the_bus_lines() {
+        for variant in [UnoR4Board::wifi, UnoR4Board::minima] {
+            let mut board = variant(FakeBackend::new());
+            for line in [11, 12, 13] {
+                assert_eq!(
+                    board.spi_transfer(0, line, &[0x9f], 3),
+                    Err(HalError::ResourceBusy),
+                    "D{line}"
+                );
+            }
+            assert_eq!(board.backend().events, vec![]);
+            for free in [10, 9, 2] {
+                board.spi_transfer(0, free, &[0x9f], 3).unwrap();
+            }
+            assert_eq!(board.backend().events.len(), 3);
+        }
     }
 
     #[test]
