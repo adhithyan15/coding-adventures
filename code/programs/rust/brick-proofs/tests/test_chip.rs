@@ -244,7 +244,11 @@ fn two_bricks_with_one_module_name_cannot_be_registered_together() {
 #[test]
 fn the_registered_modules_are_the_bricks_own() {
     let m = registered_modules(&bricks());
-    assert_eq!(m.len(), 2);
+    assert_eq!(
+        m.len(),
+        12,
+        "two modules each for gpio, input-sync, port-latch and ripple-adder, four for vga-timing"
+    );
     assert!(m.iter().any(|(n, _)| n == "ripple_adder_w4"));
     // and are what the chip's instance form digests to
     let chip = digests(chip_instance());

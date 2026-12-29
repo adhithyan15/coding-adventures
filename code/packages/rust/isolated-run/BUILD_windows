@@ -1,0 +1,2 @@
+cargo test --locked -p isolated-run -- --nocapture
+cargo clippy --locked -p isolated-run --all-targets -- -D warnings

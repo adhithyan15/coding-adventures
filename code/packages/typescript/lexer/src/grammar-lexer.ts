@@ -63,9 +63,11 @@ import type {
 import { MAX_REGION_FRAMES, REGION_BRACKETS } from "@coding-adventures/grammar-tools";
 
 import type { Token, Trivia } from "./token.js";
-import { TOKEN_CONTEXT_KEYWORD } from "./token.js";
+import { TOKEN_CONTEXT_KEYWORD, TOKEN_PRECEDED_BY_NEWLINE, TOKEN_PRECEDED_BY_SPACE } from "./token.js";
 import { LexerError } from "./tokenizer.js";
 import { PersistentStack } from "./persistent-stack.js";
+
+const TOKEN_GAP_FLAGS = TOKEN_PRECEDED_BY_SPACE | TOKEN_PRECEDED_BY_NEWLINE;
 
 // ---------------------------------------------------------------------------
 // Compiled Pattern
@@ -234,6 +236,7 @@ export interface LexerSnapshot {
   readonly lastEmittedToken: Token | null;
   readonly bracketDepths: Readonly<{ paren: number; bracket: number; brace: number }>;
   readonly pendingTrivia: readonly Trivia[];
+  readonly pendingGapFlags?: number;
   readonly nextTokenIndex: number;
   readonly emittedCount: number;
   /**
@@ -276,6 +279,7 @@ class FrozenLexerSnapshot implements LexerSnapshot {
   readonly lastEmittedToken: Token | null;
   readonly bracketDepths: Readonly<{ paren: number; bracket: number; brace: number }>;
   readonly pendingTrivia: readonly Trivia[];
+  readonly pendingGapFlags: number;
   readonly nextTokenIndex: number;
   readonly emittedCount: number;
   readonly stoppedAtLexError: boolean;
@@ -290,6 +294,7 @@ class FrozenLexerSnapshot implements LexerSnapshot {
     this.lastEmittedToken = fields.lastEmittedToken;
     this.bracketDepths = fields.bracketDepths;
     this.pendingTrivia = fields.pendingTrivia;
+    this.pendingGapFlags = fields.pendingGapFlags ?? 0;
     this.nextTokenIndex = fields.nextTokenIndex;
     this.emittedCount = fields.emittedCount;
     this.stoppedAtLexError = fields.stoppedAtLexError;
@@ -405,6 +410,8 @@ export type OnTokenCallback = (token: Token, ctx: LexerContext) => void;
 
 export interface GrammarLexerOptions {
   readonly preserveSourceInfo?: boolean;
+  /** Record F11 leading whitespace and line-terminator flags on matched tokens. */
+  readonly preserveTokenGaps?: boolean;
   /** Maximum number of emitted tokens, including EOF. */
   readonly maxTokens?: number;
 }
@@ -879,11 +886,17 @@ export class GrammarLexer {
   /** Whether token/trivia source metadata should be preserved. */
   private readonly _preserveSourceInfo: boolean;
 
+  /** Whether to record trivia for grammar token-adjacency predicates. */
+  private readonly _preserveTokenGaps: boolean;
+
   /** Hard output bound checked before every token emission. */
   private readonly _maxTokens: number;
 
   /** Trivia collected since the previous emitted token. */
   private _pendingTrivia: Trivia[] = [];
+
+  /** Gap before the next matched source token, even without full source info. */
+  private _pendingGapFlags = 0;
 
   /** Sequential token index assigned in emission order. */
   private _nextTokenIndex: number = 0;
@@ -915,6 +928,7 @@ export class GrammarLexer {
   constructor(source: string, grammar: TokenGrammar, options?: GrammarLexerOptions) {
     this._grammar = grammar;
     this._preserveSourceInfo = options?.preserveSourceInfo === true;
+    this._preserveTokenGaps = options?.preserveTokenGaps === true;
     const maxTokens = options?.maxTokens ?? Number.POSITIVE_INFINITY;
     if (maxTokens !== Number.POSITIVE_INFINITY &&
         (!Number.isSafeInteger(maxTokens) || maxTokens < 1)) {
@@ -1175,6 +1189,7 @@ export class GrammarLexer {
     this._skipEnabled = true;
     this._regionFrames = [];
     this._pendingTrivia = [];
+    this._pendingGapFlags = 0;
     this._nextTokenIndex = 0;
 
     // Stage 2: Core tokenization.
@@ -1267,6 +1282,7 @@ export class GrammarLexer {
       pendingTrivia: this._pendingTrivia.length === 0
         ? NO_TRIVIA
         : Object.freeze([...this._pendingTrivia]),
+      pendingGapFlags: this._pendingGapFlags,
       nextTokenIndex: this._nextTokenIndex,
       emittedCount: this._incrementalCount,
       stoppedAtLexError: this._stoppedAtLexError,
@@ -1322,6 +1338,7 @@ export class GrammarLexer {
     this._lastEmittedToken = state.lastEmittedToken;
     this._bracketDepths = { ...state.bracketDepths };
     this._pendingTrivia = [...state.pendingTrivia];
+    this._pendingGapFlags = state.pendingGapFlags ?? 0;
     this._nextTokenIndex = state.nextTokenIndex;
     this._incrementalCount = state.emittedCount;
     this._stoppedAtLexError = state.stoppedAtLexError;
@@ -1373,6 +1390,7 @@ export class GrammarLexer {
         const newlineTok: Token = { type: "NEWLINE", value: "\\n", line: this._line, column: this._column };
         const startOffset = this._pos;
         this._advance();
+        this._recordGap("\n");
         this._emitIncremental(out, this._withOptionalSourceInfo(newlineTok, startOffset));
         break;
       }
@@ -1529,6 +1547,7 @@ export class GrammarLexer {
         };
         const startOffset = this._pos;
         this._advance();
+        this._recordGap("\n");
         this._emitToken(tokens, this._withOptionalSourceInfo(newlineTok, startOffset));
         continue;
       }
@@ -1563,9 +1582,17 @@ export class GrammarLexer {
             this._emitToken(tokens, token);
           }
 
-          // Append any tokens emitted by the callback.
-          for (const emitted of ctx._emitted) {
-            this._emitToken(tokens, emitted);
+          // A replacement occupies the source token's position. Suppression
+          // without a replacement instead leaves that source text in the gap.
+          const inheritedGap = ctx._suppressed ? (token.flags ?? 0) & TOKEN_GAP_FLAGS : 0;
+          if (ctx._suppressed && ctx._emitted.length === 0) {
+            this._pendingGapFlags |= inheritedGap;
+            this._recordGap(this._lastLexeme);
+          }
+          for (const [index, emitted] of ctx._emitted.entries()) {
+            this._emitToken(tokens, index === 0 && inheritedGap !== 0
+              ? { ...emitted, flags: (emitted.flags ?? 0) | inheritedGap }
+              : emitted);
           }
 
           // Apply group stack actions in order.
@@ -1829,11 +1856,11 @@ export class GrammarLexer {
     const tokens: Token[] = [];
     const indentStack: number[] = [0];
     let bracketDepth = 0;
-    let atLineStart = true;
+    let atLogicalLineStart = true;
 
     while (this._pos < this._source.length) {
       // Process line start (indentation)
-      if (atLineStart && bracketDepth === 0) {
+      if (atLogicalLineStart) {
         const result = this._processLineStart(indentStack);
         if (result === "skip") {
           continue;
@@ -1841,7 +1868,7 @@ export class GrammarLexer {
         for (const token of result) {
           this._emitToken(tokens, token);
         }
-        atLineStart = false;
+        atLogicalLineStart = false;
         if (this._pos >= this._source.length) {
           break;
         }
@@ -1851,7 +1878,11 @@ export class GrammarLexer {
 
       // Newline handling
       if (char === "\n") {
-        if (bracketDepth === 0) {
+        this._recordGap("\n");
+        // A break inside brackets joins the physical lines. A closer later
+        // on the continuation line must not reopen indentation processing.
+        atLogicalLineStart = bracketDepth === 0;
+        if (atLogicalLineStart) {
           const newlineTok: Token = {
             type: "NEWLINE",
             value: "\\n",
@@ -1864,7 +1895,6 @@ export class GrammarLexer {
         } else {
           this._advance();
         }
-        atLineStart = true;
         continue;
       }
 
@@ -1913,18 +1943,8 @@ export class GrammarLexer {
       );
     }
 
-    // EOF: emit remaining DEDENTs
-    while (indentStack.length > 1) {
-      indentStack.pop();
-      this._emitToken(tokens, this._withOptionalSourceInfo({
-        type: "DEDENT",
-        value: "",
-        line: this._line,
-        column: this._column,
-      }, this._pos));
-    }
-
-    // Final NEWLINE if needed
+    // Terminate the final statement before closing its enclosing blocks.
+    // A physical NEWLINE already emitted at this boundary counts too.
     if (
       tokens.length === 0 ||
       tokens[tokens.length - 1].type !== "NEWLINE"
@@ -1932,6 +1952,17 @@ export class GrammarLexer {
       this._emitToken(tokens, this._withOptionalSourceInfo({
         type: "NEWLINE",
         value: "\\n",
+        line: this._line,
+        column: this._column,
+      }, this._pos));
+    }
+
+    // EOF: emit remaining DEDENTs.
+    while (indentStack.length > 1) {
+      indentStack.pop();
+      this._emitToken(tokens, this._withOptionalSourceInfo({
+        type: "DEDENT",
+        value: "",
         line: this._line,
         column: this._column,
       }, this._pos));
@@ -2085,7 +2116,7 @@ export class GrammarLexer {
       }
     }
 
-    if (indent > 0 && this._preserveSourceInfo) {
+    if (indent > 0) {
       this._pushTrivia(
         "WHITESPACE",
         this._source.slice(indentStartOffset, this._pos),
@@ -2334,16 +2365,17 @@ export class GrammarLexer {
         // on syntactic position. Context keywords are emitted as NAME
         // with the TOKEN_CONTEXT_KEYWORD flag, leaving the final
         // decision to the language-specific parser or callback.
-        let flags: number | undefined;
+        let flags = this._pendingGapFlags;
+        this._pendingGapFlags = 0;
         if (
           tokenType === "NAME" &&
           this._contextKeywordSet.size > 0 &&
           this._contextKeywordSet.has(value)
         ) {
-          flags = TOKEN_CONTEXT_KEYWORD;
+          flags |= TOKEN_CONTEXT_KEYWORD;
         }
 
-        const tok: Token = flags !== undefined
+        const tok: Token = flags !== 0
           ? { type: tokenType, value, line: startLine, column: startColumn, flags }
           : { type: tokenType, value, line: startLine, column: startColumn };
 
@@ -2386,6 +2418,7 @@ export class GrammarLexer {
     column: number,
     startOffset: number,
   ): void {
+    this._recordGap(value);
     if (!this._preserveSourceInfo) {
       return;
     }
@@ -2399,6 +2432,12 @@ export class GrammarLexer {
       startOffset,
       endOffset: this._pos,
     });
+  }
+
+  private _recordGap(text: string): void {
+    if (!this._preserveTokenGaps || text.length === 0) return;
+    this._pendingGapFlags |= TOKEN_PRECEDED_BY_SPACE;
+    if (/[\r\n\u2028\u2029]/.test(text)) this._pendingGapFlags |= TOKEN_PRECEDED_BY_NEWLINE;
   }
 
   private _withOptionalSourceInfo(token: Token, startOffset: number): Token {

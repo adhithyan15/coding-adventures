@@ -94,11 +94,25 @@ try {
     # cannot leak into the caller.)
     #   * stage dir FIRST: the test exe finds conduit_capi.dll through PATH.
     #   * Strawberry Perl ships a gcc that hijacks hsc2hs, so drop it.
+    #   * Drop Cygwin too (any directory holding cygwin1.dll, such as the
+    #     opam Cygwin bin the OCaml CI bootstrap adds job-wide). Cabal hands
+    #     configure scripts MSYS-style paths like /D/a/..., which Cygwin's
+    #     sh.exe reads as a nonexistent /D directory; MSYS sh (Git for
+    #     Windows, GHCup's MSYS2) maps them to D:\a\....
     #   * `network` has a configure script that needs sh.exe.  If none is on
     #     PATH, APPEND (never prepend) an MSYS2 usr\bin: it contains a
     #     coreutils link.exe that would shadow MSVC's linker if it came first.
+    function Test-CygwinDir([string]$dir) {
+        # File.Exists never throws for a missing drive; a PATH entry with
+        # characters that are illegal in a path just is not Cygwin.
+        try { return [System.IO.File]::Exists([System.IO.Path]::Combine($dir, 'cygwin1.dll')) }
+        catch { return $false }
+    }
     $entries = @($env:PATH -split ';' | Where-Object { $_ -ne '' })
-    $kept = @($entries | Where-Object { $_ -notlike '*\Strawberry\*' -and $_ -notlike '*\Strawberry' })
+    $kept = @($entries | Where-Object {
+            $_ -notlike '*\Strawberry\*' -and $_ -notlike '*\Strawberry' -and
+            -not (Test-CygwinDir $_)
+        })
     foreach ($e in $entries) {
         if ($kept -notcontains $e) { Write-Host "==> PATH: removed $e" }
     }

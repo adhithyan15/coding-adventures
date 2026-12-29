@@ -7,7 +7,7 @@ The app does not call a barcode image library directly. Instead, it walks throug
 1. `@coding-adventures/code39` validates and encodes the input.
 2. The barcode package turns the encoding into backend-neutral draw instructions.
 3. `@coding-adventures/draw-instructions-svg` serializes that draw scene into SVG.
-4. `@coding-adventures/lattice-transpiler` compiles the app's `.lattice` styles into CSS in the browser.
+4. `@coding-adventures/vite-plugin-lattice` compiles the app's `.lattice` styles into CSS at build time, so the browser never receives the Lattice compiler.
 5. The React app renders the SVG and exposes the intermediate structures so the barcode stays explainable.
 
 That split matters because this app is meant to be a standardized renderer app first. An Electron desktop build can wrap it later without duplicating the barcode UI.
@@ -19,7 +19,7 @@ That split matters because this app is meant to be a standardized renderer app f
 - The encoded character stream, including start and stop markers
 - The expanded run stream of narrow and wide bars and spaces
 - The final SVG barcode preview
-- A Lattice-authored style layer that gets transpiled at startup
+- A Lattice-authored style layer that is compiled to CSS at build time
 
 ## Development
 

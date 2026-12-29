@@ -3,12 +3,17 @@
 % definition states one, the MINIMUM diameter in millimeters a particle must
 % exceed to count as that type (adj-facts-stdlib, METEOROLOGY).
 % ============================================================================
+% NOTE (#15199): `precipitation-types.adj` now cites NOAA NESDIS and NSSL. Where
+% this header says that table quotes the NWS Glossary or NWS, it means the
+% sentences recorded in its header comments, no longer its citations. This
+% table still cites weather.gov, which blocks automated access.
+%
 % A sibling to the already-shipped `precipitation-types.adj`
 % (`precip_form(precip, form)`, ONE defining physical form per precipitation
 % type): a new `precipitation_min_diameter(precip, min_diameter_mm)` table
 % names the numeric diameter THRESHOLD the SAME NOAA National Weather
 % Service Glossary states for a type, decoded from spans already sitting
-% unused inside `precipitation-types.adj`'s own provenance block — copied, not
+% unused inside `precipitation-types.adj`'s own header comments — copied, not
 % re-checked against the page at authoring. That table's `form` column has room
 % for only ONE descriptive word per type; two of the SAME already-quoted NWS
 % Glossary sentences also carry a minimum-size number that never made it into a
@@ -32,8 +37,8 @@
 % query — the engine returns the threshold WITH its source, on the CPU,
 % with zero model calls, and abstains on any precipitation type the cited
 % NWS Glossary spans do not give a diameter figure for (`snow`, `sleet`,
-% and `freezing_rain`, whose own already-cited spans in
-% `precipitation-types.adj` describe HOW the water forms/freezes, not a
+% and `freezing_rain`, whose sentences in
+% `precipitation-types.adj`'s header describe HOW the water forms/freezes, not a
 % minimum particle size).
 %
 % Only TWO of `precipitation-types.adj`'s five precipitation types have a
@@ -45,17 +50,16 @@
 %     ? precipitation_min_diameter($Precip, 0.5)   % rain
 %
 % Provenance: reproduces, byte-for-byte, the SAME rain span already quoted
-% inside `precipitation-types.adj`'s own table-level provenance envelope,
-% from the SAME NOAA National Weather Service Glossary that table already
-% cites — copied and not re-checked against the page at authoring; only the
-% schema differs, decoding a part of each already-verified quote. An ADJ
-% `table` has one envelope `source`; further sentences belong in `cites`
-% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here
-% (per `precipitation-types.adj`'s own convention), `source`/`locator`/`trust`
-% below hold the rain span; the hail row's own span is listed above for
-% independent auditability. `trust authoritative` — the same tier
-% `precipitation-types.adj` already carries
-% (NOAA NWS, a primary U.S. government source).
+% inside `precipitation-types.adj`'s own header comments,
+% from the NOAA National Weather Service Glossary — copied and not re-checked
+% against the page at authoring; only the schema differs, decoding a part of
+% each already-verified quote. An ADJ `table` has one envelope `source`;
+% further sentences belong in `cites` clauses, and a row may carry its own
+% `{ … }` block (ADJ-TABLES RS-5e). Here (per `precipitation-types.adj`'s own
+% convention), `source`/`locator`/`trust` below hold the rain span; the hail
+% row's own span is listed above for independent auditability.
+% `trust authoritative` — the same tier `precipitation-types.adj` carries
+% (a primary U.S. government source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

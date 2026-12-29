@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,6 +105,10 @@ func (g *Git) run(args ...string) ([]byte, error) {
 	errb := &limitedBuffer{max: MaxGitStderr}
 	cmd.Stdout, cmd.Stderr = out, errb
 	if err := cmd.Run(); err != nil {
+		// A git that cannot be started is a *fs.PathError naming the program.
+		if pe, ok := err.(*fs.PathError); ok {
+			err = wrapPath(pe.Path, err)
+		}
 		if ctx.Err() != nil {
 			err = wrapTimedOut(timeout, err)
 		}
@@ -149,7 +154,7 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 
 func (l *limitedBuffer) String() string {
 	if l.cut {
-		return l.b.String() + " [output truncated]"
+		return l.b.String() + msgTruncated
 	}
 	return l.b.String()
 }
@@ -322,32 +327,55 @@ func (g *Git) Changed(since string) ([]string, bool, error) {
 func openRegular(dir, path string) (io.ReadCloser, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, err
+		return nil, wrapPath(dir, err)
 	}
 	defer root.Close()
 	return openRegularIn(root, path)
 }
 
-func openRegularIn(root *os.Root, path string) (*os.File, error) {
+// regularRoot is the part of *os.Root that opening a regular file needs.
+type regularRoot interface {
+	Lstat(name string) (fs.FileInfo, error)
+	Open(name string) (*os.File, error)
+}
+
+// sourceFile is the handle openRegularIn gives out.  An *os.File names
+// itself by root directory plus path, raw, in every Read and Close error, so
+// those two are passed through wrapPath.  Only Read and Close are offered:
+// embedding the *os.File would also promote WriteTo, which io.Copy prefers
+// and which would skip Read.
+type sourceFile struct {
+	f    *os.File
+	path string // repo-relative, as the caller asked for it
+}
+
+func (s *sourceFile) Read(p []byte) (int, error) {
+	n, err := s.f.Read(p)
+	return n, wrapPath(s.path, err) // io.EOF is passed on untouched
+}
+
+func (s *sourceFile) Close() error { return wrapPath(s.path, s.f.Close()) }
+
+func openRegularIn(root regularRoot, path string) (io.ReadCloser, error) {
 	if err := checkSourcePath(path); err != nil {
 		return nil, err
 	}
 	name := filepath.FromSlash(path)
 	fi, err := root.Lstat(name)
 	if err != nil {
-		return nil, err
+		return nil, wrapPath(path, err)
 	}
 	if !fi.Mode().IsRegular() {
 		return nil, errNotRegularNoLink(path)
 	}
 	f, err := root.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, wrapPath(path, err)
 	}
 	hi, err := f.Stat()
 	if err != nil || !hi.Mode().IsRegular() {
 		f.Close()
 		return nil, errNotRegularFile(path)
 	}
-	return f, nil
+	return &sourceFile{f: f, path: path}, nil
 }

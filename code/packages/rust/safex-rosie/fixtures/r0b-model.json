@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "profile": "rosie-v1.4.1-r0b-raw-literal-cpu",
+  "upstream_commit": "24dd25e12e650595bb9d37e2d4d12eb45408487a",
+  "provenance": "synthetic independently authored literal values and IR spans; not an upstream executable oracle",
+  "cases": [
+    {
+      "id": "solitary",
+      "source": "\"ab\"",
+      "value": "ab",
+      "nodes": [
+        {
+          "text": "ab",
+          "span": [
+            0,
+            4
+          ]
+        }
+      ],
+      "root": 0
+    },
+    {
+      "id": "raw-sequence",
+      "source": "{\"a\" \"b\"}",
+      "value": "ab",
+      "nodes": [
+        {
+          "text": "a",
+          "span": [
+            1,
+            4
+          ]
+        },
+        {
+          "text": "b",
+          "span": [
+            5,
+            8
+          ]
+        },
+        {
+          "children": [
+            0,
+            1
+          ],
+          "span": [
+            0,
+            9
+          ]
+        }
+      ],
+      "root": 2
+    },
+    {
+      "id": "nested-raw",
+      "source": "{\"a\" {\"b\"}}",
+      "value": "ab",
+      "nodes": [
+        {
+          "text": "a",
+          "span": [
+            1,
+            4
+          ]
+        },
+        {
+          "text": "b",
+          "span": [
+            6,
+            9
+          ]
+        },
+        {
+          "children": [
+            1
+          ],
+          "span": [
+            5,
+            10
+          ]
+        },
+        {
+          "children": [
+            0,
+            2
+          ],
+          "span": [
+            0,
+            11
+          ]
+        }
+      ],
+      "root": 3
+    },
+    {
+      "id": "trivia",
+      "source": " \r\n{\"a\"}\t",
+      "value": "a",
+      "nodes": [
+        {
+          "text": "a",
+          "span": [
+            4,
+            7
+          ]
+        },
+        {
+          "children": [
+            0
+          ],
+          "span": [
+            3,
+            8
+          ]
+        }
+      ],
+      "root": 1
+    },
+    {
+      "id": "quoted-space",
+      "source": "\"a b\"",
+      "value": "a b",
+      "nodes": [
+        {
+          "text": "a b",
+          "span": [
+            0,
+            5
+          ]
+        }
+      ],
+      "root": 0
+    },
+    {
+      "id": "escaped-quote-backslash",
+      "source": "\"\\\"\\\\\"",
+      "value": "\"\\",
+      "nodes": [
+        {
+          "text": "\"\\",
+          "span": [
+            0,
+            6
+          ]
+        }
+      ],
+      "root": 0
+    }
+  ]
+}

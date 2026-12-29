@@ -193,6 +193,12 @@ raise SystemExit(not result.wasSuccessful())
                     env = os.environ.copy()
                     env["GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT"] = "false"
                     env["SAFEX_RUST_QUALIFICATION_OUTPUT"] = "false"
+                    # The workflow now validates each build-tool port output
+                    # against its boolean plan verdict. These gates remain
+                    # false in this fixture, so provide their emitted values.
+                    env["BUILD_TOOL_JAVA_OUTPUT"] = "false"
+                    env["BUILD_TOOL_KOTLIN_OUTPUT"] = "false"
+                    env["BUILD_TOOL_DART_OUTPUT"] = "false"
                     env["TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT"] = emitted
                     completed = subprocess.run(
                         [os.sys.executable, "-c", script],
@@ -208,6 +214,39 @@ raise SystemExit(not result.wasSuccessful())
                         accepted,
                         completed.stdout + completed.stderr,
                     )
+
+            # The build-tool port outputs are part of the same exact-plan
+            # guard. Each false plan verdict must reject a stale true output.
+            for variable in (
+                "BUILD_TOOL_JAVA_OUTPUT",
+                "BUILD_TOOL_KOTLIN_OUTPUT",
+                "BUILD_TOOL_DART_OUTPUT",
+            ):
+                with self.subTest(port_output=variable):
+                    (root / "build-plan.json").write_text(
+                        json.dumps({"ci_jobs": {gate_id: False for gate_id in registry_ids}}),
+                        encoding="utf-8",
+                    )
+                    env = os.environ.copy()
+                    env.update(
+                        GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT="false",
+                        SAFEX_RUST_QUALIFICATION_OUTPUT="false",
+                        TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT="false",
+                        BUILD_TOOL_JAVA_OUTPUT="false",
+                        BUILD_TOOL_KOTLIN_OUTPUT="false",
+                        BUILD_TOOL_DART_OUTPUT="false",
+                    )
+                    env[variable] = "true"
+                    completed = subprocess.run(
+                        [os.sys.executable, "-c", script],
+                        cwd=root,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=10,
+                    )
+                    self.assertNotEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
     def test_one_selected_node_job_and_required_rollup_dependency(self) -> None:
         caller = job(self.ci, GATE_ID)
@@ -301,12 +340,16 @@ raise SystemExit(not result.wasSuccessful())
         env.update(
             EVENT_NAME="workflow_dispatch",
             PR_SHARDED="false",
+            WINDOWS_PR_SHARDED="false",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
             SAFEX_PROFILE_REQUIRED="false",
             SAFEX_PROFILE_RESULT="skipped",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            BUILD_TOOL_JAVA_REQUIRED="false",
+            BUILD_TOOL_KOTLIN_REQUIRED="false",
+            BUILD_TOOL_DART_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",

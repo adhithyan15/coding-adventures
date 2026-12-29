@@ -50,6 +50,24 @@ impl SupervisorObservation {
         Self::Absent
     }
 
+    /// Construct a launch that is being prepared: no process exists yet.
+    ///
+    /// The reconciler answers this by calling [`HostSupervisor::start`] again,
+    /// for as long as the host is still wanted, which is how the launch is
+    /// eventually made. A host no longer wanted is stopped instead, and
+    /// nothing is ever spawned for it.
+    pub fn preparing(package_hash: [u8; 32]) -> Result<Self, ObservationError> {
+        SupervisorInstance::new(
+            package_hash,
+            SupervisorPhase::Starting,
+            None,
+            None,
+            None,
+            None,
+        )
+        .map(Self::Instance)
+    }
+
     /// Construct a starting instance.
     pub fn starting(
         package_hash: [u8; 32],
@@ -237,10 +255,35 @@ pub trait HostSupervisor {
     ) -> Result<SupervisorObservation, Self::Error>;
 
     /// Idempotently begin one verified host launch.
+    ///
+    /// A supervisor need not finish the launch in one call. While `inspect`
+    /// reports [`SupervisorObservation::preparing`], the reconciler calls this
+    /// again each tick, and the call that completes the launch reports any
+    /// failure to do so.
     fn start(&mut self, registration: &HostRegistration) -> Result<(), Self::Error>;
 
     /// Idempotently begin stopping the named host.
     fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error>;
+
+    /// Whether a process is still supervised under this name and has not been
+    /// reaped.
+    ///
+    /// By name alone, unlike `inspect`: repairing a corrupt registry record
+    /// (D18R R2d) has no registration to inspect with, and must not remove the
+    /// record while something is still running under it. There is no default,
+    /// because a guessed `false` would orphan a process.
+    fn is_active(&mut self, host_name: &HostName) -> Result<bool, Self::Error>;
+
+    /// Whether the error `inspect` just returned for this host is its launch
+    /// failing: the host was ended before it was ever ready.
+    ///
+    /// A supervisor whose `start` does not wait for the host learns of a
+    /// failed launch only later, from `inspect`. It is still a start failure,
+    /// and is reported and treated as one. The default suits a supervisor
+    /// whose `start` reports every launch failure itself.
+    fn launch_failed(&self, _host_name: &HostName) -> bool {
+        false
+    }
 }
 
 /// Validated health configuration for one reconciliation tick.
@@ -951,14 +994,21 @@ impl<'a> ServiceReconciler<'a> {
     ) -> Result<HostReconcileOutcome, ReconcileError<S::Error>> {
         let registration = loaded.entry().registration();
         let host_name = registration.host_name().clone();
-        let observed =
-            supervisor
-                .inspect(registration)
-                .map_err(|source| ReconcileError::Supervisor {
-                    host_name: host_name.clone(),
-                    operation: SupervisorOperation::Inspect,
+        let observed = match supervisor.inspect(registration) {
+            Ok(observed) => observed,
+            Err(source) => {
+                let operation = if supervisor.launch_failed(&host_name) {
+                    SupervisorOperation::Start
+                } else {
+                    SupervisorOperation::Inspect
+                };
+                return Err(ReconcileError::Supervisor {
+                    host_name,
+                    operation,
                     source,
-                })?;
+                });
+            }
+        };
         validate_time(
             &host_name,
             &observed,
@@ -1057,18 +1107,29 @@ impl<'a> ServiceReconciler<'a> {
                 }
             }
             SupervisorObservation::Instance(instance) => match instance.phase() {
+                // No process yet: ask the supervisor to carry on. Reached
+                // only for a host that is wanted and not in quarantine.
+                SupervisorPhase::Starting if instance.process_id().is_none() => {
+                    self.continue_launch(supervisor, loaded)
+                }
                 SupervisorPhase::Starting => self.persist_instance(
                     &loaded,
                     &instance,
                     HostStatus::Starting,
                     ReconcileAction::Observed,
                 ),
-                SupervisorPhase::Stopping => self.persist_instance(
-                    &loaded,
-                    &instance,
-                    HostStatus::Stopping,
-                    ReconcileAction::Deferred,
-                ),
+                SupervisorPhase::Stopping => {
+                    // A supervisor may take more than one tick to stop a
+                    // host. A stop issued so that the host would be
+                    // relaunched must keep saying so until it has exited,
+                    // or a clean exit would leave it down (see below).
+                    let status = if stopped_for_relaunch(loaded.entry()) {
+                        HostStatus::Restarting
+                    } else {
+                        HostStatus::Stopping
+                    };
+                    self.persist_instance(&loaded, &instance, status, ReconcileAction::Deferred)
+                }
                 SupervisorPhase::Running => {
                     let heartbeat = instance
                         .last_heartbeat_ns()
@@ -1105,12 +1166,7 @@ impl<'a> ServiceReconciler<'a> {
                     // restart budget, once, here. `start_instance` also writes
                     // `Restarting`, but with no process, so it is not mistaken
                     // for this.
-                    let stopped_for_relaunch =
-                        matches!(
-                            loaded.entry().observation().status(),
-                            HostStatus::Restarting
-                        ) && loaded.entry().observation().process_id().is_some();
-                    if stopped_for_relaunch
+                    if stopped_for_relaunch(loaded.entry())
                         || restart_after_exit(
                             loaded.entry().registration().restart_policy(),
                             exit_code,
@@ -1279,6 +1335,26 @@ impl<'a> ServiceReconciler<'a> {
             restarts,
         )?;
         let claimed = self.replace_observation(&loaded, transition)?;
+        self.launch(supervisor, &claimed, ReconcileAction::Started)
+    }
+
+    /// Carry on with a launch already claimed and charged. The record is left
+    /// as the claim wrote it, so nothing is charged twice.
+    fn continue_launch<S: HostSupervisor>(
+        &self,
+        supervisor: &mut S,
+        claimed: LoadedHost,
+    ) -> Result<HostReconcileOutcome, ReconcileError<S::Error>> {
+        self.launch(supervisor, &claimed, ReconcileAction::Observed)
+    }
+
+    /// Call `start` for a claimed launch, recording a failure against it.
+    fn launch<S: HostSupervisor>(
+        &self,
+        supervisor: &mut S,
+        claimed: &LoadedHost,
+        action: ReconcileAction,
+    ) -> Result<HostReconcileOutcome, ReconcileError<S::Error>> {
         let registration = claimed.entry().registration();
         let host_name = registration.host_name().clone();
         if let Err(source) = supervisor.start(registration) {
@@ -1292,10 +1368,10 @@ impl<'a> ServiceReconciler<'a> {
                 None,
                 None,
                 None,
-                restarts,
+                claimed.entry().observation().restarts(),
             )
             .expect("reconciler constructs a valid inactive failure");
-            let _ = self.replace_observation::<S::Error>(&claimed, failed);
+            let _ = self.replace_observation::<S::Error>(claimed, failed);
             return Err(ReconcileError::Supervisor {
                 host_name,
                 operation: SupervisorOperation::Start,
@@ -1304,7 +1380,7 @@ impl<'a> ServiceReconciler<'a> {
         }
         Ok(HostReconcileOutcome::new(
             host_name,
-            ReconcileAction::Started,
+            action,
             claimed.entry().observation().status().clone(),
         ))
     }
@@ -1414,6 +1490,13 @@ fn validate_time<E>(
     Ok(())
 }
 
+/// Whether this record says the reconciler stopped the host in order to
+/// launch it again: `Restarting` with the stopped process still recorded.
+fn stopped_for_relaunch(entry: &HostEntry) -> bool {
+    matches!(entry.observation().status(), HostStatus::Restarting)
+        && entry.observation().process_id().is_some()
+}
+
 fn should_start_absent(entry: &HostEntry, boot_id: u64, now_ns: u64) -> bool {
     let observation = entry.observation();
     match observation.status() {
@@ -1470,10 +1553,10 @@ fn classify<E: Display>(error: &ReconcileError<E>) -> (FailureClass, String) {
     }
 }
 
-/// Make a reason safe to hand to a log: no control characters (a newline would
+/// Make a reason safe to hand to a log or an operator's terminal: no control characters (a newline would
 /// let it forge a second line), and at most [`MAX_DIAGNOSTIC_BYTES`], cut on a
 /// character boundary.
-fn bounded_cause(cause: &str) -> String {
+pub fn bounded_cause(cause: &str) -> String {
     let mut bounded = String::new();
     for character in cause.chars() {
         // Besides the controls: the two Unicode line separators, and the
@@ -1498,7 +1581,9 @@ fn bounded_cause(cause: &str) -> String {
 /// Whether this failure could have left a durable write behind it.
 ///
 /// A start or stop claims its transition before it calls the supervisor, so a
-/// supervisor failure on either means the record has already moved. Everything
+/// supervisor failure on either means the record has already moved (a launch
+/// failure reported by `inspect` counts as a start, and re-reading is merely
+/// redundant there, bounded by the restart budget). Everything
 /// else fails before writing: an `inspect` failure never reaches a write, a
 /// future observation is rejected at validation, and a registry error *is* the
 /// write failing.
@@ -1658,6 +1743,10 @@ mod tests {
         fail_inspect_for: Option<String>,
         fail_start: bool,
         fail_stop: bool,
+        /// Each `start` returns at once, and the next `inspect` reports that
+        /// the launch failed, leaving the host exited.
+        fail_launch_later: bool,
+        launch_failed: bool,
     }
 
     impl FakeSupervisor {
@@ -1683,6 +1772,22 @@ mod tests {
             {
                 return Err(FakeError("inspect failed"));
             }
+            let host = registration.host_name().as_str();
+            self.launch_failed = false;
+            if self.fail_launch_later
+                && matches!(
+                    self.observations.get(host),
+                    Some(SupervisorObservation::Instance(instance))
+                        if instance.phase() == SupervisorPhase::Starting
+                )
+            {
+                self.launch_failed = true;
+                self.observations.insert(
+                    host.to_string(),
+                    SupervisorObservation::exited([7; 32], None, Some(700), None).unwrap(),
+                );
+                return Err(FakeError("bootstrap timed out"));
+            }
             Ok(self
                 .observations
                 .get(registration.host_name().as_str())
@@ -1696,7 +1801,17 @@ mod tests {
             }
             self.starts
                 .push(registration.host_name().as_str().to_string());
+            if self.fail_launch_later {
+                self.observations.insert(
+                    registration.host_name().as_str().to_string(),
+                    SupervisorObservation::starting([7; 32], 42, 700, None, None).unwrap(),
+                );
+            }
             Ok(())
+        }
+
+        fn is_active(&mut self, _host_name: &HostName) -> Result<bool, Self::Error> {
+            Ok(false)
         }
 
         fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error> {
@@ -1705,6 +1820,10 @@ mod tests {
             }
             self.stops.push(host_name.as_str().to_string());
             Ok(())
+        }
+
+        fn launch_failed(&self, _host_name: &HostName) -> bool {
+            self.launch_failed
         }
     }
 
@@ -2076,6 +2195,41 @@ mod tests {
             load(&backend, "mail-host").observation().status(),
             &HostStatus::Stopped
         );
+    }
+
+    /// A stop does not finish within the tick that asked for it. The ticks
+    /// that see the host still stopping must keep the relaunch request, or the
+    /// clean exit that follows would leave an `on-failure` host down.
+    #[test]
+    fn a_stale_host_still_stopping_is_relaunched_once_it_exits() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::OnFailure,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        stale_tick(&backend, default_config(), NOW);
+        for tick in 1..3 {
+            let observed =
+                SupervisorObservation::stopping([7; 32], 42, 700, Some(NOW), Some(channel(1)))
+                    .unwrap();
+            let mut supervisor = FakeSupervisor::with("mail-host", observed);
+            let report = reconciler(&backend)
+                .reconcile_all(&mut supervisor, NOW + tick)
+                .unwrap();
+            assert_eq!(only_outcome(&report).action(), ReconcileAction::Deferred);
+            assert!(supervisor.starts.is_empty() && supervisor.stops.is_empty());
+            assert_eq!(
+                load(&backend, "mail-host").observation().status(),
+                &HostStatus::Restarting
+            );
+        }
+        let (supervisor, action) = exit_tick(&backend, default_config(), NOW + 3, Some(0));
+        assert_eq!(action, ReconcileAction::Started);
+        assert_eq!(supervisor.starts, vec!["mail-host"]);
+        assert_eq!(load(&backend, "mail-host").observation().restart_count(), 1);
     }
 
     /// `never` drains a stale host to `Stopping`, not `Restarting`, so its clean
@@ -2633,6 +2787,10 @@ mod tests {
         fn start(&mut self, _registration: &HostRegistration) -> Result<(), Self::Error> {
             self.starts += 1;
             Ok(())
+        }
+
+        fn is_active(&mut self, _host_name: &HostName) -> Result<bool, Self::Error> {
+            Ok(false)
         }
 
         fn stop(&mut self, _host_name: &HostName) -> Result<(), Self::Error> {
@@ -3728,6 +3886,37 @@ mod tests {
         ));
     }
 
+    /// A launch that fails after `start` returned (a host that never says
+    /// hello, issue 22138) is a start failure like any other: left to the
+    /// restart budget, never spaced out past it.
+    #[test]
+    fn a_launch_failing_after_start_returns_is_a_start_failure() {
+        let backend = InMemoryStorageBackend::new();
+        register_running(&backend);
+        let mut backoff = FailureBackoff::default();
+        let mut supervisor = FakeSupervisor {
+            fail_launch_later: true,
+            ..FakeSupervisor::default()
+        };
+        let mut failures = 0;
+        for _ in 0..20 {
+            let report = due(&backend, &mut supervisor, &mut backoff);
+            assert!(report.backed_off().is_empty());
+            let outcome = only_outcome(&report);
+            if outcome.action() == ReconcileAction::Failed {
+                assert_eq!(outcome.failure_class(), Some(FailureClass::Start));
+                assert_eq!(outcome.diagnostic(), Some("bootstrap timed out"));
+                failures += 1;
+            }
+        }
+        // The first launch and the five restarts the budget allows.
+        assert_eq!((supervisor.starts.len(), failures), (6, 6));
+        assert!(matches!(
+            load(&backend, "mail-host").observation().status(),
+            HostStatus::Quarantined { reason, .. } if reason.as_str() == RESTART_INTENSITY_EXCEEDED
+        ));
+    }
+
     #[test]
     fn a_healthy_host_is_never_skipped_beside_a_failing_one() {
         let backend = InMemoryStorageBackend::new();
@@ -3754,5 +3943,69 @@ mod tests {
                     && outcome.action() == ReconcileAction::Observed));
             assert!(!report.backed_off().contains(&name("web-host")));
         }
+    }
+
+    /// The record as `start_instance` leaves it: a claim with no process.
+    fn claim() -> HostObservation {
+        HostObservation::new(
+            HostStatus::Starting,
+            None,
+            None,
+            None,
+            None,
+            ledger(0, None),
+        )
+        .unwrap()
+    }
+
+    /// A supervisor that is preparing a launch has no process to show. The
+    /// reconciler asks it to carry on, charging nothing more, and stops it
+    /// instead once the host is no longer wanted (issue 22681).
+    #[test]
+    fn a_launch_being_prepared_is_continued_only_while_wanted() {
+        for (desired, starts, stops) in
+            [(DesiredState::Running, 1, 0), (DesiredState::Stopped, 0, 1)]
+        {
+            let backend = InMemoryStorageBackend::new();
+            register(
+                &backend,
+                "mail-host",
+                RestartPolicy::Always,
+                desired,
+                claim(),
+            );
+            let preparing = SupervisorObservation::preparing([7; 32]).unwrap();
+            let mut supervisor = FakeSupervisor::with("mail-host", preparing);
+            reconciler(&backend)
+                .reconcile_all(&mut supervisor, NOW)
+                .unwrap();
+            assert_eq!(supervisor.starts.len(), starts, "{desired:?}");
+            assert_eq!(supervisor.stops.len(), stops, "{desired:?}");
+            assert_eq!(load(&backend, "mail-host").observation().restart_count(), 0);
+        }
+    }
+
+    #[test]
+    fn a_continued_launch_that_fails_is_recorded_as_a_failed_start() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::Always,
+            DesiredState::Running,
+            claim(),
+        );
+        let preparing = SupervisorObservation::preparing([7; 32]).unwrap();
+        let mut supervisor = FakeSupervisor::with("mail-host", preparing);
+        supervisor.fail_start = true;
+        let report = reconciler(&backend)
+            .reconcile_all(&mut supervisor, NOW)
+            .unwrap();
+        let failure = only_outcome(&report).failure().unwrap().to_string();
+        assert!(failure.contains("supervisor start failed"), "{failure}");
+        assert!(matches!(
+            load(&backend, "mail-host").observation().status(),
+            HostStatus::Crashed { exit_code: None }
+        ));
     }
 }

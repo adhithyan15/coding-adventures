@@ -1,0 +1,286 @@
+{
+  "scope": "Source-bound standalone native unit-only LLVM diagnostic. Noninstrumented Cargo dependency snapshots and all owned cfg(test) hooks included; no integration/dependency/branch/performance coverage claim. Ordinary full BUILD separately qualified.",
+  "source_commit": "e756b1194e72e542ab117e799f29f42d76e1e89a",
+  "source_tree": "fd470bc1d3cdbdcbaf15df4f8155bd0917c540e3",
+  "sources": {
+    "_choice_grammar.rs": {
+      "sha256": "ef05930c97de61bad0e07db45e345b3839fa797ad31b9e0f7c9382841fbeff2f",
+      "git_blob": "1dbeb6696a5244d8d130611d275b53d01f1760de"
+    },
+    "_choice_tokens.rs": {
+      "sha256": "e763f884551fa921c6ce60273b460fb0bf403b88808bf2adaf318e8da175a529",
+      "git_blob": "976d46be3a82b0249742faa70c41138fbca8a409"
+    },
+    "_grammar.rs": {
+      "sha256": "ba6b7a87ff2bad530d00b203be516d276264edac14c81a9447f78ca8e6c62e32",
+      "git_blob": "c912cd40b16f9a75e7a76bed62e5d056e43b1aba"
+    },
+    "_tokens.rs": {
+      "sha256": "603cb770afdb78ad03d90f65124ba966ad4790afcfda597e55f7425be0296bfc",
+      "git_blob": "7ce9e15567633b2c3bf0f37f76f5fd9c229e8339"
+    },
+    "choices/tests.rs": {
+      "sha256": "4ca0cbeea33f3550bf0ee3b70bfd30a6412c01218482cfcdb54f9059369fd22d",
+      "git_blob": "fb2b7f6a87d9aa98ba34e5715a9b88fbbb0a03e0"
+    },
+    "choices.rs": {
+      "sha256": "582827a4e0eae4e694739d6f088c1ea716c7d08a32bb2291422e9b66303e3a63",
+      "git_blob": "7ff6b341fa917ff2e8429b93569388b618a0e25c"
+    },
+    "class_tests.rs": {
+      "sha256": "15f1549d6aa556d4c8ba8d437d54fde2e5bc829f4308348733982c12a3509c5e",
+      "git_blob": "bb69e5a29445fcdd5a40d6b664b07149b786cae2"
+    },
+    "cpu/choice/tests.rs": {
+      "sha256": "90d1f15e07c0bd89d137d9c727bad966d0cc71cda995ee169f3a8616f65e1402",
+      "git_blob": "038b2e3163f5d48be5c7242cbe912a4b6696b070"
+    },
+    "cpu/choice.rs": {
+      "sha256": "42072094c2b60bb038600aaf7f1d45b3ced593aeee54ae68c1d4be83705a7b89",
+      "git_blob": "1e466748bed36b2f53794fc323958678aefe5ab6"
+    },
+    "cpu/tests.rs": {
+      "sha256": "9d5fa119c9128841c0654daeed8e4818b65692386245589fa5889eaa1e847d6c",
+      "git_blob": "36e7e5d3500fdde55c986e288e2a0b9a4905f9d7"
+    },
+    "cpu.rs": {
+      "sha256": "f1805dfddeb446aeeca9ff454c820c604591831ddaaca6c829a5e75ce401cecb",
+      "git_blob": "8889b92c8c078c10304a3f7676bbfde502456fde"
+    },
+    "lib.rs": {
+      "sha256": "45a3dd45d0c7cd8463fa74e701ffbb7d9f4e1ae126eb1d94a9357615bcdac420",
+      "git_blob": "0818e6caaf832934bfdd60a6922e67175bf48390"
+    },
+    "tests.rs": {
+      "sha256": "491132bef63b98279c92ab6bee6ab00ea92cdbde5d74dd3f5af9a273db723de0",
+      "git_blob": "2e3c19922c65dfb136f030f5b52e4d55bbffd062"
+    }
+  },
+  "selected_sources": [
+    "lib.rs",
+    "choices.rs",
+    "cpu.rs",
+    "cpu/choice.rs"
+  ],
+  "commands": {
+    "build": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc",
+      "--test",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/lib.rs",
+      "--crate-name",
+      "safex_rosie",
+      "--edition=2021",
+      "-C",
+      "opt-level=2",
+      "-C",
+      "debug-assertions=yes",
+      "-C",
+      "overflow-checks=yes",
+      "-C",
+      "instrument-coverage",
+      "--check-cfg",
+      "cfg(feature,values())",
+      "--check-cfg",
+      "cfg(docsrs,test)",
+      "-o",
+      "/workspace/safex-work/rosie-choice/coverage-final/unit-tests",
+      "--extern",
+      "grammar_tools=/workspace/safex-work/target-rosie-choice/debug/build/grammar-tools/5b4a18aff8e9d93e/out/libgrammar_tools-5b4a18aff8e9d93e.rlib",
+      "--extern",
+      "lexer=/workspace/safex-work/target-rosie-choice/debug/build/lexer/58b1ee90946605e0/out/liblexer-58b1ee90946605e0.rlib",
+      "--extern",
+      "parser=/workspace/safex-work/target-rosie-choice/debug/build/parser/4b643bfa2b964ef2/out/libparser-4b643bfa2b964ef2.rlib",
+      "--extern",
+      "safex_vm=/workspace/safex-work/target-rosie-choice/debug/build/safex-vm/e14342a03823a4db/out/libsafex_vm-e14342a03823a4db.rlib",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/aho-corasick/7a2510436cd859e3/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/coding_adventures_ca_capability_analyzer/96a3b369f39a2a08/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/coding_adventures_sha256/b67285a148bef931/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/coding_adventures_zeroize/1d7868d5490c66a7/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/directed-graph/4250b85c07d05fde/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/grammar-tools/5b4a18aff8e9d93e/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/graph/9df21b049fefc0e7/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/itoa/373881c50d310174/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/lexer/58b1ee90946605e0/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/memchr/3ed63da3155ac07f/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/parser/4b643bfa2b964ef2/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/regex-automata/065a8c24eacc6456/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/regex-syntax/1e598edcfb917f55/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/regex/01b2cf52ebb8946b/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/safex-rosie/e1f878511f57815a/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/safex-vm/e14342a03823a4db/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/serde_core/6648bdada970500b/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/serde_json/5fdf9ee3bad356ed/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/state-machine/a4bcb6f39add59d8/out",
+      "-L",
+      "dependency=/workspace/safex-work/target-rosie-choice/debug/build/zmij/6ab0b0376afba79a/out"
+    ],
+    "run": [
+      "/workspace/safex-work/rosie-choice/coverage-final/unit-tests"
+    ],
+    "merge": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata",
+      "merge",
+      "-sparse",
+      "/workspace/safex-work/rosie-choice/coverage-final/profiles/2324588587040649796_0-170358.profraw",
+      "-o",
+      "/workspace/safex-work/rosie-choice/coverage-final/unit.profdata"
+    ],
+    "export-full": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "export",
+      "/workspace/safex-work/rosie-choice/coverage-final/unit-tests",
+      "-instr-profile=/workspace/safex-work/rosie-choice/coverage-final/unit.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/lib.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/choices.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/cpu.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/cpu/choice.rs"
+    ],
+    "export-summary": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "export",
+      "--summary-only",
+      "/workspace/safex-work/rosie-choice/coverage-final/unit-tests",
+      "-instr-profile=/workspace/safex-work/rosie-choice/coverage-final/unit.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/lib.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/choices.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/cpu.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/cpu/choice.rs"
+    ],
+    "report": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "report",
+      "/workspace/safex-work/rosie-choice/coverage-final/unit-tests",
+      "-instr-profile=/workspace/safex-work/rosie-choice/coverage-final/unit.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/lib.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/choices.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/cpu.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/cpu/choice.rs"
+    ],
+    "lib.rs-lines": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "show",
+      "/workspace/safex-work/rosie-choice/coverage-final/unit-tests",
+      "-instr-profile=/workspace/safex-work/rosie-choice/coverage-final/unit.profdata",
+      "--show-line-counts-or-regions",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/lib.rs"
+    ],
+    "choices.rs-lines": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "show",
+      "/workspace/safex-work/rosie-choice/coverage-final/unit-tests",
+      "-instr-profile=/workspace/safex-work/rosie-choice/coverage-final/unit.profdata",
+      "--show-line-counts-or-regions",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/choices.rs"
+    ],
+    "cpu.rs-lines": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "show",
+      "/workspace/safex-work/rosie-choice/coverage-final/unit-tests",
+      "-instr-profile=/workspace/safex-work/rosie-choice/coverage-final/unit.profdata",
+      "--show-line-counts-or-regions",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/cpu.rs"
+    ],
+    "cpu_choice.rs-lines": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "show",
+      "/workspace/safex-work/rosie-choice/coverage-final/unit-tests",
+      "-instr-profile=/workspace/safex-work/rosie-choice/coverage-final/unit.profdata",
+      "--show-line-counts-or-regions",
+      "/workspace/coding-adventures/.codex/worktrees/safex-rosie-choice/code/packages/rust/safex-rosie/src/cpu/choice.rs"
+    ]
+  },
+  "environment": {
+    "LLVM_PROFILE_FILE": "/workspace/safex-work/rosie-choice/coverage-final/profiles/%m-%p.profraw"
+  },
+  "dependencies": {
+    "/workspace/safex-work/target-rosie-choice/debug/build/aho-corasick/7a2510436cd859e3/out/libaho_corasick-7a2510436cd859e3.rlib": "c5f4d808cada2bf92bc16c5f93a240a482dce2415bbbcfcfa1e43fd31e85c06b",
+    "/workspace/safex-work/target-rosie-choice/debug/build/coding_adventures_ca_capability_analyzer/96a3b369f39a2a08/out/libcoding_adventures_ca_capability_analyzer-96a3b369f39a2a08.rlib": "3f4a0c3f5a81e8bae3a39c9ce04cdb3a34e8698daeca282d1db7f5e9815b8f78",
+    "/workspace/safex-work/target-rosie-choice/debug/build/coding_adventures_sha256/b67285a148bef931/out/libcoding_adventures_sha256-b67285a148bef931.rlib": "0b4e5d0032a7b6854eb7d9cf437bef7a5e9cd20fb9c7d34b0cde6606fa3afb92",
+    "/workspace/safex-work/target-rosie-choice/debug/build/coding_adventures_zeroize/1d7868d5490c66a7/out/libcoding_adventures_zeroize-1d7868d5490c66a7.rlib": "71f08969234b542c453c0656a99242a27dbaf9088a1a7e8e914315c30c72d51c",
+    "/workspace/safex-work/target-rosie-choice/debug/build/directed-graph/4250b85c07d05fde/out/libdirected_graph-4250b85c07d05fde.rlib": "846d514bd6dd2a397b41d3df8c7e3427d67653e852ce83e3ea16d0baeba672ca",
+    "/workspace/safex-work/target-rosie-choice/debug/build/grammar-tools/5b4a18aff8e9d93e/out/libgrammar_tools-5b4a18aff8e9d93e.rlib": "701987bf1d60b041edaa0541c1164d5202ed52500a9f5fc3690a4f255eba4317",
+    "/workspace/safex-work/target-rosie-choice/debug/build/graph/9df21b049fefc0e7/out/libgraph-9df21b049fefc0e7.rlib": "de03003010c4913f1d82de25280ece89f16db980e5bf355459ab72ab2eb459b0",
+    "/workspace/safex-work/target-rosie-choice/debug/build/itoa/373881c50d310174/out/libitoa-373881c50d310174.rlib": "11e5429f837c390e753e7767de6e23b964f806ff33585245bd5170260dea9719",
+    "/workspace/safex-work/target-rosie-choice/debug/build/lexer/58b1ee90946605e0/out/liblexer-58b1ee90946605e0.rlib": "f16fa262af7a094e9d5ebaadeb494f7b219e0d53e05ce579797f55b343a311de",
+    "/workspace/safex-work/target-rosie-choice/debug/build/memchr/3ed63da3155ac07f/out/libmemchr-3ed63da3155ac07f.rlib": "8f99408f5ce3aa17cb006aa555abfdd62bd412f57cae435d20a7fee95e5a0cec",
+    "/workspace/safex-work/target-rosie-choice/debug/build/parser/4b643bfa2b964ef2/out/libparser-4b643bfa2b964ef2.rlib": "2ccf1f6c306818771c8df0a2d1e96e4aa580f6ff8549758007324e0303ee437a",
+    "/workspace/safex-work/target-rosie-choice/debug/build/regex/01b2cf52ebb8946b/out/libregex-01b2cf52ebb8946b.rlib": "97c74469107a316bb2671ab8a7c655e129cb359b4cc799bb0c79a8821485d25a",
+    "/workspace/safex-work/target-rosie-choice/debug/build/regex-automata/065a8c24eacc6456/out/libregex_automata-065a8c24eacc6456.rlib": "fb85d115c221afeba2e4ba64e27fbeaa0862fcbbbddd549977f7caa7ac66510a",
+    "/workspace/safex-work/target-rosie-choice/debug/build/regex-syntax/1e598edcfb917f55/out/libregex_syntax-1e598edcfb917f55.rlib": "ef7e582e9dcca1fbc918cce2cccfc13aa0721d6f8b2ea17be180f25dbf242dd5",
+    "/workspace/safex-work/target-rosie-choice/debug/build/safex-rosie/e1f878511f57815a/out/libsafex_rosie-e1f878511f57815a.rlib": "c0e7c6be82022026d600082cabff8697374963a8f0a1e4c4f28062608c9a9d4d",
+    "/workspace/safex-work/target-rosie-choice/debug/build/safex-vm/e14342a03823a4db/out/libsafex_vm-e14342a03823a4db.rlib": "47c348f2b34044e18b427bab767ecc1d9b73c645d0ab06563cff856871084c9b",
+    "/workspace/safex-work/target-rosie-choice/debug/build/serde_core/6648bdada970500b/out/libserde_core-6648bdada970500b.rlib": "362edb759e52a3e0fb78ff04d6606d5d39a0e11d0d8c85cae39dcc29c4b69e1a",
+    "/workspace/safex-work/target-rosie-choice/debug/build/serde_json/5fdf9ee3bad356ed/out/libserde_json-5fdf9ee3bad356ed.rlib": "447d15ded703ad1c16d22f3b2eec5185fc946403b2d681c8a4eb326ee04f9cf9",
+    "/workspace/safex-work/target-rosie-choice/debug/build/state-machine/a4bcb6f39add59d8/out/libstate_machine-a4bcb6f39add59d8.rlib": "adf9b0ee762f166bbb07d7cbc5e1730f5177fa2fc838c720a12e1d63c2c0c232",
+    "/workspace/safex-work/target-rosie-choice/debug/build/zmij/6ab0b0376afba79a/out/libzmij-6ab0b0376afba79a.rlib": "4321bf49b6692f06c47d8fbfa46426826aea208177fcd492a15b1840a46295c4",
+    "/workspace/safex-work/target-rosie-choice/debug/libcoding_adventures_ca_capability_analyzer.rlib": "3f4a0c3f5a81e8bae3a39c9ce04cdb3a34e8698daeca282d1db7f5e9815b8f78"
+  },
+  "ordinary_binary": {
+    "original_path": "/workspace/safex-work/target-rosie-choice/debug/build/safex-rosie/10a111f7302cf7a0/out/safex_rosie-10a111f7302cf7a0",
+    "retained_path": "/workspace/safex-work/rosie-choice/coverage-final/ordinary-unit-094c1d17e59ba5075ed26dc470be57b88e38ba466be416e46e830fc4bcd06fa4",
+    "sha256": "094c1d17e59ba5075ed26dc470be57b88e38ba466be416e46e830fc4bcd06fa4"
+  },
+  "binary": {
+    "path": "/workspace/safex-work/rosie-choice/coverage-final/unit-tests",
+    "sha256": "a6c3cc003993aecba6e3d07b125ded5fc2c8e337d4212889d251d60267a8de1d"
+  },
+  "raw_profile": {
+    "path": "/workspace/safex-work/rosie-choice/coverage-final/profiles/2324588587040649796_0-170358.profraw",
+    "sha256": "fdb1f537a1e8612e0d817a001e179efb3e9b4a9dfe510e832d8f86ea8f926f2c"
+  },
+  "profile": {
+    "path": "/workspace/safex-work/rosie-choice/coverage-final/unit.profdata",
+    "sha256": "e38dbc722287814d0e2764925277ece17d9b5ed69ad1e5cfaee3c46093fd3723"
+  },
+  "tools": {
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc": "5073422953727c9427a76b7fce03aa9404da46315e5a1e4965389512a41e8db0",
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov": "2ae5513ef078b9f600ca1f7746e8e83569b2a80aadf270beef1a04b62798a946",
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata": "162d90416d74dcb4a346d593f23a87fa0aac9284968e65853223dee6b3c3e638"
+  },
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5\n",
+  "collector_sha256": "d055fb70821ac8514b53086cbcb97d68fff48acfe48d00118939c2ac514a2765",
+  "diagnostics_empty": true,
+  "files": {
+    "build.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "choices.rs-lines.stdout": "c7826c73f09a092678189fbbcd7789ad83b6fc4650f8c14df1f556c4e933a74f",
+    "cpu.rs-lines.stdout": "b6cdfbd912b6559315626e125ea1f40c78c2ac91f48f1fdb6fd2dfaf77b2d361",
+    "cpu_choice.rs-lines.stdout": "1dd8e9506611e3956209bdd881cdfc249416693d96bdf0e47fea336640e505ac",
+    "export-full.stdout": "9eff359f7ce4e8c57cf86c1742eae3d773ea3effb21c01cc1e3e4f473f3cca46",
+    "export-summary.stdout": "3302739805765118097b0835d209eb81d7c4be9c982376eeb3e532d73ef03778",
+    "lib.rs-lines.stdout": "fdefeec950dd1c4a21911faaba0b877fd80adfd032903be7ce14ecf9c86edf06",
+    "merge.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "report.stdout": "e29433d1d97f55e9358160a89b1e7d29c0b348f52445af5e3b38a8b66b1c3e48",
+    "unit.stdout": "3248349922f10def1a4fd21ab7c354419c2ddd644941214d693bea03c45284d5",
+    "build.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "choices.rs-lines.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "cpu.rs-lines.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "cpu_choice.rs-lines.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "export-full.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "export-summary.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "lib.rs-lines.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "merge.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "report.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "unit.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

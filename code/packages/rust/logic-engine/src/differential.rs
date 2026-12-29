@@ -56,12 +56,16 @@
 use logic_core::Term;
 
 use crate::lr_aggregate::{lr_aggregate, LRAggregateResult, LrAggregateWarning};
-use crate::KnowledgeBase;
 use crate::UncertaintyMarkerId;
+use crate::{enumerate_within, KnowledgeBase, Probability, SearchBudget};
 
 /// The stable [`DifferentialDecision::Indeterminate`] reason for a leader
 /// that nothing in the knowledge base supports (ADJ14, "The decision").
 pub const NO_SUPPORT_REASON: &str = "no_support";
+
+/// The stable [`DifferentialDecision::Indeterminate`] reason for a support
+/// search that stopped before it could answer.
+const SEARCH_LIMIT_REASON: &str = "search_limit_exceeded";
 
 /// One hypothesis's place in the ranked differential, with its full
 /// aggregation result (and therefore its proof DAG) preserved.
@@ -156,17 +160,72 @@ fn voi_band(result: &LRAggregateResult) -> (f64, f64) {
     (lo, hi)
 }
 
-/// Does anything in `kb` back this hypothesis? A prior or a fired LR clause
-/// shows up as a step in the aggregation's proof; otherwise the hypothesis
-/// must be an observed fact or derivable by rules.
-fn has_support(ranked: &RankedHypothesis, kb: &KnowledgeBase) -> bool {
-    let lr_applied = ranked
-        .result
-        .dag
-        .proofs
-        .iter()
-        .any(|proof| !proof.steps.is_empty());
-    lr_applied || kb.observed_evidence(&ranked.hypothesis).is_some()
+/// Clause attempts and term nodes the support gate's searches may examine
+/// between them. A knowledge base is untrusted input: the depth caps alone do
+/// not stop a search that goes wide, or one unification over shared bindings.
+const SUPPORT_WORK: u64 = 20_000_000;
+/// Proof steps and term nodes one support search may hold.
+const SUPPORT_KEPT: u64 = 2_000_000;
+/// Largest goal or answer a support search follows.
+const SUPPORT_TERM_NODES: usize = 10_000;
+
+/// What the support gate found for the hypotheses tied for the top.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Support {
+    Found,
+    Absent,
+    /// A search stopped early and no other hypothesis was shown to be backed.
+    /// This is neither "supported" nor "unsupported".
+    GaveUp,
+}
+
+/// Does anything in `kb` back one of these hypotheses? A prior or a fired LR
+/// clause shows up as a step in the aggregation's proof; otherwise the
+/// hypothesis must be an observed fact or derivable by rules.
+///
+/// The free checks run over every hypothesis before any search does, so a
+/// runaway search cannot hide support that needed none. Each search then gets
+/// an equal share of [`SUPPORT_WORK`], so a runaway one cannot starve the rest
+/// and the answer does not depend on the order the queries were written in.
+fn top_support(top: &[&RankedHypothesis], kb: &KnowledgeBase) -> Support {
+    let backed_without_search = top.iter().any(|ranked| {
+        ranked
+            .result
+            .dag
+            .proofs
+            .iter()
+            .any(|proof| !proof.steps.is_empty())
+            || kb.facts_for(&ranked.hypothesis).iter().any(|fact| {
+                fact.probability == Probability::Certain && fact.term == ranked.hypothesis
+            })
+    });
+    if backed_without_search {
+        return Support::Found;
+    }
+
+    let share = SUPPORT_WORK / top.len().max(1) as u64;
+    let mut gave_up = false;
+    for ranked in top {
+        let mut budget = SearchBudget {
+            work: share,
+            kept: SUPPORT_KEPT,
+            max_term_nodes: SUPPORT_TERM_NODES,
+        };
+        let dag = enumerate_within(&ranked.hypothesis, kb, &mut budget);
+        gave_up |= dag.truncated;
+        if dag
+            .proofs
+            .iter()
+            .any(|proof| crate::proof_confidence(proof, kb) > 0.0)
+        {
+            return Support::Found;
+        }
+    }
+    if gave_up {
+        Support::GaveUp
+    } else {
+        Support::Absent
+    }
 }
 
 /// Run a differential over `hypotheses` against `kb`.
@@ -176,8 +235,8 @@ fn has_support(ranked: &RankedHypothesis, kb: &KnowledgeBase) -> bool {
 /// compared under their VOI bands to decide [`DifferentialDecision`].
 ///
 /// **Complexity**: `O(H · (C + J·E))` — one linear LR aggregation per
-/// hypothesis, plus one SLD search for each top-tied hypothesis that no LR
-/// clause backs. No model calls.
+/// hypothesis, plus, when nothing else backs a top-tied hypothesis, budgeted
+/// SLD searches for them. No model calls.
 pub fn differential(hypotheses: &[Term], kb: &KnowledgeBase) -> Differential {
     if hypotheses.is_empty() {
         return Differential {
@@ -265,17 +324,22 @@ pub fn differential(hypotheses: &[Term], kb: &KnowledgeBase) -> Differential {
     // verdict does not depend on the order the queries were written in.
     // Asking for an SLD proof is a search, so it is done only here.
     let top_logit = ranked[0].posterior_logit;
-    let top_is_supported = ranked
+    let top: Vec<&RankedHypothesis> = ranked
         .iter()
         .take_while(|r| r.posterior_logit == top_logit)
-        .any(|r| has_support(r, kb));
-    if !top_is_supported {
+        .collect();
+    let unsupported_reason = match top_support(&top, kb) {
+        Support::Found => None,
+        Support::Absent => Some(NO_SUPPORT_REASON),
+        Support::GaveUp => Some(SEARCH_LIMIT_REASON),
+    };
+    if let Some(reason) = unsupported_reason {
         let leader = &ranked[0];
         return Differential {
             decision: DifferentialDecision::Indeterminate {
                 leader: leader.hypothesis.clone(),
                 posterior: leader.posterior,
-                reason: NO_SUPPORT_REASON.to_string(),
+                reason: reason.to_string(),
             },
             ranked,
         };
@@ -354,8 +418,8 @@ mod tests {
     use crate::lr_aggregate::{
         CmpOp, ContributionClause, PredicateContributionClause, PriorClause, UncertaintyMarker,
     };
-    use crate::{Fact, KnowledgeBase};
-    use logic_core::{atom, compound};
+    use crate::{BodyLiteral, Fact, KnowledgeBase, Rule};
+    use logic_core::{atom, compound, LogicVar};
 
     fn approx_eq(a: f64, b: f64, tol: f64) -> bool {
         (a - b).abs() < tol
@@ -621,6 +685,66 @@ mod tests {
             diff.decision,
             DifferentialDecision::Determinate { .. }
         ));
+    }
+
+    /// Four joined goals that never succeed: shallow, but far too wide to
+    /// finish.
+    fn runaway_kb() -> KnowledgeBase {
+        let mut kb = KnowledgeBase::new();
+        for i in 0..200 {
+            kb.add_fact(Fact::certain(compound("d", vec![atom(format!("x{i}"))])));
+        }
+        let var = |name| Term::Var(LogicVar::fresh(Some(name)));
+        let (a, b, c) = (var("A"), var("B"), var("C"));
+        kb.add_rule(Rule::certain(
+            atom("h"),
+            vec![
+                BodyLiteral::Pos(compound("d", vec![a.clone()])),
+                BodyLiteral::Pos(compound("d", vec![b.clone()])),
+                BodyLiteral::Pos(compound("d", vec![c.clone()])),
+                BodyLiteral::Pos(compound("nope", vec![a, b, c])),
+            ],
+        ));
+        kb
+    }
+
+    #[test]
+    fn a_support_search_that_gives_up_is_neither_support_nor_absence() {
+        let diff = differential(&[atom("h")], &runaway_kb());
+        assert!(matches!(
+            diff.decision,
+            DifferentialDecision::Indeterminate { reason, .. } if reason == SEARCH_LIMIT_REASON
+        ));
+    }
+
+    #[test]
+    fn a_runaway_search_does_not_starve_the_next_one() {
+        let mut kb = runaway_kb();
+        kb.add_fact(Fact::certain(atom("seen")));
+        kb.add_rule(Rule::certain(
+            atom("derived"),
+            vec![BodyLiteral::Pos(atom("seen"))],
+        ));
+        for order in [["h", "derived"], ["derived", "h"]] {
+            let diff = differential(&[atom(order[0]), atom(order[1])], &kb);
+            assert!(
+                matches!(diff.decision, DifferentialDecision::Kickback { .. }),
+                "{order:?}: {:?}",
+                diff.decision
+            );
+        }
+    }
+
+    #[test]
+    fn an_observed_hypothesis_needs_no_support_search() {
+        let mut kb = runaway_kb();
+        kb.add_fact(Fact::certain(atom("seen")));
+        let diff = differential(&[atom("h"), atom("seen")], &kb);
+        assert!(
+            matches!(diff.decision, DifferentialDecision::Kickback { .. }),
+            "{:?}",
+            diff.decision
+        );
     }
 
     /// No hypotheses → Empty.

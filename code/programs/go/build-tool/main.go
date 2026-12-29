@@ -31,6 +31,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -47,12 +48,15 @@ import (
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	progress "github.com/adhithyan15/coding-adventures/code/packages/go/progress-bar"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/adjpkg"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cache"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cigates"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/reporter"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
@@ -111,6 +115,10 @@ func formatResolverError(err error) (string, int) {
 	if errors.As(err, &selfEdgeError) {
 		return selfEdgeError.Error(), 2
 	}
+	var adjError *resolver.AdjDependencyError
+	if errors.As(err, &adjError) {
+		return adjError.Error(), 2
+	}
 	return fmt.Sprintf("Error: %v", err), 1
 }
 
@@ -120,6 +128,29 @@ func formatDiscoveryError(err error) (string, int) {
 		return duplicateError.Error(), 2
 	}
 	return fmt.Sprintf("Error: %v", err), 1
+}
+
+// adjManifestLister asks git for every ADJ manifest it tracks or would add.
+// It answers only for a repository rooted at repoRoot; anywhere else it
+// fails, and adjpkg.CheckLocations then walks the tree itself.
+func adjManifestLister(git gitexec.Git, repoRoot string) adjpkg.Lister {
+	return func() ([]string, error) {
+		if _, err := os.Lstat(filepath.Join(repoRoot, ".git")); err != nil {
+			return nil, err
+		}
+		output, err := git.Command(repoRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+			"--", ":(icase,glob)**/"+adjpkg.ManifestName).Output()
+		if err != nil {
+			return nil, err
+		}
+		var paths []string
+		for _, path := range strings.Split(string(output), "\x00") {
+			if path != "" {
+				paths = append(paths, path)
+			}
+		}
+		return paths, nil
+	}
 }
 
 // expandAffectedSetWithPrereqs ensures all transitive prerequisites of the
@@ -199,6 +230,40 @@ func selectPlanShard(
 		affectedSet = filteredAffected
 	}
 	return filtered, affectedSet
+}
+
+// prShardForPlatform returns the PR shard a -pr-shard-worker on goos must run,
+// after proving the partition that platform reads:
+//
+//	goos      partition           validated against
+//	linux     pr_shards           platform_overrides.linux
+//	windows   windows_pr_shards   platform_overrides.windows
+//	other     (none)              rejected: macOS PR builds are never split
+//
+// Every failure is an error. A worker that quietly fell back to the whole
+// affected set would rebuild everything on every shard, and one that fell
+// back to nothing would turn a missing plan into a green job.
+func prShardForPlatform(bp *plan.BuildPlan, goos string, index int) (plan.ShardEntry, error) {
+	var shards []plan.ShardEntry
+	switch goos {
+	case "linux":
+		if err := plan.ValidatePRShardPlan(bp); err != nil {
+			return plan.ShardEntry{}, err
+		}
+		shards = bp.PRShards
+	case "windows":
+		if err := plan.ValidateWindowsPRShardPlan(bp); err != nil {
+			return plan.ShardEntry{}, err
+		}
+		shards = bp.WindowsPRShards
+	default:
+		return plan.ShardEntry{}, fmt.Errorf("PR shard workers run only on Linux and Windows (got %s)", goos)
+	}
+	shard, ok := plan.FindShard(shards, index)
+	if !ok {
+		return plan.ShardEntry{}, fmt.Errorf("PR shard %d not found in build plan", index)
+	}
+	return shard, nil
 }
 
 // overlayPlatformBuildFiles is packagesForPlatform with an opt-in strict mode:
@@ -290,6 +355,7 @@ var bezier2dFlatteningConsumers = []struct{ name, language string }{
 var satSolverSharedCorpusConsumers = []struct{ name, language string }{
 	{name: "go/sat-solver", language: "go"},
 	{name: "typescript/sat-solver", language: "typescript"},
+	{name: "python/sat-solver", language: "python"},
 }
 
 // These are the program fronts whose native tests read sharedDiscoveryFixturePath.
@@ -819,8 +885,8 @@ func selectPackageRoots(
 			changed[consumer.name] = true
 		}
 	}
-	// VER09b's shared stateful SAT corpus is consumed directly by both
-	// standalone packages. Seed the exact readers even for deletion/rename-old
+	// VER09b's shared stateful SAT corpus is consumed directly by each
+	// standalone package. Seed the exact readers even for deletion/rename-old
 	// paths, before ordinary package-root matching returns.
 	if containsPath(changedFiles, satSolverSharedCorpusPath) {
 		for _, consumer := range satSolverSharedCorpusConsumers {
@@ -1126,6 +1192,28 @@ func affectedForGraphWithTriggers(
 	return expandAffectedSetWithPrereqs(graph, affected)
 }
 
+// packageImpactForPlatform answers the narrower CI question: which packages
+// changed, depend on changed packages, or directly consume changed repository
+// inputs? Prerequisites added solely to make a fresh BUILD worker runnable are
+// intentionally absent. This is distinct from affectedForGraphWithTriggers,
+// whose result must remain prerequisite-closed for scheduling and hashing.
+func packageImpactForPlatform(
+	graph *directedgraph.Graph,
+	triggers resolver.TestTriggers,
+	changed map[string]bool,
+	consumers map[string]bool,
+	local map[string]bool,
+) map[string]bool {
+	impact := withDevDependents(graph.AffectedNodes(changed), triggers)
+	for name := range consumers {
+		impact[name] = true
+	}
+	for name := range local {
+		impact[name] = true
+	}
+	return impact
+}
+
 // withDevDependents adds, for every package in a build closure, the packages
 // whose Cargo.toml dev-depends on it (resolver.TestTriggers). Their tests
 // link something that changed, so they must re-run.
@@ -1217,9 +1305,11 @@ func affectedListFromSet(affectedSet map[string]bool) []string {
 // command to annotations (standard output, where the runner reads them), so the failure shows on the run summary rather than only deep in
 // a job log. The annotation text is flattened to one line, and '%', '\r' and
 // '\n' are escaped as the workflow-command syntax requires, so git's stderr
-// cannot end the annotation early or inject a second command.
+// cannot end the annotation early or inject a second command. The log line
+// above it is not a command, so there the outside text is made inert (package
+// logtext).
 func reportGitDiffFailure(w, annotations io.Writer, annotate bool, diffBase string, err error) {
-	fmt.Fprintf(w, "ERROR: Git diff against %s failed: %v\n", diffBase, err)
+	fmt.Fprintf(w, "ERROR: Git diff against %s failed: %v\n", logtext.Inert(diffBase), logtext.Inert(err.Error()))
 	fmt.Fprintln(w, "Git diff unavailable — falling back to hash-based cache. On a runner without a warm cache this rebuilds and re-tests EVERY package.")
 	if annotate {
 		message := fmt.Sprintf("git diff against %s failed (%v); falling back to the hash-based cache, which selects every package on a fresh runner", diffBase, err)
@@ -1515,7 +1605,7 @@ func hashPackageWithRepositoryInputs(
 		return hasher.HashPackageWithRepositoryInputs(pkg, repoRoot, fixedPointInputPaths)
 	case "rust/ca-assurance-report":
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
-			caAssuranceReporterFileInputs(), fixedPointReporterTreePaths)
+			caAssuranceReporterFileInputs(), caAssuranceReporterTreeInputs())
 	case "rust/warrant-ir":
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot, fixedPointWarrantIRFileInputs, fixedPointWarrantIRTreePaths)
 	case "wasm/unix-history-simulator":
@@ -1526,6 +1616,14 @@ func hashPackageWithRepositoryInputs(
 		return hasher.HashPackageWithRepositoryInputs(pkg, repoRoot, inputs)
 	}
 	return fallback(pkg)
+}
+
+// checkoutReader is the wiring between the pure selection code and the checkout
+// on disk: it reads one repository-relative file below repoRoot.
+func checkoutReader(repoRoot string) repositoryReader {
+	return func(path string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(path)))
+	}
 }
 
 func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) int {
@@ -1544,7 +1642,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	shardCount := flag.Int("shard-count", 0, "Split emitted build plans into this many CI shards")
 	shardIndex := flag.Int("shard-index", -1, "Run only the selected shard from a build plan")
 	prShardWorker := flag.Bool("pr-shard-worker", false, "Require and execute one validated adaptive incremental PR shard")
-	adaptivePRSharding := flag.Bool("adaptive-pr-sharding", false, "Opt into evidence-bounded Linux incremental PR sharding while emitting a build plan")
+	adaptivePRSharding := flag.Bool("adaptive-pr-sharding", false, "Opt into evidence-bounded Linux and Windows incremental PR sharding while emitting a build plan")
 	emitShardMatrix := flag.Bool("emit-shard-matrix", false, "Output build_shards JSON for GitHub Actions matrix expansion")
 	shardWeightsPath := flag.String("shard-weights", "", "Measured per-package durations (ci-package-durations-v1 JSON, repo-relative or absolute); selects locality-aware sharding v2")
 	ciGates := flag.String("ci-gates", cigates.DefaultRegistryPath, "CI gate registry (repo-relative) used to decide which Actions jobs this change needs; empty disables gating")
@@ -1698,6 +1796,12 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		return 1
 	}
+	// The one git every git question of this run uses: resolved once, as
+	// an absolute path with symlinks resolved, refused if it lies inside
+	// the repository, and run with an environment built from nothing
+	// (change_source.go, issue #22197). The zero value means "no
+	// trustworthy git": detection falls back and the validators fail.
+	hostGit := newHostGit(repoRoot)
 	basePackageHasher := hashPackage
 	hashPackage = func(pkg discovery.Package) (string, error) {
 		return hashPackageWithRepositoryInputs(pkg, repoRoot, basePackageHasher)
@@ -1720,7 +1824,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		}
 		shardWeights, err = plan.LoadShardWeights(weightsPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading shard weights %s: %v\n", *shardWeightsPath, err)
+			fmt.Fprintf(os.Stderr, "Error loading shard weights %s: %v\n", *shardWeightsPath, logtext.Inert(err.Error()))
 			return 1
 		}
 	}
@@ -1757,10 +1861,10 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		bp, err := plan.Read(*planFile)
 		if err != nil {
 			if *prShardWorker {
-				fmt.Fprintf(os.Stderr, "Error: PR shard worker could not read plan file %s: %v\n", *planFile, err)
+				fmt.Fprintf(os.Stderr, "Error: PR shard worker could not read plan file %s: %v\n", *planFile, logtext.Inert(err.Error()))
 				return 1
 			}
-			fmt.Fprintf(os.Stderr, "Warning: could not read plan file %s: %v\n", *planFile, err)
+			fmt.Fprintf(os.Stderr, "Warning: could not read plan file %s: %v\n", *planFile, logtext.Inert(err.Error()))
 			fmt.Fprintln(os.Stderr, "Falling back to normal discovery flow")
 		} else {
 			// Reconstruct packages from plan entries.
@@ -1840,21 +1944,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 			}
 
 			if *prShardWorker {
-				if runtime.GOOS != "linux" {
-					fmt.Fprintf(os.Stderr, "Error: PR shard workers are Linux-only (got %s)\n", runtime.GOOS)
-					return 1
-				}
 				if *force || bp.Force {
 					fmt.Fprintln(os.Stderr, "Error: PR shard worker cannot run a forced build plan")
 					return 1
 				}
-				if err := plan.ValidatePRShardPlan(bp); err != nil {
-					fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-					return 1
-				}
-				shard, ok := plan.FindShard(bp.PRShards, *shardIndex)
-				if !ok {
-					fmt.Fprintf(os.Stderr, "Error: PR shard %d not found in build plan\n", *shardIndex)
+				shard, err := prShardForPlatform(bp, runtime.GOOS, *shardIndex)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "Error: %v\n", logtext.Inert(err.Error()))
 					return 1
 				}
 				packages, affectedSet = selectPlanShard(packages, affectedSet, shard)
@@ -1934,8 +2030,15 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		}
 		if err != nil {
 			message, exitCode := formatDiscoveryError(err)
-			fmt.Fprintln(os.Stderr, message)
+			fmt.Fprintln(os.Stderr, logtext.Inert(message))
 			return exitCode
+		}
+		// The walk above says nothing about an ADJ package it never reaches,
+		// so ask where the manifests are. Not behind -validate-build-files:
+		// a plan made without them would silently test fewer rulebooks.
+		if err := adjpkg.CheckLocations(repoRoot, adjManifestLister(hostGit, repoRoot)); err != nil {
+			_, _ = io.WriteString(os.Stderr, logtext.Inert(err.Error())+"\n")
+			return 2
 		}
 		if len(packages) == 0 {
 			fmt.Fprintln(os.Stderr, "No packages found.")
@@ -1962,8 +2065,15 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					pkg.Path,
 					repoRoot,
 				)
+				var panicked *starlarkeval.PanicError
+				if errors.As(err, &panicked) {
+					// A runtime error in the VM. It stops the run, as the
+					// unrecovered panic did, but without its raw message.
+					fmt.Fprintf(os.Stderr, "Error: Starlark eval panicked for %s: %s\n", logtext.Inert(pkg.Name), logtext.Inert(panicked.Value))
+					return 2
+				}
 				if err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: Starlark eval failed for %s: %v\n", pkg.Name, err)
+					fmt.Fprintf(os.Stderr, "Warning: Starlark eval failed for %s: %v\n", logtext.Inert(pkg.Name), logtext.Inert(err.Error()))
 					// Fall back to treating as shell BUILD.
 					pkg.IsStarlark = false
 					continue
@@ -2001,7 +2111,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		graph, testTriggers, err = resolver.ResolveWithTestTriggersAgainst(packages, triggerKnown)
 		if err != nil {
 			message, exitCode := formatResolverError(err)
-			fmt.Fprintln(os.Stderr, message)
+			fmt.Fprintln(os.Stderr, logtext.Inert(message))
 			return exitCode
 		}
 		if *language != "all" {
@@ -2028,7 +2138,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 			// GetChangedFilesWithStatus): an empty diff falls through the
 			// selection below to "nothing to build"; only a real failure
 			// (diffErr != nil, changedFiles == nil) takes the hash fallback.
-			changedFiles, statuses, diffErr := detectChanges(newChangeSource(repoRoot, os.Stderr), repoRoot, *diffBase)
+			changedFiles, statuses, diffErr := detectChanges(newChangeSource(hostGit, repoRoot, hostLogGuard(os.Getenv, rand.Reader).Writer(os.Stderr)), repoRoot, *diffBase)
 			changeStatusesForPlan = statuses
 			changedFilesForPlan = changedFiles
 			if diffErr == nil {
@@ -2036,7 +2146,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					fmt.Printf("Git diff: no files differ from %s\n", *diffBase)
 				}
 				if containsPath(changedFiles, gitdiff.CIWorkflowPath) {
-					ciChange := gitdiff.AnalyzeCIWorkflowChanges(repoRoot, *diffBase)
+					ciChange := gitdiff.AnalyzeCIWorkflowChanges(hostGit, repoRoot, *diffBase)
 					if ciChange.RequiresFullRebuild {
 						fmt.Println("Git diff: ci.yml changed in shared ways — keeping package-scoped PR selection")
 					} else {
@@ -2080,13 +2190,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 						"all",
 					)
 					if selectionErr != nil {
-						fmt.Fprintf(os.Stderr, "Error selecting native fixture consumers: %v\n", selectionErr)
+						fmt.Fprintf(os.Stderr, "Error selecting native fixture consumers: %v\n", logtext.Inert(selectionErr.Error()))
 						return 1
 					}
 					changedPackageRoots = changedPkgs
 					// Repository-wide guards whose inputs changed are added
 					// without their dependents (see repository_inputs.go).
-					inputConsumers, consumerErr := repositoryInputConsumersForChange(changedFiles, packages, *language)
+					inputConsumers, consumerErr := repositoryInputConsumersForCheckout(checkoutReader(repoRoot), changedFiles, packages, *language)
 					if consumerErr != nil {
 						fmt.Fprintf(os.Stderr, "Error selecting repository input consumers: %v\n", consumerErr)
 						return 1
@@ -2138,13 +2248,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		buildErr := validator.ValidateBuildFilesAgainst(packages, knownPackages, graph)
 		orphanErr := validator.ValidateNoOrphanCrates(repoRoot)
 		packageRootErr := validator.ValidateNoOrphanPackageRoots(repoRoot)
-		artifactErr := validator.ValidateNoTrackedNodeModules(repoRoot)
+		artifactErr := validator.ValidateNoTrackedNodeModules(hostGit, repoRoot)
 		// Package-local metadata is selected without its dependents, so it
 		// must never be executed (internal/validator/metadata_exec.go).
-		metadataErr := validator.ValidateNoExecutedMetadata(repoRoot)
+		metadataErr := validator.ValidateNoExecutedMetadata(hostGit, repoRoot)
 		// A BUILD front edited in place is package-local only if selection
 		// can see who runs it (internal/validator/build_front_invocations.go).
-		frontErr := validator.ValidateBuildFrontInvocations(repoRoot, knownPackages)
+		frontErr := validator.ValidateBuildFrontInvocations(hostGit, repoRoot, knownPackages)
 		// BUILD files that run the shared negative-control checker must
 		// declare Python (internal/validator/negctl_python.go). Package-local
 		// BUILD edits never select this program's own tests, so the rule is
@@ -2157,33 +2267,20 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		if !usedPlan {
 			allPackages, allErr := discovery.DiscoverPackagesAllPlatforms(codeRoot)
 			if allErr != nil {
-				fmt.Fprintf(os.Stderr, "negative-control checker validation: all-platform discovery failed: %v\n", allErr)
+				fmt.Fprintf(os.Stderr, "negative-control checker validation: all-platform discovery failed: %v\n", logtext.Inert(allErr.Error()))
 				return 1
 			}
 			negctlPackages = allPackages
 		}
 		negctlErr := validator.ValidateNegctlUsersDeclarePython(repoRoot, negctlPackages)
 
-		if buildErr != nil {
-			fmt.Fprintln(os.Stderr, buildErr)
-		}
-		if orphanErr != nil {
-			fmt.Fprintln(os.Stderr, orphanErr)
-		}
-		if packageRootErr != nil {
-			fmt.Fprintln(os.Stderr, packageRootErr)
-		}
-		if artifactErr != nil {
-			fmt.Fprintln(os.Stderr, artifactErr)
-		}
-		if metadataErr != nil {
-			fmt.Fprintln(os.Stderr, metadataErr)
-		}
-		if frontErr != nil {
-			fmt.Fprintln(os.Stderr, frontErr)
-		}
-		if negctlErr != nil {
-			fmt.Fprintln(os.Stderr, negctlErr)
+		// These messages quote package names, paths and git's standard error,
+		// and keep their line breaks, so each is printed as a guarded block.
+		guard := hostLogGuard(os.Getenv, rand.Reader)
+		for _, failure := range []error{buildErr, orphanErr, packageRootErr, artifactErr, metadataErr, frontErr, negctlErr} {
+			if failure != nil {
+				fmt.Fprint(os.Stderr, guard.Block(failure.Error()))
+			}
 		}
 		if buildErr != nil || orphanErr != nil || packageRootErr != nil || artifactErr != nil || metadataErr != nil || frontErr != nil || negctlErr != nil {
 			return 1
@@ -2241,12 +2338,12 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	// comparison. Unknown or forced builds retain the full execution set.
 	hashInputs, err := cacheHashPackages(packages, cachePackages, graph, affectedSet)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error resolving cache hash closure: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error resolving cache hash closure: %v\n", logtext.Inert(err.Error()))
 		return 2
 	}
 	packageHashes, depsHashes, failedHashPackage, err := hashPackagesAndDependencies(hashInputs, graph, hashPackage)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, formatHashPackageError(failedHashPackage))
+		fmt.Fprintln(os.Stderr, logtext.Inert(formatHashPackageError(failedHashPackage)))
 		return 2
 	}
 
@@ -2306,12 +2403,11 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	}
 
 	// Step 10: Print report.
-	reporter.PrintReport(results, nil)
-	reporter.PrintSelectedSuccessOutput(results, *showSuccessOutput, nil)
+	reporter.PrintResults(results, *showSuccessOutput, os.Stdout, hostLogGuard(os.Getenv, rand.Reader))
 
 	if *emitResults != "" {
 		if err := writeKilnResults(packages, repoRoot, results, *emitResults); err != nil {
-			fmt.Fprintf(os.Stderr, "Error writing %s: %v\n", *emitResults, err)
+			fmt.Fprintf(os.Stderr, "Error writing %s: %v\n", *emitResults, logtext.Inert(err.Error()))
 			return 1
 		}
 	}
@@ -2331,17 +2427,25 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	return 0
 }
 
+// hostLogGuard wires the reporter's log quoting to the host: whether a
+// GitHub Actions runner reads our stdout, and where token bytes come from.
+// Both arrive as parameters so the choice can be tested with fakes.
+func hostLogGuard(getenv func(string) string, random io.Reader) reporter.LogGuard {
+	return reporter.LogGuard{Actions: getenv("GITHUB_ACTIONS") == "true", Random: random}
+}
+
 // allToolchains is the canonical list of build toolchains we may need in CI.
 // The order is stable and matches the order used in CI setup.
 var allToolchains = discovery.CanonicalToolchains()
 
 func toolchainForPackageLanguage(language string) string {
 	switch language {
-	case "wasm", "mosaic":
+	case "wasm", "mosaic", "adj":
 		// A WASM wrapper is a Cargo crate, and a Mosaic package or app is
 		// tested by a Cargo smoke harness (its BUILD is `cargo test`), so
 		// both need the Rust toolchain. "mosaic" is not a toolchain at all:
-		// left as-is it named nothing CI could install.
+		// left as-is it named nothing CI could install. An ADJ rulebook package
+		// is data whose BUILD runs the Rust ADJ tooling, so the same applies.
 		return "rust"
 	case "csharp", "fsharp", "dotnet":
 		return "dotnet"
@@ -2561,9 +2665,18 @@ func emitBuildPlanAgainst(
 	language string,
 ) int {
 	// A language-filtered plan holds only the prerequisite-closed packages of
-	// that language (see plan_language.go).  CI gate verdicts keep judging the
-	// whole change, so remember the unrestricted affected set for them.
+	// that language (see plan_language.go). CI gate verdicts keep judging the
+	// whole change, so remember the unrestricted affected set for default gates.
 	gateAffected := affectedSet
+	// Opt-in gates use source impact: changed roots, downstream dependents,
+	// test-trigger dependents, and direct repository-input/local consumers.
+	// Prerequisites remain in the BUILD plan but do not imply that their own
+	// OS/Forme CI suites need to run. Nil means selection was unavailable and
+	// makes the evaluator run every gate, never silently skip one.
+	var gateImpact map[string]bool
+	if !force && affectedSet != nil && changedFiles != nil {
+		gateImpact = make(map[string]bool)
+	}
 	allPackages := packages
 	var selectedNames map[string]bool
 	// Toolchain flags follow the closed language when one is requested, so a
@@ -2576,8 +2689,9 @@ func emitBuildPlanAgainst(
 		selection, err := selectPrerequisiteClosedLanguage(
 			packages, closed, planPlatforms, platformGraphResolver(known))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error resolving %s closed-language plan: %v\n", closed, err)
-			return 1
+			fmt.Fprintf(os.Stderr, "Error resolving %s closed-language plan: %v\n", closed, logtext.Inert(err.Error()))
+			_, exitCode := formatResolverError(err)
+			return exitCode
 		}
 		if len(selection.Selected) == 0 {
 			fmt.Fprintf(os.Stderr, "Error: -plan-closed-language %s selects no packages (%d excluded for a non-%s prerequisite); is the language spelled correctly?\n",
@@ -2640,18 +2754,24 @@ func emitBuildPlanAgainst(
 		}
 		platformGraph, platformTriggers, err := resolver.ResolveWithTestTriggersAgainst(platformPackages, platformKnown)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error resolving %s build plan: %v\n", goos, err)
-			return 1
+			fmt.Fprintf(os.Stderr, "Error resolving %s build plan: %v\n", goos, logtext.Inert(err.Error()))
+			_, exitCode := formatResolverError(err)
+			return exitCode
 		}
 		platformChanged, platformLocal, selectionErr := selectPackageRoots(changedFiles, changeStatuses, platformPackages, repoRoot, goos, language)
 		if selectionErr != nil {
-			fmt.Fprintf(os.Stderr, "Error selecting %s native fixture consumers: %v\n", goos, selectionErr)
+			fmt.Fprintf(os.Stderr, "Error selecting %s native fixture consumers: %v\n", goos, logtext.Inert(selectionErr.Error()))
 			return 1
 		}
-		platformConsumers, consumerErr := repositoryInputConsumersForChange(changedFiles, platformPackages, language)
+		platformConsumers, consumerErr := repositoryInputConsumersForCheckout(checkoutReader(repoRoot), changedFiles, platformPackages, language)
 		if consumerErr != nil {
 			fmt.Fprintf(os.Stderr, "Error selecting %s repository input consumers: %v\n", goos, consumerErr)
 			return 1
+		}
+		if gateImpact != nil {
+			for name := range packageImpactForPlatform(platformGraph, platformTriggers, platformChanged, platformConsumers, platformLocal) {
+				gateImpact[name] = true
+			}
 		}
 		platformAffected := withPackageLocalChanges(
 			platformGraph,
@@ -2720,17 +2840,32 @@ func emitBuildPlanAgainst(
 		bp.Shards = plan.ComputePlatformShardsWithWeights(bp, shardCount, shardWeights)
 	}
 	if adaptivePRSharding && !force {
-		prShards, selected, err := plan.ComputeAdaptivePRShards(bp, shardWeights)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error planning adaptive PR shards: %v\n", err)
-			return 1
+		// Each leg is decided separately, on its own affected set: Linux,
+		// Windows, both or neither may be split. macOS never is. A selected
+		// partition is re-proved with the same reader its worker will use.
+		legs := []struct {
+			name     string // "" or "Windows ", as it reads in messages
+			compute  func(*plan.BuildPlan, *plan.ShardWeights) ([]plan.ShardEntry, bool, error)
+			validate func(*plan.BuildPlan) error
+			selected *bool
+			shards   *[]plan.ShardEntry
+		}{
+			{"", plan.ComputeAdaptivePRShards, plan.ValidatePRShardPlan, &bp.PRShardingSelected, &bp.PRShards},
+			{"Windows ", plan.ComputeAdaptiveWindowsPRShards, plan.ValidateWindowsPRShardPlan, &bp.WindowsPRShardingSelected, &bp.WindowsPRShards},
 		}
-		if selected {
-			bp.PRShardingSelected = true
-			bp.PRShards = prShards
-			if err := plan.ValidatePRShardPlan(bp); err != nil {
-				fmt.Fprintf(os.Stderr, "Error validating adaptive PR shards: %v\n", err)
+		for _, leg := range legs {
+			shards, selected, err := leg.compute(bp, shardWeights)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error planning adaptive %sPR shards: %v\n", leg.name, logtext.Inert(err.Error()))
 				return 1
+			}
+			if selected {
+				*leg.selected = true
+				*leg.shards = shards
+				if err := leg.validate(bp); err != nil {
+					fmt.Fprintf(os.Stderr, "Error validating adaptive %sPR shards: %v\n", leg.name, logtext.Inert(err.Error()))
+					return 1
+				}
 			}
 		}
 	}
@@ -2747,23 +2882,26 @@ func emitBuildPlanAgainst(
 		}
 		registry, err := cigates.Load(registryPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading CI gate registry: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error loading CI gate registry: %v\n", logtext.Inert(err.Error()))
 			return 1
 		}
-		gateVerdicts, err = cigates.Evaluate(registry, gateAffected, changedFiles, force)
+		gateVerdicts, err = cigates.EvaluateWithImpact(registry, gateAffected, gateImpact, changedFiles, force)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error evaluating CI gate registry: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error evaluating CI gate registry: %v\n", logtext.Inert(err.Error()))
 			return 1
 		}
 		bp.CIJobs = gateVerdicts
 	}
 
 	if err := plan.Write(bp, outputPath); err != nil {
-		fmt.Fprintf(os.Stderr, "Error writing build plan: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error writing build plan: %v\n", logtext.Inert(err.Error()))
 		return 1
 	}
 	if adaptivePRSharding {
-		if code := outputPRShardingSelection(bp.PRShardingSelected); code != 0 {
+		if code := outputPRShardingSelection("pr_sharded", bp.PRShardingSelected); code != 0 {
+			return code
+		}
+		if code := outputPRShardingSelection("windows_pr_sharded", bp.WindowsPRShardingSelected); code != 0 {
 			return code
 		}
 	}
@@ -2871,9 +3009,13 @@ func outputCIGateFlags(verdicts map[string]bool) int {
 	return 0
 }
 
-func outputPRShardingSelection(selected bool) int {
+// outputPRShardingSelection publishes one "<name>=true|false" line to stdout
+// and $GITHUB_OUTPUT: pr_sharded for the Linux leg, windows_pr_sharded for
+// the Windows leg. A write failure is fatal: a missing output would leave the
+// matrix planner and the CI gate comparing against an empty string.
+func outputPRShardingSelection(name string, selected bool) int {
 	value := strconv.FormatBool(selected)
-	line := "pr_sharded=" + value
+	line := name + "=" + value
 	fmt.Println(line)
 	if path := os.Getenv("GITHUB_OUTPUT"); path != "" {
 		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)

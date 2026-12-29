@@ -1,0 +1,1 @@
+- Added the host-supplied `HtmlImageFetcher` resource boundary.

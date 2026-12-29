@@ -52,7 +52,7 @@
 % once. (The related jetstream.noaa.gov domain had 403'd WebFetch, which is why
 % weather.gov was used.) `trust authoritative` — weather.gov is a primary U.S.
 % government (NWS) science-education source, the same tier
-% `weather-instruments.adj`'s and `precipitation-types.adj`'s NOAA/NWS
+% `weather-instruments.adj`'s and `precipitation-types.adj`'s NOAA
 % sources earned. A cloud not one of these three — altocumulus, nimbostratus,
 % cumulus — has no row, so a recall on it ABSTAINS rather than inventing a
 % weather indication. (See ../README.md; feedback_nothing_human_authored,

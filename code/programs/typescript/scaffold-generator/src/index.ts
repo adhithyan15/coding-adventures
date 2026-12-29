@@ -18,7 +18,7 @@
  *   - Missing transitive dependency installs in BUILD files
  *   - Ruby require ordering (deps before own modules)
  *   - Rust workspace Cargo.toml not updated
- *   - Missing README.md or CHANGELOG.md
+ *   - Missing README.md or CHANGELOG.d/_meta.md
  *
  * This tool eliminates those failures. Run it, get a package that
  * compiles, lints, and passes tests. Then fill in the business logic.
@@ -915,7 +915,7 @@ Gem::Specification.new do |spec|
   spec.license       = "MIT"
   spec.required_ruby_version = ">= 3.3.0"
 
-  spec.files         = Dir["lib/**/*.rb", "README.md", "CHANGELOG.md"]
+  spec.files         = Dir["lib/**/*.rb", "README.md", "CHANGELOG.d/*.md"]
   spec.require_paths = ["lib"]
 
   spec.metadata = {
@@ -1304,12 +1304,27 @@ ${depsJSON}
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^34.3.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^43.10.1",
+    "electron-builder": "^26.15.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.0.0",
     "vite": "^6.4.1"
+  },
+  "overrides": {
+    "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
+    "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
+    "semver@~7.7.3": "^7.8.6",
+    "tar": "^8.0.4",
+    "@electron/universal": {
+      "minimatch": "^11.0.10",
+      "@electron/asar": {
+        "minimatch": "^3.1.5"
+      },
+      "dir-compare": {
+        "minimatch": "^3.1.5"
+      }
+    }
   },
   "build": {
     "appId": "com.coding-adventures.${pkgName}",
@@ -2436,11 +2451,11 @@ type ${camel}Tests() =
 }
 
 // -------------------------------------------------------------------------
-// Common files (README.md + CHANGELOG.md)
+// Common files (README.md + CHANGELOG.d/)
 // -------------------------------------------------------------------------
 
 /**
- * Generate README.md and CHANGELOG.md for any language.
+ * Generate README.md and the sharded CHANGELOG.d/ for any language.
  *
  * These files follow the same template regardless of language:
  *   - README has package name, description, layer info, deps list, and
@@ -2456,11 +2471,17 @@ export function generateCommonFiles(
 ): void {
   const today = todayISO();
 
-  const changelog = `# Changelog
+  // The changelog is sharded from the first commit: the preamble in _meta.md
+  // and one file per entry (CI-S20). The heading carries no date, so the
+  // shard name (rank, slug, SHA-256 of the heading) is a constant.
+  const changelogMeta = `# Changelog
 
 All notable changes to this package will be documented in this file.
 
-## [0.1.0] - ${today}
+`;
+  const changelog = `## [0.1.0]
+
+Released ${today}.
 
 ### Added
 
@@ -2480,7 +2501,8 @@ All notable changes to this package will be documented in this file.
   readme += "\n## Development\n\n```bash\n# Run tests\nbash BUILD\n```\n";
 
   writeFile(path.join(targetDir, "README.md"), readme);
-  writeFile(path.join(targetDir, "CHANGELOG.md"), changelog);
+  writeFile(path.join(targetDir, "CHANGELOG.d", "_meta.md"), changelogMeta);
+  writeFile(path.join(targetDir, "CHANGELOG.d", "00010-0-1-0-3ba7e5b6.md"), changelog);
 }
 
 // -------------------------------------------------------------------------
@@ -2561,7 +2583,7 @@ export function findRepoRoot(): string {
  *   2. Verifies all direct dependencies exist on disk
  *   3. Computes transitive closure and topological sort
  *   4. Generates all language-specific files
- *   5. Generates common files (README.md, CHANGELOG.md)
+ *   5. Generates common files (README.md, CHANGELOG.d/)
  *   6. Handles language-specific post-generation tasks
  */
 export function scaffoldOne(

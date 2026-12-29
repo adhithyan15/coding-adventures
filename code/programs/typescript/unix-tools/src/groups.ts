@@ -41,7 +41,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "@coding-adventures/cli-builder";
+import { Parser, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -141,7 +141,7 @@ function main(): void {
     process.exit(0);
   }
 
-  const args = (result as { arguments: Record<string, unknown> }).arguments;
+  const args = operands(result);
   let users = args["users"] as string[] | string | undefined;
 
   if (!users || (Array.isArray(users) && users.length === 0)) {

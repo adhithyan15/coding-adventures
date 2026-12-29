@@ -1,0 +1,6 @@
+{
+  "package": "python/medical-training-inputs",
+  "capabilities": [],
+  "justification": "Pure validation of already supplied immutable bytes; no files, native providers, processes, environment, network or backend discovery.",
+  "version": 1
+}

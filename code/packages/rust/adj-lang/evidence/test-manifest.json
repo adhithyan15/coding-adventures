@@ -2,7 +2,7 @@
   "evidence_seed": "4702965684043337287",
   "module": "adj_lang",
   "schema": "warrant-test-evidence-v1",
-  "source_sha256": "14a851cba9600809e8a13d6d49c30e18fcacc18081cde946afdd0c19731104ad",
+  "source_sha256": "ac47623afca8c0957ddec1f632b90450f04951f393e3250d0534a81c6a80c3a0",
   "spec": "code/specs/adj-lang.warrant",
   "spec_sha256": "20b37b7f85db392453583b5c7fe81f5b93ded51a66d94bb4c7d16623cbef7d36",
   "tests": [
