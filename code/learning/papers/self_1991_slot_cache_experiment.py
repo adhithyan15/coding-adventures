@@ -65,6 +65,7 @@ def _run(schedule: str, policy: str) -> dict[str, Any]:
     cached_holder: str | None = None
     cached_generation = -1
     name_probes = guard_checks = cache_fills = generation_bumps = 0
+    cache_hits = cache_misses = 0
     edit_classifications = value_reads = 0
     resolutions: list[dict[str, Any]] = []
     applied_edits: list[dict[str, Any]] = []
@@ -118,9 +119,11 @@ def _run(schedule: str, policy: str) -> dict[str, Any]:
         else:
             guard_checks += 1
             if cached_holder is not None and cached_generation == generation:
+                cache_hits += 1
                 holder = cached_holder
                 value = slots[holder]["x"]
             else:
+                cache_misses += 1
                 holder, value, probes = _resolve(parents, slots)
                 name_probes += probes
                 cache_fills += 1
@@ -143,8 +146,12 @@ def _run(schedule: str, policy: str) -> dict[str, Any]:
         "name_probes": name_probes,
         "guard_checks": guard_checks,
         "cache_fills": cache_fills,
+        "cache_hits": cache_hits,
+        "cache_misses": cache_misses,
+        "cache_entry_capacity": 0 if policy == "uncached" else 1,
         "generation_bumps": generation_bumps,
         "edit_classifications": edit_classifications,
+        "mutation_count": len(applied_edits),
         "value_reads": value_reads,
         "weighted_cost": weighted_cost,
         "resolutions": resolutions,

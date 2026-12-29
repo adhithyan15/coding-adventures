@@ -1,4 +1,4 @@
-% Generated from synthetic report bytes sha256:70170b3ee05d69a6e909a0368e796896eadf4cf7a792e6c57f13997e3a4ec7d8; source paper text is not evidence.
+% Generated from synthetic report bytes sha256:6977a92be58134560606f14f73271ea537fb77f65fe266ad2c3e48494a527dc4; source paper text is not evidence.
 % Model semantics follow the distinct 1991 revision; historical paper metadata is citation-only.
 dictionary self_slot_vocab {
     define conservative_value_probes : finding

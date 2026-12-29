@@ -104,6 +104,32 @@ fn value_edit_replays_and_shadow_churn_refutes_the_universal_cache_claim() {
             .find(|row| row["schedule"] == schedule && row["policy"] == policy)
             .unwrap_or_else(|| panic!("missing {schedule}/{policy}"))
     };
+    for (schedule, policy, hits, misses, capacity, mutations) in [
+        ("stable", "uncached", 0, 0, 0, 0),
+        ("stable", "conservative", 7, 1, 1, 0),
+        ("stable", "selective", 7, 1, 1, 0),
+        ("value-edits", "uncached", 0, 0, 0, 7),
+        ("value-edits", "conservative", 0, 8, 1, 7),
+        ("value-edits", "selective", 7, 1, 1, 7),
+        ("shadow-parent", "uncached", 0, 0, 0, 3),
+        ("shadow-parent", "conservative", 4, 4, 1, 3),
+        ("shadow-parent", "selective", 4, 4, 1, 3),
+        ("shadow-churn", "uncached", 0, 0, 0, 7),
+        ("shadow-churn", "conservative", 0, 8, 1, 7),
+        ("shadow-churn", "selective", 0, 8, 1, 7),
+    ] {
+        let row = case(schedule, policy);
+        assert_eq!(row["cache_hits"], hits, "{schedule}/{policy} hits");
+        assert_eq!(row["cache_misses"], misses, "{schedule}/{policy} misses");
+        assert_eq!(
+            row["cache_entry_capacity"], capacity,
+            "{schedule}/{policy} space"
+        );
+        assert_eq!(
+            row["mutation_count"], mutations,
+            "{schedule}/{policy} edits"
+        );
+    }
     assert_eq!(case("value-edits", "conservative")["name_probes"], 24);
     assert_eq!(case("value-edits", "selective")["name_probes"], 3);
     assert_eq!(case("shadow-churn", "uncached")["name_probes"], 20);

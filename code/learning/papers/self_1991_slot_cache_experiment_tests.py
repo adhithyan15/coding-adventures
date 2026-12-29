@@ -15,6 +15,34 @@ EXPECTED_PROBES = {
     "shadow-parent": {"uncached": 18, "conservative": 9, "selective": 9},
     "shadow-churn": {"uncached": 20, "conservative": 20, "selective": 20},
 }
+EXPECTED_MUTATIONS = {
+    "stable": 0,
+    "value-edits": 7,
+    "shadow-parent": 3,
+    "shadow-churn": 7,
+}
+EXPECTED_CACHE_COUNTS = {
+    "stable": {
+        "uncached": (0, 0, 0),
+        "conservative": (7, 1, 1),
+        "selective": (7, 1, 1),
+    },
+    "value-edits": {
+        "uncached": (0, 0, 0),
+        "conservative": (0, 8, 1),
+        "selective": (7, 1, 1),
+    },
+    "shadow-parent": {
+        "uncached": (0, 0, 0),
+        "conservative": (4, 4, 1),
+        "selective": (4, 4, 1),
+    },
+    "shadow-churn": {
+        "uncached": (0, 0, 0),
+        "conservative": (0, 8, 1),
+        "selective": (0, 8, 1),
+    },
+}
 
 
 class SlotCacheExperimentTests(unittest.TestCase):
@@ -34,6 +62,15 @@ class SlotCacheExperimentTests(unittest.TestCase):
                 self.assertEqual(case["value_reads"], 8)
                 self.assertEqual(len(case["resolutions"]), 8)
                 self.assertEqual(case["guard_checks"], 0 if policy == "uncached" else 8)
+                self.assertEqual(case["mutation_count"], EXPECTED_MUTATIONS[schedule])
+                self.assertEqual(
+                    (
+                        case["cache_hits"],
+                        case["cache_misses"],
+                        case["cache_entry_capacity"],
+                    ),
+                    EXPECTED_CACHE_COUNTS[schedule][policy],
+                )
         churn = [row for row in report["cases"] if row["schedule"] == "shadow-churn"]
         self.assertEqual({row["name_probes"] for row in churn}, {20})
         self.assertEqual(

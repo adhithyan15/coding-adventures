@@ -63,6 +63,7 @@ def _expected_case(schedule: str, policy: str) -> dict[str, Any]:
     probes = PROBES[schedule][policy]
     if policy == "uncached":
         guards, fills, bumps, classifications = 0, 0, 0, 0
+        hits, misses = 0, 0
     else:
         guards = 8
         fills = {
@@ -83,6 +84,8 @@ def _expected_case(schedule: str, policy: str) -> dict[str, Any]:
             "shadow-parent": 3,
             "shadow-churn": 7,
         }[schedule]
+        misses = fills
+        hits = 8 - misses
     cost = probes * 10 + guards + fills + bumps + classifications
     return {
         "schedule": schedule,
@@ -91,8 +94,12 @@ def _expected_case(schedule: str, policy: str) -> dict[str, Any]:
         "name_probes": probes,
         "guard_checks": guards,
         "cache_fills": fills,
+        "cache_hits": hits,
+        "cache_misses": misses,
+        "cache_entry_capacity": 0 if policy == "uncached" else 1,
         "generation_bumps": bumps,
         "edit_classifications": classifications,
+        "mutation_count": len(edit_rows[schedule]),
         "value_reads": 8,
         "weighted_cost": cost,
         "resolutions": resolutions,
