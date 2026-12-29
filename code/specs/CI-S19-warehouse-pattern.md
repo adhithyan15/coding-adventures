@@ -577,7 +577,9 @@ cannot loosen a gate this spec defines. Agreed on 2026-12-26:
 - at least one run in progress;
 - no PR the coordinator opened still has queued checks;
 - one PR per 20-minute UTC tick, beginning at :00, :20 and :40;
-- a same-turn correction does not consume another tick;
+- record an update to an existing PR with a `Same-turn correction:` line;
+  this line does not consume a tick, and a release or update-slot line in the
+  same note still does;
 - anything that cannot be read means closed.
 
 For now the coordinator also opens nothing while 50 or more PRs are open
