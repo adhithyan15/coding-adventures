@@ -1525,7 +1525,11 @@ HAL is gone.
   and the reset button.
 - A background run advances only on `Sim.poll/2`, unlike `sim://`, which gives
   it slices on its own: the BEAM host owns the clock of a board it holds.
-  `Transport.Fake` does not tick either.
+- **Known divergence from `sim://` (#24258).** `Transport.Fake` does not tick
+  either, although it stands where `sim://` does: a `Board` process over it
+  sees a background run frozen between requests, which neither `sim://` nor a
+  real board does. Host code tested only on `Transport.Fake` can assume
+  something false about a board.
 - Changed meanings in the Elixir tests: a floating input reads as noise; a
   run that ends releases open pins; the board is the ESP32's in name and size.
 - **The 249-byte row** is about one upload chunk: its echo does not fit the
