@@ -39,50 +39,66 @@ fn assert_one_live_one_freed(heap: &FlatHeap, live: usize, cold: usize, freed: u
 fn short_frame_record_tails_preserve_candidate_word_coverage() {
     let _registry = CleanRegistry::new();
 
-    // The first record is complete at fp=word 2 and links to word 4. Varying
-    // base from caller_fp through caller_fp+15 exercises every short-tail size.
-    for tail_len in 0..16 {
-        let mut stack = [0usize; 10];
-        stack[3] = 0x7fff_0000 + tail_len; // no map is registered
-        let caller_fp = addr(&stack, 4);
-        stack[2] = caller_fp;
+    // Sweep all eight absolute alignments for sp, while keeping the frame and
+    // caller boundaries on the word grid relative to sp. Vary base through all
+    // short-tail lengths, including tails that are too short for a full word.
+    for sp_skew in 0..8 {
+        for tail_len in 0..16 {
+            let mut stack = [0u8; 80];
+            let stack_base = stack.as_mut_ptr();
+            let caller_offset = sp_skew + 32;
+            unsafe {
+                // No stack map is registered for this synthetic return address.
+                core::ptr::write_unaligned(
+                    stack_base.add(sp_skew + 24).cast::<usize>(),
+                    0x7fff_0000 + tail_len + sp_skew,
+                );
+                // The saved caller link is the final write into this buffer.
+                core::ptr::write_unaligned(
+                    stack_base.add(sp_skew + 16).cast::<usize>(),
+                    stack_base.add(caller_offset) as usize,
+                );
+            }
 
-        // All integer-address exposures used as bounds happen after the writes.
-        let sp = addr(&stack, 0);
-        let start_fp = addr(&stack, 2);
-        let base = caller_fp + tail_len;
-        let mut slots = Vec::new();
-        let mut regions = Vec::new();
-        core::hint::black_box(&stack);
-        unsafe { super::build_precise_roots(start_fp, sp, base, &mut slots, &mut regions) };
+            // All final bounds are exposed after the buffer writes. The chain
+            // uses sp-relative word boundaries even when absolute sp is skewed.
+            let sp = stack.as_ptr() as usize + sp_skew;
+            let start_fp = sp + 16;
+            let caller_fp = sp + 32;
+            let base = caller_fp + tail_len;
+            let mut slots = Vec::new();
+            let mut regions = Vec::new();
+            core::hint::black_box(&stack);
+            unsafe { super::build_precise_roots(start_fp, sp, base, &mut slots, &mut regions) };
 
-        assert!(slots.is_empty());
-        assert_eq!(regions.len(), if tail_len == 0 { 2 } else { 3 });
-        assert_eq!(regions[0], (sp as *const u8, 16));
-        assert_eq!(regions[1], (start_fp as *const u8, 16));
-        if tail_len != 0 {
-            assert_eq!(regions[2], (caller_fp as *const u8, tail_len));
+            assert!(slots.is_empty());
+            assert_eq!(regions.len(), if tail_len == 0 { 2 } else { 3 });
+            assert_eq!(regions[0], (sp as *const u8, 16));
+            assert_eq!(regions[1], (start_fp as *const u8, 16));
+            if tail_len != 0 {
+                assert_eq!(regions[2], (caller_fp as *const u8, tail_len));
+            }
+            // Every complete candidate word in the span is covered by a
+            // readable region that starts on the same sp-relative word grid.
+            let span_len = base - sp;
+            for offset in (0..span_len.saturating_sub(7)).step_by(8) {
+                let word = sp + offset;
+                assert!(regions.iter().any(|(region, len)| {
+                    let region = *region as usize;
+                    region <= word
+                        && word + core::mem::size_of::<usize>() <= region + *len
+                        && (region - sp).is_multiple_of(core::mem::size_of::<usize>())
+                }));
+            }
+            // The tail word at caller_fp is complete only for sizes eight
+            // through fifteen; the coverage loop must include it then.
+            assert_eq!(
+                tail_len >= 8,
+                (0..span_len.saturating_sub(7))
+                    .step_by(8)
+                    .any(|off| sp + off == caller_fp)
+            );
         }
-        // Every complete candidate word in the span is covered by a readable
-        // region whose scan grid starts at the same sp-relative word boundary.
-        let span_len = base - sp;
-        for offset in (0..span_len.saturating_sub(7)).step_by(8) {
-            let word = sp + offset;
-            assert!(regions.iter().any(|(region, len)| {
-                let region = *region as usize;
-                region <= word
-                    && word + core::mem::size_of::<usize>() <= region + *len
-                    && (region - sp).is_multiple_of(core::mem::size_of::<usize>())
-            }));
-        }
-        // The tail word at caller_fp is complete only for sizes eight through
-        // fifteen; the whole-word coverage loop above must include it then.
-        assert_eq!(
-            tail_len >= 8,
-            (0..span_len.saturating_sub(7))
-                .step_by(8)
-                .any(|off| sp + off == caller_fp)
-        );
     }
 }
 
