@@ -613,6 +613,10 @@ After the admitted full-run context passes the existing `source_revision` and `r
 
 After the admitted full-run context passes the existing source revision, runtime, and format checks, require its `platform` to be ASCII text of at most 64 bytes, begin with the already validated interpreter probe platform plus `-`, and include a nonempty suffix. Perform this check before invoking a source identity provider or assembling plan rows. Missing, non-text, wrong-prefix, empty-suffix, non-ASCII, or over-limit values refuse through the existing owned-case cleanup exactly once. Preserve the admitted suffix and existing equality into all four command contexts; this does not assert that the suffix matches a separately probed machine architecture or add broader context schema checks.
 
+### Installed full-run context packages container
+
+After the admitted full-run context passes the existing source revision, runtime, format and platform checks, require `packages` to be a JSON list with 1 through 8 entries inclusive. Mirror only the existing CLI outer container/count rule; do not inspect package item shape, names, versions or contents. Perform the check before source identity projection or plan assembly, under the existing owned-case cleanup exactly once on refusal. Preserve accepted package entries in the admitted full-run and command contexts. Keep the existing compact context limit in force for size-edge controls.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
