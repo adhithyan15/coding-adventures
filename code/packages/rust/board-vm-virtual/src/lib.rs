@@ -25,7 +25,7 @@
 //! | --- | --- |
 //! | echoes a chunk into a 256-byte reply | refuses a module over 248 bytes (same buffers) |
 //! | configures only what its firmware can | asks `board_vm_uno_r4::wifi_firmware`, as the firmware does |
-//! | has no `Wire` timeout: a stuck I²C bus hangs it | goes [silent](VirtualBoard::is_hung), outputs left as they are |
+//! | has no verified bound on a stuck I²C bus | goes [silent](VirtualBoard::is_hung), outputs left as they are |
 //! | loses its program and releases its pins on restart | does the same, and its clock starts again |
 //! | offers only what is wired up | advertises no peripheral that has no fake |
 //! | floats an input with no pull | reads it as noise |

@@ -37,6 +37,16 @@ constexpr uint8_t kHeaderSpiPins[] = {13, 11, 12};
 constexpr unsigned int kBridgePinCount = 28;
 // D0 to D19: the only pins a program names, so the only chip selects.
 constexpr unsigned int kHeaderPinCount = 20;
+// The Qwiic bus. With the header these are the only entries anything here
+// may configure or release.
+constexpr unsigned int kQwiicSclPin = 26;
+constexpr unsigned int kQwiicSdaPin = 27;
+
+constexpr bool pin_in_reach(unsigned int pin) {
+  return pin < kHeaderPinCount || pin == kQwiicSclPin || pin == kQwiicSdaPin;
+}
+static_assert(WIRE1_SCL_PIN == kQwiicSclPin && WIRE1_SDA_PIN == kQwiicSdaPin,
+              "the Qwiic pins in reach are Wire1's");
 
 struct PwmSlot {
   uint8_t pin;
@@ -277,18 +287,36 @@ extern "C" int atexit(void (*)(void)) {
   return 0;
 }
 
-// Wire.cpp uses micros() only as a transaction timeout clock in this firmware.
-unsigned long micros() {
-  static unsigned long ticks = 0;
-  return ++ticks;
+// The one clock here: the Cortex-M4's cycle counter, which needs no interrupt,
+// at the 48 MHz the firmware runs at. Wire.cpp times a transaction out against
+// micros() and SPI.cpp against millis().
+//
+// The 32-bit counter wraps every 89 s, so each call adds what passed since the
+// last one. A gap longer than that is lost, which only a clock read once in 89 s
+// could notice: a timeout loop reads it continuously.
+static uint64_t cycles_now() {
+  static uint64_t total = 0;
+  static uint32_t last = 0;
+  if ((DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) == 0) {
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT = 0;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    last = 0;
+  }
+  const uint32_t now = DWT->CYCCNT;
+  total += static_cast<uint32_t>(now - last);
+  last = now;
+  return total;
 }
 
-// SPI.cpp uses millis() only for SCI-mode transfer timeouts. The UNO R4 WiFi
-// header SPI bus is forced to the native SPI peripheral, but provide a bounded
-// monotonic clock so the Arduino SPI object links without the full core time.cpp.
+constexpr uint32_t kCyclesPerMicrosecond = 48;
+
+unsigned long micros() {
+  return static_cast<unsigned long>(cycles_now() / kCyclesPerMicrosecond);
+}
+
 unsigned long millis() {
-  static unsigned long ticks = 0;
-  return ++ticks;
+  return static_cast<unsigned long>(cycles_now() / (kCyclesPerMicrosecond * 1000u));
 }
 
 extern "C" const PinMuxCfg_t g_pin_cfg[] = {
@@ -356,7 +384,7 @@ extern "C" unsigned int PINCOUNT_fn() {
 // the pin's PFS register with only the input direction clears the pull-up,
 // the open-drain bit and the peripheral select together.
 static bool release_pin(uint8_t pin) {
-  if (pin >= PINCOUNT_fn()) {
+  if (!pin_in_reach(pin)) {
     return false;
   }
   return R_IOPORT_PinCfg(nullptr, g_pin_cfg[pin].pin, IOPORT_CFG_PORT_DIRECTION_INPUT) == FSP_SUCCESS;
@@ -373,7 +401,7 @@ int32_t getPinIndex(bsp_io_port_pin_t pin) {
 
 std::array<uint16_t, 3> getPinCfgs(const pin_size_t pin, PinCfgReq_t req) {
   std::array<uint16_t, 3> ret = {0, 0, 0};
-  if (pin >= PINCOUNT_fn()) {
+  if (!pin_in_reach(pin)) {
     return ret;
   }
 

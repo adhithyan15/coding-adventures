@@ -1017,16 +1017,19 @@ pub mod wifi_firmware {
     pub const SERVER_PAYLOAD_BYTES: usize = 256;
 
     /// How long an I²C transaction can wait before the firmware gives up
-    /// on a stuck bus. `None`: `Wire` has no timeout and the board hangs. BT's
-    /// bound goes here, and the virtual board then answers within it instead
-    /// of hanging.
+    /// on a stuck bus, as the virtual board acts it: `None`, for ever.
     ///
-    /// BT also has to (1) give the same number to the firmware's C bridge,
-    /// by passing it through or asserting the two equal, or the board and
-    /// this constant can disagree; and (2) if it recovers by **resetting**
-    /// the board instead of failing the call, give this constant a second
-    /// shape, since "answers within N ms" and "restarts within N ms" are
-    /// different behaviour to a program.
+    /// The core's `Wire` does loop against a timeout of 100 ms
+    /// (`WIRE_DEFAULT_TIMEOUT_US`), by `micros()`. No board has shown what a
+    /// stuck bus does past that loop, so no bound is claimed: `None` is
+    /// harsher than the board, which is the safe direction.
+    ///
+    /// Whoever sets it must (1) give the same number to the firmware's C
+    /// bridge, by passing it through or asserting the two equal, or the board
+    /// and this constant can disagree; and (2) if the firmware recovers by
+    /// **resetting** the board instead of failing the call, give this
+    /// constant a second shape, since "answers within N ms" and "restarts
+    /// within N ms" are different behaviour to a program.
     pub const I2C_BOUND_MS: Option<u32> = None;
 
     // What is **not** here: which pins do PWM and ADC, and the scaling of an

@@ -66,7 +66,7 @@ address outside 0x08 to 0x77.
 | `uno-r4-wifi` does GPIO on D0 to D19 without pull-downs, writes only an output, and has I2C buses 0 and 1 | `board_vm_uno_r4::wifi_firmware`, which the firmware calls |
 | `uno-r4-wifi` answers `CAPS_QUERY` with a board fault | its capability list does not fit the reply buffer |
 | a failed I2C call is `invalid program` (`unsupported_mode`) | the firmware's `Wire` mapping |
-| a stuck I2C bus: no reply ever again, outputs left as they are | `Wire` has no timeout (`wifi_firmware::I2C_BOUND_MS`) |
+| a stuck I2C bus: no reply ever again, outputs left as they are | no bound of `Wire`'s is verified on a board (`wifi_firmware::I2C_BOUND_MS`) |
 | a restart loses the program and releases every pin | RAM |
 | no DAC, SPI, UART, LED matrix or storage | they have no fake |
 

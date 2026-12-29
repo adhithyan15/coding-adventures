@@ -137,6 +137,11 @@ mod tests {
     /// (bus, SCL, SDA).
     const MODEL_I2C_SLOTS: [(u8, u8, u8); 2] = [(0, 19, 18), (1, 26, 27)];
 
+    /// The C++ `pin_in_reach`.
+    fn in_reach(pin: u8) -> bool {
+        pin < 20 || pin == 26 || pin == 27
+    }
+
     #[derive(Default)]
     struct BridgeModel {
         /// Every pin handed to the C++ `release_pin`, in order.
@@ -145,10 +150,10 @@ mod tests {
     }
 
     impl BridgeModel {
-        /// The C++ `release_pin`: false for a pin beyond the table.
+        /// The C++ `release_pin`: false for a pin out of reach.
         fn release_pin(&mut self, pin: u8) -> bool {
             self.release_pin_calls.push(pin);
-            pin < UNO_R4_WIFI_BRIDGE_PIN_COUNT
+            in_reach(pin)
         }
     }
 
@@ -209,12 +214,31 @@ mod tests {
         }
         assert!(!bridge.release_pin_calls.is_empty());
         for &pin in &bridge.release_pin_calls {
-            assert!(pin < UNO_R4_WIFI_BRIDGE_PIN_COUNT, "release_pin({pin})");
+            assert!(in_reach(pin), "release_pin({pin})");
         }
         assert_eq!(bridge.serial1_releases, 1);
         // The backend has no CAN (`supports_can` is false): its close is a
         // plain Ok in the backend and never reaches the bridge.
         assert_eq!(UNO_R4_CAN_BUSES.len(), 1);
+    }
+
+    /// Release and pin-function lookup stop at the header and the Qwiic
+    /// pins, and the clock is the cycle counter, not a count of calls.
+    #[test]
+    fn the_bridge_reaches_only_the_header_and_qwiic_pins_and_has_a_clock() {
+        for line in [
+            "return pin < kHeaderPinCount || pin == kQwiicSclPin || pin == kQwiicSdaPin;",
+            "constexpr unsigned int kQwiicSclPin = 26;",
+            "constexpr unsigned int kQwiicSdaPin = 27;",
+            "const uint32_t now = DWT->CYCCNT;",
+        ] {
+            assert!(BRIDGE_SOURCE.contains(line), "{line}");
+        }
+        assert_eq!(
+            BRIDGE_SOURCE.matches("if (!pin_in_reach(pin)) {").count(),
+            2
+        );
+        assert!(!BRIDGE_SOURCE.contains("return ++ticks;"));
     }
 
     /// Each bus releases its own SCL and SDA.

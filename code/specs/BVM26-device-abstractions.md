@@ -91,7 +91,7 @@ Declared or missing, not end to end:
   board maps every runtime error except a board fault or invalid bytecode to
   error `0x0200`. A missing sensor reaches the host as "runtime rejected
   program" with the bytecode offset of the failing call. No timeout is
-  configured on `Wire`.
+  configured on `Wire`, so its default applies (below).
 - The fakes: `board-vm-loopback` (behind `sim://`) runs GPIO and time and
   returns no values. A second `SimHal` lives inside the Elixir NIF crate.
   Ruby and Python tests script replies by hand (`fake_board.rb`,
@@ -113,8 +113,11 @@ Declared or missing, not end to end:
   `HELLO` that a board has reset. BVM22 §3 relies on a changed nonce and has
   the same hole.
 
-**A V1 gate for I²C on any real board.** `Wire` has no timeout, so a stuck bus
-can block the board until someone power-cycles it. No I²C feature is used on,
+**A V1 gate for I²C on any real board.** The core's `Wire` waits for a
+transfer against a 100 ms default (`WIRE_DEFAULT_TIMEOUT_US`, by `micros()`),
+but no board has shown that a stuck bus comes back within it, or works again
+afterwards, so a stuck bus is assumed to block the board until someone
+power-cycles it. No I²C feature is used on,
 or called supported for, a real board until its firmware has a **bounded bus
 timeout or watchdog recovery** (item BT). This is separate from D6, which is
 about telling errors apart, and needs no new instruction.
@@ -1470,8 +1473,8 @@ by BVM22's table and not by today's accident.
 - Error mapping: the function that turns a `Wire` failure into a `HalError`
   moves into `board-vm-uno-r4`, and both the firmware and the fake backend call
   it. Under `uno-r4-wifi` a NACK is `UnsupportedMode`.
-- A stuck bus gives **no response** under that profile (the real `Wire` has no
-  timeout), so the client sees `link`. Item BT's timeout is what real boards
+- A stuck bus gives **no response** under that profile (no bound of the real
+  `Wire` is verified), so the client sees `link`. Item BT's timeout is what real boards
   must have before I²C is used on them.
 - H1 records hardware bus transcripts and replays them into the fakes.
 
@@ -1566,6 +1569,17 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   numbered, so D0 and D1 are free.
 - A read samples the pin, whichever way it is set. A write to a pin that is
   not an output is `UnsupportedMode`, and nothing is latched.
+- **Latch before direction.** Opening an output leaves the pin undriven and
+  records the claim; the first write sets level and direction in one register
+  write.
+- A pin is taken from a peripheral in two writes (`PMR` to 0, then the rest),
+  and each change is read back, every bit but the input level.
+- The bridge's release and pin-function lookup reach D0 to D19, D26 and D27
+  and nothing else.
+- `micros()` and `millis()` are the Cortex-M4 cycle counter at 48 MHz. So
+  `Wire`'s 100 ms transfer timeout is 100 ms; **unverified on a board**, as is
+  what a stuck bus does after it. `wifi_firmware::I2C_BOUND_MS` stays `None`
+  until it is measured.
 - One owner per pin is the runtime's rule (BVM22): GPIO, PWM and a bus cannot
   hold the same pin.
 - Each pin is driven through its own `PmnPFS` register
@@ -1576,14 +1590,26 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
 **Not yet checked on a board.** The check, on an Uno R4 WiFi running the
 SerialUSB server:
 
-1. D2 to GND and then to 5 V: an input reads low, then high; with the pull-up
-   and nothing connected it reads high. Repeat on A0.
-2. D2 as output drives a meter or an LED low and high; after `STOP` it floats.
-3. D13 still blinks as before.
-4. A wire between D2 (output) and D3 (input) reads back both levels.
-5. An I2C part on A4/A5 and one on the Qwiic connector each return their
-   identity register; both buses work in one session.
-6. With no part, a transaction fails and the board answers the next request.
+1. **Every pin, D0 to D19.** With the pull-up and nothing connected it reads
+   high; grounded it reads low; as an output its high and low are both seen by
+   a neighbouring input wired to it; after close it is undriven (the
+   neighbour's pull-up reads high).
+2. **Refusals.** A write to an input, and a pull-down, are refused, and the
+   board answers the next request.
+3. **D13.** Opened as an output and then as an input: no status blink while it
+   is held, and blinks resume after close.
+4. **No flash at open.** An active-low LED stays dark from open until the
+   first write.
+5. **Release** after `STOP`, after `RESET_VM` and after a faulted run: each
+   leaves the pins undriven.
+6. **Reuse.** A4/A5 as GPIO and then I2C; A0 as GPIO and then ADC; D3 as GPIO
+   and then PWM.
+7. **I2C.** A part on A4/A5 and one on the Qwiic connector each return their
+   identity register, both buses in one session. With no part, a transaction
+   fails and the board answers the next request.
+8. **Stuck bus** (SDA held low, then SCL held low), on each bus: how long
+   until the board answers, and whether a transaction works once the line is
+   let go. This is item BT's measurement.
 
 **As built (F2b).** `VirtualBoard::from_scenario` parses one statement a line
 (`#` comments); the crate's `src/scenario.rs` tables every statement, key and
