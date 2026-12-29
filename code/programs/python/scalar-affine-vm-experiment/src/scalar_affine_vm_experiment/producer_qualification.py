@@ -538,6 +538,13 @@ def _installed_refs(binding):
         _need(binding[key] != "0" * 64, "installed external reference")
 
 
+def _installed_handoff(plan):
+    binding = plan["installed"]
+    _installed_paths(binding)
+    _installed_refs(binding)
+    _installed_inputs(binding)
+
+
 def _installed_commands(plan, context):
     """Validate a fixed physical profile without normalizing any argv token."""
     binding = _record(plan["installed"], INSTALLED_KEYS)
