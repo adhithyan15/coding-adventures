@@ -1,0 +1,88 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	graph "github.com/adhithyan15/coding-adventures/code/packages/go/graph"
+)
+
+func collect(iterator *graph.WeightedNeighborIterator) []graph.WeightedNeighbor {
+	var result []graph.WeightedNeighbor
+	for {
+		neighbor, ok := iterator.Next()
+		if !ok {
+			if neighbor != (graph.WeightedNeighbor{}) {
+				panic("nonzero exhaustion")
+			}
+			break
+		}
+		result = append(result, neighbor)
+	}
+	if neighbor, ok := iterator.Next(); ok || neighbor != (graph.WeightedNeighbor{}) {
+		panic("repeated exhaustion")
+	}
+	return result
+}
+
+func main() {
+	for _, repr := range []graph.GraphRepr{graph.AdjacencyList, graph.AdjacencyMatrix} {
+		owner := graph.NewConcurrentGraph(repr)
+		for _, edge := range []graph.WeightedNeighbor{{Node: "z", Weight: 5}, {Node: "", Weight: 0}, {Node: "a", Weight: 2}} {
+			if err := owner.AddEdge("root", edge.Node, edge.Weight); err != nil {
+				panic(err)
+			}
+		}
+		before := owner.Snapshot()
+		want := []graph.WeightedNeighbor{{Node: "", Weight: 1}, {Node: "a", Weight: 2}, {Node: "z", Weight: 5}}
+		iterator, err := before.NeighborsWeightedIterator("root")
+		if err != nil || !slices.Equal(collect(iterator), want) {
+			panic(fmt.Sprintf("weighted neighbors: %v", err))
+		}
+		copiedStart, err := before.NeighborsWeightedIterator("root")
+		if err != nil {
+			panic(err)
+		}
+		if first, ok := copiedStart.Next(); !ok || first != want[0] {
+			panic("empty-label/default-weight")
+		}
+		fork := *copiedStart
+		if !slices.Equal(collect(&fork), want[1:]) || !slices.Equal(collect(copiedStart), want[1:]) {
+			panic("copied cursor")
+		}
+		callerMap, err := before.NeighborsWeighted("root")
+		if err != nil {
+			panic(err)
+		}
+		callerMap[""] = 99
+		if err := owner.RemoveEdge("root", "a"); err != nil {
+			panic(err)
+		}
+		if err := owner.AddEdge("root", "z", 9); err != nil {
+			panic(err)
+		}
+		stable, err := before.NeighborsWeightedIterator("root")
+		if err != nil || !slices.Equal(collect(stable), want) {
+			panic("old snapshot changed")
+		}
+		post, err := owner.Snapshot().NeighborsWeightedIterator("root")
+		if err != nil || !slices.Equal(collect(post), []graph.WeightedNeighbor{{Node: "", Weight: 1}, {Node: "z", Weight: 9}}) {
+			panic("post-write snapshot")
+		}
+		missing, err := before.NeighborsWeightedIterator("absent")
+		var nodeMissing *graph.NodeNotFoundError
+		_, ordinaryErr := before.NeighborsWeighted("absent")
+		if missing != nil || !errors.As(err, &nodeMissing) || nodeMissing.Node != "absent" || ordinaryErr == nil || err.Error() != ordinaryErr.Error() {
+			panic("missing-node error parity")
+		}
+		if err := owner.AddNode("isolated"); err != nil {
+			panic(err)
+		}
+		isolated, err := owner.Snapshot().NeighborsWeightedIterator("isolated")
+		if err != nil || isolated == nil || len(collect(isolated)) != 0 {
+			panic("isolated node")
+		}
+	}
+	fmt.Println("strict offline external Go weighted-neighbor iterator consumer PASS")
+}

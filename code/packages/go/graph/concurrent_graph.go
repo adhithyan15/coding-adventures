@@ -3,6 +3,7 @@ package graph
 import (
 	"fmt"
 	"reflect"
+	"sort"
 	"sync"
 )
 
@@ -276,6 +277,50 @@ func (s *GraphSnapshot) NeighborsIterator(node string) (*NodeIterator, error) {
 		return nil, err
 	}
 	return &NodeIterator{nodes: neighbors}, nil
+}
+
+// WeightedNeighbor is one neighbor and its weight from a detached snapshot.
+type WeightedNeighbor struct {
+	Node   string
+	Weight float64
+}
+
+// WeightedNeighborIterator owns a sorted sequence and a private cursor.
+// Copies of the iterator value advance independently; concurrent Next calls
+// on the same handle are unsupported.
+type WeightedNeighborIterator struct {
+	neighbors []WeightedNeighbor
+	index     int
+}
+
+// NeighborsWeightedIterator materializes one weighted-neighbor read from the
+// snapshot. A missing node returns the same error as NeighborsWeighted and no
+// iterator. Fresh calls own independent cursors and value slices.
+func (s *GraphSnapshot) NeighborsWeightedIterator(node string) (*WeightedNeighborIterator, error) {
+	weights, err := s.graph.NeighborsWeighted(node)
+	if err != nil {
+		return nil, err
+	}
+	nodes := make([]string, 0, len(weights))
+	for neighbor := range weights {
+		nodes = append(nodes, neighbor)
+	}
+	sort.Strings(nodes)
+	neighbors := make([]WeightedNeighbor, 0, len(nodes))
+	for _, neighbor := range nodes {
+		neighbors = append(neighbors, WeightedNeighbor{Node: neighbor, Weight: weights[neighbor]})
+	}
+	return &WeightedNeighborIterator{neighbors: neighbors}, nil
+}
+
+// Next returns the next weighted neighbor or the zero value after exhaustion.
+func (i *WeightedNeighborIterator) Next() (WeightedNeighbor, bool) {
+	if i.index >= len(i.neighbors) {
+		return WeightedNeighbor{}, false
+	}
+	neighbor := i.neighbors[i.index]
+	i.index++
+	return neighbor, true
 }
 
 // Next returns the next node, or the zero string and false after exhaustion.

@@ -120,6 +120,14 @@ independent cursor, and a copied iterator value forks its cursor position;
 advancing the same handle from two
 goroutines is unsupported.
 
+`snapshot.NeighborsWeightedIterator(node)` returns a detached, lexically sorted
+sequence of `WeightedNeighbor{Node, Weight}` values in both representations.
+A missing node returns `NodeNotFoundError` and no iterator; an isolated node
+returns an empty iterator. Each call owns a fresh cursor, and copying its value
+forks the current cursor position. An edge added with weight zero has the
+graph's normalized weight one in this read. Advancing one handle concurrently
+is unsupported.
+
 Create concurrent graphs with `NewConcurrentGraph`; its zero value is not
 usable. Copying an initialized `ConcurrentGraph` shares the same graph and
 mutex. Copying an `EdgeIterator` forks its cursor at the current position;

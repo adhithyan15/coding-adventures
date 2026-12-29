@@ -11,3 +11,4 @@ go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzSnapshotNodesIteratorHistory -fuzztime=512x -parallel=1 .
 go test -run=^$ -fuzz=FuzzSnapshotNeighborsIteratorHistory -fuzztime=512x -parallel=1 .
 go test -run=^$ -fuzz=FuzzEdgesCanonicalParity -fuzztime=30000x -parallel=1 .
+go test -run=^$ -fuzz=FuzzSnapshotWeightedNeighborsIteratorHistory -fuzztime=512x -parallel=1 .

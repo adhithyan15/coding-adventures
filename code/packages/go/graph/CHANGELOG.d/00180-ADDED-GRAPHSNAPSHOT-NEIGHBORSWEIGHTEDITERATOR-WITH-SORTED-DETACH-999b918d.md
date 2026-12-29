@@ -1,0 +1,1 @@
+- Added GraphSnapshot.NeighborsWeightedIterator with sorted detached neighbor-and-weight values, independent cursors, and bounded model, race, fuzz, and strict external-module verification.
