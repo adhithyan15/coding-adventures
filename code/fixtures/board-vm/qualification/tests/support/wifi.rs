@@ -10,7 +10,7 @@ use board_vm_host::{
     NetworkWifiStatusProgram,
 };
 use board_vm_ir::{
-    CapabilitySet, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_WIFI_ASSOCIATE,
+    Feature, FeatureSet, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_WIFI_ASSOCIATE,
     CAP_NETWORK_WIFI_DISCONNECT, CAP_NETWORK_WIFI_STATUS,
 };
 use board_vm_loopback::FakeHal;
@@ -20,7 +20,7 @@ use board_vm_protocol::{
 };
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
 
-use super::fake_hal::{FakeHal as SharedFake, HalModel};
+use super::fake_hal::{FakeHal as SharedFake, HalModel, FROM_MODEL};
 use super::{FakeBoard, PROGRAM_ID};
 
 const LAB_SSID: &[u8] = b"model-ap";
@@ -103,7 +103,8 @@ impl Radio {
     }
 }
 
-type FakeStation = SharedFake<FakeStationModel>;
+type FakeStation<const BITS: u64 = FROM_MODEL> = SharedFake<FakeStationModel, BITS>;
+const WITHOUT_RADIO: u64 = <FakeHal as BoardHal>::FEATURES.bits();
 
 struct FakeStationModel {
     gpio: FakeHal,
@@ -159,14 +160,12 @@ impl FakeStationModel {
 }
 
 impl HalModel for FakeStationModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        let caps = self.gpio.capabilities();
-        if self.present {
-            caps.with_network_wifi().with_network_dns()
-        } else {
-            caps
-        }
-    }
+    /// A station with a radio. A board without one is the same model under
+    /// [`WITHOUT_RADIO`].
+    const FEATURES: FeatureSet = <FakeHal as BoardHal>::FEATURES
+        .with(Feature::Wifi)
+        .with(Feature::Dns);
+
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         self.gpio.gpio_open(pin, mode)
     }
@@ -228,17 +227,19 @@ impl HalModel for FakeStationModel {
     }
 }
 
-type WifiClient = BoardVmClient<FakeBoard<FakeStation, 256, 8, 2>, 512, 768, 768>;
+type WifiClient<const BITS: u64> =
+    BoardVmClient<FakeBoard<FakeStation<BITS>, 256, 8, 2>, 512, 768, 768>;
 
-struct Fixture {
+struct Fixture<const BITS: u64 = FROM_MODEL> {
     radio: Rc<Radio>,
-    client: WifiClient,
+    client: WifiClient<BITS>,
 }
 
-impl Fixture {
-    fn new(present: bool) -> Self {
+impl<const BITS: u64> Fixture<BITS> {
+    fn new() -> Self {
+        let present = BITS != WITHOUT_RADIO;
         let radio = Rc::new(Radio::new());
-        let station = SharedFake::from_model(FakeStationModel {
+        let station = FakeStation::<BITS>::of_set(FakeStationModel {
             radio: Rc::clone(&radio),
             gpio: FakeHal::new(),
             state: StationState::Down(Status::Offline),
@@ -325,7 +326,7 @@ impl Fixture {
 
 #[test]
 fn link_readiness_gates_dns_and_survives_vm_stop() {
-    let mut f = Fixture::new(true);
+    let mut f = <Fixture>::new();
     f.expect_status(Status::Offline);
     let joining = f.associate(LAB_SSID, LAB_KEY, 0).unwrap();
     assert_eq!(joining.returns, [RunValue::U8(Status::Associating as u8)]);
@@ -354,7 +355,7 @@ fn link_readiness_gates_dns_and_survives_vm_stop() {
 
 #[test]
 fn rejects_credentials_and_recovers_after_ap_loss() {
-    let mut f = Fixture::new(true);
+    let mut f = <Fixture>::new();
     f.associate(LAB_SSID, b"wrong-fixture-key", 0).unwrap();
     f.radio.advance(ASSOCIATE_MS);
     f.expect_status(Status::Rejected);
@@ -374,7 +375,7 @@ fn rejects_credentials_and_recovers_after_ap_loss() {
 
 #[test]
 fn missing_ap_and_dhcp_time_out_even_across_virtual_clock_wrap() {
-    let mut f = Fixture::new(true);
+    let mut f = <Fixture>::new();
     f.radio.now.set(u32::MAX - 10);
     f.radio.visible.set(false);
     f.associate(LAB_SSID, LAB_KEY, 0).unwrap();
@@ -394,7 +395,7 @@ fn missing_ap_and_dhcp_time_out_even_across_virtual_clock_wrap() {
 
 #[test]
 fn successful_join_can_be_observed_after_the_attempt_deadline() {
-    let mut f = Fixture::new(true);
+    let mut f = <Fixture>::new();
     f.associate(LAB_SSID, LAB_KEY, 0).unwrap();
     f.radio.advance(DEADLINE_MS + 10);
     f.expect_status(Status::Ready);
@@ -402,12 +403,12 @@ fn successful_join_can_be_observed_after_the_attempt_deadline() {
 
 #[test]
 fn rejects_unadvertised_wifi_and_invalid_interfaces_before_join() {
-    let mut absent = Fixture::new(false);
+    let mut absent = Fixture::<WITHOUT_RADIO>::new();
     let error = absent.associate(LAB_SSID, LAB_KEY, 0).unwrap_err();
     assert!(matches!(error, ClientError::Board(error) if error.code == 0x0201));
     assert_eq!(absent.radio.attempts.get(), 0);
 
-    let mut present = Fixture::new(true);
+    let mut present = <Fixture>::new();
     assert!(matches!(
         present.associate(LAB_SSID, LAB_KEY, 1),
         Err(ClientError::Board(_))

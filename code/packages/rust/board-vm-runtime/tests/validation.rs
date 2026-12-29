@@ -1,5 +1,5 @@
 use board_vm_ir::{
-    CapabilitySet, Module, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
+    Feature, FeatureSet, Module, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
     CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8,
     CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_QUERY,
     CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE,
@@ -22,23 +22,23 @@ use board_vm_runtime as hal_runtime;
 mod fake_hal;
 use fake_hal::{FakeHal, HalModel};
 
-const fn all_capabilities() -> CapabilitySet {
-    CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_spi()
-        .with_uart()
-        .with_can()
-        .with_led_matrix()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage()
-        .with_network_tcp()
-        .with_network_udp()
-        .with_network_wifi()
-        .with_network_dns()
+const fn all_capabilities() -> FeatureSet {
+    FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::Can)
+        .with(Feature::LedMatrix)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .with(Feature::Dns)
 }
 
 type RefusingHal = FakeHal<RefusingHalModel>;
@@ -51,12 +51,10 @@ struct RefusingHalModel;
 /// The one refusing board, usable wherever a value is wanted.
 // A `const` on purpose: each use is a fresh board with an empty journal.
 #[allow(non_upper_case_globals, clippy::declare_interior_mutable_const)]
-const RefusingHal: RefusingHal = FakeHal::new_with(RefusingHalModel, all_capabilities());
+const RefusingHal: RefusingHal = FakeHal::new_with(RefusingHalModel);
 
 impl HalModel for RefusingHalModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        all_capabilities()
-    }
+    const FEATURES: FeatureSet = all_capabilities();
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         Err(HalError::UnsupportedMode)
     }
@@ -95,9 +93,7 @@ impl OpeningHalModel {
 }
 
 impl HalModel for OpeningHalModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        all_capabilities()
-    }
+    const FEATURES: FeatureSet = all_capabilities();
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.token()
     }
@@ -1286,74 +1282,25 @@ fn opened_handles_reach_default_io_refusals_without_success_values() {
     );
 }
 
-type AbilityHal = FakeHal<AbilityHalModel>;
-
-/// A HAL whose abilities the test chooses; nothing else is called.
-struct AbilityHalModel(CapabilitySet);
-
-#[allow(non_snake_case)]
-fn AbilityHal(set: CapabilitySet) -> AbilityHal {
-    FakeHal::from_model(AbilityHalModel(set))
-}
-
-impl HalModel for AbilityHalModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        self.0
-    }
-    fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-}
-
+/// The entry point for an already validated module does not validate again:
+/// `max_stack: 0` fails validation yet `HALT` executes harmlessly, so the
+/// outcome shows whether validation ran.
 #[test]
-fn admitted_slice_revalidates_only_when_the_capabilities_changed() {
-    // `max_stack: 0` fails validation yet `HALT` executes harmlessly, so the
-    // outcome shows whether validation ran.
+fn an_admitted_slice_is_not_validated_again() {
     let module = Module {
         flags: 0,
         max_stack: 0,
         code: &[0x00],
         const_pool: &[],
     };
-    let admitted_for = CapabilitySet::blink_mvp();
-    let mut runtime: Runtime<AbilityHal, 4, 1> = Runtime::new(AbilityHal(admitted_for));
+    let mut runtime: Runtime<RefusingHal, 4, 1> = Runtime::new(RefusingHal);
 
     let report = runtime
-        .run_admitted_module_slice(
-            &module,
-            admitted_for,
-            &mut RunCursor::new(),
-            8,
-            RunEnd::BACKGROUND,
-        )
+        .run_admitted_module_slice(&module, &mut RunCursor::new(), 8, RunEnd::BACKGROUND)
         .unwrap();
     assert_eq!(report.status, RunStatus::Halted);
 
-    runtime.hal_mut().capabilities = CapabilitySet::empty();
-    let error = runtime
-        .run_admitted_module_slice(
-            &module,
-            admitted_for,
-            &mut RunCursor::new(),
-            8,
-            RunEnd::BACKGROUND,
-        )
-        .unwrap_err();
-    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
-
-    // The checked entry point is unchanged.
+    // The checked entry point refuses the same module.
     let error = runtime
         .run_module_slice(&module, &mut RunCursor::new(), 8, RunEnd::BACKGROUND)
         .unwrap_err();

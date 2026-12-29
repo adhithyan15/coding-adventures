@@ -3,7 +3,7 @@
 use board_vm_device::{
     BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
 };
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
 
 pub const ESP32_CLOCK_HZ: u32 = 240_000_000;
@@ -46,7 +46,6 @@ pub struct TargetDescriptor {
     pub onboard_led_pin: Option<u8>,
     pub supports_wifi: bool,
     pub supports_bluetooth: bool,
-    pub capabilities: CapabilitySet,
     pub digital_pins: &'static [DigitalPinDescriptor],
 }
 
@@ -467,7 +466,6 @@ pub const ESP32_DEVKIT_V1: TargetDescriptor = TargetDescriptor {
     onboard_led_pin: Some(ESP32_DEVKIT_V1_ONBOARD_LED_PIN),
     supports_wifi: true,
     supports_bluetooth: true,
-    capabilities: CapabilitySet::blink_mvp(),
     digital_pins: &ESP32_DEVKIT_V1_DIGITAL_PINS,
 };
 
@@ -561,9 +559,7 @@ impl<B> BoardHal for Esp32Board<B>
 where
     B: Esp32Backend,
 {
-    fn capabilities(&self) -> CapabilitySet {
-        ESP32_DEVKIT_V1.capabilities
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
 
     // Every method below that takes a pin, or a token that stands for one,
     // checks it against the pin table before the backend hears of it:

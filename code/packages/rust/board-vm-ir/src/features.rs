@@ -40,8 +40,9 @@
 //!
 //! This module holds the three parts of that: the [`Feature`] registry,
 //! [`call_feature`] (the call-to-bit map), and [`FeatureSet`] with its wire
-//! codec. Nothing here is used by the validator or the protocol yet; that is
-//! the next migration step (BVM22, section 6).
+//! codec. The validator takes a [`FeatureSet`] and refuses a call whose bit is
+//! clear ([`FeatureSet::supports_call`]); the protocol does not carry the set
+//! yet (BVM22a, step 3.4).
 
 use crate::*;
 use core::fmt;
@@ -410,6 +411,12 @@ impl core::error::Error for FeatureSetError {}
 impl FeatureSet {
     /// The set with no features, which is also `FeatureSet::default()`.
     pub const EMPTY: Self = Self(0);
+
+    /// GPIO and time: the calls a blink program makes, and what the smallest
+    /// ports run.
+    pub const fn blink_mvp() -> Self {
+        Self::EMPTY.with(Feature::Gpio).with(Feature::Time)
+    }
 
     /// The features no board may set: `pin_interrupts` has no call or HAL
     /// trait, and `held_resources` and `link_loss_release` are not specified.

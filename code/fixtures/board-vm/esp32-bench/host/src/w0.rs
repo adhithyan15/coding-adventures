@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use board_vm_asm::{AsmError, Assembler};
 use board_vm_client::BoardVmClient;
-use board_vm_ir::{CapabilitySet, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
+use board_vm_ir::{FeatureSet, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
 use board_vm_protocol::{RUN_FLAG_BACKGROUND_RUN, RUN_FLAG_RESET_VM_BEFORE_RUN};
 
 use crate::bench::Target;
@@ -51,7 +51,7 @@ fn endless(
     asm.bind(top);
     lap(&mut asm);
     asm.jump(top);
-    asm.finish(4, 0, CapabilitySet::blink_mvp(), BOARD_MAX_STACK)
+    asm.finish(4, 0, FeatureSet::blink_mvp(), BOARD_MAX_STACK)
 }
 
 /// The shortest lap there is: the backward jump alone.

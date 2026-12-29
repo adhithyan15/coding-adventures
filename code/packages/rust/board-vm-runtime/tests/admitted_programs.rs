@@ -21,7 +21,7 @@
 //! closed handle, an exhausted budget. Admission does not promise those.
 
 use board_vm_ir::{
-    encode_op, validate, CapabilitySet, Module, Op, ValidateError, CAP_GPIO_CLOSE, CAP_GPIO_OPEN,
+    encode_op, validate, FeatureSet, Module, Op, ValidateError, CAP_GPIO_CLOSE, CAP_GPIO_OPEN,
     CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
 use board_vm_runtime::{GpioMode, HalError, Level, RunCursor, RunEnd, Runtime, RuntimeErrorKind};
@@ -152,7 +152,7 @@ fn no_admitted_program_ever_stops_on_a_stack_error() {
             code: &code,
             const_pool: &[],
         };
-        match validate(&module, CapabilitySet::blink_mvp(), STACK as u8) {
+        match validate(&module, FeatureSet::blink_mvp(), STACK as u8) {
             Ok(()) => admitted += 1,
             Err(ValidateError::StackDepthMismatch(_)) => {
                 refused_for_paths += 1;

@@ -42,7 +42,7 @@
 #![allow(dead_code)]
 
 use super::hal_runtime::{BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level};
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use std::cell::RefCell;
 use std::vec::Vec;
 
@@ -90,22 +90,34 @@ pub struct Fault {
     pub after_driving: bool,
 }
 
-/// The fake board: a model, the abilities it reports, a journal and a fault
-/// plan.
+/// The `BITS` of a fake whose feature set is its model's
+/// ([`HalModel::FEATURES`]). No real set is this: its bits 24 to 63 are set.
+pub const FROM_MODEL: u64 = u64::MAX;
+
+/// The fake board: a model, a journal and a fault plan.
+///
+/// Its feature set is a constant of the type, as a real HAL's is: the model's
+/// own, or `BITS` for a test that gives one model several sets, as in
+/// `FakeHal<Model, { FeatureSet::EMPTY.bits() }>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FakeHal<M> {
-    /// What `capabilities()` answers. A test may change it.
-    pub capabilities: CapabilitySet,
+pub struct FakeHal<M, const BITS: u64 = FROM_MODEL> {
     pub model: M,
     pub faults: Vec<Fault>,
     journal: RefCell<Vec<Call>>,
 }
 
 impl<M> FakeHal<M> {
-    /// Usable in a `const`, as firmware builds its devices.
-    pub const fn new_with(model: M, capabilities: CapabilitySet) -> Self {
+    /// A fake with its model's set. Usable in a `const`, as firmware builds
+    /// its devices.
+    pub const fn new_with(model: M) -> Self {
+        Self::of_set(model)
+    }
+}
+
+impl<M, const BITS: u64> FakeHal<M, BITS> {
+    /// As [`FakeHal::new_with`], for a type that names its own `BITS`.
+    pub const fn of_set(model: M) -> Self {
         Self {
-            capabilities,
             model,
             faults: Vec::new(),
             journal: RefCell::new(Vec::new()),
@@ -151,7 +163,7 @@ impl<M> FakeHal<M> {
 
 /// Every planned fault must have fired. Not checked while already panicking,
 /// which would abort and hide the first failure.
-impl<M> Drop for FakeHal<M> {
+impl<M, const BITS: u64> Drop for FakeHal<M, BITS> {
     fn drop(&mut self) {
         if std::thread::panicking() {
             return;
@@ -162,27 +174,26 @@ impl<M> Drop for FakeHal<M> {
 }
 
 impl<M: HalModel> FakeHal<M> {
-    /// A fake with the abilities its model starts with.
+    /// The fake of a model, with the model's set.
     pub fn from_model(model: M) -> Self {
-        let capabilities = model.initial_capabilities();
-        Self::new_with(model, capabilities)
+        Self::of_set(model)
     }
 }
 
-impl<M: HalModel + Default> Default for FakeHal<M> {
+impl<M: HalModel + Default, const BITS: u64> Default for FakeHal<M, BITS> {
     fn default() -> Self {
-        Self::from_model(M::default())
+        Self::of_set(M::default())
     }
 }
 
-impl<M> core::ops::Deref for FakeHal<M> {
+impl<M, const BITS: u64> core::ops::Deref for FakeHal<M, BITS> {
     type Target = M;
     fn deref(&self) -> &M {
         &self.model
     }
 }
 
-impl<M> core::ops::DerefMut for FakeHal<M> {
+impl<M, const BITS: u64> core::ops::DerefMut for FakeHal<M, BITS> {
     fn deref_mut(&mut self) -> &mut M {
         &mut self.model
     }
@@ -201,12 +212,8 @@ macro_rules! board_methods {
             /// `BoardHal::PIN_COUNT`.
             const PIN_COUNT: u16 = 256;
 
-            /// The abilities the fake starts with. Read **once**, when the
-            /// fake is built: a test that changes abilities afterwards must
-            /// set [`FakeHal::capabilities`], not anything this reads.
-            fn initial_capabilities(&self) -> CapabilitySet {
-                CapabilitySet::blink_mvp()
-            }
+            /// `BoardHal::FEATURES`, unless the fake's type names its own.
+            const FEATURES: FeatureSet = FeatureSet::blink_mvp();
             fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines {
                 BareHal.bus_lines(kind, bus)
             }
@@ -226,13 +233,14 @@ macro_rules! board_methods {
             )*
         }
 
-        impl<M: HalModel> BoardHal for FakeHal<M> {
+        impl<M: HalModel, const BITS: u64> BoardHal for FakeHal<M, BITS> {
             const PIN_COUNT: u16 = M::PIN_COUNT;
+            const FEATURES: FeatureSet = if BITS == FROM_MODEL {
+                M::FEATURES
+            } else {
+                FeatureSet::from_bits(BITS)
+            };
 
-            fn capabilities(&self) -> CapabilitySet {
-                self.record("capabilities", &[]);
-                self.capabilities
-            }
             fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines {
                 self.record("bus_lines", &[kind.number(), bus.number()]);
                 self.model.bus_lines(kind, bus)
@@ -338,9 +346,7 @@ pub struct BareHal;
 
 impl BoardHal for BareHal {
     const PIN_COUNT: u16 = 256;
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         Ok(1)
     }

@@ -4,10 +4,10 @@
 extern crate std;
 
 use board_vm_ir::{
-    called_capability, decode_next, parse_module, validate, CapabilitySet, Module, CAP_ADC_READ,
-    CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE, CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN,
-    CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER,
-    CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP,
+    called_capability, decode_next, parse_module, validate, FeatureSet, CAP_ADC_READ, CAP_CAN_OPEN,
+    CAP_CAN_READ, CAP_CAN_WRITE, CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ,
+    CAP_GPIO_WRITE, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE,
+    CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP,
     CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK, CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY,
     CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_RESPONSE_IPV4,
     CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE, CAP_NETWORK_TCP_CLOSE,
@@ -1687,13 +1687,6 @@ impl UploadState {
 struct BackgroundRun {
     program_id: u16,
     cursor: RunCursor,
-    /// The record that the stored program passed admission, so that a slice
-    /// need not repeat it: the HAL capabilities it was admitted against.
-    ///
-    /// `None` means "not admitted", and a slice admits before it runs. The
-    /// record cannot outlive the bytes it describes, because every request
-    /// that writes the program drops the whole run.
-    admitted: Option<CapabilitySet>,
     /// The board clock (`now_ms`) when the RUN that started this run began.
     /// Every slice's report gives `elapsed_ms` from here, so a background run
     /// reports how long it has been running, not the board's uptime.
@@ -1768,9 +1761,10 @@ pub struct BoardVmDevice<
     upload: UploadState,
     background: Option<BackgroundRun>,
     bootloader_reboot_requested: bool,
-    /// How many times admission has run; lets tests see that slices skip it.
+    /// How many times a program has been validated; lets tests see that it is
+    /// once per upload, and never at a RUN.
     #[cfg(test)]
-    admissions: u32,
+    validations: u32,
 }
 
 impl<'a, H, const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: usize>
@@ -1799,7 +1793,7 @@ where
             background: None,
             bootloader_reboot_requested: false,
             #[cfg(test)]
-            admissions: 0,
+            validations: 0,
         }
     }
 
@@ -2195,7 +2189,12 @@ where
         if crc32_ieee(program) != self.upload.expected_crc32 {
             return Err(BoardFault::InvalidProgram);
         }
-        self.admit_program(self.upload.expected_len)?;
+        // The one validation of this upload. Every later STORE_PROGRAM and RUN
+        // relies on it: what a board can run is a constant of its HAL, and
+        // `program_len` is nonzero only while these bytes are the ones
+        // validated here (PROGRAM_BEGIN clears it, and a chunk is refused
+        // once PROGRAM_END has succeeded).
+        self.validate_program(self.upload.expected_len)?;
         self.discard_background()?;
         self.program_len = self.upload.expected_len;
         self.program_id = end.program_id;
@@ -2217,8 +2216,7 @@ where
             return Err(BoardFault::InvalidProgram);
         }
 
-        // Persisting is a promise to run later, so it gets the same check.
-        self.admit_program(self.program_len)?;
+        // What is persisted is what PROGRAM_END validated.
         self.discard_background()?;
         let program = &self.program[..self.program_len];
         self.runtime
@@ -2243,10 +2241,6 @@ where
         if run.program_id != self.program_id || self.program_len == 0 {
             return Err(BoardFault::InvalidProgram);
         }
-        // Checked again here, ahead of the optional reset, so that a refused
-        // RUN touches nothing even if the HAL's abilities changed since upload.
-        // This is the one admission for this RUN: what follows only records it.
-        let admitted_for = self.admit_program(self.program_len)?;
         if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
             self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         }
@@ -2271,7 +2265,6 @@ where
             self.background = Some(BackgroundRun {
                 program_id: run.program_id,
                 cursor: RunCursor::new(),
-                admitted: Some(admitted_for),
                 started_ms,
                 keep,
             });
@@ -2283,7 +2276,6 @@ where
 
         let result = self.runtime.run_admitted_module_slice(
             &module,
-            admitted_for,
             &mut RunCursor::new(),
             run.instruction_budget,
             RunEnd {
@@ -2429,22 +2421,11 @@ where
             return Err(self.release_discarded(BoardFault::InvalidProgram));
         }
 
-        // Admission is not repeated per slice. It is repeated if there is no
-        // record of it, or if the HAL no longer offers what it was judged
-        // against. A refusal returns here, leaving no background run.
-        let supported = self.runtime.hal().capabilities();
-        if background.admitted != Some(supported) {
-            match self.admit_program(self.program_len) {
-                Ok(admitted) => background.admitted = Some(admitted),
-                Err(refusal) => return Err(self.release_discarded(refusal)),
-            }
-        }
         let Ok(module) = parse_module(&self.program[..self.program_len]) else {
             return Err(self.release_discarded(BoardFault::InvalidBytecode));
         };
         let result = self.runtime.run_admitted_module_slice(
             &module,
-            supported,
             &mut background.cursor,
             instruction_budget,
             RunEnd {
@@ -2478,21 +2459,14 @@ where
         }
     }
 
-    /// Run admission (see [`admit_module`]) on the first `len` program bytes
-    /// and return the HAL capabilities they were admitted against.
-    fn admit_program(&mut self, len: usize) -> Result<CapabilitySet, BoardFault> {
+    /// Validate the first `len` program bytes against what this board runs
+    /// (see [`check_program`]).
+    fn validate_program(&mut self, len: usize) -> Result<(), BoardFault> {
         #[cfg(test)]
         {
-            self.admissions += 1;
+            self.validations += 1;
         }
-        let supported = self.runtime.hal().capabilities();
-        admit_module(
-            &self.program[..len],
-            self.descriptor.capabilities,
-            supported,
-            MAX_STACK as u8,
-        )?;
-        Ok(supported)
+        check_program(&self.program[..len], H::FEATURES, MAX_STACK as u8)
     }
 
     fn write_error_response(
@@ -2936,55 +2910,28 @@ enum BoardFault {
     Abandoned(Abandoned),
 }
 
-/// Parse a stored module and decide whether this board may run it at all.
+/// Whether a board with `features` may run `program`.
 ///
-/// Two lists describe a board and neither is enough alone.  The descriptor's
-/// capability list is what the board *told the host* it offers; the HAL's
-/// [`CapabilitySet`] is what the firmware underneath *can do*.  A program may
-/// only call the intersection:
-///
-/// ```text
-///     advertised   supported   callable
-///        yes          yes         yes
-///        yes          no          no   (we could not carry it out)
-///        no           yes         no   (the host was never offered it)
-///        no           no          no
-/// ```
-///
-/// The third row is the security one: a HAL is usually written for a whole
-/// chip, while the descriptor says which parts of it this product exposes.
-///
-/// Every `CALL` in the code is checked, reachable or not, before anything runs,
-/// so a refused program never gets as far as its first hardware operation.  The
-/// walk fails closed: an instruction that cannot be decoded leaves the set of
-/// calls unknown, and an unknown set is refused.  ([`validate`] additionally
-/// guarantees that jumps land on instruction boundaries, so no execution can
-/// see a call that this front-to-back walk did not.)
-fn admit_module<'p>(
-    program: &'p [u8],
-    advertised: &[CapabilityDescriptor<'_>],
-    supported: CapabilitySet,
-    max_stack: u8,
-) -> Result<Module<'p>, BoardFault> {
+/// Every `CALL` in the code is checked, reachable or not, before anything
+/// runs, so a refused program never gets as far as its first hardware
+/// operation. The walk over the calls comes first so that a refusal can say
+/// where the call is; it fails closed, since an instruction that cannot be
+/// decoded leaves the set of calls unknown. [`validate`] then checks the
+/// calls again along with the module's structure.
+fn check_program(program: &[u8], features: FeatureSet, max_stack: u8) -> Result<(), BoardFault> {
     let module = parse_module(program).map_err(|_| BoardFault::InvalidBytecode)?;
     let mut ip = 0;
     while ip < module.code.len() {
         let (op, next_ip) =
             decode_next(module.code, ip).map_err(|_| BoardFault::InvalidBytecode)?;
         if let Some(id) = called_capability(op) {
-            // An entry that is only a protocol feature or board metadata does
-            // not offer the id to bytecode.
-            let offered = advertised.iter().any(|capability| {
-                capability.id == id && capability.flags & CAP_FLAG_BYTECODE_CALLABLE != 0
-            });
-            if !(offered && supported.supports(id)) {
+            if !features.supports_call(id) {
                 return Err(BoardFault::UnsupportedCapability { ip });
             }
         }
         ip = next_ip;
     }
-    validate(&module, supported, max_stack).map_err(|_| BoardFault::InvalidBytecode)?;
-    Ok(module)
+    validate(&module, features, max_stack).map_err(|_| BoardFault::InvalidBytecode)
 }
 
 impl From<ProtocolError> for BoardFault {
@@ -3293,7 +3240,7 @@ mod tests {
         write_blink_module, write_module, write_time_now_module, BlinkProgram, HostSession,
         ModuleSpec, TimeNowProgram, DEFAULT_PROGRAM_ID,
     };
-    use board_vm_ir::CapabilitySet;
+    use board_vm_ir::{Feature, FeatureSet};
     use board_vm_protocol::{
         decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
         decode_run_report_header, decode_wire_frame, encode_run_request, encode_wire_frame,
@@ -3343,22 +3290,23 @@ mod tests {
     }
 
     impl FakeHal {
-        fn new(capabilities: CapabilitySet) -> Self {
-            SharedFake::new_with(
-                FakeHalModel {
-                    now_ms: 0,
-                    next_token: 1,
-                    events: [None; 128],
-                    event_len: 0,
-                    supports_bootloader_reboot: false,
-                    gpio_open_count: 0,
-                    gpio_close_count: 0,
-                    gpio_close_success_count: 0,
-                    gpio_close_failures_remaining: 0,
-                    fault_stops: 0,
-                },
-                capabilities,
-            )
+        fn new() -> Self {
+            SharedFake::new_with(Self::fresh_model())
+        }
+
+        fn fresh_model() -> FakeHalModel {
+            FakeHalModel {
+                now_ms: 0,
+                next_token: 1,
+                events: [None; 128],
+                event_len: 0,
+                supports_bootloader_reboot: false,
+                gpio_open_count: 0,
+                gpio_close_count: 0,
+                gpio_close_success_count: 0,
+                gpio_close_failures_remaining: 0,
+                fault_stops: 0,
+            }
         }
 
         fn with_bootloader_reboot(mut self) -> Self {
@@ -3552,7 +3500,6 @@ mod tests {
         device.background = Some(BackgroundRun {
             program_id: 0x1234,
             cursor: RunCursor::new(),
-            admitted: None,
             started_ms: 0,
             keep: false,
         });
@@ -3740,7 +3687,7 @@ mod tests {
     fn new_device() -> Device {
         BoardVmDevice::new(
             DeviceDescriptor::blink_mvp("test-board", 0xB04D_1001),
-            FakeHal::new(CapabilitySet::blink_mvp()),
+            FakeHal::new(),
         )
     }
 
@@ -4360,7 +4307,7 @@ mod tests {
                 supports_store_program: false,
                 capabilities: &TOO_MANY_CAPABILITIES,
             },
-            FakeHal::new(CapabilitySet::blink_mvp()),
+            FakeHal::new(),
         );
         let mut session = HostSession::new();
         let mut request = [0u8; 64];
@@ -4403,14 +4350,14 @@ mod tests {
                 supports_store_program: true,
                 capabilities: &STORE_CAPABILITIES,
             },
-            FakeHal::new(CapabilitySet::blink_mvp()),
+            FakeHal::new(),
         )
     }
 
     fn advertised_max_handles<const MAX_HANDLES: usize>() -> u8 {
         let mut device: BoardVmDevice<'static, FakeHal, 256, 8, MAX_HANDLES> = BoardVmDevice::new(
             DeviceDescriptor::blink_mvp("test-board", 0xB04D_1001),
-            FakeHal::new(CapabilitySet::blink_mvp()),
+            FakeHal::new(),
         );
         let mut session = HostSession::new();
         let mut request = [0u8; 96];
@@ -4510,8 +4457,8 @@ mod tests {
         }
     }
 
-    fn handle(
-        device: &mut Device,
+    fn handle<H: BoardHal>(
+        device: &mut BoardVmDevice<'_, H, 256, 8, 8>,
         request: &[u8],
         payload: &mut [u8],
         response: &mut [u8],
@@ -4673,31 +4620,84 @@ mod tests {
     }
 
     #[test]
-    fn background_slices_do_not_repeat_admission() {
+    fn a_program_is_validated_once_per_upload_and_not_at_run() {
         let mut device = new_device();
+        assert_eq!(device.validations, 0);
+        // An upload and a background RUN of it: PROGRAM_END's validation is
+        // the only one, however many slices follow.
         start_background_blink(&mut device, &mut HostSession::new());
-        // Once at PROGRAM_END, once at RUN; the first slice added none.
-        assert_eq!(device.admissions, 2);
+        assert_eq!(device.validations, 1);
         for _ in 0..50 {
             device.poll_background(100).unwrap().unwrap();
         }
-        assert_eq!(device.admissions, 2);
+        assert_eq!(device.validations, 1);
+        // Foreground RUNs, background RUNs and stores add none.
+        device.descriptor.supports_store_program = true;
+        let mut session = HostSession::new();
+        let mut request = [0u8; 192];
+        let mut host_payload = [0u8; 128];
+        for flags in [0, RUN_FLAG_BACKGROUND_RUN, RUN_FLAG_RESET_VM_BEFORE_RUN] {
+            let run = session
+                .run_frame(
+                    DEFAULT_PROGRAM_ID,
+                    flags,
+                    100,
+                    0,
+                    &mut host_payload,
+                    &mut request,
+                )
+                .unwrap();
+            run_report(&mut device, &request[..run.len]);
+        }
+        assert_eq!(device.validations, 1);
+        // A second upload is validated once too.
+        start_background_blink(&mut device, &mut HostSession::new());
+        assert_eq!(device.validations, 2);
     }
 
+    /// Nothing between PROGRAM_END and the interpreter validates again: bytes
+    /// that fail validation (`max_stack: 0`), planted where only validated
+    /// bytes can be, run in the foreground and in the background. No request
+    /// can put them there.
     #[test]
-    fn a_change_in_hal_capabilities_is_admitted_again_or_refused() {
+    fn a_run_does_not_validate() {
+        let mut device = new_device();
+        let mut module = [0u8; 32];
+        let len = write_module(ModuleSpec::new(0, 0, &[0x00]), &mut module).unwrap();
+        device.program[..len].copy_from_slice(&module[..len]);
+        device.program_len = len;
+        let parsed = parse_module(&device.program[..len]).unwrap();
+        assert!(
+            validate(&parsed, FeatureSet::blink_mvp(), 16).is_err(),
+            "premise: these bytes do not validate"
+        );
+
+        let mut session = HostSession::new();
+        let mut request = [0u8; 192];
+        let mut host_payload = [0u8; 128];
+        for flags in [0, RUN_FLAG_BACKGROUND_RUN] {
+            let run = session
+                .run_frame(
+                    device.program_id,
+                    flags,
+                    100,
+                    0,
+                    &mut host_payload,
+                    &mut request,
+                )
+                .unwrap();
+            run_report(&mut device, &request[..run.len]);
+        }
+        assert_eq!(device.validations, 0);
+    }
+
+    /// A paused run dropped for bytes that no longer parse releases what it
+    /// holds, then is gone.
+    #[test]
+    fn a_paused_run_that_cannot_continue_releases_its_pin() {
         let mut device = new_device();
         start_background_blink(&mut device, &mut HostSession::new());
-
-        // Still enough for blink: admitted once more, then recorded again.
-        device.hal_mut().capabilities = CapabilitySet::blink_mvp().with_pwm();
-        device.poll_background(100).unwrap().unwrap();
-        device.poll_background(100).unwrap().unwrap();
-        assert_eq!(device.admissions, 3);
-
-        // No longer enough: nothing more executes and the run is gone. The
-        // one call the board sees is the release of the pin it held (BVM22).
-        device.hal_mut().capabilities = CapabilitySet::empty();
+        device.program_len = 1;
         let events = device.hal().event_len;
         assert_eq!(
             device.poll_background(100),
@@ -4708,38 +4708,6 @@ mod tests {
             device.hal().events[events],
             Some(Event::GpioClose(_))
         ));
-        assert!(!device.is_background_running());
-    }
-
-    #[test]
-    fn a_run_without_an_admission_record_is_admitted_before_it_runs() {
-        let mut device = new_device();
-        // `call time.sleep_ms` needs a value and `time`; this HAL has neither,
-        // so admission must refuse it. No request stores such bytes: they are
-        // planted to stand for any path that forgot to record admission.
-        let mut module = [0u8; 32];
-        let len = write_module(
-            ModuleSpec::new(0, 2, &[0x12, 0x01, 0x40, 0x10, 0x00]),
-            &mut module,
-        )
-        .unwrap();
-        device.program[..len].copy_from_slice(&module[..len]);
-        device.program_len = len;
-        device.hal_mut().capabilities = CapabilitySet::empty();
-        device.background = Some(BackgroundRun {
-            program_id: device.program_id,
-            cursor: RunCursor::new(),
-            admitted: None,
-            started_ms: 0,
-            keep: false,
-        });
-
-        assert_eq!(
-            device.poll_background(100),
-            Err(BackgroundRunError::InvalidBytecode)
-        );
-        assert_eq!(device.admissions, 1);
-        assert_eq!(device.hal().event_len, 0);
         assert!(!device.is_background_running());
     }
 
@@ -5946,6 +5914,13 @@ mod tests {
         assert_eq!(advertised_max_handles::<257>(), 255);
     }
 
+    const SOCKET_BOARD: u64 = FeatureSet::blink_mvp()
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .bits();
+    const BARE_BOARD: u64 = FeatureSet::EMPTY.bits();
+
     #[test]
     fn descriptor_reports_network_socket_bytecode_capabilities() {
         let mut device = BoardVmDevice::new(
@@ -5957,12 +5932,7 @@ mod tests {
                 supports_store_program: false,
                 capabilities: &NETWORK_SOCKET_CAPABILITIES,
             },
-            FakeHal::new(
-                CapabilitySet::blink_mvp()
-                    .with_network_tcp()
-                    .with_network_udp()
-                    .with_network_wifi(),
-            ),
+            SharedFake::<FakeHalModel, SOCKET_BOARD>::of_set(FakeHal::fresh_model()),
         );
         let mut session = HostSession::new();
         let mut request = [0u8; 128];
@@ -6113,7 +6083,7 @@ mod tests {
     fn bootloader_reboot_request_is_acked_before_runtime_reset() {
         let mut device = BoardVmDevice::new(
             DeviceDescriptor::blink_mvp("test-board", 0xB04D_1001),
-            FakeHal::new(CapabilitySet::blink_mvp()).with_bootloader_reboot(),
+            FakeHal::new().with_bootloader_reboot(),
         );
         let mut session = HostSession::new();
         let mut request = [0u8; 64];
@@ -6557,7 +6527,7 @@ mod tests {
     fn rejects_programs_not_supported_by_hal_capabilities() {
         let mut device = BoardVmDevice::new(
             DeviceDescriptor::blink_mvp("limited-board", 1),
-            FakeHal::new(CapabilitySet::empty()),
+            SharedFake::<FakeHalModel, BARE_BOARD>::of_set(FakeHal::fresh_model()),
         );
         let mut session = HostSession::new();
         let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];

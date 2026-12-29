@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 
 use board_vm_client::RunValue;
-use board_vm_ir::{parse_module, CapabilitySet};
+use board_vm_ir::{parse_module, FeatureSet};
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, RunStatus, Runtime, Value};
 
 /// Effect kinds, numbered as in core/bench_core.c.
@@ -66,9 +66,7 @@ impl BoardHal for RecordingHal {
         board_vm_runtime::BusLines::NONE
     }
 
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         if pin != 2 && pin != 4 {
             return Err(HalError::InvalidPin);

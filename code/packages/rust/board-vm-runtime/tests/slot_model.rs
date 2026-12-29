@@ -31,8 +31,8 @@
 
 use board_vm_ir::{encode_op, Module, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN};
 use board_vm_runtime::{
-    BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime,
-    RuntimeErrorKind, Value,
+    ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind,
+    Value,
 };
 
 use board_vm_runtime as hal_runtime;
@@ -269,8 +269,7 @@ fn run_in_slices(
     };
     let outcome = loop {
         let budget = 1 + rng.below(6) as u32;
-        let admitted = vm.hal().capabilities();
-        match vm.run_admitted_module_slice(module, admitted, &mut cursor, budget, keep) {
+        match vm.run_admitted_module_slice(module, &mut cursor, budget, keep) {
             Ok(report) => match report.status {
                 RunStatus::BudgetExceeded => {
                     *pauses += 1;

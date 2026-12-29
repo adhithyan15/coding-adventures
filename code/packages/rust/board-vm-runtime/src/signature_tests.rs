@@ -34,7 +34,7 @@ use board_vm_ir::signature::{
     call_signature, CallResult, CallSignature, FaultCause, FaultKind, HandleKind,
     InstructionEffect, InstructionSignature, Output, TypeSet, CALLS, INSTRUCTIONS,
 };
-use board_vm_ir::{encode_op, stack_effect};
+use board_vm_ir::{encode_op, stack_effect, Feature};
 use core::cell::Cell;
 use std::format;
 use std::string::{String, ToString};
@@ -134,9 +134,7 @@ impl Arg32 for &[u8] {
 
 impl HalModel for TableHalModel {
     const PIN_COUNT: u16 = 64;
-    fn initial_capabilities(&self) -> CapabilitySet {
-        all_capabilities()
-    }
+    const FEATURES: FeatureSet = all_capabilities();
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.open("gpio_open", &[pin.into()])
     }
@@ -251,23 +249,23 @@ impl HalModel for TableHalModel {
 
 type Vm = Runtime<TableHal, STACK, HANDLES>;
 
-fn all_capabilities() -> CapabilitySet {
-    CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_spi()
-        .with_uart()
-        .with_led_matrix()
-        .with_can()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage()
-        .with_network_tcp()
-        .with_network_udp()
-        .with_network_wifi()
-        .with_network_dns()
+const fn all_capabilities() -> FeatureSet {
+    FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::LedMatrix)
+        .with(Feature::Can)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .with(Feature::Dns)
 }
 
 // ---------------------------------------------------------------- programs

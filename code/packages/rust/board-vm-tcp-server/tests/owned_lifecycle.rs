@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use board_vm_device::DeviceDescriptor;
 use board_vm_host::{HostSession, DEFAULT_PROGRAM_ID};
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use board_vm_loopback::FakeHal;
 use board_vm_protocol::encode_wire_frame;
 use board_vm_runtime as hal_runtime;
@@ -333,9 +333,7 @@ fn fault_ip(slice: &lap_model::Slice) -> usize {
 }
 
 impl HalModel for ScriptedHalModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        self.inner.capabilities()
-    }
+    const FEATURES: FeatureSet = <board_vm_loopback::FakeHal as BoardHal>::FEATURES;
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let token = self.inner.gpio_open(pin, mode)?;
         self.records

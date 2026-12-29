@@ -5,8 +5,7 @@ use board_vm_protocol::{
     decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
     ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProgramFormat,
-    ProtocolError,
-    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+    ProtocolError, RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
     FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
 };
 
@@ -394,8 +393,7 @@ where
         let payload =
             self.exchange_checked(written.request_id, written.len, MessageType::PROGRAM_CHUNK)?;
         let chunk = decode_program_chunk(payload)?;
-        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes != module
-        {
+        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes != module {
             return Err(ClientError::UnexpectedMessage {
                 expected: MessageType::PROGRAM_CHUNK,
                 actual: MessageType::PROGRAM_CHUNK,

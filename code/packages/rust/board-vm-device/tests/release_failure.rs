@@ -20,7 +20,7 @@ mod common;
 
 use board_vm_device::{BoardVmDevice, DeviceDescriptor, ERROR_BOARD_FAULT};
 use board_vm_ir::{
-    CapabilitySet, Op, CAP_GPIO_OPEN, CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_OPEN,
+    Feature, FeatureSet, Op, CAP_GPIO_OPEN, CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_OPEN,
     CAP_TIME_SLEEP_MS,
 };
 use board_vm_protocol::*;
@@ -56,9 +56,7 @@ impl HalModel for DeadSocketBoardModel {
         self.driven_pins.clear();
         true
     }
-    fn initial_capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp().with_network_tcp()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp().with(Feature::Tcp);
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.driven_pins.push(pin);
         Ok(u32::from(pin))

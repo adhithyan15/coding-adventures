@@ -31,7 +31,7 @@
 //! the short cases are covered completely rather than by luck.
 
 use board_vm_ir::{
-    encode_op, validate, CapabilitySet, Module, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ,
+    encode_op, validate, FeatureSet, Module, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ,
     CAP_GPIO_WRITE, CAP_PWM_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
     FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
 };
@@ -286,13 +286,7 @@ fn admitted(rng: &mut Rng) -> (u8, Vec<u8>) {
             0
         };
         let code = random_code(rng);
-        if validate(
-            &module(flags, &code),
-            CapabilitySet::blink_mvp(),
-            STACK as u8,
-        )
-        .is_ok()
-        {
+        if validate(&module(flags, &code), FeatureSet::blink_mvp(), STACK as u8).is_ok() {
             return (flags, code);
         }
     }
@@ -362,13 +356,7 @@ fn p2_every_pair_of_short_runs_is_started_or_refused_by_the_rule() {
         for body in bodies {
             for flags in [0, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES] {
                 let code = encode(body);
-                if validate(
-                    &module(flags, &code),
-                    CapabilitySet::blink_mvp(),
-                    STACK as u8,
-                )
-                .is_ok()
-                {
+                if validate(&module(flags, &code), FeatureSet::blink_mvp(), STACK as u8).is_ok() {
                     out.push((flags, code));
                 }
             }

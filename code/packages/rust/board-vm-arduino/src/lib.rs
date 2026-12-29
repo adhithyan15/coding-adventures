@@ -1,7 +1,7 @@
 #![no_std]
 
 use board_vm_device::{BoardVmDevice, BLINK_MVP_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD};
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
 
 pub const ARDUINO_VM_RUNTIME_ID: &str = "board-vm-arduino";
@@ -69,7 +69,6 @@ pub struct ArduinoTargetDescriptor {
     pub sram_bytes: u32,
     pub operating_voltage_mv: u16,
     pub onboard_led_pin: Option<u8>,
-    pub capabilities: CapabilitySet,
     pub digital_pins: &'static [DigitalPinDescriptor],
     pub notes: &'static str,
 }
@@ -213,9 +212,7 @@ impl<B> BoardHal for ArduinoBoard<B>
 where
     B: ArduinoBackend,
 {
-    fn capabilities(&self) -> CapabilitySet {
-        self.target().capabilities
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
 
     // Every method below that takes a pin, or a token standing for one,
     // checks it against the board's pin table before the backend hears of
@@ -328,10 +325,6 @@ where
     fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
         board_vm_runtime::BusLines::NONE
     }
-}
-
-pub const fn blink_capabilities() -> CapabilitySet {
-    CapabilitySet::blink_mvp()
 }
 
 pub fn digital_pin(
@@ -675,7 +668,6 @@ pub const ARDUINO_UNO_R3: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 2 * 1024,
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_SERIAL_LINK_DIGITAL_PINS,
     notes: "Classic Arduino Uno backend contract; tiny profile starts with GPIO/time over the shared Arduino HAL shape.",
 };
@@ -699,7 +691,6 @@ pub const ARDUINO_NANO_CLASSIC: ArduinoTargetDescriptor = ArduinoTargetDescripto
     sram_bytes: 2 * 1024,
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_SERIAL_LINK_DIGITAL_PINS,
     notes: "Classic Nano backend contract; shares the ATmega328P tiny-profile backend with Uno R3.",
 };
@@ -723,7 +714,6 @@ pub const ARDUINO_PRO_MINI: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 2 * 1024,
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_SERIAL_LINK_DIGITAL_PINS,
     notes: "External serial adapter expected; backend contract is still the same tiny-profile AVR GPIO/time path.",
 };
@@ -747,7 +737,6 @@ pub const ARDUINO_MEGA_2560: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 8 * 1024,
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_MEGA_2560_DIGITAL_PINS,
     notes: "Larger AVR backend contract with more GPIO/UART surface than Uno R3.",
 };
@@ -771,7 +760,6 @@ pub const ARDUINO_LEONARDO: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 2_560,
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_LEONARDO_DIGITAL_PINS,
     notes: "ATmega32U4 backend contract keeps native USB boards separate from Uno R3 serial assumptions.",
 };
@@ -795,7 +783,6 @@ pub const ARDUINO_MICRO: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 2_560,
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_LEONARDO_DIGITAL_PINS,
     notes: "Micro uses the same ATmega32U4 backend family as Leonardo with a different board form factor.",
 };
@@ -819,7 +806,6 @@ pub const ARDUINO_DUE: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 96 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_DUE_DIGITAL_PINS,
     notes: "SAM backend contract proves the Arduino line is not restricted to AVR or Renesas RA.",
 };
@@ -843,7 +829,6 @@ pub const ARDUINO_ZERO: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 32 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_STANDARD_DIGITAL_PINS,
     notes: "SAMD21 backend contract for Zero/MKR-class Arduino boards.",
 };
@@ -867,7 +852,6 @@ pub const ARDUINO_MKR_WIFI_1010: ArduinoTargetDescriptor = ArduinoTargetDescript
     sram_bytes: 32 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: Some(6),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_STANDARD_DIGITAL_PINS,
     notes: "MKR WiFi backend starts with the shared SAMD21 GPIO/time path; wireless is a later capability tranche.",
 };
@@ -891,7 +875,6 @@ pub const ARDUINO_NANO_EVERY: ArduinoTargetDescriptor = ArduinoTargetDescriptor 
     sram_bytes: 6 * 1024,
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_NANO_EVERY_DIGITAL_PINS,
     notes: "megaAVR backend contract keeps newer Nano AVR boards out of the Uno R3 bucket.",
 };
@@ -915,7 +898,6 @@ pub const ARDUINO_NANO_R4: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 32 * 1024,
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_NANO_R4_DIGITAL_PINS,
     notes: "Renesas RA Nano-family backend contract; separate from Uno R4 despite the shared RA4M1 MCU class.",
 };
@@ -939,7 +921,6 @@ pub const ARDUINO_NANO_33_IOT: ArduinoTargetDescriptor = ArduinoTargetDescriptor
     sram_bytes: 32 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_STANDARD_DIGITAL_PINS,
     notes: "Nano 33 IoT backend contract shares SAMD21 runtime support with Zero/MKR but stays discoverable as its own board.",
 };
@@ -963,7 +944,6 @@ pub const ARDUINO_NANO_33_BLE_REV2: ArduinoTargetDescriptor = ArduinoTargetDescr
     sram_bytes: 256 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_NANO_33_BLE_DIGITAL_PINS,
     notes: "Nordic nRF52 Arduino backend contract; Bluetooth capabilities land in a later descriptor tranche.",
 };
@@ -987,7 +967,6 @@ pub const ARDUINO_NANO_RP2040_CONNECT: ArduinoTargetDescriptor = ArduinoTargetDe
     sram_bytes: 264 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: Some(13),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_NANO_RP2040_DIGITAL_PINS,
     notes: "Arduino RP2040 backend contract reuses the Board VM RP2040 direction without pretending it is a Raspberry Pi Pico board.",
 };
@@ -1011,7 +990,6 @@ pub const ARDUINO_NANO_ESP32: ArduinoTargetDescriptor = ArduinoTargetDescriptor 
     sram_bytes: 512 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: None,
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_NANO_ESP32_DIGITAL_PINS,
     notes: "Arduino Nano ESP32 backend contract tracks Arduino's ESP32-S3 board separately from generic ESP32 DevKit descriptors.",
 };
@@ -1035,7 +1013,6 @@ pub const ARDUINO_GIGA_R1_WIFI: ArduinoTargetDescriptor = ArduinoTargetDescripto
     sram_bytes: 1024 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: None,
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_GIGA_R1_DIGITAL_PINS,
     notes: "STM32H7 Arduino backend contract; richer storage/network/peripheral capabilities should land as descriptor-backed follow-ups.",
 };
@@ -1059,7 +1036,6 @@ pub const ARDUINO_PORTENTA_H7: ArduinoTargetDescriptor = ArduinoTargetDescriptor
     sram_bytes: 1024 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: Some(66),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_PORTENTA_H7_DIGITAL_PINS,
     notes: "Portenta H7 backend contract keeps high-end Arduino Pro hardware in the target matrix.",
 };
@@ -1083,7 +1059,6 @@ pub const ARDUINO_PORTENTA_H7_LITE: ArduinoTargetDescriptor = ArduinoTargetDescr
     sram_bytes: 1024 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: Some(66),
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_PORTENTA_H7_DIGITAL_PINS,
     notes: "Portenta H7 Lite descriptor keeps lower-cost H7 modules visible without routing them through the base Portenta H7 board id.",
 };
@@ -1108,7 +1083,6 @@ pub const ARDUINO_PORTENTA_H7_LITE_CONNECTED: ArduinoTargetDescriptor =
         sram_bytes: 1024 * 1024,
         operating_voltage_mv: 3300,
         onboard_led_pin: Some(66),
-        capabilities: blink_capabilities(),
         digital_pins: &ARDUINO_PORTENTA_H7_DIGITAL_PINS,
         notes: "Portenta H7 Lite Connected keeps wireless-capable H7 modules discoverable; network capabilities are a later descriptor tranche.",
     };
@@ -1132,7 +1106,6 @@ pub const ARDUINO_PORTENTA_C33: ArduinoTargetDescriptor = ArduinoTargetDescripto
     sram_bytes: 512 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: None,
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_PORTENTA_C33_DIGITAL_PINS,
     notes: "Renesas RA6M5 Pro-family descriptor; firmware/upload support should be implemented as a Portenta C33 adapter, not through Uno R4.",
 };
@@ -1156,7 +1129,6 @@ pub const ARDUINO_NICLA_VISION: ArduinoTargetDescriptor = ArduinoTargetDescripto
     sram_bytes: 1024 * 1024,
     operating_voltage_mv: 3300,
     onboard_led_pin: None,
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_NICLA_DIGITAL_PINS,
     notes: "Nicla Vision descriptor keeps vision-class Arduino hardware in the shared backend matrix; camera, microphone, and wireless capabilities are later tranches.",
 };
@@ -1180,7 +1152,6 @@ pub const ARDUINO_NICLA_SENSE_ME: ArduinoTargetDescriptor = ArduinoTargetDescrip
     sram_bytes: 64 * 1024,
     operating_voltage_mv: 1800,
     onboard_led_pin: None,
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_NICLA_DIGITAL_PINS,
     notes: "Nicla Sense ME descriptor tracks the nRF52832 Arduino core separately from Nano BLE and leaves Bosch sensor fusion as a later backend capability.",
 };
@@ -1204,7 +1175,6 @@ pub const ARDUINO_NICLA_VOICE: ArduinoTargetDescriptor = ArduinoTargetDescriptor
     sram_bytes: 64 * 1024,
     operating_voltage_mv: 1800,
     onboard_led_pin: None,
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_NICLA_DIGITAL_PINS,
     notes: "Nicla Voice descriptor keeps voice/ML Arduino hardware discoverable; NDP120 and microphone paths are later capability tranches.",
 };
@@ -1228,7 +1198,6 @@ pub const ARDUINO_OPTA_LITE: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 1024 * 1024,
     operating_voltage_mv: 24_000,
     onboard_led_pin: None,
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_OPTA_TERMINAL_PINS,
     notes: "Industrial Opta Lite descriptor models terminal inputs and relays as board-local GPIO abstractions; Ethernet and PLC metadata are later tranches.",
 };
@@ -1252,7 +1221,6 @@ pub const ARDUINO_OPTA_RS485: ArduinoTargetDescriptor = ArduinoTargetDescriptor 
     sram_bytes: 1024 * 1024,
     operating_voltage_mv: 24_000,
     onboard_led_pin: None,
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_OPTA_TERMINAL_PINS,
     notes: "Opta RS485 descriptor keeps industrial serial hardware distinct from generic STM32 and Uno R4 adapters.",
 };
@@ -1276,7 +1244,6 @@ pub const ARDUINO_OPTA_WIFI: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     sram_bytes: 1024 * 1024,
     operating_voltage_mv: 24_000,
     onboard_led_pin: None,
-    capabilities: blink_capabilities(),
     digital_pins: &ARDUINO_OPTA_TERMINAL_PINS,
     notes: "Opta WiFi descriptor keeps PLC wireless hardware discoverable; Ethernet, RS-485, WiFi, and BLE capabilities are later tranches.",
 };

@@ -26,10 +26,10 @@
 
 use std::collections::BTreeSet;
 
-use board_vm_ir::{encode_op, CapabilitySet, Module, Op, *};
+use board_vm_ir::{encode_op, Feature, FeatureSet, Module, Op, *};
 use board_vm_runtime::{
-    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, RunCursor, RunEnd, RunStatus,
-    Runtime, RuntimeError, RuntimeErrorKind,
+    BusKind, BusLines, ByteBuffer, GpioMode, HalError, RunCursor, RunEnd, RunStatus, Runtime,
+    RuntimeError, RuntimeErrorKind,
 };
 
 use board_vm_runtime as hal_runtime;
@@ -102,16 +102,14 @@ impl HalModel for OwnerHalModel {
             _ => BusLines::NONE,
         }
     }
-    fn initial_capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-            .with_pwm()
-            .with_adc()
-            .with_dac()
-            .with_i2c()
-            .with_spi()
-            .with_uart()
-            .with_can()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::Can);
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.take("gpio", pin.into())
     }
@@ -252,8 +250,7 @@ fn run(vm: &mut Vm, ops: &[Op], end: RunEnd) -> Result<RunStatus, RuntimeError> 
         code: &code,
         const_pool: &[0x9f],
     };
-    let admitted = vm.hal().capabilities();
-    vm.run_admitted_module_slice(&module, admitted, &mut RunCursor::new(), 1_000, end)
+    vm.run_admitted_module_slice(&module, &mut RunCursor::new(), 1_000, end)
         .map(|report| report.status)
 }
 

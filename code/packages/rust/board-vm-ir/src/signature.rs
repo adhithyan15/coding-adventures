@@ -1028,29 +1028,29 @@ mod tests {
     /// cover exactly the ids a fully equipped board supports.
     #[test]
     fn the_capability_rows_are_the_capabilities() {
-        let all = CapabilitySet::blink_mvp()
-            .with_pwm()
-            .with_adc()
-            .with_dac()
-            .with_i2c()
-            .with_spi()
-            .with_uart()
-            .with_led_matrix()
-            .with_can()
-            .with_rtc()
-            .with_watchdog()
-            .with_storage()
-            .with_network_tcp()
-            .with_network_udp()
-            .with_network_wifi()
-            .with_network_dns();
+        let all = FeatureSet::blink_mvp()
+            .with(Feature::Pwm)
+            .with(Feature::Adc)
+            .with(Feature::Dac)
+            .with(Feature::I2c)
+            .with(Feature::Spi)
+            .with(Feature::Uart)
+            .with(Feature::LedMatrix)
+            .with(Feature::Can)
+            .with(Feature::Rtc)
+            .with(Feature::Watchdog)
+            .with(Feature::Storage)
+            .with(Feature::Tcp)
+            .with(Feature::Udp)
+            .with(Feature::Wifi)
+            .with(Feature::Dns);
         assert_eq!(CALLS.len(), 54);
         for row in CALLS {
             assert_eq!(call_signature(row.id), Some(row), "{}", row.name);
         }
         for id in 0..=u16::MAX {
             let listed = CALLS.iter().filter(|row| row.id == id).count();
-            assert_eq!(listed, usize::from(all.supports(id)), "id {id:#x}");
+            assert_eq!(listed, usize::from(all.supports_call(id)), "id {id:#x}");
             assert_eq!(listed == 1, call_signature(id).is_some(), "id {id:#x}");
         }
     }

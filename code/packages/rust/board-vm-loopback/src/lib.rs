@@ -1,5 +1,5 @@
 use board_vm_ir::{
-    parse_module, CapabilitySet, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
+    parse_module, FeatureSet, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
     CAP_TIME_SLEEP_MS,
 };
 use board_vm_protocol::{
@@ -219,9 +219,7 @@ impl BoardHal for FakeHal {
         board_vm_runtime::BusLines::NONE
     }
 
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
 
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         if !matches!(mode, GpioMode::Output | GpioMode::Input) {
@@ -489,7 +487,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
             return Err(BoardError::InvalidProgram);
         }
         let module = parse_module(program).map_err(|_| BoardError::InvalidBytecode)?;
-        board_vm_ir::validate(&module, CapabilitySet::blink_mvp(), MAX_STACK as u8)
+        board_vm_ir::validate(&module, FeatureSet::blink_mvp(), MAX_STACK as u8)
             .map_err(|_| BoardError::InvalidBytecode)?;
         self.program_len = self.upload.expected_len;
         self.program_id = end.program_id;
@@ -1071,7 +1069,7 @@ mod tests {
         assert!(!hal.observer_overflowed());
         assert_eq!(hal.dropped_event_count(), 0);
         let event_count = hal.events().len();
-        assert_eq!(hal.capabilities(), CapabilitySet::blink_mvp());
+        assert_eq!(<FakeHal as BoardHal>::FEATURES, FeatureSet::blink_mvp());
         assert_eq!(hal.now_ms(), 7);
         assert_eq!(hal.pwm_write(13, 128), Err(HalError::UnsupportedMode));
         assert_eq!(hal.events().len(), event_count);
