@@ -175,8 +175,9 @@ Add a bounded acceptance test for the T and U store orders in both the
 functional and gate-level simulators. Cross opcode T/U, F/D length, encoded
 addresses 0, 1, 510, 511, 1022, and 1023, and four unsigned 71-bit
 accumulator values: 1, 2^53, 2^70 + 2^36 + 1, and 2^71 - 1. This is exactly
-96 paired cases (24 for each opcode/length pair), each loading two words at
-origin 17 and stepping once. Place each literal raw order `4096*opcode +
+96 paired cases (24 for each opcode/length pair), each restoring a literal
+full frame with a two-word loaded extent at origin 17 and stepping once.
+Place each literal raw order `4096*opcode +
 2*address + length_bit` at memory[17]. Fill all 1024 memory cells with
 distinct legal sentinels before replacing memory[17] with that order. Seed
 nonzero multiplier and order tank, a padded multiplicand, the opposite old
@@ -189,9 +190,9 @@ encoder or by treating simulator agreement as the expected result. Represent
 the accumulator as five big-endian 15-bit digits of `A << 4`. The operand
 loaded before a store is derived from the old memory: F/short uses the
 addressed cell's low 17 bits shifted left 18; D/long reads the aligned even
-cell as junior and its odd neighbor as senior, then packs `(senior << 18) +
-junior`, shifted left 18. Its expected three-digit multiplicand is that
-operand shifted left 10, with the instruction's new length. T clears all five
+cell as junior and its odd neighbor as senior, then forms `(senior << 18) +
+junior`. The shared numeric value is shifted left 10 to form the expected
+three-digit multiplicand with the instruction's new length. T clears all five
 accumulator digits after storing; U preserves all five.
 
 F writes the high 17 bits of A (`A >> 54`) to the entire addressed cell,
