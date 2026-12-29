@@ -845,6 +845,9 @@ where
     fast_paused: Option<fast::run::Paused>,
     #[cfg(feature = "fast-form")]
     fast_serial: u32,
+    /// Which loop the last run entry ran in (see `fast::RanIn`).
+    #[cfg(feature = "fast-form")]
+    ran_in: Option<fast::RanIn>,
 }
 
 /// What a pin is being taken for, or held by (BVM22, "One owner per pin").
@@ -970,6 +973,17 @@ where
             fast_paused: None,
             #[cfg(feature = "fast-form")]
             fast_serial: 0,
+            #[cfg(feature = "fast-form")]
+            ran_in: None,
+        }
+    }
+
+    /// Every public run entry starts here: one that refuses before running
+    /// leaves no record of a loop.
+    pub(crate) fn forget_ran_in(&mut self) {
+        #[cfg(feature = "fast-form")]
+        {
+            self.ran_in = None;
         }
     }
 
@@ -987,6 +1001,7 @@ where
     fn leave_fast(&mut self, code_len: usize, cursor: &mut RunCursor) -> Result<(), RuntimeError> {
         self.fast_paused = None;
         if cursor.fast == 0 {
+            self.ran_in = Some(fast::RanIn::Stack(None));
             return Ok(());
         }
         *cursor = RunCursor::new();
@@ -1215,6 +1230,7 @@ where
         instruction_budget: u32,
         end: RunEnd,
     ) -> Result<RunReport, RuntimeError> {
+        self.forget_ran_in();
         self.ensure_cleanup_complete()?;
         if validate(module, self.hal.capabilities(), MAX_STACK as u8).is_err() {
             let refused = RuntimeError {
@@ -1266,6 +1282,7 @@ where
         instruction_budget: u32,
         end: RunEnd,
     ) -> Result<RunReport, RuntimeError> {
+        self.forget_ran_in();
         if self.hal.capabilities() != admitted_for {
             return self.run_module_slice(module, cursor, instruction_budget, end);
         }
@@ -1288,6 +1305,7 @@ where
         instruction_budget: u32,
         end: RunEnd,
     ) -> Result<RunReport, RuntimeError> {
+        self.forget_ran_in();
         self.ensure_cleanup_complete()?;
         self.start(code, &[], 0, cursor, instruction_budget, end)
     }

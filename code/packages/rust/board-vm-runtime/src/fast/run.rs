@@ -76,7 +76,7 @@ const NEXT_IP: usize = usize::MAX - 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
     NoImage,
-    /// The image was made for another capability set or stack size.
+    /// The image was made for another program, capability set or stack size.
     StaleImage,
     /// The run would keep its stack, and the image is not keepable.
     NotKeepable,
@@ -84,6 +84,30 @@ pub enum Refusal {
     SliceLimitTooLarge,
     /// The operand stack is not the validated entry state.
     EntryStack,
+}
+
+/// Which program a fast entry is running: its slot, and that slot's upload
+/// generation. An image is used only for the program it was translated from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramId {
+    pub slot: u8,
+    pub generation: u32,
+}
+
+impl ProgramId {
+    fn is(self, key: ImageKey) -> bool {
+        key.slot == self.slot && key.generation == self.generation
+    }
+}
+
+/// Which loop the last run entry ran in, for a bench to check: a figure for
+/// the fast loop must come from the fast loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RanIn {
+    Fast,
+    /// The stack interpreter; with the reason when a fast entry fell back to
+    /// it at the start of a run.
+    Stack(Option<Refusal>),
 }
 
 /// How a run through [`Runtime::run_module_fast_slice`] can fail.
@@ -316,9 +340,11 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
     /// | fresh, a [`Refusal`]      | the stack interpreter runs it                |
     /// | a paused fast run's       | it goes on, or ends as `CursorInvalidated`   |
     /// | a paused stack run's      | the stack interpreter goes on                |
+    #[allow(clippy::too_many_arguments)]
     pub fn run_module_fast_slice(
         &mut self,
         form: &mut FastForm<'_>,
+        program: ProgramId,
         module: &Module<'_>,
         workspace: &mut Workspace,
         cursor: &mut RunCursor,
@@ -326,17 +352,27 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         end: RunEnd,
     ) -> Result<RunReport, FastRunError> {
         if cursor.fast != 0 {
-            return self.resume_fast(form, module, workspace, cursor, instruction_budget, end);
+            return self.resume_fast(
+                form,
+                program,
+                module,
+                workspace,
+                cursor,
+                instruction_budget,
+                end,
+            );
         }
-        if !is_fresh(cursor)
-            || self
-                .fast_refusal(form, module, instruction_budget, end)
-                .is_some()
-        {
-            return self
-                .run_module_slice(module, cursor, instruction_budget, end)
-                .map_err(FastRunError::Run);
+        let refusal = if is_fresh(cursor) {
+            self.fast_refusal(form, program, module, instruction_budget, end)
+        } else {
+            None
+        };
+        if !is_fresh(cursor) || refusal.is_some() {
+            let outcome = self.run_module_slice(module, cursor, instruction_budget, end);
+            self.note_fallback(refusal);
+            return outcome.map_err(FastRunError::Run);
         }
+        self.ran_in = None;
         self.start_fast(form, module, workspace, cursor, instruction_budget, end)
             .map_err(FastRunError::Run)
     }
@@ -345,9 +381,11 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
     /// [`Self::run_module_timed_slice`], in the fast form when it can be.
     /// A port's `limits.instructions` above `u32::MAX - H` leaves the run to
     /// the stack interpreter.
+    #[allow(clippy::too_many_arguments)]
     pub fn run_module_fast_timed_slice(
         &mut self,
         form: &mut FastForm<'_>,
+        program: ProgramId,
         module: &Module<'_>,
         workspace: &mut Workspace,
         cursor: &mut RunCursor,
@@ -359,23 +397,24 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
             keep,
         };
         let resuming = cursor.fast != 0;
-        if !resuming
-            && (!is_fresh(cursor)
-                || self
-                    .fast_refusal(form, module, limits.instructions, end)
-                    .is_some())
-        {
-            return self
-                .run_module_timed_slice(module, cursor, limits, keep)
-                .map_err(FastRunError::Run);
+        let refusal = if !resuming && is_fresh(cursor) {
+            self.fast_refusal(form, program, module, limits.instructions, end)
+        } else {
+            None
+        };
+        if !resuming && (!is_fresh(cursor) || refusal.is_some()) {
+            let outcome = self.run_module_timed_slice(module, cursor, limits, keep);
+            self.note_fallback(refusal);
+            return outcome.map_err(FastRunError::Run);
         }
+        self.ran_in = None;
         let flagged = module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0;
         let end = RunEnd {
             keep: keep || flagged,
             ..end
         };
         let (key, from) = if resuming {
-            let Some(paused) = self.take_paused(form, cursor) else {
+            let Some(paused) = self.take_paused(form, program, cursor) else {
                 return Err(self.invalidated(cursor));
             };
             let Some(word) = paused.pause_word else {
@@ -384,8 +423,9 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                 let clock = cursor.clock;
                 *cursor = RunCursor::new();
                 cursor.clock = clock;
-                return self
-                    .run_module_fast_timed_slice(form, module, workspace, cursor, limits, keep);
+                return self.run_module_fast_timed_slice(
+                    form, program, module, workspace, cursor, limits, keep,
+                );
             };
             (paused.key, Some((paused.pc, word)))
         } else {
@@ -499,11 +539,17 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
     }
 
     /// The paused run `cursor` names, if `form` can still run it.
-    fn take_paused(&mut self, form: &FastForm<'_>, cursor: &RunCursor) -> Option<Paused> {
+    fn take_paused(
+        &mut self,
+        form: &FastForm<'_>,
+        program: ProgramId,
+        cursor: &RunCursor,
+    ) -> Option<Paused> {
         let paused = self.fast_paused.take()?;
         let holds = paused.serial == cursor.fast
             && paused.serial == form.holds
             && Some(paused.key) == form.image.key()
+            && program.is(paused.key)
             && paused.key.capabilities == self.hal.capabilities()
             && (paused.pause_word.is_none() || self.stack_len == 0);
         holds.then_some(paused)
@@ -539,6 +585,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
     pub fn fast_refusal(
         &self,
         form: &FastForm<'_>,
+        program: ProgramId,
         module: &Module<'_>,
         instruction_budget: u32,
         end: RunEnd,
@@ -549,7 +596,8 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         // The port comes from the key, so that the loop and the replay use
         // the one the image was translated for; it must also be this
         // runtime's.
-        if key.capabilities != self.hal.capabilities()
+        if !program.is(key)
+            || key.capabilities != self.hal.capabilities()
             || usize::from(key.port.max_stack) != S
             || key.port.pin_count != H::PIN_COUNT
         {
@@ -617,16 +665,19 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn resume_fast(
         &mut self,
         form: &mut FastForm<'_>,
+        program: ProgramId,
         module: &Module<'_>,
         workspace: &mut Workspace,
         cursor: &mut RunCursor,
         instruction_budget: u32,
         end: RunEnd,
     ) -> Result<RunReport, FastRunError> {
-        let Some(paused) = self.take_paused(form, cursor) else {
+        self.ran_in = None;
+        let Some(paused) = self.take_paused(form, program, cursor) else {
             return Err(self.invalidated(cursor));
         };
         if paused.pause_word.is_none() {
@@ -634,6 +685,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
             *cursor = RunCursor::new();
             return self.run_module_fast_slice(
                 form,
+                program,
                 module,
                 workspace,
                 cursor,
@@ -675,6 +727,20 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         .map_err(FastRunError::Run)
     }
 
+    /// Which loop the last run entry ran in. `None` before any run, and
+    /// after an entry that refused before either loop.
+    pub fn ran_in(&self) -> Option<RanIn> {
+        self.ran_in
+    }
+
+    /// A fast entry handed its run to the stack interpreter, which has
+    /// recorded that it ran if it did.
+    fn note_fallback(&mut self, refusal: Option<Refusal>) {
+        if self.ran_in == Some(RanIn::Stack(None)) {
+            self.ran_in = Some(RanIn::Stack(refusal));
+        }
+    }
+
     /// Record a pause, under a serial no earlier cursor holds.
     fn pause_fast(
         &mut self,
@@ -684,6 +750,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         key: ImageKey,
         pause_word: Option<u16>,
     ) {
+        self.ran_in = Some(RanIn::Fast);
         self.fast_serial = super::next_counter(self.fast_serial);
         self.fast_paused = Some(Paused {
             serial: self.fast_serial,
@@ -709,6 +776,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         pc: u32,
         pause_word: Option<u16>,
     ) -> Result<RunReport, RuntimeError> {
+        self.ran_in = Some(RanIn::Fast);
         cursor.fast = 0;
         let (stop, next_pc, counted) =
             self.execute_fast(form, module, key.port, limit, pc, pause_word);

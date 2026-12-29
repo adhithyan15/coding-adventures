@@ -33,7 +33,7 @@ use board_vm_ir::{
     parse_module, CapabilitySet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
     CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
-use board_vm_runtime::fast::{FastForm, FastRunError};
+use board_vm_runtime::fast::{FastForm, FastRunError, ProgramId};
 use board_vm_runtime::fast::{NoImage, Port, Request, Workspace};
 use board_vm_runtime::RunCursor;
 use board_vm_runtime::{
@@ -301,6 +301,12 @@ fn new_runtime(board: Board) -> Runtime<Hal, 16, 4> {
     })
 }
 
+/// What `run_fast` translates.
+const PROGRAM: ProgramId = ProgramId {
+    slot: 0,
+    generation: 1,
+};
+
 /// The third leg (BVM25): the same module through the fast form's translator
 /// and loop, on the same simulated board. `None` when the module has no
 /// image, which is normal for a program without a loop or with a type the
@@ -326,11 +332,12 @@ fn run_fast(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Tra
         }
     }
     // Budgets are finite here: a mutated module may loop for ever.
-    let refused = runtime.fast_refusal(&fast, &parsed, budget, RunEnd::FOREGROUND);
+    let refused = runtime.fast_refusal(&fast, PROGRAM, &parsed, budget, RunEnd::FOREGROUND);
     assert_eq!(refused, None, "{label}");
     let outcome = runtime
         .run_module_fast_slice(
             &mut fast,
+            PROGRAM,
             &parsed,
             &mut workspace,
             &mut RunCursor::new(),

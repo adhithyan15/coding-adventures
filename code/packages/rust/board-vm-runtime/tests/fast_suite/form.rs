@@ -12,6 +12,7 @@ use board_vm_runtime::fast::check::{check, CheckWorkspace};
 use board_vm_runtime::fast::{
     form_of, next_counter, op, ImageInfo, ImageKey, ImageSlot, NoImage, Port, Workspace,
 };
+use board_vm_runtime::fast::{ProgramId, RanIn};
 use board_vm_runtime::{RunCursor, SliceLimits};
 use board_vm_runtime::{RunEnd, RunStatus, Runtime, RuntimeError, RuntimeErrorKind};
 
@@ -1189,6 +1190,193 @@ fn an_old_cursor_or_another_boards_frame_is_refused() {
         resume(&mut second, &mut machine, &bytes),
         Err(Refusal::CursorInvalidated)
     );
+}
+
+/// One cache, two slots: the image is the slot translated last, and it is
+/// used for no other program. Both directions of the answer are recorded.
+#[test]
+fn an_image_of_another_slot_or_generation_is_not_run() {
+    let blink = |pin: u8| {
+        module_of(0, |asm| {
+            open(asm, pin);
+            asm.op(Op::LocalSet(6));
+            repeat(asm, 5, 3, |asm| {
+                ops(asm, &[Op::LocalGet(6), Op::PushTrue, call(CAP_GPIO_WRITE)]);
+            });
+        })
+    };
+    let (first, second) = (blink(2), blink(4));
+    let mut words = vec![0; WORDS];
+    let mut board = FastBoard::new(&mut words);
+    let mut workspace = Workspace::new();
+    let module = parse(&second);
+    let mut newest = request(&module);
+    newest.slot = 1;
+    board.translate(newest, &mut workspace).expect("an image");
+    let slot_one = ProgramId {
+        slot: 1,
+        generation: 1,
+    };
+    let others = [
+        ProgramId {
+            slot: 0,
+            generation: 1,
+        },
+        ProgramId {
+            slot: 1,
+            generation: 2,
+        },
+    ];
+    for other in others {
+        let mut vm = vm();
+        let module = parse(&first);
+        assert_eq!(
+            vm.fast_refusal(&board.form, other, &module, 100, RunEnd::FOREGROUND),
+            Some(board_vm_runtime::fast::Refusal::StaleImage)
+        );
+        assert_eq!(vm.ran_in(), None);
+        let report = vm
+            .run_module_fast_slice(
+                &mut board.form,
+                other,
+                &module,
+                &mut workspace,
+                &mut RunCursor::new(),
+                100,
+                RunEnd::FOREGROUND,
+            )
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(
+            vm.ran_in(),
+            Some(RanIn::Stack(Some(
+                board_vm_runtime::fast::Refusal::StaleImage
+            )))
+        );
+        // The first program ran, not the image's.
+        assert_eq!(vm.hal().events[0].1, 2);
+    }
+    let mut machine = vm();
+    board.program = slot_one;
+    board
+        .run(
+            &mut machine,
+            &module,
+            &mut workspace,
+            100,
+            RunEnd::FOREGROUND,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(machine.ran_in(), Some(RanIn::Fast));
+    assert_eq!(machine.hal().events[0].1, 4);
+
+    // A paused run of slot 1 does not go on as another program.
+    let mut machine = vm();
+    board
+        .run(&mut machine, &module, &mut workspace, 8, RunEnd::BACKGROUND)
+        .unwrap()
+        .unwrap();
+    board.program = others[0];
+    assert_eq!(
+        board.resume(&mut machine, &module, &mut workspace, 8, RunEnd::BACKGROUND),
+        Err(Refusal::CursorInvalidated)
+    );
+    assert_eq!(machine.ran_in(), None);
+}
+
+/// The record a bench reads follows the last entry, whatever it was, so a
+/// figure cannot be taken for the fast loop's when the stack interpreter ran.
+#[test]
+fn the_runtime_records_which_loop_ran() {
+    let bytes = looped(|_| {});
+    let module = parse(&bytes);
+    let mut words = vec![0; WORDS];
+    let mut board = board_with(&mut words, &bytes);
+    let mut workspace = Workspace::new();
+    let mut machine = vm();
+    assert_eq!(machine.ran_in(), None);
+    board
+        .run(
+            &mut machine,
+            &module,
+            &mut workspace,
+            1000,
+            RunEnd::FOREGROUND,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(machine.ran_in(), Some(RanIn::Fast));
+    machine
+        .run_module_slice(&module, &mut RunCursor::new(), 1000, RunEnd::FOREGROUND)
+        .unwrap();
+    assert_eq!(machine.ran_in(), Some(RanIn::Stack(None)));
+
+    // Fallbacks, each with its reason, timed and not. The later slices of
+    // such a run are the stack interpreter's too.
+    let mut empty_words = vec![0; WORDS];
+    let mut empty = FastBoard::new(&mut empty_words);
+    let mut cursor = RunCursor::new();
+    for (slice, reason) in [
+        (0, Some(board_vm_runtime::fast::Refusal::NoImage)),
+        (1, None),
+    ] {
+        machine
+            .run_module_fast_slice(
+                &mut empty.form,
+                empty.program,
+                &module,
+                &mut workspace,
+                &mut cursor,
+                4,
+                RunEnd::BACKGROUND,
+            )
+            .unwrap();
+        assert_eq!(machine.ran_in(), Some(RanIn::Stack(reason)), "{slice}");
+    }
+    let limits = SliceLimits {
+        instructions: 4,
+        wall_ms: u32::MAX,
+        poll_interval_ms: 10,
+        stuck_clock_instructions: u32::MAX,
+    };
+    let mut cursor = RunCursor::new();
+    machine
+        .run_module_fast_timed_slice(
+            &mut empty.form,
+            empty.program,
+            &module,
+            &mut workspace,
+            &mut cursor,
+            &limits,
+            false,
+        )
+        .unwrap();
+    assert_eq!(
+        machine.ran_in(),
+        Some(RanIn::Stack(Some(board_vm_runtime::fast::Refusal::NoImage)))
+    );
+
+    // An entry refused before either loop leaves no record.
+    let mut deeper = vm();
+    board
+        .run(
+            &mut deeper,
+            &module,
+            &mut workspace,
+            1000,
+            RunEnd::FOREGROUND,
+        )
+        .unwrap()
+        .unwrap();
+    let invalid = Module {
+        code: &[0xFF],
+        ..parse(&bytes)
+    };
+    assert!(deeper
+        .run_module_slice(&invalid, &mut RunCursor::new(), 10, RunEnd::FOREGROUND)
+        .is_err());
+    assert_eq!(deeper.ran_in(), None);
 }
 
 /// The stack interpreter cannot run a fast cursor: it refuses, and releases.

@@ -38,7 +38,7 @@ pub mod walk;
 
 use board_vm_ir::{decode_next, CapabilitySet, Module, Op};
 
-pub use run::{FastForm, FastRunError, Refusal};
+pub use run::{FastForm, FastRunError, ProgramId, RanIn, Refusal};
 pub use translate::Workspace;
 
 /// The largest frame any port uses, in slots. A port with `max_stack` 32 has

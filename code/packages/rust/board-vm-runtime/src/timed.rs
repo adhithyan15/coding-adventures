@@ -214,6 +214,7 @@ where
         limits: &SliceLimits,
         keep: bool,
     ) -> Result<RunReport, RuntimeError> {
+        self.forget_ran_in();
         self.ensure_cleanup_complete()?;
         let end = module_end(
             module,
@@ -250,6 +251,7 @@ where
         limits: &SliceLimits,
         keep: bool,
     ) -> Result<RunReport, RuntimeError> {
+        self.forget_ran_in();
         self.ensure_cleanup_complete()?;
         let end = RunEnd {
             background: true,

@@ -123,7 +123,9 @@ timed entry. No board crate enables it yet.
 
 The board lends a `fast::FastForm` (the image cache and the frame) and
 translates a program when it commits it. The runtime keeps the paused run's
-cursor, so starting any run or releasing anything ends it.
+cursor, so starting any run or releasing anything ends it. Each entry names
+the program (`ProgramId`: slot and upload generation), and an image of any
+other program is not run. `ran_in()` says which loop the last entry used.
 
 ```rust,ignore
 use board_vm_runtime::fast::{form_of, Port, Workspace, MAX_CODE_WORDS};

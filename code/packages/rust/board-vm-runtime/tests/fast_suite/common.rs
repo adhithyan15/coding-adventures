@@ -9,7 +9,9 @@ use std::collections::BTreeSet;
 use board_vm_asm::Assembler;
 use board_vm_ir::{CapabilitySet, Module, Op, *};
 use board_vm_runtime::fast::{op, ImageInfo, ImageKey, NoImage, Port, Request, Workspace};
-use board_vm_runtime::fast::{FastForm, FastRunError, ImageInfo as Info, ImageKey as Key};
+use board_vm_runtime::fast::{
+    FastForm, FastRunError, ImageInfo as Info, ImageKey as Key, ProgramId,
+};
 use board_vm_runtime::{
     BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd,
     RunReport, Runtime, RuntimeError, Value,
@@ -60,6 +62,9 @@ pub struct Rec {
     pub now: Cell<u32>,
     /// How far one reading of the clock moves it; `None` is 7.
     pub tick: Option<u32>,
+    /// The clock stands still after this many readings.
+    pub stops_after: Option<u32>,
+    pub clock_reads: Cell<u32>,
     /// Whether a sleep moves the clock by what it asked for.
     pub sleep_moves: bool,
     pub reads: u32,
@@ -165,7 +170,11 @@ impl BoardHal for Rec {
         Ok(())
     }
     fn now_ms(&self) -> u32 {
-        let now = self.now.get().wrapping_add(self.tick.unwrap_or(7));
+        let read = self.clock_reads.get();
+        self.clock_reads.set(read.wrapping_add(1));
+        let stopped = self.stops_after.is_some_and(|reads| read >= reads);
+        let tick = if stopped { 0 } else { self.tick.unwrap_or(7) };
+        let now = self.now.get().wrapping_add(tick);
         self.now.set(now);
         now
     }
@@ -505,6 +514,8 @@ pub type Outcome = Result<Result<board_vm_runtime::RunReport, RuntimeError>, Ref
 pub struct FastBoard<'a> {
     pub form: FastForm<'a>,
     pub cursor: RunCursor,
+    /// The program the board says it is running.
+    pub program: ProgramId,
 }
 
 impl<'a> FastBoard<'a> {
@@ -512,6 +523,10 @@ impl<'a> FastBoard<'a> {
         Self {
             form: FastForm::new(words),
             cursor: RunCursor::new(),
+            program: ProgramId {
+                slot: 0,
+                generation: 1,
+            },
         }
     }
 
@@ -536,7 +551,7 @@ impl<'a> FastBoard<'a> {
         limit: u32,
         end: RunEnd,
     ) -> Outcome {
-        if let Some(refusal) = vm.fast_refusal(&self.form, module, limit, end) {
+        if let Some(refusal) = vm.fast_refusal(&self.form, self.program, module, limit, end) {
             return Err(refusal.into());
         }
         self.cursor = RunCursor::new();
@@ -555,6 +570,7 @@ impl<'a> FastBoard<'a> {
         self.form.did_not_end = false;
         let outcome = vm.run_module_fast_slice(
             &mut self.form,
+            self.program,
             module,
             workspace,
             &mut self.cursor,

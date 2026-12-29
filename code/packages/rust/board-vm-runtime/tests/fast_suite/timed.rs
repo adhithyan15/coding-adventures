@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use board_vm_asm::Assembler;
 use board_vm_ir::{Op, *};
-use board_vm_runtime::fast::{FastRunError, Workspace};
+use board_vm_runtime::fast::{FastRunError, ProgramId, Workspace};
 use board_vm_runtime::{
     HalError, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind, SliceLimits,
 };
@@ -32,9 +32,19 @@ struct Timing {
     fail_at: Option<(u32, HalError)>,
     /// After this many timed slices, finish with untimed resumes.
     untimed_after: usize,
+    /// After this many slices, allow no instructions.
+    nothing_after: usize,
+    /// The clock stands still after this many readings.
+    stops_after: Option<u32>,
 }
 
 const SLICES: usize = 60;
+
+/// What `request` translates.
+const PROGRAM: ProgramId = ProgramId {
+    slot: 0,
+    generation: 1,
+};
 
 fn timing(instructions: u32, wall_ms: u32) -> Timing {
     Timing {
@@ -49,6 +59,8 @@ fn timing(instructions: u32, wall_ms: u32) -> Timing {
         sleep_moves: true,
         fail_at: None,
         untimed_after: SLICES,
+        nothing_after: SLICES,
+        stops_after: None,
     }
 }
 
@@ -57,6 +69,7 @@ fn new_vm(timing: Timing) -> Vm {
         tick: Some(timing.tick),
         sleep_moves: timing.sleep_moves,
         fail_at: timing.fail_at,
+        stops_after: timing.stops_after,
         ..Rec::default()
     })
 }
@@ -98,7 +111,13 @@ fn compare(bytes: &[u8], timing: Timing, seen: &mut Seen) -> bool {
         keep: timing.keep,
     };
     if fast
-        .fast_refusal(&board.form, &module, timing.limits.instructions, end)
+        .fast_refusal(
+            &board.form,
+            board.program,
+            &module,
+            timing.limits.instructions,
+            end,
+        )
         .is_some()
     {
         return false;
@@ -107,6 +126,10 @@ fn compare(bytes: &[u8], timing: Timing, seen: &mut Seen) -> bool {
     let mut paused = false;
     for slice in 0..SLICES {
         let untimed = slice >= timing.untimed_after;
+        let mut limits = timing.limits;
+        if slice >= timing.nothing_after {
+            limits.instructions = 0;
+        }
         if untimed && cursor.sleep_owed() {
             seen.saw("an untimed resume of an owed sleep");
         }
@@ -116,16 +139,16 @@ fn compare(bytes: &[u8], timing: Timing, seen: &mut Seen) -> bool {
                 board.resume(&mut fast, &module, &mut workspace, 40, end),
             )
         } else {
-            let expected =
-                stack.run_module_timed_slice(&module, &mut cursor, &timing.limits, timing.keep);
+            let expected = stack.run_module_timed_slice(&module, &mut cursor, &limits, timing.keep);
             board.form.did_not_end = false;
             let got = fast
                 .run_module_fast_timed_slice(
                     &mut board.form,
+                    board.program,
                     &module,
                     &mut workspace,
                     &mut board.cursor,
-                    &timing.limits,
+                    &limits,
                     timing.keep,
                 )
                 .map_err(|error| match error {
@@ -325,6 +348,77 @@ fn timed_slices_agree_with_the_stack_interpreter() {
     }
 }
 
+/// The stopped-clock test counts instructions from where the clock was last
+/// seen to move, to the instruction: by a call's test, or by the program's own
+/// reading. So the clock stops after each reading in turn, under limits small
+/// enough that a few instructions decide the slice that faults.
+#[test]
+fn the_stopped_clock_test_counts_from_the_same_instruction() {
+    let mut seen = Seen::default();
+    let padded = |body: &dyn Fn(&mut Assembler)| {
+        module_of(0, |asm| {
+            laps(asm, 40, |asm| {
+                for _ in 0..9 {
+                    asm.op(Op::Nop);
+                }
+                body(asm);
+                for _ in 0..5 {
+                    asm.op(Op::Nop);
+                }
+            });
+        })
+    };
+    let programs = [
+        padded(&|asm| {
+            asm.op(call(CAP_WATCHDOG_KICK));
+        }),
+        padded(&|asm| {
+            asm.op(call(CAP_TIME_NOW_MS)).op(Op::Drop);
+        }),
+        padded(&|asm| sleep(asm, 1)),
+    ];
+    for bytes in programs {
+        for stops_after in 1..8 {
+            for stuck in (0..120).step_by(3) {
+                for instructions in [7u32, 40, 100_000] {
+                    let mut plan = timing(instructions, u32::MAX);
+                    plan.stops_after = Some(stops_after);
+                    plan.sleep_moves = false;
+                    plan.limits.stuck_clock_instructions = stuck;
+                    assert!(compare(&bytes, plan, &mut seen));
+                }
+            }
+        }
+    }
+    assert!(
+        seen.0.contains_key("a stopped clock in compute"),
+        "{:?}",
+        seen.0
+    );
+}
+
+/// A slice may be allowed nothing at any pause. After a last sleep there is
+/// only the `HALT` left, which needs no allowance.
+#[test]
+fn a_slice_of_nothing_at_every_pause() {
+    let mut seen = Seen::default();
+    for bytes in programs() {
+        for after in 1..12 {
+            for wall_ms in [1, u32::MAX] {
+                let mut plan = timing(100_000, wall_ms);
+                plan.nothing_after = after;
+                assert!(compare(&bytes, plan, &mut seen));
+            }
+        }
+    }
+    assert!(
+        seen.0.contains_key("a pause in the last sleep"),
+        "{:?}",
+        seen.0
+    );
+    assert!(seen.0.contains_key("a halt"), "{:?}", seen.0);
+}
+
 /// Every HAL error at every call, sleeps in later slices and in an untimed
 /// resume among them.
 #[test]
@@ -372,7 +466,15 @@ fn a_timed_entry_falls_back_cuts_and_invalidates() {
         .expect("an image");
     let mut run = |vm: &mut Vm, form: &mut _, cursor: &mut RunCursor, instructions| {
         let limits = timing(instructions, u32::MAX).limits;
-        vm.run_module_fast_timed_slice(form, &module, &mut workspace, cursor, &limits, false)
+        vm.run_module_fast_timed_slice(
+            form,
+            PROGRAM,
+            &module,
+            &mut workspace,
+            cursor,
+            &limits,
+            false,
+        )
     };
 
     let mut vm = new_vm(timing(1, 1));

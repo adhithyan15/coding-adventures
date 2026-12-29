@@ -867,6 +867,16 @@ only at a check point or inside an owed sleep.
   `u32::MAX - H`. An error raised outside the loop (a later quantum of an
   owed sleep, or a clock found stopped at slice entry) takes its offset from
   a replay of the pause word.
+* **The image must be the running program's.** Every fast entry is told the
+  program's slot and upload generation and compares them with the image's
+  key. Another program's image is `StaleImage`: a new run goes to the stack
+  interpreter, a paused run is over (`CursorInvalidated`). The bytes are not
+  hashed: the key's generation changes with every upload.
+* **Which loop ran** is recorded by the runtime (`ran_in`): `Fast`, or
+  `Stack` with the reason if a fast entry fell back at the start of a run.
+  Every run entry clears it first, so an entry that refused before either
+  loop leaves no record. **A bench cell labelled fast (step 5.5) reads it
+  after every slice and refuses the cell unless it says `Fast`.**
 * **What invalidates a saved cursor.** Starting any run (in either form, of
   any slot), any release (BVM22's release table, however it was reached),
   `RESET_VM`, and any write to the cache each invalidate every saved paused
@@ -964,7 +974,12 @@ load, a mask, a table branch, the branch back), so
 | `STUCK_CLOCK_INSTRUCTIONS` | 4,032,000 | 2,100,000 | 806,400 |
 | `max_foreground_instructions` | 3,840,000,000 | 2,000,000,000 | 768,000,000 |
 
-It is arithmetic, not a measurement, and no board ships with it.
+It is arithmetic, not a measurement, and no board ships with it: **step 5.5
+must replace these with measured, argued figures**. They are far from the
+interpreter's (the Uno R4's `STUCK_CLOCK_INSTRUCTIONS` of 806,400 is about
+17 times its interpreter figure of 47,250), and the ESP32's
+`max_foreground_instructions` of 3,840,000,000 is 89% of `u32::MAX`, so a
+higher measured peak there may not fit.
 
 **Fallback, not adopted:** have the stuck-clock test count dispatches instead
 of instructions, if the measured dilution proves unacceptable.
@@ -1399,7 +1414,9 @@ check-point words; 5.2, the loop in the runtime, passing the differential
 suite, with the host model removed in a following commit; 5.3, timed slices,
 with negative controls of their own in a mutant script (a last sleep still
 pauses when owed, every waiting call has its test after it, the count is
-exact in the middle of a block); 5.4, per-port sizes; 5.5, bench images and
+exact in the middle of a block); 5.4, per-port sizes, with the
+fast build's run-state RAM recorded in [BVM27
+1.4](BVM27-live-control.md#14-what-each-board-provides); 5.5, bench images and
 measurements on the three boards; 5.6, the feature on in the board crates.
 
 **What item 5 owes because of W5**, from its review:
