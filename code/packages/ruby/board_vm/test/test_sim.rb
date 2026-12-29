@@ -61,7 +61,9 @@ class SimEndpointTest < Minitest::Test
 
   # RESET_VM end to end (#24250), the rows every SDK runs.
   def test_a_reset_releases_what_a_program_kept_open
-    rows = File.readlines(RESET_ROWS, chomp: true).grep_v(/\A(#|id\t)/).map { |line| line.split("\t") }
+    lines = File.readlines(RESET_ROWS, chomp: true)
+    assert_equal "# bvm-reset-vm-v2", lines.first
+    rows = lines.grep_v(/\A(#|id\t)/).map { |line| line.split("\t") }
     assert_equal 3, rows.length
 
     rows.each do |name, scenario, closes, reply|

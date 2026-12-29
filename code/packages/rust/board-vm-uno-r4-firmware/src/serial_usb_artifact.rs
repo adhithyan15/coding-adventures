@@ -10,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use std::vec::Vec;
 
+use board_vm_host::port_path::{upload_report, Refused, UploadReport};
 use board_vm_serial::{
     available_ports, touch_arduino_bootloader_with_timing, SerialPortInfo, SerialPortType,
 };
@@ -337,10 +338,13 @@ impl SerialUsbArtifactOptions {
         &self,
         upload_output: &str,
         windows: bool,
+        warn: &mut dyn FnMut(&str),
     ) -> Result<String, ArtifactCliError> {
         let user_port = self.port.as_deref();
-        if let Some(port) = parse_new_upload_port(upload_output, user_port, windows) {
-            return Ok(port);
+        match parse_new_upload_port(upload_output, user_port, windows) {
+            Ok(Some(port)) => return Ok(port),
+            Ok(None) => {}
+            Err(refusal) => warn(&refusal),
         }
 
         self.port.clone().ok_or(ArtifactCliError::MissingPort(
@@ -350,13 +354,22 @@ impl SerialUsbArtifactOptions {
 }
 
 /// The port Arduino CLI says to open after an upload; the rule for what is
-/// believed is [`board_vm_host::port_path::uploaded_port`].
+/// believed is [`board_vm_host::port_path::upload_report`].  `Err` is the line
+/// to show for a report that was refused.
 pub fn parse_new_upload_port(
     output: &str,
     user_port: Option<&str>,
     windows: bool,
-) -> Option<String> {
-    board_vm_host::port_path::uploaded_port(output, user_port, windows).map(Into::into)
+) -> Result<Option<String>, String> {
+    match upload_report(output, user_port, windows) {
+        UploadReport::Silent => Ok(None),
+        UploadReport::Port(port) => Ok(Some(port.to_string())),
+        UploadReport::Refused(reported) => Err(Refused {
+            reported,
+            kept: user_port,
+        }
+        .to_string()),
+    }
 }
 
 pub fn choose_bootloader_port(
@@ -975,7 +988,7 @@ mod tests {
                 None,
                 false
             ),
-            Some("/dev/cu.usbmodem1101".to_string())
+            Ok(Some("/dev/cu.usbmodem1101".to_string()))
         );
         assert_eq!(
             parse_new_upload_port(
@@ -984,11 +997,11 @@ mod tests {
                 None,
                 false
             ),
-            Some("/dev/cu.usbmodem1101".to_string())
+            Ok(Some("/dev/cu.usbmodem1101".to_string()))
         );
         assert_eq!(
             parse_new_upload_port("No new serial port found.", None, false),
-            None
+            Ok(None)
         );
     }
 
@@ -996,15 +1009,23 @@ mod tests {
     fn smoke_after_upload_does_not_open_a_path_that_is_no_serial_port() {
         let mut options = options();
         options.port = Some("/dev/arduino".to_string());
+        let mut warned = Vec::new();
         for reported in ["/dev/null", "/tmp/evil", "/dev/arduino"] {
             let port = options
                 .smoke_port_after_upload_output(
                     &format!("New upload port: {reported} (serial)\n"),
                     false,
+                    &mut |line| warned.push(line.to_string()),
                 )
                 .unwrap();
             assert_eq!(port, "/dev/arduino", "{reported}");
         }
+        // One line for each refusal; the user's own port is not one.
+        assert_eq!(warned.len(), 2, "{warned:?}");
+        assert!(
+            warned[0].ends_with("keeping \"/dev/arduino\""),
+            "{warned:?}"
+        );
     }
 
     #[test]
@@ -1016,6 +1037,7 @@ mod tests {
             .smoke_port_after_upload_output(
                 "Resetting board...\nNew upload port: /dev/cu.usbmodem1101 (serial)\n",
                 false,
+                &mut |_| {},
             )
             .unwrap();
         let smoke = options.smoke_command_for_port(&port);
@@ -1047,7 +1069,7 @@ mod tests {
         options.port = Some("/dev/cu.usbmodem1101".to_string());
 
         assert_eq!(
-            options.smoke_port_after_upload_output("No new upload port found.", false),
+            options.smoke_port_after_upload_output("No new upload port found.", false, &mut |_| {}),
             Ok("/dev/cu.usbmodem1101".to_string())
         );
     }

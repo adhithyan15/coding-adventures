@@ -52,7 +52,8 @@ defmodule CodingAdventures.BoardVm.ResetVmTest do
     assert message =~ "resource busy while kept handles"
   end
 
-  test "there are three shared rows" do
+  test "there are three shared rows, in the columns this reads" do
+    assert "# bvm-reset-vm-v2\n" <> _ = File.read!(@rows_file)
     assert length(@rows) == 3
   end
 

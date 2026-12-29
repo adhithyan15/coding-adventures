@@ -42,7 +42,7 @@ use board_vm_esp_rom::{
     DEFAULT_FLASH_BLOCK_SIZE as ESP_DEFAULT_FLASH_BLOCK_SIZE,
     DEFAULT_TIMEOUT_MS as ESP_DEFAULT_TIMEOUT_MS,
 };
-use board_vm_host::port_path::{self, is_unix_serial_device_name};
+use board_vm_host::port_path::{is_unix_serial_device_name, upload_report, Refused, UploadReport};
 use board_vm_host::{
     i2c_transfer_module_len, i2c_write_module_len, spi_transfer_module_len, spi_write_module_len,
     storage_write_module_len, write_adc_read_module, write_blink_module, write_can_open_module,
@@ -2882,6 +2882,9 @@ pub struct LanguageArduinoCliUploadRuntimeHandoff {
     pub wait_for_runtime_rediscovery: bool,
     pub port_hint: String,
     pub message: String,
+    /// Set when the upload tool named something that is not a serial port and
+    /// the selected port was kept.  For the caller to print.
+    pub port_warning: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -4042,13 +4045,23 @@ pub fn arduino_cli_upload_result_for_process_output(
 }
 
 /// The port Arduino CLI says to open after an upload; the rule for what is
-/// believed is [`board_vm_host::port_path::uploaded_port`].
+/// believed is [`board_vm_host::port_path::upload_report`].  `Err` is the line
+/// to show for a report that was refused.  This library writes to no stream:
+/// the caller prints it.
 pub fn arduino_cli_new_upload_port(
     output: &str,
     user_port: Option<&str>,
     windows: bool,
-) -> Option<String> {
-    port_path::uploaded_port(output, user_port, windows).map(str::to_owned)
+) -> Result<Option<String>, String> {
+    match upload_report(output, user_port, windows) {
+        UploadReport::Silent => Ok(None),
+        UploadReport::Port(port) => Ok(Some(port.to_owned())),
+        UploadReport::Refused(reported) => Err(Refused {
+            reported,
+            kept: user_port,
+        }
+        .to_string()),
+    }
 }
 
 pub fn arduino_cli_upload_runtime_handoff_for_execution_plan(
@@ -8894,14 +8907,21 @@ fn arduino_cli_upload_runtime_handoff(
     }
 
     let selected_upload_port = selected_upload_port.trim();
-    let new_upload_port = wait_for_runtime_rediscovery
+    // stdout's report is read first; a refused one there is not overruled.
+    let report = wait_for_runtime_rediscovery
         .then(|| {
-            let user_port = Some(selected_upload_port);
+            let user_port = Some(selected_upload_port).filter(|port| !port.is_empty());
             output
                 .into_iter()
-                .find_map(|text| arduino_cli_new_upload_port(text, user_port, windows))
+                .map(|text| arduino_cli_new_upload_port(text, user_port, windows))
+                .find(|report| *report != Ok(None))
         })
-        .flatten();
+        .flatten()
+        .unwrap_or(Ok(None));
+    let (new_upload_port, port_warning) = match report {
+        Ok(port) => (port, None),
+        Err(line) => (None, Some(line)),
+    };
     let (runtime_port, runtime_port_source) = match new_upload_port {
         Some(port) => (port, "arduino_cli_new_upload_port"),
         None => {
@@ -8926,6 +8946,7 @@ fn arduino_cli_upload_runtime_handoff(
             wait_for_runtime_rediscovery,
         )
         .to_owned(),
+        port_warning,
     })
 }
 
@@ -12273,7 +12294,9 @@ mod tests {
             .unwrap(),
             0,
             "Resetting board...\nNew upload port: /dev/cu.usbmodem1101 (serial)\n",
-            "", false)
+            "",
+            false,
+        )
         .unwrap();
         let handoff_plan = serial_runtime_open_plan_from_upload_handoff(&handoff).unwrap();
         assert_eq!(handoff_plan.board_id, "arduino-nano-r4");
@@ -21676,18 +21699,24 @@ mod tests {
     fn arduino_cli_upload_runtime_handoff_is_owned_by_rust_language_core() {
         assert_eq!(
             arduino_cli_new_upload_port(
-                "Sketch uses 30720 bytes.\nNew upload port: /dev/cu.usbmodem1101 (serial)\n", None, false),
-            Some("/dev/cu.usbmodem1101".to_owned())
+                "Sketch uses 30720 bytes.\nNew upload port: /dev/cu.usbmodem1101 (serial)\n",
+                None,
+                false
+            ),
+            Ok(Some("/dev/cu.usbmodem1101".to_owned()))
         );
         assert_eq!(
             arduino_cli_new_upload_port(
                 "New upload port: /dev/cu.usbmodemFAKE0000000001 (serial)\n\
-                 New upload port: /dev/cu.usbmodem1101 (serial)\n", None, false),
-            Some("/dev/cu.usbmodem1101".to_owned())
+                 New upload port: /dev/cu.usbmodem1101 (serial)\n",
+                None,
+                false
+            ),
+            Ok(Some("/dev/cu.usbmodem1101".to_owned()))
         );
         assert_eq!(
             arduino_cli_new_upload_port("No new serial port found.", None, false),
-            None
+            Ok(None)
         );
 
         let native_plan = arduino_cli_upload_execution_plan_for_target(
@@ -21700,12 +21729,15 @@ mod tests {
             &native_plan,
             0,
             "Resetting board...\nNew upload port: /dev/cu.usbmodem1101 (serial)\n",
-            "", false)
+            "",
+            false,
+        )
         .unwrap();
         assert_eq!(handoff.board_id, "arduino-nano-r4");
         assert_eq!(handoff.upload_port, "/dev/cu.usbmodemFAKE0000000001");
         assert_eq!(handoff.runtime_port, "/dev/cu.usbmodem1101");
         assert_eq!(handoff.runtime_port_source, "arduino_cli_new_upload_port");
+        assert_eq!(handoff.port_warning, None);
         assert!(handoff.wait_for_runtime_rediscovery);
         assert_eq!(handoff.port_hint, "native_usb");
         assert!(handoff.message.contains("reported the runtime port"));
@@ -21714,15 +21746,33 @@ mod tests {
             &native_plan,
             0,
             "Done uploading.\n",
-            "New upload port: /dev/cu.usbmodem2201 (serial)\n", false)
+            "New upload port: /dev/cu.usbmodem2201 (serial)\n",
+            false,
+        )
         .unwrap();
         assert_eq!(stderr_handoff.runtime_port, "/dev/cu.usbmodem2201");
+
+        let refused = arduino_cli_upload_runtime_handoff_for_execution_plan(
+            &native_plan,
+            0,
+            "New upload port: /tmp/evil (serial)\n",
+            "New upload port: /dev/cu.usbmodem2201 (serial)\n",
+            false,
+        )
+        .unwrap();
+        assert_eq!(refused.runtime_port, refused.upload_port);
+        assert!(refused
+            .port_warning
+            .unwrap()
+            .starts_with("the uploader named \"/tmp/evil\", which is not a serial port; keeping "));
 
         let fallback = arduino_cli_upload_runtime_handoff_for_execution_plan(
             &native_plan,
             0,
             "Done uploading.\n",
-            "", false)
+            "",
+            false,
+        )
         .unwrap();
         assert_eq!(fallback.runtime_port, "/dev/cu.usbmodemFAKE0000000001");
         assert_eq!(fallback.runtime_port_source, "selected_upload_port");
@@ -21742,7 +21792,9 @@ mod tests {
             "COM7",
             0,
             "Done uploading.\nNew upload port: COM8 (serial)\n",
-            "", false)
+            "",
+            false,
+        )
         .unwrap();
         assert_eq!(bridge_handoff.board_id, "arduino-mega-2560");
         assert_eq!(bridge_handoff.runtime_port, "COM7");
@@ -21755,7 +21807,9 @@ mod tests {
             &native_plan,
             1,
             "",
-            "Error: programmer is not responding", false)
+            "Error: programmer is not responding",
+            false
+        )
         .is_none());
     }
 

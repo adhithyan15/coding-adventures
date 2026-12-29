@@ -99,10 +99,11 @@ fn main() -> std::process::ExitCode {
     }
 
     if run.options.smoke {
-        let port = match run
-            .options
-            .smoke_port_after_upload_output(&upload_output_text, cfg!(windows))
-        {
+        let port = match run.options.smoke_port_after_upload_output(
+            &upload_output_text,
+            cfg!(windows),
+            &mut |line| eprintln!("{line}"),
+        ) {
             Ok(port) => port,
             Err(error) => {
                 eprintln!("error: {error}");

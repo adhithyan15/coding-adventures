@@ -107,7 +107,12 @@ describe("a real session", function()
     -- RESET_VM end to end (#24250), with the rows every SDK runs.
     it("releases what a running program holds when the board is reset", function()
         local rows = 0
-        for line in io.lines("../../../../fixtures/board-vm/reset-vm/sim.tsv") do
+        local path = "../../../../fixtures/board-vm/reset-vm/sim.tsv"
+        for line in io.lines(path) do
+            assert.are.equal("# bvm-reset-vm-v2", line)
+            break
+        end
+        for line in io.lines(path) do
             local id, scenario, closes, reply =
                 line:match("^([A-Z_]+)\t([^\t]+)\t([^\t]+)\t(.+)$")
             if id then

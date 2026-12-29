@@ -1,4 +1,4 @@
-# bvm-reset-vm-v1
+# bvm-reset-vm-v2
 # RESET_VM with D13 open and kept, on sim://. `|` in a scenario is a newline.
 # closes: the D13 close events of the reset, in order, `;` between.
 # reply: ok, or the board error.

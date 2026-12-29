@@ -19,6 +19,7 @@ ROWS = sdk.DEFAULT_RUST_WORKSPACE.parents[1] / "fixtures/board-vm/reset-vm/sim.t
 
 def rows():
     lines = ROWS.read_text(encoding="utf-8").splitlines()
+    check(lines[0] == "# bvm-reset-vm-v2", lines[0])
     kept = [line.split("\t") for line in lines if line and not line.startswith("#")]
     check(kept[0] == ["id", "scenario", "closes", "reply"], kept[0])
     return kept[1:]

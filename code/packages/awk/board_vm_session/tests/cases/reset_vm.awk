@@ -53,6 +53,8 @@ BEGIN {
             module = substr(line, 8)
         }
     }
+    getline line < (fixtures "/reset-vm/sim.tsv")
+    is(line, "# bvm-reset-vm-v2", "the fixture's version")
     while ((getline line < (fixtures "/reset-vm/sim.tsv")) > 0) {
         if (line !~ /^(#|id\t)/ && split(line, f, "\t") == 4) {
             rows++
