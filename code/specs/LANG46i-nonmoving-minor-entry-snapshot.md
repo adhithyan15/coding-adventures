@@ -46,15 +46,17 @@ preservation claim and no claim about other platforms.
 ### Four real native routes
 
 Exercise direct GC, direct Twig, GC safepoint, and Twig safepoint routes with
-native x86-64 callers. Train the real heap policy using at least five actual
-full cycles with low object-count survival and low fragmentation. The training
+native x86-64 callers. Train the real heap policy using six actual
+full cycles with low moving-average survival and low final fragmentation. The training
 must produce `should_collect_minor() == true` and
 `should_compact_minor() == false`; assert both predicates immediately before
 the safepoint calls. Do not mutate policy/profile fields or bypass the actual
-policy thresholds. Use a large live allocation and many tiny dead allocations
-to achieve the low survival signal while keeping the fragmentation signal
-below its threshold, and provision enough heap/threshold budget that training
-does not trigger an unintended allocation-time collection.
+policy thresholds. Fragmentation is based on object counts, not payload bytes.
+Run five cycles with ten leaf objects and no survivors, then one cycle with ten
+leaf objects and seven survivors. The survival EMA becomes 0.14 and the final
+fragmentation estimate is 0.3, satisfying the two independent policy signals.
+Allocate the young live/dead pair only after training and provision enough
+heap budget to avoid an unintended allocation-time collection.
 
 For each route, keep a live young handle in incoming R12 across the entry,
 alongside a distinct dead-young control. Initialize any seeded scratch words
