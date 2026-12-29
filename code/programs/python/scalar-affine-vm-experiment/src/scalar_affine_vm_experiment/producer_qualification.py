@@ -5,12 +5,13 @@ cannot authenticate source execution or qualify unrelated supplied payloads.
 This unit has no I/O and no public/export/evidence-E success state.
 """
 
-import json
 import hashlib
+import json
 import re
 
 from .lifecycle import ContractError, compact_bytes, parse_json_bytes
 from .release_descriptor import CAPS
+
 
 def _parse_installed_provider_context(raw, expected_run_id, label):
     if type(raw) is not str:
