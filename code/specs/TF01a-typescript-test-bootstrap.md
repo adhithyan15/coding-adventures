@@ -122,6 +122,62 @@ Every harness must prove it detects failures. Running with `--sabotage` intentio
 2. The exit code is strictly non-zero (1).
 3. The failure ID matches the closed failure vocabulary.
 
+### 6.1 `never-pass` for real test files
+
+The corpus sabotage above says nothing about a package's own test files. For
+those, the preload
+`node --import @coding-adventures/test-bootstrap/never-pass --test ...` makes
+every assertion helper of this package fail (KILN22 §4.2, decision P19). The
+library reads no environment variable: the preload injects the mode, which can
+be set only once and not after the first test definition or assertion. This
+replaces the `TF_SABOTAGE` variable KILN22 §4.2 names. The CLI adds the preload
+for `--sabotage never-pass` with test files and rejects every other mode there
+(exit 2). `Suite.run` writes TAP only to an
+injected `HostTapOut` and other diagnostics only to a `HostReport`
+(`src/host-ports.ts`); with neither, the report is in `Summary.tapOutput`. Ids
+and messages are escaped as `host-tap-out` (VER38) fixes, so none can forge a
+TAP line. A failing property reports only a
+digest, with no input and no thrown text, unless its caller passes
+`revealCounterexamples: true`; no `CI` variable is read. Assertions in this package's hooks and in `describe` bodies keep their real
+verdict.
+
+Each test defined with this package's `it`/`test` reports whether its own body
+reached an assertion. Assertions made by subtests or subtest hooks do not count.
+A test declared or marked `todo` or `skip` is never reported as asserted. A
+judge requires for every test name: `not ok`, no `TODO`/`SKIP`/cancellation, and
+an `asserted` line. A missing line is a failure. A `t.todo()` or `t.skip()`
+written after an assertion never runs under sabotage (the assertion throws
+first), so the judge must also reject `TODO` and `SKIP` in the normal run.
+
+**Marker grammar.** The marker is a node:test diagnostic:
+
+```text
+marker  = "tf-never-pass: " kind " " name
+kind    = "asserted" | "no-assertion"
+name    = JSON string of the full test name ("suite > test"), with U+2028 and
+          U+2029 also written as \u2028 and \u2029
+wire    = indent "# " tap-escape(marker)
+```
+
+`tap-escape` is node's TAP reporter escaping: every `\` is written `\\` and every
+`#` is written `\#` (this includes the backslashes of the JSON escapes). A reader
+strips the indent and `# `, replaces `\\` with `\` and `\#` with `#` in one
+left-to-right pass, then parses the name as JSON. Test output on stdout also
+appears as `#` lines, so the marker is evidence against mistakes, not against a
+test that forges it. The package README lists the other limits.
+
+---
+
+### 6.2 Planned: `--dom` for React tests
+
+Not implemented. `--dom` adds a preload, `test-bootstrap/dom`, that installs
+the globals of the repo-owned `dom-env` once, before any test module loads,
+and test-bootstrap gains `createExpect(matchers)`. test-bootstrap takes no
+dependency on `dom-env`: the preload imports the sibling package by a fixed
+relative URL, and only if the package under test declares it as `file:`. See
+[BR05 §7](BR05-react-testing-dom.md#7-the-runner-option-test-bootstrap---dom)
+and [CI-S16 R7](CI-S16-no-monkey-patching.md#the-runner-realm-exception).
+
 ---
 
 ## 7. Migration Pilot: `code/packages/typescript/bitset`
@@ -185,7 +241,7 @@ packages". Provided = already present before this change or added in section 8.2
 | `vi.mock`/`jest.mock` 2/2, `vi.hoisted` 1/1, `vi.resetModules` 1/1 | | **not provided** (dependency inversion) |
 | `vi.stubGlobal` 6/3, `vi.stubEnv` 1/1 | | **not provided** (inject the capability) |
 | `vi.waitFor` / `vi.setConfig` | 1/1, 1/1 | not provided (use awaited promises) |
-| jest-dom matchers (`toBeInTheDocument` 17/8, `toHaveAttribute` 8/4, `toHaveTextContent` 6/6, `toHaveClass`, `toHaveValue`, `toHaveFocus`, `toBeDisabled`, `toBeEmptyDOMElement`) and `@testing-library`/`jsdom` imports | 55/21 | **not provided**: needs a DOM wrapper interface plus a simulated DOM; separate wave |
+| jest-dom matchers (`toBeInTheDocument` 17/8, `toHaveAttribute` 8/4, `toHaveTextContent` 6/6, `toHaveClass`, `toHaveValue`, `toHaveFocus`, `toBeDisabled`, `toBeEmptyDOMElement`) and `@testing-library`/`jsdom` imports | 55/21 | **not provided**: the DOM interface and simulated DOM are BR04's `DomPort` and its fakes; separate waves (BR04 E5-E8) |
 | tests importing `node:fs`/`node:os`/`node:child_process` directly | 281/27 | not a runner feature: filesystem capability fakes (rule 17) |
 
 Only `gradient-descent` uses Jest. It needs `describe/it/expect`, `toBe`,
@@ -257,5 +313,65 @@ green. L0 `deep_equal` on a `list` is still order-sensitive.
 
 Known remaining Level 1 differences from Vitest `toEqual` (unchanged here, not
 relied on by the survey): `undefined` and `null` are equal; `Date`, `RegExp` and
-`Error` objects compare as empty maps; class identity is ignored;
-`toStrictEqual` is an alias of `toEqual`; `toContain` uses deep equality.
+`Error` objects compare as empty maps; class identity is ignored; without a
+matcher, a `Map` with string keys equals the object with the same entries;
+`toContain` uses deep equality.
+
+### 8.4 Comparisons that can be trusted in both directions (#22704)
+
+A comparison has three answers: equal, different, and **cannot tell**. The third
+throws, so that neither a matcher nor its `.not` passes on it.
+
+| thrown                  | when |
+|-------------------------|------|
+| `UncomparableError`     | `toStrictEqual` meets two distinct values of one prototype whose state no key shows (`Headers`, `Promise`, `WeakMap`, a class with `#private` fields), and nothing visible tells the whole values apart |
+| `ComparisonLimitError`  | a limit below is reached, or the call stack runs out |
+
+- **Visible differences win.** A readable built-in with private state that
+  already differs in its readable part is different, not uncomparable. A `Set`
+  or `Map` that can be paired without comparing the hidden values (the identical
+  member is present) is equal.
+- **Pairing is complete.** `Set` members and `Map` entries are paired by a greedy
+  starting assignment followed by augmenting paths over all actual members, so a
+  pairing is found whenever one exists, whatever the matchers accept. Matcher
+  search also looks into an error's `name`, `message`, `cause` and `errors`.
+- **A tag is not a brand.** An object whose `Symbol.toStringTag` was chosen by
+  its owner, a user class or a bare prototype object is not treated as the
+  built-in it names. Arrays are recognised by `Array.isArray`.
+- **A plain object is not a collection.** Where a comparison walks values (a
+  matcher is involved), an expected `{}` matches no `Set`, `Map` or bytes.
+
+Limits, per assertion. Comparisons made inside a matcher draw on the same budget
+and depth as the assertion that holds the matcher:
+
+| limit | value |
+|-------|-------|
+| units of work | 10,000,000: one per pair of values or pairing step, one per 16 typed-array elements compared, one per 16 elements whose keys are listed |
+| levels of nesting | 400; a `Set` or `Map` level counts as two, because it takes more stack. A cold comparison just under the cap must fit in half of V8's default stack (it was 1,000 until a value just under that cap overflowed the stack on macOS arm64) |
+| matchers that are direct members of one `Set` or `Map` | 1,000 |
+
+Cycles end because a pair already being compared is assumed equal; a failed
+trial pairing takes back the assumptions it made. The same record shows each pair
+of a shared or cyclic graph only once. Large typed arrays that must be tried
+against many partners can reach the budget; that is a clean failure, never a
+pass.
+
+### 8.5 A `describe` body that throws (#22723)
+
+`node:test` reports a suite whose body throws as `not ok`, but counts no failed
+test, and exits 0 when no test had been registered yet. This package's
+`describe` (every variant, including `.each`) catches a throw or a rejection
+from the body and registers a failing test, `describe body threw`, in that
+suite. The run then reports `fail` above zero and exits non-zero, with or without
+`never-pass`, and a judge sees a test with no `asserted` marker. A `skip` suite's
+body does not run, and a failure inside a `todo` suite does not fail the run.
+This covers only `describe` imported from this package, not `node:test`'s.
+
+## 9. Coverage gate (KILN22 P11)
+
+`tests/coverage_gate.mjs` judges the lcov report file by file, lines and branches
+at 95% or more. Missing or self-contradicting evidence fails: an empty report, an
+absent file, a count that is not a whole number, more hits than found (`LH`/`LF`,
+`BRH`/`BRF`, `FNH`/`FNF`), a summary key repeated within one record, anything but
+a new record after `end_of_record`, and a file reported twice under any spelling
+of its path. `BUILD` and `BUILD_windows` both run it.

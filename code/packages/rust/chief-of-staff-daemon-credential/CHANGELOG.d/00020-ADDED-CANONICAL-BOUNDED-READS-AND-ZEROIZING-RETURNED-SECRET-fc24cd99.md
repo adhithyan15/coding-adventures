@@ -1,0 +1,1 @@
+- Added canonical bounded reads and zeroizing returned secret storage.

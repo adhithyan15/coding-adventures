@@ -29,6 +29,35 @@ DOC00_PACKAGE_NAMES = {
     "forme-doc-toc-extractor",
 }
 
+
+def read_changelog(package_dir: Path) -> str:
+    """Return a package's whole changelog, flat or sharded.
+
+    A package keeps either one ``CHANGELOG.md`` or a sharded ``CHANGELOG.d/``
+    directory: ``_meta.md`` holds the title and section headings, and each
+    other ``*.md`` file holds one entry (a shard can also carry the version
+    heading its entry sits under). Concatenating every shard in name order
+    keeps all of that text, so a check such as "the 1.0.0 release heading is
+    recorded" reads the same whichever layout the package uses. This mirrors
+    ``changelog_mentions`` in ``code/scripts/release_gate.py``.
+    """
+    flat = package_dir / "CHANGELOG.md"
+    if flat.is_file():
+        return flat.read_text(encoding="utf-8")
+    shard_dir = package_dir / "CHANGELOG.d"
+    if not (shard_dir / "_meta.md").is_file():
+        raise FileNotFoundError(
+            f"{package_dir.name} has neither CHANGELOG.md nor CHANGELOG.d/_meta.md"
+        )
+    # End every shard on a line break before joining, so that a shard missing
+    # its final newline cannot glue the next shard's heading onto its last
+    # line (which would let "## 1.0.0 ...\n" match text that is not a heading).
+    texts = (
+        shard.read_text(encoding="utf-8") for shard in sorted(shard_dir.glob("*.md"))
+    )
+    return "".join(text if text.endswith("\n") else text + "\n" for text in texts)
+
+
 NUMBERED_SPECS = {
     "FM01": "FM01-forme-kernel.md",
     "FM02": "FM02-forme-plugin-host.md",
@@ -39,6 +68,7 @@ NUMBERED_SPECS = {
     "FM07": "FM07-forme-cli-dev-server.md",
     "FM08": "FM08-forme-deploy-runner.md",
     "FM09": "FM09-forme-authoring-shell.md",
+    "FM10": "FM10-forme-interactive-demos.md",
 }
 
 MARKDOWN_LINK = re.compile(r"\[[^\]]+\]\(([^)]+\.md(?:#[^)]+)?)\)")
@@ -139,9 +169,7 @@ class FormeSpecMapTests(unittest.TestCase):
                             f"{package_dir.name}:{entry_path} carries {name} at a mixed version",
                         )
 
-                changelog = (package_dir / "CHANGELOG.md").read_text(
-                    encoding="utf-8"
-                )
+                changelog = read_changelog(package_dir)
                 self.assertIn(
                     "## 1.0.0 — 2026-10-05\n",
                     changelog,

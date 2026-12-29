@@ -187,7 +187,11 @@ void main() {
           (rng) => smallInt(0, 40).sample(rng),
           (depth) {
             // Measured identical in both engines via scratch binaries:
-            // 21 parses, 22 trips the 128 cap.
+            // 21 parses, 22 is refused. The reference caps at 128 rules
+            // open; this lane caps at 358 because the Dart engine's cap
+            // also bounds tree height, and 21 levels build a 358-node
+            // tree (see `maxRuleDepth`). 22 levels build a 374-node tree
+            // and are refused by that height check.
             final src =
                 'int main(void) { return ${'(' * depth}1${')' * depth}; }';
             return (tryParseC(src) != null) == (depth <= 21);

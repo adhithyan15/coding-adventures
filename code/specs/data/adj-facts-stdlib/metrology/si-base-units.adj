@@ -10,12 +10,13 @@
 %     ? si_base_unit(electric_current, $U, $S)       % ampere,   "A"
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `si_base_unit(quantity, unit, symbol)` carrying the table's citation,
-% so the lookup is the ordinary SLD binding query — the engine returns the unit
-% WITH its source, on the CPU, with zero model calls, and abstains on anything
-% that is not one of the seven base quantities (it never invents a unit). The
-% relation runs both ways: `? si_base_unit($Q, second, $S)` recalls the quantity
-% the SECOND measures — time.
+% relation `si_base_unit(quantity, unit, symbol)` carrying the provenance that
+% row states in its own `{ … }` block, and the envelope's for whatever the row
+% does not state, so the lookup is the ordinary SLD binding query — the engine
+% returns the unit WITH its source, on the CPU, with zero model calls, and
+% abstains on anything that is not one of the seven base quantities (it never
+% invents a unit). The relation runs both ways: `? si_base_unit($Q, second,
+% $S)` recalls the quantity the SECOND measures — time.
 %
 % Why a `table` and NOT seven prose sentences: this is exactly the shape the
 % reference data ships in — a published list, one base quantity per row with its

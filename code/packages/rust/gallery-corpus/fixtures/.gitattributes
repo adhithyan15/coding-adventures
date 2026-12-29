@@ -1,0 +1,4 @@
+* binary
+*.tsv text eol=lf
+README.md text eol=lf
+.gitattributes text eol=lf

@@ -1,0 +1,28 @@
+-- expect: W0816
+-- row: VER04y 5.3 a control tuple leaf read by abs
+-- phase: check
+-- message: `control 1.0` is read by `abs`: a control leaf must not be mapped
+warrant t v1 profile machine
+  model T = (Bits<2>, (Bool, Bool))
+  model U = (Bool, Bits<2>)
+  model t_init(s: T) -> Bool = true
+  model t_step(s: T, e: Bool) -> T = s
+  model u_init(s: U) -> Bool = true
+  model u_step(s: U, e: Bool) -> U = s
+  machine Impl:
+    state T
+    inputs Bool
+    init t_init
+    step t_step
+  machine Spec:
+    state U
+    inputs Bool
+    init u_init
+    step u_step
+  model tabs(s: T) -> U = (s.1.0, s.0)
+  refines tuples:
+    impl Impl
+    spec Spec
+    abs tabs
+    steps 1
+    control 1.1 1.0

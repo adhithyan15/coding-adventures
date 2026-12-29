@@ -112,11 +112,12 @@
 % fetched page (HTML fetched directly; only doubled internal whitespace
 % from the page's own markup was collapsed to a single space — no wording
 % was added, removed, or reordered), so any reader can re-check it. An ADJ
-% `table` carries ONE provenance envelope, so `source`/`locator`/`trust`
-% below hold the strongest single span (the `physical` row's text, which
-% fixes the first row); every OTHER row's own verbatim text is quoted above
-% and additionally carried as its own `cites` entry below, so each type
-% remains independently checkable.
+% `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% `source`/`locator`/`trust` below hold the strongest single span (the
+% `physical` row's text, which fixes the first row); every OTHER row's own
+% verbatim text is quoted above and additionally carried as its own `cites`
+% entry below, so each type remains independently checkable.
 %
 % A word this page uses but that is not itself one of these three type
 % atoms — "computer" (see above), "globe" or "map" (named INSIDE the

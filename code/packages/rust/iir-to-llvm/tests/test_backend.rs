@@ -1999,11 +1999,9 @@ fn symbol_typed_const_validates_and_lowers() {
 // 8. LLVM05 — byte-tape memory + Brainfuck I/O (LANG-MATRIX LM-L Brainfuck)
 // ===========================================================================
 
-/// `alloc_bytes dest <- size` lowers to a zero-filling, GC-tracked
-/// `@__twig_alloc_bytes` call (Twig GC completion round — no longer the raw,
-/// never-freed `@calloc` this used to emit) and declares it.
+/// Byte allocation uses the checked buffer allocator and its native handle.
 #[test]
-fn alloc_bytes_emits_twig_alloc_bytes_and_declare() {
+fn alloc_bytes_emits_checked_buffer_allocation() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2017,26 +2015,19 @@ fn alloc_bytes_emits_twig_alloc_bytes_and_declare() {
     );
     let ll = lower(&module_with(f));
     assert!(
-        ll.contains("declare i64 @__twig_alloc_bytes(i64)"),
+        ll.contains("declare i64 @__twig_alloc_byte_buffer(i64)"),
         "__twig_alloc_bytes declared once; got:\n{ll}"
     );
     assert!(!ll.contains("@calloc"), "calloc must no longer be called; got:\n{ll}");
     assert!(
-        ll.contains("call i64 @__twig_alloc_bytes(i64 30000)"),
-        "alloc_bytes → GC-tracked __twig_alloc_bytes; got:\n{ll}"
+        ll.contains("call i64 @__twig_alloc_byte_buffer(i64 30000)"),
+        "alloc_bytes → GC-tracked __twig_alloc_byte_buffer; got:\n{ll}"
     );
-    assert!(
-        ll.contains("%t = inttoptr i64 ") && ll.contains(" to ptr"),
-        "the i64 handle must be recovered as a ptr for load_byte/store_byte; got:\n{ll}"
-    );
+    assert!(!ll.contains("inttoptr"), "the buffer handle stays a word: {ll}");
 }
 
-/// `load_byte`/`store_byte` index the tape at byte width: zero-extend on load,
-/// truncate on store — the "byte width only at the tape boundary" contract.
 #[test]
-fn load_and_store_byte_zext_and_trunc_at_boundary() {
-    // A single-assignment `base` + `idx` keep the snippet slot-free so the
-    // gep/zext/trunc shapes are easy to eyeball.
+fn load_and_store_byte_call_the_checked_runtime() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2062,11 +2053,11 @@ fn load_and_store_byte_zext_and_trunc_at_boundary() {
         ],
     );
     let ll = lower(&module_with(f));
-    assert!(ll.contains("getelementptr i8, ptr %base, i64 0"), "byte-indexed gep; got:\n{ll}");
-    assert!(ll.contains("trunc i64 65 to i8"), "store truncates to the cell; got:\n{ll}");
-    assert!(ll.contains("store i8"), "store writes one byte; got:\n{ll}");
-    assert!(ll.contains("load i8, ptr"), "load reads one byte; got:\n{ll}");
-    assert!(ll.contains("zext i8"), "load zero-extends to i64; got:\n{ll}");
+    assert!(ll.contains("declare void @__twig_store_byte(i64, i64, i64)"), "{ll}");
+    assert!(ll.contains("declare i64 @__twig_load_byte(i64, i64)"), "{ll}");
+    assert!(ll.contains("call void @__twig_store_byte(i64 %base, i64 0, i64 65)"), "{ll}");
+    assert!(ll.contains("%got = call i64 @__twig_load_byte(i64 %base, i64 0)"), "{ll}");
+    assert!(!ll.contains("getelementptr i8"), "{ll}");
 }
 
 /// `store_byte` with a `dest` is rejected — it produces no value.
@@ -2361,22 +2352,10 @@ fn integer_local_still_gets_i64_slot() {
 // LANG-FULL E5 — bounds-checked arrays (static length-prefixed model)
 // ===========================================================================
 
-/// `alloc_array`/`array_set`/`array_get`/`array_len` lower to a
-/// length-prefixed block with an explicit `icmp uge`/`llvm.trap` bounds
-/// check and a typed `getelementptr`+`load`/`store`. A genuinely scalar
-/// element type (`i64` here) allocates via the plain no-ref
-/// `@__twig_alloc_bytes` — no longer the raw, never-freed `@calloc` this
-/// used to emit, but also NOT the reference-tracing
-/// `@__twig_alloc_ref_array_bytes` allocator, since a scalar array holds no
-/// GC handles for the collector to trace. (See
-/// `array_of_str_elements_emits_twig_alloc_ref_array_bytes` below for the
-/// reference-typed-element case, and `lower_alloc_array`'s doc comment /
-/// `AOT00-T7-array-reference-tracing.md` for why the two must stay
-/// distinct — applying the reference-tracing allocator unconditionally was
-/// found by security review to risk silently corrupting a scalar array's
-/// contents during compaction.)
+/// Scalar arrays use the checked scalar allocator, then typed element accesses
+/// with an explicit index check.
 #[test]
-fn array_ops_emit_twig_alloc_bytes_trap_and_gep() {
+fn array_ops_emit_twig_alloc_array_trap_and_gep() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2398,22 +2377,23 @@ fn array_ops_emit_twig_alloc_bytes_trap_and_gep() {
     // Allocation: length-prefixed, GC-tracked, but the plain no-ref
     // allocator — this instantiation's element type is scalar i64.
     assert!(
-        ll.contains("declare i64 @__twig_alloc_bytes(i64)"),
-        "__twig_alloc_bytes declared; got:\n{ll}"
+        ll.contains("declare i64 @__twig_alloc_array(i64, i64)"),
+        "__twig_alloc_array declared; got:\n{ll}"
     );
     assert!(!ll.contains("@calloc"), "calloc must no longer be called; got:\n{ll}");
     assert!(
-        ll.contains("call i64 @__twig_alloc_bytes(i64"),
-        "alloc_array of a scalar element uses __twig_alloc_bytes"
+        ll.contains("call i64 @__twig_alloc_array(i64 3, i64 8)"),
+        "alloc_array of a scalar element uses __twig_alloc_array"
     );
     assert!(
-        !ll.contains("call i64 @__twig_alloc_ref_array_bytes"),
+        !ll.contains("call i64 @__twig_alloc_ref_array"),
         "a scalar-element array must NOT use the reference-tracing allocator; got:\n{ll}"
     );
     assert!(
         ll.contains("inttoptr i64 ") && ll.contains(" to ptr"),
-        "the i64 handle must be recovered as a ptr for the length store/element GEPs"
+        "the i64 handle must be recovered as a ptr for the length load and element GEPs"
     );
+    assert!(!ll.contains(" = mul i64"), "allocation sizing belongs to the runtime");
     // Trap infra + explicit unsigned bounds check (catches negative + >= len).
     assert!(ll.contains("declare void @llvm.trap()"), "llvm.trap declared");
     assert!(ll.contains("icmp uge i64"), "explicit bounds compare");
@@ -2426,11 +2406,11 @@ fn array_ops_emit_twig_alloc_bytes_trap_and_gep() {
 
 /// A `str`-element array (`array<str>`) carries a GC reference in every
 /// element slot, so `alloc_array` must instead allocate via the
-/// reference-tracing `@__twig_alloc_ref_array_bytes` (registers under
+/// reference-tracing `@__twig_alloc_ref_array` (registers under
 /// `__gc_register_ref_array_kind`, tracing every element slot as a possible
 /// reference) — the precise counterpart to the scalar case proven above.
 #[test]
-fn array_of_str_elements_emits_twig_alloc_ref_array_bytes() {
+fn array_of_str_elements_emits_twig_alloc_ref_array() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2444,12 +2424,12 @@ fn array_of_str_elements_emits_twig_alloc_ref_array_bytes() {
     );
     let ll = lower(&module_with(f));
     assert!(
-        ll.contains("declare i64 @__twig_alloc_ref_array_bytes(i64)"),
-        "__twig_alloc_ref_array_bytes declared; got:\n{ll}"
+        ll.contains("declare i64 @__twig_alloc_ref_array(i64)"),
+        "__twig_alloc_ref_array declared; got:\n{ll}"
     );
     assert!(
-        ll.contains("call i64 @__twig_alloc_ref_array_bytes(i64"),
-        "alloc_array of a str element uses __twig_alloc_ref_array_bytes; got:\n{ll}"
+        ll.contains("call i64 @__twig_alloc_ref_array(i64"),
+        "alloc_array of a str element uses __twig_alloc_ref_array; got:\n{ll}"
     );
 }
 
@@ -3230,18 +3210,10 @@ fn str_cmp_over_params_calls_twig_str_cmp() {
 }
 
 // ===========================================================================
-// 8. E6d-6-LLVM — structural heap ops (alloc / field_store / field_load /
-//    is_null) + special-char function-name quoting.
-//
-//    These give the LLVM column the same word-granular heap model the native
-//    backend uses, so Twig records (and, once the tagged-world int→any
-//    coercion lands, unions) run on LLVM. A heap object is a `__twig_gc_alloc`'d
-//    block; the handle + every field are raw 64-bit words, so a field lives at
-//    byte offset `idx*8` — one `getelementptr i64, ptr, i64 <idx>`.
+// 8. Structural heap operations and special-character function names.
 // ===========================================================================
 
-/// A one-function module that exercises all four heap ops, threading a param
-/// `v` into a freshly-allocated object and reading it back.
+/// A module that uses the shared runtime to access a native cell.
 fn heap_ops_module() -> IIRModule {
     let f = IIRFunction::new(
         "main",
@@ -3271,7 +3243,7 @@ fn heap_ops_module() -> IIRModule {
 /// AOT00-T1y: the default/no-operand `alloc` — every record/union/cons/
 /// closure constructor site — allocates under the MOVABLE `__twig_gc_alloc_pair`
 /// kind, matching `aarch64-backend`/`x86_64-backend`'s identical branch, not
-/// the conservative kind-0 `__twig_gc_alloc`.
+/// the conservative kind-0 `__twig_gc_alloc_cell`.
 #[test]
 fn alloc_default_size_calls_gc_alloc_pair_and_declares_extern() {
     let ll = lower(&heap_ops_module());
@@ -3279,8 +3251,8 @@ fn alloc_default_size_calls_gc_alloc_pair_and_declares_extern() {
     // The extern must be declared exactly once when a default-size `alloc` is used.
     assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_pair()").count(), 1, "{ll}");
     // The conservative allocator must NOT be declared when nothing needs it.
-    assert!(!ll.contains("@__twig_gc_alloc("), "{ll}");
-    assert!(!ll.contains("declare i64 @__twig_gc_alloc(i64)"), "{ll}");
+    assert!(!ll.contains("@__twig_gc_alloc_cell("), "{ll}");
+    assert!(!ll.contains("declare i64 @__twig_gc_alloc_cell(i64)"), "{ll}");
 }
 
 /// AOT00-T1y: an explicit `16` operand is the same shape as the default and
@@ -3301,7 +3273,7 @@ fn alloc_explicit_16_calls_gc_alloc_pair() {
 }
 
 /// AOT00-T1y: any OTHER explicit size still falls back to the conservative,
-/// kind-0 `__twig_gc_alloc` — its layout isn't the known `{0,8}` pair shape,
+/// kind-0 `__twig_gc_alloc_cell` — its layout isn't the known `{0,8}` pair shape,
 /// so a precise ref-map would be unsound. Unchanged behavior from before
 /// this fix.
 #[test]
@@ -3316,8 +3288,8 @@ fn alloc_non_pair_size_still_calls_conservative_gc_alloc() {
         ],
     );
     let ll = lower(&module_with(f));
-    assert!(ll.contains("call i64 @__twig_gc_alloc(i64 24)"), "{ll}");
-    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc(i64)").count(), 1, "{ll}");
+    assert!(ll.contains("call i64 @__twig_gc_alloc_cell(i64 24)"), "{ll}");
+    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_cell(i64)").count(), 1, "{ll}");
     // The pair allocator must NOT be declared when nothing needs it.
     assert!(!ll.contains("__twig_gc_alloc_pair"), "{ll}");
 }
@@ -3339,43 +3311,20 @@ fn alloc_mixed_sizes_declare_both_externs_once_each() {
     );
     let ll = lower(&module_with(f));
     assert!(ll.contains("call i64 @__twig_gc_alloc_pair()"), "{ll}");
-    assert!(ll.contains("call i64 @__twig_gc_alloc(i64 32)"), "{ll}");
+    assert!(ll.contains("call i64 @__twig_gc_alloc_cell(i64 32)"), "{ll}");
     assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_pair()").count(), 1, "{ll}");
-    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc(i64)").count(), 1, "{ll}");
+    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_cell(i64)").count(), 1, "{ll}");
 }
 
 #[test]
-fn field_store_writes_word_at_scaled_offset() {
+fn field_access_calls_the_checked_cell_runtime() {
     let ll = lower(&heap_ops_module());
-    // inttoptr the i64 handle, GEP by the field index (i64-scaled → *8), store the word.
-    assert!(ll.contains("inttoptr i64 %c to ptr"), "{ll}");
-    assert!(ll.contains("getelementptr i64, ptr"), "{ll}");
-    assert!(ll.contains("store i64 %v, ptr"), "{ll}");
-}
-
-/// AOT00-T8 follow-up: `field_store` also calls the generational write barrier,
-/// unconditionally — see `lower_field_store`'s own doc for why no reference/
-/// non-reference discrimination is attempted. Named parameters (`%c` the object
-/// handle, `%v` the stored word) prove it's `(parent, value)`, not swapped.
-#[test]
-fn field_store_calls_the_generational_write_barrier() {
-    let ll = lower(&heap_ops_module());
-    assert!(
-        ll.contains("declare void @__twig_gc_write_barrier(i64, i64)"),
-        "the barrier must be declared whenever any field_store is lowered: {ll}"
-    );
-    assert!(
-        ll.contains("call void @__twig_gc_write_barrier(i64 %c, i64 %v)"),
-        "the barrier call must name the object handle as parent and the stored word as child: {ll}"
-    );
-}
-
-#[test]
-fn field_load_reads_word_at_scaled_offset() {
-    let ll = lower(&heap_ops_module());
-    // field_load[1] → GEP index 1 then load an i64 into the dest.
-    assert!(ll.contains("getelementptr i64, ptr %flp") || ll.contains("getelementptr i64, ptr"), "{ll}");
-    assert!(ll.contains("%r = load i64, ptr"), "{ll}");
+    assert!(ll.contains("declare void @__twig_store_field(i64, i64, i64)"), "{ll}");
+    assert!(ll.contains("declare i64 @__twig_load_field(i64, i64)"), "{ll}");
+    assert!(ll.contains("call void @__twig_store_field(i64 %c, i64 0, i64 %v)"), "{ll}");
+    assert!(ll.contains("%r = call i64 @__twig_load_field(i64 %c, i64 1)"), "{ll}");
+    assert!(!ll.contains("inttoptr i64 %c to ptr"), "{ll}");
+    assert!(!ll.contains("@__twig_gc_write_barrier"), "{ll}");
 }
 
 #[test]
@@ -4275,4 +4224,290 @@ fn a_rewritten_string_variable_never_reads_its_stale_literal() {
         assert!(ll.contains("call i64 @__twig_str_concat("), "{hint}: the concat is a run-time call:\n{ll}");
         assert!(!ll.contains("ret i64 1\n") && !ll.contains("ret i64 16\n"), "{hint}: a folded length:\n{ll}");
     }
+}
+
+// ===========================================================================
+// bool values at function / global boundaries (#21478)
+// ===========================================================================
+//
+// A comparison keeps two shapes in this backend: a word-width `i64` 0/1 (the
+// `zext`) and its `i1` twin.  A `bool` return, `bool` parameter or `bool`
+// global is an `i1`, so each boundary must be handed the twin, never the
+// `i64` — clang says "value doesn't match function result type 'i1'" otherwise.
+
+fn two_fn_module(callee: IIRFunction, main: IIRFunction) -> IIRModule {
+    IIRModule {
+        name: "test".into(),
+        functions: vec![callee, main],
+        entry_point: Some("main".into()),
+        language: "test".into(),
+        exports: vec![],
+        imports: vec![],
+        release: None,
+        str_max_bytes: None,
+    }
+}
+
+fn gt_returning_bool() -> IIRFunction {
+    IIRFunction::new(
+        "gt",
+        vec![("a".into(), "i64".into()), ("b".into(), "i64".into())],
+        "bool",
+        vec![
+            // `type_hint` of a comparison names its operands (i64), as Nib emits it.
+            IIRInstr::new("cmp_gt", Some("c".into()),
+                vec![Operand::Var("a".into()), Operand::Var("b".into())], "i64"),
+            IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "bool"),
+        ],
+    )
+}
+
+#[test]
+fn bool_return_of_a_comparison_returns_the_i1_form() {
+    let ll = lower(&module_with(gt_returning_bool()));
+    assert!(ll.contains("define i1 @gt(i64 %a, i64 %b)"), "{ll}");
+    assert!(ll.contains("ret i1 %c.i1"), "ret must use the i1 twin:\n{ll}");
+    assert!(!ll.contains("ret i1 %c\n"), "ret i1 of the i64 zext is invalid IR:\n{ll}");
+}
+
+#[test]
+fn bool_return_of_a_plain_i64_value_is_compared_against_zero() {
+    let f = IIRFunction::new("f", vec![("x".into(), "i64".into())], "bool", vec![
+        IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "bool"),
+    ]);
+    let ll = lower(&module_with(f));
+    assert!(ll.contains("icmp ne i64 %x, 0"), "{ll}");
+    assert!(ll.contains("ret i1 %__tobool"), "{ll}");
+}
+
+#[test]
+fn bool_parameter_receives_the_i1_form_of_a_comparison_argument() {
+    let callee = IIRFunction::new("pick", vec![("b".into(), "bool".into())], "i64", vec![
+        IIRInstr::new("jmp_if_false", None,
+            vec![Operand::Var("b".into()), Operand::Var("no".into())], "bool"),
+        IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("one".into())], "i64"),
+        IIRInstr::new("label", None, vec![Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("zero".into())], "i64"),
+    ]);
+    let main = IIRFunction::new("main", vec![], "i64", vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(200)], "i64"),
+        IIRInstr::new("const", Some("y".into()), vec![Operand::Int(100)], "i64"),
+        IIRInstr::new("cmp_gt", Some("c".into()),
+            vec![Operand::Var("x".into()), Operand::Var("y".into())], "i64"),
+        IIRInstr::new("call", Some("r".into()),
+            vec![Operand::Var("pick".into()), Operand::Var("c".into())], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+    ]);
+    let ll = lower(&two_fn_module(callee, main));
+    assert!(ll.contains("define internal i64 @pick(i1 %b)"), "{ll}");
+    assert!(ll.contains("call i64 @pick(i1 %c.i1)"), "argument must be the i1 twin:\n{ll}");
+}
+
+#[test]
+fn bool_global_is_loaded_and_stored_as_i1() {
+    let main = IIRFunction::new("main", vec![], "i64", vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("const", Some("y".into()), vec![Operand::Int(2)], "i64"),
+        IIRInstr::new("cmp_lt", Some("c".into()),
+            vec![Operand::Var("x".into()), Operand::Var("y".into())], "i64"),
+        IIRInstr::new("global_store", None,
+            vec![Operand::Str("f".into()), Operand::Var("c".into())], "bool"),
+        IIRInstr::new("global_load", Some("g".into()), vec![Operand::Str("f".into())], "bool"),
+        IIRInstr::new("jmp_if_false", None,
+            vec![Operand::Var("g".into()), Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("one".into())], "i64"),
+        IIRInstr::new("label", None, vec![Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("zero".into())], "i64"),
+    ]);
+    let ll = lower(&module_with(main));
+    assert!(ll.contains("store i1 %c.i1, ptr @__twig_global_0"), "store the i1 twin:\n{ll}");
+    assert!(ll.contains("%g = load i1, ptr @__twig_global_0"), "{ll}");
+    assert!(ll.contains("br i1 %g,"), "branch on the loaded bit directly:\n{ll}");
+    assert!(!ll.contains("icmp ne i64 %g"), "an i1 must not be compared as i64:\n{ll}");
+}
+
+#[test]
+fn word_width_mov_of_a_bool_call_result_widens_the_i1() {
+    // `r = mov big(x)` as a short-circuit `&&` emits it: the destination is
+    // word-width, the source a bare `i1` call result.
+    let main = IIRFunction::new("main", vec![], "i64", vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(200)], "i64"),
+        IIRInstr::new("call", Some("b".into()), vec![Operand::Var("gt".into()), Operand::Var("x".into()), Operand::Var("x".into())], "bool"),
+        IIRInstr::new("mov", Some("r".into()), vec![Operand::Var("b".into())], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+    ]);
+    let ll = lower(&two_fn_module(gt_returning_bool(), main));
+    assert!(ll.contains("zext i1 %b to i64"), "{ll}");
+    assert!(ll.contains("ret i64 %__bwide"), "{ll}");
+}
+
+// ===========================================================================
+// The C entry `main` extends a narrow result to a C `int` exit status
+// ===========================================================================
+//
+// The C start-up code reads all 32 bits of `main`'s result as the exit status.
+// x86-64 does not make a callee extend an `i1`/`i8`/`i16` result, so
+// `ret i1 true` is `movb $1, %al` and Windows reported an exit status of
+// 1827912449 for `fn main() -> bool { return true; }` (Linux keeps only the
+// low 8 bits, so it passed there by luck). A `zeroext` return attribute is not
+// enough: off Darwin LLVM widens such a result only to 8 bits. So the body is
+// emitted as an internal `@__iir_c_entry_main` and the exported `main` is an
+// `i32` wrapper that widens the result in IR.
+
+/// `main` returning `ret_type`, with the constant `value` as its result.
+fn narrow_main(name: &str, ret_type: &str, value: Operand) -> IIRFunction {
+    IIRFunction::new(
+        name,
+        vec![],
+        ret_type,
+        vec![
+            IIRInstr::new("const", Some("v".into()), vec![value], ret_type),
+            IIRInstr::new("ret", None, vec![Operand::Var("v".into())], ret_type),
+        ],
+    )
+}
+
+/// The wrapper `define i32 @main()` that calls the body and widens with `ext`.
+fn wrapper(ret_ty: &str, ext: &str) -> String {
+    format!(
+        "define i32 @main() {{\n  %.cmain.r = call {ret_ty} @__iir_c_entry_main()\n  %.cmain.w = {ext} {ret_ty} %.cmain.r to i32\n  ret i32 %.cmain.w\n}}\n"
+    )
+}
+
+#[test]
+fn c_entry_main_zero_extends_a_bool_or_unsigned_result() {
+    for (ty, value, llvm) in [
+        ("bool", Operand::Bool(true), "i1"),
+        ("u8", Operand::Int(200), "i8"),
+        ("u4", Operand::Int(9), "i8"),
+        ("u16", Operand::Int(60000), "i16"),
+    ] {
+        let ll = lower(&module_with(narrow_main("main", ty, value)));
+        let body = format!("define internal {llvm} @__iir_c_entry_main()");
+        assert!(ll.contains(&body), "{ty}: expected `{body}` in:\n{ll}");
+        assert!(ll.contains(&wrapper(llvm, "zext")), "{ty}: expected the zext wrapper in:\n{ll}");
+        assert!(!ll.contains(&format!("define {llvm} @main(")), "{ty}: no narrow exported main:\n{ll}");
+        assert!(!ll.contains("zeroext") && !ll.contains("signext"), "{ty}: no return attribute:\n{ll}");
+    }
+}
+
+#[test]
+fn c_entry_main_sign_extends_a_signed_narrow_result() {
+    for (ty, llvm) in [("i8", "i8"), ("i16", "i16")] {
+        let ll = lower(&module_with(narrow_main("main", ty, Operand::Int(-3))));
+        assert!(ll.contains(&format!("define internal {llvm} @__iir_c_entry_main()")), "{ty}:\n{ll}");
+        assert!(ll.contains(&wrapper(llvm, "sext")), "{ty}: expected the sext wrapper in:\n{ll}");
+    }
+}
+
+#[test]
+fn c_entry_main_of_c_int_width_or_wider_is_not_wrapped() {
+    for (ty, want) in [("i32", "define i32 @main()"), ("u32", "define i32 @main()"), ("i64", "define i64 @main()")] {
+        let ll = lower(&module_with(narrow_main("main", ty, Operand::Int(7))));
+        assert!(ll.contains(want), "{ty}: expected `{want}` in:\n{ll}");
+        assert!(!ll.contains("__iir_c_entry_main"), "{ty}: no wrapper:\n{ll}");
+    }
+}
+
+/// A call to `main` from inside the program goes to the body, so it still sees
+/// the narrow value (and the IR stays well typed).
+#[test]
+fn a_call_to_a_wrapped_main_targets_the_body() {
+    let caller = IIRFunction::new(
+        "helper",
+        vec![],
+        "bool",
+        vec![
+            IIRInstr::new("call", Some("x".into()), vec![Operand::Var("main".into())], "bool"),
+            IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "bool"),
+        ],
+    );
+    let module = IIRModule {
+        name: "test".into(),
+        functions: vec![narrow_main("main", "bool", Operand::Bool(true)), caller],
+        entry_point: Some("main".into()),
+        language: "test".into(),
+        exports: vec![],
+        imports: vec![],
+        release: None,
+        str_max_bytes: None,
+    };
+    let ll = lower(&module);
+    assert!(ll.contains("call i1 @__iir_c_entry_main()"), "helper calls the body:\n{ll}");
+    assert!(!ll.contains("call i1 @main("), "nothing calls the i32 wrapper as i1:\n{ll}");
+}
+
+/// The bug this guards against is in the generated machine code, so check it
+/// there: compiled for Windows, the exported `main` must widen to all of `eax`.
+/// Skipped if `llc` is absent.
+#[test]
+fn wrapped_main_widens_eax_in_windows_machine_code() {
+    use std::process::Command;
+    if Command::new("llc").arg("--version").output().map(|o| !o.status.success()).unwrap_or(true) {
+        eprintln!("llc not available — skipping wrapped_main_widens_eax_in_windows_machine_code");
+        return;
+    }
+    // A fresh directory of our own: `create_dir` refuses one that already
+    // exists (or a planted symlink), and the guard removes it even if an
+    // assertion below fails.
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("iir-llvm-cmain-{}-{nanos}", std::process::id()));
+    std::fs::create_dir(&dir).expect("create a fresh temp dir");
+    let _cleanup = Cleanup(dir.clone());
+    for (ty, value, want) in [
+        ("bool", Operand::Bool(true), "movzbl"),
+        ("u16", Operand::Int(60000), "movzwl"),
+        ("i8", Operand::Int(-3), "movsbl"),
+    ] {
+        let cfg = IIRLlvmConfig { target_triple: "x86_64-pc-windows-msvc".into(), ..IIRLlvmConfig::default() };
+        let ll = lower_iir_to_llvm(&module_with(narrow_main("main", ty, value)), &cfg).expect("lower");
+        let ll_path = dir.join(format!("{ty}.ll"));
+        std::fs::write(&ll_path, &ll).expect("write .ll");
+        let out = Command::new("llc").arg("-O0").arg("-o").arg("-").arg(&ll_path).output().expect("run llc");
+        assert!(out.status.success(), "llc failed for {ty}:\n{}\n{ll}", String::from_utf8_lossy(&out.stderr));
+        let asm = String::from_utf8_lossy(&out.stdout);
+        let main_asm = asm.split("\nmain:").nth(1).unwrap_or_else(|| panic!("{ty}: no `main:` in\n{asm}"));
+        let main_asm = main_asm.split("retq").next().unwrap_or("");
+        assert!(main_asm.contains(want), "{ty}: expected `{want}` in exported main:\n{main_asm}");
+    }
+}
+
+/// Only the C entry is wrapped: an entry under another name is not what the
+/// C start-up code calls, a non-entry `main` is internal, and a library (no
+/// entry point) keeps its declared ABI.
+#[test]
+fn only_the_c_entry_main_is_wrapped() {
+    let ll = lower(&module_with(narrow_main("answer", "bool", Operand::Bool(true))));
+    assert!(ll.contains("define i1 @answer()"), "a non-`main` entry is unchanged:\n{ll}");
+
+    let module = IIRModule {
+        name: "test".into(),
+        functions: vec![narrow_main("main", "bool", Operand::Bool(true)), narrow_main("f", "i64", Operand::Int(1))],
+        entry_point: Some("f".into()),
+        language: "test".into(),
+        exports: vec![],
+        imports: vec![],
+        release: None,
+        str_max_bytes: None,
+    };
+    let ll = lower(&module);
+    assert!(ll.contains("define internal i1 @main()"), "a non-entry `main` is unchanged:\n{ll}");
+
+    let mut library = module_with(narrow_main("main", "u8", Operand::Int(1)));
+    library.entry_point = None;
+    let ll = lower(&library);
+    assert!(ll.contains("define i8 @main()"), "a library keeps its declared ABI:\n{ll}");
 }

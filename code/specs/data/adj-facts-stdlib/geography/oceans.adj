@@ -55,7 +55,7 @@
 % NO GENERAL RULE about when that extractor fails is asserted here. Two
 % attempts at one were made and both were wrong — "only when the boundary
 % abuts punctuation" is falsified by `generally&nbsp;t</span>hick` on the
-% cloud-types page, and "whenever the boundary is not adjacent to whitespace"
+% NWS cloud-classification page, and "whenever the boundary is not adjacent to whitespace"
 % is falsified by `Service.<br>Stewardship.` on THIS page, where `<br>` is a
 % real break and the injected space is correct. #14752 is where that question
 % lives; this file does not need it.

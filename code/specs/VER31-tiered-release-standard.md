@@ -375,7 +375,7 @@ file someone typed, except where the row says so.
 | Id | Check | How the gate computes it |
 |---|---|---|
 | F1 | Tests pass | Runs the package's tests (`cargo test -p <crate>`; `npm test`). |
-| F2 | Coverage at the repository bar | Line coverage of 80 % or more (CLAUDE.md), measured by `cargo tarpaulin --engine llvm` (pinned as in `ci.yml`) or `vitest --coverage` (v8). The figure is printed; the library target of 95 % is shown, not enforced. |
+| F2 | Coverage at the repository bar | Line coverage of 80 % or more (CLAUDE.md), measured by `cargo tarpaulin --engine llvm` (pinned as in `ci.yml`) or `vitest --coverage` (v8). A TypeScript package `<name>` whose tests live in `code/programs/typescript/<name>-test-cli` is measured by running that program's `BUILD` instead (Node's built-in coverage; the program also enforces 95 % line and branch). The figure is printed; the library target of 95 % is shown, not enforced. |
 | F3 | Lint | `cargo clippy -p <crate> --all-targets -- -D warnings`; `tsc --noEmit` under `strict`. |
 | F4 | A recorded security review covering the released source | `security-review.json` in the package (schema `ver31-security-review-v1`): `files` (repository path to the SHA-256 of the bytes reviewed), `reviewer`, `date`, `findings` (each `fixed`, `accepted` or `not-applicable`), `outcome`. The gate requires `outcome: pass` and no open finding of severity `high` or `critical`. **The gate computes the scope the review must cover; it does not trust the record's.** The required set is every git-tracked file under the package (source, tests, BUILD files, build and test configuration, manifests, lockfile, evidence), every file in the built artifact, and the build configuration on the package's ancestor path: `.cargo/**`, `rust-toolchain`/`rust-toolchain.toml` and `.npmrc` in the repository root and every directory down to the package, plus the workspace `Cargo.toml`. (LV-007a refinement: the workspace `Cargo.toml` is covered as `code/packages/rust/Cargo.toml#settings`, its bytes with the `members`/`exclude` arrays removed, because every new crate rewrites those arrays (about 100 commits a month) while `[patch]` and `[profile]` stay covered. The workspace `Cargo.lock` is not required: F8 guarantees no runtime dependency, so it cannot change the shipped bytes. A TypeScript package's own `package-lock.json` stays required, because it pins the compiler that builds `dist/`.) The required set excludes exactly `security-review.json`; the gate refuses any
 other exclusion, so files regenerated after the review (CHANGELOG,
@@ -519,6 +519,33 @@ every publish job of every language, and in a dry-run mode on demand.
   inputs reach the shell only through `env:`, and must match the same strict
   pattern as release tags. The owner never approves a `release` deployment for a
   `workflow_dispatch` run.
+- **Build and publish are separate jobs for every registry.** A job that holds a
+  registry credential (`release` environment, `id-token: write` or a registry
+  secret) runs no build backend, gemspec or package script, uses only GitHub's
+  own actions, and installs no packages. Two tools are fetched: a
+  checksum-pinned npm (npm job) and the pinned Rust toolchain through the
+  runner's `rustup` (crates.io job), which `rustup` verifies against its own
+  channel manifest, not against a digest held here. The Rust job is
+  the one exception to "no package source": cargo can only publish from source,
+  so it sparse-checks-out the Rust workspace and runs `--no-verify`, which
+  compiles nothing.
+  - PyPI: `publish_pypi.py` does the OIDC exchange and the upload API POST
+    itself (standard library only). It replaces `pypa/gh-action-pypi-publish`,
+    **and with it that action's PEP 740 attestations, which are not produced**.
+  - crates.io: `publish_crates.py` exchanges the OIDC token, runs
+    `cargo publish`, and revokes the token. It replaces
+    `rust-lang/crates-io-auth-action`.
+  - RubyGems: the runner image's `gem push --host https://rubygems.org`. Gem
+    metadata naming any other push host is refused, and the gem is checked as
+    the runner's RubyGems reads it.
+  - Python and Ruby: the `build-*` jobs (`contents: read`) upload `dist/` with a
+    sha256 manifest and report the manifest's digest as a job output. The
+    publish job checks the digest, the exact file set, and that every file's
+    name and inner metadata match the tagged package and version
+    (`release_artifact_manifest.py`). This stops a changed artifact and a build
+    that targets another project. It does **not** make the contents of a
+    compromised build trustworthy.
+  - `PyO3/maturin-action` and `ruby/setup-ruby` remain, in build jobs only.
 - **Every language:** the Python and Ruby publish jobs also depend on the gate
   and run in environment `release`. Until LV-007c gives those packages reports
   and moves their builds into `gate`, the gate refuses them outright, as P13's
@@ -664,9 +691,9 @@ tag carries.
 
 | Registry | Steady state | First version |
 |---|---|---|
-| crates.io | OIDC via `rust-lang/crates-io-auth-action` (SHA-pinned) in the `release` environment | crates.io has no pending publishers, so the owner publishes the first version by hand from the tagged commit. Steps: verify the gated `.crate` (below); confirm `cargo package --no-verify` reproduces its digest; run `cargo publish --no-verify`. The token has endpoint scope `publish-new` only, crate scope exactly that crate's name, and an expiry of one day or less. It is passed as `CARGO_REGISTRY_TOKEN` for that single command, never through `cargo login` or `~/.cargo/credentials.toml`, and revoked immediately afterwards. Then the owner registers the trusted publisher (repository, `publish.yml`, environment `release`). |
+| crates.io | OIDC via `code/scripts/publish_crates.py` in the `release` environment | crates.io has no pending publishers, so the owner publishes the first version by hand from the tagged commit. Steps: verify the gated `.crate` (below); confirm `cargo package --no-verify` reproduces its digest; run `cargo publish --no-verify`. The token has endpoint scope `publish-new` only, crate scope exactly that crate's name, and an expiry of one day or less. It is passed as `CARGO_REGISTRY_TOKEN` for that single command, never through `cargo login` or `~/.cargo/credentials.toml`, and revoked immediately afterwards. Then the owner registers the trusted publisher (repository, `publish.yml`, environment `release`). |
 | npm | OIDC with `npm publish --provenance --access public`, no token | npm has no pending publishers either. The owner verifies the gate's tarball (below) and publishes it once (`npm publish <tarball>`, with security-key 2FA), then registers the trusted publisher (repository, `publish.yml`, environment `release`). The scope `@coding-adventures` requires the owner to create the npm organisation first. |
-| PyPI | OIDC (existing), with PyPI's attestations | Pending publishers make OIDC possible from the first version. Existing registrations that do not pin environment `release` are re-registered before LV-007a ships. |
+| PyPI | OIDC via `code/scripts/publish_pypi.py`, without PyPI attestations (open: whether to add them back) | Pending publishers make OIDC possible from the first version. Existing registrations that do not pin environment `release` are re-registered before LV-007a ships. |
 | RubyGems | API key (existing) | LV-007c: move to trusted publishing. |
 
 **Verifying a gated artifact by hand:** `gh attestation verify <artifact> --repo

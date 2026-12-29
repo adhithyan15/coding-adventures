@@ -1,0 +1,14 @@
+{
+  "assets": [
+    "c684632e32d9126443144556be27d3aee317676703dc500dd49aa4fa91f1afa6",
+    "df53be8dab510df97774e2d7b9685b1bf06b644ca04ef999f9825a8b85572520"
+  ],
+  "matched": [
+    "verification.json",
+    "result.json",
+    "explanation.txt"
+  ],
+  "model_calls": 0,
+  "neural_runtime_loaded": false,
+  "record_sha256": "d63dad401880fdc77f35e63c0955efe6e9f2ea4ee1e2cb70e4bf77c96ec7138b"
+}

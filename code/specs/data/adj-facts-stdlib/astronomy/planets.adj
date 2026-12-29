@@ -8,11 +8,13 @@
 %     ? planet_order(earth, $N)      % 3  (Earth is the third planet from the Sun)
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground relation
-% `planet_order(planet, order)` carrying the NASA citation, so the lookup above
-% is the ordinary SLD binding query — the engine returns the position WITH its
-% source, on the CPU, with zero model calls, and abstains on a non-planet (e.g.
-% pluto, reclassified a dwarf planet in 2006, is deliberately NOT a row here).
-% The `order` value is a NUMBER, so a recalled position composes into arithmetic
+% `planet_order(planet, order)` carrying the provenance that row states in its
+% own `{ … }` block, and the envelope's for whatever the row does not state, so
+% the lookup above is the ordinary SLD binding query — the engine returns the
+% position WITH its source, on the CPU, with zero model calls, and abstains on
+% a non-planet (e.g. pluto, reclassified a dwarf planet in 2006, is
+% deliberately NOT a row here). The `order` value is a NUMBER, so a recalled
+% position composes into arithmetic
 % (how many planets lie between Mars and Saturn? 6 − 4 − 1 = 1).
 %
 % Provenance: the citable artifact is NASA's Solar System Planets hub at the

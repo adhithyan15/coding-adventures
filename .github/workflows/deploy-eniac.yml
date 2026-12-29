@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: gh-pages-deployment
@@ -26,7 +26,7 @@ concurrency:
   queue: max
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -57,10 +57,43 @@ jobs:
       - name: Build
         run: (cd code/programs/typescript/eniac-visualizer && npm run build)
 
-      - name: Deploy to GitHub Pages (eniac/ subdirectory)
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+      - name: Upload site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: code/programs/typescript/eniac-visualizer/dist
-          destination_dir: eniac
-          keep_files: true
+          name: eniac-site
+          path: code/programs/typescript/eniac-visualizer/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          # "Re-run failed jobs" works this long; after that re-run all jobs.
+          retention-days: 7
+
+  # The only job that can write to the repository. It runs no npm and no build
+  # code: it takes the built files and pushes them to gh-pages.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Only the publisher itself. No build code runs beside the write token.
+      - name: Checkout the publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: code/scripts
+
+      - name: Download site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: eniac-site
+          path: site
+
+      - name: Deploy to GitHub Pages (eniac/ subdirectory)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_DIR: site
+          DESTINATION_DIR: eniac
+        run: >-
+          python3 -I code/scripts/deploy_gh_pages.py
+          --publish-dir "$PUBLISH_DIR" --destination-dir "$DESTINATION_DIR"
