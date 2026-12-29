@@ -21,6 +21,7 @@ from fast_size import (
     misplaced,
     over_budget,
     read_sections,
+    shrunk,
 )
 
 
@@ -30,9 +31,16 @@ def listing(*sections, member="board_vm_esp32_bench_firmware-1.o"):
     return "\n".join(lines + ["Total   1"]) + "\n"
 
 
-def built(flash, data=100, instr=0, symbols=()):
+def built(flash, data=100, instr=0, symbols=(), named=()):
     values = dict(symbols)
-    return Sections({"flash": flash, "instr_ram": instr, "data_ram": data}, values)
+    kinds = {"flash": flash, "instr_ram": instr, "data_ram": data}
+    return Sections(kinds, values, dict(named))
+
+
+def hot(port, run=4000, call=1000):
+    """The stack interpreter's RAM sections, as a port that has them."""
+    prefix = (port.loop_section or ".text.board_vm_fast_run").removesuffix("board_vm_fast_run")
+    return {prefix + "board_vm_run": run, prefix + "board_vm_call": call}
 
 
 FAST_SYMBOLS = {
@@ -58,6 +66,10 @@ class Reading(unittest.TestCase):
         read = read_sections(text, ("BVM_SIZE_CURSOR",))
         self.assertEqual(read.kinds, {"flash": 15, "instr_ram": 3, "data_ram": 12})
         self.assertEqual(read.symbols, {"BVM_SIZE_CURSOR": 80})
+
+    def test_the_runtimes_named_sections_are_recorded(self):
+        read = read_sections(listing((".data.board_vm_run", 9), (".data.other", 1)), ())
+        self.assertEqual(read.named, {".data.board_vm_run": 9})
 
     def test_an_unknown_loaded_section_is_refused(self):
         with self.assertRaisesRegex(Unmeasured, "no known kind"):
@@ -98,6 +110,32 @@ class Gate(unittest.TestCase):
             for kind in at:
                 over = dict(at, **{kind: at[kind] + 1})
                 self.assertEqual(len(over_budget(port, over)), 1, (port.name, kind))
+
+    def test_a_negative_figure_fails(self):
+        for port in PORTS:
+            for kind in vars(port.budget):
+                cost = dict(vars(port.budget), **{kind: -1})
+                self.assertEqual(len(over_budget(port, cost)), 1, (port.name, kind))
+
+    def test_hot_code_may_shrink_only_by_what_is_named(self):
+        for port in PORTS:
+            if port.loop_section is None:
+                self.assertEqual(shrunk(port, built(0), built(0)), [])
+                continue
+            allowed = dict(port.may_shrink)
+            base = built(0, named=hot(port))
+            for short, size in (("run", 4000), ("call", 1000)):
+                named = allowed.get(f"board_vm_{short}", 0)
+                at = built(0, named=hot(port, **{short: size - named}))
+                over = built(0, named=hot(port, **{short: size - named - 1}))
+                self.assertEqual(shrunk(port, base, at), [], (port.name, short))
+                self.assertEqual(len(shrunk(port, base, over)), 1, (port.name, short))
+
+    def test_hot_code_that_left_its_section_fails(self):
+        pico = next(port for port in PORTS if port.name == "pico")
+        base = built(0, named=hot(pico))
+        self.assertEqual(len(shrunk(pico, base, built(0))), 2)
+        self.assertEqual(len(shrunk(pico, built(0), base)), 2)
 
     def test_every_board_has_a_budget(self):
         self.assertEqual({port.name for port in PORTS}, {"esp32", "pico", "uno-r4"})
@@ -180,7 +218,12 @@ class ExitStatus(unittest.TestCase):
                 raise Unmeasured("no toolchain")
             symbols = dict.fromkeys(BOTH, 100) | FAST_SYMBOLS
             section = ".text.x" if port.name in in_flash else port.loop_section or ".text.x"
-            return built(0, symbols=symbols), built(flash, symbols=symbols), symbols_in(section)
+            named = hot(port)
+            return (
+                built(0, symbols=symbols, named=named),
+                built(flash, symbols=symbols, named=named),
+                symbols_in(section),
+            )
 
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return main([], find_tool=find_tool, take=take)

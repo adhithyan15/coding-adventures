@@ -2673,6 +2673,14 @@ where
         }
     }
 
+    // The fast form's bridge calls this too. With a second caller the
+    // compiler moves it out of line, into flash, and the stack interpreter's
+    // `call`, which runs from RAM, would jump there in a fast build but not in
+    // a stack build. Inlined in both, the fallback is the code it always was.
+    #[cfg_attr(
+        all(feature = "fast-form", feature = "hot-path-in-ram"),
+        inline(always)
+    )]
     fn pop_gpio_mode(&mut self, ip: usize) -> Result<GpioMode, RuntimeError> {
         match self.pop_slot(ip)? {
             // The range is the signature table's predicate; the numbering is

@@ -17,7 +17,10 @@ and subtracts one from the other. Three figures come out of each port::
 
 Each has a budget below. Where a port places its loops in RAM
 (``hot-path-in-ram``), the fast loop's symbol must also be in its RAM section:
-a lost ``link_section`` would otherwise read as a saving. Code placed in
+a lost ``link_section`` would otherwise read as a saving. For the same reason
+a negative figure fails, and so does the stack interpreter's own code in RAM
+getting smaller in the fast build (something it runs often may have moved to
+flash), except by an amount each port names with its cause. Code placed in
 ``.data`` counts as data RAM here; the copy of it in flash is not counted.
 
 The script **fails closed**: a port it cannot build,
@@ -41,7 +44,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -69,6 +72,9 @@ class Port:
     budget: Budget
     # Where the fast loop must land; None where the port runs it from flash.
     loop_section: str | None
+    # How much smaller each of the stack interpreter's RAM sections may be in
+    # the fast build, in bytes. Every entry needs its cause beside it.
+    may_shrink: tuple[tuple[str, int], ...] = ()
 
 
 # The budgets: BVM27 1.4's measured figures with little slack in RAM (the Uno
@@ -77,10 +83,22 @@ class Port:
 PORTS = (
     Port("esp32", "bvm-esp", "xtensa-esp32-none-elf", ("-Zbuild-std=core",),
          Budget(data_ram=9_900, instr_ram=3_072, flash=38_500),
-         ".iram1.board_vm_fast_run"),
+         ".iram1.board_vm_fast_run",
+         may_shrink=(
+             # The Xtensa back end lays the loop out differently (362 bytes);
+             # it calls the same functions, compared relocation by relocation
+             # on 2026-12-29.
+             ("board_vm_run", 400),
+             # BenchHal::gpio_open gains a second caller, the fast bridge,
+             # and is no longer inlined (105 bytes). It runs when a pin is
+             # opened, not per write.
+             ("board_vm_call", 128),
+         )),
     Port("pico", STABLE, "thumbv6m-none-eabi", (),
          Budget(data_ram=12_300, instr_ram=0, flash=33_000),
-         ".data.board_vm_fast_run"),
+         ".data.board_vm_fast_run",
+         # BenchHal::gpio_open, as on the ESP32 (92 bytes).
+         may_shrink=(("board_vm_call", 128),)),
     Port("uno-r4", STABLE, "thumbv7em-none-eabihf", (),
          Budget(data_ram=3_700, instr_ram=0, flash=33_000),
          None),
@@ -121,6 +139,8 @@ class Sections:
 
     kinds: dict[str, int]
     symbols: dict[str, int]
+    # The runtime's own named sections (``…board_vm_run`` and the like).
+    named: dict[str, int] = field(default_factory=dict)
 
 
 def read_sections(size_output: str, symbol_names: tuple[str, ...]) -> Sections:
@@ -136,6 +156,7 @@ def read_sections(size_output: str, symbol_names: tuple[str, ...]) -> Sections:
     """
     kinds = {"flash": 0, "instr_ram": 0, "data_ram": 0}
     symbols: dict[str, int] = {}
+    named: dict[str, int] = {}
     member = None
     for line in size_output.splitlines():
         header = re.match(r"^(\S+)\s+\(ex .*\):$", line)
@@ -159,6 +180,8 @@ def read_sections(size_output: str, symbol_names: tuple[str, ...]) -> Sections:
             # The probe's own carrier: its size is the figure, not a cost.
             symbols[marker[1]] = size
             continue
+        if re.search(r"\.board_vm_[a-z_]+$", name):
+            named[name] = named.get(name, 0) + size
         for prefix, kind in KINDS:
             if name.startswith(prefix):
                 if kind:
@@ -170,7 +193,7 @@ def read_sections(size_output: str, symbol_names: tuple[str, ...]) -> Sections:
     missing = [name for name in symbol_names if not symbols.get(name)]
     if missing:
         raise Unmeasured(f"no size symbol {', '.join(missing)}")
-    return Sections(kinds, symbols)
+    return Sections(kinds, symbols, named)
 
 
 def added(base: Sections, fast: Sections) -> dict[str, int]:
@@ -191,11 +214,15 @@ def added(base: Sections, fast: Sections) -> dict[str, int]:
 
 
 def over_budget(port: Port, cost: dict[str, int]) -> list[str]:
-    return [
-        f"{port.name}: {kind} {cost[kind]} is over its budget of {limit}"
-        for kind, limit in vars(port.budget).items()
-        if cost[kind] > limit
-    ]
+    failures = []
+    for kind, limit in vars(port.budget).items():
+        if cost[kind] > limit:
+            failures.append(f"{port.name}: {kind} {cost[kind]} is over its budget of {limit}")
+        elif cost[kind] < 0:
+            failures.append(
+                f"{port.name}: {kind} {cost[kind]} is negative: the fast build lost something"
+            )
+    return failures
 
 
 def misplaced(port: Port, symbol_table: str) -> list[str]:
@@ -216,6 +243,26 @@ def misplaced(port: Port, symbol_table: str) -> list[str]:
         for section in sections
         if section != port.loop_section
     ]
+
+
+def shrunk(port: Port, base: Sections, fast: Sections) -> list[str]:
+    """Where the port runs the stack interpreter from RAM, its sections there
+    must be in both builds, and no smaller in the fast one than is named."""
+    if port.loop_section is None:
+        return []
+    failures = []
+    prefix = port.loop_section.removesuffix("board_vm_fast_run")
+    allowed = dict(port.may_shrink)
+    for short in ("board_vm_run", "board_vm_call"):
+        before, after = (build.named.get(prefix + short, 0) for build in (base, fast))
+        if not before or not after:
+            failures.append(f"{port.name}: no {prefix + short} in a build ({before}, {after})")
+        elif before - after > allowed.get(short, 0):
+            failures.append(
+                f"{port.name}: {prefix + short} is {before - after} bytes smaller in the "
+                f"fast build, over the {allowed.get(short, 0)} named"
+            )
+    return failures
 
 
 def run(command: list[str], env: dict[str, str] | None = None, cwd: Path | None = None) -> str:
@@ -343,6 +390,7 @@ def main(argv: list[str] | None = None, ports=PORTS, find_tool=llvm_size, take=m
             continue
         print(report(port, base, fast, cost))
         failures += over_budget(port, cost) + misplaced(port, symbols)
+        failures += shrunk(port, base, fast)
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)
     return 1 if failures else 0
