@@ -178,6 +178,90 @@ fn terminal_replayed_frame() -> EdsacState {
     frame
 }
 
+fn power_on_frame() -> EdsacState {
+    EdsacState {
+        memory: Box::new([0; MEMORY_CELLS]),
+        scr: 0,
+        order_tank: 0,
+        accumulator: [0; 5],
+        multiplier: [0; 3],
+        multiplicand: [0; 3],
+        multiplicand_length: Length::Short,
+        input: Vec::new(),
+        input_cursor: 0,
+        output: Vec::new(),
+        last_output: 0,
+        halted: false,
+        loaded_origin: 0,
+        loaded_words: 0,
+    }
+}
+
+fn reset_replay_frame() -> EdsacState {
+    let mut memory = Box::new([0; MEMORY_CELLS]);
+    memory[0] = 0x80c8;
+    memory[1] = 0x90ca;
+    memory[2] = 0xd000;
+    memory[100] = 0x00007;
+    memory[101] = 0x0e000;
+    EdsacState {
+        memory,
+        scr: 3,
+        order_tank: 0xd000,
+        accumulator: [0; 5],
+        multiplier: [0; 3],
+        multiplicand: [0x2032, 0, 0],
+        multiplicand_length: Length::Short,
+        input: vec![0x07],
+        input_cursor: 1,
+        output: vec![0x0e],
+        last_output: 0x0e,
+        halted: true,
+        loaded_origin: 0,
+        loaded_words: 3,
+    }
+}
+
+fn expected_reset_replay_traces() -> [edsac_simulator::StepTrace; 3] {
+    use edsac_simulator::StepTrace;
+
+    [
+        StepTrace {
+            pc_before: 0,
+            pc_after: 1,
+            instruction: 0x80c8,
+            opcode: Opcode::I,
+            address: 100,
+            length: Length::Short,
+            mnemonic: "I".to_owned(),
+            description: "I 100F".to_owned(),
+            io_code: Some(0x07),
+        },
+        StepTrace {
+            pc_before: 1,
+            pc_after: 2,
+            instruction: 0x90ca,
+            opcode: Opcode::O,
+            address: 101,
+            length: Length::Short,
+            mnemonic: "O".to_owned(),
+            description: "O 101F".to_owned(),
+            io_code: Some(0x0e),
+        },
+        StepTrace {
+            pc_before: 2,
+            pc_after: 3,
+            instruction: 0xd000,
+            opcode: Opcode::Z,
+            address: 0,
+            length: Length::Short,
+            mnemonic: "Z".to_owned(),
+            description: "Z 0F".to_owned(),
+            io_code: None,
+        },
+    ]
+}
+
 fn first_different_field(expected: &EdsacState, actual: &EdsacState) -> Option<&'static str> {
     if expected.memory != actual.memory {
         return Some("memory");
@@ -693,5 +777,79 @@ fn terminal_output_overflow_distinguishes_run_and_step_commit_boundaries() {
         &format!("step recovery replay; {FIXTURE}; replay={REPLAY}"),
         &replayed,
         &suffix.final_state,
+    );
+}
+
+#[test]
+fn reset_after_terminal_fault_clears_prefix_before_new_image_replay() {
+    const REPLAY: &str = "cargo test --locked -p edsac-gatelevel --test fault_recovery reset_after_terminal_fault_clears_prefix_before_new_image_replay -- --exact";
+    const PREFIX: &str = "raw=[0x90ca,0x80c8,0x90cc] origin=1021";
+    const IMAGE: &str = "raw=[0x80c8,0x90ca,0xd000] origin=0";
+
+    let mut machines = terminal_output_machines();
+    let prefix_traces = expected_terminal_traces();
+    let first = machines.functional.step().unwrap();
+    assert_eq!(machines.gate.step().unwrap(), first);
+    assert_eq!(first, prefix_traces[0]);
+    let second = machines.functional.step().unwrap();
+    assert_eq!(machines.gate.step().unwrap(), second);
+    assert_eq!(second, prefix_traces[1]);
+    machines.state();
+    machines.expect_atomic_error(
+        &format!("step overflow; {PREFIX}; replay={REPLAY}"),
+        EdsacError::SequenceControlOverflow,
+        EdsacSimulator::step,
+        EdsacGateLevel::step,
+    );
+    let committed = machines.state();
+    assert_literal_frame(
+        &format!("committed prefix; {PREFIX}; replay={REPLAY}"),
+        &terminal_committed_prefix_frame(),
+        &committed,
+    );
+
+    machines.functional.reset();
+    machines.gate.reset();
+    assert_literal_frame(
+        &format!("power-on after reset; {PREFIX}; replay={REPLAY}"),
+        &power_on_frame(),
+        &machines.state(),
+    );
+
+    machines
+        .functional
+        .load_words(&[0x80c8, 0x90ca, 0xd000], 0)
+        .unwrap();
+    machines.functional.set_input(&[0x07]).unwrap();
+    machines.functional.write_memory(101, 0x0e000).unwrap();
+    machines
+        .gate
+        .load_words(&[0x80c8, 0x90ca, 0xd000], 0)
+        .unwrap();
+    machines.gate.set_input(&[0x07]).unwrap();
+    machines.gate.write_memory(101, 0x0e000).unwrap();
+
+    let result = machines.run(3);
+    assert_eq!(
+        result.traces,
+        expected_reset_replay_traces(),
+        "literal new-image traces; {IMAGE}; replay={REPLAY}"
+    );
+    assert_literal_frame(
+        &format!("new-image replay; {IMAGE}; replay={REPLAY}"),
+        &reset_replay_frame(),
+        &result.final_state,
+    );
+}
+
+#[test]
+fn reset_replay_frame_comparator_rejects_stale_terminal_output() {
+    let mut expected = reset_replay_frame();
+    expected.output.insert(0, 0x1b);
+
+    assert_eq!(
+        first_different_field(&reset_replay_frame(), &expected),
+        Some("output"),
+        "negative control must detect the old terminal output in the replay frame"
     );
 }
