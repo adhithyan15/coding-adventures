@@ -102,7 +102,8 @@ def test_normalize_capability_strings() -> None:
     assert normalize_capability("fs:read:*") == CAP_FS_READ
     assert normalize_capability("proc:exec") == CAP_PROCESS_EXEC
     assert normalize_capability("process:exec:*") == CAP_PROCESS_EXEC
-    assert normalize_capability(12345) is None
+    with raises(ValueError, match="string or an object"):
+        normalize_capability(12345)
 
 
 def test_normalize_capability_dicts() -> None:
@@ -121,12 +122,8 @@ def test_normalize_capability_dicts() -> None:
         normalize_capability({"category": "proc", "action": "exec"}) == CAP_PROCESS_EXEC
     )
     assert normalize_capability({"category": "ffi", "action": "call"}) == CAP_FFI_UNSAFE
-    assert (
-        normalize_capability({"category": "dynamic", "action": "eval"})
-        == CAP_DYNAMIC_EVAL
-    )
-    assert normalize_capability({"category": "regex", "action": "re"}) == CAP_REGEX_RE
-    assert normalize_capability({"category": "custom", "action": "act"}) == "custom:act"
+    assert normalize_capability("dynamic:eval") == CAP_DYNAMIC_EVAL
+    assert normalize_capability("regex:re") == CAP_REGEX_RE
 
 
 @scratch

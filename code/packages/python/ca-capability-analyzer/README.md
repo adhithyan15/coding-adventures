@@ -2,6 +2,16 @@
 
 Pure Python static capability analyzer and weakness detector based on the Python Abstract Syntax Tree (`ast`). Conforms to VER00, VER08, and VER15 verified shipping standards. Zero third-party runtime dependencies.
 
+## Manifest loading fails closed
+
+One entry outside the closed Spec 13 taxonomy rejects the whole manifest: an
+unknown category or action, an invalid pair such as `audio:read`, a device or
+`web-storage:` target outside its grammar, or an unrecognised string. The
+legacy string shorthands (for example `fs:read`, `net:client`, `net:socket`,
+`process:spawn`, `dynamic:eval`, `regex:re`) and `category:action[:target]`
+strings are still accepted. A `web-storage:` declaration never covers a file
+access.
+
 ## Features
 
 - **Capability Extraction**: Statically discovers OS capability requirements by mapping Python imports and function calls:

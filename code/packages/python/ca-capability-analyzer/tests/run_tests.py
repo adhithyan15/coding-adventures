@@ -15,6 +15,7 @@ import test_hostile_inputs  # noqa: E402
 import test_pbt  # noqa: E402
 import test_scanner_capabilities  # noqa: E402
 import test_self_and_bootstrap_analysis  # noqa: E402
+import test_taxonomy  # noqa: E402
 import test_types_and_manifest  # noqa: E402
 from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
 
@@ -28,6 +29,7 @@ def main() -> int:
     test_pbt.register_tests(suite)
     test_scanner_capabilities.register_tests(suite)
     test_self_and_bootstrap_analysis.register_tests(suite)
+    test_taxonomy.register_tests(suite)
     test_types_and_manifest.register_tests(suite)
     return run_main(suite)
 
