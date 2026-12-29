@@ -901,3 +901,17 @@ existing order: validate `artifact_manifest_sha256` first, then
 This checks digest shape and nonzero values only. It does not authenticate the
 referenced artifacts, read them, or add probes. A refusal returns no plan or
 capture and uses the existing owned-case cleanup path exactly once.
+
+### Installed plan path data before handoff
+
+After the final ordinary-input identity check, matching handoff `(HEAD, tree)`
+pair, and final 17-source match, validate the five assembled installed plan
+path fields `executable`, `cwd`, `site_root`, `instrumenter`, and `log_root`
+before the existing external-reference digest checks and before returning the
+plan/capture pair. Extract the existing exact `_installed_path` loop from
+`_installed_commands` into a small helper and reuse it at the same consumer
+location and after the final selected-source match. Preserve only the current
+path-data rules: exact string, absolute POSIX form, nonempty components without
+`.` or `..`, no backslash, and at most 4096 UTF-8 bytes. This adds no path
+resolution, normalization, reading, or authority. A refusal returns no plan or
+capture and uses the existing owned-case cleanup path exactly once.
