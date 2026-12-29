@@ -4,8 +4,8 @@
 
 mod support;
 
-use board_vm_drivers::compile::{self, Action, UploadCap, CALL_BOUND_MS, I2C_TRANSFER_BOUND_MS};
 use board_vm_drivers::driver::TxResult;
+use board_vm_drivers::emit::{self, Action, UploadCap, CALL_BOUND_MS, I2C_TRANSFER_BOUND_MS};
 use board_vm_drivers::error::{classify_board_code, AnswerTo, Effect, ErrorKind};
 use board_vm_drivers::session::MAX_LINK_TIMEOUT_MS;
 use board_vm_drivers::transaction::{BusStep, Bytes, MAX_STEPS};
@@ -164,7 +164,7 @@ fn every_driver_module_is_within_the_cap() {
     for (part, transactions) in &sizes {
         for (index, tx) in transactions.iter().enumerate() {
             // Bus and address at their largest encodings.
-            let module = compile::module(tx, 1, 0x77, cap()).expect("fits");
+            let module = emit::module(tx, 1, 0x77, cap()).expect("fits");
             assert!(module.bytes.len() <= cap().bytes());
             assert!(module.worst_case_ms <= 5_000, "{part} {index}");
             assert!(module.instruction_budget <= 1_000);
@@ -190,11 +190,11 @@ fn the_cap_is_exact_and_over_it_is_rule_too_large() {
         .unwrap()
         .read(&[1], 1)
         .unwrap();
-    let size = compile::module(&tx, 0, 0x20, cap()).unwrap().bytes.len();
+    let size = emit::module(&tx, 0, 0x20, cap()).unwrap().bytes.len();
     let exact = UploadCap::from_board(size as u32, 256);
-    compile::module(&tx, 0, 0x20, exact).expect("exactly the cap");
+    emit::module(&tx, 0, 0x20, exact).expect("exactly the cap");
     let under = UploadCap::from_board(size as u32 - 1, 256);
-    let error = compile::module(&tx, 0, 0x20, under).unwrap_err();
+    let error = emit::module(&tx, 0, 0x20, under).unwrap_err();
     assert_eq!(error.kind, ErrorKind::RuleTooLarge);
 }
 
@@ -238,7 +238,7 @@ fn worst_case_time_counts_every_transfer_try_and_sleep() {
         .unwrap()
         .read(&[], 4)
         .unwrap();
-    let module = compile::module(&tx, 0, 0x20, cap()).unwrap();
+    let module = emit::module(&tx, 0, 0x20, cap()).unwrap();
     let transfer = I2C_TRANSFER_BOUND_MS;
     let poll = 10 * (2 * transfer + 1);
     assert_eq!(
@@ -293,7 +293,7 @@ fn any_transaction_compiles_to_a_loadable_module_or_is_too_large() {
     for _ in 0..3_000 {
         let tx = random_transaction(&mut rng);
         let bus = rng.byte();
-        match compile::module(&tx, bus, 0x08 + rng.below(112) as u8, cap()) {
+        match emit::module(&tx, bus, 0x08 + rng.below(112) as u8, cap()) {
             Ok(module) => {
                 built += 1;
                 assert!(module.bytes.len() <= cap().bytes());

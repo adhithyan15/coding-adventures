@@ -3,7 +3,7 @@
 
 mod support;
 
-use board_vm_drivers::compile::{self, UploadCap};
+use board_vm_drivers::emit::{self, UploadCap};
 use board_vm_drivers::error::{classify_board_code, AnswerTo, Effect, ErrorKind, ResetOutcome};
 use board_vm_drivers::session::{
     BoardLink, Clock, LinkFailure, Outcome, RunReply, RunStatus, Value,
@@ -93,7 +93,7 @@ fn the_same_bytes_appear_once_in_the_constant_pool() {
         .unwrap()
         .write(&[9, 9, 9, 9])
         .unwrap();
-    let module = compile::module(&tx, 1, 0x18, cap()).unwrap();
+    let module = emit::module(&tx, 1, 0x18, cap()).unwrap();
     let parsed = board_vm_ir::parse_module(&module.bytes).unwrap();
     assert_eq!(parsed.const_pool, [9, 9, 9, 9]);
 }

@@ -13,7 +13,7 @@
 //!      |  begin / resume                     no I/O, clock or allocation
 //!      v                                     in the drivers themselves
 //!   Session  --- checks the grant, state, upload cap, link timeout
-//!      |  compile::module  (one BVM1 module per transaction)
+//!      |  emit::module  (one BVM1 module per transaction)
 //!      v
 //!   BoardLink (injected)  upload, run, RESET_VM
 //! ```
@@ -21,7 +21,7 @@
 //! | Module | What it holds |
 //! | --- | --- |
 //! | [`transaction`] | [`BusTransaction`], the one I²C primitive |
-//! | [`compile`] | turning a transaction into Board VM bytecode, and the upload cap |
+//! | [`emit`] | turning a transaction into Board VM bytecode, and the upload cap |
 //! | [`plan`] | the BVM18 resource plan and the sealed grants |
 //! | [`driver`] | the sans-I/O driver contract and [`Reading`] |
 //! | [`bme280`], [`lsm6dsox`] | the two sensors |
@@ -37,8 +37,8 @@
 extern crate alloc;
 
 pub mod bme280;
-pub mod compile;
 pub mod driver;
+pub mod emit;
 pub mod error;
 pub mod lsm6dsox;
 pub mod plan;

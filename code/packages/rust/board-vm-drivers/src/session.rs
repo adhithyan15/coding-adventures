@@ -14,8 +14,8 @@
 //! The link and the clock are injected. This module opens no port and reads
 //! no time of its own.
 
-use crate::compile::{self, Module, UploadCap};
 use crate::driver::{Driver, Reading, Request, Step, TxResult};
+use crate::emit::{self, Module, UploadCap};
 use crate::error::{classify_board_code, AnswerTo, DeviceError, ErrorKind, ResetOutcome};
 use crate::plan::{I2cDevice, ResourcePlan};
 use crate::transaction::{BusTransaction, Bytes, ResultSpec};
@@ -280,7 +280,7 @@ impl<'a, L: BoardLink, C: Clock> Session<'a, L, C> {
                 "the handle belongs to another board",
             ));
         }
-        let module = compile::module(transaction, device.bus(), device.address(), self.cap)?;
+        let module = emit::module(transaction, device.bus(), device.address(), self.cap)?;
         if self.state == State::NeedsReset {
             if self.reset() == ResetOutcome::Failed {
                 return Err(DeviceError::new(ErrorKind::BoardUnsafe));
@@ -392,8 +392,8 @@ fn exchange<L: BoardLink>(
 }
 
 /// "reading register 0xD0 at 0x76 on bus 1".
-fn describe(action: compile::Action, (bus, address): (u8, u8)) -> String {
-    use compile::Action;
+fn describe(action: emit::Action, (bus, address): (u8, u8)) -> String {
+    use emit::Action;
     let what = match action {
         Action::OpenBus => return format!("opening bus {bus}"),
         Action::Write(register) => format!("writing register {register:#04X}"),

@@ -12,7 +12,7 @@
 use board_vm_drivers::plan::{BoardProfile, I2cRoute, PinCaps};
 use board_vm_drivers::session::{BoardLink, Clock, LinkFailure, RunReply, RunStatus, Value};
 use board_vm_drivers::transaction::Bytes;
-use board_vm_drivers::{compile::UploadCap, ResourcePlan, Session};
+use board_vm_drivers::{emit::UploadCap, ResourcePlan, Session};
 use board_vm_fake_peripherals::{BusError, FakeBus, PeripheralBus, Timebase, VirtualClock};
 use board_vm_ir::features::{Feature, FeatureSet};
 use board_vm_ir::{parse_module, CapabilitySet};
