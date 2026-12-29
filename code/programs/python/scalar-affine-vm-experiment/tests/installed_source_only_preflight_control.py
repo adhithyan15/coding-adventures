@@ -130,7 +130,7 @@ def make_controls(
             self.assertEqual(observed["case_calls"], [])
             self.assertEqual(len(observed["source_reads"]), 1)
 
-        def _late_invoke(self, mismatch, source_rows=None):
+        def _late_invoke(self, mismatch, source_rows=None, context_source_rows=None):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-source-only-113cdb1f-"
             ) as temporary:
@@ -180,7 +180,7 @@ def make_controls(
                         "format": "NN59-context-v1",
                         "platform": "linux-synthetic",
                         "packages": [{"name": "synthetic-package", "version": "1.0"}],
-                        "source_files": [],
+                        "source_files": context_source_rows if context_source_rows is not None else [],
                     }).decode("utf-8")
 
                 def source_identity_provider(context, selected, origins):
@@ -257,6 +257,20 @@ def make_controls(
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
             self.assertIn("source count/type", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_context_source_digest_mismatch_refuses_before_handoff(self):
+            source_rows = [{"path": "synthetic-source.py", "sha256": "e" * 64}]
+            context_rows = [{"path": "synthetic-source.py", "sha256": "f" * 64}]
+            observed = self._late_invoke(
+                "match", source_rows=source_rows, context_source_rows=context_rows
+            )
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("planned context sources", str(observed["error"]))
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["probe_calls"], 1)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
