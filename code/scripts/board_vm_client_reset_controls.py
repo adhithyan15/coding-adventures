@@ -63,7 +63,7 @@ TESTS = (
     "reset_vm_rejects_nonempty_ack_and_uses_next_request_id_after_refusal",
     "reset_vm_keeps_wrong_envelopes_as_typed_refusals",
     "reset_vm_returns_correlated_cleanup_error_and_can_retry",
-    "reset_vm_cleans_up_device_runtime_and_reports_retryable_cleanup_failure",
+    "reset_vm_cleans_up_device_runtime_even_when_a_close_fails",
 )
 MUTANTS = (
     {
