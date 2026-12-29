@@ -29,6 +29,11 @@ pub struct FakeBoard {
     pub effects: u32,
     /// Number of programs persisted to nonvolatile memory.
     pub stored: u32,
+    /// Every pin a successful `gpio_open` opened, in order: which program
+    /// ran, when each program opens its own pin.
+    pub opened: Vec<u16>,
+    /// The bytes of every persisted program, in order.
+    pub stored_modules: Vec<Vec<u8>>,
 }
 
 impl FakeBoard {
@@ -79,6 +84,7 @@ impl BoardHal for FakeBoard {
         if !self.open.insert(pin.into()) {
             return Err(HalError::ResourceBusy);
         }
+        self.opened.push(pin);
         Ok(pin.into())
     }
     fn gpio_write(&mut self, token: u32, _level: Level) -> Result<(), HalError> {
@@ -109,10 +115,11 @@ impl BoardHal for FakeBoard {
         _program_id: u16,
         _slot: u8,
         _boot_policy: u8,
-        _module: &[u8],
+        module: &[u8],
     ) -> Result<(), HalError> {
         self.enter()?;
         self.stored += 1;
+        self.stored_modules.push(module.to_vec());
         Ok(())
     }
 }

@@ -607,6 +607,20 @@ validation, as `run_code` does now. Its callers are embedded images, whose
 modules section 4 checks at build time. A program loaded from a storage slot
 is different: section 4 requires validation on every load.
 
+**As implemented in step 1: there is no slot load to validate.** No device
+serves `RUN_STORED` (it is answered `UnsupportedMessage` and calls nothing in
+the HAL), no image loads a slot at boot, and `BoardHal` has no operation that
+loads a stored program back (`storage_read` reads a program's data region,
+not a slot). `STORE_PROGRAM` writes only the current upload, which has
+passed `PROGRAM_END`'s CRC check and validation. So "validation on every slot
+load" holds vacuously, and P9 is tested in its upload half: a chunk after
+`PROGRAM_END` is refused, `PROGRAM_BEGIN` unloads the previous program, only
+the validated upload runs or is stored, and `RUN_STORED` with any payload
+executes nothing (`board-vm-device/tests/program_loading.rs`). The first port
+that sets `stored_programs` with a slot read must validate the slot's bytes
+against the current `FEATURES` before the first instruction, and P9's slot
+half and its boot and `RUN_STORED` controls land with it.
+
 ## 3. The host
 
 ### Host tables
