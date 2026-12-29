@@ -1,3 +1,4 @@
+## Unreleased — link for native extensions
 
 - `link`: the serial path as one call for hosts that build their own frames
   (the Ruby and Python SDKs): `WireLink::exchange` and `ping` over start-up

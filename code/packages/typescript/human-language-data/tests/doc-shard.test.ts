@@ -182,6 +182,18 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/board-vm-esp32/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-pico/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4/CHANGELOG.md": 0,
+  // Board VM V2 train A: shard directories that started sharded and had no plan.
+  "code/packages/awk/board_vm_session/CHANGELOG.md": 1,
+  "code/packages/elixir/board_vm/CHANGELOG.md": 3,
+  "code/packages/lua/board_vm_session/CHANGELOG.md": 3,
+  "code/packages/python/board-vm-native/CHANGELOG.md": 2,
+  "code/packages/rust/board-vm-asm/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-cli/CHANGELOG.md": 2,
+  "code/packages/rust/board-vm-eject/CHANGELOG.md": 3,
+  "code/packages/rust/board-vm-port-tests/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-serial/CHANGELOG.md": 1,
+  "code/packages/rust/board-vm-session/CHANGELOG.md": 9,
+  "code/packages/rust/board-vm-stream/CHANGELOG.md": 0,
   // One `## Unreleased` section each when they were sharded.
   "code/packages/rust/board-vm-loopback/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.md": 0,
