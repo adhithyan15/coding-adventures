@@ -3,7 +3,7 @@
  * preserve JavaScript object identity across structured cloning, so labels
  * are primitive strings and property bags are finite scalar records.
  */
-import type { GraphPropertyBag } from "./graph.js";
+import type { GraphPropertyBag, GraphPropertyValue } from "./graph.js";
 import { GraphRepr } from "./graph.js";
 
 export interface WorkerGraphSnapshot {
@@ -35,10 +35,19 @@ export type WorkerGraphRequest =
   | { id: number; kind: "hasNode"; label: string }
   | { id: number; kind: "hasEdge"; left: string; right: string }
   | { id: number; kind: "edgeWeight"; left: string; right: string }
+  | { id: number; kind: "graphProperties" }
+  | { id: number; kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
+  | { id: number; kind: "removeGraphProperty"; key: string }
+  | { id: number; kind: "nodeProperties"; label: string }
+  | { id: number; kind: "setNodeProperty"; label: string; key: string; value: GraphPropertyValue }
+  | { id: number; kind: "removeNodeProperty"; label: string; key: string }
+  | { id: number; kind: "edgeProperties"; left: string; right: string }
+  | { id: number; kind: "setEdgeProperty"; left: string; right: string; key: string; value: GraphPropertyValue }
+  | { id: number; kind: "removeEdgeProperty"; left: string; right: string; key: string }
   | { id: 0; kind: "close" };
 
 export type WorkerGraphReply =
-  | { id: number; ok: true; value: number | boolean | WorkerGraphSnapshot | null }
+  | { id: number; ok: true; value: number | boolean | GraphPropertyBag | WorkerGraphSnapshot | null }
   | { id: number; ok: false; error: string };
 
 export function assertRepr(value: unknown): asserts value is GraphRepr {
@@ -56,6 +65,26 @@ export function assertLabel(value: unknown): asserts value is string {
 export function assertWeight(value: unknown): asserts value is number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     throw new RangeError("WorkerGraph weight must be finite and nonnegative");
+  }
+}
+
+export function assertPropertyKey(value: unknown): asserts value is string {
+  if (
+    typeof value !== "string" ||
+    value === "__proto__" || value === "constructor" || value === "prototype"
+  ) {
+    throw new TypeError("WorkerGraph property key is unsupported");
+  }
+}
+
+export function assertPropertyValue(value: unknown): asserts value is GraphPropertyValue {
+  if (
+    value !== null &&
+    typeof value !== "string" &&
+    typeof value !== "boolean" &&
+    !(typeof value === "number" && Number.isFinite(value))
+  ) {
+    throw new TypeError("WorkerGraph property values must be finite scalars");
   }
 }
 

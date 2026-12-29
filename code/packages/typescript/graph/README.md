@@ -63,6 +63,15 @@ try {
   await owner.addEdge("London", "Paris", 0, { route: "train" });
   console.log(await owner.hasEdge("Paris", "London")); // true
   console.log(await owner.edgeWeight("London", "Paris")); // 0
+  await owner.setGraphProperty("region", "Europe");
+  await owner.setNodeProperty("London", "kind", "capital");
+  await owner.setEdgeProperty("Paris", "London", "weight", 2);
+  console.log(await owner.edgeProperties("London", "Paris"));
+  await owner.removeEdgeProperty("London", "Paris", "weight"); // resets to 1
+  console.log(await owner.nodeProperties("London"));
+  await owner.removeNodeProperty("London", "kind");
+  console.log(await owner.graphProperties());
+  await owner.removeGraphProperty("region");
   console.log((await owner.snapshot()).edges);
   await owner.removeEdge("Paris", "London");
   await owner.removeNode("London");
@@ -78,6 +87,13 @@ weight or rejects for a missing edge. Reads leave the revision alone. Successful
 `removeNode` and `removeEdge` calls advance it, while missing deletions reject
 without changing state. See [`DT00I`](../../../specs/DT00I-typescript-graph-worker-primitives.md)
 for this bounded extension.
+Graph, node, and edge property reads return detached bags. Setters and removers
+advance revision after success, including removing a missing property key from
+an existing target. Property keys must be strings other than `__proto__`,
+`constructor`, or `prototype`; values are finite scalar strings, numbers,
+booleans, or null. Setting edge `weight` requires a nonnegative finite number;
+removing it resets canonical weight to 1. See
+[`DT00J`](../../../specs/DT00J-typescript-graph-worker-properties.md).
 Queued requests complete before orderly close. Rejected inputs do not reach
 the worker. The protocol and its limits are specified in
 [`DT00H`](../../../specs/DT00H-typescript-graph-worker-owner.md).

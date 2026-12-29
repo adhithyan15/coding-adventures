@@ -3,9 +3,11 @@
  * Unlike sharing a Graph object, message passing keeps mutation on one thread.
  */
 import { Worker } from "node:worker_threads";
-import { GraphRepr, type GraphPropertyBag } from "./graph.js";
+import { GraphRepr, type GraphPropertyBag, type GraphPropertyValue } from "./graph.js";
 import {
   assertLabel,
+  assertPropertyKey,
+  assertPropertyValue,
   assertRepr,
   assertWeight,
   copyPropertyBag,
@@ -17,13 +19,22 @@ import {
 
 export type { WorkerGraphSnapshot } from "./worker-graph-wire.js";
 
-type Pending = { resolve(value: number | boolean | WorkerGraphSnapshot): void; reject(reason: Error): void };
+type Pending = { resolve(value: number | boolean | GraphPropertyBag | WorkerGraphSnapshot): void; reject(reason: Error): void };
 type State = "open" | "closing" | "closed" | "failed";
 type CallRequest =
   | { kind: "addNode"; label: string; properties: GraphPropertyBag }
   | { kind: "addEdge"; left: string; right: string; weight: number; properties: GraphPropertyBag }
   | { kind: "removeNode" | "hasNode"; label: string }
   | { kind: "removeEdge" | "hasEdge" | "edgeWeight"; left: string; right: string }
+  | { kind: "graphProperties" }
+  | { kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
+  | { kind: "removeGraphProperty"; key: string }
+  | { kind: "nodeProperties"; label: string }
+  | { kind: "setNodeProperty"; label: string; key: string; value: GraphPropertyValue }
+  | { kind: "removeNodeProperty"; label: string; key: string }
+  | { kind: "edgeProperties"; left: string; right: string }
+  | { kind: "setEdgeProperty"; left: string; right: string; key: string; value: GraphPropertyValue }
+  | { kind: "removeEdgeProperty"; left: string; right: string; key: string }
   | { kind: "snapshot" };
 
 export class WorkerGraph {
@@ -115,6 +126,93 @@ export class WorkerGraph {
       assertLabel(left);
       assertLabel(right);
       return this.request({ kind: "edgeWeight", left, right }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  graphProperties(): Promise<GraphPropertyBag> {
+    return this.request({ kind: "graphProperties" }) as Promise<GraphPropertyBag>;
+  }
+
+  setGraphProperty(key: string, value: GraphPropertyValue): Promise<number> {
+    try {
+      assertPropertyKey(key);
+      assertPropertyValue(value);
+      return this.request({ kind: "setGraphProperty", key, value }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  removeGraphProperty(key: string): Promise<number> {
+    try {
+      assertPropertyKey(key);
+      return this.request({ kind: "removeGraphProperty", key }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  nodeProperties(label: string): Promise<GraphPropertyBag> {
+    try {
+      assertLabel(label);
+      return this.request({ kind: "nodeProperties", label }) as Promise<GraphPropertyBag>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  setNodeProperty(label: string, key: string, value: GraphPropertyValue): Promise<number> {
+    try {
+      assertLabel(label);
+      assertPropertyKey(key);
+      assertPropertyValue(value);
+      return this.request({ kind: "setNodeProperty", label, key, value }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  removeNodeProperty(label: string, key: string): Promise<number> {
+    try {
+      assertLabel(label);
+      assertPropertyKey(key);
+      return this.request({ kind: "removeNodeProperty", label, key }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  edgeProperties(left: string, right: string): Promise<GraphPropertyBag> {
+    try {
+      assertLabel(left);
+      assertLabel(right);
+      return this.request({ kind: "edgeProperties", left, right }) as Promise<GraphPropertyBag>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  setEdgeProperty(left: string, right: string, key: string, value: GraphPropertyValue): Promise<number> {
+    try {
+      assertLabel(left);
+      assertLabel(right);
+      assertPropertyKey(key);
+      assertPropertyValue(value);
+      if (key === "weight") assertWeight(value);
+      return this.request({ kind: "setEdgeProperty", left, right, key, value }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  removeEdgeProperty(left: string, right: string, key: string): Promise<number> {
+    try {
+      assertLabel(left);
+      assertLabel(right);
+      assertPropertyKey(key);
+      return this.request({ kind: "removeEdgeProperty", left, right, key }) as Promise<number>;
     } catch (error) {
       return Promise.reject(error);
     }

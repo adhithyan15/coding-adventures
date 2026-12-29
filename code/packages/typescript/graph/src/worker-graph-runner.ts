@@ -1,8 +1,10 @@
 /** The sole mutable Graph lives here, on a dedicated Node worker thread. */
 import { parentPort, workerData } from "node:worker_threads";
-import { Graph } from "./graph.js";
+import { Graph, type GraphPropertyBag } from "./graph.js";
 import {
   assertLabel,
+  assertPropertyKey,
+  assertPropertyValue,
   assertRepr,
   assertWeight,
   copyPropertyBag,
@@ -49,7 +51,7 @@ port.on("message", (raw: unknown) => {
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return;
 
   try {
-    let value: number | boolean | WorkerGraphSnapshot;
+    let value: number | boolean | GraphPropertyBag | WorkerGraphSnapshot;
     switch (request.kind) {
       case "addNode": {
         assertLabel(request.label);
@@ -102,6 +104,76 @@ port.on("message", (raw: unknown) => {
         assertLabel(request.right);
         value = graph.edgeWeight(request.left, request.right);
         break;
+      case "graphProperties":
+        value = graph.graphProperties();
+        break;
+      case "setGraphProperty": {
+        assertPropertyKey(request.key);
+        assertPropertyValue(request.value);
+        const next = nextSafeInteger(revision, "revision");
+        graph.setGraphProperty(request.key, request.value);
+        revision = next;
+        value = revision;
+        break;
+      }
+      case "removeGraphProperty": {
+        assertPropertyKey(request.key);
+        const next = nextSafeInteger(revision, "revision");
+        graph.removeGraphProperty(request.key);
+        revision = next;
+        value = revision;
+        break;
+      }
+      case "nodeProperties":
+        assertLabel(request.label);
+        value = graph.nodeProperties(request.label);
+        break;
+      case "setNodeProperty": {
+        assertLabel(request.label);
+        assertPropertyKey(request.key);
+        assertPropertyValue(request.value);
+        const next = nextSafeInteger(revision, "revision");
+        graph.setNodeProperty(request.label, request.key, request.value);
+        revision = next;
+        value = revision;
+        break;
+      }
+      case "removeNodeProperty": {
+        assertLabel(request.label);
+        assertPropertyKey(request.key);
+        const next = nextSafeInteger(revision, "revision");
+        graph.removeNodeProperty(request.label, request.key);
+        revision = next;
+        value = revision;
+        break;
+      }
+      case "edgeProperties":
+        assertLabel(request.left);
+        assertLabel(request.right);
+        value = graph.edgeProperties(request.left, request.right);
+        break;
+      case "setEdgeProperty": {
+        assertLabel(request.left);
+        assertLabel(request.right);
+        assertPropertyKey(request.key);
+        assertPropertyValue(request.value);
+        if (request.key === "weight") assertWeight(request.value);
+        const next = nextSafeInteger(revision, "revision");
+        graph.setEdgeProperty(request.left, request.right, request.key, request.value);
+        revision = next;
+        value = revision;
+        break;
+      }
+      case "removeEdgeProperty": {
+        assertLabel(request.left);
+        assertLabel(request.right);
+        assertPropertyKey(request.key);
+        const next = nextSafeInteger(revision, "revision");
+        graph.removeEdgeProperty(request.left, request.right, request.key);
+        revision = next;
+        value = revision;
+        break;
+      }
       case "snapshot":
         value = snapshot();
         break;

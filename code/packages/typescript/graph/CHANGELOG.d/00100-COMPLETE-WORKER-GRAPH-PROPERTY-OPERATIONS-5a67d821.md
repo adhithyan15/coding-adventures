@@ -1,0 +1,1 @@
+- Add opt-in WorkerGraph graph, node, and edge property get/set/remove calls with finite-scalar validation, detached reads, canonical edge-weight updates, and revisions only after successful writes. Verify both representations with independent property model/replay and mixed logical histories plus a strict packed consumer.

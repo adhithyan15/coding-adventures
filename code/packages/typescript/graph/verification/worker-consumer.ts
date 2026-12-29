@@ -16,10 +16,30 @@ try {
   assert.equal(await owner.hasNode("A"), true);
   assert.equal(await owner.hasEdge("B", "A"), true);
   assert.equal(await owner.edgeWeight("B", "A"), 0);
-  assert.equal(await owner.removeEdge("B", "A"), 3);
+  assert.equal(await owner.setGraphProperty("site", "external"), 3);
+  assert.deepEqual(await owner.graphProperties(), { site: "external" });
+  assert.equal(await owner.setNodeProperty("A", "kind", "origin"), 4);
+  assert.deepEqual(await owner.nodeProperties("A"), { kind: "origin" });
+  assert.equal(await owner.setEdgeProperty("B", "A", "weight", 2), 5);
+  assert.deepEqual(await owner.edgeProperties("A", "B"), { route: "zero", weight: 2 });
+  assert.equal(await owner.removeEdgeProperty("A", "B", "weight"), 6);
+  assert.equal(await owner.edgeWeight("B", "A"), 1);
+  assert.equal(await owner.removeNodeProperty("A", "kind"), 7);
+  assert.deepEqual(await owner.nodeProperties("A"), {});
+  assert.equal(await owner.removeGraphProperty("site"), 8);
+  assert.deepEqual(await owner.graphProperties(), {});
+  assert.equal(await owner.setEdgeProperty("A", "B", "mark", true), 9);
+  assert.equal(await owner.removeEdgeProperty("B", "A", "mark"), 10);
+  assert.deepEqual(await owner.edgeProperties("A", "B"), { route: "zero", weight: 1 });
+  const bag = await owner.edgeProperties("A", "B");
+  bag.route = "consumer edit";
+  assert.equal((await owner.edgeProperties("A", "B")).route, "zero");
+  await assert.rejects(owner.setEdgeProperty("A", "B", "weight", -1), /weight/i);
+  await assert.rejects(owner.setGraphProperty("__proto__", "bad"), /property/i);
+  assert.equal(await owner.removeEdge("B", "A"), 11);
   assert.equal(await owner.hasEdge("A", "B"), false);
   await assert.rejects(owner.edgeWeight("A", "B"), /Edge not found/);
-  assert.equal(await owner.removeNode("A"), 4);
+  assert.equal(await owner.removeNode("A"), 12);
   assert.deepEqual((await owner.snapshot()).nodes.map((node) => node.label), ["B"]);
   // This compile-only branch also checks that the installed declaration rejects
   // object labels at a strict external call site.
@@ -28,6 +48,8 @@ try {
     void owner.addNode({ id: "A" });
     // @ts-expect-error object labels cannot cross the worker clone boundary
     void owner.removeNode({ id: "A" });
+    // @ts-expect-error property values must be finite scalar types at call sites
+    void owner.setGraphProperty("bad", { mutable: true });
   }
   console.log("strict packed WorkerGraph consumer PASS");
 } finally {
