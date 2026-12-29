@@ -594,6 +594,7 @@ overflow is counted and invalidates the trial, as an event overflow does).
 | 14 | `EV_READ_RUN` | pin | level | `n=<repeats>` |
 | 15 | `EV_IRQ` | pin | edges | `c=<cycle stamp of first edge>` |
 | 16 | `EV_RELEASE` | pin or bus | what was released (handle, drive, interrupt, bus recovery) | |
+| 17 | `EV_READBACK` | pin | direction, pull and function-select read back from the pin's registers after release | |
 | — | `EV_I2C_OPEN`/`CLOSE`, `EV_SPI_OPEN`/`CLOSE` | bus | 0 | |
 
 `analyze.py` and `oracle.py` read the new kinds. Old traces need not parse
@@ -720,13 +721,17 @@ second), so one offset is not enough.
    Proof that outputs, PWM and CS are undriven is this specification's
    read-back check: after release, the bench image reads back the
    direction, pull and function-select registers of every output, PWM and
-   CS pin the trial used, and reports them in the trace. A pin not in the
-   safe (undriven input) state fails the trial. BVM22 P10 covers only the
+   CS pin the workload uses, and reports each as one `EV_READBACK` (kind
+   17) after the last `EV_RELEASE`. The pins checked are those the board's
+   wiring table assigns to the workload, never a list taken from the
+   trace. A missing or duplicate record, or a pin not in the safe
+   (undriven input) state, fails the trial. BVM22 P10 covers only the
    runtime's release bookkeeping, against a recording fake; it reads no
    registers.
 
 **Negative controls.** The read-back check must reject a port that drives
-a line low instead of releasing it. The cross-check must reject: a trace with one bus
+a line low instead of releasing it, and a trace with one `EV_READBACK`
+record dropped or duplicated. The cross-check must reject: a trace with one bus
 byte changed; a GPIO edge moved outside its window; a fit with the rate
 error set to 200 ppm; a trial number that does not match; a STOP where a
 repeated START belongs; a capture with one extra transaction; a capture
