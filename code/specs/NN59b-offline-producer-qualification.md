@@ -550,6 +550,21 @@ successful handoff keeps cleanup with the existing returned capture lifecycle.
 These controls use fake owned cases and temporary children; they do not enter
 production CLI case setup or execute a producer.
 
+### Installed command context binding before handoff
+
+The first provider context admitted to the installed plan must be a text JSON
+document no larger than the existing 4096-byte context limit, with the exact
+`full-run` run ID and selected source revision. For each of the four emitted
+train/resume command contexts, require a text JSON document within the same
+limit whose parsed object is exactly the admitted full-run context with only
+`run_id` replaced by that command's intended run ID. Refuse wrong run IDs and
+drift in source revision, source inventory, runtime, package inventory,
+platform, or any other context field before plan/capture handoff. Preserve each
+accepted provider string byte-for-byte in its existing literal
+`--context-json` argv position; do not serialize it again. A refusal uses the
+already owned case cleanup exactly once. Inference command context and all
+existing context/plan formats and limits stay unchanged.
+
 The test controller must derive the runtime record from the selected executable.
 The controller host must be Linux; an unsupported host refuses before creating
 the probe process, while pure installed-plan preflight remains available. On a
