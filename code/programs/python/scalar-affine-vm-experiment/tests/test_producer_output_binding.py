@@ -1560,6 +1560,8 @@ def installed_controller(
     source_revision=None,
     probe_observer=None,
     case_factory=None,
+    context_provider=None,
+    source_identity_provider=None,
 ):
     """Observe final physical records and reuse all three existing oracle bodies.
 
@@ -1595,12 +1597,23 @@ def installed_controller(
     case.setUp = lambda: None
     original_teardown = case.tearDown
     case.tearDown = lambda: None
-    context = json.loads(cli_tests._context("full-run", profile))
+    make_context = (lambda run_id: cli_tests._context(run_id, profile)) if context_provider is None else context_provider
+    context = json.loads(make_context("full-run"))
     assert context["source_revision"] == revision
     paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
-    sources = sorted(context["source_files"] + [{"path": p, "sha256": sha((ROOT / p).read_bytes())} for p in paths], key=lambda r: r["path"])
     origin_specs = [(test, TEST_PATH) for test in TESTS] + [("nn59-instrumented-cli", INSTRUMENT_PATH), ("nn59-local-output-controller", CONTROLLER_PATH)]
-    origins = [{"test_id": test, "path": path, "sha256": sha((ROOT / path).read_bytes())} for test, path in origin_specs]
+    def real_source_identities(selected_context, selected_paths, selected_origins):
+        selected_sources = sorted(selected_context["source_files"] + [
+            {"path": path, "sha256": sha((ROOT / path).read_bytes())}
+            for path in selected_paths
+        ], key=lambda row: row["path"])
+        selected_origin_rows = [
+            {"test_id": test, "path": path, "sha256": sha((ROOT / path).read_bytes())}
+            for test, path in selected_origins
+        ]
+        return selected_sources, selected_origin_rows
+    source_provider = real_source_identities if source_identity_provider is None else source_identity_provider
+    sources, origins = source_provider(context, paths, origin_specs)
     installed = {"format": "NN59-installed-zip-profile-v1", "executable": str(profile.executable), "cwd": str(profile.cwd),
                      "site_root": runtime["purelib"],
                      "instrumenter": str(cli_tests.TEST_ROOT / "instrumented_cli.py"), "log_root": str(case.root),
@@ -1615,7 +1628,7 @@ def installed_controller(
         args = ["resume" if index == 3 else "train", "--run-root", str(case.run_root)]
         if index == 3:
             args += ["--source-run-id", "checkpoint-137"]
-        args += ["--context-json", cli_tests._context(run_id, profile)]
+        args += ["--context-json", make_context(run_id)]
         if index in (1, 2):
             args += ["--checkpoint-at", "137"]
         argv_rows.append(prefix + args + input_flags)
@@ -2026,6 +2039,89 @@ class InstalledPostProbeInputGateTests(unittest.TestCase):
                     case_factory=case_factory,
                 )
             self.assertEqual(factory_calls, [TESTS[0].split(".")[-1]])
+
+
+
+class InstalledFinalInputHandoffTests(unittest.TestCase):
+    """Only synthetic selected inputs and an injected inert owned case are used."""
+
+    def _run_controller(self, drift_during_plan, observed):
+        with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-red-ccbade58-") as temporary:
+            root = Path(temporary)
+            inputs = tuple(root / name for name in ("dataset.jsonl", "run-config.json", "graph.json"))
+            for path, raw in zip(inputs, (b"dataset", b"config", b"graph"), strict=True):
+                path.write_bytes(raw)
+            profile = cli_tests.InstalledCliProfile(
+                root / "python", root / "cwd", inputs, "a" * 40,
+                "Python 3.13.17", root / "captures",
+            )
+            calls = []
+            owned_root = root / "owned-case"
+
+            class InertOwnedCase:
+                def __init__(self):
+                    self.root = owned_root
+                    self.run_root = self.root / "runs"
+                    self.execution_profile = None
+
+                def setUp(self):
+                    self.root.mkdir()
+                    self.run_root.mkdir()
+                    calls.append("setup")
+
+                def doCleanups(self):
+                    calls.append("cleanup")
+                    import shutil
+                    shutil.rmtree(self.root)
+
+                def tearDown(self):
+                    calls.append("teardown")
+
+            def runtime(_executable, _cwd):
+                return {"version": "3.13.17", "abi": "cpython-313", "platform": "linux",
+                        "path": str(root / "python"), "sha256": "b" * 64,
+                        "purelib": str(root / "site-packages")}
+
+            def context(run_id):
+                return compact_bytes({"format": "NN59-context-v1", "run_id": run_id,
+                    "source_revision": profile.source_revision, "source_files": []}).decode()
+
+            def source_identities(_context, _paths, _origins):
+                if drift_during_plan:
+                    inputs[0].write_bytes(b"dataset!")
+                return ([{"path": "synthetic-source.py", "sha256": "c" * 64}],
+                        [{"test_id": "synthetic-test", "path": "synthetic-test.py", "sha256": "d" * 64}])
+
+            try:
+                result = installed_controller(
+                    profile,
+                    {"artifact_manifest_sha256": "e" * 64, "qualification_sha256": "f" * 64},
+                    source_revision=profile.source_revision,
+                    probe_observer=runtime,
+                    case_factory=lambda _name: InertOwnedCase(),
+                    context_provider=context,
+                    source_identity_provider=source_identities,
+                )
+                observed["returned"] = True
+                observed["capture_callable"] = callable(result[1])
+            finally:
+                observed["cleanup_calls"] = list(calls)
+                observed["owned_root_exists"] = owned_root.exists()
+
+    def test_changed_selected_input_during_plan_assembly_refuses_and_cleans_once(self):
+        observed = {}
+        with self.assertRaisesRegex(ValueError, "selected inputs changed before installed plan handoff"):
+            self._run_controller(True, observed)
+        self.assertEqual(observed["cleanup_calls"], ["setup", "cleanup"])
+        self.assertFalse(observed["owned_root_exists"])
+
+    def test_matching_selected_inputs_handoff_without_cleanup(self):
+        observed = {}
+        self._run_controller(False, observed)
+        self.assertTrue(observed["returned"])
+        self.assertTrue(observed["capture_callable"])
+        self.assertEqual(observed["cleanup_calls"], ["setup"])
+        self.assertTrue(observed["owned_root_exists"])
 
 
 @unittest.skipUnless(
