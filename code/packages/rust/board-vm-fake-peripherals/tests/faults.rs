@@ -1,0 +1,507 @@
+//! Every fault: inject it, check what the controller sees, check recovery.
+
+mod support;
+
+use board_vm_fake_peripherals::*;
+use support::*;
+
+fn setup<'c>(clock: &'c VirtualClock, faults: FaultPlan) -> FakeBus<'c> {
+    let mut bus = FakeBus::new(clock, BusConfig::default());
+    attach(&mut bus, BME, bme(Environment::default()), faults);
+    bus
+}
+
+fn once(from: u32, kind: FaultKind) -> FaultPlan {
+    FaultPlan::new().with(FaultRule::once(Selector::Any, from, kind))
+}
+
+fn id(bus: &mut FakeBus<'_>) -> Result<[u8; 1], BusError> {
+    read(bus, BME, 0xD0)
+}
+
+#[test]
+fn address_and_arbitration_faults_are_transient() {
+    for (kind, error) in [
+        (FaultKind::AddressNack, BusError::AddressNack),
+        (FaultKind::ArbitrationLost, BusError::ArbitrationLost),
+    ] {
+        let clock = VirtualClock::new();
+        let mut bus = setup(&clock, once(1, kind));
+        assert_eq!(id(&mut bus), Ok([0x60]));
+        assert_eq!(id(&mut bus), Err(error));
+        assert_eq!(id(&mut bus), Ok([0x60]));
+    }
+}
+
+#[test]
+fn data_nack_keeps_the_bytes_before_it() {
+    let clock = VirtualClock::new();
+    let mut bus = setup(&clock, once(0, FaultKind::DataNack { after: 2 }));
+    assert_eq!(
+        bus.i2c_write(1, BME, &[0xF5, 0xA0, 0xF4, 0x24]),
+        Err(BusError::DataNack { index: 2 })
+    );
+    assert_eq!(reg(&mut bus, BME, 0xF5), 0xA0);
+    assert_eq!(reg(&mut bus, BME, 0xF4), 0);
+    write(&mut bus, BME, 0xF4, 0x24);
+    assert_eq!(reg(&mut bus, BME, 0xF4), 0x24);
+}
+
+#[test]
+fn faults_can_pick_a_register() {
+    let clock = VirtualClock::new();
+    let plan = FaultPlan::new().with(FaultRule::once(
+        Selector::Register(0xF7),
+        1,
+        FaultKind::AddressNack,
+    ));
+    let mut bus = setup(&clock, plan);
+    for _ in 0..3 {
+        assert_eq!(id(&mut bus), Ok([0x60]));
+    }
+    assert!(read::<8>(&mut bus, BME, 0xF7).is_ok());
+    assert_eq!(id(&mut bus), Ok([0x60]));
+    assert_eq!(read::<8>(&mut bus, BME, 0xF7), Err(BusError::AddressNack));
+    assert!(read::<8>(&mut bus, BME, 0xF7).is_ok());
+}
+
+#[test]
+fn a_plain_read_matches_the_register_pointer() {
+    let clock = VirtualClock::new();
+    let plan = FaultPlan::new().with(FaultRule::forever(
+        Selector::Register(0xD0),
+        1,
+        FaultKind::AddressNack,
+    ));
+    let mut bus = setup(&clock, plan);
+    bus.i2c_write(1, BME, &[0xD0]).unwrap();
+    assert_eq!(bus.i2c_read(1, BME, &mut [0]), Err(BusError::AddressNack));
+    assert_eq!(bus.i2c_read(1, BME, &mut [0]), Err(BusError::AddressNack));
+}
+
+#[test]
+fn counted_rules_expire() {
+    let clock = VirtualClock::new();
+    let plan = FaultPlan::new().with(FaultRule {
+        select: Selector::Any,
+        from: 1,
+        count: Count::Times(2),
+        kind: FaultKind::AddressNack,
+    });
+    let mut bus = setup(&clock, plan);
+    let seen: [bool; 5] = core::array::from_fn(|_| id(&mut bus).is_ok());
+    assert_eq!(seen, [true, false, false, true, true]);
+}
+
+#[test]
+fn a_stuck_bus_never_answers_until_recovered() {
+    let clock = VirtualClock::new();
+    let kind = FaultKind::StuckBus {
+        release_after_pulses: Some(9),
+    };
+    let mut bus = setup(&clock, once(0, kind));
+    attach(&mut bus, IMU, imu(Motion::default()), FaultPlan::new());
+    assert!(bus
+        .attach(2, BME, bme(Environment::default()), FaultPlan::new())
+        .is_ok());
+    assert_eq!(id(&mut bus), Err(BusError::NoResponse));
+    assert_eq!(read::<1>(&mut bus, IMU, 0x0F), Err(BusError::NoResponse));
+    let mut other = [0];
+    assert_eq!(bus.i2c_write_read(2, BME, &[0xD0], &mut other), Ok(()));
+    assert!(!bus.recover(1, 4));
+    assert_eq!(id(&mut bus), Err(BusError::NoResponse));
+    assert!(bus.recover(1, 5));
+    assert_eq!(id(&mut bus), Ok([0x60]));
+}
+
+#[test]
+fn a_bus_stuck_for_ever_needs_clearing() {
+    let clock = VirtualClock::new();
+    let kind = FaultKind::StuckBus {
+        release_after_pulses: None,
+    };
+    let mut bus = setup(&clock, once(0, kind));
+    assert_eq!(id(&mut bus), Err(BusError::NoResponse));
+    assert!(!bus.recover(1, 255));
+    bus.clear_stuck(1);
+    assert!(bus.recover(1, 0));
+    assert_eq!(id(&mut bus), Ok([0x60]));
+    assert!(!bus.recover(9, 9));
+    bus.clear_stuck(9);
+}
+
+#[test]
+fn clock_stretch_passes_time_or_times_out() {
+    let clock = VirtualClock::new();
+    let kind = FaultKind::ClockStretch { us_per_byte: 500 };
+    let mut bus = setup(&clock, once(1, kind));
+    id(&mut bus).unwrap();
+    let plain = clock.now_us();
+    // Address, register, data: three bytes of 90 us.
+    assert_eq!(plain, 270);
+    assert_eq!(id(&mut bus), Ok([0x60]));
+    assert_eq!(clock.now_us() - plain, 270 + 3 * 500);
+
+    let config = BusConfig {
+        stretch_limit_us: Some(1_000),
+        ..BusConfig::default()
+    };
+    let mut bus = FakeBus::new(&clock, config);
+    let kind = FaultKind::ClockStretch {
+        us_per_byte: 25_000,
+    };
+    attach(&mut bus, BME, bme(Environment::default()), once(0, kind));
+    let before = clock.now_us();
+    assert_eq!(id(&mut bus), Err(BusError::Timeout));
+    assert_eq!(clock.now_us() - before, 1_000);
+    assert_eq!(id(&mut bus), Ok([0x60]));
+}
+
+#[test]
+fn wrong_chip_ids() {
+    for wrong in [0x58, 0x00, 0xFF] {
+        let clock = VirtualClock::new();
+        let mut bus = setup(&clock, once(0, FaultKind::WrongChipId(wrong)));
+        assert_eq!(id(&mut bus), Ok([wrong]));
+        assert_eq!(id(&mut bus), Ok([0x60]));
+    }
+    let clock = VirtualClock::new();
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    attach(
+        &mut bus,
+        IMU,
+        imu(Motion::default()),
+        once(0, FaultKind::WrongChipId(0x69)),
+    );
+    assert_eq!(read(&mut bus, IMU, 0x0F), Ok([0x69]));
+    assert_eq!(read(&mut bus, IMU, 0x0F), Ok([0x6C]));
+}
+
+#[test]
+fn blank_calibration() {
+    for fill in [0x00, 0xFF] {
+        let clock = VirtualClock::new();
+        let plan = FaultPlan::new().with(FaultRule::once(
+            Selector::Register(0x88),
+            0,
+            FaultKind::BlankCalibration(fill),
+        ));
+        let mut bus = setup(&clock, plan);
+        assert_eq!(read(&mut bus, BME, 0x88), Ok([fill; 26]));
+        assert_eq!(read(&mut bus, BME, 0x88), Ok([0x70, 0x6B]));
+    }
+}
+
+#[test]
+fn out_of_range_readings_then_normal() {
+    let extremes = [
+        (Extreme::Low, [0, 0, 0, 0, 0, 0, 0, 0]),
+        (Extreme::High, [255, 255, 240, 255, 255, 240, 255, 255]),
+        (Extreme::NoMeasurement, [128, 0, 0, 128, 0, 0, 128, 0]),
+    ];
+    for (extreme, expected) in extremes {
+        let clock = VirtualClock::new();
+        let plan = FaultPlan::new().with(FaultRule::once(
+            Selector::Register(0xF7),
+            0,
+            FaultKind::OutOfRange(extreme),
+        ));
+        let mut bus = setup(&clock, plan);
+        assert_eq!(measure(&mut bus, &clock), expected);
+        let next = measure(&mut bus, &clock);
+        assert!((decode(&mut bus, next).t_centi - 2500.0).abs() < 2.0);
+    }
+    for (extreme, word) in [
+        (Extreme::Low, i16::MIN),
+        (Extreme::High, i16::MAX),
+        (Extreme::NoMeasurement, 0),
+    ] {
+        let clock = VirtualClock::new();
+        let mut bus = FakeBus::new(&clock, BusConfig::default());
+        let plan = FaultPlan::new().with(FaultRule::once(
+            Selector::Register(0x22),
+            0,
+            FaultKind::OutOfRange(extreme),
+        ));
+        attach(&mut bus, IMU, imu(Motion::default()), plan);
+        bus.i2c_write(1, IMU, &[0x10, 0x40, 0x40]).unwrap();
+        clock.elapse_us(100_000);
+        assert_eq!(imu_burst(&mut bus), [word; 6]);
+        assert!((imu_burst(&mut bus)[5] - 16_393).abs() <= 1);
+    }
+}
+
+#[test]
+fn never_ready_then_ready() {
+    let clock = VirtualClock::new();
+    let plan = FaultPlan::new().with(FaultRule {
+        select: Selector::Register(0xF3),
+        from: 0,
+        count: Count::Times(5),
+        kind: FaultKind::NeverReady,
+    });
+    let mut bus = setup(&clock, plan);
+    for _ in 0..5 {
+        assert_eq!(reg(&mut bus, BME, 0xF3) & 0x08, 0x08);
+        clock.elapse_us(20_000);
+    }
+    assert_eq!(reg(&mut bus, BME, 0xF3), 0);
+
+    // A conversion does not finish while the fault holds.
+    let plan = once(2, FaultKind::NeverReady);
+    let mut bus = setup(&clock, plan);
+    let raw = measure(&mut bus, &clock);
+    assert_eq!(raw[0], 0x80);
+    assert_ne!(read::<8>(&mut bus, BME, 0xF7).unwrap()[3], 0x80);
+
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let plan = once(2, FaultKind::NeverReady);
+    attach(&mut bus, IMU, imu(Motion::default()), plan);
+    write(&mut bus, IMU, 0x10, 0x40);
+    write(&mut bus, IMU, 0x11, 0x00);
+    clock.elapse_us(100_000);
+    assert_eq!(reg(&mut bus, IMU, 0x1E), 0);
+    assert_eq!(reg(&mut bus, IMU, 0x1E) & 1, 1);
+}
+
+#[test]
+fn power_cycle_rule_and_timed_loses_configuration() {
+    let clock = VirtualClock::new();
+    let plan = once(1, FaultKind::PowerCycle).power_cycle_at(50_000);
+    let mut bus = setup(&clock, plan);
+    write(&mut bus, BME, 0xF5, 0xA0);
+    assert_eq!(reg(&mut bus, BME, 0xF5), 0, "config lost");
+    write(&mut bus, BME, 0xF5, 0xA0);
+    assert_eq!(reg(&mut bus, BME, 0xF5), 0xA0, "configured again");
+    clock.elapse_us(60_000);
+    assert_eq!(reg(&mut bus, BME, 0xF5), 0);
+}
+
+#[test]
+fn unplug_and_replug() {
+    let clock = VirtualClock::new();
+    let plan = FaultPlan::new().unplugged(10_000, Some(20_000));
+    let mut bus = setup(&clock, plan);
+    write(&mut bus, BME, 0xF5, 0xA0);
+    clock.elapse_us(10_000);
+    assert_eq!(id(&mut bus), Err(BusError::AddressNack));
+    clock.elapse_us(15_000);
+    assert_eq!(reg(&mut bus, BME, 0xF5), 0, "came back freshly powered");
+    assert_eq!(reg(&mut bus, BME, 0xF3), 0);
+    write(&mut bus, BME, 0xF5, 0xA0);
+    assert_eq!(reg(&mut bus, BME, 0xF5), 0xA0, "only once");
+
+    let mut bus = setup(&clock, FaultPlan::new().unplugged(0, None));
+    assert_eq!(id(&mut bus), Err(BusError::AddressNack));
+    clock.elapse_us(1_000_000_000);
+    assert_eq!(id(&mut bus), Err(BusError::AddressNack));
+}
+
+#[test]
+fn replug_seen_immediately_is_still_starting_up() {
+    let clock = VirtualClock::new();
+    let mut bus = setup(&clock, FaultPlan::new().unplugged(0, Some(5_000)));
+    clock.elapse_us(5_000);
+    assert_eq!(reg(&mut bus, BME, 0xF3), 0x01);
+}
+
+#[test]
+fn board_reset_releases_outputs_and_restarts_board_time() {
+    let clock = VirtualClock::new();
+    let mut bus = setup(&clock, once(1, FaultKind::BoardReset));
+    bus.gpio_write(13, Level::High).unwrap();
+    bus.pwm_write(5, 30_000).unwrap();
+    bus.gpio_write(2, Level::Low).unwrap();
+    bus.release(2, ReleaseReason::Close).unwrap();
+    write(&mut bus, BME, 0xF5, 0xA0);
+    clock.elapse_us(1_000);
+    assert_eq!(id(&mut bus), Err(BusError::BoardReset));
+    assert_eq!(bus.drive(13), PinDrive::Undriven);
+    assert_eq!(bus.drive(5), PinDrive::Undriven);
+    assert_eq!(bus.boots(), 1);
+    assert_eq!(bus.board_now_us(), 0);
+    let released: usize = bus
+        .pin_events()
+        .filter(|e| e.change == PinChange::Release(ReleaseReason::BoardReset))
+        .count();
+    assert_eq!(released, 2, "pin 2 was already released");
+    // The part stayed powered, and the board works again.
+    assert_eq!(reg(&mut bus, BME, 0xF5), 0xA0);
+    bus.gpio_write(13, Level::High).unwrap();
+    assert_eq!(bus.drive(13), PinDrive::High);
+}
+
+#[test]
+fn a_scheduled_reset_happens_between_operations() {
+    let clock = VirtualClock::new();
+    clock.elapse_us(7);
+    let mut bus = setup(&clock, FaultPlan::new());
+    bus.gpio_write(13, Level::High).unwrap();
+    bus.schedule_board_reset(5_000);
+    clock.elapse_us(3_000);
+    assert_eq!(bus.board_now_us(), 3_000);
+    clock.elapse_us(3_000);
+    assert_eq!(bus.drive(13), PinDrive::Undriven);
+    assert_eq!(bus.board_now_us(), clock.now_us() - 5_000);
+    assert_eq!(bus.boots(), 1);
+    let last = bus.pin_events().last().unwrap();
+    assert_eq!(
+        (last.at_us, last.change),
+        (5_000, PinChange::Release(ReleaseReason::BoardReset))
+    );
+}
+
+#[test]
+fn pin_faults_and_recovery() {
+    for (kind, error) in [
+        (FaultKind::AddressNack, BusError::PinFault),
+        (FaultKind::DataNack { after: 0 }, BusError::PinFault),
+        (FaultKind::ArbitrationLost, BusError::PinFault),
+        (
+            FaultKind::StuckBus {
+                release_after_pulses: None,
+            },
+            BusError::NoResponse,
+        ),
+        (FaultKind::BoardReset, BusError::BoardReset),
+    ] {
+        let clock = VirtualClock::new();
+        let mut bus = FakeBus::new(&clock, BusConfig::default());
+        bus.set_pin_faults(9, once(0, kind)).unwrap();
+        assert_eq!(bus.pwm_write(9, 100), Err(error));
+        assert_eq!(bus.drive(9), PinDrive::Undriven);
+        assert_eq!(bus.pwm_write(9, 100), Ok(()));
+    }
+    // Faults that describe part contents do nothing to a pin.
+    let clock = VirtualClock::new();
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    bus.set_pin_faults(9, once(0, FaultKind::NeverReady))
+        .unwrap();
+    assert_eq!(bus.gpio_write(9, Level::High), Ok(()));
+}
+
+#[test]
+fn bad_addresses_buses_and_pins() {
+    let clock = VirtualClock::new();
+    let mut bus = setup(&clock, FaultPlan::new());
+    assert_eq!(bus.i2c_write(1, 0x10, &[0]), Err(BusError::AddressNack));
+    assert_eq!(
+        bus.i2c_write(BUSES as u8, BME, &[0]),
+        Err(BusError::NoSuchBus)
+    );
+    assert!(bus.part_mut(1, BME).is_some());
+    assert!(bus.part_mut(1, 0x10).is_none());
+    let refused = |bus: &mut FakeBus<'_>, b, a| {
+        bus.attach(b, a, bme(Environment::default()), FaultPlan::new())
+            .unwrap_err()
+    };
+    assert_eq!(refused(&mut bus, 1, BME), AttachError::AddressInUse);
+    assert_eq!(refused(&mut bus, BUSES as u8, 0x10), AttachError::NoSuchBus);
+    assert_eq!(refused(&mut bus, 0, 0x80), AttachError::BadAddress);
+    for a in 1..MAX_PARTS as u8 {
+        attach(&mut bus, a, bme(Environment::default()), FaultPlan::new());
+    }
+    assert_eq!(refused(&mut bus, 0, 0x20), AttachError::Full);
+    assert_eq!(AttachError::Full.to_string(), "Full");
+    assert_eq!(BusError::NoResponse.to_string(), "NoResponse");
+    let pin = PINS as u16;
+    assert_eq!(bus.gpio_write(pin, Level::Low), Err(BusError::NoSuchPin));
+    assert_eq!(bus.gpio_read(pin, Pull::Up), Err(BusError::NoSuchPin));
+    assert_eq!(bus.adc_sample(pin), Err(BusError::NoSuchPin));
+    assert_eq!(
+        bus.release(pin, ReleaseReason::Stop),
+        Err(BusError::NoSuchPin)
+    );
+    assert_eq!(
+        bus.set_pin_faults(pin, FaultPlan::new()),
+        Err(BusError::NoSuchPin)
+    );
+    let button = Input::Button(Button::to_ground(0));
+    assert_eq!(
+        bus.connect(pin, button, FaultPlan::new()),
+        Err(BusError::NoSuchPin)
+    );
+    assert_eq!(bus.drive(pin), PinDrive::Undriven);
+    assert!(!bus.pin_present(pin));
+}
+
+#[test]
+#[should_panic(expected = "FaultPlan is full")]
+fn a_full_plan_refuses_more_rules() {
+    let rule = FaultRule::once(Selector::Any, 0, FaultKind::AddressNack);
+    let mut plan = FaultPlan::new();
+    for _ in 0..=MAX_RULES {
+        plan = plan.with(rule);
+    }
+}
+
+/// A property test: random fault plans and random traffic never panic, give
+/// the same results twice, and the part answers once the faults are over.
+#[test]
+fn random_traffic_is_deterministic_and_recovers() {
+    let run = |seed: u64| {
+        let draw = |stream, i, n: u64| noise(seed, stream, i) % n;
+        let mut plan = FaultPlan::new();
+        for i in 0..MAX_RULES as u64 {
+            let kind = match draw(1, i, 9) {
+                0 => FaultKind::AddressNack,
+                1 => FaultKind::DataNack {
+                    after: draw(2, i, 3) as u8,
+                },
+                2 => FaultKind::ArbitrationLost,
+                3 => FaultKind::StuckBus {
+                    release_after_pulses: Some(1),
+                },
+                4 => FaultKind::ClockStretch {
+                    us_per_byte: draw(2, i, 100) as u32,
+                },
+                5 => FaultKind::OutOfRange(Extreme::High),
+                6 => FaultKind::PowerCycle,
+                7 => FaultKind::NeverReady,
+                _ => FaultKind::BoardReset,
+            };
+            plan = plan.with(FaultRule::once(Selector::Any, draw(3, i, 40) as u32, kind));
+        }
+        let clock = VirtualClock::new();
+        let mut bus = FakeBus::new(&clock, BusConfig::default());
+        let address = if seed & 1 == 0 { BME } else { IMU };
+        let part = if seed & 1 == 0 {
+            bme(Environment::default())
+        } else {
+            imu(Motion::default())
+        };
+        attach(&mut bus, address, part, plan);
+        let mut digest = 0u64;
+        for step in 0..100u64 {
+            let bytes = [draw(4, step, 256) as u8, draw(5, step, 256) as u8];
+            let mut into = [0u8; 8];
+            let n = draw(6, step, 9) as usize;
+            let result = bus.i2c_write_read(
+                1,
+                address,
+                &bytes[..draw(7, step, 3) as usize],
+                &mut into[..n],
+            );
+            if result == Err(BusError::NoResponse) {
+                assert!(bus.recover(1, 9));
+            }
+            digest = noise(digest, u64::from(result.is_ok()), u64::from_le_bytes(into));
+            clock.elapse_us(draw(8, step, 20_000));
+        }
+        // Past every rule: a full recovery.
+        for _ in 0..40 {
+            let _ = bus.i2c_write(1, address, &[0]);
+        }
+        bus.clear_stuck(1);
+        let id_register = if seed & 1 == 0 { 0xD0 } else { 0x0F };
+        let mut id = [0];
+        bus.i2c_write_read(1, address, &[id_register], &mut id)
+            .unwrap();
+        (digest, id, clock.now_us())
+    };
+    for seed in 0..300 {
+        let (digest, id, now) = run(seed);
+        assert_eq!(run(seed), (digest, id, now));
+        assert!(id == [0x60] || id == [0x6C]);
+    }
+}
