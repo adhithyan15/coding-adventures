@@ -98,12 +98,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-
-import tomllib
 
 # The runner starts scripts with ``-I``, which leaves this directory off the
 # path; the toolchain installer is shared with the lockfile check, not copied.
@@ -947,6 +946,8 @@ def select_crates(
     A crate is checked for its own files only.  The analyzer reads nothing
     outside the crate's directory (CI-S18, "What can change a finding"), so a
     change to a dependency or a dependent cannot change its findings.
+    Manifest or resolution inputs can change which crates belong to the gate.
+    Other edits do not take on inherited drift in crates they leave alone.
     """
 
     for path in changed:
@@ -956,7 +957,8 @@ def select_crates(
     chosen = {c for c in gated if any(path.startswith(c + "/") for path in changed)}
     # A data file that changed or went away: check its crate, gated or not.
     chosen |= {c for c in map(changed_data_crate, changed) if c is not None}
-    chosen |= drift
+    if redirected or any(path.rsplit("/", 1)[-1] == "Cargo.toml" for path in changed):
+        chosen |= drift
     if not all(_CRATE_DIR.fullmatch(c) for c in chosen):
         return "full", []  # a name we will not print: check everything instead
     if redirected:
@@ -1562,9 +1564,10 @@ def main(
             reached = set(baseline.crates) & set(manifests)
         listed, harness = crate_set(manifests, set(baseline.excluded), reached)
         check_configs(root, {*listed, *harness})
-        if only is not None:
-            # Whatever disagrees with the data is checked too, asked or not.
-            only = only | (set(listed) ^ set(baseline.crates))
+        if args.setcheck:
+            # Resolution can discover membership changes beyond the requested
+            # crates. Ordinary scoped checks keep the selector's crate list.
+            only = asked | (set(listed) ^ set(baseline.crates))
         with tempfile.TemporaryDirectory(prefix="mosaic-capability-") as target:
             if args.analyzer or only == set():
                 binary = args.analyzer.resolve() if args.analyzer else None  # nothing to analyse
