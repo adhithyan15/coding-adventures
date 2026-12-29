@@ -23,6 +23,7 @@ code/specs/data/medical-shorthand/layout_repair/CHANGELOG.d/_meta.md whitespace=
 # Markdown document shards retain the inter-section separator at EOF so their
 # ordered concatenation remains byte-identical to the authored monolith.
 code/learning/human-languages/BACKLOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/graph/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/hindi/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/*/chief-of-staff-*/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md whitespace=-blank-at-eof

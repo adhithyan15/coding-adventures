@@ -123,6 +123,14 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // Package format policy before DT00H; this compact changelog is not a
+    // measured contention-ranking claim.
+    path: "code/packages/typescript/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     path: "code/packages/rust/board-vm-client/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
