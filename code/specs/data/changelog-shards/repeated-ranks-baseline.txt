@@ -51,6 +51,7 @@ code/programs/go/build-tool/CHANGELOG.d
 code/programs/go/kiln/CHANGELOG.d
 code/programs/mosaic/engram-app/CHANGELOG.d
 code/programs/typescript/language-ladder/CHANGELOG.d
+code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d
 code/sites/blog/CHANGELOG.d
 code/sites/products/CHANGELOG.d
 code/specs/data/adj-facts-stdlib/CHANGELOG.d

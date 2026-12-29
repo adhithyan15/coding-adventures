@@ -125,6 +125,13 @@ generated Warrant capability interface exists for Python scripts yet.
 - **Concurrent same-rank race.** Two pull requests that each add the same rank
   to one directory pass separately. The second to merge turns main red;
   renumber one shard.
+- **No renumbering in append-only directories.** A directory listed in
+  `doc_shard_globs` in `.github/workflows/human-languages-books.yml` rejects a
+  renamed shard as a deletion, so a same-rank race already on main cannot be
+  fixed by renumbering there. The directory stays in
+  `repeated-ranks-baseline.txt` until a rank-reassignment rule exists.
+  `web-app-scaffold-generator` is listed for this reason. Defining that rule is
+  a follow-up to #22916.
 - **Per-directory granularity.** A directory listed for R2 may gain further
   repeated ranks. Listing individual ranks would close this.
 - **Unranked names.** A shard such as `0.1.0.md` cannot collide, so R2 does not
