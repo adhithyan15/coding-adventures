@@ -1682,6 +1682,35 @@ and it is the only kind of driver code a language package contains. It uses
 the same Rust transaction builder as the built-in drivers, so its modules
 are byte-identical across languages too.
 
+**As built (D1).** `rust/board-vm-drivers`. Where it differs from the text
+above, or fixes a choice the text left open:
+
+- **A poll is two I²C transfers a try** (`i2c.write_u8` of the register, then
+  `i2c.read_u8`), because the VM cannot take a byte out of a `bytes` value.
+  The builder therefore plans 61 ms a try, not 31. Without a repeated start
+  another controller could move the register pointer between the two.
+- **A transaction carries no bus or address.** The grant supplies them, so a
+  driver cannot name a part it was not given.
+- A driver's `open` ends in its own `Opened` step, not `Done(Reading)`.
+- A module that gives up returns the step's index as a `u8`.
+- **LSM6DSOX `open`** resets the part (`SW_RESET`, 2 ms) before writing
+  `CTRL3_C` = 0x44, `CTRL1_XL` and `CTRL2_G`, then sleeps 100 ms for the
+  first samples.
+- **A vanished part.** A BME280 data block that is all 0xFF, or has a set bit
+  in the low half of 0xF9 or 0xFC, is `malformed_reading`. An LSM6DSOX block
+  is `malformed_reading` only if every byte is 0xFF, and `not_ready` if every
+  byte is 0x00; a part that goes away partway through that read is not
+  detected. `not_ready` is not among `lsm6dsox` `read`'s errors in
+  `api.json`.
+- A BME280 that lost power has `ctrl_hum` back at 0: reads are `not_ready`
+  until it is opened again.
+- **Module sizes** (cap 248): BME280 30, 92, 30, 40 (`open`) and 92 (`read`);
+  LSM6DSOX 30, 72 (`open`) and 96 (`read`).
+- `code/fixtures/board-vm/devices/d1_transcripts.json` holds D1's conformance
+  transcripts.
+- Not in D1: `scan`, the `level` and `sample` results and the pin devices
+  (D2), retry, and `admit` (I1).
+
 ## 9. Work breakdown
 
 **This breakdown is the plan, not a suggestion**: drivers are D1 and D2a–c,
@@ -1780,7 +1809,11 @@ unsigned step would **wrap silently into a believable pressure**. So:
 - **`open` checks the calibration block, and `calibration` is raised only
   there.** It is `calibration` when a value does not fit its register, when
   the block is blank (every byte 0x00, or every byte 0xFF), or when `dig_P1`
-  is 0, which makes the pressure divisor zero for every reading. A driver
+  is 0, which makes the pressure divisor zero for every reading. **Each of the
+  two calibration reads (0x88 and 0xE1) is a block of its own** and is checked
+  for blankness on its own: a part that loses power between them answers
+  zeros for the second while it starts up, and with a good first block every
+  later humidity would be 0 with no error. A driver
   that is handed a calibration instead of reading one makes the same check
   first.
 - **After every operation of a `read`, the value must fit the type the data
