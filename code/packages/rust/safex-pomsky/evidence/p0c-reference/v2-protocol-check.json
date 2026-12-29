@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "status": "PASS_OFFLINE_PROTOCOL_CONTROLS",
+  "executed_v1_sha256": "ab0eb542d59afac8fb05d4834adf776b501a1c1214036714faeb3d482b9bcd1a",
+  "v2_sha256": "76a218e36ef0d2ba88156c0686b9a8cce496b2090399c5d5d55705042fdac4c1",
+  "check_sha256": "6f595fab4fbf6501a08f816d4b4214bd47c822e1e84e1ea22d316931f7bf954c",
+  "actual_frozen_refusals_replayed": 3,
+  "invalid_cases_rejected": [
+    "oom",
+    "system-failure",
+    "engine-failure",
+    "positive-api",
+    "positive-handle",
+    "negative-handle",
+    "no-diagnostics",
+    "empty-array",
+    "wrong-root",
+    "malformed-json",
+    "missing-field",
+    "wrong-field",
+    "empty-message",
+    "duplicate-key"
+  ],
+  "original_observations_unchanged": true,
+  "frozen_artifacts_sha256": {
+    "rosie-independent-cases.json": "5bc2cbd8a03ba7a4200dc78a1c06196876b44a02c7f3e33a4e5b14961921729b",
+    "pomsky-independent-cases.json": "6b9cc80027f764f53e7b16a948bc268f335db2b31a727d0f7cb1122308505dc0",
+    "rosie-observations.json": "8760165c6fbafc67138cea993550fd29d89509cdc78ffa265248d2d997ad1498",
+    "pomsky-observations.json": "f14a7e5789cfcf8c4a51e84a0c6246d063368a50c524828f84d94ed3707b7d41",
+    "refusal-observations.json": "fc1f714051189cb1fe82fb9bb293e328fa5245ecccf00c99fc521a001853d6ff"
+  },
+  "scope": "Owned pure validator controls and replay of existing bytes. No native reference processes run; frozen observations stay bound to executed v1. V2 is forward collector source, not the producer of those observations."
+}

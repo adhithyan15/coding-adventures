@@ -1,0 +1,357 @@
+{
+  "parent": 24005,
+  "head": "0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051",
+  "state": "closed",
+  "merged": true,
+  "merged_at": "2026-12-28T14:11:50Z",
+  "merge_commit_sha": "fa431679d9f2fc74e55830536dfdc846be747ad2",
+  "checks": [
+    {
+      "id": 161785512082,
+      "name": "CI gate",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161785512082"
+    },
+    {
+      "id": 161666522827,
+      "name": "Mosaic Linux runtime acceptance",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666522827"
+    },
+    {
+      "id": 161666522752,
+      "name": "Swift embedded-grammar regeneration check",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666522752"
+    },
+    {
+      "id": 161666522697,
+      "name": "Kiln sandbox (linux/amd64, ${{ matrix.os }})",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666522697"
+    },
+    {
+      "id": 161666522651,
+      "name": "Forme release (${{ matrix.host }})",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666522651"
+    },
+    {
+      "id": 161666522497,
+      "name": "Forme release verdict",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666522497"
+    },
+    {
+      "id": 161666522358,
+      "name": "Unicode 17 generated Perl conformance",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666522358"
+    },
+    {
+      "id": 161666522342,
+      "name": "Unicode 17 generated Swift conformance",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666522342"
+    },
+    {
+      "id": 161666522133,
+      "name": "Unicode 17 generated Dart conformance",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666522133"
+    },
+    {
+      "id": 161666522043,
+      "name": "PHY00/PHY01 fixture consumers",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666522043"
+    },
+    {
+      "id": 161666521724,
+      "name": "Go build-tool resolver (${{ matrix.runner }})",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666521724"
+    },
+    {
+      "id": 161666521578,
+      "name": "Unicode 17 generated Haskell conformance",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666521578"
+    },
+    {
+      "id": 161666521447,
+      "name": "Unicode 17 generated Lua conformance",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666521447"
+    },
+    {
+      "id": 161666521398,
+      "name": "Unicode 17 generated Elixir conformance",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666521398"
+    },
+    {
+      "id": 161666521363,
+      "name": "Bounded neural Warrant models",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666521363"
+    },
+    {
+      "id": 161666521276,
+      "name": "Flutter platform library (${{ matrix.os }})",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666521276"
+    },
+    {
+      "id": 161666521046,
+      "name": "OCaml capability gate",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666521046"
+    },
+    {
+      "id": 161666519521,
+      "name": "Kiln pilot (ubuntu-latest) / gate (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519521"
+    },
+    {
+      "id": 161666519519,
+      "name": "Kiln pilot (windows-2025) / gate (windows-2025)",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519519"
+    },
+    {
+      "id": 161666519481,
+      "name": "neural-framework-conformance / native-training-and-checkpoint-exchange",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519481"
+    },
+    {
+      "id": 161666519354,
+      "name": "SafeX Rust full qualification",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519354"
+    },
+    {
+      "id": 161666519258,
+      "name": "Reconciled Rust compiled-grammar regeneration check",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519258"
+    },
+    {
+      "id": 161666519249,
+      "name": "Ruby compiled-grammar regeneration check",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519249"
+    },
+    {
+      "id": 161666519203,
+      "name": "build (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519203"
+    },
+    {
+      "id": 161666519202,
+      "name": "build (windows-2025)",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519202"
+    },
+    {
+      "id": 161666519196,
+      "name": "Mosaic compiled-grammar regeneration check",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519196"
+    },
+    {
+      "id": 161666519177,
+      "name": "D18P channel conformance",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519177"
+    },
+    {
+      "id": 161666519173,
+      "name": "D18F message conformance",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519173"
+    },
+    {
+      "id": 161666519152,
+      "name": "D18T durable epoch-activation conformance",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666519152"
+    },
+    {
+      "id": 161666518787,
+      "name": "D18Q channel-key grant conformance",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666518787"
+    },
+    {
+      "id": 161666518776,
+      "name": "ADJ and build-tool consumers",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666518776"
+    },
+    {
+      "id": 161666518727,
+      "name": "Repo-wide metadata contracts",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161666518727"
+    },
+    {
+      "id": 161612996164,
+      "name": "deploy",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202636,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176450/job/161612996164"
+    },
+    {
+      "id": 161608436331,
+      "name": "Publish books to Pages and Releases",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202998,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176589/job/161608436331"
+    },
+    {
+      "id": 161608434815,
+      "name": "Python shard boundary (windows-latest)",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202998,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176589/job/161608434815"
+    },
+    {
+      "id": 161608434783,
+      "name": "Check book publication ancestry and release integrity",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202998,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176589/job/161608434783"
+    },
+    {
+      "id": 161608434046,
+      "name": "Build all human-language books",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202998,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176589/job/161608434046"
+    },
+    {
+      "id": 161608434030,
+      "name": "Compile driver Bash compatibility (${{ matrix.os }})",
+      "status": "completed",
+      "conclusion": "skipped",
+      "check_suite_id": 141269202998,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176589/job/161608434030"
+    },
+    {
+      "id": 161608432595,
+      "name": "Human Languages Books gate",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202998,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176589/job/161608432595"
+    },
+    {
+      "id": 161566660773,
+      "name": "detect",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202792,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176506/job/161566660773"
+    },
+    {
+      "id": 161566660547,
+      "name": "Detect human-language book changes",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202998,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176589/job/161566660547"
+    },
+    {
+      "id": 161566660349,
+      "name": "Stdlib contracts + native ADJ fixture replay",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202707,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176468/job/161566660349"
+    },
+    {
+      "id": 161566659771,
+      "name": "build",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 141269202636,
+      "html_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/52246176450/job/161566659771"
+    }
+  ],
+  "combined_status": "pending",
+  "statuses": [],
+  "scope": "Current-head latest leaf observations only; workflow presence or successful leaves never establish actual merge."
+}

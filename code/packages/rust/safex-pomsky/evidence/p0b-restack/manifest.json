@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "scope": "Finite source-preserving P0b squash-restack and affected qualification evidence; not full transitive certification or a performance/coverage rerun.",
+  "parent_pr": 23982,
+  "parent_head": "436322b452b90de31dd6b2986a87673e4eb88622",
+  "parent_squash": "56ca5cb462cc0b6088956e8dd073dc5eb340ac0d",
+  "pinned_main": "56ca5cb462cc0b6088956e8dd073dc5eb340ac0d",
+  "source_commit": "b380d23c41ce5d731ce4d3d217e387784ac7ad37",
+  "source_tree": "b9abab9c5535b965baa48039bb377eabface7b22",
+  "environment": {
+    "CARGO_TARGET_DIR": "/workspace/safex-work/target-pomsky-p0c",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 2894,
+      "sha256": "5dd38880455e5c7c6edcb826d2e6c5c1fba670d5cc0af7d76a0cde1d2e89400c"
+    },
+    {
+      "path": "build.log.txt.gz",
+      "bytes": 1305,
+      "sha256": "a3875d8696bec105b92c53da1788cb8d618c46921bd30ba66d3de6ce7c7a30f7"
+    },
+    {
+      "path": "child-after.diff.gz",
+      "bytes": 68259,
+      "sha256": "0790a4a00b5e4f7f6a50637bcd2794232e0669a32ae7ae74055816a83f594ec6"
+    },
+    {
+      "path": "child-before.diff.gz",
+      "bytes": 68260,
+      "sha256": "3975b14f94244a68d1b1238a7f4e413448b1b1352d32411c88f1da496630267e"
+    },
+    {
+      "path": "ci-s17.log.txt.gz",
+      "bytes": 73,
+      "sha256": "6a3e611072978ec0254e00974fcfa51b73e09598db52862adb915d8d75043e65"
+    },
+    {
+      "path": "clippy.log.txt.gz",
+      "bytes": 175,
+      "sha256": "43122a4f801a791796ff457fad069eb116ccc174ee85d1297855523842a5514e"
+    },
+    {
+      "path": "dependencies.log.txt.gz",
+      "bytes": 121,
+      "sha256": "ad5cb8fad662ee6653c3c4d0c90ab62be206151bf1a63406c2e797f8f9e4ce03"
+    },
+    {
+      "path": "fmt.log.txt.gz",
+      "bytes": 20,
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec"
+    },
+    {
+      "path": "held-profile-after-build.json",
+      "bytes": 1450,
+      "sha256": "e77e3a7d0a09c1f1f7b7f97ebfb2d4674b5eb76ecce7826c6e7d8d89f0be573c"
+    },
+    {
+      "path": "held-profile-before-build.json",
+      "bytes": 1451,
+      "sha256": "2344e76a41a4d5b64f8c981006bc2e9330ab06dd8e1bf2ab78badc0d16aeb977"
+    },
+    {
+      "path": "historical-coverage-relocation.json",
+      "bytes": 1079,
+      "sha256": "3ffc764e09928ec94323d1288bef5f76a18bca0b92ae26606833b9b9cae43f4b"
+    },
+    {
+      "path": "lessons.log.txt.gz",
+      "bytes": 55,
+      "sha256": "92b048e0d5df121768efa8900fcf619ba27de147e9c51c2d6eb86cde3bfc3696"
+    },
+    {
+      "path": "monkey.log.txt.gz",
+      "bytes": 94,
+      "sha256": "ae794ea33739d4727ca0dd16dc77e449fe8fc71de3e4921af03dfcdeb202de0e"
+    },
+    {
+      "path": "restack-proof.json",
+      "bytes": 1051,
+      "sha256": "4836e9bb8d24a01f0c77c10695789b1265b23deb8071a7587789be2e2f2583c7"
+    },
+    {
+      "path": "restack.log.txt.gz",
+      "bytes": 815,
+      "sha256": "5d461fc7c91bab0d7703dcb59564f4e771b93f5c1b6749dbfdc86305af35d9c2"
+    },
+    {
+      "path": "shipping-lib.log.txt.gz",
+      "bytes": 256,
+      "sha256": "0d9fa2b0fb801b83d2a5ccca80693e457f5ae38ed2bf8752b747b274e8ab7dcc"
+    },
+    {
+      "path": "source-preservation.json",
+      "bytes": 1281,
+      "sha256": "e26261cd3f2dc441e696ee6e0941446692cfd134a0079d939402b7fc12eaed11"
+    }
+  ]
+}
