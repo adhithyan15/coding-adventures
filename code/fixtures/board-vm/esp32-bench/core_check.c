@@ -22,12 +22,17 @@
 #include "bench_port.h"
 #include "bvm_native.h"
 
+#ifdef BVM_CHECK_SPLIT
+extern bvm_native_result_t bench_workload(void);
+#endif
+
 static unsigned char input[4096];
 static size_t input_len, input_pos;
 static uint32_t cycles, millis, pin_reads;
 
 uint32_t port_cycles(void) { return cycles += 7u; }
 uint32_t port_cpu_hz(void) { return 1000000u; }
+uint32_t port_core(void) { return 1u; }
 uint32_t port_flash_hz(void) { return 80000000u; }
 const char *port_flash_mode(void) { return "qio"; }
 
@@ -79,12 +84,39 @@ const char *bench_interp_mode_name(void) { return "mpy"; }
 const char *bench_interp_workload_name(void) { return "toggle"; }
 #endif
 
+#ifdef BVM_BENCH_HOSTED
+/* A hosted glue's facts, as a runtime's host file would supply them. */
+static size_t copy_text(char *buf, size_t cap, const char *text) {
+  size_t n = strlen(text);
+  if (n > cap) n = cap;
+  memcpy(buf, text, n);
+  return n;
+}
+size_t bench_hosted_boot_info(char *buf, size_t cap) {
+  return copy_text(buf, cap, " int_bits=64");
+}
+size_t bench_hosted_run_facts(char *buf, size_t cap) {
+  return copy_text(buf, cap, " load_cycles=1234");
+}
+#endif
+
 int main(void) {
   input_len = fread(input, 1, sizeof input, stdin);
   bench_core_setup();
   /* Every loop consumes at least one byte, so this ends. */
   while (input_pos < input_len) {
+#ifdef BVM_CHECK_SPLIT
+    /* The language drives, as AtomVM's Erlang loop does (bench_core.h). */
+    uint32_t n = bench_core_poll();
+    for (uint32_t i = 0; i < n; i++) {
+      bench_trial_begin();
+      bvm_native_result_t r = bench_workload();
+      bench_trial_end(r.status, r.kind, r.value);
+    }
+    if (n) bench_core_done();
+#else
     bench_core_loop();
+#endif
 #if BVM_BENCH_MODE == BVM_MODE_INTERP
     if (bench_core_exit_requested()) {
       fputs("<exit>", stdout);

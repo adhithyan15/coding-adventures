@@ -171,6 +171,13 @@ pub extern "C" fn port_cpu_hz() -> u32 {
     unsafe { CPU_HZ }
 }
 
+/// The core running this code, from SIO's CPUID (0 or 1).
+#[no_mangle]
+pub extern "C" fn port_core() -> u32 {
+    // SAFETY: a read of a register that exists on every RP2040.
+    unsafe { (*pac::SIO::ptr()).cpuid().read().bits() }
+}
+
 /// The flash clock and width, read from the SSI (core/bench_port.h).
 #[no_mangle]
 pub extern "C" fn port_flash_hz() -> u32 {
@@ -338,6 +345,18 @@ pub unsafe extern "C" fn port_info(buf: *mut u8, cap: usize) -> usize {
         buf: core::slice::from_raw_parts_mut(buf, cap),
         len: 0,
     };
+    // The XIP controller's three registers that decide how flash is read
+    // (BVM21a, "Flash clock and read mode"): the baud divider and the two
+    // read-format registers. They, not the second stage's bytes, are what
+    // two Pico images must agree on.
+    let ssi = &*pac::XIP_SSI::ptr();
+    let _ = write!(
+        out,
+        " ssi_baudr={} ssi_ctrlr0={} ssi_spi_ctrlr0={}",
+        ssi.baudr().read().bits(),
+        ssi.ctrlr0().read().bits(),
+        ssi.spi_ctrlr0().read().bits()
+    );
     let _ = write!(
         out,
         " chip=RP2040 chip_id={chip_id:08x} rom_version={} sdk=rp2040-hal-0.10",

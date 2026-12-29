@@ -60,6 +60,7 @@ uint32_t port_cycles(void) {
   return count;
 }
 uint32_t port_cpu_hz(void) { return (uint32_t)esp_clk_cpu_freq(); }
+uint32_t port_core(void) { return (uint32_t)xPortGetCoreID(); }
 
 /* mode: 0 input, 1 output, 2 input with pull-up, 3 input with pull-down,
    as Arduino's pinMode configures them.

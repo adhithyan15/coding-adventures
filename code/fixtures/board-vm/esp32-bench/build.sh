@@ -171,6 +171,7 @@ cat > "$stage/bench_config.h" <<CFG
 #define BENCH_BOARD "$board"
 #define BENCH_BAUD $baud
 #define BVM_BENCH_EXTRA_FEATURES_NAME "$extra_features"
+$([[ "$mode" == hosted ]] && echo '#define BVM_BENCH_HOSTED 1')
 $([[ "$w0" == 1 ]] && echo '#define BVM_BENCH_W0 1')
 #endif
 CFG
