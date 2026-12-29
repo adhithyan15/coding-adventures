@@ -118,7 +118,17 @@ impl<M> FakeHal<M> {
     }
 
     /// Plan a failure of the next `times` calls of `method`.
+    ///
+    /// Panics if `method` is not one that can fail ([`FALLIBLE`]): a
+    /// misspelt name would otherwise never fire, and the test would pass
+    /// having injected nothing. For the same reason, dropping a fake with a
+    /// planned failure still unused panics.
     pub fn fail(&mut self, fault: Fault) {
+        assert!(
+            FALLIBLE.contains(&fault.method),
+            "no method `{}` can be made to fail",
+            fault.method
+        );
         self.faults.push(fault);
     }
 
@@ -136,6 +146,18 @@ impl<M> FakeHal<M> {
             .find(|fault| fault.method == method && fault.times > 0)?;
         fault.times -= 1;
         Some(*fault)
+    }
+}
+
+/// Every planned fault must have fired. Not checked while already panicking,
+/// which would abort and hide the first failure.
+impl<M> Drop for FakeHal<M> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        let unused: Vec<&Fault> = self.faults.iter().filter(|f| f.times > 0).collect();
+        assert!(unused.is_empty(), "planned faults never fired: {unused:?}");
     }
 }
 
@@ -170,12 +192,18 @@ impl<M> core::ops::DerefMut for FakeHal<M> {
 /// methods that answer a `Result`, so the two cannot drift apart.
 macro_rules! board_methods {
     ($(fn $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
+        /// The methods a [`Fault`] can name: those that answer a `Result`.
+        pub const FALLIBLE: &[&str] = &[$(stringify!($name)),*];
+
         /// What a test's board does. Write only what the test cares about:
         /// every method not written answers as [`BareHal`] does.
         pub trait HalModel {
             /// `BoardHal::PIN_COUNT`.
             const PIN_COUNT: u16 = 256;
 
+            /// The abilities the fake starts with. Read **once**, when the
+            /// fake is built: a test that changes abilities afterwards must
+            /// set [`FakeHal::capabilities`], not anything this reads.
             fn initial_capabilities(&self) -> CapabilitySet {
                 CapabilitySet::blink_mvp()
             }

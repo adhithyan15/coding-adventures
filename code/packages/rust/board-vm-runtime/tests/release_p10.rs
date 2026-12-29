@@ -852,7 +852,7 @@ fn sweep_on(code: &[u8], label: &str, board: fn() -> PinHal) -> usize {
                     let ctx = format!("{label} {end:?} budget {budget} call {at} {failure:?}");
                     let mut vm = Vm::new(FakeHal::from_model(PinHalModel {
                         fail_at: Some((at, failure)),
-                        ..board().model
+                        ..std::mem::take(&mut board().model)
                     }));
                     check(&mut vm, code, budget, end, &ctx);
                     cases += 1;

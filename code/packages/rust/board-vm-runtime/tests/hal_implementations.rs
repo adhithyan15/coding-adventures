@@ -13,7 +13,7 @@
 //!   source text --strip comments, strings--> tokens --find--> offences
 //!       an offence is:  impl ... BoardHal (<..>)? for X      (an implementation)
 //!                       BoardHal as Other                    (hides later ones)
-//!                       name!(.., BoardHal, ..)              (a macro may write one)
+//!                       name!(.. BoardHal ..)                 (a macro may write one)
 //! ```
 //!
 //! It is a lexical scan, not a compiler: a macro that builds the trait's name
@@ -28,7 +28,7 @@ use board_vm_runtime as hal_runtime;
 use board_vm_runtime::{BoardHal, HalError, Level};
 #[path = "support/fake_hal.rs"]
 mod fake_hal;
-use fake_hal::{FakeHal, Fault, HalModel};
+use fake_hal::{FakeHal, Fault, HalModel, FALLIBLE};
 
 /// Every file that may implement `BoardHal`, and how many times.
 const ALLOWED: &[(&str, usize)] = &[
@@ -52,7 +52,7 @@ const ALLOWED: &[(&str, usize)] = &[
 
 /// BVM22a's design proof defines a `BoardHal` trait of its own. It does not
 /// implement the runtime's, and step 3.2 deletes it.
-const OWN_TRAIT: &str = "fixtures/board-vm/bvm22-image-poc";
+const OWN_TRAIT: &str = "fixtures/board-vm/bvm22-image-poc/";
 
 /// Blank out comments, string literals and character literals, keeping
 /// everything else, so that only code can match.
@@ -198,11 +198,15 @@ fn offences(source: &str) -> usize {
                 let implementation = is(j, "for") && after_impl;
                 // `<H as BoardHal>` is a path; `BoardHal as X` is a rename.
                 let renamed = is(i + 1, "as");
-                // Handed to a macro as an argument. A path into the trait
-                // (`BoardHal::now_ms`) or a `<H as BoardHal>` is only a use.
+                // Anywhere inside a macro invocation the macro may turn the
+                // name into an `impl`, whatever surrounds it. Only a path
+                // into the trait (`BoardHal::now_ms`), `<H as BoardHal>` and
+                // a last generic argument (`BoardHal>`) are plainly uses.
+                let path = is(i + 1, ":") && is(i + 2, ":");
                 let argument = groups.last().copied().unwrap_or(false)
                     && !(i >= 1 && is(i - 1, "as"))
-                    && [",", ")", "]", "}"].iter().any(|s| is(i + 1, s));
+                    && !path
+                    && !is(i + 1, ">");
                 found += usize::from(implementation || renamed || argument);
             }
             _ => {}
@@ -301,6 +305,9 @@ fn the_scan_finds_a_new_implementation() {
         "impl<B: Backend> board_vm_runtime::BoardHal\n    for Extra<B> where B: Copy {}",
         "use board_vm_runtime::BoardHal as Hal; impl Hal for Extra {}",
         "backend!(board_vm_runtime::BoardHal, Extra);",
+        "hal_impl!(BoardHal for Extra { });",
+        "m!{ BoardHal; Extra }",
+        "m!(Extra => board_vm_runtime::BoardHal { .. });",
         "macro_rules! m { ($n:ident) => { impl BoardHal for $n {} } }",
         "let q = '\"'; impl BoardHal for Extra {}",
     ] {
@@ -410,4 +417,33 @@ fn the_shared_fake_records_every_call_and_fails_where_told() {
         ("gpio_write", &[1, 1][..])
     );
     assert_eq!(journal[4].method, "now_ms");
+}
+
+/// A fault that names no fallible method is refused: it could never fire.
+#[test]
+#[should_panic(expected = "no method `gpio_wrtie`")]
+fn a_misspelt_fault_is_refused() {
+    let mut hal: FakeHal<Writes> = FakeHal::default();
+    hal.fail(Fault {
+        method: "gpio_wrtie",
+        error: HalError::BoardFault,
+        times: 1,
+        after_driving: false,
+    });
+}
+
+/// A test that plans a failure and never reaches it has injected nothing.
+#[test]
+#[should_panic(expected = "planned faults never fired")]
+fn an_unused_fault_fails_the_test() {
+    let mut hal: FakeHal<Writes> = FakeHal::default();
+    assert!(FALLIBLE.contains(&"gpio_write"));
+    assert!(!FALLIBLE.contains(&"now_ms"));
+    hal.fail(Fault {
+        method: "gpio_write",
+        error: HalError::BoardFault,
+        times: 2,
+        after_driving: false,
+    });
+    assert!(hal.gpio_write(1, Level::High).is_err());
 }
