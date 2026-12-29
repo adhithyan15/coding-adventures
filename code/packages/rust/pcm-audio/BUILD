@@ -8,6 +8,9 @@ cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check pcm-audio
+# CI-S16 at package level (issue #21974): no allowlisted monkey patches
+# remain in this package, and this scoped run keeps it that way.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/pcm-audio
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --locked -q -p pcm-audio --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=narrow-width WARRANT_EVIDENCE_FILTER=/exhaustive/clamp_pcm16_agrees python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p pcm-audio --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=sign-confuse WARRANT_EVIDENCE_FILTER=/exhaustive/clamp_pcm16_agrees python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p pcm-audio --test warrant_evidence
