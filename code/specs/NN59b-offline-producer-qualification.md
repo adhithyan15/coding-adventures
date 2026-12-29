@@ -964,3 +964,13 @@ to all rows, then apply this row-size check to all rows. This preserves argv
 bounds as a distinct earlier pass and adds no command identity, serialization,
 row-shape, or argv-equality rule. Rows over the cap refuse plan/capture return
 through the existing owned cleanup path.
+
+### Installed completed-plan total byte cap before handoff
+
+Before plan/capture handoff, apply the same finite 65536-byte JSON byte/type
+check and `output JSON byte/type cap` diagnostic used by `_output_parse` to the
+compact serialized completed installed plan, after all command argv and
+command-row identity bounds. Share the pure byte/type check with `_output_parse`,
+leaving its existing early raw-input check at the same point and in the same
+order. This check adds no schema, normalization, or execution; a refusal returns
+no plan/capture through existing owned cleanup.
