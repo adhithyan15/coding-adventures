@@ -44,7 +44,7 @@ impl<'s> AnalogSource<'s> {
     /// The next sample.
     pub fn sample(&mut self) -> u16 {
         let n = self.taken;
-        self.taken += 1;
+        self.taken = self.taken.saturating_add(1);
         match self.shape {
             AnalogShape::Constant(value) => value,
             AnalogShape::Ramp { from, to, step } => {

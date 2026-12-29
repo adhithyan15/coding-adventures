@@ -341,7 +341,7 @@ impl Bme280 {
     /// Finish a measurement taken at time `at`: fill the data registers.
     fn measure(&mut self, at: u64) {
         let n = self.conversions;
-        self.conversions += 1;
+        self.conversions = self.conversions.saturating_add(1);
         let env = self.environment;
         let cal = self.calibration;
         let (osrs_t, osrs_p) = (self.ctrl_meas >> 5, (self.ctrl_meas >> 2) & 7);
@@ -407,9 +407,10 @@ impl Bme280 {
             // rather than replaying every one since the last read.
             let period = self.measurement_us() + STANDBY_US[usize::from(self.config >> 5)];
             let missed = (now - done) / period;
-            self.conversions += missed;
-            self.measure(done + missed * period);
-            self.converting_until = Some(done + (missed + 1) * period);
+            self.conversions = self.conversions.saturating_add(missed);
+            let last = done.saturating_add(missed.saturating_mul(period));
+            self.measure(last);
+            self.converting_until = Some(last.saturating_add(period));
         } else {
             self.measure(done);
             self.ctrl_meas &= !3; // forced mode returns to sleep
@@ -436,7 +437,8 @@ impl Bme280 {
             0xF4 if !forced_running => {
                 self.ctrl_meas = value;
                 self.ctrl_hum_active = self.ctrl_hum;
-                self.converting_until = (value & 3 != 0).then(|| now + self.measurement_us());
+                self.converting_until =
+                    (value & 3 != 0).then(|| now.saturating_add(self.measurement_us()));
             }
             // "Writes to config in normal mode may be ignored": they are.
             0xF5 if !self.normal_mode() => self.config = value,
@@ -507,7 +509,7 @@ impl I2cTarget for Bme280 {
         self.pointer = 0;
         self.pending = None;
         self.converting_until = None;
-        self.ready_at_us = now_us + STARTUP_US;
+        self.ready_at_us = now_us.saturating_add(STARTUP_US);
     }
 
     fn register_pointer(&self) -> Option<u8> {

@@ -166,7 +166,10 @@ impl Lsm6dsox {
     /// it was taken.
     fn latest(&self, group: usize, now: u64) -> (u64, u64) {
         let (since, period) = match group {
-            1 => (self.gyro_since + GYRO_TURN_ON_US, self.gyro_period()),
+            1 => (
+                self.gyro_since.saturating_add(GYRO_TURN_ON_US),
+                self.gyro_period(),
+            ),
             2 => (self.accel_since, self.accel_period()),
             // Temperature runs whenever either sensor does.
             _ => match (self.accel_period(), self.gyro_period()) {
@@ -268,7 +271,7 @@ impl Lsm6dsox {
             // SW_RESET and BOOT clear themselves.
             0x12 if value & 0x81 != 0 => {
                 self.power_cycle(now);
-                self.resetting_until = now + RESET_US;
+                self.resetting_until = now.saturating_add(RESET_US);
             }
             0x12 => self.ctrl3 = value,
             // Read-only: WHO_AM_I, sources, status and outputs.

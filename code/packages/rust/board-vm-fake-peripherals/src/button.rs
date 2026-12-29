@@ -69,13 +69,21 @@ impl Button {
     }
 
     /// Add `n` presses drawn from the seed: one in each window of `period_us`,
-    /// held for a tenth to a third of the window.
+    /// held for a tenth to a third of the window. Times saturate at
+    /// `u64::MAX` rather than wrapping.
+    ///
+    /// # Panics
+    ///
+    /// If this would give the button more than [`MAX_PRESSES`] presses.
     pub fn seeded_presses(mut self, n: usize, period_us: u64) -> Self {
         let period = period_us.max(10);
         for i in 0..n {
             let index = i as u64;
-            let held = period / 10 + noise(self.seed, 1, index) % (period * 7 / 30).max(1);
-            let start = index * period + noise(self.seed, 2, index) % (period - held);
+            let held =
+                period / 10 + noise(self.seed, 1, index) % (period.saturating_mul(7) / 30).max(1);
+            let start = index
+                .saturating_mul(period)
+                .saturating_add(noise(self.seed, 2, index) % (period - held));
             self = self.press(start, held);
         }
         self

@@ -331,7 +331,7 @@ impl<'p> FakeBus<'p> {
     /// across a reset; board time starts again from zero.
     pub fn board_now_us(&mut self) -> u64 {
         self.run_due_reset();
-        self.clock.now_us() - self.boot_us
+        self.clock.now_us().saturating_sub(self.boot_us)
     }
 
     /// How many times the board has reset.
@@ -359,7 +359,7 @@ impl<'p> FakeBus<'p> {
             }
         }
         self.boot_us = at_us;
-        self.boots += 1;
+        self.boots = self.boots.saturating_add(1);
     }
 
     fn run_due_reset(&mut self) {
@@ -419,7 +419,7 @@ impl<'p> FakeBus<'p> {
 
     fn record(&mut self, at_us: u64, pin: u16, change: PinChange) {
         self.log[self.logged % PIN_LOG] = Some(PinEvent { at_us, pin, change });
-        self.logged += 1;
+        self.logged = self.logged.saturating_add(1);
     }
 
     fn slot(&self, bus: u8, address: u8) -> Option<usize> {
@@ -594,7 +594,7 @@ impl<'p> FakeBus<'p> {
     fn float(&mut self, pin: u16) -> u64 {
         let seed = self.config.seed;
         let slot = &mut self.pins[usize::from(pin)];
-        slot.floats += 1;
+        slot.floats = slot.floats.wrapping_add(1);
         noise(seed, u64::from(pin), slot.floats)
     }
 }

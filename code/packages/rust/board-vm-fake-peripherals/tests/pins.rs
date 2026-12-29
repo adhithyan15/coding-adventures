@@ -221,3 +221,32 @@ fn analog_faults_floating_pins_and_recovery() {
     // Nothing connected at all.
     assert_ne!(bus.adc_sample(15), bus.adc_sample(15));
 }
+
+/// Times near the end of `u64` saturate instead of overflowing (tests run
+/// with overflow checks on).
+#[test]
+fn the_far_end_of_time_does_not_overflow() {
+    let button = Button::to_ground(5)
+        .with_bounce_us(u64::MAX)
+        .seeded_presses(MAX_PRESSES, u64::MAX);
+    button.contacts_closed(u64::MAX);
+    let clock = VirtualClock::new();
+    let mut bus = new(&clock);
+    let part = Part::Bme280(Bme280::new(Environment::default()));
+    bus.attach(1, 0x76, part, FaultPlan::new()).unwrap();
+    let part = Part::Lsm6dsox(Lsm6dsox::new(Motion::default()));
+    bus.attach(1, 0x6A, part, FaultPlan::new()).unwrap();
+    bus.i2c_write(1, 0x76, &[0xF4, 0x27]).unwrap();
+    clock.elapse_us(u64::MAX - 100_000);
+    // Trigger, reset and re-enable everything right at the end.
+    for _ in 0..3 {
+        bus.i2c_write(1, 0x76, &[0xF4, 0x27]).unwrap();
+        bus.i2c_write(1, 0x6A, &[0x10, 0x40, 0x40]).unwrap();
+        bus.i2c_read(1, 0x6A, &mut [0; 8]).unwrap();
+        bus.i2c_write(1, 0x6A, &[0x12, 0x01]).unwrap();
+        bus.i2c_write(1, 0x76, &[0xE0, 0xB6]).unwrap();
+        bus.i2c_write(1, 0x76, &[0xF4, 0x25]).unwrap();
+        clock.elapse_us(u64::MAX);
+    }
+    bus.i2c_read(1, 0x76, &mut [0; 8]).unwrap();
+}
