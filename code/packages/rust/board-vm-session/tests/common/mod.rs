@@ -16,7 +16,7 @@ where
 {
     let mut reader = BufReader::new(Cursor::new(input.to_vec()));
     let mut output = Vec::new();
-    let status = board_vm_session::start::start(connect, &mut reader, &mut output, &mut Vec::new());
+    let status = board_vm_session::session::start(connect, &mut reader, &mut output, &mut Vec::new());
     let text = String::from_utf8(output).expect("responses are ASCII");
     assert!(text.is_empty() || text.ends_with('\n'));
     (status, text.lines().map(str::to_owned).collect())

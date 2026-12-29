@@ -13,12 +13,14 @@ board-vm-language-core = { path = "../board-vm-language-core" }
 board-vm-protocol = { path = "../board-vm-protocol" }
 board-vm-runtime = { path = "../board-vm-runtime" }
 board-vm-serial = { path = "../board-vm-serial" }
+board-vm-session = { path = "../board-vm-session" }
 board-vm-tcp = { path = "../board-vm-tcp" }
 board-vm-targets = { path = "../board-vm-targets" }
 board-vm-virtual = { path = "../board-vm-virtual" }
 
 [dev-dependencies]
 board-vm-loopback = { path = "../board-vm-loopback" }
+board-vm-stream = { path = "../board-vm-stream" }
 serialport = { version = "4", default-features = false }
 
 [lib]
@@ -27,3 +29,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "board-vm"
 path = "src/main.rs"
+
+[[bin]]
+name = "board-vm-session"
+path = "src/session_main.rs"

@@ -46,15 +46,14 @@ use board_vm_targets::{all_targets, BoardTargetInfo, OnboardLed};
 use board_vm_tcp::{BoardTcpTransport, TcpConfig, TcpTransportError};
 
 mod repl_input;
-mod sim;
 pub use repl_input::{ChannelInput, ReplEvent, ReplInput};
-pub use sim::{
-    is_sim_endpoint, Activity, SimLink, SimTransport, DEFAULT_SIM_PROFILE, SIM_ENDPOINT_SCHEME,
-};
+pub mod session_start;
+
+use board_vm_session::sim_link::{is_sim_endpoint, SimLink, SimTransport, SIM_ENDPOINT_SCHEME};
+use board_vm_session::DEFAULT_HOST_NONCE;
 
 pub const DEFAULT_PROGRAM_ID: u16 = 1;
 pub const DEFAULT_INSTRUCTION_BUDGET: u32 = 12;
-pub const DEFAULT_HOST_NONCE: u32 = 0xB0A2_D001;
 pub const DEFAULT_HOST_NAME: &str = board_vm_serial::sync::HOST_NAME;
 pub const DEFAULT_OPEN_SETTLE_MS: u64 = LANGUAGE_SERIAL_OPEN_SETTLE_MS;
 

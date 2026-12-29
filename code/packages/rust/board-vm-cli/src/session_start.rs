@@ -1,19 +1,25 @@
-//! Command-line arguments, and choosing what to connect to.
+//! `board-vm-session`: command-line arguments, and choosing what to connect to.
+//!
+//! The session itself is the `board-vm-session` library. This is the program
+//! around it, here because opening hardware is this package's job and a
+//! library the SDKs link must not carry the command line's dependencies.
 
 use std::io::{BufRead, Write};
 
-use board_vm_cli::{
-    is_sim_endpoint, open_hardware_stream, ByteStream, HardwareStream, ReplOptions, SimLink,
-};
 use std::time::Duration;
 
-use crate::link::{open_serial_port, SerialOptions};
-use crate::response::Failure;
-use crate::session::Session;
-use crate::sync::{bounded_frames, open_in_step, BoundedTransport, ConsoleTransport, Timing};
-use crate::transport::{Connector, EventSource, Hardware, SimBoard};
 use board_vm_client::{RawFrameTransport, TransportError};
 use board_vm_serial::line::{fresh_nonces, monotonic_micros, SerialLine};
+use board_vm_serial::sync::{
+    bounded_frames, open_in_step, BoundedTransport, ConsoleTransport, Timing,
+};
+use board_vm_session::link::{open_serial_port, SerialOptions};
+use board_vm_session::response::Failure;
+use board_vm_session::session::start;
+use board_vm_session::sim_link::{is_sim_endpoint, SimLink};
+use board_vm_session::transport::{Hardware, SimBoard};
+
+use crate::{open_hardware_stream, ByteStream, HardwareStream, ReplOptions};
 
 /// The serial transport's own default, so both front ends behave alike.
 const DEFAULT_TIMEOUT_MS: u64 = 1_000;
@@ -118,8 +124,8 @@ impl RawFrameTransport for Bounded {
 }
 
 /// Open what `options` names and put the session's bounds on it. The
-/// streams are opened by `board-vm-cli`, exactly as its own front end
-/// opens them (board open plans, settle times, socket timeouts).
+/// streams are opened as `board-vm` opens them
+/// (board open plans, settle times, socket timeouts).
 fn open_bounded(options: &ReplOptions) -> Result<(String, Bounded), String> {
     let timing = Timing {
         timeout: Duration::from_millis(options.timeout_ms),
@@ -196,37 +202,5 @@ where
             open_bounded(&options).map(|(label, transport)| (label, Hardware(transport)))
         });
         start(connect, input, output, log)
-    }
-}
-
-/// Run a session over any connector; tests pass faulty ones here.
-pub fn start<T, R, W, E>(connect: Connector<T>, input: &mut R, output: &mut W, log: &mut E) -> u8
-where
-    T: RawFrameTransport + EventSource,
-    R: BufRead,
-    W: Write,
-    E: Write,
-{
-    let mut session = Session::new(connect);
-    let (banner, opened) = match session.open() {
-        Ok(line) => (line, true),
-        Err(line) => (line, false),
-    };
-    let result = writeln!(output, "{banner}")
-        .and_then(|()| output.flush())
-        .and_then(|()| {
-            if opened {
-                session.serve(input, output)
-            } else {
-                Ok(())
-            }
-        });
-    match result {
-        Ok(()) if opened => 0,
-        Ok(()) => 1,
-        Err(error) => {
-            let _ = writeln!(log, "board-vm-session: {error}");
-            1
-        }
     }
 }

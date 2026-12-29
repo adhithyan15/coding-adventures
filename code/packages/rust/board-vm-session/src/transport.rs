@@ -5,11 +5,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use board_vm_cli::{Activity, SimLink, SIM_ENDPOINT_SCHEME};
 use board_vm_client::{RawFrameTransport, TransportError};
 use board_vm_runtime::GpioMode;
 use board_vm_virtual::Event;
 
+use crate::sim_link::{Activity, SimLink, SIM_ENDPOINT_SCHEME};
 use crate::MAX_EVENTS_PER_RESPONSE;
 
 /// Pin activity recorded since the last call.
@@ -26,7 +26,7 @@ pub trait EventSource {
     }
 }
 
-/// A serial, TCP or Bluetooth transport opened by `board-vm-cli`.
+/// A serial, TCP or Bluetooth transport somebody else opened.
 pub struct Hardware<T>(pub T);
 
 impl<T: RawFrameTransport> RawFrameTransport for Hardware<T> {
@@ -41,7 +41,7 @@ impl<T: RawFrameTransport> RawFrameTransport for Hardware<T> {
 
 impl<T> EventSource for Hardware<T> {}
 
-/// `sim://`: a virtual board (`board-vm-cli`'s [`SimLink`]), with its pin
+/// `sim://`: a virtual board ([`SimLink`]), with its pin
 /// activity turned into short words for the response line.
 ///
 /// Clones are the **same board**: a real board keeps its state when the host

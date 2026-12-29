@@ -11,12 +11,13 @@
 use std::io::{Cursor, Read, Write};
 
 use board_vm_cli::{open_hardware_stream, run_repl, run_smoke, HardwareStream};
-use board_vm_cli::{ReplOptions, SmokeOptions, DEFAULT_HOST_NONCE};
+use board_vm_cli::{ReplOptions, SmokeOptions};
 use board_vm_cli::{DEFAULT_INSTRUCTION_BUDGET, DEFAULT_PROGRAM_ID};
 use board_vm_client::BoardVmClient;
 use board_vm_loopback::LoopbackBoard;
 use board_vm_protocol::{decode_wire_frame, encode_wire_frame};
 use board_vm_serial::BoardSerialTransport;
+use board_vm_session::DEFAULT_HOST_NONCE;
 use serialport::{SerialPort, TTYPort};
 
 /// The front of a frame somebody else never finished: no `00`.

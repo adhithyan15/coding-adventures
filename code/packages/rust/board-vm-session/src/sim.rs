@@ -12,7 +12,7 @@
 //!  read_bme280 ------------->  board-vm-drivers  ----------> same SimLink
 //! ```
 //!
-//! There is no second simulator: the board is `board-vm-cli`'s [`SimLink`],
+//! There is no second simulator: the board is [`SimLink`],
 //! the one `board-vm --endpoint sim://` uses.
 //!
 //! The endpoint is text and only text. It names a profile or *is* a scenario;
@@ -27,7 +27,6 @@
 use std::fmt;
 use std::sync::{Mutex, PoisonError};
 
-use board_vm_cli::{SimLink, SIM_ENDPOINT_SCHEME};
 use board_vm_client::{BoardVmClient, ClientError, RawFrameTransport, RunValue, TransportError};
 use board_vm_drivers::session::{LinkFailure, RunReply, RunStatus, Value};
 use board_vm_drivers::transaction::Bytes;
@@ -42,6 +41,7 @@ use board_vm_protocol::{
 };
 use board_vm_virtual::{Profile, MAX_SCENARIO_BYTES};
 
+use crate::sim_link::{SimLink, SIM_ENDPOINT_SCHEME};
 use crate::transport::{gather, EventSource, Events};
 
 /// The longest endpoint accepted: the scheme and the largest scenario.

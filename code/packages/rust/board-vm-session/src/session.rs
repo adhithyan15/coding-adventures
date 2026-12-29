@@ -3,17 +3,17 @@
 use std::io::{self, BufRead, Write};
 use std::time::Instant;
 
-use board_vm_cli::{DEFAULT_HOST_NAME, DEFAULT_HOST_NONCE};
 use board_vm_client::{
     BoardVmClient, ClientError, HelloAckInfo, RawFrameTransport, RunReportInfo, RunValue,
 };
 use board_vm_protocol::{RunStatus, RUN_FLAG_RESET_VM_BEFORE_RUN};
+use board_vm_serial::sync::HOST_NAME as DEFAULT_HOST_NAME;
 
 use crate::line::{read_line, Line};
 use crate::request::{parse, Request};
 use crate::response::{percent_encode, push_fields, Failure};
 use crate::transport::{Connector, EventSource, Events, Link};
-use crate::MAX_LINE_BYTES;
+use crate::{DEFAULT_HOST_NONCE, MAX_LINE_BYTES};
 
 type Fields = Vec<(&'static str, String)>;
 
@@ -286,6 +286,38 @@ fn value_word(value: &RunValue) -> String {
             format!("bytes:{hex}")
         }
         RunValue::String(v) => format!("string:{}", percent_encode(v)),
+    }
+}
+
+/// Run a session over any connector; tests pass faulty ones here.
+pub fn start<T, R, W, E>(connect: Connector<T>, input: &mut R, output: &mut W, log: &mut E) -> u8
+where
+    T: RawFrameTransport + EventSource,
+    R: BufRead,
+    W: Write,
+    E: Write,
+{
+    let mut session = Session::new(connect);
+    let (banner, opened) = match session.open() {
+        Ok(line) => (line, true),
+        Err(line) => (line, false),
+    };
+    let result = writeln!(output, "{banner}")
+        .and_then(|()| output.flush())
+        .and_then(|()| {
+            if opened {
+                session.serve(input, output)
+            } else {
+                Ok(())
+            }
+        });
+    match result {
+        Ok(()) if opened => 0,
+        Ok(()) => 1,
+        Err(error) => {
+            let _ = writeln!(log, "board-vm-session: {error}");
+            1
+        }
     }
 }
 

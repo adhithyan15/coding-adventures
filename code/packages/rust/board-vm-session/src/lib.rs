@@ -29,13 +29,15 @@ pub mod request;
 pub mod response;
 pub mod session;
 pub mod sim;
-pub mod start;
+pub mod sim_link;
 pub mod transport;
 
 /// The console filter and line synchronisation live in `board-vm-serial`, so
 /// that `board-vm-cli` uses the same ones; they keep their names here.
 pub use board_vm_serial::{console, sync};
 
+/// The nonce a host puts in its `HELLO` unless it is told another.
+pub const DEFAULT_HOST_NONCE: u32 = 0xB0A2_D001;
 /// Longest request line, not counting the newline.
 pub const MAX_LINE_BYTES: usize = 8192;
 /// Largest module: what one PROGRAM_CHUNK holds in the client's 512-byte

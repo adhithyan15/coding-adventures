@@ -273,5 +273,5 @@ impl<W: Write> RawFrameTransport for SimTransport<W> {
 }
 
 #[cfg(test)]
-#[path = "sim_tests.rs"]
+#[path = "sim_link_tests.rs"]
 mod tests;

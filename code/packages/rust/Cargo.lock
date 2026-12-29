@@ -1109,6 +1109,8 @@ dependencies = [
  "board-vm-protocol",
  "board-vm-runtime",
  "board-vm-serial",
+ "board-vm-session",
+ "board-vm-stream",
  "board-vm-targets",
  "board-vm-tcp",
  "board-vm-virtual",
@@ -1309,7 +1311,6 @@ name = "board-vm-session"
 version = "0.1.0"
 dependencies = [
  "board-vm-asm",
- "board-vm-cli",
  "board-vm-client",
  "board-vm-device",
  "board-vm-drivers",

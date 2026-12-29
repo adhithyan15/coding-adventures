@@ -1,11 +1,11 @@
 use std::env;
 
 use board_vm_cli::{
-    format_onboard_led, is_sim_endpoint, list_pico_bootsel_mounts, list_ports, list_targets,
-    parse_args, run_bootloader_reboot, run_eject_blink, run_esp_detect, run_esp_upload,
-    run_pico_uf2_upload, run_repl, run_smoke, usage, write_eject_report, write_smoke_report,
-    ChannelInput, CliCommand,
+    format_onboard_led, list_pico_bootsel_mounts, list_ports, list_targets, parse_args,
+    run_bootloader_reboot, run_eject_blink, run_esp_detect, run_esp_upload, run_pico_uf2_upload,
+    run_repl, run_smoke, usage, write_eject_report, write_smoke_report, ChannelInput, CliCommand,
 };
+use board_vm_session::sim_link::is_sim_endpoint;
 
 /// How often the simulated board's main loop turns while the prompt waits.
 const IDLE_TICK: std::time::Duration = std::time::Duration::from_millis(500);

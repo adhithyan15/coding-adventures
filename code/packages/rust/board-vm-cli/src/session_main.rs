@@ -4,7 +4,7 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let status = board_vm_session::start::run(
+    let status = board_vm_cli::session_start::run(
         std::env::args().skip(1),
         &mut std::io::stdin().lock(),
         &mut std::io::stdout().lock(),

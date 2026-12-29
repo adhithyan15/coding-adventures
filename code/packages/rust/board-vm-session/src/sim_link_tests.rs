@@ -1,12 +1,14 @@
 //! `sim://` through the real client: endpoints, events and the run going on.
 
 use super::*;
-use crate::{write_blink_module, BlinkProgram, BLINK_MODULE_LEN};
-use crate::{DEFAULT_HOST_NONCE, DEFAULT_PROGRAM_ID};
+use crate::DEFAULT_HOST_NONCE;
 use board_vm_client::BoardVmClient;
+use board_vm_host::{write_blink_module, BlinkProgram, BLINK_MODULE_LEN};
 use board_vm_protocol::{decode_frame, MessageType, RunStatus, RUN_FLAG_BACKGROUND_RUN};
 use board_vm_virtual::SLICES_PER_EXCHANGE;
 use std::io;
+
+const DEFAULT_PROGRAM_ID: u16 = 1;
 
 type Client = BoardVmClient<SimTransport<Vec<u8>>, 512, 768, 768>;
 
@@ -17,8 +19,17 @@ fn open(endpoint: &str) -> SimTransport<Vec<u8>> {
 fn uploaded(endpoint: &str) -> Client {
     let mut client = BoardVmClient::new(open(endpoint));
     client.hello(DEFAULT_HOST_NONCE).unwrap();
-    crate::upload_blink(&mut client, DEFAULT_PROGRAM_ID).unwrap();
+    upload_blink(&mut client);
     client
+}
+
+/// The onboard LED, blinking for ever.
+fn upload_blink<T: RawFrameTransport>(client: &mut BoardVmClient<T, 512, 768, 768>) {
+    let mut module = [0; BLINK_MODULE_LEN];
+    let len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+    client
+        .upload_program(DEFAULT_PROGRAM_ID, &module[..len])
+        .unwrap();
 }
 
 fn text(client: &Client) -> &str {
@@ -220,7 +231,7 @@ fn a_closed_log_changes_nothing() {
     let mut client: BoardVmClient<SimTransport<Broken>, 512, 768, 768> =
         BoardVmClient::new(SimTransport::new(SimLink::open("sim://").unwrap(), Broken));
     client.hello(DEFAULT_HOST_NONCE).unwrap();
-    crate::upload_blink(&mut client, DEFAULT_PROGRAM_ID).unwrap();
+    upload_blink(&mut client);
     let run = client
         .run(DEFAULT_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, 14, 0)
         .unwrap();

@@ -6,7 +6,6 @@ description = "Line-oriented Board VM session for hosts that can start a program
 
 [dependencies]
 board-vm-asm = { path = "../board-vm-asm" }
-board-vm-cli = { path = "../board-vm-cli" }
 board-vm-client = { path = "../board-vm-client" }
 board-vm-drivers = { path = "../board-vm-drivers" }
 board-vm-ir = { path = "../board-vm-ir" }
@@ -25,7 +24,3 @@ serialport = { version = "4", default-features = false }
 
 [lib]
 path = "src/lib.rs"
-
-[[bin]]
-name = "board-vm-session"
-path = "src/main.rs"
