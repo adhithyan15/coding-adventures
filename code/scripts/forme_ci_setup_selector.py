@@ -95,9 +95,13 @@ def worker_packages(
             f"plan selected {platform} PR shards but worker is unsharded"
         )
     overrides = plan.get("platform_overrides")
-    platform_override = overrides.get(platform) if isinstance(overrides, dict) else None
-    if platform_override is not None:
-        if not isinstance(platform_override, dict) or "affected_packages" not in platform_override:
+    if "platform_overrides" in plan and not isinstance(overrides, dict):
+        raise PlanSelectionError("platform_overrides must be an object")
+    if isinstance(overrides, dict) and platform in overrides:
+        platform_override = overrides[platform]
+        if not isinstance(platform_override, dict):
+            raise PlanSelectionError(f"platform_overrides.{platform} must be an object")
+        if "affected_packages" not in platform_override:
             raise PlanSelectionError(
                 f"platform_overrides.{platform}.affected_packages is required"
             )

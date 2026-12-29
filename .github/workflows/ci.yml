@@ -4846,7 +4846,7 @@ jobs:
           FULL_SHARD: ${{ matrix.sharded }}
         run: |
           set -euo pipefail
-          python3 code/scripts/forme_ci_setup_selector.py build-plan.json \
+          python3 -I code/scripts/forme_ci_setup_selector.py build-plan.json \
             --platform "$PLATFORM" \
             --shard-index "$SHARD_INDEX" \
             --pr-shard "$PR_SHARD" \

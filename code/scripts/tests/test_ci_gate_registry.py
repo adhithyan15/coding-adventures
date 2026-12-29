@@ -203,6 +203,7 @@ class CIGateRegistryTests(unittest.TestCase):
         self.assertIn(
             "forme_ci_setup_selector.py", self.workflow[selector:cgroup_setup]
         )
+        self.assertIn("python3 -I code/scripts/forme_ci_setup_selector.py", self.workflow[selector:cgroup_setup])
         self.assertIn(
             "steps.forme-host-setup.outputs.linux_cgroup_required == 'true'",
             self.workflow[cgroup_setup:package_build],

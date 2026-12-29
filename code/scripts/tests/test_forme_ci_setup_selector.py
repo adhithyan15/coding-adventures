@@ -154,6 +154,31 @@ class FormeCiSetupSelectorTests(unittest.TestCase):
                 pr_shard=False, full_shard=False,
             )
 
+    def test_absent_platform_override_falls_back_to_affected_packages(self) -> None:
+        plan = {
+            "affected_packages": ["typescript/forme-sandbox-linux"],
+            "platform_overrides": {"windows": {"affected_packages": []}},
+        }
+        self.assertTrue(
+            required_setups(
+                plan, platform="linux", shard_index=-1,
+                pr_shard=False, full_shard=False,
+            )["linux_cgroup_required"]
+        )
+
+    def test_malformed_platform_override_object_fails_closed(self) -> None:
+        for plan in (
+            {"affected_packages": [], "platform_overrides": None},
+            {"affected_packages": [], "platform_overrides": []},
+            {"affected_packages": [], "platform_overrides": {"linux": None}},
+            {"affected_packages": [], "platform_overrides": {"linux": []}},
+        ):
+            with self.subTest(plan=plan), self.assertRaises(PlanSelectionError):
+                worker_packages(
+                    plan, platform="linux", shard_index=-1,
+                    pr_shard=False, full_shard=False,
+                )
+
     def test_full_build_worker_uses_its_full_shard_closure(self) -> None:
         plan = {
             "shards": [
