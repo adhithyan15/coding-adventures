@@ -2681,3 +2681,36 @@ fn a_colourless_shadow_takes_the_computed_color_in_either_order() {
         }
     }
 }
+
+/// `inert` still covers a subtree where no box of its own is kept: past
+/// [`MAX_TREE_DEPTH`], and on the summary made up for a `<details>` without one.
+#[test]
+fn inert_reaches_flattened_subtrees_and_the_made_up_summary() {
+    let focus_orders = |html: String| {
+        let render = parse_browser_render_tree(&html).unwrap();
+        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
+        let mut pending = vec![&layout];
+        let mut orders = 0;
+        while let Some(node) = pending.pop() {
+            if let Some(ExtValue::Map(values)) = node.ext.get("html") {
+                orders += usize::from(values.contains_key("focusOrder"));
+            }
+            pending.extend(&node.children);
+        }
+        orders
+    };
+    assert_eq!(focus_orders("<details><p>x</p></details>".into()), 1);
+    assert_eq!(focus_orders("<details inert><p>x</p></details>".into()), 0);
+
+    let deep = |attribute: &str| {
+        let wraps = MAX_TREE_DEPTH + 4;
+        format!(
+            "{}<div {attribute}><p><a href='u'>x</a></p></div>{}<a href='v'>y</a>",
+            "<div>".repeat(wraps),
+            "</div>".repeat(wraps),
+        )
+    };
+    assert_eq!(focus_orders(deep("")), 2);
+    // The link after the subtree is reachable again.
+    assert_eq!(focus_orders(deep("inert")), 1);
+}

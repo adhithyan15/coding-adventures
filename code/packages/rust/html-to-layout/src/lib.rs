@@ -1255,19 +1255,18 @@ where
             .iter()
             .any(|child| child.disclosure_kind.as_deref() == Some("summary"))
     {
-        let focus_order = state.focus_index;
-        state.focus_index = state.focus_index.saturating_add(1);
         let mut summary = text_leaf("Details", style);
-        summary.ext.insert(
-            "html".into(),
-            ExtValue::Map(HashMap::from([
-                ("role".into(), ExtValue::Str("disclosure_summary".into())),
-                ("tag".into(), ExtValue::Str("summary".into())),
-                ("disclosureKind".into(), ExtValue::Str("summary".into())),
-                ("focusOrder".into(), ExtValue::Int(int(focus_order))),
-                ("tabIndex".into(), ExtValue::Int(0)),
-            ])),
-        );
+        let mut values = HashMap::from([
+            ("role".into(), ExtValue::Str("disclosure_summary".into())),
+            ("tag".into(), ExtValue::Str("summary".into())),
+            ("disclosureKind".into(), ExtValue::Str("summary".into())),
+        ]);
+        if !state.inert {
+            values.insert("focusOrder".into(), ExtValue::Int(int(state.focus_index)));
+            values.insert("tabIndex".into(), ExtValue::Int(0));
+            state.focus_index = state.focus_index.saturating_add(1);
+        }
+        summary.ext.insert("html".into(), ExtValue::Map(values));
         children.insert(0, summary);
     }
 
@@ -1301,9 +1300,17 @@ fn flattened<F>(
 where
     F: Fn(&str) -> bool + ?Sized,
 {
-    let mut pending = nodes.iter().rev().collect::<Vec<_>>();
+    // Each pending node carries what its ancestors said about `inert`, which
+    // the recursion would otherwise have held.
+    let outer_inert = state.inert;
+    let mut pending = nodes
+        .iter()
+        .rev()
+        .map(|node| (node, outer_inert))
+        .collect::<Vec<_>>();
     let mut boxes = Vec::new();
-    while let Some(node) = pending.pop() {
+    while let Some((node, inherited_inert)) = pending.pop() {
+        state.inert = inherited_inert;
         state.skipped_subtree = false;
         boxes.extend(convert_node(
             node, cascade, style, ancestors, None, state, is_visited,
@@ -1311,16 +1318,19 @@ where
         if state.skipped_subtree {
             continue;
         }
+        let inert = effective_inert(node, inherited_inert);
         if node.disclosure_kind.as_deref() == Some("details") && !node.open {
             pending.extend(
                 node.children
                     .iter()
-                    .find(|child| child.disclosure_kind.as_deref() == Some("summary")),
+                    .find(|child| child.disclosure_kind.as_deref() == Some("summary"))
+                    .map(|child| (child, inert)),
             );
         } else {
-            pending.extend(node.children.iter().rev());
+            pending.extend(node.children.iter().rev().map(|child| (child, inert)));
         }
     }
+    state.inert = outer_inert;
     boxes
 }
 
