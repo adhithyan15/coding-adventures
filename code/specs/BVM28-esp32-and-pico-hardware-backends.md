@@ -149,8 +149,9 @@ The loop is in the middle floor, over the `I2cPins` primitives:
 
 1. detach the peripheral and release both lines;
 2. if SCL reads low after release, the bus is unrecoverable: stop at once;
-3. otherwise clock SCL up to nine times, open-drain only, until SDA reads high,
-   then make a STOP;
+3. otherwise clock SCL nine times with SDA released, open-drain only, then
+   make a STOP, and if SDA is still low make it once more. All nine whatever
+   SDA reads: a target cut off while sending shows a 1 bit as a free line;
 4. re-attach and re-initialise the peripheral.
 
 **A per-call guard (E4).** A second hardware timer, which the middle floor
@@ -379,7 +380,8 @@ every mode** the table offers. Each fake's assumption about a line is checked
 once. A driven pin goes undriven after each of: panic, watchdog expiry, the EN
 button, and opening the port. SDA held low and SCL held low each give a bounded
 error and recovery once freed, and so does SCL pulled low in the middle of a
-transfer. A chip id is read from a BME280, and an error
+transfer. After a NACK (no part answers), both lines read high and the next transfer to
+a present part succeeds. A chip id is read from a BME280, and an error
 with no part. One ADC and one PWM reading. The result is a build check, not a
 publication.
 

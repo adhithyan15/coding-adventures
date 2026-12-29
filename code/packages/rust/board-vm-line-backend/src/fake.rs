@@ -24,6 +24,80 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Call(pub &'static str, pub u32, pub u32);
 
+/// A target cut off in the middle of a byte. It changes SDA when SCL falls
+/// and samples it when SCL rises, as a real one does, and a STOP resets it.
+///
+/// Assumed of real parts: one left sending releases SDA for the acknowledge
+/// slot and stops sending when it reads it high; one left receiving pulls SDA
+/// low for the acknowledge slot after its eighth bit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// Sending `byte`, most significant bit first. `bit` 0 to 7 is on the
+    /// line; 8 is the acknowledge slot.
+    Sending { byte: u8, bit: u8, acked: bool },
+    /// Receiving: `bits` taken in so far; `acking` while it holds SDA low.
+    Receiving { bits: u8, acking: bool },
+}
+
+impl Target {
+    /// Whether this target is pulling SDA low.
+    fn holds_sda(self) -> bool {
+        match self {
+            Target::Sending { byte, bit, .. } => bit < 8 && byte & (0x80 >> bit) == 0,
+            Target::Receiving { acking, .. } => acking,
+        }
+    }
+
+    fn scl_fell(self) -> Option<Target> {
+        Some(match self {
+            Target::Sending {
+                byte, bit, acked, ..
+            } if bit == 8 => {
+                if !acked {
+                    return None;
+                }
+                Target::Sending {
+                    byte,
+                    bit: 0,
+                    acked,
+                }
+            }
+            Target::Sending { byte, bit, acked } => Target::Sending {
+                byte,
+                bit: bit + 1,
+                acked,
+            },
+            Target::Receiving { acking: true, .. } => Target::Receiving {
+                bits: 0,
+                acking: false,
+            },
+            Target::Receiving { bits: 8, .. } => Target::Receiving {
+                bits: 8,
+                acking: true,
+            },
+            receiving => receiving,
+        })
+    }
+
+    fn scl_rose(self, master_holds_sda: bool) -> Target {
+        match self {
+            Target::Sending { byte, bit: 8, .. } => Target::Sending {
+                byte,
+                bit: 8,
+                acked: master_holds_sda,
+            },
+            Target::Receiving {
+                bits,
+                acking: false,
+            } => Target::Receiving {
+                bits: (bits + 1).min(8),
+                acking: false,
+            },
+            other => other,
+        }
+    }
+}
+
 /// How a chosen call fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
@@ -54,8 +128,12 @@ pub struct FakeLines {
     /// What a read returns, repeated.
     pub i2c_reply: Vec<u8>,
     pub i2c_written: Vec<(u8, Vec<u8>)>,
-    /// A target holds SDA low and lets go after this many clocks.
-    pub sda_stuck_clocks: u8,
+    /// A target left part way through a byte, or `None` for an idle bus.
+    pub target: Option<Target>,
+    /// SDA is held low from outside and no clock changes that.
+    pub sda_stuck: bool,
+    /// Clocks made with SDA released, as recovery makes them before a STOP.
+    pub free_clocks: u32,
     /// SCL is held low from outside: no clock can be made.
     pub scl_stuck: bool,
     sda_low: bool,
@@ -83,6 +161,8 @@ pub struct FakeLines {
     pub clock_stopped: bool,
     /// Time that passes each time the clock is read.
     pub read_costs_us: u64,
+    /// Time that passes in a call, by name.
+    pub costs_us: BTreeMap<&'static str, u64>,
 }
 
 impl FakeLines {
@@ -105,6 +185,9 @@ impl FakeLines {
         let failure = self.failing.get(name).copied();
         if failure != Some(Failure::Refused) {
             effect(self);
+        }
+        if let Some(&cost) = self.costs_us.get(name) {
+            self.advance_us(cost);
         }
         match failure {
             None => Ok(()),
@@ -133,7 +216,7 @@ impl FakeLines {
             self.faults_given += 1;
             return Err(fault);
         }
-        if self.scl_stuck || self.sda_stuck_clocks > 0 {
+        if self.scl_stuck || self.sda_stuck || self.target.is_some() {
             return Err(I2cFault::Timeout);
         }
         if !self.i2c_enabled.contains(&bus) || self.detached {
@@ -235,14 +318,20 @@ impl I2cPins for FakeLines {
     }
 
     fn drive_scl_low(&mut self, bus: u8) -> Result<(), LineFault> {
-        self.call("drive_scl_low", bus.into(), 0, |lines| lines.scl_low = true)
+        self.call("drive_scl_low", bus.into(), 0, |lines| {
+            if !lines.scl_low && !lines.scl_stuck {
+                lines.target = lines.target.and_then(Target::scl_fell);
+            }
+            lines.scl_low = true;
+        })
     }
 
     fn release_scl(&mut self, bus: u8) -> Result<(), LineFault> {
         self.call("release_scl", bus.into(), 0, |lines| {
-            // A rising edge clocks the stuck target on.
             if lines.scl_low && !lines.scl_stuck {
-                lines.sda_stuck_clocks = lines.sda_stuck_clocks.saturating_sub(1);
+                let master = lines.sda_low;
+                lines.target = lines.target.map(|target| target.scl_rose(master));
+                lines.free_clocks += u32::from(!master);
             }
             lines.scl_low = false;
         })
@@ -253,12 +342,20 @@ impl I2cPins for FakeLines {
     }
 
     fn release_sda(&mut self, bus: u8) -> Result<(), LineFault> {
-        self.call("release_sda", bus.into(), 0, |lines| lines.sda_low = false)
+        self.call("release_sda", bus.into(), 0, |lines| {
+            // SDA rising while SCL is high is a STOP, if nothing holds it.
+            let held = lines.sda_stuck || lines.target.is_some_and(Target::holds_sda);
+            if lines.sda_low && !lines.scl_low && !lines.scl_stuck && !held {
+                lines.target = None;
+            }
+            lines.sda_low = false;
+        })
     }
 
     fn read_sda(&mut self, bus: u8) -> Result<bool, LineFault> {
         self.call("read_sda", bus.into(), 0, |_| {})?;
-        Ok(!self.sda_low && self.sda_stuck_clocks == 0)
+        let held = self.sda_stuck || self.target.is_some_and(Target::holds_sda);
+        Ok(!self.sda_low && !held)
     }
 
     fn read_scl(&mut self, bus: u8) -> Result<bool, LineFault> {

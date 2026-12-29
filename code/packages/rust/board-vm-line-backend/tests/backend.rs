@@ -1,6 +1,6 @@
 //! Each operation's order of line calls, each refusal, and each line failing.
 
-use board_vm_line_backend::fake::{Call, Failure, FakeLines};
+use board_vm_line_backend::fake::{Call, Failure, FakeLines, Target};
 use board_vm_line_backend::{i2c_error, BoardPolicy, I2cBus, I2cFault, LineBackend, Recovery};
 use board_vm_runtime::{GpioMode, HalError, Level};
 
@@ -325,27 +325,80 @@ fn a_nack_needs_no_recovery() {
     assert_eq!(board.read_i2c_u8(0, 0x76), Ok(0));
 }
 
+/// Recover from a transfer that found `target` part way through a byte.
+fn recovers_from(target: Target) {
+    let mut board = open();
+    board.lines_mut().target = Some(target);
+    assert_eq!(
+        board.write_i2c_u8(0, 0x76, 1),
+        Err(HalError::UnsupportedMode),
+        "{target:?}"
+    );
+    assert_eq!(board.lines().target, None, "{target:?}");
+    assert!(!board.lines().detached && !board.lines().guard_armed);
+    assert_eq!(board.write_i2c_u8(0, 0x76, 1), Ok(()), "{target:?}");
+}
+
+/// A read cut off at every bit position, of every byte: a 1 bit leaves SDA
+/// high now and the next 0 bit pulls it low again.
 #[test]
-fn a_target_holding_sda_is_clocked_free() {
-    for clocks in 1..=9 {
-        let mut board = open();
-        board.lines_mut().sda_stuck_clocks = clocks;
-        assert_eq!(
-            board.write_i2c_u8(0, 0x76, 1),
-            Err(HalError::UnsupportedMode),
-            "{clocks}"
-        );
-        assert_eq!(board.lines().sda_stuck_clocks, 0);
-        assert!(!board.lines().detached && !board.lines().guard_armed);
-        assert_eq!(board.write_i2c_u8(0, 0x76, 1), Ok(()));
+fn an_interrupted_read_is_freed_at_every_bit_position() {
+    for byte in 0..=u8::MAX {
+        for bit in 0..=8 {
+            for acked in [false, true] {
+                recovers_from(Target::Sending { byte, bit, acked });
+            }
+        }
     }
 }
 
 #[test]
-fn a_bus_that_cannot_be_freed_is_a_board_fault_that_does_not_latch() {
-    for (sda_clocks, scl) in [(40, false), (0, true)] {
+fn an_interrupted_write_is_freed_at_every_bit_position() {
+    for bits in 0..=8 {
+        recovers_from(Target::Receiving {
+            bits,
+            acking: false,
+        });
+    }
+    recovers_from(Target::Receiving {
+        bits: 8,
+        acking: true,
+    });
+}
+
+/// Nine clocks with SDA released, whatever SDA reads meanwhile: a sender cut
+/// off just after an acknowledge needs all nine to reach its next one.
+#[test]
+fn recovery_always_makes_exactly_nine_clocks_before_its_stop() {
+    for target in [
+        None,
+        Some(Target::Sending {
+            byte: 0,
+            bit: 8,
+            acked: true,
+        }),
+    ] {
         let mut board = open();
-        board.lines_mut().sda_stuck_clocks = sda_clocks;
+        board.lines_mut().i2c_fault = Some(I2cFault::Timeout);
+        board.lines_mut().target = target;
+        let _ = board.write_i2c_u8(0, 0x76, 1);
+        assert_eq!(board.lines().free_clocks, 9, "{target:?}");
+    }
+}
+
+#[test]
+fn a_held_scl_stops_recovery_before_any_clock() {
+    let mut board = open();
+    board.lines_mut().scl_stuck = true;
+    assert_eq!(board.write_i2c_u8(0, 0x76, 1), Err(HalError::BoardFault));
+    assert!(!board.lines().names().contains(&"drive_scl_low"));
+}
+
+#[test]
+fn a_bus_that_cannot_be_freed_is_a_board_fault_that_does_not_latch() {
+    for (sda, scl) in [(true, false), (false, true)] {
+        let mut board = open();
+        board.lines_mut().sda_stuck = sda;
         board.lines_mut().scl_stuck = scl;
         assert_eq!(board.write_i2c_u8(0, 0x76, 1), Err(HalError::BoardFault));
         assert!(!board.lines().detached, "the peripheral is given back");
@@ -354,10 +407,25 @@ fn a_bus_that_cannot_be_freed_is_a_board_fault_that_does_not_latch() {
             Ok(()),
             "a stuck bus does not stop a close"
         );
-        board.lines_mut().sda_stuck_clocks = 0;
+        board.lines_mut().sda_stuck = false;
         board.lines_mut().scl_stuck = false;
         board.open_i2c(0).unwrap();
         assert_eq!(board.write_i2c_u8(0, 0x76, 1), Ok(()));
+    }
+}
+
+/// A recovery that frees the bus but takes too long, at any step, is stuck.
+#[test]
+fn a_recovery_past_its_bound_is_stuck() {
+    for line in ["detach", "release_scl", "drive_sda_low", "attach"] {
+        let mut board = open();
+        board.lines_mut().i2c_fault = Some(I2cFault::Timeout);
+        board.lines_mut().costs_us.insert(line, 6_000);
+        assert_eq!(
+            board.write_i2c_u8(0, 0x76, 1),
+            Err(HalError::BoardFault),
+            "{line}"
+        );
     }
 }
 
@@ -391,26 +459,15 @@ fn every_failing_recovery_pin_call_is_a_board_fault_and_recovery_still_tidies() 
 }
 
 #[test]
-fn a_slow_recovery_is_stopped_by_its_bound() {
-    let mut board = open();
-    board.lines_mut().sda_stuck_clocks = 9;
-    board.lines_mut().read_costs_us = 2_000;
-    assert_eq!(board.write_i2c_u8(0, 0x76, 1), Err(HalError::BoardFault));
-}
-
-#[test]
 fn recovery_only_ever_releases_or_pulls_low() {
     let mut board = open();
-    board.lines_mut().sda_stuck_clocks = 2;
+    board.lines_mut().target = Some(Target::Receiving {
+        bits: 3,
+        acking: false,
+    });
     let _ = board.write_i2c_u8(0, 0x76, 1);
     let names = board.lines().names();
-    assert_eq!(
-        names
-            .iter()
-            .filter(|name| **name == "drive_scl_low")
-            .count(),
-        3
-    );
+    assert!(names.contains(&"drive_scl_low"));
     assert!(!names.contains(&"enable_output") && !names.contains(&"set_latch"));
 }
 
@@ -542,7 +599,7 @@ fn every_wait_polls_the_link_at_least_each_millisecond() {
             let _ = board.read_adc(26);
         }),
         ("recovery", |board| {
-            board.lines_mut().sda_stuck_clocks = 40;
+            board.lines_mut().sda_stuck = true;
             let _ = board.write_i2c_u8(0, 0x76, 1);
         }),
     ];
@@ -558,4 +615,21 @@ fn every_wait_polls_the_link_at_least_each_millisecond() {
             "{name}"
         );
     }
+}
+
+/// Past its bound a recovery stops clocking, and does not merely report it.
+#[test]
+fn a_recovery_stops_clocking_once_its_bound_has_passed() {
+    let mut board = open();
+    board.lines_mut().i2c_fault = Some(I2cFault::Timeout);
+    board.lines_mut().costs_us.insert("drive_scl_low", 6_000);
+    assert_eq!(board.write_i2c_u8(0, 0x76, 1), Err(HalError::BoardFault));
+    let clocks = board.lines().names();
+    assert_eq!(
+        clocks
+            .iter()
+            .filter(|name| **name == "drive_scl_low")
+            .count(),
+        1
+    );
 }

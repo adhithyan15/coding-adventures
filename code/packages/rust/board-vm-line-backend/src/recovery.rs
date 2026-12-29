@@ -2,12 +2,16 @@
 //!
 //! If a transfer is cut off part way, a target can be left holding SDA low,
 //! waiting for clocks that will never come. The cure in the I2C specification
-//! is to supply them: clock SCL until the target lets go (nine clocks are
-//! always enough: eight data bits and an acknowledge), then make a STOP.
+//! is to supply them: nine clocks with SDA released, then a STOP.
+//!
+//! **All nine, whatever SDA reads.** A target cut off while sending shows each
+//! bit of its byte in turn, so SDA reading high may only mean that the bit on
+//! the line is a 1 and the next is a 0. Within any nine clocks comes its
+//! acknowledge slot, where the released SDA says "no more", and it lets go.
 //!
 //! ```text
 //!   SCL  ‾‾‾‾|_|‾|_|‾|_|‾ ... |_|‾‾‾‾‾‾‾‾‾
-//!   SDA  ___________________ ‾‾‾‾‾|____|‾‾‾   released, then STOP
+//!   SDA  ~~~~ the target's ~~~~~‾‾‾|____|‾‾‾   nine clocks, then STOP
 //! ```
 //!
 //! Nothing here can help if **SCL** is held low: no clock can be made. That is
@@ -19,7 +23,11 @@ use board_vm_runtime::HalError;
 
 /// Half of one recovery clock: 5 us gives 100 kHz.
 const HALF_PERIOD_US: u32 = 5;
-const MAX_CLOCKS: u8 = 9;
+const CLOCKS: u8 = 9;
+/// A target cut off while receiving may be starting its acknowledge just as
+/// the first STOP is made, and holds SDA low through it. That attempt's clock
+/// ends the acknowledge, so a second one succeeds.
+const STOP_ATTEMPTS: u8 = 2;
 
 /// How a recovery ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,11 +72,8 @@ fn clock_free<L: I2cPins + Clock + LinkPoll>(
     if !lines.read_scl(bus)? {
         return Ok(false);
     }
-    for _ in 0..MAX_CLOCKS {
+    for _ in 0..CLOCKS {
         lines.poll_link();
-        if lines.read_sda(bus)? {
-            break;
-        }
         if lines.now_us().saturating_sub(started) > u64::from(bound_us) {
             return Ok(false);
         }
@@ -80,16 +85,24 @@ fn clock_free<L: I2cPins + Clock + LinkPoll>(
             return Ok(false);
         }
     }
-    // A STOP is SDA rising while SCL is high.
-    lines.drive_scl_low(bus)?;
-    lines.pause_us(HALF_PERIOD_US);
-    lines.drive_sda_low(bus)?;
-    lines.pause_us(HALF_PERIOD_US);
-    lines.release_scl(bus)?;
-    lines.pause_us(HALF_PERIOD_US);
-    lines.release_sda(bus)?;
-    lines.pause_us(HALF_PERIOD_US);
-    Ok(lines.read_scl(bus)? && lines.read_sda(bus)?)
+    for _ in 0..STOP_ATTEMPTS {
+        // A STOP is SDA rising while SCL is high.
+        lines.drive_scl_low(bus)?;
+        lines.pause_us(HALF_PERIOD_US);
+        lines.drive_sda_low(bus)?;
+        lines.pause_us(HALF_PERIOD_US);
+        lines.release_scl(bus)?;
+        lines.pause_us(HALF_PERIOD_US);
+        lines.release_sda(bus)?;
+        lines.pause_us(HALF_PERIOD_US);
+        if !lines.read_scl(bus)? {
+            return Ok(false);
+        }
+        if lines.read_sda(bus)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The one mapping from a failed transfer to what a program sees, shared with

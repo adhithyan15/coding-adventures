@@ -1,7 +1,7 @@
 //! The Pico over the shared backend, over recording fakes: the board as the
 //! released image builds it, and the policy's PWM, ADC, I2C and USB rules.
 
-use board_vm_line_backend::fake::{Failure, FakeLines};
+use board_vm_line_backend::fake::{Failure, FakeLines, Target};
 use board_vm_line_backend::{BoardPolicy, Clock};
 use board_vm_pico::{
     pico_device, pico_w_device, PicoBoard, PicoPolicy, PicoReleased, PicoRxRing, PICO_DIGITAL_PINS,
@@ -138,7 +138,11 @@ fn i2c_is_bus_zero_on_gp4_and_gp5() {
     assert_eq!(board.lines().calls[0].1, 4);
     assert_eq!(board.lines().calls[0].2, 5);
     assert_eq!(board.open_i2c(1), Err(HalError::InvalidPin));
-    board.lines_mut().sda_stuck_clocks = 3;
+    board.lines_mut().target = Some(Target::Sending {
+        byte: 0b1010_1010,
+        bit: 0,
+        acked: true,
+    });
     assert_eq!(
         board.write_i2c_u8(0, 0x76, 1),
         Err(HalError::UnsupportedMode)
