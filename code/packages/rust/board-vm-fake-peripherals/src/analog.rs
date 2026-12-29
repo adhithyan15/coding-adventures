@@ -33,7 +33,14 @@ pub struct AnalogSource<'s> {
 }
 
 impl<'s> AnalogSource<'s> {
+    /// A source with this shape.
+    ///
+    /// # Panics
+    ///
+    /// With an empty [`AnalogShape::Replay`]: it has no sample to give, and
+    /// answering 0 would look like a real reading.
     pub const fn new(shape: AnalogShape<'s>, seed: u64) -> Self {
+        assert!(!matches!(shape, AnalogShape::Replay([])), "empty replay");
         Self {
             shape,
             seed,
@@ -59,9 +66,9 @@ impl<'s> AnalogSource<'s> {
                 value.clamp(0, i64::from(u16::MAX)) as u16
             }
             AnalogShape::Replay(samples) => {
-                let last = samples.len().saturating_sub(1);
-                let at = usize::try_from(n).map_or(last, |n| n.min(last));
-                samples.get(at).copied().unwrap_or(0)
+                // Not empty: `new` checked.
+                let last = samples.len() - 1;
+                samples[usize::try_from(n).map_or(last, |n| n.min(last))]
             }
         }
     }

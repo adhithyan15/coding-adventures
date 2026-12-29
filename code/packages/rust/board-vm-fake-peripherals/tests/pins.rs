@@ -183,7 +183,6 @@ fn analog_shapes() {
     assert_eq!(samples(ramp, 0), [65_000, 65_256, 65_512, 65_000]);
     let replay = AnalogShape::Replay(&[5, 9]);
     assert_eq!(samples(replay, 0), [5, 9, 9]);
-    assert_eq!(samples(AnalogShape::Replay(&[]), 0), [0]);
     let noisy = AnalogShape::Noise {
         mean: 100,
         spread: 200,
@@ -249,4 +248,10 @@ fn the_far_end_of_time_does_not_overflow() {
         clock.elapse_us(u64::MAX);
     }
     bus.i2c_read(1, 0x76, &mut [0; 8]).unwrap();
+}
+
+#[test]
+#[should_panic(expected = "empty replay")]
+fn an_empty_replay_is_refused() {
+    let _ = AnalogSource::new(AnalogShape::Replay(&[]), 0);
 }
