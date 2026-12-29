@@ -1,4 +1,4 @@
-### Unregistered feature bits are a broken rule
+## Unregistered feature bits are a broken rule
 
 `FeatureSet::first_broken_rule` now refuses a set with any bit the registry
 does not name (`FeatureRule::UnregisteredBit`, bits 24 to 63 today), as well as

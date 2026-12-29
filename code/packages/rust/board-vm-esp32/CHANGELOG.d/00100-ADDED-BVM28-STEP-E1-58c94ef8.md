@@ -1,4 +1,4 @@
-### Added (BVM28 step E1)
+## Added (BVM28 step E1)
 
 - Backend traits `Esp32I2cBackend`, `Esp32AdcBackend` and `Esp32PwmBackend`,
   with `Present` and `Absent` slots on `Esp32Backend`; `Esp32Board` checks
