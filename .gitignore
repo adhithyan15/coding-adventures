@@ -203,6 +203,11 @@ build_output.txt
 /code/packages/rust/board-vm-esp32/CHANGELOG.md
 /code/packages/rust/board-vm-pico/CHANGELOG.md
 /code/packages/rust/board-vm-uno-r4/CHANGELOG.md
+/code/packages/rust/board-vm-browser/CHANGELOG.md
+/code/packages/rust/board-vm-loopback/CHANGELOG.md
+/code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.md
+/code/packages/rust/board-vm-tcp-server/CHANGELOG.md
+/code/packages/rust/board-vm-host/CHANGELOG.md
 /code/packages/awk/board_vm_session/CHANGELOG.md
 /code/packages/elixir/board_vm/CHANGELOG.md
 /code/packages/lua/board_vm_session/CHANGELOG.md
