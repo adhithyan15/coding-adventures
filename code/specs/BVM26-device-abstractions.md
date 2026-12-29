@@ -1423,6 +1423,37 @@ and undriven, and every release is recorded with the output's history, so the
 fakes serve whichever way held outputs is decided; the trait therefore has
 release operations as well as writes. No firmware image links these crates.
 
+**As built (F1).** Choices this section did not fix:
+
+- A `FaultPlan` belongs to one part or one pin. A rule counts the transactions
+  its selector matches (any, or a first register), from 0, so the any-register
+  selector gives the plain transaction index. A transaction attempted while the
+  part is unplugged or the bus is stuck is not counted, and a `DataNack` rule
+  counts only writes long enough to take it.
+- A fault the part or pin cannot act out is refused when the plan is handed
+  over, and `took_effect` reports how often each rule changed something.
+  `NeverReady` holds back new results (the data registers keep the old ones);
+  an idle part still reads idle. `connect` does not overwrite a pin's fault plan.
+- A part that goes away inside a transaction (unplug or power blink) looks as
+  it does to a real controller: `AddressNack` during an address byte,
+  `DataNack` during a written byte, and during a read **success with 0xFF**
+  for that byte and the rest. So a library or driver must validate data itself
+  (chip id re-check, plausibility, all-0xFF detection); the bus will not tell
+  it. A write-then-read has a second address byte after the repeated start.
+  A board reset inside a transaction is a `BoardReset`. H1 should confirm the
+  read-phase behaviour on real controllers.
+- A stuck bus is the error `NoResponse`, which a virtual board must turn into
+  silence. It stays stuck until bus recovery or an explicit clear.
+- A forced BME280 measurement takes the data sheet's maximum time.
+- Known answers: temperature and pressure compensation use the BMP280 data
+  sheet's worked example (BST-BMP280-DS001-26, section 3.12). **Humidity has
+  none**: the BME280 data sheet gives no example and `oracle.py` is not on this
+  branch, so it rests on agreement between the integer formulas (inside the
+  fake) and the floating-point formulas (in the tests), with invented
+  `h1`–`h6` calibration values.
+- Property tests use the crate's own seeded generator; `proptest` is not in the
+  workspace lock file.
+
 `board-vm-virtual` is the only virtual board: it takes the Elixir NIF's virtual
 board out of that crate (the old `SimHal` is deleted), `sim://` uses it, so
 values come back, and Python and Ruby extensions expose it as a transport with
