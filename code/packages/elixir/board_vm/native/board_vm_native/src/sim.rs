@@ -53,7 +53,8 @@ use board_vm_device::{
 use board_vm_ir::CapabilitySet;
 use board_vm_protocol::{Frame, RunRequest};
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RuntimeErrorKind, Value as RuntimeValue,
+    BoardHal, BusKind, BusLines, GpioMode, HalError, Level, RuntimeErrorKind,
+    Value as RuntimeValue,
 };
 use erl_nif_bridge::{ErlNifEnv, ERL_NIF_TERM};
 
@@ -159,6 +160,10 @@ impl SimHal {
 }
 
 impl BoardHal for SimHal {
+    /// The HAL takes any pin number; only PWM and DAC, which it does not
+    /// offer, are checked against this, and 256 is the most allowed.
+    const PIN_COUNT: u16 = 256;
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
     }
@@ -198,9 +203,54 @@ impl BoardHal for SimHal {
     }
 
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
-        let (pin, _mode) = self.pins.remove(&token).ok_or(HalError::InvalidPin)?;
-        self.record(SimEvent::GpioClose { pin });
+        // Closing what was never opened succeeds (BVM22's release contract).
+        if let Some((pin, _mode)) = self.pins.remove(&token) {
+            self.record(SimEvent::GpioClose { pin });
+        }
         Ok(())
+    }
+
+    // The rest of the release contract. GPIO is all this HAL drives, so
+    // there is never anything else to let go of, and no bus takes a pin.
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn bus_lines(&self, _kind: BusKind, _bus: u16) -> BusLines {
+        BusLines::NONE
+    }
+
+    fn fault_stop(&mut self) -> bool {
+        let mut open: Vec<u32> = self.pins.keys().copied().collect();
+        open.sort_unstable();
+        for token in open {
+            let _ = self.gpio_close(token);
+        }
+        true
     }
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -530,6 +580,9 @@ fn runtime_error_kind_name(kind: RuntimeErrorKind) -> &'static str {
         RuntimeErrorKind::UnsupportedMode => "unsupported_mode",
         RuntimeErrorKind::BoardFault => "board_fault",
         RuntimeErrorKind::ByteBufferTooLarge => "byte_buffer_too_large",
+        RuntimeErrorKind::EntryDepthMismatch => "entry_depth_mismatch",
+        RuntimeErrorKind::CleanupFailed => "cleanup_failed",
+        RuntimeErrorKind::CleanupPending => "cleanup_pending",
     }
 }
 
