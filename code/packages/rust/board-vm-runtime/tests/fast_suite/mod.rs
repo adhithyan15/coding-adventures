@@ -8,9 +8,11 @@
 //! | `form`         | 1, 3, 4, 5: directed tests                          |
 //! | `check`        | 3: the image check's rules, one by one and in bulk  |
 //! | `forged`       | 3: what words nobody translated can do              |
+//! | `charge`       | the bound on what a dispatched word may charge      |
 
 pub mod common;
 
+mod charge;
 mod check;
 mod differential;
 mod forged;

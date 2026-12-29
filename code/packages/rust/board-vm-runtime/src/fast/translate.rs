@@ -179,6 +179,8 @@ struct Translator<'a, 'w> {
     sink: Sink<'w>,
     /// Instructions not yet counted by any word.
     since: u32,
+    /// The sum of `op::charge` over the current flush segment's words.
+    allowance: u32,
     keepable: bool,
     high_pending: u8,
 }
@@ -223,6 +225,14 @@ impl Translator<'_, '_> {
     }
 
     fn emit(&mut self, op: u8, a: u8, b: u8, c: u8) -> Result<(), NoImage> {
+        // A word that takes a count ends its segment; any other adds what
+        // it may carry. Literal words go to the sink directly: they are not
+        // dispatched.
+        self.allowance = if op::charges(op) {
+            0
+        } else {
+            self.allowance.saturating_add(u32::from(op::charge(op)))
+        };
         self.sink.emit(op::word(op, a, b, c))
     }
 
@@ -244,17 +254,36 @@ impl Translator<'_, '_> {
         Ok(())
     }
 
+    /// Write one `COUNT` word taking as much of the pending count as the
+    /// segment so far allows.
+    fn count_word(&mut self) -> Result<(), NoImage> {
+        let allowed = self.allowance.saturating_add(u32::from(op::MAX_CHARGE));
+        let n = self.since.min(allowed).min(255);
+        self.emit(op::COUNT, n as u8, 0, 0)?;
+        self.since -= n;
+        Ok(())
+    }
+
     fn flush_count(&mut self) -> Result<(), NoImage> {
-        if self.since > 0 {
-            self.emit(op::COUNT, self.since as u8, 0, 0)?;
-            self.since = 0;
+        while self.since > 0 {
+            self.count_word()?;
         }
         Ok(())
     }
 
-    /// The count a counted word carries: everything pending, plus its own.
-    fn take(&mut self, own: u32) -> Result<u8, NoImage> {
-        self.room(own)?;
+    /// The count a counted word of kind `code` carries: everything pending,
+    /// plus its own. What the segment's words may not carry is written out
+    /// first.
+    fn take(&mut self, own: u32, code: u8) -> Result<u8, NoImage> {
+        while self.since > 0
+            && self.since + own
+                > self
+                    .allowance
+                    .saturating_add(u32::from(op::charge(code)))
+                    .min(255)
+        {
+            self.count_word()?;
+        }
         let n = self.since + own;
         self.since = 0;
         Ok(n as u8)
@@ -431,8 +460,10 @@ impl Translator<'_, '_> {
             self.ws.picture = [Entry::Home; STACK];
         }
         if is_target {
-            // Every path arrives owing no count.
+            // Every path arrives owing no count, and starts a segment: a
+            // jump here does not run the words before.
             self.flush_count()?;
+            self.allowance = 0;
             self.land(ip)?;
             if self.ws.walk.is_backward_target(ip) {
                 let free = self
@@ -513,21 +544,21 @@ impl Translator<'_, '_> {
                 }
             }
             Op::Halt => {
-                let n = self.take(1)?;
+                let n = self.take(1, op::HALT)?;
                 self.keepable &= self.all_single(before);
                 self.emit(op::HALT, n, before as u8, 0)?;
             }
             Op::ReturnTop => {
                 let top = before - 1;
                 let value = self.source(top)?;
-                let n = self.take(1)?;
+                let n = self.take(1, op::RETURN)?;
                 self.keepable &= self.all_single(top);
                 self.emit(op::RETURN, value, n, top as u8)?;
                 self.sink.emit(u32::from(step.operands[0].widest()))?;
             }
             Op::JumpS8(offset) => {
                 self.make_all_home(before)?;
-                let n = self.take(1)?;
+                let n = self.take(1, op::JMP)?;
                 let target = next.wrapping_add_signed(isize::from(offset));
                 // A backward jump is a check point and records the depth.
                 let depth = if target > from { 0 } else { before as u8 };
@@ -538,7 +569,7 @@ impl Translator<'_, '_> {
                 let top = before - 1;
                 let target = next.wrapping_add_signed(isize::from(offset));
                 let slot = self.condition(top, target <= from)?;
-                let n = self.take(1)?;
+                let n = self.take(1, op::JZ)?;
                 let opcode = if matches!(step.op, Op::JumpIfTrueS8(_)) {
                     op::JNZ
                 } else {
@@ -611,7 +642,7 @@ impl Translator<'_, '_> {
                 self.ws.walk.step(self.module.code)?;
                 let target = after.wrapping_add_signed(isize::from(offset));
                 let slot = self.condition(top, target <= from)?;
-                let n = self.take(2)?;
+                let n = self.take(2, op::JZ)?;
                 self.jump(opcode, slot, n, target, from)?;
                 return Ok(target);
             }
@@ -696,7 +727,7 @@ impl Translator<'_, '_> {
             CAP_GPIO_OPEN => {
                 let mode = self.source(at(0))?;
                 let pin = self.source(at(1))?;
-                let n = self.take(1)?;
+                let n = self.take(1, op::GPIO_OPEN)?;
                 let dest = self.retarget(base)?;
                 self.emit(op::GPIO_OPEN, dest, pin, n)?;
                 self.sink.emit(u32::from(mode))?;
@@ -705,13 +736,13 @@ impl Translator<'_, '_> {
             CAP_GPIO_WRITE => {
                 let level = self.source(at(0))?;
                 let handle = self.source(at(1))?;
-                let n = self.take(1)?;
+                let n = self.take(1, op::GPIO_WRITE)?;
                 self.emit(op::GPIO_WRITE, handle, level, n)?;
                 Ok(next)
             }
             CAP_GPIO_READ => {
                 let handle = self.source(at(0))?;
-                let n = self.take(1)?;
+                let n = self.take(1, op::GPIO_READ)?;
                 let dest = self.retarget(base)?;
                 self.emit(op::GPIO_READ, dest, handle, n)?;
                 self.finish_producer(dest, base)
@@ -719,14 +750,14 @@ impl Translator<'_, '_> {
             CAP_GPIO_CLOSE => {
                 let handle = self.source(at(0))?;
                 let (locals, stack) = self.handle_masks(depth_after);
-                let n = self.take(1)?;
+                let n = self.take(1, op::GPIO_CLOSE)?;
                 self.emit(op::GPIO_CLOSE, handle, locals, n)?;
                 self.sink.emit(stack)?;
                 Ok(next)
             }
             CAP_TIME_SLEEP_MS => {
                 let duration = self.source(at(0))?;
-                let n = self.take(1)?;
+                let n = self.take(1, op::SLEEP)?;
                 let opcode = if waits { op::SLEEP } else { op::SLEEP_LAST };
                 // Either may pause the run in an owed sleep, so both
                 // record the depth.
@@ -734,7 +765,7 @@ impl Translator<'_, '_> {
                 Ok(next)
             }
             CAP_TIME_NOW_MS => {
-                let n = self.take(1)?;
+                let n = self.take(1, op::NOW)?;
                 let dest = self.retarget(base)?;
                 self.emit(op::NOW, dest, n, 0)?;
                 self.finish_producer(dest, base)
@@ -792,7 +823,7 @@ impl Translator<'_, '_> {
         if row.closes_handle {
             flags |= op::BRIDGE_CLOSES;
         }
-        let n = self.take(1)?;
+        let n = self.take(1, op::BRIDGE)?;
         self.emit(op::BRIDGE, self.home(base), flags, n)?;
         self.sink
             .emit(u32::from(id) | u32::from(step.popped) << 16)?;
@@ -935,6 +966,7 @@ fn compile(
             cap: size - 2,
         },
         since: 0,
+        allowance: 0,
         keepable: true,
         high_pending: 0,
     };

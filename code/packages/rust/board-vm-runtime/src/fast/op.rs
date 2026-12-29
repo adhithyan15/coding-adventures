@@ -105,6 +105,28 @@ pub const fn word(op: u8, a: u8, b: u8, c: u8) -> u32 {
     op as u32 | (a as u32) << 8 | (b as u32) << 16 | (c as u32) << 24
 }
 
+/// `R`, the most any word may charge of itself (BVM25, "What a dispatched
+/// word may charge").
+pub const MAX_CHARGE: u8 = 4;
+
+/// `c(w)`: the most instructions the translator folds into a word of this
+/// kind. The translator keeps every flush segment's count at most the sum of
+/// this over its words, so that counted instructions cannot outrun
+/// dispatches.
+pub const fn charge(code: u8) -> u8 {
+    match code {
+        BINARY_REG..NEZ | GPIO_OPEN | BRIDGE | COUNT => MAX_CHARGE,
+        NEZ | JZ | JNZ | GPIO_WRITE | GPIO_READ => 3,
+        MOV | LOADK | LOADK32 | GPIO_CLOSE | SLEEP | SLEEP_LAST | NOW | RETURN => 2,
+        _ => 1,
+    }
+}
+
+/// Whether the word takes a count, and so ends a flush segment.
+pub const fn charges(code: u8) -> bool {
+    matches!(code, COUNT | JMP | JZ..=RETURN)
+}
+
 /// The operand stack's depth when a run pauses at `word`, a check-point word
 /// of a checked image. Any other word gives 0. It is only ever reported, so
 /// a corrupted word can give a wrong number and nothing worse.

@@ -902,8 +902,10 @@ A measured rate must come in at or below it.
 **What this costs, and who pays.** Ordinary code charges fewer instructions
 than its words allow, so it gets no filler. Code made of instructions that
 emit nothing (`Nop`, `DUP`, `DROP`, unused pushes) gets one `COUNT` for every
-four of them. Such a loop body longer than about 500 instructions no longer
-fits a jump's offset, so it runs in the stack interpreter.
+four of them, so such a module needs more of the cache; one that no longer
+fits runs in the stack interpreter. (A bytecode jump reaches 128 bytes, so no
+loop body grows past a word jump's reach this way.) The corpus images are the
+same size with the rule as without it.
 
 The peak is up to `R` times a peak stated per dispatch, and both figures
 derived from it grow with it:

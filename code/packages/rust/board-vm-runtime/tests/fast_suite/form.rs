@@ -1491,7 +1491,8 @@ fn a_slice_ends_within_its_limit_and_the_headroom() {
     for limit in [1, 60, 61, 1000, 100_000] {
         let mut words = vec![0; WORDS];
         let mut board = board_with(&mut words, &endless);
-        board.step_bound = Some(u64::from(limit) + 10);
+        // One lap past the limit at most: fifteen `COUNT 4` and the jump.
+        board.step_bound = Some(u64::from(limit) + 20);
         let report = board
             .run(
                 &mut vm(),
