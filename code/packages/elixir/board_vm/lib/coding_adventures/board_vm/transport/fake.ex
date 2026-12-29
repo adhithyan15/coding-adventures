@@ -147,6 +147,13 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
   """
   def events(link), do: GenServer.call(link, :events)
 
+  @doc """
+  How many events the current board had no room for: those of its exchanges
+  and of the time on the link before them. Like `events/1`, a `:reset` starts
+  again from none.
+  """
+  def events_dropped(link), do: GenServer.call(link, :events_dropped)
+
   @doc "The current virtual board."
   def sim(link), do: GenServer.call(link, :sim)
 
@@ -182,7 +189,8 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
        outbox: [],
        last_reply: <<>>,
        requests: [],
-       events: []
+       events: [],
+       events_dropped: 0
      }}
   end
 
@@ -201,6 +209,7 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
   def handle_call(:requests, _from, s), do: {:reply, Enum.reverse(s.requests), s}
   def handle_call(:sim, _from, s), do: {:reply, s.sim, s}
   def handle_call(:events, _from, s), do: {:reply, Enum.reverse(s.events), s}
+  def handle_call(:events_dropped, _from, s), do: {:reply, s.events_dropped, s}
   def handle_call(:connections, _from, s), do: {:reply, s.connections, s}
 
   def handle_call({:send, _wire}, _from, %{connected: false} = s),
@@ -214,15 +223,16 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
       end
 
     # The board went on while this request was on its way.
-    {:ok, %{events: before}} = Sim.link_time(s.sim)
-    {:ok, %{reply: reply, events: events}} = Sim.exchange(s.sim, wire)
+    {:ok, %{events: before, events_dropped: lost_before}} = Sim.link_time(s.sim)
+    {:ok, %{reply: reply, events: events, events_dropped: lost}} = Sim.exchange(s.sim, wire)
     events = before ++ events
 
     s = %{
       s
       | faults: faults,
         requests: [wire | s.requests],
-        events: Enum.reverse(events, s.events)
+        events: Enum.reverse(events, s.events),
+        events_dropped: s.events_dropped + lost_before + lost
     }
 
     s = apply_fault(fault, reply, s)
@@ -245,7 +255,14 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
   defp apply_fault({:corrupt, index}, reply, s), do: queue(s, corrupt(reply, index))
 
   defp apply_fault(:reset, _reply, s),
-    do: %{s | connected: false, outbox: [], sim: Sim.new(s.sim_opts), events: []}
+    do: %{
+      s
+      | connected: false,
+        outbox: [],
+        sim: Sim.new(s.sim_opts),
+        events: [],
+        events_dropped: 0
+    }
 
   defp queue(s, bytes), do: %{s | outbox: [bytes | s.outbox]}
 

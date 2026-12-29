@@ -192,6 +192,28 @@ defmodule CodingAdventures.BoardVm.VirtualBoardTest do
       assert seen == wanted
     end
 
+    test "what the time on the link has no room for is counted" do
+      {:ok, link} = Link.start_link(sim_opts: [max_events: 0])
+      {:ok, transport} = Fake.connect(link: link)
+
+      ["module " <> hex] =
+        @schedule |> File.read!() |> String.split("\n") |> Enum.filter(&(&1 =~ ~r/^module /))
+
+      module = Base.decode16!(hex, case: :lower)
+
+      {_, session} = ask(link, transport, Session.new(), {:program_begin, 1, module})
+      {:ok, chunk, ^module, session} = Session.program_chunk(session, 1, module, 0, 256)
+      {:ok, transport} = Fake.send_frame(transport, chunk.wire)
+      {:ok, _, transport} = Fake.recv_frame(transport, 0)
+      {_, session} = ask(link, transport, session, {:program_end, 1})
+      {_, session} = ask(link, transport, session, {:run, 1, 0x04, 1, 0})
+
+      # A PING runs no program, so what it lost was lost on the way to it.
+      lost = Link.events_dropped(link)
+      {[], _} = ask(link, transport, session, :ping)
+      assert Link.events_dropped(link) > lost
+    end
+
     test "with nothing running, the time on the link does nothing" do
       {:ok, link} = Link.start_link()
       {:ok, transport} = Fake.connect(link: link)
