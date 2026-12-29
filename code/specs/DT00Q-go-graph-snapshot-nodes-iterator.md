@@ -1,0 +1,17 @@
+# DT00Q: Go graph snapshot node iterator
+
+## Source and scope
+
+This bounded graph iterator item starts at fresh `main@62178406f099a1ce0273bb4dfee3d3954dd6c039`. `code/packages/go/graph/graph.go` is blob `072f5f7f02636c1566eed3cbc567343cb478dad0`; `concurrent_graph.go` is `f3c0257875f16843651408f895374e8a5053ce36`; `concurrent_graph_test.go` is `278f305eaf8dd5d0ab37266ade87d2983020b60c`; Linux `BUILD` and `BUILD_windows` share blob `4d9f9b33bf4ee66eed6fd96ed9bdd9b403aedab8`. `GraphSnapshot` already exposes detached `Nodes()` and `EdgesIterator()`; no node iterator exists. Preserve `Graph`, `ConcurrentGraph`, and `EdgeIterator` APIs.
+
+## Contract
+
+Add `GraphSnapshot.NodesIterator() *NodeIterator` and `NodeIterator.Next() (string, bool)`. Construction copies the snapshot's node sequence into an iterator-owned slice and initializes its cursor to zero. For adjacency list, `Graph.Nodes()` sorts labels lexicographically; for matrix, it returns node registration order. The iterator follows that representation-specific order, including empty/NUL/non-ASCII labels, and never consults the live owner after construction. An empty iterator and every call after exhaustion return `"", false`; a valid empty-string node returns `"", true` once. Early stop has no cleanup requirement.
+
+Each call to `NodesIterator()` creates an independent cursor. Copying a `NodeIterator` value copies its cursor position; subsequent `Next()` calls on the two copies advance independently over the private immutable node slice. Advancing one iterator handle concurrently is unsupported. Distinct iterators over the same snapshot may be used concurrently. A detached snapshot remains unchanged after later `ConcurrentGraph` mutations, including node deletion and re-addition. The zero value of `GraphSnapshot` remains invalid; no new behavior is promised for a nil receiver.
+
+## Verification and bounds
+
+- Unit cases cover empty, valid empty-string label, NUL/non-ASCII labels, sorted list vs insertion-order matrix, repeated exhaustion, early stop, fresh and copied cursors, deletion/re-addition, and mutation of the owner after snapshot. A model maintains an independent ordered set and derives list order by sorting and matrix order by surviving registration order. Exhaust all small label-presence states and run fixed seeded operation histories plus checked-in replayable fuzz bytes. Execute a skipped-node/stale-snapshot negative control through the same model predicate used for positive checks.
+- Race-enabled real goroutines mutate one owner while distinct cursors traverse a prior detached snapshot. Check response-before-invocation in a bounded threaded history and a fabricated stale/omitted node rejected by the model; this is bounded evidence, not a proof of race freedom or general linearizability. Do not advance the same iterator concurrently. Build a strict external Go module consumer using the package through a local module replacement.
+- Run `go vet`, full Linux `BUILD` and package tests, source-mapped coverage/fuzz as prescribed by that BUILD, boundary/corpus checks, and normal validated full-tree Go build-tool plans. Review `BUILD_windows` command text on Linux; claim native Windows only if actually run. Apply CI-S19 exact-history/trigger/PR gates and independent staged-tree/remote blob review before warehouse upload. A finite SAT encoding of cursor transitions is feasible; record whether a solver ran. Finite histories do not establish all schedules, fairness, cache behavior, or a general thread-safety guarantee for one cursor.
