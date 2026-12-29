@@ -12,10 +12,12 @@ import java.util.Set;
 public final class Graph implements TraversalGraph {
     public record WeightedEdge(String leftNode, String rightNode, double weight) {}
 
+    private record EdgeKey(String leftNode, String rightNode) {}
+
     private final Map<String, Map<String, Double>> adjacency = new LinkedHashMap<>();
     private final Map<String, Object> graphProperties = new LinkedHashMap<>();
     private final Map<String, Map<String, Object>> nodeProperties = new LinkedHashMap<>();
-    private final Map<String, Map<String, Object>> edgeProperties = new LinkedHashMap<>();
+    private final Map<EdgeKey, Map<String, Object>> edgeProperties = new LinkedHashMap<>();
 
     @Override
     public int size() {
@@ -173,13 +175,13 @@ public final class Graph implements TraversalGraph {
     }
 
     public List<WeightedEdge> edges() {
-        Set<String> seen = new LinkedHashSet<>();
+        Set<EdgeKey> seen = new LinkedHashSet<>();
         List<WeightedEdge> result = new ArrayList<>();
         for (Map.Entry<String, Map<String, Double>> entry : adjacency.entrySet()) {
             for (Map.Entry<String, Double> neighbor : entry.getValue().entrySet()) {
                 String leftNode = entry.getKey();
                 String rightNode = neighbor.getKey();
-                String edgeKey = canonicalEdgeKey(leftNode, rightNode);
+                EdgeKey edgeKey = canonicalEdgeKey(leftNode, rightNode);
                 if (seen.add(edgeKey)) {
                     if (leftNode.compareTo(rightNode) <= 0) {
                         result.add(new WeightedEdge(leftNode, rightNode, neighbor.getValue()));
@@ -217,10 +219,10 @@ public final class Graph implements TraversalGraph {
         return Traversals.isConnected(this);
     }
 
-    private static String canonicalEdgeKey(String leftNode, String rightNode) {
+    private static EdgeKey canonicalEdgeKey(String leftNode, String rightNode) {
         return leftNode.compareTo(rightNode) <= 0
-                ? leftNode + "\0" + rightNode
-                : rightNode + "\0" + leftNode;
+                ? new EdgeKey(leftNode, rightNode)
+                : new EdgeKey(rightNode, leftNode);
     }
 
     private static Map<String, Object> immutablePropertyCopy(Map<String, Object> properties) {
