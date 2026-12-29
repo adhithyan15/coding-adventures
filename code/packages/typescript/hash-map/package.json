@@ -1,14 +1,15 @@
 {
   "name": "@coding-adventures/hash-map",
-  "version": "0.2.0",
-  "description": "Immutable HashMap wrapper and mutable separate-chaining hash table",
+  "version": "0.3.0",
+  "description": "Immutable HashMap wrapper and mutable hash tables",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
     "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test dist-test/tests/*.test.js",
     "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test dist-test/tests/*.test.js",
-    "benchmark": "node node_modules/typescript/bin/tsc -p tsconfig.benchmark.json && node dist-benchmark/scripts/benchmark.js"
+    "benchmark": "node node_modules/typescript/bin/tsc -p tsconfig.benchmark.json && node dist-benchmark/scripts/benchmark.js",
+    "benchmark:open-addressing": "node node_modules/typescript/bin/tsc -p tsconfig.open-addressing-benchmark.json && node dist-open-addressing-benchmark/scripts/open-addressing-benchmark.js"
   },
   "license": "MIT",
   "author": "Adhithya Rajasekaran",

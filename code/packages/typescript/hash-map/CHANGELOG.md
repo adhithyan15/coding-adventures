@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add `OpenAddressingHashTable<K, V>` with caller-supplied hash and equality,
+  linear probing, tombstone compaction, bounded growth, snapshot iteration, and
+  typed rejection of reentrant callback operations.
+- Keep `HashMap` and `HashSet` behavior unchanged.
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
@@ -17,3 +24,10 @@
 - Preserve immutable `HashMap` behavior and exports.
 - Reject reentrant public table calls from hash/equality callbacks before mutation.
 - Add model-based replay, coverage, and an opt-in correctness-checked benchmark.
+
+## 0.3.0
+
+- Add insertion-ordered `OpenAddressingHashTable<K, V>` as an additive export.
+- Specify and test uint32 hash validation, linear probing, tombstones, growth,
+  compaction, callback reentrancy, undefined values, and snapshot iterators.
+- Preserve immutable `HashMap`, `HashSet`, and `SeparateChainingHashTable` APIs.
