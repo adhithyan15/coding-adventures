@@ -695,7 +695,9 @@ def test_read_validated_artifact_rejects_invalid_checkpoint_records(mutation, me
 
 
 def _owned_export_state(
-    *, failed: tuple[tuple[str, int], ...] = ()
+    *,
+    failed: tuple[tuple[str, int], ...] = (),
+    seed_maes_by_arm: dict[str, tuple[float, float, float]] | None = None,
 ) -> ArtifactExportState:
     """Build typed run records and a separate owned, label-free dev input."""
     arms = ("real", "synthetic", "mixed")
@@ -705,6 +707,8 @@ def _owned_export_state(
         "synthetic": (0.2, 1.1, 1.1),
         "mixed": (0.9, 0.6, 0.75),
     }
+    if seed_maes_by_arm is not None:
+        per_arm_scores.update(seed_maes_by_arm)
     attempts = []
     scores = []
     for arm in arms:
@@ -854,6 +858,47 @@ def test_export_artifact_selects_by_family_and_preserves_losing_seed_separately(
     assert tuple(record.sha256 for record in result.artifact.checkpoints) == tuple(
         slot.sha256 for slot in state.attempts[6].attempt.checkpoints
     )
+
+
+def test_export_artifact_keeps_ordinary_winner_when_losing_arm_sum_overflows():
+    ordinary = export_artifact(_owned_export_state())
+    state = _owned_export_state(
+        seed_maes_by_arm={"synthetic": (sys.float_info.max,) * 3}
+    )
+
+    result = export_artifact(state)
+
+    assert result.status == "exported"
+    assert result.selected_arm == "mixed"
+    assert result == ordinary
+
+
+def test_export_artifact_selects_using_exact_means_when_all_arm_sums_overflow():
+    maximum = sys.float_info.max
+    half_maximum = maximum / 2
+    state = _owned_export_state(
+        seed_maes_by_arm={
+            "real": (maximum, half_maximum, 0.0),
+            "synthetic": (maximum,) * 3,
+            "mixed": (float.fromhex("0x1p+1023"),) * 3,
+        }
+    )
+
+    result = export_artifact(state)
+
+    # The real arm's exact mean is half the maximum. The mixed arm's mean
+    # is one float higher, so rounding each term before summing can tie them.
+    assert result.status == "exported"
+    assert result.selected_arm == "real"
+    assert result.specimen_mae_c == maximum
+    assert result.family_mean_mae_c == half_maximum
+    assert result.artifact is not None
+    document = read_artifact(
+        result.artifact.document_json, expected_sha256=result.artifact.sha256
+    )
+    assert document["specimen"]["arm"] == "real"
+    assert document["comparison"]["specimen_mae_c"] == maximum
+    assert document["comparison"]["family_mean_mae_c"] == half_maximum
 
 
 def test_export_artifact_returns_benchmark_only_when_no_arm_qualifies():
