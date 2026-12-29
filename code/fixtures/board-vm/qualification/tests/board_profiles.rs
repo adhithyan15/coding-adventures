@@ -171,11 +171,10 @@ fn exercise<const PROGRAM: usize, const STACK: usize, const HANDLES: usize>(
                 token: 2,
                 level: Level::High
             },
-            FakeEvent::SleepMs(250),
-            FakeEvent::GpioWrite {
-                token: 2,
-                level: Level::Low
-            },
+            // The background RUN's own slice ends when its first sleep
+            // returns (BVM03, "Instruction Budget": a waiting call is a
+            // budget check point). Nothing polls the board again before the
+            // STOP, so the LED is still high when the pin is closed.
             FakeEvent::SleepMs(250),
             FakeEvent::GpioClose { token: 2 },
         ]

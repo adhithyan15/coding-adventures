@@ -116,12 +116,13 @@ fn assert_effects(io: &RecordedIo, expected_pin: u8) {
             Effect::Wait(17),
             Effect::Configure(expected_pin, GpioMode::Output),
             Effect::Write(expected_pin, Level::High),
-            Effect::Wait(250),
-            Effect::Write(expected_pin, Level::Low),
+            // The background RUN's own slice ends when its first sleep
+            // returns (BVM03, "Instruction Budget"); the run is stopped
+            // before anything polls it again.
             Effect::Wait(250),
         ]
     );
-    assert_eq!(io.elapsed_ms, 517);
+    assert_eq!(io.elapsed_ms, 17 + 250);
 }
 
 #[test]

@@ -14,11 +14,14 @@ use esp32::{fake_esp32, Board, Effect, Link};
 
 type Client<T> = BoardVmClient<T, 512, 512, 512>;
 const PROGRAM_ID: u16 = 17;
+/// What a background `RUN` of blink has done when its report arrives: the
+/// setup and the first half of the blink. The slice ends when the first
+/// sleep returns (BVM03, "Instruction Budget": a waiting call is a budget
+/// check point), and these tests stop the run before anything polls it
+/// again.
 const BLINK_EFFECTS: &[Effect] = &[
     Effect::Configure(2, GpioMode::Output),
     Effect::Write(2, Level::High),
-    Effect::Wait(250),
-    Effect::Write(2, Level::Low),
     Effect::Wait(250),
 ];
 
