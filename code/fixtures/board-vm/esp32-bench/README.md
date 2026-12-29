@@ -298,14 +298,16 @@ bench's images with a few additions, all outside the published BVM20 modes:
   boot line (`none` otherwise), is refused for embedded, native and
   hand-written builds, and `analyze.py`, `compare.py` and `compare_interp.py`
   refuse to compare images that differ in it unless given
-  `--variable extra_features`.
+  `--variable extra_features`, in which case every table they write names each
+  run's or image's features.
 * `bvm-bench w0 <board> <port> <part> <log>` drives one group of
   measurements (`host/src/w0.rs` lists the parts). `ips` and `upload` also run
   against a plain live image.
 
 `w0_summary.py <run-dir>` turns a run's logs and footprints into medians and
 spreads. It refuses a board chunk whose `#SUM` does not match and a log that
-was cut short; see its header for the two override flags.
+was cut short, and figures from any image but the plain one; see its header
+for the two override flags.
 
 ## Publishing a run
 

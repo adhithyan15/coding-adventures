@@ -247,6 +247,11 @@ def main(argv: list[str]) -> int:
     ]
     for section in (fidelity, speed, overhead, footprint, iteration):
         md += section(runs) + [""]
+    if features_vary:
+        note = analyze.variable_note(
+            [(r["run"].name, f) for r in runs for f in r["extra_features"]]
+        )
+        md = analyze.annotate(md, note)
     text = "\n".join(md)
     if out:
         out.write_text(text)

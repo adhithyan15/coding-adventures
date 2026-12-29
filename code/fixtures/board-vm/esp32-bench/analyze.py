@@ -166,6 +166,43 @@ def feature_mismatch(labelled: list[tuple[str, str]]) -> str | None:
     return f"images differ in extra_features ({detail}); not comparable"
 
 
+def variable_note(labelled: list[tuple[str, str]]) -> str:
+    """The line every output carries when --variable extra_features was given:
+    which features each run or image has. `labelled` as for
+    feature_mismatch."""
+    by: dict[str, set[str]] = {}
+    for what, features in labelled:
+        by.setdefault(what, set()).add(features)
+    named = "; ".join(f"{what}: {' and '.join(sorted(f))}" for what, f in by.items())
+    return f"Declared variable extra_features (images differ by design or may): {named or 'no images'}."
+
+
+def annotate(lines: list[str], note: str | None) -> list[str]:
+    """`lines` of Markdown with `note` before every table and under the run
+    status heading, so no table or verdict can be read without it."""
+    if note is None:
+        return lines
+    out: list[str] = []
+    previous = ""
+    for line in lines:
+        if line.startswith("|") and not previous.startswith("|"):
+            out += [note, ""]
+        out.append(line)
+        if line == "## Run status":
+            out += ["", note]
+        previous = line
+    return out
+
+
+def image_features(cells: list, feet: dict | None) -> list[tuple[str, str]]:
+    """(image, extra_features) for every boot line and footprint of a run."""
+    return [
+        (f"{c['mode']} {c['workload']}", extra_features(b))
+        for c in cells
+        for b in c["boots"]
+    ] + [(f"footprint {k}", extra_features(f)) for k, f in (feet or {}).items()]
+
+
 def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
     boot, meta, trials, boots = parse_collect(path, require_sums)
     if boot is None:
@@ -327,14 +364,7 @@ def run_problems(
             problems.append(
                 f"built from a tree with {dirty} uncommitted file(s): {files}"
             )
-    mismatch = feature_mismatch(
-        [
-            (f"{c['mode']} {c['workload']}", extra_features(b))
-            for c in cells
-            for b in c["boots"]
-        ]
-        + [(f"footprint {k}", extra_features(f)) for k, f in (feet or {}).items()]
-    )
+    mismatch = feature_mismatch(image_features(cells, feet))
     if mismatch and not features_vary:
         problems.append(mismatch)
     have = {(c["mode"], c["workload"]): c for c in cells}
@@ -427,7 +457,9 @@ def main() -> int:
         if (raw / f"iterate-{m}.csv").exists()
     }
     problems = run_problems(run, cells, iters, feet, features_vary)
+    note = variable_note(image_features(cells, feet)) if features_vary else None
     result = {
+        "extra_features_variable": note,
         "complete": not problems,
         "problems": problems,
         "cells": cells,
@@ -590,7 +622,7 @@ def main() -> int:
     md += ["", "## Mismatches", ""] + (
         [f"* {m} {w}: {json.dumps(b)}" for m, w, b in mismatches] or ["None."]
     )
-    out.write_text("\n".join(md) + "\n")
+    out.write_text("\n".join(annotate(md, note)) + "\n")
     print(out.read_text())
     return 1 if problems else 0
 

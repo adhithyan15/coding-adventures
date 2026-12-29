@@ -162,6 +162,63 @@ class Comparisons(unittest.TestCase):
         self.assertTrue(any("extra_features" in p for p in problems), problems)
         self.assertEqual(varied, [])
 
+    def assert_on_every_table(self, text: str, *named: str):
+        lines = text.split("\n")
+        tables = [
+            i for i, line in enumerate(lines)
+            if line.startswith("|") and not lines[i - 1].startswith("|")
+        ]
+        self.assertTrue(tables, text)
+        for i in tables:
+            note = lines[i - 2]
+            self.assertTrue(note.startswith("Declared variable extra_features"), note)
+            for name in named:
+                self.assertIn(name, note)
+
+    def test_compare_says_which_runs_have_which_features(self):
+        with tempfile.TemporaryDirectory() as d:
+            runs = []
+            for name, features in (("plain", "none"), ("small", "small-endpoint")):
+                run = Path(d) / name
+                run.mkdir()
+                summary = {"cells": [], "footprint": {"live": {"extra_features": features}}}
+                (run / "summary.json").write_text(json.dumps(summary))
+                runs.append(str(run))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                compare.main([*runs, "--variable", "extra_features"])
+        self.assert_on_every_table(out.getvalue(), "plain: none", "small: small-endpoint")
+
+    def test_analyze_summary_carries_the_declaration_beside_its_status(self):
+        with tempfile.TemporaryDirectory() as d:
+            run, _ = write_runs(Path(d))
+            (run / "raw" / "footprint-live.txt").write_text(
+                "extra_features=small-endpoint\nstatic_ram_bytes=1\n"
+            )
+            subprocess.run(
+                [sys.executable, str(HERE / "analyze.py"), str(run), "--variable", "extra_features"],
+                capture_output=True, check=False, timeout=60,
+            )
+            text = (run / "summary.md").read_text()
+            data = json.loads((run / "summary.json").read_text())
+        status = text.split("## Run status")[1].split("##")[0]
+        self.assertIn("footprint live: small-endpoint", status)
+        self.assert_on_every_table(text, "footprint live: small-endpoint", "native mix: none")
+        self.assertIn("small-endpoint", data["extra_features_variable"])
+
+    def test_compare_interp_table_carries_the_declaration(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            out = Path(d) / "t.md"
+            with contextlib.redirect_stdout(io.StringIO()):
+                compare_interp.main(
+                    ["x", str(a), str(b), "--variable", "extra_features", "--out", str(out)]
+                )
+            text = out.read_text()
+            data = json.loads(out.with_suffix(".json").read_text())
+        self.assert_on_every_table(text, "live mix: none")
+        self.assertIn("live mix", data["extra_features_variable"])
+
     def test_the_sweep_refuses_a_cell_that_names_features(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "cell.txt"

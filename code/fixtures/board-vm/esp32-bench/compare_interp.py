@@ -55,8 +55,14 @@ def run_problems(run: Path) -> list[str]:
     return problems
 
 
-def compare(bvm20: Path, bvm21: Path, features_vary: bool = False):
-    """(rows, problems): one row per (workload, mode) found."""
+def compare(
+    bvm20: Path,
+    bvm21: Path,
+    features_vary: bool = False,
+    images: list | None = None,
+):
+    """(rows, problems): one row per (workload, mode) found. `images`, if
+    given, receives (cell, extra_features) for every boot line."""
     rows, boards, clocks, features = [], set(), set(), []
     problems = run_problems(bvm20) + run_problems(bvm21)
     for wl in WORKLOADS:
@@ -98,6 +104,8 @@ def compare(bvm20: Path, bvm21: Path, features_vary: bool = False):
                         "gap_cycles": cell["median_gap_cycles"],
                     }
                 )
+    if images is not None:
+        images += features
     mismatch = analyze.feature_mismatch(features)
     if mismatch and not features_vary:
         problems.append(mismatch)
@@ -161,15 +169,21 @@ def main(argv: list[str]) -> int:
     if len(args) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    rows, problems = compare(Path(args[0]), Path(args[1]), features_vary)
-    text = table(rows)
+    images: list = []
+    rows, problems = compare(Path(args[0]), Path(args[1]), features_vary, images)
+    note = analyze.variable_note(images) if features_vary else None
+    text = "\n".join(analyze.annotate(table(rows).split("\n"), note))
     if problems:
         text += "\nNot comparable:\n\n" + "".join(f"* {p}\n" for p in problems)
     print(text, end="")
     if out:
         out.write_text(text)
         out.with_suffix(".json").write_text(
-            json.dumps({"rows": rows, "problems": problems}, indent=1) + "\n"
+            json.dumps(
+                {"rows": rows, "problems": problems, "extra_features_variable": note},
+                indent=1,
+            )
+            + "\n"
         )
     return 1 if problems else 0
 
