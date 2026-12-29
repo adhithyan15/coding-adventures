@@ -1240,6 +1240,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-qualification-lab"
+version = "0.1.0"
+dependencies = [
+ "board-vm-bluetooth",
+ "board-vm-client",
+ "board-vm-device",
+ "board-vm-esp32",
+ "board-vm-esp32-firmware",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-serial",
+]
+
+[[package]]
 name = "board-vm-runtime"
 version = "0.1.0"
 dependencies = [

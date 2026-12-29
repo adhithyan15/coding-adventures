@@ -5,7 +5,7 @@ These host-only fixtures use the production client, codecs, server and runtime w
 From the repository root run the locked, hardware-free suite:
 
 ```sh
-cargo +1.100.0 test --locked --manifest-path code/fixtures/board-vm/qualification/Cargo.toml
+cargo +1.100.0 test --locked --manifest-path code/packages/rust/Cargo.toml -p board-vm-qualification-lab
 ```
 
 `esp32_links` uses the production DevKit V1 HAL adapter and ESP32 firmware
