@@ -28,7 +28,7 @@ extern "C" {
 
 /// Run `work` with the interpreter lock released. `work` must not touch
 /// Python. Every wait in the link is bounded by the exchange deadline.
-unsafe fn without_gil<T>(work: impl FnOnce() -> T) -> T {
+pub(crate) unsafe fn without_gil<T>(work: impl FnOnce() -> T) -> T {
     let state = PyEval_SaveThread();
     let result = work();
     PyEval_RestoreThread(state);
@@ -50,7 +50,7 @@ fn table() -> &'static Table {
     TABLE.get_or_init(Table::default)
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // A panic in another call leaves a link that closes on its own next
     // failure; refusing to use it would only hide that error.
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -69,12 +69,12 @@ fn with_link<T>(
     }
 }
 
-unsafe fn fail(message: &str) -> PyObjectPtr {
+pub(crate) unsafe fn fail(message: &str) -> PyObjectPtr {
     set_error(runtime_error_class(), message);
     ptr::null_mut()
 }
 
-unsafe fn parse_handle(args: PyObjectPtr) -> Option<u64> {
+pub(crate) unsafe fn parse_handle(args: PyObjectPtr) -> Option<u64> {
     parse_arg_unsigned(args, 0, "handle", i64::MAX as u64)
 }
 
@@ -82,7 +82,7 @@ unsafe fn parse_millis(args: PyObjectPtr, index: isize, name: &str) -> Option<Du
     parse_arg_u32(args, index, name).map(|ms| Duration::from_millis(u64::from(ms)))
 }
 
-unsafe fn parse_text(args: PyObjectPtr, index: isize, name: &str) -> Option<String> {
+pub(crate) unsafe fn parse_text(args: PyObjectPtr, index: isize, name: &str) -> Option<String> {
     let text = parse_arg_str(args, index);
     if text.is_none() {
         set_error(type_error_class(), &format!("{name} must be str"));

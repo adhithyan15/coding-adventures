@@ -1,4 +1,5 @@
 mod serial_link;
+mod sim_link;
 
 use std::ffi::{c_char, c_int, c_long, CString};
 use std::ptr;
@@ -1961,6 +1962,7 @@ pub unsafe extern "C" fn PyInit_board_vm_native() -> PyObjectPtr {
         },
     ]);
     methods.extend(serial_link::methods());
+    methods.extend(sim_link::methods());
     methods.push(method_def_sentinel());
     let methods = Box::leak(methods.into_boxed_slice());
 

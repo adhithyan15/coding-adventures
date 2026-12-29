@@ -18,6 +18,14 @@ from . import board_vm_native as _native
 from . import workloads
 from .program import Program
 from .serial_link import NativeSerialLink, SerialTransport, SerialTransportError
+from .sim_link import (
+    SimChannel,
+    SimDeviceError,
+    SimEvents,
+    SimTransport,
+    SimTransportError,
+    is_sim_endpoint,
+)
 
 DEFAULT_RUST_WORKSPACE = pathlib.Path(__file__).resolve().parents[4] / "rust"
 DEFAULT_HOST_NAME = "python-board-vm"
@@ -1750,7 +1758,7 @@ class Connection:
 
     @property
     def wireless_connection(self) -> bool:
-        return not self.serial_connection
+        return not self.serial_connection and self.connection_transport != "sim"
 
     @property
     def ota_connection(self) -> bool:
@@ -1775,6 +1783,8 @@ class Connection:
         )
 
     def flash(self) -> Any:
+        if self.connection_transport == "sim" or is_sim_endpoint(self.endpoint):
+            raise ValueError("a simulated board cannot be flashed")
         if self.firmware_image is None:
             raise ValueError("Board VM flash requires firmware_image")
         if not self.serial_connection and self.family != "raspberry_pi_pico":
@@ -1807,6 +1817,9 @@ class Connection:
 
     def _active_transport(self) -> Any:
         if self.transport is not None:
+            return self.transport
+        if is_sim_endpoint(self.endpoint):
+            self.transport = SimTransport(self.endpoint)
             return self.transport
         if self._tcp_endpoint_connection():
             if self.endpoint is None or not self.endpoint:
@@ -2512,6 +2525,32 @@ def connect(
     esp_upload_options: dict[str, Any] | None = None,
     pico_uf2_upload_options: dict[str, Any] | None = None,
 ) -> Connection:
+    if is_sim_endpoint(endpoint):
+        # Decided before anything looks at the host's devices: a simulated
+        # board has no port to discover, pick or open.
+        conflicting = {
+            "port": port,
+            "device": device,
+            "via": via,
+            "connection_option": connection_option,
+            "transport": transport,
+            "firmware_image": firmware_image or esp_image,
+            "flash": flash or None,
+            "pick": pick or None,
+            "pick_connection": pick_connection or None,
+            "pick_bluetooth_endpoint": pick_bluetooth_endpoint or None,
+        }
+        given = [name for name, value in conflicting.items() if value is not None]
+        if given:
+            raise ValueError(f"a sim:// endpoint cannot be combined with {', '.join(given)}")
+        return _connect_sim(
+            selector,
+            endpoint,
+            smoke=smoke,
+            timeout_ms=timeout_ms,
+            max_frame_payload=max_frame_payload,
+        )
+
     selected_device = None
     explicit_target = None if selector == "auto" else detect_target(selector)
     if selector != "auto" and explicit_target is None:
@@ -2595,6 +2634,42 @@ def connect(
         connection.flash()
     if smoke:
         connection.smoke()
+    return connection
+
+
+def _connect_sim(
+    selector: str,
+    endpoint: str,
+    *,
+    smoke: bool,
+    timeout_ms: int,
+    max_frame_payload: int,
+) -> Connection:
+    """A connection to a new virtual board, of the kind the endpoint names."""
+    wanted = None if selector == "auto" else detect_target(selector)
+    if selector != "auto" and wanted is None:
+        raise ValueError(f"unsupported board: {selector!r}")
+    simulated = SimTransport(endpoint)
+    target = find_target(simulated.board_id)
+    if target is None or (wanted is not None and wanted.board_id != target.board_id):
+        simulated.close()
+        raise ValueError(
+            f"{simulated.label} does not stand for {selector!r}; "
+            "name the profile in the endpoint, for example sim://uno-r4-wifi"
+        )
+    connection = Connection(
+        target=target,
+        port=None,
+        transport=simulated,
+        endpoint=endpoint,
+        connection_option={"transport": "sim", "display_name": simulated.label},
+        timeout_ms=timeout_ms,
+        max_frame_payload=max_frame_payload,
+    )
+    if smoke:
+        # The Uno R4 WiFi firmware's capability reply does not fit its frame
+        # (issue #24245), and its virtual twin refuses the same way.
+        connection.smoke(query_caps=simulated.profile != "uno-r4-wifi")
     return connection
 
 
@@ -2740,6 +2815,11 @@ __all__ = [
     "ProtocolResult",
     "SerialTransport",
     "SerialTransportError",
+    "SimChannel",
+    "SimDeviceError",
+    "SimEvents",
+    "SimTransport",
+    "SimTransportError",
     "Session",
     "SessionResult",
     "TcpTransport",
