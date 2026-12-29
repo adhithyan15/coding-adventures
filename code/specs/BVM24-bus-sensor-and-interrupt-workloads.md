@@ -130,7 +130,8 @@ sample k i2c.write(addr, [F4 25])                trigger one forced measurement
          thr_set == 0 -> thr = T; thr_set = 1   the first valid sample sets it
          gpio.write(out, T > thr)                signed comparison
          d = start + (k+1)*P - now_ms; 0 < d <= P -> sleep_ms(d)
-end      gpio.close(out); i2c.close; return count of samples with T > thr
+end      gpio.write(out, true); gpio.close(out); i2c.close
+         return count of samples with T > thr
 ```
 
 Every exit closes what it opened, so `native_c` can prove no handle leaks.
@@ -295,7 +296,7 @@ loop  k = 0..N-1:
         x = adc.read(pin)
         acc = acc - (acc >> 4) + x          unsigned, never overflows: acc <= 16 * 65535
         pwm.write(pwm_pin, (u16)(acc >> 4))
-end   emit(20, acc); return acc >> 4
+end   pwm.write(pwm_pin, 0xFFFF); emit(20, acc); return acc >> 4
 ```
 
 `adc.read` returns a sample normalized to 16 bits; each port records its
@@ -326,6 +327,7 @@ prev = gpio.read(in)
 loop until 64 edges seen, or L laps without one -> E_TIMEOUT:
   v = gpio.read(in)
   v != prev -> gpio.write(out, v); prev = v
+gpio.write(out, true)                   last effect, for the release check
 ```
 
 The read loop would flood the trace, so the shared read hook coalesces:
@@ -468,17 +470,26 @@ last `irq_wait`, it masks its own pin and sets an overflow flag; the next
 256 handler entries between two waits, and the main loop keeps running. When
 a program stops: a halt without keep, a fault, `STOP` and `RESET_VM` disarm
 every pin through release. A halt with keep, or a paused background slice,
-leaves armed pins armed, and the storm mask still applies to them. F18
-asserts that during a sustained storm the board still answers `STOP`
-within 100 ms (provisional: once the board's `STOP` time without a storm
-is measured, the limit becomes that time plus 10 ms if that is lower).
+leaves armed pins armed, and the storm mask still applies to them.
 
 A fake edge source replaces the port's handler, so a host or
 simulated-peripheral F18 cannot show that a port masks. F18 therefore also
 runs on the wire for every port that sets `pin_interrupts`: the stimulus
 RP2040 drives a real input pin of the board under test, from its PIO, at
-1 MHz edge rate or more. A port does not set the `pin_interrupts` bit until
-F18 passes on the wire.
+1 MHz edge rate or more, for 10 s. The program under test is a background
+loop of `gpio.irq_wait(in, t)` with `t` ≤ 10 ms. It passes when:
+
+- the first `irq_wait` after a storm in which the program made no other
+  wait returns exactly 256 (a port that never masks also returns a
+  saturated count, but not 256);
+- during the storm the board answers `STOP` to that program within 100 ms.
+  Provisional: once the board's `STOP` time without a storm is measured,
+  the limit becomes that time plus 10 ms if lower, and is never raised.
+  The limit applies to this program only; a program in a 65.535 s
+  `sleep_ms` cannot answer in 100 ms, storm or not.
+
+The qualification image that runs F18 may set the `pin_interrupts` bit. No
+shipped image of a port sets it until F18 has passed on the wire.
 
 **Runtime.** `gpio.irq_wait` is a waiting call, so it is a check point
 under BVM03's budget rules, and it waits at most `timeout_ms`, which is
@@ -578,6 +589,7 @@ overflow is counted and invalidates the trial, as an event overflow does).
 | 13 | `EV_BUS_FAULT` | bus | address or CS | `e=<code> w=<hex>` (bytes sent before the failure, if the driver says) |
 | 14 | `EV_READ_RUN` | pin | level | `n=<repeats>` |
 | 15 | `EV_IRQ` | pin | edges | `c=<cycle stamp of first edge>` |
+| 16 | `EV_RELEASE` | pin or bus | what was released (handle, drive, interrupt, bus recovery) | |
 | — | `EV_I2C_OPEN`/`CLOSE`, `EV_SPI_OPEN`/`CLOSE` | bus | 0 | |
 
 `analyze.py` and `oracle.py` read the new kinds. Old traces need not parse
@@ -677,10 +689,25 @@ second), so one offset is not enough.
    `analyzer_align.py` refuses a capture that excludes any other channel.
 6. Outside the window the outputs must be quiet. Any edge on an output or
    bus channel anywhere in the capture, other than the sync header and the
-   matched events, fails the trial. After the end mark: every output the
-   workload used is undriven or at its released level, the I²C lines are
-   both high (bus idle), and every SPI CS is high or undriven, until the
-   capture ends.
+   matched events, fails the trial. Release is part of the window: every
+   release action (each handle closed, pin undriven, bus recovered) is a
+   trace event (`EV_RELEASE`, kind 16, `pin` = the pin or bus), and the end
+   mark comes after the last of them, so the edges release makes are
+   matched like any other. After the end mark: every output the workload
+   used is undriven, the I²C lines are both high (bus idle), and every SPI
+   CS is high, until the capture ends.
+
+   An analyzer cannot tell an undriven line from one driven to the same
+   level. So the output and PWM lines (GPIO2 / GP2 / D2 and D9) each get a
+   100 kΩ pull-down to ground, and each workload's last effect on them
+   drives them high (a final `gpio.write(out, true)`, or `pwm.write(pin,
+   0xFFFF)`), which is part of the oracle's structure. Release then shows
+   as a falling edge matched to its `EV_RELEASE`, and a line still high
+   after the end mark was never released. Pull-downs, not pull-ups: GPIO2
+   on the ESP32 must not be pulled high at boot, or the board cannot enter
+   its serial bootloader. A released CS reads high through the breakout's
+   own pull-up, the same as an idle driven CS; that difference is not
+   observable here and is left to the board-side release test (BVM22 P10).
 
 **Negative controls.** The cross-check must reject: a trace with one bus
 byte changed; a GPIO edge moved outside its window; a fit with the rate
@@ -715,7 +742,8 @@ to wiring or a part, not to a deployment. Every flag is listed per trial in
 
 **Tolerances.** Everything the oracle computes from the trace is compared
 exactly. The only tolerances are these, each stated once in `oracle.py`
-with its reason, and each with a negative control just outside it:
+with its reason, and each with a negative control just outside it. A
+measurement may lower a provisional number, never raise it.
 
 | Quantity | Tolerance |
 | --- | --- |
@@ -831,7 +859,7 @@ For every fault: inject it, assert the handling, assert the recovery.
 | F15 | ADC at a rail; ADC error (source; HAL) | Rail: matches oracle, analysis flags it. Error: fault at that call | Next trial matching |
 | F16 | PWM write error (HAL) | Fault at that call | Next trial matching |
 | F17 | Sleep overshoots by 5 ms (fake clock) | The oracle's timing bound reports a port timing fault: a negative control for the bound | — |
-| F18 | Edge storm: 1,000 edges while busy; bounce; edge during disarm; a sustained storm for 10 s at ≥ 1 MHz edge rate (edge source; on the wire, the stimulus RP2040 on a real pin, required for every port that sets `pin_interrupts`) | `irq_wait` returns a saturated count; the pin is masked after 256 edges; no growth; no edge after disarm is reported; during the sustained storm the board answers `STOP` within 100 ms (provisional, see [Pin interrupts](#pin-interrupts-what-has-to-exist)) | Next trial matching |
+| F18 | Edge storm: 1,000 edges while busy; bounce; edge during disarm; a sustained storm for 10 s at ≥ 1 MHz edge rate (edge source; on the wire, the stimulus RP2040 on a real pin, required for every port that sets `pin_interrupts`) | The first `irq_wait` after a storm with no intervening wait returns exactly 256 (the pin was masked); no growth; no edge after disarm is reported; during the sustained storm the board answers `STOP` to the F18 program within 100 ms (provisional; the program and the limit's scope are in [Pin interrupts](#pin-interrupts-what-has-to-exist)) | Next trial matching |
 | F19 | One trace byte or level corrupted (recorder) | Oracle rejects the trial: a negative control for the oracle | — |
 
 F1–F18 run in all four places that apply (F5–F7 on the wire only with the
@@ -855,6 +883,7 @@ must honour `T`.
 | PWM | GPIO2 | GP2 | D9 |
 | Sync marker (bench-reserved) | GPIO25 | GP14 | D7 |
 | Pot supply | 3V3 | 3V3 | 5V (A0 reference is 5 V by default; recorded) |
+| 100 kΩ pull-down (release check) | GPIO2 | GP2 | D2, D9 |
 
 BVM20's pins 2 and 4 keep their roles. GPIO5 on the ESP32 is a boot strap
 pin; as an idle-high chip select it is at the right level for boot, and the
@@ -961,7 +990,7 @@ is only replicable if its wiring is.
 | STEMMA QT/Qwiic cables | QT to QT, 50–100 mm | 6 | Chains sensors; short keeps bus capacitance down |
 | STEMMA QT to jumper cables | QT to male pins | 6 | The ESP32 and Pico have no Qwiic connector |
 | Jumper wires | M-M, M-F, F-F, 10–20 cm | 1 pack each | — |
-| Resistor kit | Including 2.2 kΩ, 4.7 kΩ, 10 kΩ | 1 | Pull-up adjustment, dividers |
+| Resistor kit | Including 2.2 kΩ, 4.7 kΩ, 10 kΩ, 100 kΩ | 1 | Pull-up adjustment, dividers, release-check pull-downs |
 | Oscilloscope (optional) | ≥ 100 MHz, 2 channels | 0 | I²C rise time; not needed for any result here |
 
 ## Steps
