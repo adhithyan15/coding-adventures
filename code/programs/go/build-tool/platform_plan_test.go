@@ -9,7 +9,7 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
-func TestPlatformPlanKeepsWindowsNativeDependencyOutOfUnix(t *testing.T) {
+func TestPlatformPlanKeepsDeclaredWindowsDependencyOutOfUnix(t *testing.T) {
 	root := t.TempDir()
 	swiftPath := filepath.Join(root, "code", "packages", "swift", "Barcode1D")
 	rustPath := filepath.Join(root, "code", "packages", "rust", "paint-vm-direct2d-c")
@@ -82,6 +82,41 @@ func TestPlatformPlanKeepsWindowsNativeDependencyOutOfUnix(t *testing.T) {
 	}
 	if !computeLanguagesNeeded(windowsPackages, windowsAffected, false, nil)["rust"] {
 		t.Fatal("Windows native prerequisite did not request the Rust toolchain")
+	}
+}
+
+// The rule for inferred edges is the opposite of the declared one above: what
+// any platform's BUILD front builds with cargo is an edge on every platform,
+// so that a change to the crate selects the package wherever CI plans.
+func TestPlatformPlanKeepsInferredWindowsCargoEdgeOnUnix(t *testing.T) {
+	root := t.TempDir()
+	swiftPath := filepath.Join(root, "code", "packages", "swift", "Barcode1D")
+	rustPath := filepath.Join(root, "code", "packages", "rust", "paint-vm-direct2d-c")
+	for path, contents := range map[string]string{
+		filepath.Join(swiftPath, "BUILD"):         "echo unix\n",
+		filepath.Join(swiftPath, "BUILD_windows"): "cargo build --manifest-path ../../rust/paint-vm-direct2d-c/Cargo.toml\r\n",
+		filepath.Join(rustPath, "BUILD"):          "cargo test\n",
+		filepath.Join(rustPath, "Cargo.toml"):     "[package]\nname = \"paint-vm-direct2d-c\"\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	packages := []discovery.Package{
+		{Name: "swift/Barcode1D", Path: swiftPath, Language: "swift", BuildCommands: []string{"echo unix"}, BuildContent: "echo unix\n"},
+		{Name: "rust/paint-vm-direct2d-c", Path: rustPath, Language: "rust", BuildCommands: []string{"cargo test"}, BuildContent: "cargo test\n"},
+	}
+	for _, platform := range []string{"linux", "darwin", "windows"} {
+		graph, err := resolver.ResolveDependencies(packagesForPlatform(packages, platform))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !graph.HasEdge("rust/paint-vm-direct2d-c", "swift/Barcode1D") {
+			t.Fatalf("%s graph is missing the inferred edge: %v", platform, graph.Edges())
+		}
 	}
 }
 
