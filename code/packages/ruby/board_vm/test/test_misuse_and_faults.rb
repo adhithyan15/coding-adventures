@@ -263,6 +263,19 @@ module CodingAdventures
         end
       end
 
+      def test_a_board_cannot_write_to_the_terminal_through_an_exception
+        hostile = "a\e[2J\r\nforged\u{9b}31m\u{202e}reversed\u{2066}"
+        reply = {"kind" => "error", "payload" => {"code" => 7, "message" => hostile}}
+        error = BoardError.new(:run, reply, nil)
+        assert_equal hostile, error.decoded_response["payload"]["message"]
+        assert_equal "Board VM board rejected run: 7 " \
+          'a\u{1B}[2J\u{D}\u{A}forged\u{9B}31m\u{202E}reversed\u{2066}', error.message
+
+        long = {"kind" => "error", "payload" => {"code" => 7, "message" => "x" * 201}}
+        assert error = BoardError.new(:run, long, nil)
+        assert error.message.end_with?("7 #{"x" * 200}...")
+      end
+
       def test_faulted_program_is_not_success
         board = connect(FaultyTransport.new(board: FakeBoard.new(run_status: 4)))
         error = assert_raises(BoardError) { OPERATION.call(board) }

@@ -15,6 +15,23 @@ module CodingAdventures
     class BoardError < StandardError
       attr_reader :command, :decoded_response, :result
 
+      # The longest piece of a board's own words an exception message carries.
+      MAX_BOARD_TEXT = 200
+
+      # Control, format (which includes the bidirectional controls), line and
+      # paragraph separators, and anything unprintable.
+      UNSHOWABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[^[:print:]]/
+
+      # A board's words, safe to show on a terminal or write to a log. A
+      # terminal obeys some characters: ESC starts a command, CR or LF forges a
+      # line, and U+202E reorders the text around it. Each is spelled as its
+      # escape.
+      def self.printable(text)
+        text = text.scrub("?")
+        shown = text[0, MAX_BOARD_TEXT].gsub(UNSHOWABLE) { |char| format("\\u{%X}", char.ord) }
+        (text.length > MAX_BOARD_TEXT) ? "#{shown}..." : shown
+      end
+
       def initialize(command, decoded_response, result)
         @command = command
         @decoded_response = decoded_response
@@ -23,7 +40,10 @@ module CodingAdventures
         detail = if decoded_response["kind"] == "run_report"
           "program #{payload["status"]}"
         else
-          [payload && payload["code"], payload && payload["message"]].compact.join(" ")
+          # The board's words stay as sent in decoded_response; only what is
+          # shown is escaped.
+          [payload && payload["code"], payload && payload["message"]].compact
+            .map { |part| self.class.printable(part.to_s) }.join(" ")
         end
         super("Board VM board rejected #{command}: #{detail}")
       end
