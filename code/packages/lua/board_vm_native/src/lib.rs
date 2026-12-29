@@ -27,13 +27,13 @@ use board_vm_language_core::{
     LanguageNetworkInterface, LanguageOnboardLed, LanguagePicoUf2UploadOptions, LanguageSpiBus,
     LanguageTargetInfo, LanguageWirelessInterface,
 };
-use net::Raise;
 use lua_bridge::{
-    get_str, luaL_Reg, lua_Integer, lua_State, lua_createtable,
-    lua_gettop, lua_pop, lua_pushboolean, lua_pushinteger, lua_pushlstring, lua_pushnil,
-    lua_rawgeti, lua_rawlen, lua_rawseti, lua_setfield, lua_toboolean, lua_tointegerx,
-    lua_tolstring, lua_type, push_str, register_lib, LUA_TNIL, LUA_TTABLE,
+    get_str, luaL_Reg, lua_Integer, lua_State, lua_createtable, lua_gettop, lua_pop,
+    lua_pushboolean, lua_pushinteger, lua_pushlstring, lua_pushnil, lua_rawgeti, lua_rawlen,
+    lua_rawseti, lua_setfield, lua_toboolean, lua_tointegerx, lua_tolstring, lua_type, push_str,
+    register_lib, LUA_TNIL, LUA_TTABLE,
 };
+use net::Raise;
 
 extern "C" {
     /// `t[k]` without metamethods: the key is popped and the value pushed.
@@ -41,11 +41,7 @@ extern "C" {
 }
 
 /// The argument at `index` as an integer (or a string that reads as one).
-unsafe fn check_integer(
-    L: *mut lua_State,
-    index: c_int,
-    name: &str,
-) -> Result<lua_Integer, Raise> {
+unsafe fn check_integer(L: *mut lua_State, index: c_int, name: &str) -> Result<lua_Integer, Raise> {
     let mut is_integer = 0;
     let value = lua_tointegerx(L, index, &mut is_integer);
     if is_integer == 0 {
@@ -138,8 +134,7 @@ unsafe fn read_string_table(
     let mut values = Vec::with_capacity(len as usize);
     for i in 1..=len {
         lua_rawgeti(L, index, i);
-        let value = get_str(L, -1)
-            .ok_or_else(|| Raise(format!("{name}[{i}] must be a string")))?;
+        let value = get_str(L, -1).ok_or_else(|| Raise(format!("{name}[{i}] must be a string")))?;
         values.push(value);
         lua_pop(L, 1);
     }
@@ -718,8 +713,11 @@ unsafe fn lua_bluetooth_transact(L: *mut lua_State) -> Result<c_int, Raise> {
     let endpoint = check_text(L, 1, "endpoint must be a string")?;
     let wire = check_bytes(L, 2, "wire_frame")?;
     let mut response = vec![0u8; wire.len().saturating_add(4096).max(4096)];
-    let len = core_result(bluetooth_transact_wire_frame(&endpoint, &wire, &mut response),
-    )?;
+    let len = core_result(bluetooth_transact_wire_frame(
+        &endpoint,
+        &wire,
+        &mut response,
+    ))?;
     push_bytes(L, &response[..len]);
     Ok(1)
 }
@@ -776,8 +774,12 @@ unsafe fn lua_hello_wire(L: *mut lua_State) -> Result<c_int, Raise> {
     let host_nonce = check_u32(L, 3, "host_nonce")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = vec![0; host_name.len().saturating_add(96)];
-    let built = core_result(build_hello_wire_frame(&mut session, &host_name, host_nonce, &mut wire),
-    )?;
+    let built = core_result(build_hello_wire_frame(
+        &mut session,
+        &host_name,
+        host_nonce,
+        &mut wire,
+    ))?;
     Ok(push_wire_result(L, &session, built, &wire))
 }
 
@@ -796,15 +798,14 @@ unsafe fn lua_blink_module(L: *mut lua_State) -> Result<c_int, Raise> {
     let max_stack = check_u8(L, 4, "max_stack")?;
     let mut module = vec![0; BLINK_MODULE_LEN];
     let len = core_result(build_blink_module(
-            BlinkProgram {
-                pin,
-                high_ms,
-                low_ms,
-                max_stack,
-            },
-            &mut module,
-        ),
-    )?;
+        BlinkProgram {
+            pin,
+            high_ms,
+            low_ms,
+            max_stack,
+        },
+        &mut module,
+    ))?;
     push_bytes(L, &module[..len]);
     Ok(1)
 }
@@ -815,8 +816,12 @@ unsafe fn lua_program_begin_wire(L: *mut lua_State) -> Result<c_int, Raise> {
     let module = check_bytes(L, 3, "module")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = [0u8; 96];
-    let built = core_result(build_program_begin_wire_frame(&mut session, program_id, &module, &mut wire),
-    )?;
+    let built = core_result(build_program_begin_wire_frame(
+        &mut session,
+        program_id,
+        &module,
+        &mut wire,
+    ))?;
     Ok(push_wire_result(L, &session, built, &wire))
 }
 
@@ -827,8 +832,13 @@ unsafe fn lua_program_chunk_wire(L: *mut lua_State) -> Result<c_int, Raise> {
     let chunk = check_bytes(L, 4, "chunk")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = vec![0; chunk.len().saturating_add(96)];
-    let built = core_result(build_program_chunk_wire_frame(&mut session, program_id, offset, &chunk, &mut wire),
-    )?;
+    let built = core_result(build_program_chunk_wire_frame(
+        &mut session,
+        program_id,
+        offset,
+        &chunk,
+        &mut wire,
+    ))?;
     Ok(push_wire_result(L, &session, built, &wire))
 }
 
@@ -837,8 +847,11 @@ unsafe fn lua_program_end_wire(L: *mut lua_State) -> Result<c_int, Raise> {
     let program_id = check_u16(L, 2, "program_id")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = [0u8; 64];
-    let built = core_result(build_program_end_wire_frame(&mut session, program_id, &mut wire),
-    )?;
+    let built = core_result(build_program_end_wire_frame(
+        &mut session,
+        program_id,
+        &mut wire,
+    ))?;
     Ok(push_wire_result(L, &session, built, &wire))
 }
 
@@ -851,14 +864,13 @@ unsafe fn lua_run_wire(L: *mut lua_State) -> Result<c_int, Raise> {
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = [0u8; 96];
     let built = core_result(build_run_wire_frame(
-            &mut session,
-            program_id,
-            flags,
-            instruction_budget,
-            time_budget_ms,
-            &mut wire,
-        ),
-    )?;
+        &mut session,
+        program_id,
+        flags,
+        instruction_budget,
+        time_budget_ms,
+        &mut wire,
+    ))?;
     Ok(push_wire_result(L, &session, built, &wire))
 }
 
@@ -892,7 +904,10 @@ static FUNCS: FuncTable = FuncTable(&[
     entry!("bluetooth_endpoint", lua_bluetooth_endpoint),
     entry!("bluetooth_backend", lua_bluetooth_backend),
     entry!("bluetooth_transact", lua_bluetooth_transact),
-    entry!("bluetooth_endpoint_candidates", lua_bluetooth_endpoint_candidates),
+    entry!(
+        "bluetooth_endpoint_candidates",
+        lua_bluetooth_endpoint_candidates
+    ),
     entry!("bluetooth_devices", lua_bluetooth_devices),
     entry!("esp_upload_options", lua_esp_upload_options),
     entry!("pico_uf2_upload_options", lua_pico_uf2_upload_options),
@@ -916,6 +931,10 @@ static FUNCS: FuncTable = FuncTable(&[
 
 /// The one `extern "C"` function outside `net`: what `require` calls. It is
 /// netted here.
+///
+/// # Safety
+///
+/// Only Lua's `require` may call it, with its own state.
 #[no_mangle]
 pub unsafe extern "C" fn luaopen_board_vm_native(L: *mut lua_State) -> c_int {
     net::run(L, "luaopen_board_vm_native", || {

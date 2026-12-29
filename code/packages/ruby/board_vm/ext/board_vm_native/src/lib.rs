@@ -14,17 +14,17 @@ use board_vm_host::{
     LedMatrixFrameProgram, PwmWriteProgram, RtcNowProgram, RtcSetProgram, SpiOpenProgram,
     SpiReadProgram, SpiTransferProgram, SpiWriteProgram, StorageReadProgram, StorageSizeProgram,
     StorageWriteProgram, TimeNowProgram, TimeSleepMsProgram, UartOpenProgram, UartReadProgram,
-    UartWriteProgram,
-    WatchdogConfigureProgram, WatchdogKickProgram, ADC_READ_MODULE_LEN, BLINK_MODULE_LEN,
-    CAN_OPEN_MODULE_LEN, CAN_READ_MODULE_LEN, CAN_WRITE_MODULE_LEN, DAC_WRITE_U12_MODULE_LEN,
-    GPIO_HANDLE_CLOSE_MODULE_LEN, GPIO_HANDLE_READ_MODULE_LEN, GPIO_HANDLE_WRITE_MODULE_LEN,
-    GPIO_OPEN_MODULE_LEN, GPIO_READ_MODULE_LEN, GPIO_WRITE_MODULE_LEN, I2C_OPEN_MODULE_LEN,
-    I2C_READ_MODULE_LEN, I2C_READ_U8_MODULE_LEN, I2C_TRANSFER_MAX_MODULE_LEN,
-    I2C_WRITE_MAX_MODULE_LEN, I2C_WRITE_U8_MODULE_LEN, LED_MATRIX_FRAME_MODULE_LEN,
-    PWM_WRITE_MODULE_LEN, RTC_NOW_MODULE_LEN, RTC_SET_MODULE_LEN, SPI_OPEN_MODULE_LEN,
-    SPI_READ_MODULE_LEN, SPI_TRANSFER_MAX_MODULE_LEN, SPI_WRITE_MAX_MODULE_LEN,
-    STORAGE_READ_MODULE_LEN, STORAGE_SIZE_MODULE_LEN, STORAGE_WRITE_MAX_MODULE_LEN, TIME_NOW_MODULE_LEN,
-    TIME_SLEEP_MS_MODULE_LEN, UART_OPEN_MODULE_LEN, UART_READ_MODULE_LEN, UART_WRITE_MODULE_LEN,
+    UartWriteProgram, WatchdogConfigureProgram, WatchdogKickProgram, ADC_READ_MODULE_LEN,
+    BLINK_MODULE_LEN, CAN_OPEN_MODULE_LEN, CAN_READ_MODULE_LEN, CAN_WRITE_MODULE_LEN,
+    DAC_WRITE_U12_MODULE_LEN, GPIO_HANDLE_CLOSE_MODULE_LEN, GPIO_HANDLE_READ_MODULE_LEN,
+    GPIO_HANDLE_WRITE_MODULE_LEN, GPIO_OPEN_MODULE_LEN, GPIO_READ_MODULE_LEN,
+    GPIO_WRITE_MODULE_LEN, I2C_OPEN_MODULE_LEN, I2C_READ_MODULE_LEN, I2C_READ_U8_MODULE_LEN,
+    I2C_TRANSFER_MAX_MODULE_LEN, I2C_WRITE_MAX_MODULE_LEN, I2C_WRITE_U8_MODULE_LEN,
+    LED_MATRIX_FRAME_MODULE_LEN, PWM_WRITE_MODULE_LEN, RTC_NOW_MODULE_LEN, RTC_SET_MODULE_LEN,
+    SPI_OPEN_MODULE_LEN, SPI_READ_MODULE_LEN, SPI_TRANSFER_MAX_MODULE_LEN,
+    SPI_WRITE_MAX_MODULE_LEN, STORAGE_READ_MODULE_LEN, STORAGE_SIZE_MODULE_LEN,
+    STORAGE_WRITE_MAX_MODULE_LEN, TIME_NOW_MODULE_LEN, TIME_SLEEP_MS_MODULE_LEN,
+    UART_OPEN_MODULE_LEN, UART_READ_MODULE_LEN, UART_WRITE_MODULE_LEN,
     WATCHDOG_CONFIGURE_MODULE_LEN, WATCHDOG_KICK_MODULE_LEN,
 };
 use board_vm_language_core::{
@@ -41,12 +41,12 @@ use board_vm_language_core::{
     build_rtc_set_module, build_run_background_wire_frame, build_run_wire_frame,
     build_spi_open_module, build_spi_read_module, build_spi_transfer_module,
     build_spi_write_module, build_stop_wire_frame, build_storage_read_module,
-    build_storage_size_module, build_storage_write_module, build_store_program_wire_frame, build_time_now_module,
-    build_time_sleep_ms_module, build_uart_open_module, build_uart_read_module,
-    build_uart_write_module, build_watchdog_configure_module, build_watchdog_kick_module,
-    capability_board_metadata, capability_bytecode_callable, capability_flag_names,
-    capability_protocol_feature, connection_transport_name, decode_wire_response,
-    detect_target as core_detect_target,
+    build_storage_size_module, build_storage_write_module, build_store_program_wire_frame,
+    build_time_now_module, build_time_sleep_ms_module, build_uart_open_module,
+    build_uart_read_module, build_uart_write_module, build_watchdog_configure_module,
+    build_watchdog_kick_module, capability_board_metadata, capability_bytecode_callable,
+    capability_flag_names, capability_protocol_feature, connection_transport_name,
+    decode_wire_response, detect_target as core_detect_target,
     discover_bluetooth_devices as core_discover_bluetooth_devices,
     discover_devices as core_discover_devices, discover_devices_from_paths,
     discover_pico_bootsel_mounts as core_discover_pico_bootsel_mounts,
@@ -112,7 +112,6 @@ fn session_hello_wire(
 }
 
 fn session_caps_query_wire(self_val: VALUE) -> Result<VALUE, Stop> {
-
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_caps_query_wire_frame(&mut session.inner, &mut wire)?;
@@ -727,7 +726,6 @@ fn session_run_wire(
 }
 
 fn session_stop_wire(self_val: VALUE) -> Result<VALUE, Stop> {
-
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_stop_wire_frame(&mut session.inner, &mut wire)?;
@@ -843,9 +841,14 @@ fn native_bluetooth_transact(
     Ok(ruby_bridge::bytes_to_rb(&response[..len]))
 }
 
-fn native_bluetooth_endpoint_candidates(_self_val: VALUE, devices_val: VALUE) -> Result<VALUE, Stop> {
+fn native_bluetooth_endpoint_candidates(
+    _self_val: VALUE,
+    devices_val: VALUE,
+) -> Result<VALUE, Stop> {
     let devices = bluetooth_discovered_devices_from_rb(devices_val)?;
-    Ok(bluetooth_endpoint_candidates_to_rb(&bluetooth_endpoint_candidates_from_devices(&devices)))
+    Ok(bluetooth_endpoint_candidates_to_rb(
+        &bluetooth_endpoint_candidates_from_devices(&devices),
+    ))
 }
 
 fn native_bluetooth_devices(_self_val: VALUE) -> VALUE {
@@ -878,7 +881,6 @@ fn native_classify_devices(_self_val: VALUE, paths_val: VALUE) -> Result<VALUE, 
 }
 
 fn native_pico_uf2_mounts(_self_val: VALUE, roots_val: VALUE) -> Result<VALUE, Stop> {
-
     Ok(if roots_val == ruby_bridge::nil_value() {
         strings_to_rb(&core_discover_pico_bootsel_mounts())
     } else {
@@ -2270,7 +2272,9 @@ fn rb_nonnegative_integer(value: VALUE, name: &str) -> Result<u64, Stop> {
 }
 
 fn core_error(context: &str, error: LanguageCoreError) -> Stop {
-    runtime_error(&format!("{context} failed in Rust language core: {error:?}"))
+    runtime_error(&format!(
+        "{context} failed in Rust language core: {error:?}"
+    ))
 }
 
 #[no_mangle]
@@ -2292,13 +2296,43 @@ fn define() {
 
     module_function!(native, "known_targets", native_known_targets, ());
     module_function!(native, "detect_target", native_detect_target, (selector));
-    module_function!(native, "bluetooth_endpoint", native_bluetooth_endpoint, (endpoint));
-    module_function!(native, "bluetooth_backend", native_bluetooth_backend, (endpoint));
-    module_function!(native, "bluetooth_transact", native_bluetooth_transact, (endpoint, wire));
-    module_function!(native, "bluetooth_endpoint_candidates", native_bluetooth_endpoint_candidates, (devices));
+    module_function!(
+        native,
+        "bluetooth_endpoint",
+        native_bluetooth_endpoint,
+        (endpoint)
+    );
+    module_function!(
+        native,
+        "bluetooth_backend",
+        native_bluetooth_backend,
+        (endpoint)
+    );
+    module_function!(
+        native,
+        "bluetooth_transact",
+        native_bluetooth_transact,
+        (endpoint, wire)
+    );
+    module_function!(
+        native,
+        "bluetooth_endpoint_candidates",
+        native_bluetooth_endpoint_candidates,
+        (devices)
+    );
     module_function!(native, "bluetooth_devices", native_bluetooth_devices, ());
-    module_function!(native, "esp_upload_options", native_esp_upload_options, (selector));
-    module_function!(native, "pico_uf2_upload_options", native_pico_uf2_upload_options, (selector));
+    module_function!(
+        native,
+        "esp_upload_options",
+        native_esp_upload_options,
+        (selector)
+    );
+    module_function!(
+        native,
+        "pico_uf2_upload_options",
+        native_pico_uf2_upload_options,
+        (selector)
+    );
     module_function!(native, "discover_devices", native_discover_devices, ());
     module_function!(native, "classify_devices", native_classify_devices, (paths));
     module_function!(native, "pico_uf2_mounts", native_pico_uf2_mounts, (roots));
@@ -2307,54 +2341,347 @@ fn define() {
     sim_link::define(native);
 
     allocator!(session_class, "Session", session_alloc);
-    method!(session_class, "Session", "initialize", session_initialize, ());
-    method!(session_class, "Session", "next_request_id", session_next_request_id, ());
-    method!(session_class, "Session", "hello_wire", session_hello_wire, (host_name, host_nonce));
-    method!(session_class, "Session", "caps_query_wire", session_caps_query_wire, ());
-    method!(session_class, "Session", "blink_module", session_blink_module, (pin, high_ms, low_ms, max_stack));
-    method!(session_class, "Session", "gpio_read_module", session_gpio_read_module, (pin, mode, max_stack));
-    method!(session_class, "Session", "gpio_write_module", session_gpio_write_module, (pin, value, max_stack));
-    method!(session_class, "Session", "gpio_open_module", session_gpio_open_module, (pin, mode, max_stack));
-    method!(session_class, "Session", "gpio_handle_read_module", session_gpio_handle_read_module, (max_stack));
-    method!(session_class, "Session", "gpio_handle_write_module", session_gpio_handle_write_module, (value, max_stack));
-    method!(session_class, "Session", "gpio_handle_close_module", session_gpio_handle_close_module, (max_stack));
-    method!(session_class, "Session", "time_now_module", session_time_now_module, (max_stack));
-    method!(session_class, "Session", "time_sleep_ms_module", session_time_sleep_ms_module, (duration_ms, max_stack));
-    method!(session_class, "Session", "led_matrix_frame_module", session_led_matrix_frame_module, (word0, word1, word2, max_stack));
-    method!(session_class, "Session", "pwm_write_module", session_pwm_write_module, (pin, duty, max_stack));
-    method!(session_class, "Session", "adc_read_module", session_adc_read_module, (pin, max_stack));
-    method!(session_class, "Session", "dac_write_u12_module", session_dac_write_u12_module, (pin, sample, max_stack));
-    method!(session_class, "Session", "i2c_open_module", session_i2c_open_module, (bus, max_stack));
-    method!(session_class, "Session", "spi_open_module", session_spi_open_module, (bus, max_stack));
-    method!(session_class, "Session", "uart_open_module", session_uart_open_module, (bus, max_stack));
-    method!(session_class, "Session", "uart_write_module", session_uart_write_module, (byte, max_stack));
-    method!(session_class, "Session", "uart_read_module", session_uart_read_module, (max_stack));
-    method!(session_class, "Session", "can_open_module", session_can_open_module, (bus, max_stack));
-    method!(session_class, "Session", "can_write_module", session_can_write_module, (byte, max_stack));
-    method!(session_class, "Session", "can_read_module", session_can_read_module, (max_stack));
-    method!(session_class, "Session", "rtc_now_module", session_rtc_now_module, (max_stack));
-    method!(session_class, "Session", "rtc_set_module", session_rtc_set_module, (epoch_seconds, max_stack));
-    method!(session_class, "Session", "watchdog_configure_module", session_watchdog_configure_module, (timeout_ms, max_stack));
-    method!(session_class, "Session", "watchdog_kick_module", session_watchdog_kick_module, (max_stack));
-    method!(session_class, "Session", "storage_write_module", session_storage_write_module, (region, offset, bytes, max_stack));
-    method!(session_class, "Session", "storage_read_module", session_storage_read_module, (region, offset, len, max_stack));
-    method!(session_class, "Session", "storage_size_module", session_storage_size_module, (region, max_stack));
-    method!(session_class, "Session", "spi_transfer_module", session_spi_transfer_module, (cs_pin, write_bytes, read_len, max_stack));
-    method!(session_class, "Session", "spi_write_module", session_spi_write_module, (cs_pin, bytes, max_stack));
-    method!(session_class, "Session", "spi_read_module", session_spi_read_module, (cs_pin, len, max_stack));
-    method!(session_class, "Session", "i2c_write_u8_module", session_i2c_write_u8_module, (address, byte, max_stack));
-    method!(session_class, "Session", "i2c_write_module", session_i2c_write_module, (address, bytes, max_stack));
-    method!(session_class, "Session", "i2c_read_u8_module", session_i2c_read_u8_module, (address, max_stack));
-    method!(session_class, "Session", "i2c_read_module", session_i2c_read_module, (address, len, max_stack));
-    method!(session_class, "Session", "i2c_transfer_module", session_i2c_transfer_module, (address, write_bytes, read_len, max_stack));
-    method!(session_class, "Session", "raw_module", session_raw_module, (flags, max_stack, code, const_pool));
-    method!(session_class, "Session", "program_begin_wire", session_program_begin_wire, (program_id, module));
-    method!(session_class, "Session", "program_chunk_wire", session_program_chunk_wire, (program_id, offset, chunk));
-    method!(session_class, "Session", "program_end_wire", session_program_end_wire, (program_id));
-    method!(session_class, "Session", "store_program_wire", session_store_program_wire, (program_id, slot, boot_policy));
-    method!(session_class, "Session", "run_background_wire", session_run_background_wire, (program_id, instruction_budget));
-    method!(session_class, "Session", "run_wire", session_run_wire, (program_id, flags, instruction_budget, time_budget_ms));
+    method!(
+        session_class,
+        "Session",
+        "initialize",
+        session_initialize,
+        ()
+    );
+    method!(
+        session_class,
+        "Session",
+        "next_request_id",
+        session_next_request_id,
+        ()
+    );
+    method!(
+        session_class,
+        "Session",
+        "hello_wire",
+        session_hello_wire,
+        (host_name, host_nonce)
+    );
+    method!(
+        session_class,
+        "Session",
+        "caps_query_wire",
+        session_caps_query_wire,
+        ()
+    );
+    method!(
+        session_class,
+        "Session",
+        "blink_module",
+        session_blink_module,
+        (pin, high_ms, low_ms, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "gpio_read_module",
+        session_gpio_read_module,
+        (pin, mode, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "gpio_write_module",
+        session_gpio_write_module,
+        (pin, value, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "gpio_open_module",
+        session_gpio_open_module,
+        (pin, mode, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "gpio_handle_read_module",
+        session_gpio_handle_read_module,
+        (max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "gpio_handle_write_module",
+        session_gpio_handle_write_module,
+        (value, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "gpio_handle_close_module",
+        session_gpio_handle_close_module,
+        (max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "time_now_module",
+        session_time_now_module,
+        (max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "time_sleep_ms_module",
+        session_time_sleep_ms_module,
+        (duration_ms, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "led_matrix_frame_module",
+        session_led_matrix_frame_module,
+        (word0, word1, word2, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "pwm_write_module",
+        session_pwm_write_module,
+        (pin, duty, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "adc_read_module",
+        session_adc_read_module,
+        (pin, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "dac_write_u12_module",
+        session_dac_write_u12_module,
+        (pin, sample, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "i2c_open_module",
+        session_i2c_open_module,
+        (bus, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "spi_open_module",
+        session_spi_open_module,
+        (bus, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "uart_open_module",
+        session_uart_open_module,
+        (bus, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "uart_write_module",
+        session_uart_write_module,
+        (byte, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "uart_read_module",
+        session_uart_read_module,
+        (max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "can_open_module",
+        session_can_open_module,
+        (bus, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "can_write_module",
+        session_can_write_module,
+        (byte, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "can_read_module",
+        session_can_read_module,
+        (max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "rtc_now_module",
+        session_rtc_now_module,
+        (max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "rtc_set_module",
+        session_rtc_set_module,
+        (epoch_seconds, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "watchdog_configure_module",
+        session_watchdog_configure_module,
+        (timeout_ms, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "watchdog_kick_module",
+        session_watchdog_kick_module,
+        (max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "storage_write_module",
+        session_storage_write_module,
+        (region, offset, bytes, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "storage_read_module",
+        session_storage_read_module,
+        (region, offset, len, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "storage_size_module",
+        session_storage_size_module,
+        (region, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "spi_transfer_module",
+        session_spi_transfer_module,
+        (cs_pin, write_bytes, read_len, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "spi_write_module",
+        session_spi_write_module,
+        (cs_pin, bytes, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "spi_read_module",
+        session_spi_read_module,
+        (cs_pin, len, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "i2c_write_u8_module",
+        session_i2c_write_u8_module,
+        (address, byte, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "i2c_write_module",
+        session_i2c_write_module,
+        (address, bytes, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "i2c_read_u8_module",
+        session_i2c_read_u8_module,
+        (address, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "i2c_read_module",
+        session_i2c_read_module,
+        (address, len, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "i2c_transfer_module",
+        session_i2c_transfer_module,
+        (address, write_bytes, read_len, max_stack)
+    );
+    method!(
+        session_class,
+        "Session",
+        "raw_module",
+        session_raw_module,
+        (flags, max_stack, code, const_pool)
+    );
+    method!(
+        session_class,
+        "Session",
+        "program_begin_wire",
+        session_program_begin_wire,
+        (program_id, module)
+    );
+    method!(
+        session_class,
+        "Session",
+        "program_chunk_wire",
+        session_program_chunk_wire,
+        (program_id, offset, chunk)
+    );
+    method!(
+        session_class,
+        "Session",
+        "program_end_wire",
+        session_program_end_wire,
+        (program_id)
+    );
+    method!(
+        session_class,
+        "Session",
+        "store_program_wire",
+        session_store_program_wire,
+        (program_id, slot, boot_policy)
+    );
+    method!(
+        session_class,
+        "Session",
+        "run_background_wire",
+        session_run_background_wire,
+        (program_id, instruction_budget)
+    );
+    method!(
+        session_class,
+        "Session",
+        "run_wire",
+        session_run_wire,
+        (program_id, flags, instruction_budget, time_budget_ms)
+    );
     method!(session_class, "Session", "stop_wire", session_stop_wire, ());
-    variadic_method!(session_class, "Session", "blink_upload_run_frames", session_blink_upload_run_frames);
-    method!(session_class, "Session", "decode_response", session_decode_response, (wire));
+    variadic_method!(
+        session_class,
+        "Session",
+        "blink_upload_run_frames",
+        session_blink_upload_run_frames
+    );
+    method!(
+        session_class,
+        "Session",
+        "decode_response",
+        session_decode_response,
+        (wire)
+    );
 }

@@ -125,8 +125,8 @@ pub(crate) fn without_gvl<T>(work: impl FnOnce() -> T) -> Result<T, Stop> {
 fn unraised(panic: Box<dyn std::any::Any + Send>) {
     use std::io::Write;
 
-    let why = contain("", || board_vm_session::shared::panic_text(panic.as_ref()))
-        .unwrap_or_default();
+    let why =
+        contain("", || board_vm_session::shared::panic_text(panic.as_ref())).unwrap_or_default();
     // Forgotten: its own `Drop` could panic too.
     std::mem::forget(panic);
     // A closed standard error is not a reason to panic again.
@@ -244,7 +244,9 @@ fn link_transact(self_val: VALUE, frame: VALUE, timeout_ms: VALUE) -> Result<VAL
 fn link_ping(self_val: VALUE, timeout_ms: VALUE) -> Result<VALUE, Stop> {
     let timeout = timeout(timeout_ms)?;
     handle(self_val)
-        .with_link("ping", |link| link.ping(Some(timeout)).map_err(|error| error.to_string()))
+        .with_link("ping", |link| {
+            link.ping(Some(timeout)).map_err(|error| error.to_string())
+        })
         .map(|()| ruby_bridge::true_value())
 }
 
@@ -285,9 +287,7 @@ fn native_assemble(_module: VALUE, words: VALUE, max_stack: VALUE) -> Result<VAL
     let words = text(words, "words must be UTF-8")?;
     let stack = match max_stack {
         0 => None,
-        value => Some(u8::try_from(value).map_err(|_| {
-            arg_error("max_stack must fit in u8")
-        })?),
+        value => Some(u8::try_from(value).map_err(|_| arg_error("max_stack must fit in u8"))?),
     };
     let module = contain("native_panic: the assembler failed", || {
         probe::trip("assemble");
@@ -323,9 +323,22 @@ pub(crate) fn define(native: VALUE) {
         "SerialLink",
         "open",
         link_open,
-        (path, baud_rate, timeout_ms, prefix, settle_ms, pseudo_terminal)
+        (
+            path,
+            baud_rate,
+            timeout_ms,
+            prefix,
+            settle_ms,
+            pseudo_terminal
+        )
     );
-    method!(class, "SerialLink", "transact", link_transact, (frame, timeout_ms));
+    method!(
+        class,
+        "SerialLink",
+        "transact",
+        link_transact,
+        (frame, timeout_ms)
+    );
     method!(class, "SerialLink", "ping", link_ping, (timeout_ms));
     method!(class, "SerialLink", "open?", link_is_open, ());
     method!(class, "SerialLink", "close", link_close, ());

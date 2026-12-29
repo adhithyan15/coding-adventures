@@ -1758,6 +1758,11 @@ unsafe fn raise_core_error(context: &str, error: LanguageCoreError) -> PyObjectP
     ptr::null_mut()
 }
 
+/// What `import` calls.
+///
+/// # Safety
+///
+/// Only CPython may call it, holding the interpreter lock.
 #[no_mangle]
 pub unsafe extern "C" fn PyInit_board_vm_native() -> PyObjectPtr {
     // The one `extern "C"` function outside `net`: it is netted here.
@@ -1851,9 +1856,8 @@ unsafe fn module() -> PyObjectPtr {
             m_index: 0,
             m_copy: ptr::null_mut(),
         },
-        m_name: b"board_vm_native\0".as_ptr() as *const c_char,
-        m_doc: b"Rust-owned Board VM protocol framing and decoding for Python sugar.\0".as_ptr()
-            as *const c_char,
+        m_name: c"board_vm_native".as_ptr(),
+        m_doc: c"Rust-owned Board VM protocol framing and decoding for Python sugar.".as_ptr(),
         m_size: -1,
         m_methods: methods.as_mut_ptr(),
         m_slots: ptr::null_mut(),

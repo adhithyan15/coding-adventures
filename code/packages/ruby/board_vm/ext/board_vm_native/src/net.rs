@@ -126,9 +126,7 @@ pub(crate) fn protect<T>(work: impl FnOnce() -> T + Copy) -> Result<T, Stop> {
 }
 
 /// The callback for a job's closure type, which has no name to write.
-fn instance<F: FnOnce() -> T + Copy, T>(
-    _job: &Job<F, T>,
-) -> unsafe extern "C" fn(VALUE) -> VALUE {
+fn instance<F: FnOnce() -> T + Copy, T>(_job: &Job<F, T>) -> unsafe extern "C" fn(VALUE) -> VALUE {
     call_job::<F, T>
 }
 

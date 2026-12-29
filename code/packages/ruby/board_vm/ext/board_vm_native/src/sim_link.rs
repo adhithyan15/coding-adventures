@@ -13,8 +13,8 @@ use board_vm_session::sim::{SharedSim, SimSession};
 use board_vm_session::transport::EventSource;
 use ruby_bridge::VALUE;
 
-use crate::rb_u8;
 use crate::net::{bytes, runtime_error, string, text, Stop};
+use crate::rb_u8;
 use crate::serial_link::without_gvl;
 
 /// The Rust data behind one `Native::SimLink`.
@@ -66,8 +66,7 @@ fn link_open(self_val: VALUE, endpoint: VALUE) -> Result<VALUE, Stop> {
     let link = handle(self_val);
 
     let endpoint = text(endpoint, "endpoint must be UTF-8")?;
-    without_gvl(move || link.board.open(&endpoint))?
-        .map_err(|message| runtime_error(&message))?;
+    without_gvl(move || link.board.open(&endpoint))?.map_err(|message| runtime_error(&message))?;
     Ok(ruby_bridge::nil_value())
 }
 
@@ -169,7 +168,13 @@ pub(crate) fn define(native: VALUE) {
     method!(class, "SimLink", "describe", link_describe, ());
     method!(class, "SimLink", "transact", link_transact, (frame));
     method!(class, "SimLink", "events", link_events, ());
-    method!(class, "SimLink", "read_bme280", link_read_bme280, (bus, address));
+    method!(
+        class,
+        "SimLink",
+        "read_bme280",
+        link_read_bme280,
+        (bus, address)
+    );
     method!(class, "SimLink", "close", link_close, ());
     #[cfg(feature = "panic-probe")]
     method!(class, "SimLink", "panic_probe", link_panic_probe, ());

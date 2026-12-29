@@ -255,7 +255,7 @@ fn a_background_blink_follows_the_schedule_the_elixir_sdk_follows() {
                 c.run(DEFAULT_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, 1, 0)
                     .unwrap(),
             ),
-            "ping" => drop(c.ping().unwrap()),
+            "ping" => c.ping().unwrap(),
             _ => drop(c.stop().unwrap()),
         });
         seen += &format!("request {request}\n{}", log.replace("[sim] ", ""));
