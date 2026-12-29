@@ -99,9 +99,9 @@ int32_t bvm_hook_gpio_open(uint16_t pin, uint8_t mode) {
     record(EV_REFUSED, pin, mode, t);
     return -1;
   }
-  /* Modes past 3 do not exist; a mode the board lacks is refused by the
-   * port. Either way the open fails and is recorded as refused. */
-  if (mode > 3 || port_pin_mode((uint8_t)pin, mode) != 0) {
+  /* A mode the board lacks is refused by the port: the open fails and is
+   * recorded as refused. */
+  if (port_pin_mode((uint8_t)pin, mode) != 0) {
     record(EV_REFUSED, pin, mode, t);
     return -1;
   }
