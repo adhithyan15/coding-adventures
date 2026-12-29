@@ -7,6 +7,13 @@ the sum of the frames along the deepest path of direct calls::
 
     python3 stack_depth.py <library.a> <root symbol>
 
+**Reading the figure.** It is the deepest over every *static* path of direct
+calls from the root, whether or not a program ever takes that path (the fast
+slice's runs through ``call_extended`` and the DNS helpers, which the bench
+never does). Along that path it is a lower bound: a function outside the
+library (the C hooks) counts as zero, and so do interrupts. When the root is
+one of the size probe's wrappers, the wrapper's own frame is included.
+
 What it is **not**: a measurement. The library is link-time optimised, so its
 inlining differs from the Arduino images'; interrupts add their own frames;
 and functions outside the library (the C bench's hooks) count as nothing and
@@ -275,7 +282,7 @@ def main(argv: list[str]) -> int:
     except (Unmeasured, OSError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
-    print(f"{argv[1]}: at least {depth} bytes of stack")
+    print(f"{argv[1]}: {depth} bytes of stack on the deepest static path")
     for name, shown in zip(chain, names):
         print(f"  {functions[name].frame:5}  {shown}")
     print(f"  not counted (outside the library): {', '.join(sorted(external)) or 'none'}")

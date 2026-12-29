@@ -1333,7 +1333,9 @@ Decided in step 5.4. Before it is reconsidered:
   the stack, and read the top of the heap after a full session.
 - The **translator's deepest stack chain**. A static estimate from the built
   code (`stack_depth.py` in the bench) is about 1,060 bytes, more than the 1 KB
-  main stack.
+  main stack. It is the deepest static path, includes the probe wrapper's
+  frame, and counts the C hooks and interrupts as zero ([BVM27
+  1.4](BVM27-live-control.md#14-what-each-board-provides)).
 - The Uno's **cycles per instruction, fast against stack**, and the **share of
   the corpus that fits a 512-word cache**.
 

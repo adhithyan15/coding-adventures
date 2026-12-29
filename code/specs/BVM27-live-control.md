@@ -639,7 +639,7 @@ is over it or cannot be taken.
 | **Run-state RAM added** | **9,772** | **12,172** | **3,628** |
 | Instruction RAM added (the fast loop in IRAM, less what the interpreter's code shrank) | 2,837 | 0 | 0 |
 | Static data RAM, the table above plus the run state | 58,112 | 48,592 | 27,496 |
-| Flash added (code, literals, read-only data) | 34,761 | 29,959 | 30,053 |
+| Flash added (code, literals, read-only data) | 34,809 | 30,031 | 30,103 |
 | Budget: run-state RAM / instruction RAM / flash | 9,900 / 3,072 / 38,500 | 12,300 / 0 / 33,000 | 3,700 / 0 / 33,000 |
 
 **The Uno R4 takes no fast form for now** (BVM25, "The Uno R4: no fast form for
@@ -659,12 +659,24 @@ and is the cheapest RAM to recover.
   HAL, so a shipped image's loop will differ.
 - The two Arduino images link without link-time optimisation, so their flash
   figures will differ too.
-- The translator's stack use is **not measured**. A static estimate from the
-  built Thumb code (`stack_depth.py`; interrupts and the C hooks not counted)
-  gives about 1,060 bytes on the Uno R4 and 1,160 on the Pico for
-  translation, and about 2,650 and 3,070 for a fast slice, against about
-  1,380 and 1,540 for the interpreter's in the same build. BVM25 5.5 measures
-  all of it on the boards.
+- Stack use is **not measured**. These are static estimates from the built
+  Thumb code (`stack_depth.py`), in bytes:
+
+  | Chain from | Uno R4 | Pico |
+  | --- | ---: | ---: |
+  | Translation | 1,064 | 1,160 |
+  | A fast slice | 1,584 | 1,920 |
+  | A timed fast slice | 1,448 | 1,840 |
+  | The stack interpreter's slice, same build | 1,376 | 1,544 |
+
+  Each figure is the **deepest over every static path** of direct calls, not
+  the depth of any run: the fast-slice chain goes through the interpreter
+  fallback, `call_extended` and the DNS helpers, which the bench's programs
+  never reach. It is also a **lower bound** on such a path, because the C
+  hooks and interrupts count as zero; and it **includes the probe wrapper's
+  own frame**, which a board's caller replaces with its own. The fast slice's
+  figure was 2,648 bytes on the Uno R4 until `rebuild` stopped holding 32
+  tagged values on the stack. BVM25 5.5 measures all of it on the boards.
 
 **What a board too small for two copies does.** It says so, at
 `PROGRAM_BEGIN`, with `ProgramSpaceUnavailable` and the free byte count. It
