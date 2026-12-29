@@ -58,6 +58,25 @@ A `FaultPlan` belongs to one part or pin. A rule picks transactions by
 from 0) and lasts `Times(n)` or `Forever`. Transactions attempted while the
 part is unplugged or the bus is stuck are not counted.
 
+**A plan is checked when it is handed over.** `attach`, `connect` and
+`set_pin_faults` refuse, with a typed `AttachError`, any fault the part or pin
+cannot act out: a chip id on a scripted part, blank calibration on the
+LSM6DSOX, a clock stretch on a pin, and so on. Passing that check does not
+mean a rule will ever be reached, so assert that it was:
+
+```rust,ignore
+assert_eq!(bus.took_effect(1, 0x76, 0), 1); // rule 0 changed something once
+```
+
+`pin_took_effect` is the same for a pin. A NACK rule overtaken by a stuck bus
+or a board reset on the same transaction counts zero.
+
+A scheduled board reset, an unplug or a power blink that falls **inside** a
+transaction fails it (`BoardReset`, `AddressNack`, `DataNack` or `ReadNack`),
+and the read buffer is filled with 0xFF. A real controller reading a part that
+vanished may see 0xFF and no error at all; the fake is louder on purpose, and
+a driver must not rely on getting the error.
+
 A stuck bus returns `BusError::NoResponse`. That is not a timeout: a virtual
 board must send **no reply**, as a board without a bus timeout would.
 

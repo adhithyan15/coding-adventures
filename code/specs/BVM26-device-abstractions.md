@@ -734,7 +734,13 @@ release operations as well as writes. No firmware image links these crates.
 - A `FaultPlan` belongs to one part or one pin. A rule counts the transactions
   its selector matches (any, or a first register), from 0, so the any-register
   selector gives the plain transaction index. A transaction attempted while the
-  part is unplugged or the bus is stuck is not counted.
+  part is unplugged or the bus is stuck is not counted, and a `DataNack` rule
+  counts only writes long enough to take it.
+- A fault the part or pin cannot act out is refused when the plan is handed
+  over, and `took_effect` reports how often each rule changed something.
+- A reset, unplug or power blink inside a transaction fails it and fills the
+  read buffer with 0xFF. **This may be louder than hardware**: a controller
+  reading a part that vanished can see 0xFF with no error. H1 should find out.
 - A stuck bus is the error `NoResponse`, which a virtual board must turn into
   silence. It stays stuck until bus recovery or an explicit clear.
 - A forced BME280 measurement takes the data sheet's maximum time.
