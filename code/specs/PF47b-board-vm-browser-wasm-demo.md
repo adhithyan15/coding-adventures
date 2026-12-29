@@ -740,25 +740,40 @@ section records a decision the owner has to make. Nothing in
 #### What changed underneath
 
 `board-vm-runtime` no longer compares its budget before every instruction.
-It checks at slice entry and immediately after a taken backward jump (BVM03,
-"Instruction Budget"). A run with budget `b` is stopped at the first backward
-jump at which it has executed at least `b` instructions; the reported
-instruction count is still exact. For the fixed blink module (3 setup
-instructions, then an 11-instruction loop) a run with budget `b` therefore
-executes
+It checks at three kinds of check point: slice entry, immediately after a
+taken backward jump, and when a capability call that may have waited
+returns (BVM03, "Instruction Budget"). A run with budget `b` is stopped at
+the first check point at which it has executed at least `b` instructions;
+the reported instruction count is still exact. The fixed blink module is 3
+setup instructions and an 11-instruction loop whose two sleeps return 5 and
+10 instructions into each lap, so its check points, counted from the start
+of the run, are
 
 ```text
-3 + 11 * k        where k is the smallest whole number of laps, at least 1,
-                  with 3 + 11 * k >= b
+lap k (from 0):   3 + 11k + 5     first sleep returned, LED high
+                  3 + 11k + 10    second sleep returned, LED low
+                  3 + 11k + 11    jumped back to the top of the loop
+
+8, 13, 14,  19, 24, 25,  30, 35, 36,  ...
 ```
+
+and a run with budget `b` executes up to the first of them that is at least
+`b`.
 
 | Budget | Executed before | Executed now | Board state at the stop, before | now |
 | --- | --- | --- | --- | --- |
-| 1, 2 | 1, 2 | 14 | pin not opened | opened, one full blink done, LED low |
-| 3 | 3 | 14 | opened, never written | as above |
-| 4 to 14 | 4 to 14 | 14 | part-way through the first blink | as above |
-| 15 to 25 | 15 to 25 | 25 | part-way through the second | two blinks done |
-| 1,000 | 1,000 | 1,004 | part-way through the 91st | 91 blinks done |
+| 1, 2 | 1, 2 | 8 | pin not opened | opened, LED high, one sleep done |
+| 3 | 3 | 8 | opened, never written | as above |
+| 4 to 8 | 4 to 8 | 8 | part-way through the first half | as above |
+| 9 to 13 | 9 to 13 | 13 | part-way through the second half | one full blink done, LED low |
+| 14 | 14 | 14 | at the top of the loop | the same |
+| 15 to 19 | 15 to 19 | 19 | part-way through the second blink | LED high, three sleeps done |
+| 1,000 | 1,000 | 1,003 | part-way through the 91st | 91 blinks done, before the jump |
+
+(An earlier form of this section, written when the backward jump was the
+only check point inside a slice, gave 14 for every budget up to 14 and 1,004
+for 1,000. The check point after a waiting call was added for a security
+reason, described in BVM03, and moved these numbers.)
 
 Sections 2, 3, 4, 8, 8.1 and 10 of this document, and the adapter, describe
 the "before" columns. `run_blink` checks its own reports against them
@@ -769,33 +784,38 @@ more observer events than the budget) and so now refuses its own runs:
 #### Option A: the demo becomes lap-granular
 
 The budget keeps its name and means "run at least this many instructions,
-then finish the lap". What a visitor of the page sees change:
+then on to the next sleep or the end of the lap". What a visitor of the page
+sees change:
 
-1. **The count shown is not the number typed.** A budget of 100 reports 102
-   instructions executed; only budgets of the form `3 + 11k` report
-   themselves.
+1. **The count shown is not the number typed.** A budget of 100 reports 101
+   instructions executed; only budgets that are themselves check points
+   (8, 13, 14, 19, ...) report themselves.
 2. **The three teaching states at the bottom disappear.** Budgets 1 and 2
    ("nothing has happened yet: no pin is open") and budget 3 ("the pin is
-   open and nothing has been written") all become "one full blink". Every
+   open and nothing has been written") all become "the LED is on and has
+   been for one sleep". Every
    run opens D13, every STOP closes exactly one handle, and the zero-handle
    STOP paths (section 8.1's budgets 1 and 2) can no longer be reached from
    the page.
-3. **A run can no longer be stopped mid-blink.** Every stop is at the top of
-   the loop: LED low, after the second sleep. The states "LED left high" and
-   "one sleep of two done" cannot be shown. Virtual elapsed time is always a
-   multiple of 500 ms, where it used to step by 250 ms.
-4. **1,000 budgets give 91 different outcomes.** Budgets 15 to 25 are
-   indistinguishable, and so on. The control would be more honest as a
-   number of blinks from 1 to 91.
+3. **A run stops only after a sleep.** A stop is either after the first
+   sleep (LED high), after the second (LED low), or one instruction later
+   at the top of the loop (LED low, nothing else different). "LED left
+   high" and "one sleep of two done" can still be shown; a stop between a
+   write and its sleep cannot. Virtual elapsed time still steps by 250 ms.
+4. **1,000 budgets give 272 different outcomes.** Three per lap for 90
+   laps and two in the 91st; budgets 4 to 8 are indistinguishable, and so
+   on. A third of the outcomes (the stops at the top of the loop) differ
+   from their neighbour only in the count. The control would be more honest
+   as a number of half-blinks from 1 to 182.
 5. **The stated limits move.** "At most 1,000 instructions per RUN" becomes
-   at most 1,004 for this module (in general `budget - 1 + L`, BVM03). The
+   at most 1,003 for this module (in general `budget - 1 + L`, BVM03). The
    event bound of one per instruction still holds against the executed
    count, not against the budget: 365 observer events at the top budget,
    plus the close.
 
 What has to be rewritten: the three checks in `run_blink` and
 `valid_run_observer_snapshot`; the independent phase oracle (section 4,
-section 8), which reduces to a lap count; the literal 1/2/3 boundary
+section 8), which reduces to a count of half-blinks; the literal 1/2/3 boundary
 assertions; section 3's table; and the 15 tests listed below.
 
 What it costs elsewhere: nothing. The runtime, the loopback board and real
@@ -820,7 +840,7 @@ What it costs elsewhere:
    where the two can be compared) and stays a standing obligation whenever
    an opcode changes.
 2. **The page stops showing what a board does with the same frame.** A `RUN`
-   with budget 3 sent to a real board executes 14 instructions; the demo
+   with budget 3 sent to a real board executes 8 instructions; the demo
    would show 3. Either the demo says so on the page, or the protocol gains
    a distinct request (a `STEP`, or a flag on `RUN`) that boards may refuse,
    so that the two meanings never share one frame.
