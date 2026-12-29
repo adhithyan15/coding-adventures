@@ -12,7 +12,8 @@ Sessions finish, review and push work; **they do not open its PR.** One release
 coordinator opens every warehouse PR from a shared queue,
 [issue #23732](https://github.com/adhithyan15/coding-adventures/issues/23732).
 
-The procedure is followed by hand. No tool or CI check enforces it. **Add no
+The coordinator can inspect the release order with the local queue planner.
+The issue records the requests and the coordinator records each release. **Add no
 new per-PR CI check for it** (owner, 2026-12-22): tools run locally or from a
 package BUILD.
 
@@ -584,6 +585,31 @@ For now the coordinator also opens nothing while 50 or more PRs are open
 Warehouse pushes are never gated. CI refusing to start jobs is backpressure on
 release only. The owner: "In that case, keep working locally and warehousing
 changes until CI is ready."
+
+### Release planning
+
+`python3 -I code/scripts/warehouse_release_queue.py` reads the live owner queue,
+remote branch heads, open PRs and Actions capacity. It reports the next release
+and other independent candidates. The output names the issue comment and
+reviewed SHA that the coordinator must recheck before opening a PR.
+
+Before a request can use a slot, its reviewed SHA must still be the remote
+branch tip, the branch must have no open PR, and the declared dependencies must
+have merged into `main`. Check its Git history for tips of other queued or open
+branches, including older reviewed tips. If it carries a squashed parent, the
+parent's squash must be in the child's history. Check the merge against current
+`main`. Requests with shared unpublished history or Git conflicts with a
+coordinator PR already in CI, or another candidate in the plan, wait for that
+work. This checks declared dependencies and Git merge behavior. Authors still
+record dependencies that Git cannot see.
+
+Apply the issue's capacity and hourly rules before selecting the next release.
+A PR waiting for CI results can coexist with independently eligible releases
+when it has no queued checks. A caller can put a verified repair first with
+`--main-fix BRANCH@SHA`. The planner must confirm a CI failure for the current
+`main` commit and apply the same head, dependency, conflict and capacity checks
+to the repair. A read failure leaves the gate closed. The planner performs no
+GitHub writes and runs no branch code.
 
 ### Before enqueueing
 
