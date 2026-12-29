@@ -22,3 +22,4 @@ export 'src/glob.dart';
 export 'src/manifest.dart';
 export 'src/secure_env.dart';
 export 'src/secure_file.dart';
+export 'src/target.dart' show isDeviceCategory, isValidTarget;

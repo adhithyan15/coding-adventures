@@ -20,7 +20,7 @@ manifest.check(Category.fs, Action.read, '/tmp/secret.txt'); // throws
 ## API
 
 - [Category]/[Action] — the 11×17 taxonomy with wire forms, parsing,
-  and [isValidCombination] (25 valid pairs, checked exhaustively against
+  and [isValidCombination] (36 valid pairs, checked exhaustively against
   the shared `taxonomy.json` fixture).
 - [Capability] — immutable declaration with required justification and
   optional read/write-separation annotations; validates pair and target.

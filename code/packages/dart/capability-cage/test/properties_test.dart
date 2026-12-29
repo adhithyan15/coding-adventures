@@ -58,6 +58,14 @@ Capability _trustedRead(int tag, int variant) {
   );
 }
 
+/// A target every action of the device [category] accepts.
+String _deviceTarget(Category category) => switch (category) {
+      Category.hid => '1050:0407',
+      Category.serial => 'COM3',
+      Category.bluetooth => '*',
+      _ => 'default',
+    };
+
 void _check(String name, Verdict verdict) {
   if (verdict is Fail) {
     fail('$name falsified: [${verdict.failureId}] ${verdict.message}');
@@ -245,7 +253,11 @@ void main() {
                 if (isValidCombination(c, a)) (c, a)
           ];
           final pair = pairs[input.$1 % pairs.length];
-          final target = input.$3.isEmpty ? 'x-$input' : input.$3;
+          // Device categories have closed grammars, so each gets a target
+          // that every one of its actions accepts.
+          final target = isDeviceCategory(pair.$1)
+              ? _deviceTarget(pair.$1)
+              : (input.$3.isEmpty ? 'x-$input' : input.$3);
           final converted = Capability(
             category: pair.$1,
             action: pair.$2,

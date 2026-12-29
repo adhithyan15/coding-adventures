@@ -18,9 +18,21 @@
 /// targets use `:` between host and port.
 library;
 
+import 'category.dart';
+import 'target.dart';
+
 /// True iff [candidate] (a literal call argument) matches [pattern] (a
 /// target string from the manifest).
 bool matchTarget(String pattern, String candidate) {
+  // Browser storage is not a path. A `web-storage:` string on either side
+  // matches only itself, so no path or host:port pattern, `*` and `**`
+  // included, covers it.
+  if (pattern.startsWith(webStoragePrefix) ||
+      candidate.startsWith(webStoragePrefix)) {
+    return pattern == candidate &&
+        isValidTarget(Category.fs, Action.read, pattern);
+  }
+
   if (pattern == '*') return true;
 
   // Net targets use ':' between host and port; when both sides have one
@@ -46,6 +58,34 @@ bool matchTarget(String pattern, String candidate) {
   // Otherwise a path match, after separator normalization.
   return _matchPath(
       _normalizeSeparators(pattern), _normalizeSeparators(candidate));
+}
+
+/// Matches a [held] target against a [requested] one, routed by category.
+///
+/// Device targets are compared as whole strings and never reach the path or
+/// host:port matcher, which would read `1050:*` as "every port of host 1050".
+/// The only patterns are a lone `*` and the restricted serial glob.
+bool matchCapabilityTarget(
+  Category category,
+  Action action,
+  String held,
+  String requested,
+) {
+  if (!isDeviceCategory(category)) return matchTarget(held, requested);
+  // Both sides must be well formed; a malformed request is never a subset.
+  if (!isValidTarget(category, action, held) ||
+      !isValidTarget(category, action, requested)) {
+    return false;
+  }
+  // `*` is valid only for audio, gpu, bluetooth and hid, so the check above
+  // already rejects a held `*` anywhere else.
+  if (held == requested || held == '*') return true;
+  // A serial glob covers a literal path only.
+  return category == Category.serial &&
+      held.startsWith('/dev/') &&
+      requested.startsWith('/dev/') &&
+      !requested.contains('*') &&
+      _matchPath(held, requested);
 }
 
 String _normalizeSeparators(String s) => s.replaceAll('\\', '/');

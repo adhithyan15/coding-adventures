@@ -1,16 +1,20 @@
 /// Capability categories and actions: the cage taxonomy.
 ///
-/// Fixed by spec: 11 categories and 17 actions, of which only 25 of the
-/// 187 combinations are meaningful. The valid pairings live in
+/// Fixed by spec: 18 categories and 17 actions, of which only 36 of the
+/// 306 combinations are meaningful. The valid pairings live in
 /// [isValidCombination], enforced by [Capability.new] and checked
 /// exhaustively against the shared `taxonomy.json` fixture by the tests.
 ///
-/// The last three categories (`rand`, `thread`, `ui`) name the
+/// The seven device categories (`audio`, `clipboard`, `gpu`, `serial`,
+/// `bluetooth`, `hid`, `notification`) name host devices; their targets have
+/// closed grammars.
+///
+/// The categories `rand`, `thread` and `ui` name the
 /// nondeterminism sources a unit test must control: ambient entropy,
 /// in-process concurrency, and views.
 library;
 
-/// One of the eleven category types in the cage taxonomy.
+/// One of the eighteen category types in the cage taxonomy.
 enum Category {
   /// Filesystem.
   fs('fs'),
@@ -43,7 +47,28 @@ enum Category {
   thread('thread'),
 
   /// A view: reading it, changing it, receiving input from it.
-  ui('ui');
+  ui('ui'),
+
+  /// Sending sound to an audio output.
+  audio('audio'),
+
+  /// The system clipboard's text.
+  clipboard('clipboard'),
+
+  /// Running work on a graphics adapter.
+  gpu('gpu'),
+
+  /// A serial port.
+  serial('serial'),
+
+  /// Discovering or connecting to Bluetooth peripherals.
+  bluetooth('bluetooth'),
+
+  /// Discovering or opening human interface devices.
+  hid('hid'),
+
+  /// Showing a system notification.
+  notification('notification');
 
   /// Lower-case wire form. Stable across versions.
   final String wire;
@@ -145,6 +170,13 @@ enum Action {
 /// rand     read
 /// thread   spawn, message
 /// ui       read, write, event
+/// audio          write
+/// clipboard      read, write
+/// gpu            exec
+/// serial         read, write
+/// bluetooth      list, connect
+/// hid            list, connect
+/// notification   write
 /// ```
 bool isValidCombination(Category category, Action action) {
   switch (category) {
@@ -180,5 +212,16 @@ bool isValidCombination(Category category, Action action) {
       return action == Action.read ||
           action == Action.write ||
           action == Action.event;
+    case Category.audio:
+    case Category.notification:
+      return action == Action.write;
+    case Category.clipboard:
+    case Category.serial:
+      return action == Action.read || action == Action.write;
+    case Category.gpu:
+      return action == Action.exec;
+    case Category.bluetooth:
+    case Category.hid:
+      return action == Action.list || action == Action.connect;
   }
 }

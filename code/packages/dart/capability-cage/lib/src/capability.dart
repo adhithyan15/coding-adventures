@@ -6,6 +6,7 @@ import 'package:coding_adventures_read_write_separation/coding_adventures_read_w
 
 import 'category.dart';
 import 'errors.dart';
+import 'target.dart';
 
 /// A single OS-level permission declaration.
 ///
@@ -32,8 +33,9 @@ class Capability {
 
   /// Creates a capability after validating the pair and target.
   ///
-  /// Throws [UnsupportedPair] for pairs outside the taxonomy and
-  /// [EmptyTarget] for empty targets. The [justification] is required,
+  /// Throws [UnsupportedPair] for pairs outside the taxonomy,
+  /// [EmptyTarget] for empty targets and [InvalidTargetFormat] for a device
+  /// or `web-storage:` target outside its closed grammar. The [justification] is required,
   /// as upstream: every declaration documents why it exists.
   factory Capability({
     required Category category,
@@ -48,6 +50,10 @@ class Capability {
     }
     if (target.isEmpty) {
       throw const EmptyTarget();
+    }
+    if (!isValidTarget(category, action, target)) {
+      throw InvalidTargetFormat(
+          '${category.wire}:${action.wire} does not accept target "$target"');
     }
     return Capability._(
       category: category,

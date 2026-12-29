@@ -111,7 +111,7 @@ class Manifest {
       _capabilities.any((cap) =>
           cap.category == category &&
           cap.action == action &&
-          matchTarget(cap.target, target));
+          matchCapabilityTarget(category, action, cap.target, target));
 
   /// Throws [CapabilityViolationError] unless [has] covers the triple.
   void check(Category category, Action action, String target) {
@@ -272,6 +272,9 @@ class CapabilitySurfaceSummary {
   /// Capabilities per category (`stdin` and `stdout` share one).
   final int uiCapabilities;
 
+  /// Capabilities in any of the seven device categories.
+  final int deviceCapabilities;
+
   /// Capabilities with read-like actions.
   final int readLikeCapabilities;
 
@@ -315,6 +318,7 @@ class CapabilitySurfaceSummary {
     this.randCapabilities = 0,
     this.threadCapabilities = 0,
     this.uiCapabilities = 0,
+    this.deviceCapabilities = 0,
     this.readLikeCapabilities = 0,
     this.writeLikeCapabilities = 0,
     this.externalEffectCapabilities = 0,
@@ -345,6 +349,7 @@ class CapabilitySurfaceSummary {
     var rand = 0;
     var thread = 0;
     var ui = 0;
+    var device = 0;
     var readLike = 0;
     var writeLike = 0;
     var externalEffect = 0;
@@ -380,6 +385,14 @@ class CapabilitySurfaceSummary {
           thread++;
         case Category.ui:
           ui++;
+        case Category.audio:
+        case Category.clipboard:
+        case Category.gpu:
+        case Category.serial:
+        case Category.bluetooth:
+        case Category.hid:
+        case Category.notification:
+          device++;
       }
       if (_isReadLikeAction(capability.action)) readLike++;
       if (_isWriteLikeAction(capability.action)) writeLike++;
@@ -421,6 +434,7 @@ class CapabilitySurfaceSummary {
       randCapabilities: rand,
       threadCapabilities: thread,
       uiCapabilities: ui,
+      deviceCapabilities: device,
       readLikeCapabilities: readLike,
       writeLikeCapabilities: writeLike,
       externalEffectCapabilities: externalEffect,
@@ -469,6 +483,7 @@ class CapabilitySurfaceSummary {
       randCapabilities == other.randCapabilities &&
       threadCapabilities == other.threadCapabilities &&
       uiCapabilities == other.uiCapabilities &&
+      deviceCapabilities == other.deviceCapabilities &&
       readLikeCapabilities == other.readLikeCapabilities &&
       writeLikeCapabilities == other.writeLikeCapabilities &&
       externalEffectCapabilities == other.externalEffectCapabilities &&
@@ -495,6 +510,7 @@ class CapabilitySurfaceSummary {
         randCapabilities,
         threadCapabilities,
         uiCapabilities,
+        deviceCapabilities,
         readLikeCapabilities,
         writeLikeCapabilities,
         externalEffectCapabilities,

@@ -35,6 +35,13 @@ void main() {
         'rand',
         'thread',
         'ui',
+        'audio',
+        'clipboard',
+        'gpu',
+        'serial',
+        'bluetooth',
+        'hid',
+        'notification',
       ]) {
         final cat = Category.parse(s)!;
         expect(cat.wire, s);
