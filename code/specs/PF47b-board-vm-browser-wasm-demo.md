@@ -731,6 +731,134 @@ branches. These cases close only the named public validation and constructor
 guard gaps; they do not establish browser, WASM, physical-board, or exhaustive
 package coverage.
 
+### 8.2 Open decision: what the demo's instruction budget means now
+
+**Status: undecided, and the crate's tests fail until it is decided.** This
+section records a decision the owner has to make. Nothing in
+`board-vm-browser` has been changed for it.
+
+#### What changed underneath
+
+`board-vm-runtime` no longer compares its budget before every instruction.
+It checks at slice entry and immediately after a taken backward jump (BVM03,
+"Instruction Budget"). A run with budget `b` is stopped at the first backward
+jump at which it has executed at least `b` instructions; the reported
+instruction count is still exact. For the fixed blink module (3 setup
+instructions, then an 11-instruction loop) a run with budget `b` therefore
+executes
+
+```text
+3 + 11 * k        where k is the smallest whole number of laps, at least 1,
+                  with 3 + 11 * k >= b
+```
+
+| Budget | Executed before | Executed now | Board state at the stop, before | now |
+| --- | --- | --- | --- | --- |
+| 1, 2 | 1, 2 | 14 | pin not opened | opened, one full blink done, LED low |
+| 3 | 3 | 14 | opened, never written | as above |
+| 4 to 14 | 4 to 14 | 14 | part-way through the first blink | as above |
+| 15 to 25 | 15 to 25 | 25 | part-way through the second | two blinks done |
+| 1,000 | 1,000 | 1,004 | part-way through the 91st | 91 blinks done |
+
+Sections 2, 3, 4, 8, 8.1 and 10 of this document, and the adapter, describe
+the "before" columns. `run_blink` checks its own reports against them
+(`instructions_executed == budget`, one open handle only from budget 3, no
+more observer events than the budget) and so now refuses its own runs:
+`run_blink(1)` returns `RunFailed` or `TraceLimit`.
+
+#### Option A: the demo becomes lap-granular
+
+The budget keeps its name and means "run at least this many instructions,
+then finish the lap". What a visitor of the page sees change:
+
+1. **The count shown is not the number typed.** A budget of 100 reports 102
+   instructions executed; only budgets of the form `3 + 11k` report
+   themselves.
+2. **The three teaching states at the bottom disappear.** Budgets 1 and 2
+   ("nothing has happened yet: no pin is open") and budget 3 ("the pin is
+   open and nothing has been written") all become "one full blink". Every
+   run opens D13, every STOP closes exactly one handle, and the zero-handle
+   STOP paths (section 8.1's budgets 1 and 2) can no longer be reached from
+   the page.
+3. **A run can no longer be stopped mid-blink.** Every stop is at the top of
+   the loop: LED low, after the second sleep. The states "LED left high" and
+   "one sleep of two done" cannot be shown. Virtual elapsed time is always a
+   multiple of 500 ms, where it used to step by 250 ms.
+4. **1,000 budgets give 91 different outcomes.** Budgets 15 to 25 are
+   indistinguishable, and so on. The control would be more honest as a
+   number of blinks from 1 to 91.
+5. **The stated limits move.** "At most 1,000 instructions per RUN" becomes
+   at most 1,004 for this module (in general `budget - 1 + L`, BVM03). The
+   event bound of one per instruction still holds against the executed
+   count, not against the budget: 365 observer events at the top budget,
+   plus the close.
+
+What has to be rewritten: the three checks in `run_blink` and
+`valid_run_observer_snapshot`; the independent phase oracle (section 4,
+section 8), which reduces to a lap count; the literal 1/2/3 boundary
+assertions; section 3's table; and the 15 tests listed below.
+
+What it costs elsewhere: nothing. The runtime, the loopback board and real
+boards all already behave this way, so the page shows what a board does with
+the same `RUN` frame.
+
+#### Option B: a separate single-step entry point
+
+The runtime gains a second way to execute: exactly `n` instructions, checked
+one by one, in a function of its own outside the hot loop. The loopback board
+used by the demo runs through it. What changes for a visitor: **nothing**.
+Every row of the "before" columns stays true, all 1,000 budgets stay
+distinct, the teaching states and the mid-blink stops remain, and the 15
+tests pass unedited.
+
+What it costs elsewhere:
+
+1. **Two execution paths to keep equal.** The stepping function must decode
+   and execute every instruction exactly as the hot loop does, or the page
+   demonstrates an interpreter that boards do not run. That needs a
+   differential test (stepping `n` times against one slice, at every point
+   where the two can be compared) and stays a standing obligation whenever
+   an opcode changes.
+2. **The page stops showing what a board does with the same frame.** A `RUN`
+   with budget 3 sent to a real board executes 14 instructions; the demo
+   would show 3. Either the demo says so on the page, or the protocol gains
+   a distinct request (a `STEP`, or a flag on `RUN`) that boards may refuse,
+   so that the two meanings never share one frame.
+3. **`board-vm-loopback` has to choose.** Its `RUN` handler serves both this
+   demo and the protocol tests. If it steps exactly, its own
+   `public_observer` test goes back to 3 instructions for a budget of 3 and
+   the loopback board stops being a model of a real board's `RUN`; if it
+   does not, the demo needs its own entry into the loopback board.
+4. **Footprint.** The stepping function is dead weight on a board unless it
+   is compiled only for hosts.
+
+It costs the hot loop nothing: the per-instruction check lives in the other
+function.
+
+#### Tests that fail while this is open
+
+In `board-vm-browser`, 15 tests. Unit tests (13):
+`adversarial_snapshot_controls::public_budget_bounds_remain_separate_from_snapshot_profile`,
+`tests::bounded_observer_boundaries_preserve_counts_and_real_stop_close`,
+`tests::every_allowed_budget_matches_the_independent_phase_time_and_close_oracle`,
+`tests::failed_reset_keeps_the_existing_board_until_cleanup_retry_succeeds`,
+`tests::high_budget_lost_stop_reply_recovers_after_hal_loss`,
+`tests::high_budget_predispatch_stop_failure_recovers_after_hal_loss`,
+`tests::invalid_budget_does_not_start_a_protocol_exchange`,
+`tests::lost_stop_reply_quarantines_even_when_run_opened_no_handles`,
+`tests::predispatch_stop_failure_quarantines_zero_handle_runs`,
+`tests::repeated_runs_use_new_tokens_and_report_per_run_time_deltas`,
+`tests::reset_recreates_the_real_board_only_after_cleanup`,
+`tests::runs_the_real_loopback_blink_and_reports_real_stop_close`,
+`tests::virtual_clock_wrap_reports_error_only_after_real_stop_close_and_recovery`.
+Integration tests in `tests/native_behavior.rs` (2):
+`public_adapter_matches_independent_oracle_for_every_allowed_budget`,
+`public_invalid_budgets_leave_the_session_usable_through_run_and_reset`.
+
+They fail because the adapter rejects its own runs, not because of a fault
+in the runtime. They are left failing on purpose: each one states a product
+behaviour that one of the two options keeps and the other removes.
+
 ## 9. Explicit non-goals
 
 - Replacing, merging with, or changing the terminal `sim://` endpoint (PF-047a).
