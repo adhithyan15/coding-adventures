@@ -20,6 +20,66 @@ defmodule CodingAdventures.BoardVm.NativeTest do
 
   import Bitwise, only: [<<<: 2]
 
+  # A panic that unwinds out of an `extern "C"` function takes the VM down,
+  # so each one the BEAM can call must be netted. This reads the NIF's source
+  # and accepts only these: the wrapper `nif!` declares (all of it a call to
+  # `guarded`), the two destructors (all of each a call to `drop_netted`),
+  # `load` (netted in place) and `nif_init`, which only hands over a static
+  # table.
+  @netted %{
+    "$wrapper" => ["guarded(env, argc, argv, $arity, $body)"],
+    "sim_dtor" => [~s|drop_netted::<SimResource>(obj, "sim_dtor");|],
+    "serial_dtor" => [~s|drop_netted::<SerialResource>(obj, "serial_dtor");|],
+    "load" => [
+      "catch_unwind(AssertUnwindSafe(|| open_resource_types(env))).unwrap_or_else(|panic| " <>
+        "{ std::mem::forget(panic); 1 })"
+    ],
+    "nif_init" => ["&ENTRY.0", "win_dyn::win_init(callbacks); &ENTRY.0"]
+  }
+
+  # The `extern` functions of `source` that are not one of those above.
+  defp unnetted(source) do
+    code = String.replace(source, ~r{//[^\n]*}, "")
+
+    ~r/extern\s+(?:"[^"]*"\s+)?fn\s+(\$?\w+)[^{;]*\{/
+    |> Regex.scan(code, return: :index)
+    |> Enum.map(fn [{start, length}, {at, size}] ->
+      {binary_part(code, at, size), body(code, start + length)}
+    end)
+    |> Enum.reject(fn {name, body} -> body in Map.get(@netted, name, []) end)
+    |> Enum.map(&elem(&1, 0))
+  end
+
+  # From just inside an opening brace to its partner, spacing made plain.
+  defp body(code, from) do
+    code
+    |> binary_part(from, byte_size(code) - from)
+    |> String.graphemes()
+    |> Enum.reduce_while({1, []}, fn
+      "{", {depth, acc} -> {:cont, {depth + 1, ["{" | acc]}}
+      "}", {1, acc} -> {:halt, {0, acc}}
+      "}", {depth, acc} -> {:cont, {depth - 1, ["}" | acc]}}
+      char, {depth, acc} -> {:cont, {depth, [char | acc]}}
+    end)
+    |> elem(1)
+    |> Enum.reverse()
+    |> Enum.join()
+    |> String.split()
+    |> Enum.join(" ")
+  end
+
+  test "no extern function of the NIF is outside a net" do
+    sources = Path.wildcard(Path.expand("../native/board_vm_native/src/**/*.rs", __DIR__))
+    assert length(sources) > 1
+    for path <- sources, do: assert({path, unnetted(File.read!(path))} == {path, []})
+
+    # Controls: it sees a new function, and a netted name with another body.
+    rogue = ~s|unsafe extern "C" fn rogue(env: E) -> T { panic!() }|
+    assert unnetted(rogue) == ["rogue"]
+    bare = ~s|unsafe extern "C-unwind" fn sim_dtor(o: *mut c_void) { drop(o) }|
+    assert unnetted(bare) == ["sim_dtor"]
+  end
+
   # Terms that are wrong for nearly every argument position. A function,
   # not an attribute: pids, refs and funs cannot be compiled in.
   defp junk do

@@ -180,9 +180,10 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/board-vm-client/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4-uart/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-language-core/CHANGELOG.md": 0,
-  // The Lua Board VM SDK and ruby-bridge, each two sections when sharded.
-  "code/packages/lua/board_vm_native/CHANGELOG.md": 1,
-  "code/packages/rust/ruby-bridge/CHANGELOG.md": 1,
+  // The Lua Board VM SDK (four sections when registered) and ruby-bridge
+  // (three), each at that count minus one.
+  "code/packages/lua/board_vm_native/CHANGELOG.md": 3,
+  "code/packages/rust/ruby-bridge/CHANGELOG.md": 2,
   // The Python and Elixir Board VM SDKs and the session crate, at their
   // section count at registration minus one.
   "code/packages/python/board-vm-native/CHANGELOG.md": 19,

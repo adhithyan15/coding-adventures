@@ -312,11 +312,7 @@ unsafe extern "C" fn serial_dtor(_env: ErlNifEnv, obj: *mut c_void) {
     drop_netted::<SerialResource>(obj, "serial_dtor");
 }
 
-unsafe extern "C" fn load(
-    env: ErlNifEnv,
-    _priv_data: *mut *mut c_void,
-    _load_info: ERL_NIF_TERM,
-) -> c_int {
+unsafe fn open_resource_types(env: ErlNifEnv) -> c_int {
     let mut tried: ErlNifResourceFlags = 0;
     let rtype = enif_open_resource_type(
         env,
@@ -343,6 +339,20 @@ unsafe extern "C" fn load(
     }
     SERIAL_TYPE.store(serial, Ordering::SeqCst);
     0
+}
+
+/// The BEAM's load callback, netted like every other entry from C: a panic
+/// fails the load instead of taking the VM down.
+unsafe extern "C" fn load(
+    env: ErlNifEnv,
+    _priv_data: *mut *mut c_void,
+    _load_info: ERL_NIF_TERM,
+) -> c_int {
+    catch_unwind(AssertUnwindSafe(|| open_resource_types(env))).unwrap_or_else(|panic| {
+        // Forgotten: its own `Drop` could panic too.
+        std::mem::forget(panic);
+        1
+    })
 }
 
 const DIRTY: c_uint = ERL_NIF_DIRTY_JOB_CPU_BOUND;

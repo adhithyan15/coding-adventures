@@ -32,6 +32,12 @@
       "action": "read",
       "target": "*",
       "justification": "Exchange deadlines and HELLO nonces, in the Rust link."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "stderr",
+      "justification": "The Rust extension says, on standard error, a panic it cannot raise because an interrupt is being served."
     }
   ],
   "justification": "The Ruby DSL drives Rust Board VM tools (cargo) for flashing, and talks to a board on a user-named serial port through its Rust native extension."
