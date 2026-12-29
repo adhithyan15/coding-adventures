@@ -1589,7 +1589,9 @@ virtual board.
   server whose capabilities the profile has; the Serial1 UART server never
   polls and has no profile. `esp32`, `pico` and `pico-w` have no server to
   stand for and advance too, although their firmware helpers do not poll yet
-  (#24182): on this point they are kinder than any board today.
+  (#24182): on this point they are kinder than any board today. **BVM28 E6**
+  gives the ESP32 a real server; the `esp32` profile then mirrors that server,
+  and `advances_background_runs` follows it.
 - **BVM28 E1** (`claude/bvm-esp32-backend`) adds three associated slot types
   to `Esp32Backend`. The virtual `Backend` implements that trait, so whichever
   of the two branches merges second must add them.

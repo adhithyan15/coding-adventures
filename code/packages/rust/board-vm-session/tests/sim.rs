@@ -170,3 +170,17 @@ fn the_largest_module_uploads() {
     );
     assert!(lines[2].contains(" status=halted "), "{}", lines[2]);
 }
+
+/// Four slices of the board's loop cross the link with each request
+/// (`board_vm_cli::SLICES_PER_EXCHANGE`). Each lap of this program writes
+/// once, so the number is what a reply shows.
+#[test]
+fn four_slices_pass_while_a_request_crosses_the_link() {
+    let input = "upload 1 asm push_u8:13 push_u8:1 call:gpio_open local_set:0 label:t \
+        local_get:0 push_true call:gpio_write jump:t\nrun 1 1\nping\nping\n";
+    let (_, lines) = converse(sim(), input.as_bytes());
+    let writes = |line: &str| line.matches("gpio_write:13:high").count();
+    assert_eq!(writes(&lines[2]), 1, "{}", lines[2]);
+    assert_eq!(writes(&lines[3]), 4, "{}", lines[3]);
+    assert_eq!(writes(&lines[4]), 4, "{}", lines[4]);
+}
