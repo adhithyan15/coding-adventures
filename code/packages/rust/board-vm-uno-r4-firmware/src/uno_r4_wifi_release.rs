@@ -222,10 +222,25 @@ mod tests {
         assert_eq!(UNO_R4_CAN_BUSES.len(), 1);
     }
 
+    /// The WiFi backend builds only for the board, so its source is read: a
+    /// program's sleep and clock go through the functions that fault, and the
+    /// runtime's own clock is the one that stops when lost.
+    #[test]
+    fn a_program_hears_of_a_failed_clock() {
+        let backend = include_str!("uno_r4_wifi_backend.rs");
+        for line in [
+            "cycle_clock::hal_sleep(clock::read, u32::from(duration_ms))",
+            "cycle_clock::hal_time(clock::read())",
+            "clock::read().trusted_millis()",
+        ] {
+            assert!(backend.contains(line), "{line}");
+        }
+    }
+
     /// Release and pin-function lookup stop at the header and the Qwiic
     /// pins, and the bridge keeps no clock of its own.
     #[test]
-    fn the_bridge_reaches_only_the_header_and_qwiic_pins_and_has_a_clock() {
+    fn the_bridge_reaches_only_the_header_and_qwiic_pins_and_keeps_no_clock() {
         for line in [
             "return pin < kHeaderPinCount || pin == kQwiicSclPin || pin == kQwiicSdaPin;",
             "constexpr unsigned int kQwiicSclPin = 26;",

@@ -24,8 +24,17 @@
 //! A core may lack the counter (`DWT_CTRL.NOCYCCNT`), and then the register
 //! reads as a constant. A running counter has always moved between two reads,
 //! so a read that finds it unmoved counts one microsecond instead. Every loop
-//! on the clock still ends, but **how long it lasted is unknown**, and
-//! [`Reading::counted`] and [`SleepLength::Unknown`] say so.
+//! on the clock still ends, but **how long it lasted is unknown**, and it
+//! must be said to whoever asked:
+//!
+//! - a sleep reports [`SleepLength::Unknown`], which [`hal_sleep`] turns into
+//!   a board fault;
+//! - the clock latches as [`Reading::lost`] for good. A clock that moves only
+//!   because it is read would look alive to anything watching time pass, so
+//!   [`Reading::trusted_millis`] stops at the last counted value and
+//!   [`hal_time`] faults.
+
+use board_vm_runtime::HalError;
 
 /// The Uno R4's CPU clock, in cycles.
 pub const CYCLES_PER_MICROSECOND: u32 = crate::UNO_R4_WIFI.clock_hz / 1_000_000;
@@ -37,6 +46,9 @@ pub struct CycleClock {
     total: u64,
     last: u32,
     started: bool,
+    lost: bool,
+    /// `total` at the last read before the counter was first found unmoved.
+    trusted: u64,
 }
 
 /// The time at one read of the counter.
@@ -46,6 +58,10 @@ pub struct Reading {
     pub cycles: u64,
     /// False when the counter had not moved and this read guessed.
     pub counted: bool,
+    /// True once any read since boot has guessed. It never clears.
+    pub lost: bool,
+    /// `cycles` as far as they were counted: frozen once `lost`.
+    pub trusted_cycles: u64,
 }
 
 impl Reading {
@@ -58,6 +74,12 @@ impl Reading {
     pub fn millis(&self) -> u32 {
         (self.cycles / u64::from(CYCLES_PER_MILLISECOND)) as u32
     }
+
+    /// Milliseconds of counted time: it stands still once the clock is lost,
+    /// so a dead clock looks dead.
+    pub fn trusted_millis(&self) -> u32 {
+        (self.trusted_cycles / u64::from(CYCLES_PER_MILLISECOND)) as u32
+    }
 }
 
 impl CycleClock {
@@ -66,6 +88,8 @@ impl CycleClock {
             total: 0,
             last: 0,
             started: false,
+            lost: false,
+            trusted: 0,
         }
     }
 
@@ -82,9 +106,15 @@ impl CycleClock {
         }
         self.started = true;
         self.last = now;
+        self.lost |= !counted;
+        if !self.lost {
+            self.trusted = self.total;
+        }
         Reading {
             cycles: self.total,
             counted,
+            lost: self.lost,
+            trusted_cycles: self.trusted,
         }
     }
 }
@@ -102,9 +132,14 @@ pub enum SleepLength {
 
 /// Read the clock until `ms` milliseconds have passed on it.
 pub fn sleep_ms(mut read: impl FnMut() -> Reading, ms: u32) -> SleepLength {
-    let start = read().cycles;
+    let first = read();
+    let start = first.cycles;
     let target = u64::from(ms) * u64::from(CYCLES_PER_MILLISECOND);
-    let mut length = SleepLength::Measured;
+    let mut length = if first.counted {
+        SleepLength::Measured
+    } else {
+        SleepLength::Unknown
+    };
     let mut now = start;
     while now.wrapping_sub(start) < target {
         let reading = read();
@@ -114,4 +149,23 @@ pub fn sleep_ms(mut read: impl FnMut() -> Reading, ms: u32) -> SleepLength {
         now = reading.cycles;
     }
     length
+}
+
+/// A program's sleep: the wait, then a board fault if its length is unknown.
+/// The wait has ended either way, so nothing hangs.
+pub fn hal_sleep(read: impl FnMut() -> Reading, ms: u32) -> Result<(), HalError> {
+    match sleep_ms(read, ms) {
+        SleepLength::Measured => Ok(()),
+        SleepLength::Unknown => Err(HalError::BoardFault),
+    }
+}
+
+/// A program's `time.now_ms`: a board fault once the clock is lost, so that a
+/// made-up reading never reaches it as time.
+pub fn hal_time(reading: Reading) -> Result<u32, HalError> {
+    if reading.lost {
+        Err(HalError::BoardFault)
+    } else {
+        Ok(reading.millis())
+    }
 }

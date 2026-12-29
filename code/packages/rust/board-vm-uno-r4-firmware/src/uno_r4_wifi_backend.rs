@@ -3,6 +3,7 @@ use board_vm_runtime::ByteBuffer;
 use board_vm_runtime::{GpioMode, HalError, Level};
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 use board_vm_uart::BlockingUart;
+use board_vm_uno_r4::cycle_clock;
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 use board_vm_uno_r4::wifi_firmware;
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
@@ -55,9 +56,10 @@ impl UnoR4WifiLedBackend {
         }
     }
 
+    /// The wait for status blinks and fault loops. There is nobody to tell
+    /// if its length is unknown, so it is dropped here; a program's sleep
+    /// goes through `sleep_ms`, which faults.
     pub fn pause_ms(&mut self, duration_ms: u32) {
-        // On a core with no cycle counter the length is unknown, and there
-        // is nothing to do about it here: the wait still ends.
         let _length = clock::sleep_ms(duration_ms);
     }
 
@@ -106,12 +108,15 @@ impl UnoR4Backend for UnoR4WifiLedBackend {
     }
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
-        self.pause_ms(duration_ms as u32);
-        Ok(())
+        cycle_clock::hal_sleep(clock::read, u32::from(duration_ms))
     }
 
     fn now_ms(&self) -> u32 {
-        clock::read().millis()
+        clock::read().trusted_millis()
+    }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        cycle_clock::hal_time(clock::read())
     }
 
     fn led_matrix_frame(&mut self, frame: [u32; 3]) -> Result<(), HalError> {
@@ -238,6 +243,10 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
 
     fn now_ms(&self) -> u32 {
         self.inner.now_ms()
+    }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        self.inner.read_clock_ms()
     }
 
     fn supports_pwm(&self) -> bool {

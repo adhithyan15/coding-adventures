@@ -1,8 +1,10 @@
 //! The cycle clock against a fake counter: cycles to time, the 32-bit wrap,
 //! and a counter that is absent or stops.
 
+use board_vm_runtime::HalError;
 use board_vm_uno_r4::cycle_clock::{
-    sleep_ms, CycleClock, SleepLength, CYCLES_PER_MICROSECOND, CYCLES_PER_MILLISECOND,
+    hal_sleep, hal_time, sleep_ms, CycleClock, SleepLength, CYCLES_PER_MICROSECOND,
+    CYCLES_PER_MILLISECOND,
 };
 
 #[test]
@@ -115,4 +117,45 @@ fn a_counter_that_does_not_move_ends_the_sleep_and_says_so() {
         1,
     );
     assert_eq!(length, SleepLength::Unknown);
+}
+
+/// A program's sleep faults when its length is unknown, having ended, and
+/// the next sleep on a counter that runs again is accepted.
+#[test]
+fn a_program_is_told_of_a_sleep_of_unknown_length() {
+    let mut clock = CycleClock::new();
+    clock.advance(7);
+    assert_eq!(hal_sleep(|| clock.advance(7), 3), Err(HalError::BoardFault));
+    // Even a sleep of nothing, which only reads once.
+    assert_eq!(hal_sleep(|| clock.advance(7), 0), Err(HalError::BoardFault));
+
+    let mut count = counter(500);
+    assert_eq!(hal_sleep(|| clock.advance(count()), 3), Ok(()));
+}
+
+/// A dead counter must not look alive: the clock a program or the runtime
+/// reads stops at the last counted value, though `millis()` keeps moving so
+/// the C++ core's timeouts still end. It stays lost when the counter returns.
+#[test]
+fn a_lost_clock_stops_and_faults_for_good() {
+    let mut clock = CycleClock::new();
+    clock.advance(0);
+    let good = clock.advance(96_000);
+    assert_eq!(hal_time(good), Ok(2));
+    assert_eq!(good.trusted_millis(), 2);
+
+    let mut last = good;
+    for _ in 0..10_000 {
+        last = clock.advance(96_000);
+    }
+    assert!(last.lost);
+    assert_eq!(last.millis(), 12, "guessed time still moves");
+    assert_eq!(last.trusted_millis(), 2, "counted time does not");
+    assert_eq!(hal_time(last), Err(HalError::BoardFault));
+
+    // The counter running again cannot vouch for the time already guessed.
+    let after = clock.advance(96_000 + 48_000);
+    assert!(after.counted && after.lost);
+    assert_eq!(after.trusted_millis(), 2);
+    assert_eq!(hal_time(after), Err(HalError::BoardFault));
 }

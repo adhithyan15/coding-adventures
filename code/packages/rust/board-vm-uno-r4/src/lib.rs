@@ -690,6 +690,11 @@ pub trait UnoR4Backend {
     fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError>;
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
     fn now_ms(&self) -> u32;
+    /// What a program's `time.now_ms` reads: an error from a backend that
+    /// knows its clock has failed (see [`BoardHal::read_clock_ms`]).
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 
     // ## Release (BVM22, "Run-time faults and release")
     //
@@ -1250,6 +1255,10 @@ where
 
     fn now_ms(&self) -> u32 {
         self.backend.now_ms()
+    }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        self.backend.read_clock_ms()
     }
 
     fn pwm_write(&mut self, pin: u16, duty: u16) -> Result<(), HalError> {
@@ -2360,6 +2369,7 @@ mod tests {
     struct FakeBackend {
         events: Vec<Event>,
         now_ms: u32,
+        clock_lost: bool,
     }
 
     impl FakeBackend {
@@ -2367,6 +2377,7 @@ mod tests {
             Self {
                 events: Vec::new(),
                 now_ms: 0,
+                clock_lost: false,
             }
         }
     }
@@ -2394,6 +2405,14 @@ mod tests {
 
         fn now_ms(&self) -> u32 {
             self.now_ms
+        }
+
+        fn read_clock_ms(&self) -> Result<u32, HalError> {
+            if self.clock_lost {
+                Err(HalError::BoardFault)
+            } else {
+                Ok(self.now_ms)
+            }
         }
 
         fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
@@ -2921,6 +2940,14 @@ mod tests {
                 Event::ReleaseGpio(13),
             ]
         );
+    }
+
+    #[test]
+    fn a_backend_that_lost_its_clock_is_heard_through_the_board() {
+        let mut board = UnoR4Board::wifi(FakeBackend::new());
+        assert_eq!(BoardHal::read_clock_ms(&board), Ok(0));
+        board.backend_mut().clock_lost = true;
+        assert_eq!(BoardHal::read_clock_ms(&board), Err(HalError::BoardFault));
     }
 
     #[test]

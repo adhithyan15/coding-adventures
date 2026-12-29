@@ -45,8 +45,10 @@ pub fn read() -> Reading {
     })
 }
 
-/// Wait `ms` milliseconds. [`SleepLength::Unknown`] on a core whose counter
-/// does not run: the wait ends, but its length means nothing.
+/// Wait `ms` milliseconds where there is nobody to tell (blinks, probes).
+/// [`SleepLength::Unknown`] on a core whose counter does not run: the wait
+/// ends, but its length means nothing. A program's sleep is
+/// [`cycle_clock::hal_sleep`] over [`read`], which faults instead.
 pub fn sleep_ms(ms: u32) -> SleepLength {
     cycle_clock::sleep_ms(read, ms)
 }

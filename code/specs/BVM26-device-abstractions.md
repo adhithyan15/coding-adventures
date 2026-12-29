@@ -1580,12 +1580,23 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   48 MHz. Sleeps, `now_ms` and the C++ core's `micros()` and `millis()` all
   read it (`board_vm_uno_r4::cycle_clock`); no time is counted in loop passes.
   If the counter is absent or stopped, every wait on it still ends, but its
-  length is unknown. `now_ms` is time since boot while something reads the
-  clock every 89 s (the counter's wrap): sleeps and the SerialUSB server's
-  idle loop do; the Serial1 UART server and the stream probes, blocked waiting
-  for their host, do not. So `Wire`'s 100 ms transfer timeout is 100 ms;
-  **unverified on a board**, as is what a stuck bus does after it.
+  length is unknown: a program's sleep then faults the run (`BoardFault`), and
+  the clock latches as lost until reboot, so `time.now_ms` faults
+  (`BoardHal::read_clock_ms`) and the runtime's own `now_ms` stops instead of
+  advancing with reads. Status blinks and fault loops ignore it, having nobody
+  to tell. `now_ms` is time since boot while something reads the clock every
+  89 s (the counter's wrap): sleeps and the SerialUSB server's idle loop do;
+  the Serial1 UART server and the stream probes, blocked waiting for their
+  host, do not. So `Wire`'s 100 ms transfer timeout is 100 ms; **unverified on
+  a board**, as is what a stuck bus does after it.
   `wifi_firmware::I2C_BOUND_MS` stays `None` until it is measured.
+- **No image sets the CPU clock.** All of them, the linked SerialUSB one too,
+  start at `cortex-m-rt`'s reset handler, which writes no clock register, and
+  none links the core's `SystemInit`. The CPU runs on whatever the Arduino
+  bootloader left at entry. The core's `variants/UNOWIFIR4` configuration
+  (`bsp_clock_cfg.h`) is the high-speed on-chip oscillator (HOCO) at 48 MHz,
+  undivided; that the bootloader, built from the same vendor package, leaves
+  it so is **assumed, not checked**.
 - One owner per pin is the runtime's rule (BVM22): GPIO, PWM and a bus cannot
   hold the same pin.
 - Each pin is driven through its own `PmnPFS` register
@@ -1602,13 +1613,17 @@ SerialUSB server:
    neighbour's pull-up reads high).
 2. **Refusals.** A write to an input, and a pull-down, are refused, and the
    board answers the next request.
-3. **Clock, 48 MHz directly.** Time a program that sleeps 10 000 ms against
-   the host, and subtract the time of the same program sleeping 0 ms (the
-   round trip). The sleep is 480 000 000 counted cycles, so expect 10 s within
-   2% (9.8 to 10.2 s). The 2% is this check's own allowance for an internal
-   oscillator and host timing, not a figure from the manual. Another figure
-   `t` means the CPU runs at 480 / `t` MHz, not 48 (20 s is 24 MHz), or, if
-   `t` bears no relation to a clock, that the counter does not run.
+3. **Clock, 48 MHz directly**, on **each image** (none sets the clock; see
+   above). With a host, time a program that sleeps 10 000 ms and subtract the
+   time of the same program sleeping 0 ms (the round trip). On a probe with
+   no program to load, time its blink: the raw blink probe's period is 1 s,
+   so time 100 periods. The sleep is 480 000 000 counted cycles; expect 10 s,
+   **9.88 to 10.12 s**: 1% is the RA4M1 datasheet's HOCO accuracy at 48 MHz
+   (47.52 to 48.48 MHz for Ta -20 to 85 °C; taken from a search excerpt of
+   the datasheet's table, to be confirmed against the document), and the rest
+   is 20 ms of host timing. **Record the measured figure, 480 / t MHz, for
+   each image**, not only pass or fail. A `t` near 20 s means 24 MHz, near
+   60 s means 8 MHz; a run that faults means the counter does not run.
 4. **D13.** Opened as an output and then as an input: no status blink while it
    is held, and blinks resume after close.
 5. **No flash at open.** An active-low LED stays dark from open until the

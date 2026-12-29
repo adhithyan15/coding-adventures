@@ -11,6 +11,8 @@ mod firmware {
     fn main() -> ! {
         let mut led = UnoR4WifiLed::configure_output();
 
+        // A blink probe with no host: an unknown sleep length has nobody to
+        // be told to, so it is dropped.
         loop {
             led.set_high();
             let _ = clock::sleep_ms(500);
