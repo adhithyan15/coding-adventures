@@ -249,8 +249,9 @@ core contract; no additional dialect parity is claimed.
 In an otherwise well-formed source, a count of zero is refused as
 `UnsupportedSemantics`, a leading zero as `Syntax`, and a count above the limit
 as `AnalysisLimit`. In a source the parser rejects, such a count is `Syntax` only
-when it directly follows `{`; otherwise the refusal is `NotImplemented`, as for
-`U+0041` or `::0`. Unterminated quotes are `Syntax`. Unbalanced or nested braces
+when it directly follows a `{` that is the first token or follows a quoted
+literal; otherwise the refusal is `NotImplemented`, as for `U+0041`, `::0`,
+`.{300}` or `x{1000}`. Unterminated quotes are `Syntax`. Unbalanced or nested braces
 are `Syntax` within the five-token ceiling (four terminals plus end of input)
 and when no second count is met first; otherwise they are `NotImplemented`.
 

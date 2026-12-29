@@ -714,8 +714,8 @@ fn a_count_is_classified_only_inside_a_well_formed_source() {
             "{source:?}: {category:?}"
         );
     }
-    // Only a number that directly follows `{` is a botched repeat count.
-    for source in ["{0}", "{257}", "{02}", "x{1000}", "'a'{257"] {
+    // A botched repeat count follows a `{` that opens the source or a literal.
+    for source in ["{0}", "{257}", "{02}", "'a'{257"] {
         assert_eq!(
             refusal(source, &options).category,
             Category::Syntax,
@@ -744,6 +744,22 @@ fn a_number_outside_a_brace_does_not_change_the_category() {
     let options = ExactLiteralOptions::default();
     for source in [
         "U+41", "U+0041", "U+300", "U+12345", "::0", "::1", "::257", "::02",
+    ] {
+        assert_eq!(
+            refusal(source, &options).category,
+            Category::NotImplemented,
+            "{source:?}"
+        );
+    }
+}
+
+/// Repeating a built-in or a variable is ordinary Pomsky outside this profile,
+/// whatever the count's spelling.
+#[test]
+fn repeating_something_other_than_a_literal_is_unimplemented_for_any_count() {
+    let options = ExactLiteralOptions::default();
+    for source in [
+        ".{2}", ".{0}", ".{02}", ".{300}", ".{1000}", "C{300}", "x{2}", "x{1000}",
     ] {
         assert_eq!(
             refusal(source, &options).category,

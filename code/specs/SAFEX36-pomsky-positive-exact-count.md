@@ -35,9 +35,10 @@ Diagnostic categories were specified at implementation. Within a source the
 shared parser otherwise accepts, a count of exactly `0` is
 `UnsupportedSemantics`, a leading zero is `Syntax` (upstream refuses it too),
 and a count or digit length above its limit is `AnalysisLimit`. In a source the
-parser rejects, such a count is `Syntax` only when it directly follows `{`;
-elsewhere the number may belong to Pomsky syntax outside this profile (`U+0041`,
-`::0`), so the refusal is `NotImplemented`. Unterminated quotes are `Syntax`.
+parser rejects, such a count is `Syntax` only when it directly follows a `{`
+that is the first token or follows a quoted literal; elsewhere the number may
+belong to Pomsky syntax outside this profile (`U+0041`, `::0`, `.{300}`,
+`x{1000}`), so the refusal is `NotImplemented`. Unterminated quotes are `Syntax`.
 Unbalanced or nested braces are `Syntax` within the five-token ceiling (four
 terminals plus end of input) and when no second count is met first; a source
 over that ceiling, or one whose second count comes first, is `NotImplemented`.

@@ -7,10 +7,12 @@
 - Recognize through checked-in projections of the canonical grammar pair and
   the shared lexer/parser; bound each admission stage; keep Literal-plus-Repeat
   IR and mandatory whole-candidate checked construction.
-- Report `{0}` as unsupported, and leading zeroes, unterminated quotes and
-  unbalanced or nested braces as syntax errors, rather than exhausted budgets or
-  unimplemented syntax. Classify a refused count only inside a well-formed
-  source.
+- Report `{0}` as unsupported, and leading zeroes and unterminated quotes as
+  syntax errors, rather than exhausted budgets or unimplemented syntax.
+  Unbalanced or nested braces are syntax errors only within the five-token
+  ceiling and when no second count is met first; otherwise they are
+  unimplemented syntax. A count is classified as unsupported or over limit only
+  inside a well-formed source.
 - Lex in linear time: an `UNTERMINATED` token stops repeated unclosed quotes
   from restarting a scan to the end of the source.
 - Run all 846 retained official scope cells through the frontend, with
