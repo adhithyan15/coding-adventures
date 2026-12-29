@@ -33,7 +33,12 @@ use board_vm_ir::{
     parse_module, CapabilitySet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
     CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, RunStatus, Runtime, Value};
+use board_vm_runtime::{GpioMode, HalError, Level, RunStatus, Runtime, Value};
+
+use board_vm_runtime as hal_runtime;
+#[path = "../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -117,7 +122,9 @@ struct Trace {
     result: (u8, u32),
 }
 
-struct Hal {
+type Hal = FakeHal<TraceModel>;
+
+struct TraceModel {
     board: Board,
     events: RefCell<Vec<(u8, u16, u32)>>,
     calls: u32,
@@ -137,7 +144,7 @@ struct Hal {
     failed_after: Option<(usize, Vec<u16>)>,
 }
 
-impl Hal {
+impl TraceModel {
     fn call(&mut self, kind: u8, pin: u16, arg: u32) -> Result<(), HalError> {
         self.events.borrow_mut().push((kind, pin, arg));
         let index = self.calls;
@@ -156,43 +163,7 @@ impl Hal {
     }
 }
 
-impl BoardHal for Hal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+impl HalModel for TraceModel {
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let mode = match mode {
             GpioMode::Input => 0,
@@ -279,7 +250,7 @@ uint32_t bvm_hook_now_ms(void) {
 /// `None` means it did not finish within `budget`.
 fn run_vm(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace> {
     let code = parse_module(module).expect("admitted modules parse").code;
-    let hal = Hal {
+    let hal = FakeHal::from_model(TraceModel {
         board,
         events: RefCell::default(),
         calls: 0,
@@ -287,7 +258,7 @@ fn run_vm(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace
         nows: Cell::new(0),
         open: Vec::new(),
         failed_after: None,
-    };
+    });
     let mut runtime: Runtime<Hal, 16, 4> = Runtime::new(hal);
     let outcome = runtime.run_code(code, budget);
     let mut events = runtime.hal_mut().events.take();

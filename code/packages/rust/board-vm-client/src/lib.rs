@@ -5,8 +5,7 @@ use board_vm_protocol::{
     decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
     ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProgramFormat,
-    ProtocolError,
-    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+    ProtocolError, RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
     FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
 };
 
@@ -394,8 +393,7 @@ where
         let payload =
             self.exchange_checked(written.request_id, written.len, MessageType::PROGRAM_CHUNK)?;
         let chunk = decode_program_chunk(payload)?;
-        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes != module
-        {
+        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes != module {
             return Err(ClientError::UnexpectedMessage {
                 expected: MessageType::PROGRAM_CHUNK,
                 actual: MessageType::PROGRAM_CHUNK,
@@ -607,14 +605,22 @@ where
     }
 }
 
+/// The one fake HAL, shared with every crate's tests.
+#[cfg(test)]
+#[path = "../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
+#[cfg(test)]
+use board_vm_runtime as hal_runtime;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake_hal::{FakeHal, HalModel};
     use board_vm_device::{BoardVmDevice, DeviceDescriptor};
-    use board_vm_ir::CapabilitySet;
+
     use board_vm_loopback::{FakeEvent, LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_RUNTIME_ID};
     use board_vm_protocol::{RunStatus, CAP_PROGRAM_RAM_EXEC, NO_BYTECODE_OFFSET};
-    use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
+    use board_vm_runtime::{GpioMode, HalError, Level};
     use std::collections::VecDeque;
 
     const RESET_REQUEST_ID_1: [u8; 8] = [1, 1, 0x0B, 1, 0, 0, 0xCE, 0xC8];
@@ -694,75 +700,24 @@ mod tests {
         }
     }
 
+    type ResetHal = FakeHal<ResetHalModel>;
+
     #[derive(Default)]
-    struct ResetHal {
+    struct ResetHalModel {
         close_attempts: usize,
         fail_first_close: bool,
     }
 
     impl ResetHal {
         fn new(fail_first_close: bool) -> Self {
-            Self {
+            FakeHal::from_model(ResetHalModel {
                 close_attempts: 0,
                 fail_first_close,
-            }
+            })
         }
     }
 
-    impl BoardHal for ResetHal {
-        // BVM22 release operations. This fake drives no real pins, so there is
-        // nothing to return to a safe state.
-        const PIN_COUNT: u16 = 256;
-        fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn led_matrix_release(&mut self) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn fault_stop(&mut self) -> bool {
-            true
-        }
-
-        /// No buses: nothing for a bus to hold.
-        fn bus_lines(
-            &self,
-            _kind: board_vm_runtime::BusKind,
-            _bus: u16,
-        ) -> board_vm_runtime::BusLines {
-            board_vm_runtime::BusLines::NONE
-        }
-
-        fn capabilities(&self) -> CapabilitySet {
-            CapabilitySet::blink_mvp()
-        }
-
-        fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
-            Ok(1)
-        }
-
-        fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-            Ok(())
-        }
-
-        fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-            Ok(Level::Low)
-        }
-
+    impl HalModel for ResetHalModel {
         fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
             self.close_attempts += 1;
             if self.fail_first_close {
@@ -771,14 +726,6 @@ mod tests {
             } else {
                 Ok(())
             }
-        }
-
-        fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-
-        fn now_ms(&self) -> u32 {
-            0
         }
     }
 
