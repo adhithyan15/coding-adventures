@@ -55,6 +55,9 @@ pub enum CheckError {
     /// A jump target outside the image, inside literal words, inside the
     /// prologue or inside a swap.
     JumpTarget,
+    /// A call that may wait was emitted without its check point, and
+    /// something other than a move, a count or a constant load follows it.
+    CheckPoint,
     /// The counts do not sum to the module's instruction count.
     CountSum,
     /// The image does not end with a zero-count `HALT` and at least two
@@ -66,6 +69,8 @@ pub enum CheckError {
 /// may be jumped to starts here".
 pub struct CheckWorkspace {
     starts: [u32; MAX_CODE_WORDS / 32],
+    /// The capability ids `validate` collects from the module.
+    calls: [u16; 64],
 }
 
 impl Default for CheckWorkspace {
@@ -78,19 +83,25 @@ impl CheckWorkspace {
     pub fn new() -> Self {
         Self {
             starts: [0; MAX_CODE_WORDS / 32],
+            calls: [0; 64],
         }
     }
+}
 
+/// The "an operation starts here" bits.
+struct Marks<'a>(&'a mut [u32; MAX_CODE_WORDS / 32]);
+
+impl Marks<'_> {
     fn mark(&mut self, index: usize) {
-        self.starts[index / 32] |= 1 << (index % 32);
+        self.0[index / 32] |= 1 << (index % 32);
     }
 
     fn unmark(&mut self, index: usize) {
-        self.starts[index / 32] &= !(1 << (index % 32));
+        self.0[index / 32] &= !(1 << (index % 32));
     }
 
     fn marked(&self, index: usize) -> bool {
-        self.starts[index / 32] & (1 << (index % 32)) != 0
+        self.0[index / 32] & (1 << (index % 32)) != 0
     }
 }
 
@@ -99,8 +110,7 @@ struct Checker<'a> {
     module: &'a Module<'a>,
     port: Port,
     /// The capability ids `validate` collects from this module.
-    calls: [u16; 64],
-    call_count: usize,
+    calls: &'a [u16],
 }
 
 impl Checker<'_> {
@@ -148,7 +158,7 @@ impl Checker<'_> {
     }
 
     fn calls_capability(&self, id: u16) -> Result<(), CheckError> {
-        if !self.calls[..self.call_count].contains(&id) {
+        if !self.calls.contains(&id) {
             return Err(CheckError::Call);
         }
         Ok(())
@@ -178,6 +188,19 @@ impl Checker<'_> {
         self.write(x)?;
         self.write(y)?;
         Ok(true)
+    }
+
+    /// Whether the (already checked) operation at `index` is a call that may
+    /// wait but tests no budget or clock afterwards.
+    ///
+    /// Every call that returns at once has a dedicated operation, so every
+    /// bridged call may wait: a `BRIDGE` without its check point counts.
+    fn is_last_call(&self, index: usize) -> bool {
+        let Ok(word) = self.word(index) else {
+            return false;
+        };
+        let [code, _, flags, _] = word.to_le_bytes();
+        code == op::SLEEP_LAST || (code == op::BRIDGE && flags & op::BRIDGE_CHECK_POINT == 0)
     }
 
     /// Check the operation at `index` (not `TRAP`, not the final `HALT`).
@@ -332,8 +355,16 @@ impl Checker<'_> {
         if flags & !allowed != 0 || flags & required != required {
             return Err(CheckError::Field);
         }
-        // The destination is a slot even when nothing is written there.
-        self.write(dest)?;
+        // The destination is the stack position the arguments started at. With
+        // a result it is written. With none it is never written, and only
+        // records that depth: a full stack makes it the first slot past the
+        // stack, which is a constant slot.
+        if has_result {
+            self.write(dest)?;
+        } else if !(Port::STACK_BASE..=self.port.constant_base()).contains(&dest) {
+            return Err(CheckError::Slot);
+        }
+
         for (i, &accepted) in row.operands.iter().enumerate() {
             let argument = self.word(index + 2 + i)?;
             let tag = argument as u8;
@@ -378,19 +409,17 @@ pub fn check(
     if !size.is_power_of_two() || size > MAX_CODE_WORDS || !port.is_supported() {
         return Err(CheckError::Shape);
     }
-    let mut checker = Checker {
+    workspace.starts.fill(0);
+    let CheckWorkspace { starts, calls } = workspace;
+    let count = collect_required_capabilities(module, calls).map_err(|_| CheckError::Call)?;
+    let checker = Checker {
         words,
         module,
         port,
-        calls: [0; 64],
-        call_count: 0,
+        calls: &calls[..count.min(calls.len())],
     };
-    checker.call_count =
-        collect_required_capabilities(module, &mut checker.calls).map_err(|_| CheckError::Call)?;
-    if checker.calls[..checker.call_count]
-        .iter()
-        .any(|&id| !capabilities.supports(id))
-    {
+    let mut marks = Marks(starts);
+    if checker.calls.iter().any(|&id| !capabilities.supports(id)) {
         return Err(CheckError::Call);
     }
     let mut instructions = 0u32;
@@ -399,8 +428,6 @@ pub fn check(
         instructions = instructions.saturating_add(1);
         ip = next;
     }
-
-    *workspace = CheckWorkspace::new();
 
     // The prologue: constants into constant slots.
     let constants = port.constant_base()..port.temporary();
@@ -416,23 +443,30 @@ pub fn check(
     }
     let prologue = index;
 
-    // First walk: every operation, up to the zero-count HALT.
+    // First walk: every operation, up to the zero-count HALT. A call that
+    // may wait and has no check point must be the last thing that runs, so
+    // after one only words that execute no bytecode may come.
     let mut counted = 0u32;
+    let mut after_last_call = false;
     let halt = loop {
         let [code, a, b, c] = checker.word(index)?.to_le_bytes();
         if code == op::HALT && a == 0 {
             if b > port.max_stack || c != 0 {
                 return Err(CheckError::Field);
             }
-            workspace.mark(index);
+            marks.mark(index);
             break index;
         }
-        workspace.mark(index);
+        marks.mark(index);
         if checker.swap_at(index)? {
             index += 3;
             continue;
         }
         let (length, count) = checker.operation(index)?;
+        if after_last_call && !matches!(code, op::MOV | op::COUNT | op::LOADK | op::LOADK32) {
+            return Err(CheckError::CheckPoint);
+        }
+        after_last_call |= checker.is_last_call(index);
         counted = counted.saturating_add(count);
         index += length;
         if index >= size {
@@ -452,15 +486,15 @@ pub fn check(
     let mut index = prologue;
     while index < halt {
         if checker.swap_at(index)? {
-            workspace.unmark(index + 1);
-            workspace.unmark(index + 2);
+            marks.unmark(index + 1);
+            marks.unmark(index + 2);
             index += 3;
             continue;
         }
         let [code, _, _, c] = checker.word(index)?.to_le_bytes();
         if matches!(code, op::JMP | op::JZ | op::JNZ) {
             let target = (index + 1).checked_add_signed(isize::from(c as i8));
-            let ok = target.is_some_and(|t| t >= prologue && t <= halt && workspace.marked(t));
+            let ok = target.is_some_and(|t| t >= prologue && t <= halt && marks.marked(t));
             if !ok {
                 return Err(CheckError::JumpTarget);
             }

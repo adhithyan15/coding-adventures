@@ -80,7 +80,7 @@ pub enum Refusal {
     /// A paused run whose cursor is gone or does not match the image. The
     /// run has been ended and released.
     CursorInvalidated,
-    /// Only with a step bound: the image did not end within it.
+    /// Only with a test's step bound: the image did not end within it.
     DidNotEnd,
 }
 
@@ -93,6 +93,14 @@ pub struct FastCursor {
     pub key: ImageKey,
     /// The check-point word that paused the run; `None` if nothing has run.
     pub pause_word: Option<u16>,
+}
+
+/// What a slice left behind for [`FastBoard::finish`].
+struct Ran {
+    stop: Stop,
+    next_pc: u32,
+    key: ImageKey,
+    end: RunEnd,
 }
 
 /// How a slice stopped.
@@ -109,6 +117,7 @@ enum Stop {
         word: usize,
         kind: RuntimeErrorKind,
     },
+    #[cfg(feature = "fast-test-hooks")]
     DidNotEnd,
 }
 
@@ -122,6 +131,7 @@ pub struct FastBoard<'a> {
     executed: u32,
     /// A bound on operations per slice, for images that need not end (the
     /// random-image tests). A board has none.
+    #[cfg(feature = "fast-test-hooks")]
     pub step_bound: Option<u64>,
 }
 
@@ -226,6 +236,7 @@ impl<'a> FastBoard<'a> {
             frame: [0; FRAME_SLOTS],
             paused: None,
             executed: 0,
+            #[cfg(feature = "fast-test-hooks")]
             step_bound: None,
         }
     }
@@ -263,6 +274,7 @@ impl<'a> FastBoard<'a> {
     /// Put words in the cache **without the image check** and name them an
     /// image. Only for the containment tests, which ask what a corrupted
     /// cache can do. Authority is not bounded for such an image.
+    #[cfg(feature = "fast-test-hooks")]
     pub fn load_unchecked(&mut self, words: &[u32], key: ImageKey, info: ImageInfo) {
         self.paused = None;
         for (slot, word) in self.image.words.iter_mut().zip(words) {
@@ -274,11 +286,23 @@ impl<'a> FastBoard<'a> {
 
     /// Put back a cursor, as a board's run record would hold it. `resume`
     /// still compares its key with the image's, field for field.
+    ///
+    /// A cursor's `pc` is **trusted state**: `resume` compares the key, not
+    /// the program counter. On a board the cursor is the board's own and no
+    /// host command supplies one (BVM25, precondition 3).
+    #[cfg(feature = "fast-test-hooks")]
     pub fn restore_cursor(&mut self, cursor: FastCursor) {
         self.paused = Some(cursor);
     }
 
     /// Any run starting, any release and `RESET_VM` clear the saved cursor.
+    ///
+    /// The model clears it itself for its own runs and for writes of the
+    /// cache. It cannot see what else happens to the [`Runtime`]: **a run in
+    /// the stack interpreter, and `release_all`, must call this** (wiring for
+    /// BVM25 work item 5). A missed call does not reach hardware through a
+    /// stale handle, which the handle test refuses, but it would resume a run
+    /// that is over.
     pub fn invalidate(&mut self) {
         self.paused = None;
     }
@@ -336,10 +360,16 @@ impl<'a> FastBoard<'a> {
     ) -> Outcome {
         let key = self.image.key().ok_or(Refusal::NoImage)?;
         let info = self.image.info().ok_or(Refusal::NoImage)?;
-        if key.capabilities != runtime.hal.capabilities() || usize::from(key.max_stack) != S {
+        // The port comes from the key, so that the loop and the replay use
+        // the one the image was translated for; it must also be this
+        // runtime's.
+        let port = key.port;
+        if key.capabilities != runtime.hal.capabilities()
+            || usize::from(port.max_stack) != S
+            || port.pin_count != H::PIN_COUNT
+        {
             return Err(Refusal::StaleImage);
         }
-        let port = Port::for_max_stack(key.max_stack, H::PIN_COUNT);
         if slice.limit > u32::MAX - self.headroom() {
             return Err(Refusal::SliceLimitTooLarge);
         }
@@ -379,9 +409,13 @@ impl<'a> FastBoard<'a> {
         self.paused = None;
         let (stop, next_pc, counted) = self.execute(runtime, module, port, slice, pc, cursor);
         self.executed = self.executed.saturating_add(counted);
-        let size = self.image.words.len();
-        let mut at = |word: usize| replay(module, port, size, word, workspace);
-        self.finish(runtime, module, stop, key, next_pc, end, &mut at)
+        let ran = Ran {
+            stop,
+            next_pc,
+            key,
+            end,
+        };
+        self.finish(runtime, module, workspace, ran)
     }
 
     fn stopped_before_start<H: BoardHal, const S: usize, const N: usize>(
@@ -429,6 +463,7 @@ impl<'a> FastBoard<'a> {
         let mut counter = start;
         let mut pc = entry_pc as usize;
         let began = slice.wall.as_mut().map_or(0, |(clock, _)| clock());
+        #[cfg(feature = "fast-test-hooks")]
         let mut steps = 0u64;
 
         // Check point: slice entry. Only a limit of 0 stops here.
@@ -440,10 +475,13 @@ impl<'a> FastBoard<'a> {
 
         let fault = |word, kind| Stop::Fault { word, kind };
         let stop = loop {
-            if self.step_bound.is_some_and(|bound| steps >= bound) {
-                break Stop::DidNotEnd;
+            #[cfg(feature = "fast-test-hooks")]
+            {
+                if self.step_bound.is_some_and(|bound| steps >= bound) {
+                    break Stop::DidNotEnd;
+                }
+                steps += 1;
             }
-            steps += 1;
             let at = pc & wrap;
             let word = words[at];
             pc = at + 1;
@@ -649,17 +687,22 @@ impl<'a> FastBoard<'a> {
 
     /// Apply the release table, rebuilding from the replay only what the
     /// image does not store.
-    #[allow(clippy::too_many_arguments)]
     fn finish<H: BoardHal, const S: usize, const N: usize>(
         &mut self,
         runtime: &mut Runtime<H, S, N>,
         module: &Module<'_>,
-        stop: Stop,
-        key: ImageKey,
-        next_pc: u32,
-        end: RunEnd,
-        replayed: &mut dyn FnMut(usize) -> Option<Hit>,
+        workspace: &mut Workspace,
+        ran: Ran,
     ) -> Outcome {
+        let Ran {
+            stop,
+            next_pc,
+            key,
+            end,
+        } = ran;
+        let size = self.image.words.len();
+        let replayed =
+            |workspace: &mut Workspace, word| replay(module, key.port, size, word, workspace);
         // A replay that fails ends the run with a board fault. It is never
         // reported at offset 0, and no partial stack is written.
         let lost = RuntimeError {
@@ -667,9 +710,10 @@ impl<'a> FastBoard<'a> {
             kind: RuntimeErrorKind::BoardFault,
         };
         match stop {
+            #[cfg(feature = "fast-test-hooks")]
             Stop::DidNotEnd => Err(Refusal::DidNotEnd),
             Stop::Fault { word, kind } => {
-                let error = match replayed(word) {
+                let error = match replayed(workspace, word) {
                     Some(hit) => RuntimeError { ip: hit.ip, kind },
                     None => lost,
                 };
@@ -678,7 +722,7 @@ impl<'a> FastBoard<'a> {
             Stop::Budget { word } => {
                 if !end.background {
                     if let Err(error) = runtime.release_all() {
-                        let ip = replayed(word).map_or(lost.ip, |hit| hit.resume_ip);
+                        let ip = replayed(workspace, word).map_or(lost.ip, |hit| hit.resume_ip);
                         return Ok(Err(cleanup_failed(ip, error)));
                     }
                     return Ok(Ok(runtime.report(
@@ -687,7 +731,7 @@ impl<'a> FastBoard<'a> {
                         Value::Unit,
                     )));
                 }
-                let Some(hit) = replayed(word) else {
+                let Some(hit) = replayed(workspace, word) else {
                     return Ok(Err(release_after(runtime, lost.ip).err().unwrap_or(lost)));
                 };
                 self.paused = Some(FastCursor {
@@ -706,12 +750,14 @@ impl<'a> FastBoard<'a> {
             Stop::Halted { word, depth, value } => {
                 if !end.keep {
                     if let Err(error) = runtime.release_all() {
-                        let ip = replayed(word).map_or(lost.ip, |hit| hit.resume_ip);
+                        let ip = replayed(workspace, word).map_or(lost.ip, |hit| hit.resume_ip);
                         return Ok(Err(cleanup_failed(ip, error)));
                     }
                 } else {
-                    let hit = replayed(word).filter(|hit| hit.depth == depth);
-                    let kept = hit.and_then(|hit| self.rebuild(runtime, &hit));
+                    // The word's own depth must be the replay's: a halt whose
+                    // depth field is not what the source says keeps nothing.
+                    let hit = replayed(workspace, word).filter(|hit| hit.depth == depth);
+                    let kept = hit.and_then(|hit| self.rebuild(runtime, &hit, workspace));
                     if kept.is_none() {
                         return Ok(Err(release_after(runtime, lost.ip).err().unwrap_or(lost)));
                     }
@@ -726,21 +772,23 @@ impl<'a> FastBoard<'a> {
         &mut self,
         runtime: &mut Runtime<H, S, N>,
         hit: &Hit,
+        workspace: &Workspace,
     ) -> Option<()> {
         let depth = usize::from(hit.depth);
-        if depth > S.min(hit.entries.len()) {
+        let entries = workspace.picture();
+        if depth > S.min(entries.len()) {
             return None;
         }
         let mut values = [Value::Unit; 32];
         for (i, value) in values.iter_mut().enumerate().take(depth) {
-            let slot = match hit.entries[i] {
+            let slot = match entries[i] {
                 Entry::Home => self.frame[(usize::from(Port::STACK_BASE) + i) % FRAME_SLOTS],
                 Entry::Local(n) => self.frame[usize::from(n) % MAX_LOCALS],
                 Entry::Small(k) => u32::from(k),
                 Entry::Literal { value, .. } => value,
                 Entry::Bytes { .. } => return None,
             };
-            *value = value_of(u32::from(hit.types[i].widest()), slot)?;
+            *value = value_of(workspace.position_type(i), slot)?;
         }
         for &value in &values[..depth] {
             runtime.push(value, PLACEHOLDER_IP).ok()?;

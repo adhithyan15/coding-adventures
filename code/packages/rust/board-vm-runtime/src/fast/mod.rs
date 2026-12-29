@@ -123,16 +123,18 @@ pub enum NoImage {
     /// No backward jump: a straight-line program gains nothing.
     NoLoop,
     /// Some operand may have a type its consumer refuses, paths disagree at
-    /// a join, a local may be unassigned at a backward jump, or a constant
-    /// operand of a dedicated call would fault (BVM25 lists no reason of its
-    /// own for the last).
+    /// a join, or a local may be unassigned at a backward jump.
     TypeMismatchPossible,
+    /// A constant operand of a call would fault every time it ran (a
+    /// `gpio.open` mode of 4). The stack interpreter reports the fault.
+    CallWouldFault,
     TypePassLimit,
     HandleSetNotExact,
     ReturnTypeNotSingle,
-    /// A call the fast form has no operation for. Every capability a
-    /// validated module can call is either dedicated or bridged, so today
-    /// this is not produced.
+    /// An instruction or call the fast form has no operation for. Every
+    /// capability a *validated* module can call is either dedicated or
+    /// bridged, so what produces it is a module that does not pass
+    /// `validate`: the translator validates again and refuses.
     OutsideFastSet,
     UsesByteValues,
     /// A fixed record overflowed.
@@ -179,7 +181,9 @@ pub struct ImageKey {
     /// That slot's upload generation. Never 0.
     pub generation: u32,
     pub capabilities: CapabilitySet,
-    pub max_stack: u8,
+    /// The port the image was translated for. A run takes its port from
+    /// here, so translation and execution cannot disagree about the frame.
+    pub port: Port,
     /// Counts writes of the cache. Never 0.
     pub epoch: u32,
 }
@@ -271,35 +275,56 @@ impl<'a> ImageSlot<'a> {
         request: Request<'_>,
         workspace: &mut Workspace,
     ) -> Result<ImageInfo, NoImage> {
-        self.translate_with(request, workspace, &mut |_| {})
+        let info = self.write_words(request, workspace)?;
+        self.publish(request, workspace, info)
     }
 
     /// [`Self::translate`] with a step between the last write of the
     /// translator and the image check. The check distrusts the translator, so
     /// whatever `before_check` does to the words is exactly what a translator
     /// bug could do; a test corrupts them here and requires a refusal.
+    #[cfg(feature = "fast-test-hooks")]
     pub fn translate_with(
         &mut self,
         request: Request<'_>,
         workspace: &mut Workspace,
         before_check: &mut dyn FnMut(&mut [u32]),
     ) -> Result<ImageInfo, NoImage> {
+        let info = self.write_words(request, workspace)?;
+        before_check(self.words);
+        self.publish(request, workspace, info)
+    }
+
+    /// Forget the old image, then write the new words.
+    fn write_words(
+        &mut self,
+        request: Request<'_>,
+        workspace: &mut Workspace,
+    ) -> Result<ImageInfo, NoImage> {
         self.key = None;
         self.epoch = next_counter(self.epoch);
-        let info = translate::translate(
+        translate::translate(
             request.module,
             request.capabilities,
             request.port,
             self.words,
             workspace,
-        )?;
-        before_check(self.words);
+        )
+    }
+
+    /// The image check, and the key only if it passes.
+    fn publish(
+        &mut self,
+        request: Request<'_>,
+        workspace: &mut Workspace,
+        info: ImageInfo,
+    ) -> Result<ImageInfo, NoImage> {
         check::check(
             request.module,
             request.capabilities,
             request.port,
             self.words,
-            &mut check::CheckWorkspace::new(),
+            &mut workspace.check,
         )
         .map_err(|_| NoImage::ImageCheckFailed)?;
         self.info = info;
@@ -307,7 +332,7 @@ impl<'a> ImageSlot<'a> {
             slot: request.slot,
             generation: request.generation,
             capabilities: request.capabilities,
-            max_stack: request.port.max_stack,
+            port: request.port,
             epoch: self.epoch,
         });
         Ok(info)

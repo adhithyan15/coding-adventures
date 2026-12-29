@@ -24,6 +24,11 @@ fast-form = []
 # The host model of the fast loop, for the differential tests and the corpus
 # tool. Not for a board image.
 fast-model = ["fast-form"]
+# Ways into the fast form that only a test may have: putting unchecked words in
+# the cache, restoring a cursor, bounding the loop's steps, and changing the
+# image between the translator and the check. Building a board image (a
+# `target_os = "none"` target) with this feature is a compile error.
+fast-test-hooks = ["fast-model"]
 
 [dependencies]
 board-vm-ir = { path = "../board-vm-ir" }
@@ -36,9 +41,9 @@ path = "src/lib.rs"
 
 # The fast-form tests need the host model.
 [[test]]
-name = "fast_differential"
-required-features = ["fast-model"]
+name = "fast16"
+required-features = ["fast-test-hooks"]
 
 [[test]]
-name = "fast_form"
-required-features = ["fast-model"]
+name = "fast32"
+required-features = ["fast-test-hooks"]

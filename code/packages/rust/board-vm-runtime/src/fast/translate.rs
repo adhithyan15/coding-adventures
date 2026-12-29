@@ -38,6 +38,7 @@ use board_vm_ir::{
     CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
 };
 
+use super::check::CheckWorkspace;
 use super::op::{self, Binary};
 use super::walk::{Set, Step, Walk, LIVE_TARGETS, STACK};
 use super::{has_loop, ImageInfo, NoImage, Port, MAX_CODE_WORDS};
@@ -81,8 +82,11 @@ impl Entry {
     }
 }
 
-/// What the replay learnt about one word.
-#[derive(Debug, Clone, Copy)]
+/// What the replay learnt about one word. The picture and the position types
+/// at that point stay in the [`Workspace`] the replay used
+/// ([`Workspace::picture`], [`Workspace::position_type`]): a copy of them
+/// would be a few hundred bytes returned by value on a 1 KB stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hit {
     /// The source offset of the instruction that emitted the word.
     pub ip: usize,
@@ -90,9 +94,6 @@ pub struct Hit {
     /// target of a jump taken backwards, the next instruction otherwise.
     pub resume_ip: usize,
     pub depth: u8,
-    /// The picture and the position types after the instruction.
-    pub entries: [Entry; STACK],
-    pub types: [Set; STACK],
 }
 
 /// All the working storage of translation: a static on a board.
@@ -106,6 +107,10 @@ pub struct Workspace {
     pending: [Option<(u16, u16)>; PENDING_JUMPS],
     /// (target offset, word index) of backward targets already passed.
     labels: [Option<(u16, u16)>; LIVE_TARGETS],
+    /// The image check's storage. It is here, not on the stack, for the same
+    /// reason as everything else; the check itself shares no code with the
+    /// translator and clears it before use.
+    pub(super) check: CheckWorkspace,
 }
 
 impl Default for Workspace {
@@ -123,7 +128,20 @@ impl Workspace {
             literal_count: 0,
             pending: [None; PENDING_JUMPS],
             labels: [None; LIVE_TARGETS],
+            check: CheckWorkspace::new(),
         }
+    }
+
+    /// After a replay that returned a [`Hit`]: where the value of each stack
+    /// position is.
+    pub fn picture(&self) -> &[Entry; STACK] {
+        &self.picture
+    }
+
+    /// After a replay that returned a [`Hit`]: the tag a kept value of this
+    /// position is written with.
+    pub fn position_type(&self, position: usize) -> u32 {
+        u32::from(self.walk.state.stack[position % STACK].widest())
     }
 }
 
@@ -658,7 +676,7 @@ impl Translator<'_, '_> {
             };
             let value = self.ws.picture[at(usize::from(operand))].constant();
             if value.is_some_and(|v| fault.cause.admits(v, self.port.pin_count) == Some(false)) {
-                return Err(NoImage::TypeMismatchPossible);
+                return Err(NoImage::CallWouldFault);
             }
         }
 
@@ -781,20 +799,20 @@ impl Translator<'_, '_> {
         Ok(())
     }
 
-    /// Note the word `probe` asks about, if the last instruction emitted it.
-    fn note(&self, probe: &mut Probe<'_>, first: usize, ip: usize, resume_ip: usize) {
-        if probe.word >= first && probe.word < self.sink.len {
-            *probe.hit = Some(Hit {
-                ip,
-                resume_ip,
-                depth: self.ws.walk.state.depth,
-                entries: self.ws.picture,
-                types: self.ws.walk.state.stack,
-            });
-        }
+    /// The answer to a replay, if the last instruction emitted the word it
+    /// asks about.
+    fn note(&self, word: usize, first: usize, ip: usize, resume_ip: usize) -> Option<Hit> {
+        (word >= first && word < self.sink.len).then_some(Hit {
+            ip,
+            resume_ip,
+            depth: self.ws.walk.state.depth,
+        })
     }
 
-    fn run(&mut self, mut probe: Option<&mut Probe<'_>>) -> Result<ImageInfo, NoImage> {
+    /// Translate. A replay passes a [`Probe`] and stops as soon as it is
+    /// answered, which leaves the workspace holding the picture and the types
+    /// at exactly that instruction.
+    fn run(&mut self, mut probe: Option<&mut Probe>) -> Result<ImageInfo, NoImage> {
         let code = self.module.code;
         // The prologue: load each distinct wide literal into its slot.
         let mut ip = 0;
@@ -824,7 +842,10 @@ impl Translator<'_, '_> {
             let from = self.ws.walk.ip;
             let resume = self.instruction()?;
             if let Some(probe) = probe.as_deref_mut() {
-                self.note(probe, first, from, resume);
+                probe.hit = self.note(probe.word, first, from, resume);
+                if probe.hit.is_some() {
+                    return Ok(ImageInfo::default());
+                }
             }
         }
         // Running off the end halts without executing anything.
@@ -835,7 +856,7 @@ impl Translator<'_, '_> {
         let halt = self.sink.len;
         self.emit(op::HALT, 0, depth as u8, 0)?;
         if let Some(probe) = probe {
-            self.note(probe, halt, code.len(), code.len());
+            probe.hit = self.note(probe.word, halt, code.len(), code.len());
         }
         let mut ip = 0;
         while let Ok((_, next)) = decode_next(code, ip) {
@@ -857,9 +878,9 @@ impl Translator<'_, '_> {
     }
 }
 
-struct Probe<'p> {
+struct Probe {
     word: usize,
-    hit: &'p mut Option<Hit>,
+    hit: Option<Hit>,
 }
 
 /// The type pass, then the translation, into `words` or (counting) nowhere.
@@ -869,7 +890,7 @@ fn compile(
     words: Option<&mut [u32]>,
     size: usize,
     workspace: &mut Workspace,
-    probe: Option<&mut Probe<'_>>,
+    probe: Option<&mut Probe>,
 ) -> Result<ImageInfo, NoImage> {
     if !has_loop(module.code) {
         return Err(NoImage::NoLoop);
@@ -945,11 +966,7 @@ pub fn replay(
     word: usize,
     workspace: &mut Workspace,
 ) -> Option<Hit> {
-    let mut hit = None;
-    let mut probe = Probe {
-        word,
-        hit: &mut hit,
-    };
+    let mut probe = Probe { word, hit: None };
     compile(module, port, None, size, workspace, Some(&mut probe)).ok()?;
-    hit
+    probe.hit
 }

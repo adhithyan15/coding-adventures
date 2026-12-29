@@ -7,13 +7,11 @@
 //! stops producing a case turns into a test failure, not a quieter pass. The
 //! C leg is in `board-vm-eject/tests/differential.rs`, which can compile.
 
-mod fast_common;
-
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::common::*;
 use board_vm_ir::*;
 use board_vm_runtime::fast::{op, NoImage};
-use fast_common::*;
 
 /// What the corpus of one test exercised.
 #[derive(Default)]
@@ -32,6 +30,7 @@ fn reason_name(reason: NoImage) -> &'static str {
         NoImage::NotBuilt => "NotBuilt",
         NoImage::NoLoop => "NoLoop",
         NoImage::TypeMismatchPossible => "TypeMismatchPossible",
+        NoImage::CallWouldFault => "CallWouldFault",
         NoImage::TypePassLimit => "TypePassLimit",
         NoImage::HandleSetNotExact => "HandleSetNotExact",
         NoImage::ReturnTypeNotSingle => "ReturnTypeNotSingle",

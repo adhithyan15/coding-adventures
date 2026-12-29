@@ -24,6 +24,11 @@ use board_vm_ir::{
 #[cfg(feature = "fast-form")]
 pub mod fast;
 
+#[cfg(all(feature = "fast-test-hooks", target_os = "none"))]
+compile_error!(
+    "`fast-test-hooks` lets a test run words the image check never saw; it must not be in a board image"
+);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ByteBuffer {
     len: u8,

@@ -9,13 +9,13 @@ use std::collections::BTreeSet;
 use board_vm_asm::Assembler;
 use board_vm_ir::{CapabilitySet, Module, Op, *};
 use board_vm_runtime::fast::model::{FastBoard, Refusal, Slice};
-use board_vm_runtime::fast::{op, ImageInfo, NoImage, Port, Request, Workspace};
+use board_vm_runtime::fast::{op, ImageInfo, ImageKey, NoImage, Port, Request, Workspace};
 use board_vm_runtime::{
     BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd,
     RunReport, Runtime, RuntimeError, Value,
 };
 
-pub const MAX_STACK: usize = 16;
+pub use crate::MAX_STACK;
 pub type Vm = Runtime<Rec, MAX_STACK, 4>;
 pub const WORDS: usize = 2048;
 
@@ -59,6 +59,12 @@ pub struct Rec {
     pub fail_close: bool,
     pub now: Cell<u32>,
     pub reads: u32,
+    /// The capability set the board reports; `None` is [`caps`].
+    pub board: Option<CapabilitySet>,
+    /// The tokens that are open, each with the kind that opened it.
+    pub live: Vec<(&'static str, u32)>,
+    /// Calls made with a token that was not open, or was of another kind.
+    pub bad_tokens: Vec<Event>,
 }
 
 impl Rec {
@@ -66,10 +72,56 @@ impl Rec {
         self.events.push((name, a, b));
         let index = self.calls;
         self.calls += 1;
-        match self.fail_at {
+        let result = match self.fail_at {
             Some((at, error)) if at == index => Err(error),
             _ if self.fail_close && name.ends_with("close") => Err(HalError::ResourceBusy),
             _ => Ok(()),
+        };
+        // An open's token is chosen by its caller below, from these numbers.
+        let token = match name {
+            "open" => 1000 + a,
+            "i2c.open" => 2000 + a,
+            "uart.open" => 4000 + a,
+            "can.open" => 5000 + a,
+            "tcp.open" => 6000 + (b & 0xFFFF),
+            "udp.open" => 7000 + (b & 0xFFFF),
+            _ => a,
+        };
+        self.track(name, token, result);
+        result
+    }
+
+    /// Note a token opened, or a use of one.
+    fn track(&mut self, name: &'static str, token: u32, result: Result<(), HalError>) {
+        let Some((kind, verb)) = name.split_once('.').or(Some(("gpio", name))) else {
+            return;
+        };
+        let kind: &'static str = match kind {
+            "gpio" => "gpio",
+            "i2c" => "i2c",
+            "uart" => "uart",
+            "can" => "can",
+            "tcp" => "tcp",
+            "udp" => "udp",
+            _ => return,
+        };
+        let uses = match kind {
+            "gpio" => matches!(verb, "write" | "read" | "close"),
+            _ => verb != "open",
+        };
+        if verb == "open" {
+            if result.is_ok() {
+                self.live.push((kind, token));
+            }
+        } else if uses {
+            let found = self.live.iter().position(|&open| open == (kind, token));
+            match found {
+                None => self.bad_tokens.push((name, token, 0)),
+                Some(at) if verb == "close" && result.is_ok() => {
+                    self.live.remove(at);
+                }
+                Some(_) => {}
+            }
         }
     }
 
@@ -83,7 +135,7 @@ impl BoardHal for Rec {
     const PIN_COUNT: u16 = 64;
 
     fn capabilities(&self) -> CapabilitySet {
-        caps()
+        self.board.unwrap_or_else(caps)
     }
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         self.call("open", pin.into(), mode as u32)?;
@@ -282,6 +334,9 @@ pub struct Plan {
     pub end: RunEnd,
     pub fail_at: Option<(u32, HalError)>,
     pub fail_close: bool,
+    /// Changes what the HAL's reads and clock return, so that one program
+    /// can be taken down different paths.
+    pub salt: u32,
 }
 
 impl Plan {
@@ -292,6 +347,7 @@ impl Plan {
             end: RunEnd::FOREGROUND,
             fail_at: None,
             fail_close: false,
+            salt: 0,
         }
     }
     pub fn kept(slice: u32) -> Self {
@@ -341,6 +397,7 @@ fn observe(mut vm: Vm, reports: Vec<Result<RunReport, RuntimeError>>) -> Observe
             .collect()
     };
     let events = std::mem::take(&mut vm.hal_mut().events);
+    assert_eq!(vm.hal().bad_tokens, [], "{events:?}");
     vm.hal_mut().fail_at = None;
     vm.hal_mut().fail_close = false;
     let _ = vm.release_all();
@@ -360,6 +417,8 @@ fn new_vm(module: &Module<'_>, plan: Plan) -> Vm {
     if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
         leave_a_handle(&mut vm);
     }
+    vm.hal_mut().reads = plan.salt.wrapping_mul(977);
+    vm.hal_mut().now.set(plan.salt.wrapping_mul(0x0101_0101));
     vm.hal_mut().fail_at = plan.fail_at;
     vm.hal_mut().fail_close = plan.fail_close;
     vm
@@ -560,6 +619,53 @@ pub fn sweep_plans(length: u32, calls: u32) -> Vec<Plan> {
     plans
 }
 
+/// The capabilities one of which a module must call for the board to make the
+/// HAL call `event`. **Total**: an event this table does not know fails the
+/// test, so a new HAL method cannot slip past containment.
+pub fn allowed_ids(event: &str) -> &'static [u16] {
+    match event {
+        "open" => &[CAP_GPIO_OPEN],
+        "write" => &[CAP_GPIO_WRITE],
+        "read" => &[CAP_GPIO_READ],
+        // Releasing what a run holds closes what it opened.
+        "close" => &[CAP_GPIO_CLOSE, CAP_GPIO_OPEN],
+        "sleep" => &[CAP_TIME_SLEEP_MS],
+        "pwm" | "pwm.release" => &[CAP_PWM_WRITE],
+        "adc" => &[CAP_ADC_READ],
+        "dac" | "dac.release" => &[CAP_DAC_WRITE_U12],
+        "i2c.open" | "i2c.close" => &[CAP_I2C_OPEN],
+        "i2c.write_u8" => &[CAP_I2C_WRITE_U8],
+        "i2c.read_u8" => &[CAP_I2C_READ_U8],
+        "i2c.write" => &[CAP_I2C_WRITE],
+        "spi.open" | "spi.close" => &[CAP_SPI_OPEN],
+        "uart.open" | "uart.close" => &[CAP_UART_OPEN],
+        "uart.write" => &[CAP_UART_WRITE],
+        "uart.read" => &[CAP_UART_READ],
+        "can.open" | "can.close" => &[CAP_CAN_OPEN],
+        "can.write" => &[CAP_CAN_WRITE],
+        "can.read" => &[CAP_CAN_READ],
+        "matrix" | "matrix.release" => &[CAP_LED_MATRIX_FRAME],
+        "rtc.now" => &[CAP_RTC_NOW],
+        "rtc.set" => &[CAP_RTC_SET],
+        "wd.configure" => &[CAP_WATCHDOG_CONFIGURE],
+        "wd.kick" => &[CAP_WATCHDOG_KICK],
+        "storage.size" => &[CAP_STORAGE_SIZE],
+        "wifi.status" => &[CAP_NETWORK_WIFI_STATUS],
+        "dns.resolve" => &[CAP_NETWORK_DNS_RESOLVE],
+        "tcp.open" => &[CAP_NETWORK_TCP_OPEN],
+        "tcp.write" => &[CAP_NETWORK_TCP_WRITE],
+        "tcp.read" => &[CAP_NETWORK_TCP_READ],
+        "tcp.connected" => &[CAP_NETWORK_TCP_CONNECTED],
+        "tcp.close" => &[CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_OPEN],
+        "udp.open" => &[CAP_NETWORK_UDP_OPEN],
+        "udp.write" => &[CAP_NETWORK_UDP_WRITE],
+        "udp.write_bytes" => &[CAP_NETWORK_UDP_WRITE_BYTES],
+        "udp.read" => &[CAP_NETWORK_UDP_READ],
+        "udp.close" => &[CAP_NETWORK_UDP_CLOSE, CAP_NETWORK_UDP_OPEN],
+        other => panic!("no capability recorded for the HAL event {other:?}"),
+    }
+}
+
 /// Require an image, and agreement in every dimension. Returns the stack
 /// interpreter's unlimited run.
 pub fn must_agree(bytes: &[u8]) -> Observed {
@@ -579,6 +685,54 @@ pub fn must_agree(bytes: &[u8]) -> Observed {
     }
     assert!(ran > 0);
     reference
+}
+
+// ---------------------------------------------------------------------------
+// Words the check never saw
+// ---------------------------------------------------------------------------
+
+pub fn an_info() -> ImageInfo {
+    let bytes = module_of(0, |asm| {
+        let top = asm.label();
+        asm.bind(top).jump(top);
+    });
+    Bench::new().translate(&parse(&bytes)).expect("an image").0
+}
+
+pub fn a_key() -> ImageKey {
+    ImageKey {
+        slot: 0,
+        generation: 1,
+        capabilities: caps(),
+        port: port(),
+        epoch: 1,
+    }
+}
+
+/// Run words the check never saw. Returns the outcome and the HAL's record.
+pub fn run_unchecked(
+    words: &[u32],
+    module: &Module<'_>,
+    end: RunEnd,
+) -> (
+    Result<Result<board_vm_runtime::RunReport, RuntimeError>, Refusal>,
+    Vec<Event>,
+) {
+    let mut cache = vec![0; words.len()];
+    let mut board = FastBoard::new(&mut cache);
+    board.load_unchecked(words, a_key(), an_info());
+    board.step_bound = Some(20_000);
+    let mut vm: Vm = Runtime::new(Rec::default());
+    let mut workspace = Box::new(Workspace::new());
+    let outcome = board.run(
+        &mut vm,
+        module,
+        &mut workspace,
+        Slice::instructions(5_000),
+        end,
+    );
+    let events = std::mem::take(&mut vm.hal_mut().events);
+    (outcome, events)
 }
 
 // ---------------------------------------------------------------------------
