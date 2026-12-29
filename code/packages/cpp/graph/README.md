@@ -28,6 +28,7 @@ graph algorithms.
   `eulerian_trail.hpp` header adds a deterministic edge-once walk. The
   standalone `bipartite.hpp` header adds a whole-graph two-color query. The
   standalone `articulation_points.hpp` header adds sorted cut vertices.
+  `graph_iterators.hpp` adds lazy-output BFS and DFS traversal ranges.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -45,6 +46,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "eulerian_trail.hpp"
 #include "bipartite.hpp"
 #include "articulation_points.hpp"
+#include "graph_iterators.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -62,6 +64,10 @@ auto durable_edge_components = g::two_edge_connected_components(gr);
 auto trail = g::eulerian_trail(gr); // optional<vector<string>>
 bool bipartite = g::is_bipartite(gr);
 auto cut_vertices = g::articulation_points(gr);
+for (const std::string& node : g::bfs_range(gr, "London")) {
+    // Stop early or consume the same order as eager g::bfs(gr, "London").
+    (void)node;
+}
 // forest.edges, forest.components, forest.total_weight
 ```
 
@@ -138,6 +144,16 @@ threshold rules without recursion proportional to path depth. Ordered maps
 give O((V+E) log V) adjacency-list time, matrix row scans give O(V² log V)
 worst-case time. Retained per-frame neighbor copies use O(V+E) auxiliary
 storage for adjacency lists and O(V²) worst-case for matrices.
+
+`bfs_range(gr, start)` and `dfs_range(gr, start)` retain eager traversal
+order while yielding nodes as consumers advance. The factory validates the
+start and copies the complete Graph, including properties; later edits and
+source destruction do not alter the range. Every `begin()` starts independent
+state, and copied cursors retain their prior positions. A missing start
+throws the eager API's `NodeNotFound` error at factory call. Construction
+copies the Graph value, so its work/storage scale with that value (the matrix
+alone costs O(V²)); output traversal is lazy, and concurrent mutation during
+capture is unsupported.
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest

@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Add `bfs_range` and `dfs_range` lazy output traversal APIs with a detached
+  complete-Graph snapshot and independently repeatable cursors.
+
 - Add standalone iterative `articulation_points(const Graph&)` returning
   sorted cut vertices across all connected components.
 

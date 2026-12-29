@@ -39,3 +39,7 @@ sh tools/run_articulation_points.sh
 sh tools/public_articulation_consumer.sh
 sh tools/negative_articulation_controls.sh
 sh tools/fuzz_articulation_gcc.sh
+sh tools/run_iterators.sh
+sh tools/public_iterators_consumer.sh
+sh tools/negative_iterators_controls.sh
+sh tools/fuzz_graph_iterators_gcc.sh
