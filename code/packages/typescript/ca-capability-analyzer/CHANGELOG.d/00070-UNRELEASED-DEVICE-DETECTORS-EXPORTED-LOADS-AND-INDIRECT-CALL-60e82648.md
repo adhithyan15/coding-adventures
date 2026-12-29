@@ -6,3 +6,4 @@
 - `.call`, `.apply` and `.bind` on loaders and constructors, and
   `createRequire` taken other than by import, are UNRESOLVED.
 - Member chains are not walked in a file that never loads `child_process`.
+- So is a load assigned later to an exported `let` or `var`.

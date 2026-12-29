@@ -605,6 +605,7 @@ class DeviceScan {
   private readonly mutable = new Set<string>();
   private readonly declarations = new Map<ts.Node, ReadonlyMap<string, ts.Node>>();
   private readonly types: TypeVerdicts;
+  private exports: ReadonlySet<string> | null = null;
   /** Does this file name child_process anywhere? */
   private usesProcess = false;
 
@@ -942,8 +943,13 @@ class DeviceScan {
       return;
     }
     if (ts.isBinaryExpression(parent) && parent.right === current &&
-        parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(unwrap(parent.left))) {
-      return;
+        parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const target = unwrap(parent.left);
+      if (ts.isIdentifier(target)) {
+        // `export let cp; cp = require(..)` exports the module all the same.
+        if (this.exportedNames().has(target.text)) this.add(node, null);
+        return;
+      }
     }
     if (ts.isElementAccessExpression(parent) && parent.expression === current) return;
     if (ts.isPropertyAccessExpression(parent) && parent.expression === current) {
@@ -953,6 +959,30 @@ class DeviceScan {
       if (callback !== undefined && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) return;
     }
     this.add(node, null);
+  }
+
+  /** Names this file declares with `export`, or exports by name. Read once. */
+  private exportedNames(): ReadonlySet<string> {
+    if (this.exports !== null) return this.exports;
+    const names = new Set<string>();
+    const stack: ts.Node[] = [...this.sourceFile.statements];
+    while (stack.length > 0) {
+      const statement = stack.pop() as ts.Node;
+      if (ts.isVariableStatement(statement) && isExported(statement)) {
+        for (const declaration of statement.declarationList.declarations) {
+          bindingNames(declaration.name, names);
+        }
+      } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier === undefined &&
+          statement.exportClause !== undefined && ts.isNamedExports(statement.exportClause)) {
+        for (const element of statement.exportClause.elements) {
+          names.add((element.propertyName ?? element.name).text);
+        }
+      } else if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression)) {
+        names.add(statement.expression.text);
+      }
+    }
+    this.exports = names;
+    return names;
   }
 
   /** One step along a chain; null when the member leads nowhere of interest. */

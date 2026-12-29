@@ -456,7 +456,14 @@ describe("device detectors (Spec 13 S3)", () => {
       ["export var cp = await import('child_process');", ["?"]],
       ["export import cp = require('child_process');", ["?"]],
       ["export const fs = require('fs'); const cp = require('child_process');", []],
+      ["export let cp;\ncp = require('child_process');", ["?"]],
+      ["export var cp;\ncp = await import('child_process');", ["?"]],
+      ["let cp;\ncp = require('child_process');\nexport { cp as run };", ["?"]],
+      ["export let other; let cp;\ncp = require('child_process');", []],
     ]);
+    const later = found("export let cp;\ncp = require('child_process');", "a.ts");
+    const uses = found("import { cp } from './a.js'; cp.exec('pbcopy');", "b.ts");
+    expect([later, uses]).toEqual([["?"], []]);
     const exporter = found("export const cp = require('child_process');", "a.ts");
     const user = found("import { cp } from './a.js'; cp.exec('pbcopy');", "b.ts");
     expect([exporter, user]).toEqual([["?"], []]);
