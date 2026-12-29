@@ -51,8 +51,10 @@ impl Target {
     fn scl_fell(self) -> Option<Target> {
         Some(match self {
             Target::Sending {
-                byte, bit, acked, ..
-            } if bit == 8 => {
+                byte,
+                bit: 8,
+                acked,
+            } => {
                 if !acked {
                     return None;
                 }
