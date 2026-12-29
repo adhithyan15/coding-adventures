@@ -513,6 +513,27 @@ fn a_module_may_declare_more_stack_but_never_less() {
     );
 }
 
+#[cfg(unix)]
+/// Run a test body that blocks on a port under a watchdog, so that a lost
+/// bound fails the test instead of hanging it. A body that never returns is
+/// left on its thread; the test process takes it along when it exits.
+fn watchdog<T: Send + 'static>(body: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, outcome) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        let _ = done.send(body());
+    });
+    match outcome.recv_timeout(Duration::from_secs(20)) {
+        Ok(value) => value,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            panic!("the call never returned: it is not bounded")
+        }
+        // The body panicked: report that.
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            std::panic::resume_unwind(thread.join().unwrap_err())
+        }
+    }
+}
+
 /// A fake board behind a pseudo-terminal, on its own thread.
 #[cfg(unix)]
 struct PtyBoard {
@@ -610,18 +631,20 @@ impl Drop for PtyBoard {
 #[cfg(unix)]
 #[test]
 fn the_operating_systems_port_opens_exchanges_and_times_out() {
-    let board = PtyBoard::new();
-    let mut link = WireLink::serial(board.options(Duration::from_millis(500))).unwrap();
-    link.exchange(&hello(1), None).unwrap();
-    link.ping(None).unwrap();
-    board.mute.store(true, SeqCst);
-    assert_eq!(
-        link.exchange(&hello(2), Some(Duration::from_millis(100))),
-        Err(LinkError::TimedOut)
-    );
-    // The failure closed the port already; closing again is harmless.
-    link.close_now();
-    assert!(!link.is_open());
+    watchdog(|| {
+        let board = PtyBoard::new();
+        let mut link = WireLink::serial(board.options(Duration::from_millis(500))).unwrap();
+        link.exchange(&hello(1), None).unwrap();
+        link.ping(None).unwrap();
+        board.mute.store(true, SeqCst);
+        assert_eq!(
+            link.exchange(&hello(2), Some(Duration::from_millis(100))),
+            Err(LinkError::TimedOut)
+        );
+        // The failure closed the port already; closing again is harmless.
+        link.close_now();
+        assert!(!link.is_open());
+    });
 }
 
 /// How long `close` takes on an open link to a board that will not be quiet.
@@ -644,36 +667,40 @@ fn close_of_a_noisy_link(
 #[cfg(unix)]
 #[test]
 fn close_now_does_not_wait_for_a_noisy_line() {
-    let took = close_of_a_noisy_link(WireLink::close_now);
-    assert!(took < Duration::from_millis(500), "{took:?}");
-    // Control: the quiet close waits out its whole limit on the same line.
-    let took = close_of_a_noisy_link(WireLink::close);
-    assert!(took >= Duration::from_millis(1_000), "{took:?}");
+    watchdog(|| {
+        let took = close_of_a_noisy_link(WireLink::close_now);
+        assert!(took < Duration::from_millis(500), "{took:?}");
+        // Control: the quiet close waits out its whole limit on the same line.
+        let took = close_of_a_noisy_link(WireLink::close);
+        assert!(took >= Duration::from_millis(1_000), "{took:?}");
+    });
 }
 
 #[cfg(unix)]
 #[test]
 fn an_open_that_fails_says_where_and_leaves_the_link_closed() {
-    // No such port.
-    let mut options = SerialOptions::new("/nonexistent/tty");
-    options.timeout = Duration::from_millis(200);
-    let mut link = WireLink::serial(options).unwrap();
-    let error = link.open().unwrap_err().to_string();
-    assert!(error.contains("serial /nonexistent/tty"), "{error}");
-    assert!(!link.is_open());
+    watchdog(|| {
+        // No such port.
+        let mut options = SerialOptions::new("/nonexistent/tty");
+        options.timeout = Duration::from_millis(200);
+        let mut link = WireLink::serial(options).unwrap();
+        let error = link.open().unwrap_err().to_string();
+        assert!(error.contains("serial /nonexistent/tty"), "{error}");
+        assert!(!link.is_open());
 
-    // A port with a board that never answers: start-up gives up.
-    let board = PtyBoard::new();
-    board.mute.store(true, SeqCst);
-    let mut link = WireLink::serial(board.options(Duration::from_millis(300))).unwrap();
-    let error = link.open().unwrap_err().to_string();
-    assert!(error.contains("the board sent nothing"), "{error}");
-    assert!(error.contains(&board.path), "{error}");
-    assert!(!link.is_open());
+        // A port with a board that never answers: start-up gives up.
+        let board = PtyBoard::new();
+        board.mute.store(true, SeqCst);
+        let mut link = WireLink::serial(board.options(Duration::from_millis(300))).unwrap();
+        let error = link.open().unwrap_err().to_string();
+        assert!(error.contains("the board sent nothing"), "{error}");
+        assert!(error.contains(&board.path), "{error}");
+        assert!(!link.is_open());
 
-    // Control: the same board, answering, opens.
-    board.mute.store(false, SeqCst);
-    link.open().unwrap();
+        // Control: the same board, answering, opens.
+        board.mute.store(false, SeqCst);
+        link.open().unwrap();
+    });
 }
 
 /// A request of about a thousand bytes, close to all a pseudo-terminal holds.
@@ -701,8 +728,7 @@ fn send_large(deaf: bool) -> (Result<Vec<u8>, LinkError>, Duration) {
     let board = PtyBoard::new();
     let options = board.options(Duration::from_millis(500));
     let gate = board.deaf.clone();
-    let (done, outcome) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    watchdog(move || {
         let mut link = WireLink::serial(options).unwrap();
         link.open().unwrap();
         gate.store(deaf, SeqCst);
@@ -710,11 +736,8 @@ fn send_large(deaf: bool) -> (Result<Vec<u8>, LinkError>, Duration) {
         std::thread::sleep(Duration::from_millis(100));
         let started = std::time::Instant::now();
         let result = link.exchange(&large_request(), None);
-        let _ = done.send((result, started.elapsed()));
-    });
-    outcome
-        .recv_timeout(Duration::from_secs(20))
-        .expect("the exchange never returned: the send is not bounded")
+        (result, started.elapsed())
+    })
 }
 
 #[cfg(unix)]
