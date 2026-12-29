@@ -11,9 +11,8 @@
 //! been dropped.
 
 use std::ffi::c_void;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use board_vm_session::sim::{contain_panic, SimSession};
+use board_vm_session::sim::{SharedSim, SimSession};
 use board_vm_session::transport::EventSource;
 use ruby_bridge::VALUE;
 
@@ -22,36 +21,21 @@ use crate::serial_link::{finish, runtime_error, string, text, without_gvl, Stop}
 
 /// The Rust data behind one `Native::SimLink`.
 struct Handle {
-    board: Mutex<Option<SimSession>>,
+    board: SharedSim,
 }
 
 impl Handle {
-    fn lock(&self) -> MutexGuard<'_, Option<SimSession>> {
-        self.board.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// Run `work` on the open board with the global lock released. A run is
     /// bounded by the virtual board's budget ceiling.
     ///
-    /// A panic must not cross the C ABI, where it would abort the process: it
-    /// becomes an error, and the board, which may be half changed, is
-    /// forgotten.
+    /// A panic must not cross the C ABI, where it would abort the process:
+    /// [`SharedSim`] makes it an error and closes the board, which may be half
+    /// changed, before any other thread can reach it.
     fn with_board<T>(
         &self,
         work: impl FnOnce(&mut SimSession) -> Result<T, String>,
     ) -> Result<T, Stop> {
-        without_gvl(|| {
-            let mut slot = self.lock();
-            let Some(board) = slot.as_mut() else {
-                return Err("the simulated board is closed".to_owned());
-            };
-            let outcome = contain_panic(|| work(board));
-            outcome.unwrap_or_else(|panic| {
-                *slot = None;
-                Err(panic)
-            })
-        })?
-        .map_err(|message| runtime_error(&message))
+        without_gvl(|| self.board.with(work))?.map_err(|message| runtime_error(&message))
     }
 }
 
@@ -59,7 +43,7 @@ unsafe extern "C" fn link_alloc(klass: VALUE) -> VALUE {
     ruby_bridge::wrap_data(
         klass,
         Handle {
-            board: Mutex::new(None),
+            board: SharedSim::default(),
         },
     )
 }
@@ -76,13 +60,8 @@ extern "C" fn link_open(self_val: VALUE, endpoint: VALUE) -> VALUE {
     let link = handle(self_val);
     let outcome = (|| {
         let endpoint = text(endpoint, "endpoint")?;
-        without_gvl(move || {
-            let mut slot = link.lock();
-            *slot = None;
-            *slot = Some(contain_panic(|| SimSession::open(&endpoint))??);
-            Ok::<(), String>(())
-        })?
-        .map_err(|message| runtime_error(&message))?;
+        without_gvl(move || link.board.open(&endpoint))?
+            .map_err(|message| runtime_error(&message))?;
         Ok(ruby_bridge::nil_value())
     })();
     finish(outcome)
@@ -163,7 +142,9 @@ extern "C" fn link_read_bme280(self_val: VALUE, bus: VALUE, address: VALUE) -> V
 }
 
 /// `panic_probe`: a deliberate panic while the board is held, so the tests
-/// can prove the net: it must raise, and the process must live.
+/// can prove the net: it must raise, and the process must live. Built only
+/// for tests (the `panic-probe` feature).
+#[cfg(feature = "panic-probe")]
 extern "C" fn link_panic_probe(self_val: VALUE) -> VALUE {
     let outcome = handle(self_val)
         .with_board(|_| -> Result<(), String> { panic!("sim panic_probe: a deliberate panic") })
@@ -175,8 +156,7 @@ extern "C" fn link_panic_probe(self_val: VALUE) -> VALUE {
 extern "C" fn link_close(self_val: VALUE) -> VALUE {
     let link = handle(self_val);
     let outcome = (|| {
-        without_gvl(|| contain_panic(|| drop(link.lock().take())))?
-            .map_err(|message| runtime_error(&message))?;
+        without_gvl(|| link.board.close())?.map_err(|message| runtime_error(&message))?;
         Ok(ruby_bridge::nil_value())
     })();
     finish(outcome)
@@ -190,16 +170,17 @@ fn integer(value: isize) -> VALUE {
 pub(crate) fn define(native: VALUE) {
     let class = ruby_bridge::define_class_under(native, "SimLink", ruby_bridge::object_class());
     ruby_bridge::define_alloc_func(class, link_alloc);
-    let methods: [(&str, *const c_void, i32); 7] = [
+    let methods: [(&str, *const c_void, i32); 6] = [
         ("open", link_open as *const c_void, 1),
         ("describe", link_describe as *const c_void, 0),
         ("transact", link_transact as *const c_void, 1),
         ("events", link_events as *const c_void, 0),
         ("read_bme280", link_read_bme280 as *const c_void, 2),
         ("close", link_close as *const c_void, 0),
-        ("panic_probe", link_panic_probe as *const c_void, 0),
     ];
     for (name, function, arity) in methods {
         ruby_bridge::define_method_raw(class, name, function, arity);
     }
+    #[cfg(feature = "panic-probe")]
+    ruby_bridge::define_method_raw(class, "panic_probe", link_panic_probe as *const c_void, 0);
 }

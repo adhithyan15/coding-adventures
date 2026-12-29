@@ -15,14 +15,14 @@ use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use board_vm_session::sim::{contain_panic, SimSession};
+use board_vm_session::sim::{contain_panic, SharedSim, SimSession};
 use board_vm_session::transport::EventSource;
 use python_bridge::*;
 
 use crate::serial_link::{fail, lock, parse_handle, parse_text, without_gil};
 use crate::{parse_arg_bytes, parse_arg_u8};
 
-type Table = Mutex<HashMap<u64, Arc<Mutex<SimSession>>>>;
+type Table = Mutex<HashMap<u64, Arc<SharedSim>>>;
 
 fn table() -> &'static Table {
     static TABLE: OnceLock<Table> = OnceLock::new();
@@ -32,8 +32,9 @@ fn table() -> &'static Table {
 /// Run `work` on the board behind `handle`, with the interpreter lock
 /// released. A run is bounded by the virtual board's budget ceiling.
 ///
-/// A panic must not cross the C ABI, where it would abort the interpreter: it
-/// becomes an error, and the board, which may be half changed, is forgotten.
+/// A panic must not cross the C ABI, where it would abort the interpreter:
+/// [`SharedSim`] makes it an error and closes the board, which may be half
+/// changed, before any other thread can reach it. Its handle is then dropped.
 unsafe fn with_board<T>(
     handle: u64,
     work: impl FnOnce(&mut SimSession) -> Result<T, String>,
@@ -44,11 +45,11 @@ unsafe fn with_board<T>(
         let Some(entry) = entry else {
             return Err("the simulated board is closed".to_owned());
         };
-        let outcome = contain_panic(|| work(&mut lock(&entry)));
-        outcome.unwrap_or_else(|panic| {
+        let outcome = entry.with(work);
+        if !entry.is_open() {
             lock(table()).remove(&handle);
-            Err(panic)
-        })
+        }
+        outcome
     })
 }
 
@@ -61,7 +62,7 @@ unsafe extern "C" fn py_sim_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyO
     match without_gil(|| contain_panic(|| SimSession::open(&endpoint)).and_then(|board| board)) {
         Ok(board) => {
             let handle = NEXT.fetch_add(1, Ordering::Relaxed);
-            lock(table()).insert(handle, Arc::new(Mutex::new(board)));
+            lock(table()).insert(handle, Arc::new(SharedSim::new(board)));
             usize_to_py(handle as usize)
         }
         Err(message) => fail(&message),
@@ -162,6 +163,8 @@ unsafe extern "C" fn py_sim_read_bme280(_module: PyObjectPtr, args: PyObjectPtr)
 
 /// `sim_panic_probe(handle)`: a deliberate panic while the board is held, so
 /// the tests can prove the net: it must raise, and the process must live.
+/// Built only for tests (the `panic-probe` feature).
+#[cfg(feature = "panic-probe")]
 unsafe extern "C" fn py_sim_panic_probe(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
@@ -179,7 +182,11 @@ unsafe extern "C" fn py_sim_close(_module: PyObjectPtr, args: PyObjectPtr) -> Py
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
-    let dropped = without_gil(|| contain_panic(|| drop(lock(table()).remove(&handle))));
+    // The table lock is let go before the board is waited for.
+    let dropped = without_gil(|| {
+        let entry = lock(table()).remove(&handle);
+        entry.map_or(Ok(()), |board| board.close())
+    });
     match dropped {
         Ok(()) => py_none(),
         Err(message) => fail(&message),
@@ -189,20 +196,24 @@ unsafe extern "C" fn py_sim_close(_module: PyObjectPtr, args: PyObjectPtr) -> Py
 type Function = unsafe extern "C" fn(PyObjectPtr, PyObjectPtr) -> PyObjectPtr;
 
 /// The entries this module adds to the extension's method table.
-pub(crate) fn methods() -> [PyMethodDef; 7] {
-    let table: [(&'static [u8], Function); 7] = [
+pub(crate) fn methods() -> Vec<PyMethodDef> {
+    let mut table: Vec<(&'static [u8], Function)> = vec![
         (b"sim_open\0", py_sim_open),
         (b"sim_describe\0", py_sim_describe),
         (b"sim_transact\0", py_sim_transact),
         (b"sim_events\0", py_sim_events),
         (b"sim_read_bme280\0", py_sim_read_bme280),
         (b"sim_close\0", py_sim_close),
-        (b"sim_panic_probe\0", py_sim_panic_probe),
     ];
-    table.map(|(name, function)| PyMethodDef {
-        ml_name: name.as_ptr() as *const c_char,
-        ml_meth: Some(function),
-        ml_flags: METH_VARARGS,
-        ml_doc: ptr::null(),
-    })
+    #[cfg(feature = "panic-probe")]
+    table.push((b"sim_panic_probe\0", py_sim_panic_probe));
+    table
+        .into_iter()
+        .map(|(name, function)| PyMethodDef {
+            ml_name: name.as_ptr() as *const c_char,
+            ml_meth: Some(function),
+            ml_flags: METH_VARARGS,
+            ml_doc: ptr::null(),
+        })
+        .collect()
 }

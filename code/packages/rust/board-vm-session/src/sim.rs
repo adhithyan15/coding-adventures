@@ -25,6 +25,7 @@
 //! layer of each language (BVM26 9, P1a and R1) is not built yet.
 
 use std::fmt;
+use std::sync::{Mutex, PoisonError};
 
 use board_vm_cli::{SimLink, SIM_ENDPOINT_SCHEME};
 use board_vm_client::{BoardVmClient, ClientError, RawFrameTransport, RunValue, TransportError};
@@ -65,6 +66,65 @@ pub fn contain_panic<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     // observed afterwards.
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
         .map_err(|_| "native_panic: the simulated board failed and was closed".to_owned())
+}
+
+/// What a board that is not there says.
+const CLOSED: &str = "the simulated board is closed";
+
+/// A session that several threads of a host language can hold.
+///
+/// One thread uses the board at a time. A call that panics takes the board
+/// with it *before it lets the lock go*: it may have left the board half
+/// changed, and a thread already waiting must find it closed, not broken.
+///
+/// ```text
+///  thread A   lock ── work ── panic ── take the board ── unlock
+///  thread B          waits ...................................... lock ── closed
+/// ```
+///
+/// A poisoned lock (a panic that got past the net) reads as closed too. The
+/// board is never recovered from one.
+#[derive(Debug, Default)]
+pub struct SharedSim(Mutex<Option<SimSession>>);
+
+impl SharedSim {
+    /// Hold `session`.
+    pub fn new(session: SimSession) -> Self {
+        Self(Mutex::new(Some(session)))
+    }
+
+    /// Replace whatever is held with the board `endpoint` names. A poisoned
+    /// lock is cleared here and only here: the old board is thrown away first.
+    pub fn open(&self, endpoint: &str) -> Result<(), String> {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *slot = None;
+        self.0.clear_poison();
+        *slot = Some(contain_panic(|| SimSession::open(endpoint))??);
+        Ok(())
+    }
+
+    /// Run `work` on the open board.
+    pub fn with<T>(
+        &self,
+        work: impl FnOnce(&mut SimSession) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut slot = self.0.lock().map_err(|_| CLOSED.to_owned())?;
+        let board = slot.as_mut().ok_or_else(|| CLOSED.to_owned())?;
+        contain_panic(|| work(board)).unwrap_or_else(|panic| {
+            *slot = None;
+            Err(panic)
+        })
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.0.lock().is_ok_and(|slot| slot.is_some())
+    }
+
+    /// Forget the board, waiting for a call in progress. Safe to call twice.
+    pub fn close(&self) -> Result<(), String> {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        contain_panic(|| drop(slot.take()))
+    }
 }
 
 /// One virtual board, for one SDK connection.
@@ -357,6 +417,68 @@ mod tests {
         let mut clock = SimClock::default();
         clock.sleep_ms(5);
         assert_eq!(clock.now_ms(), 5);
+    }
+
+    fn shared() -> SharedSim {
+        SharedSim::new(SimSession::open("sim://").unwrap())
+    }
+
+    fn profile(board: &SharedSim) -> Result<&'static str, String> {
+        board.with(|session| Ok(session.profile()))
+    }
+
+    /// A second thread that asks while the first is about to panic never gets
+    /// the board. Whether it is already waiting for the lock or arrives after,
+    /// the answer is the same, so the test has no timing to get wrong.
+    #[test]
+    fn a_panic_closes_the_board_to_the_thread_waiting_for_it() {
+        let board = shared();
+        let (inside, entered) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                board.with(|_| -> Result<(), String> {
+                    inside.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    panic!("boom")
+                })
+            });
+            entered.recv().unwrap();
+            let second = scope.spawn(|| profile(&board));
+            assert!(first
+                .join()
+                .unwrap()
+                .unwrap_err()
+                .starts_with("native_panic"));
+            assert_eq!(second.join().unwrap(), Err(CLOSED.to_owned()));
+        });
+        assert!(!board.is_open());
+    }
+
+    #[test]
+    fn a_poisoned_or_closed_board_is_closed_until_opened_again() {
+        assert_eq!(profile(&SharedSim::default()), Err(CLOSED.to_owned()));
+
+        let board = shared();
+        assert_eq!(profile(&board), Ok("esp32"));
+        // A panic that is not caught inside `with`, while the lock is held.
+        let poisoned = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _held = board.0.lock().unwrap();
+                    panic!("poison")
+                })
+                .join()
+        });
+        assert!(poisoned.is_err());
+        assert_eq!(profile(&board), Err(CLOSED.to_owned()));
+        assert!(!board.is_open());
+
+        board.open("sim://pico").unwrap();
+        assert_eq!(profile(&board), Ok("pico"));
+        assert!(board.open("sim://nothing").is_err());
+        assert_eq!(profile(&board), Err(CLOSED.to_owned()));
+        board.close().unwrap();
+        board.close().unwrap();
     }
 
     #[test]

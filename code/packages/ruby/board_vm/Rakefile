@@ -16,10 +16,10 @@ CARGO_LIB = case RbConfig::CONFIG["host_os"]
             end
 TARGET = "board_vm_native.#{DLEXT}"
 
-desc "Compile the Rust Board VM native extension"
-task :compile do
+def compile_extension(features = [])
+  flags = features.empty? ? "" : " --features #{features.join(",")}"
   cd EXT_DIR do
-    sh "cargo build --release"
+    sh "cargo build --release#{flags}"
   end
 
   src = File.join(EXT_DIR, "target", "release", CARGO_LIB)
@@ -28,13 +28,23 @@ task :compile do
   cp src, dst
 end
 
+desc "Compile the Rust Board VM native extension"
+task :compile do
+  compile_extension
+end
+
+# The tests also call `panic_probe`, which a release build does not have.
+task :compile_for_test do
+  compile_extension(["panic-probe"])
+end
+
 Rake::TestTask.new(:test) do |t|
   t.libs << "test"
   t.libs << "lib"
   t.test_files = FileList["test/**/test_*.rb"]
 end
 
-task test: :compile
+task test: :compile_for_test
 
 desc "Remove native extension build artifacts"
 task :clean do
