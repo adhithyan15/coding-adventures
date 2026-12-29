@@ -19,10 +19,11 @@
  *
  *   0x80000000 -> 80,000,000 Hz        0x00001001 -> 40,000,000 Hz
  *
- * SPI_CTRL_REG(0), the read mode, by the widest bit set:
+ * SPI_CTRL_REG(0), the read mode. The width bits act only with fastrd_mode
+ * (bit 13) set, so without it the mode is "unknown"; with it, the widest bit:
  *
  *   bit 24 fread_qio   bit 23 fread_dio   bit 20 fread_quad
- *   bit 14 fread_dual  bit 13 fastrd_mode
+ *   bit 14 fread_dual  none of them: "fastrd"
  */
 #ifndef BENCH_FLASH_H
 #define BENCH_FLASH_H
@@ -36,12 +37,12 @@ static inline uint32_t bench_esp32_flash_hz(uint32_t clock_reg, uint32_t apb_hz)
 }
 
 static inline const char *bench_esp32_flash_mode(uint32_t ctrl_reg) {
+  if (!(ctrl_reg & (1u << 13))) return "unknown";
   if (ctrl_reg & (1u << 24)) return "qio";
   if (ctrl_reg & (1u << 20)) return "qout";
   if (ctrl_reg & (1u << 23)) return "dio";
   if (ctrl_reg & (1u << 14)) return "dout";
-  if (ctrl_reg & (1u << 13)) return "fastrd";
-  return "slowrd";
+  return "fastrd";
 }
 
 /*

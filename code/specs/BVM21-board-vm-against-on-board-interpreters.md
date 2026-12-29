@@ -273,9 +273,12 @@ compared fairly:
   twice: as it ships (`-Og`, engine `espruino`) and at `-O2` (engine
   `espruino_o2`).
 * **Fault behaviour** of Board VM: programs that exhaust the stack, the
-  program store or the handle table must get a typed error and leave the
+  program store or reopen a busy pin must get a typed error and leave the
   board controllable (`bvm-bench faults`). Its bytecode cannot express
-  recursion.
+  recursion, and **the stack cases are refused at upload** by the validator:
+  no run-time stack overflow happens on a board.
+* **Net of in-hook time** beside gross cycles per iteration; engines are
+  compared on net. The Uno R4's flash fields are `n/a`.
 
 ## Dependencies
 

@@ -41,7 +41,7 @@
 #   flash_hz, flash_mode  esp32: from the Arduino core's sdkconfig for this
 #                         FQBN (80 MHz QIO, pinned below); pico: the second
 #                         stage boot loader's (W25Q080, quad; rp2040-boot2
-#                         builds it with CLKDIV 2, so 62.5 MHz); uno_r4: "unknown" (internal flash)
+#                         builds it with CLKDIV 2, so 62.5 MHz); uno_r4: "n/a" (internal flash)
 #   opt_flags, idf_version
 set -euo pipefail
 
@@ -344,11 +344,14 @@ done
             "$here/boards/pico/src/main.rs" | tr '[:upper:]' '[:lower:]')
         [[ "$boot2" == w25q080 ]] || { echo "unexpected boot2: $boot2" >&2; exit 1; }
         echo "flash_boot2=$boot2"
+        # The stage as built: the image's first 256 bytes, so that two images
+        # can be held to the same one, whoever compiled it.
+        echo "flash_boot2_sha256=$(head -c 256 "$out/bvm_bench.bin" | shasum -a 256 | cut -d' ' -f1)"
         echo "idf_version=none"
         ;;
     uno_r4)
-        echo "flash_hz=unknown"
-        echo "flash_mode=unknown"
+        echo "flash_hz=n/a"
+        echo "flash_mode=n/a"
         echo "idf_version=none"
         ;;
     esac

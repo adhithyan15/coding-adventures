@@ -206,8 +206,9 @@ uint32_t port_cycles(void) {
 }
 uint32_t port_cpu_hz(void) { return SystemCoreClock; }
 /* The RA4M1 runs from internal flash: nothing to read. */
-uint32_t port_flash_hz(void) { return 0; }
-const char *port_flash_mode(void) { return "unknown"; }
+/* The RA4M1 runs from internal flash: no flash bus clock or read mode. */
+uint32_t port_flash_hz(void) { return BENCH_FLASH_NOT_APPLICABLE; }
+const char *port_flash_mode(void) { return "n/a"; }
 
 /* Setup only, not timed: MicroPython's own pin configuration. */
 int port_pin_mode(uint8_t pin, uint8_t mode) {

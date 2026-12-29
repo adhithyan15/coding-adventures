@@ -139,7 +139,9 @@ returning) stays in both figures. The ratio table is given for both.
 Every summary and comparison also reports **CPU cycles per loop iteration**:
 the effect region divided by the workload's iteration count (`toggle` 500
 writes, `mix` 256 rounds, `pulse` 5 pulses; the counts come from
-`oracle.py`, which tests tie to the bytecode). The effect gap is a median
+`oracle.py`, which tests tie to the bytecode). `compare_interp.py` gives it
+gross and net of in-hook time, and compares engines on net: the hooks run each
+port's own code, which pulls a gross ratio toward 1. The effect gap is a median
 over gaps, and `mix` has two kinds of gap (read to write, and write to the
 next read) that form separate groups, so its median is one group or the
 other and not the cost of anything. Quote cycles per iteration for `mix`.
@@ -149,11 +151,14 @@ other and not the cost of anything. Quote cycles per iteration for `mix`.
 Code that runs from external flash is only comparable at the same flash
 clock. Each port reads the clock and read mode back from the hardware (ESP32:
 SPI0's clock and control registers; RP2040: the XIP SSI's divider and frame
-format; Uno R4: nothing to read, so `unknown`) and puts `flash_hz=` and
+format; Uno R4: internal flash, so `n/a`, which equals only `n/a`) and puts `flash_hz=` and
 `flash_mode=` on the boot line. Each image's `footprint.txt` records what it
 was built to use, with its engine, optimisation flags (read from what was
 compiled) and ESP-IDF release, and a board that reads back something else
-fails. `analyze.py`, `compare.py` and `compare_interp.py` refuse images that
+fails, and so does a cell whose image left no footprint. Pico footprints also
+hold the SHA-256 of the image's first 256 bytes (the second boot stage), which
+must be present and the same across images. `analyze.py`, `compare.py` and
+`compare_interp.py` refuse images that
 
 * differ in `flash_hz` or `flash_mode`, unless given `--variable flash_hz`
   (or `flash_mode`), in which case every table names each image's value;
@@ -179,13 +184,19 @@ MicroPython and Espruino ones ran their flash at 40 MHz DIO.
 
 `bvm-bench faults <board> <port> <log>`, on a flashed **live** image, sends
 programs that try to recurse, grow the stack for ever, overflow the program
-store and open a pin without end. Each must get its typed error (or the
+store and open one pin again and again. Each must get its typed error (or the
 instruction budget), and after each the board must answer HELLO and run
 `toggle`. They are in the host tool (`host/src/faults.rs`), not the port
 tests, because they have to reach real boards over the wire; `cargo test`
 runs them against the fake board, which serves the real device and runtime.
 The bytecode has no instruction that calls bytecode, so recursion cannot be
 written at all.
+
+The stack cases are refused at upload, by the validator, so they do not reach
+the runtime's own `StackOverflow`; host tests do
+(`board-vm-runtime/tests/validation.rs`, `cursor_exits.rs`, and
+`faulting_hal.rs`, which also fills the handle table: the bench image opens
+only two pins, so no program on a board can).
 
 ## Against on-board interpreters (BVM21)
 

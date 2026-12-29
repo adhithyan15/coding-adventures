@@ -207,6 +207,50 @@ class FlashRules(unittest.TestCase):
             analyze.flash_readback_problems(cells, {"live": SLOW}), []
         )
 
+    def test_not_applicable_equals_only_itself_and_needs_no_flag(self):
+        none = {"flash_hz": "n/a", "flash_mode": "n/a"}
+        self.assertEqual(self.problems(none, none), [])
+        for other in (FAST, UNKNOWN):
+            problems = self.problems(none, other, allow=True)
+            self.assertTrue(any("differ in flash_hz" in p for p in problems))
+            self.assertTrue(any("differ in flash_mode" in p for p in problems))
+
+    def test_a_cell_without_a_footprint_is_refused(self):
+        cells = [{"mode": "native", "workload": "mix", "boots": [FAST]}]
+        self.assertEqual(
+            analyze.flash_readback_problems(cells, {"native-toggle": FAST}),
+            ["native mix: no footprint (native-mix); not comparable"],
+        )
+        self.assertEqual(
+            analyze.flash_readback_problems(cells, {"native-mix": FAST}), []
+        )
+
+    def test_pico_images_must_name_one_boot_stage(self):
+        one = {**FAST, "flash_boot2": "w25q080", "flash_boot2_sha256": "a" * 64}
+        other = {**one, "flash_boot2_sha256": "b" * 64}
+        boot = {**FAST, "cpu_hz": "125000000", "board": "pico"}
+
+        def of(*records, vary=(), board="pico"):
+            images = [(f"r{i}", r) for i, r in enumerate(records)]
+            return analyze.image_problems(images, frozenset(vary), False, board=board)
+
+        self.assertEqual(of(one, one, boot), [])
+        self.assertIn("differ in flash_boot2_sha256", " ".join(of(one, other)))
+        self.assertEqual(of(one, other, vary=("flash_boot2_sha256",)), [])
+        # Missing is refused on a Pico, declared or not, and wherever a stage
+        # is named without its hash; a boot line never has one.
+        for vary in ((), ("flash_boot2_sha256",)):
+            self.assertIn(
+                "no flash_boot2_sha256 recorded (r1)", " ".join(of(one, FAST, vary=vary))
+            )
+        named = {**FAST, "flash_boot2": "w25q080"}
+        self.assertIn("no flash_boot2_sha256", " ".join(of(named, board=None)))
+        self.assertIn(
+            "unreadable flash_boot2_sha256",
+            " ".join(of({**one, "flash_boot2_sha256": "A" * 64})),
+        )
+        self.assertEqual(of(FAST, FAST, board=None), [])
+
     def test_the_flags_are_parsed_or_refused(self):
         self.assertEqual(
             analyze.take_flags(
@@ -250,6 +294,36 @@ class Interpreters(unittest.TestCase):
             if line.startswith("|") and not lines[i - 1].startswith("|"):
                 self.assertTrue(lines[i - 2].startswith("Declared variable flash_hz"))
         self.assertIn("40000000", text)
+
+    def test_a_declared_clock_still_holds_each_board_to_its_own_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            # The boards read 40 MHz; the run's record says it built 80.
+            set_flash(b, "flash_hz=80000000", "flash_hz=40000000")
+            _, problems = compare_interp.compare(a, b, vary=frozenset({"flash_hz"}))
+        self.assertIn(
+            "mpy_viper mix: the image was built with flash_hz=80000000 but the "
+            "board reads 40000000",
+            problems,
+        )
+
+    def test_ratios_are_net_of_the_hooks_with_gross_beside(self):
+        with tempfile.TemporaryDirectory() as d:
+            rows, problems = compare_interp.compare(*write_runs(Path(d)))
+        self.assertEqual(problems, [])
+        by = {(r["workload"], r["mode"]): r for r in rows}
+        mine, base = by[("mix", "mpy_viper")], by[("mix", "native")]
+        for ratio, key in (
+            ("x_native_net", "cycles_per_iteration_net"),
+            ("x_native", "cycles_per_iteration"),
+        ):
+            self.assertEqual(mine[ratio], mine[key]["median"] / base[key]["median"])
+        # The same hook cost on both sides: gross is nearer 1 than net.
+        self.assertNotEqual(mine["x_native"], 1)
+        self.assertLess(abs(mine["x_native"] - 1), abs(mine["x_native_net"] - 1))
+        head = compare_interp.table(rows).split("\n")[0]
+        self.assertIn("× ejected, net", head)
+        self.assertIn("× ejected, gross", head)
 
     def test_a_boot_line_without_a_flash_clock_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
@@ -311,7 +385,14 @@ class AcrossBoards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             esp = self.run_dir(Path(d), "a", "esp32", FAST)
             pico = self.run_dir(
-                Path(d), "b", "pico", {"flash_hz": "62500000", "flash_mode": "quad"}
+                Path(d),
+                "b",
+                "pico",
+                {
+                    "flash_hz": "62500000",
+                    "flash_mode": "quad",
+                    "flash_boot2_sha256": "a" * 64,
+                },
             )
             slow = self.run_dir(Path(d), "c", "esp32", SLOW)
             self.assertEqual(self.compare([esp, pico])[0], 0)
@@ -323,6 +404,19 @@ class AcrossBoards(unittest.TestCase):
             code, text = self.compare([uno, "--allow-unknown-flash-hz"])
             self.assertEqual(code, 0)
             self.assertIn("Unknown flash clocks accepted", text)
+
+    def test_a_run_with_cells_and_no_footprint_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d) / "a"
+            run.mkdir()
+            (run / "meta.json").write_text(json.dumps({"board": "esp32"}))
+            boot = {**FAST, "cpu_hz": "240000000", "board": "esp32"}
+            cell = {"mode": "native", "workload": "mix", "boot": boot, "boots": [boot]}
+            summary = {"cells": [cell], "footprint": {}}
+            (run / "summary.json").write_text(json.dumps(summary))
+            code, text = self.compare([str(run)])
+        self.assertEqual(code, 1)
+        self.assertIn("a: native mix: no footprint (native-mix)", text)
 
 
 class BuildFacts(unittest.TestCase):

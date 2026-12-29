@@ -248,7 +248,9 @@ static void emit_boot(void) {
   out_kv("cpu_hz", port_cpu_hz());
   /* Before anything a port appends, so a long port_info cannot cut them. */
   uint32_t flash_hz = port_flash_hz();
-  if (flash_hz) {
+  if (flash_hz == BENCH_FLASH_NOT_APPLICABLE) {
+    out_str(" flash_hz=n/a");
+  } else if (flash_hz) {
     out_kv("flash_hz", flash_hz);
   } else {
     out_str(" flash_hz=unknown");

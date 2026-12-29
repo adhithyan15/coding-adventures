@@ -21,7 +21,7 @@
 #           ESP32_GENERIC's default is DIO at 40 MHz)
 #   pico    RPI_PICO's own quad W25Q080 second stage at clk_sys / 2, which
 #           is also what Board VM's image uses; the build checks it
-#   uno_r4  internal flash: nothing to set, recorded as unknown
+#   uno_r4  internal flash: nothing to set, recorded as n/a
 set -euo pipefail
 board=$1
 emit=$(cd "$2" && pwd)
@@ -138,7 +138,8 @@ case "$board" in
             exit 1
         fi
         idf_version=none flash_hz=62500000 flash_mode=quad
-        boot2_lines=$'flash_clkdiv=2\nflash_boot2=w25q080'
+        boot2_sha=$(head -c 256 "$build/firmware.bin" | shasum -a 256 | cut -d' ' -f1)
+        boot2_lines=$'flash_clkdiv=2\nflash_boot2=w25q080\nflash_boot2_sha256='"$boot2_sha"
         ;;
     uno_r4)
         # An unofficial board, derived from EK_RA4M1 by uno_r4_board.py.
@@ -170,7 +171,7 @@ case "$board" in
         grep -qxF 'COPT += -Os -DNDEBUG' "$mpy/ports/renesas-ra/Makefile" \
             || { echo "build_mpy.sh: the renesas-ra Makefile's flags have changed" >&2; exit 1; }
         flags=interpreter:-Os,bench:-Os
-        idf_version=none flash_hz=unknown flash_mode=unknown
+        idf_version=none flash_hz=n/a flash_mode=n/a
         ;;
     *)
         echo "build_mpy.sh: board $board is not supported yet" >&2

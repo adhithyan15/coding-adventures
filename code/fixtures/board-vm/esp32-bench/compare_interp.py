@@ -33,8 +33,11 @@ listed) unless:
 
 The primary cost figure is CPU cycles per loop iteration (the effect region
 over the loop's iterations): mix's gaps fall in two groups, so its median gap
-is not a per-operation cost. Ratios are to the ejected build ("native"), as
-in the BVM20 reports.
+is not a per-operation cost. It is given gross and net of in-hook time (t_in
+to t_out of every hook). The hooks run each engine's own port code, and that
+cost, common to both sides of a ratio, pulls the ratio toward 1: so engines
+are compared on **net** ("x ejected, net"), with the gross ratio beside it.
+Both ratios are to the ejected build ("native").
 """
 
 from __future__ import annotations
@@ -164,6 +167,16 @@ def compare(
                 found += [(f"{mode} {wl}", b) for b in cell["boots"]]
                 if interpreter is None:
                     cells.append(cell)
+                else:
+                    # Held to the run's own build record, so it holds even
+                    # when the field is the declared variable.
+                    meta_path = run / "meta.json"
+                    meta = (
+                        json.loads(meta_path.read_text()) if meta_path.exists() else {}
+                    )
+                    problems += analyze.readback_problems(
+                        f"{mode} {wl}", meta.get("build") or {}, cell["boots"]
+                    )
                 bad = cell["requested"] - cell["match"]
                 if bad:
                     problems.append(
@@ -180,6 +193,7 @@ def compare(
                         "gap_cycles": cell["median_gap_cycles"],
                         "iterations": cell["iterations"],
                         "cycles_per_iteration": cell["cycles_per_iteration"],
+                        "cycles_per_iteration_net": cell["cycles_per_iteration_net"],
                     }
                 )
     feet = footprints(bvm20)
@@ -203,7 +217,9 @@ def compare(
         found.append((f"{interpreter} build", build))
     if images is not None:
         images += found
-    problems += analyze.image_problems(found, vary, allow_unknown)
+    problems += analyze.image_problems(
+        found, vary, allow_unknown, board="pico" if "pico" in boards else None
+    )
     if len(boards) > 1:
         problems.append(
             f"the cells come from different boards: {sorted(map(str, boards))}"
@@ -218,35 +234,44 @@ def compare(
         )
         for r in rows:
             if r["workload"] == wl:
-                ok = native and native["region_us"] and r["region_us"]
-                r["x_native"] = (
-                    r["region_us"]["median"] / native["region_us"]["median"]
-                    if ok
-                    else None
-                )
+                for name, key in (
+                    ("x_native_net", "cycles_per_iteration_net"),
+                    ("x_native", "cycles_per_iteration"),
+                ):
+                    ok = native and native[key] and r[key]
+                    r[name] = (
+                        r[key]["median"] / native[key]["median"]
+                        if ok and native[key]["median"]
+                        else None
+                    )
     return rows, problems
 
 
 def table(rows) -> str:
     out = [
-        "| Workload | Mode | Matched | Cycles per iteration: median [IQR] "
-        "| Effect region, µs: median [IQR] | Gap, cycles | × ejected |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Workload | Mode | Matched | Cycles per iteration, net: median [IQR] "
+        "| Cycles per iteration, gross | Effect region, µs: median [IQR] "
+        "| Gap, cycles | × ejected, net | × ejected, gross |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
+
+    def cycles(s: dict) -> str:
+        return f"{s['median']:,.0f} [{s['q1']:,.0f}–{s['q3']:,.0f}]" if s else "–"
+
+    def times(value: float | None) -> str:
+        return f"{value:.2f}" if value is not None else "–"
+
     for r in rows:
         reg, gap = r["region_us"], r["gap_cycles"]
-        per = r["cycles_per_iteration"]
         region = (
             f"{reg['median']:.1f} [{reg['q1']:.1f}–{reg['q3']:.1f}]" if reg else "–"
         )
-        cycles = (
-            f"{per['median']:,.0f} [{per['q1']:,.0f}–{per['q3']:,.0f}]" if per else "–"
-        )
         gaps = f"{gap['median']:.0f}" if gap else "–"
-        ratio = f"{r['x_native']:.2f}" if r.get("x_native") is not None else "–"
         out.append(
             f"| {r['workload']} | {r['mode']} | {r['match']}/{r['requested']} "
-            f"| {cycles} | {region} | {gaps} | {ratio} |"
+            f"| {cycles(r['cycles_per_iteration_net'])} "
+            f"| {cycles(r['cycles_per_iteration'])} | {region} | {gaps} "
+            f"| {times(r.get('x_native_net'))} | {times(r.get('x_native'))} |"
         )
     return "\n".join(out) + "\n"
 

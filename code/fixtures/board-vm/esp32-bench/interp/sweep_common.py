@@ -46,6 +46,9 @@ ESPRUINO_OPT = {"espruino": "Og", "espruino_o2": "O2"}
 
 # What a build's footprint.txt must say before a run of it starts.
 BUILD_KEYS = ("engine", "opt_flags", "idf_version", "flash_hz", "flash_mode")
+# Kept too when an image has them (Pico images); analyze.py requires them
+# there.
+OPTIONAL_BUILD_KEYS = ("flash_boot2", "flash_boot2_sha256")
 
 
 def read_build(image: Path) -> dict[str, str]:
@@ -55,7 +58,7 @@ def read_build(image: Path) -> dict[str, str]:
     build = {}
     for line in (image / "footprint.txt").read_text().splitlines():
         key, eq, value = line.partition("=")
-        if eq and key in BUILD_KEYS:
+        if eq and key in BUILD_KEYS + OPTIONAL_BUILD_KEYS:
             build[key] = value
     missing = [k for k in BUILD_KEYS if not build.get(k)]
     if missing:

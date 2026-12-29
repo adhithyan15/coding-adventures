@@ -110,6 +110,8 @@ def speed(runs: list[dict]) -> list[str]:
     md = [
         "## Median effect region relative to native",
         "",
+        "Gross: in-hook time included, which pulls each ratio toward 1.",
+        "",
         "| Board | Workload | live/native | embedded/native | native/handwritten |",
         "| --- | --- | --- | --- | --- |",
     ]
@@ -288,8 +290,15 @@ def comparison_problems(
             for image in r["images"]
         ]
         problems += analyze.image_problems(
-            images, vary | {"extra_features"}, allow_unknown
+            images, vary | {"extra_features"}, allow_unknown, board=board
         )
+    for r in runs:
+        problems += [
+            f"{r['run'].name}: {why}"
+            for why in analyze.flash_readback_problems(
+                list(r["by"].values()), r["footprint"]
+            )
+        ]
     return problems
 
 

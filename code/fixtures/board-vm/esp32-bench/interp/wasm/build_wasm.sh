@@ -395,6 +395,21 @@ fi
         done
         echo "$key=$value"
     done
+    # A Pico image also names its second boot stage and that stage's hash.
+    if [[ "$board" == pico ]]; then
+        for key in flash_boot2 flash_boot2_sha256; do
+            value=""
+            for wl in toggle mix pulse; do
+                one=$(sed -n "s/^$key=//p" "$out/$wl/image/footprint.txt")
+                if [[ -z "$one" || ( -n "$value" && "$one" != "$value" ) ]]; then
+                    echo "build_wasm.sh: the images do not agree on $key" >&2
+                    exit 1
+                fi
+                value=$one
+            done
+            echo "$key=$value"
+        done
+    fi
 } > "$out/footprint.txt"
 
 # ----- What a replicator needs, for record_env.sh -----------------------------

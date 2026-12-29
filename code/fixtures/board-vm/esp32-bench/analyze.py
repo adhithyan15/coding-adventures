@@ -210,14 +210,19 @@ def value_mismatch(field: str, labelled: list[tuple[str, str]]) -> str | None:
 
 
 # The fields a comparison may declare as its variable.
-VARIABLES = ("extra_features", "flash_hz", "flash_mode")
+VARIABLES = ("extra_features", "flash_hz", "flash_mode", "flash_boot2_sha256")
 FLASH_FIELDS = ("flash_hz", "flash_mode")
 ALLOW_UNKNOWN = "--allow-unknown-flash-hz"
 
 
 def flash_value_ok(field: str, value: str) -> bool:
-    """Board-sent text: a flash_hz is "unknown" or a clock in Hz that is not
-    zero; a flash_mode is a short lower-case word ("qio", "dio", "unknown")."""
+    """Board-sent text: a flash_hz is "unknown", "n/a" or a clock in Hz that
+    is not zero; a flash_mode is "n/a" or a short word ("qio", "unknown").
+
+    "n/a" says the board has no such setting (code in internal flash). It
+    equals "n/a" and nothing else, and needs no flag."""
+    if value == "n/a":
+        return True
     if field == "flash_hz":
         return value == "unknown" or (is_number(value) and int(value) > 0)
     return 0 < len(value) <= 8 and value.isascii() and value.isalnum()
@@ -227,6 +232,7 @@ def image_problems(
     images: list[tuple[str, dict]],
     vary: frozenset = frozenset(),
     allow_unknown: bool = False,
+    board: str | None = None,
 ) -> list[str]:
     """Everything that keeps a set of images from being compared.
 
@@ -265,6 +271,45 @@ def image_problems(
                 f"{field}=unknown ({', '.join(unknown)}): pass {ALLOW_UNKNOWN} "
                 "to compare unknown with unknown"
             )
+    return problems + boot2_problems(images, vary, board)
+
+
+def boot2_problems(
+    images: list[tuple[str, dict]], vary: frozenset, board: str | None
+) -> list[str]:
+    """RP2040 images must boot with the same second stage: it sets how flash
+    is read. Build records carry its hash; boot lines cannot (they are the
+    records with a CPU clock). On a Pico every build record must have one."""
+    builds_ = [
+        (w, r) for w, r in images if "cpu_hz" not in r and "cpu_mhz" not in r
+    ]
+    have = [
+        (w, r["flash_boot2_sha256"]) for w, r in builds_ if "flash_boot2_sha256" in r
+    ]
+    problems = []
+    missing = sorted(
+        {
+            w
+            for w, r in builds_
+            if "flash_boot2_sha256" not in r
+            and (board == "pico" or "flash_boot2" in r)
+        }
+    )
+    if missing:
+        problems.append(
+            f"no flash_boot2_sha256 recorded ({', '.join(missing)}); not comparable"
+        )
+    bad = sorted(
+        {w for w, v in have if len(v) != 64 or v.strip("0123456789abcdef")}
+    )
+    if bad:
+        problems.append(
+            f"unreadable flash_boot2_sha256 ({', '.join(bad)}); not comparable"
+        )
+    if "flash_boot2_sha256" not in vary:
+        mismatch = value_mismatch("flash_boot2_sha256", have)
+        if mismatch:
+            problems.append(mismatch)
     return problems
 
 
@@ -281,6 +326,9 @@ def variable_note(
             continue
         by: dict[str, set[str]] = {}
         for what, record in images:
+            # Only build records have a boot stage's hash to name.
+            if field == "flash_boot2_sha256" and field not in record:
+                continue
             value = (
                 extra_features(record)
                 if field == "extra_features"
@@ -355,23 +403,33 @@ def footprint_key(mode: str, wl: str) -> str:
     return "live" if mode == "live" else f"{mode}-{wl}"
 
 
+def readback_problems(what: str, built: dict, boots: list) -> list[str]:
+    """Where a board read back something else than its build record says."""
+    problems = [
+        f"{what}: the image was built with {field}={built[field]} but the board "
+        f"reads {boot[field]}"
+        for field in FLASH_FIELDS
+        for boot in boots
+        if field in built and field in boot and built[field] != boot[field]
+    ]
+    return sorted(set(problems), key=problems.index)
+
+
 def flash_readback_problems(cells: list, feet: dict) -> list[str]:
     """Where a board's readback is not what its image was built for. Checked
-    image by image, so it holds even when flash_hz is the declared variable."""
+    image by image, so it holds even when flash_hz is the declared variable.
+    A cell whose image left no footprint is refused: nothing says what it was
+    built with. (A field missing on either side is image_problems'.)"""
     problems = []
     for c in cells:
-        foot = feet.get(footprint_key(c["mode"], c["workload"]))
-        if foot is None:
+        what = f"{c['mode']} {c['workload']}"
+        key = footprint_key(c["mode"], c["workload"])
+        if key not in feet:
+            problems.append(f"{what}: no footprint ({key}); not comparable")
             continue
-        for field in FLASH_FIELDS:
-            for boot in c["boots"]:
-                built, read = foot.get(field), boot.get(field)
-                if built is not None and read is not None and built != read:
-                    problems.append(
-                        f"{c['mode']} {c['workload']}: the image was built with "
-                        f"{field}={built} but the board reads {read}"
-                    )
-    return sorted(set(problems), key=problems.index)
+        boots = c.get("boots") or [c.get("boot", {})]
+        problems += readback_problems(what, feet[key], boots)
+    return problems
 
 
 def analyse_cell(
@@ -466,6 +524,7 @@ TEXT_KEYS = (
     "opt_flags",
     "flash_clkdiv",
     "flash_boot2",
+    "flash_boot2_sha256",
     "idf_version",
     "flash_hz",
     "flash_mode",
@@ -572,7 +631,13 @@ def run_problems(
             problems.append(
                 f"built from a tree with {dirty} uncommitted file(s): {files}"
             )
-    problems += image_problems(run_images(cells, feet), vary, allow_unknown)
+    boards = {b.get("board") for c in cells for b in c["boots"]}
+    problems += image_problems(
+        run_images(cells, feet),
+        vary,
+        allow_unknown,
+        board="pico" if "pico" in boards else None,
+    )
     problems += flash_readback_problems(cells, feet or {})
     have = {(c["mode"], c["workload"]): c for c in cells}
     for m in MODES:
