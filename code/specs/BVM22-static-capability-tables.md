@@ -367,6 +367,19 @@ silently drop the handle a flagged module was written to receive.
 This is a fix to current code, independent of the feature set, and is
 migration step 1.
 
+**Found while implementing step 1: a flagged module never starts on a live
+device.** `PROGRAM_BEGIN` releases everything and empties the stack, so after
+an upload the stack is at depth 0. A module flagged
+`FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES` needs depth 1, which only an
+earlier run of the same loaded module could leave, and that run would itself
+have needed depth 1. So the device refuses every `RUN` of a flagged module
+with `InvalidProgram`. Before the rule it ran on an empty stack and underflowed
+where it used the handle it was promised, so nothing that worked is lost. The
+flag is still meaningful to a `Runtime` used directly (an embedded image, a
+test) that runs two modules in turn. Giving a live session a way to hand a
+handle across an upload is a protocol change, and is left to a later
+specification.
+
 **Preconditions for ever removing the run-time stack depth checks.** All of
 them, each with its own test, and with array accesses still bounds-checked or
 proven in bounds:

@@ -615,6 +615,9 @@ impl BoardError {
                 | RuntimeErrorKind::InvalidPin
                 | RuntimeErrorKind::ByteBufferTooLarge
                 | RuntimeErrorKind::UnsupportedMode => ERROR_INVALID_PROGRAM,
+                // A run refused before it started because the stack is not at
+                // the module's entry depth (BVM22, "Run entry state").
+                RuntimeErrorKind::EntryDepthMismatch => ERROR_INVALID_PROGRAM,
                 RuntimeErrorKind::BoardFault => ERROR_BOARD_FAULT,
             },
         }
@@ -637,6 +640,7 @@ impl BoardError {
                 | RuntimeErrorKind::InvalidPin
                 | RuntimeErrorKind::ByteBufferTooLarge
                 | RuntimeErrorKind::UnsupportedMode => "runtime rejected program",
+                RuntimeErrorKind::EntryDepthMismatch => "invalid program",
                 RuntimeErrorKind::InvalidBytecode | RuntimeErrorKind::ValidationFailed => {
                     "invalid bytecode"
                 }

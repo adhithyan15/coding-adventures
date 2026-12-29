@@ -2226,7 +2226,7 @@ where
                 &mut RunCursor::new(),
                 run.instruction_budget,
             )
-            .map_err(BoardFault::Runtime)?;
+            .map_err(BoardFault::from_runtime)?;
         write_run_report_response(
             BackgroundRunReport::from_runtime(
                 run.program_id,
@@ -2358,7 +2358,7 @@ where
                 &mut background.cursor,
                 instruction_budget,
             )
-            .map_err(BoardFault::Runtime)?;
+            .map_err(BoardFault::from_runtime)?;
         let report = BackgroundRunReport::from_background(
             background.program_id,
             report,
@@ -2875,6 +2875,20 @@ impl From<ProtocolError> for BoardFault {
 }
 
 impl BoardFault {
+    /// How a run's runtime error reaches the host.
+    ///
+    /// A run the runtime refused to *start* because the operand stack is not
+    /// at the module's entry depth (BVM22, "Run entry state") is the host's
+    /// mistake in sequencing runs, not a fault in the program: it is
+    /// `InvalidProgram`, with no bytecode offset, and nothing ran. Every other
+    /// runtime error is a fault of the run and keeps its offset.
+    fn from_runtime(error: RuntimeError) -> Self {
+        match error.kind {
+            board_vm_runtime::RuntimeErrorKind::EntryDepthMismatch => Self::InvalidProgram,
+            _ => Self::Runtime(error),
+        }
+    }
+
     fn code(self) -> u16 {
         match self {
             Self::Protocol(ProtocolError::BadCrc) => ERROR_BAD_CRC,

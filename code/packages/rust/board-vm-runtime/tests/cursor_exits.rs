@@ -87,17 +87,13 @@ struct Exit {
 }
 
 /// Run `code` once from `cursor` with `budget`, then report the stack depth
-/// the slice left by running a lone `HALT` from a fresh cursor (a fresh run
-/// clears locals but not the stack).
+/// the slice left.
 fn slice(vm: &mut Vm, code: &[u8], cursor: &mut RunCursor, budget: u32) -> Exit {
     let ended = match vm.run_code_slice(code, cursor, budget) {
         Ok(report) => Ok(report.status),
         Err(error) => Err((error.kind, error.ip)),
     };
-    let depth = vm
-        .run_code_slice(&assemble(&[Op::Halt]), &mut RunCursor::new(), 1)
-        .expect("a lone HALT runs")
-        .stack_depth;
+    let depth = vm.stack_depth() as u8;
     Exit {
         ended,
         ip: cursor.ip,

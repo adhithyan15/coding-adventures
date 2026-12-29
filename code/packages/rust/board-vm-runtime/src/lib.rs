@@ -14,7 +14,7 @@ use board_vm_ir::{
     CAP_NETWORK_WIFI_STATUS, CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN,
     CAP_SPI_TRANSFER, CAP_STORAGE_READ, CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_NOW_MS,
     CAP_TIME_SLEEP_MS, CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE,
-    CAP_WATCHDOG_KICK, MAX_BYTE_BUFFER_LEN, MAX_LOCALS,
+    CAP_WATCHDOG_KICK, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, MAX_BYTE_BUFFER_LEN, MAX_LOCALS,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -415,6 +415,10 @@ pub enum RuntimeErrorKind {
     UnsupportedMode,
     BoardFault,
     ByteBufferTooLarge,
+    /// A new run was asked to start on an operand stack whose depth is not
+    /// the one the validator assumed (see [`entry_depth`]). Nothing ran and
+    /// nothing changed; `ip` is 0. The device answers `InvalidProgram`.
+    EntryDepthMismatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -599,6 +603,12 @@ where
         &mut self.hal
     }
 
+    /// How many values are on the operand stack now. A new run starts only
+    /// when this equals the module's entry depth (see [`Self::run_module`]).
+    pub fn stack_depth(&self) -> usize {
+        self.stack_len
+    }
+
     /// Reset interpreter state and release every owned closable HAL resource.
     /// If any close fails, the first error is returned, failed tokens remain
     /// available for a later retry, and execution stays quarantined until a
@@ -660,33 +670,23 @@ where
         }
     }
 
+    /// Run `module` from its first instruction to the end of its budget.
     pub fn run_module(
         &mut self,
         module: &Module<'_>,
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
-        self.ensure_cleanup_complete()?;
-        validate(module, self.hal.capabilities(), MAX_STACK as u8).map_err(|_| RuntimeError {
-            ip: 0,
-            kind: RuntimeErrorKind::ValidationFailed,
-        })?;
-        let mut cursor = RunCursor::new();
-        self.run_code_slice_with_const_pool(
-            module.code,
-            module.const_pool,
-            &mut cursor,
-            instruction_budget,
-        )
+        self.run_module_slice(module, &mut RunCursor::new(), instruction_budget)
     }
 
+    /// Run bare `code` (no module container, so no flags and no constant
+    /// pool) from its first instruction. Its entry depth is 0.
     pub fn run_code(
         &mut self,
         code: &[u8],
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
-        self.ensure_cleanup_complete()?;
-        let mut cursor = RunCursor::new();
-        self.run_code_slice(code, &mut cursor, instruction_budget)
+        self.run_code_slice(code, &mut RunCursor::new(), instruction_budget)
     }
 
     pub fn run_module_slice(
@@ -700,9 +700,10 @@ where
             ip: 0,
             kind: RuntimeErrorKind::ValidationFailed,
         })?;
-        self.run_code_slice_with_const_pool(
+        self.start(
             module.code,
             module.const_pool,
+            entry_depth(module),
             cursor,
             instruction_budget,
         )
@@ -736,9 +737,10 @@ where
             return self.run_module_slice(module, cursor, instruction_budget);
         }
         self.ensure_cleanup_complete()?;
-        self.run_code_slice_with_const_pool(
+        self.start(
             module.code,
             module.const_pool,
+            entry_depth(module),
             cursor,
             instruction_budget,
         )
@@ -751,7 +753,62 @@ where
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
         self.ensure_cleanup_complete()?;
-        self.run_code_slice_with_const_pool(code, &[], cursor, instruction_budget)
+        self.start(code, &[], 0, cursor, instruction_budget)
+    }
+
+    /// The common entry of every run: check where a new run starts, then hand
+    /// over to the interpreter.
+    ///
+    /// ## The entry-depth rule (BVM22, "Run entry state")
+    ///
+    /// `validate` proves its stack bounds assuming the run begins with the
+    /// operand stack at the module's *entry depth*: 0, or 1 for a module that
+    /// requests persistent handles (it is written to receive one handle left
+    /// by an earlier run). Nothing made that assumption true before this
+    /// check. A fresh run cleared the locals but not the stack, so a run
+    /// after one that left values began deeper than the validator assumed,
+    /// and a flagged module on an empty stack began shallower:
+    ///
+    /// ```text
+    ///   run 1: PUSH 1; PUSH 2; HALT          leaves depth 2
+    ///   run 2: (validated from depth 0)      starts at depth 2: the
+    ///                                        validator's bound is now false
+    /// ```
+    ///
+    /// The interpreter's own push and pop checks still stopped any overflow
+    /// or underflow, so this was never a memory-safety hole; but the
+    /// validator's guarantee was false, and a run could fault after it had
+    /// already driven pins.
+    ///
+    /// | cursor               | stack depth          | result                     |
+    /// |----------------------|----------------------|----------------------------|
+    /// | fresh (ip 0, 0 run)  | equals entry depth   | runs                       |
+    /// | fresh                | anything else        | `EntryDepthMismatch`, ip 0 |
+    /// | resumed (anything)   | not checked          | runs on from the cursor    |
+    ///
+    /// The refusal changes nothing: it comes before the interpreter, and the
+    /// runtime does not clear the stack itself, because that would silently
+    /// drop the handle a flagged module was written to receive. The host
+    /// recovers with `RESET_VM` or the reset flag.
+    ///
+    /// A cursor that paused before executing anything (a budget of 0) is
+    /// indistinguishable from a fresh one and is checked again. That is
+    /// harmless: nothing has touched the stack since the first check passed.
+    fn start(
+        &mut self,
+        code: &[u8],
+        const_pool: &[u8],
+        entry_depth: usize,
+        cursor: &mut RunCursor,
+        instruction_budget: u32,
+    ) -> Result<RunReport, RuntimeError> {
+        if is_fresh(cursor) && self.stack_len != entry_depth {
+            return Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::EntryDepthMismatch,
+            });
+        }
+        self.run_code_slice_with_const_pool(code, const_pool, cursor, instruction_budget)
     }
 
     // The loop keeps the instruction pointer and the budget meter in
@@ -790,7 +847,7 @@ where
     ) -> Result<RunReport, RuntimeError> {
         // A cursor that has executed nothing is a fresh run: give it clean
         // locals so a value left by a previous program can never leak in.
-        if cursor.ip == 0 && cursor.instructions_executed == 0 {
+        if is_fresh(cursor) {
             self.clear_locals();
         }
         let mut ip = cursor.ip;
@@ -2668,6 +2725,19 @@ fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
     next_ip.checked_add_signed(offset as isize)
 }
 
+/// The operand-stack depth a new run of `module` starts at, as `validate`
+/// assumes it: 1 for a module that requests persistent handles (it receives
+/// one handle left by an earlier run), 0 for every other module.
+fn entry_depth(module: &Module<'_>) -> usize {
+    usize::from(module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0)
+}
+
+/// A cursor that has executed nothing: the start of a new run, not a resume.
+#[inline(always)]
+fn is_fresh(cursor: &RunCursor) -> bool {
+    cursor.ip == 0 && cursor.instructions_executed == 0
+}
+
 fn hal_error_kind(error: HalError) -> RuntimeErrorKind {
     match error {
         HalError::InvalidPin => RuntimeErrorKind::InvalidPin,
@@ -3234,6 +3304,27 @@ mod tests {
         for (index, bytes) in runtime.local_bytes.iter().enumerate() {
             assert_eq!(*bytes, ByteBuffer::empty(), "local side table {index}");
         }
+    }
+
+    /// Run `code` as the second half of a two-run program: a module flagged
+    /// `FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES`, whose entry depth is 1, so
+    /// it starts on the handle an earlier run left on the stack. A bare
+    /// `run_code` would be refused: its entry depth is 0 (BVM22, "Run entry
+    /// state").
+    fn run_receiving<const S: usize, const H: usize>(
+        runtime: &mut Runtime<FakeHal, S, H>,
+        code: &[u8],
+        budget: u32,
+    ) -> Result<RunReport, RuntimeError> {
+        runtime.run_module(
+            &Module {
+                flags: board_vm_ir::FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
+                max_stack: S as u8,
+                code,
+                const_pool: &[],
+            },
+            budget,
+        )
     }
 
     fn run_u32(code: &[u8]) -> Result<RunReport, RuntimeError> {
@@ -4417,7 +4508,7 @@ mod tests {
         let write = [0x20, 0x12, 0xa5, 0x40, CAP_UART_WRITE as u8];
 
         runtime.run_code(&open, 10).unwrap();
-        let report = runtime.run_code(&write, 10).unwrap();
+        let report = run_receiving(&mut runtime, &write, 10).unwrap();
 
         assert_eq!(report.status, RunStatus::Halted);
         assert_eq!(report.open_handles, 1);
@@ -4434,7 +4525,7 @@ mod tests {
         let read = [0x20, 0x40, CAP_UART_READ as u8, 0x50];
 
         runtime.run_code(&open, 10).unwrap();
-        let report = runtime.run_code(&read, 10).unwrap();
+        let report = run_receiving(&mut runtime, &read, 10).unwrap();
 
         assert_eq!(report.status, RunStatus::Halted);
         assert_eq!(report.return_value, Value::U8(0x5a));
@@ -4471,7 +4562,7 @@ mod tests {
         let write = [0x20, 0x12, 0xa5, 0x40, CAP_CAN_WRITE as u8];
 
         runtime.run_code(&open, 10).unwrap();
-        let report = runtime.run_code(&write, 10).unwrap();
+        let report = run_receiving(&mut runtime, &write, 10).unwrap();
 
         assert_eq!(report.status, RunStatus::Halted);
         assert_eq!(report.open_handles, 1);
@@ -4488,7 +4579,7 @@ mod tests {
         let read = [0x20, 0x40, CAP_CAN_READ as u8, 0x50];
 
         runtime.run_code(&open, 10).unwrap();
-        let report = runtime.run_code(&read, 10).unwrap();
+        let report = run_receiving(&mut runtime, &read, 10).unwrap();
 
         assert_eq!(report.status, RunStatus::Halted);
         assert_eq!(report.return_value, Value::U8(0x5a));
@@ -5188,7 +5279,7 @@ mod tests {
         let write = [0x20, 0x12, 0x3c, 0x12, 0xa5, 0x40, CAP_I2C_WRITE_U8 as u8];
 
         runtime.run_code(&open, 10).unwrap();
-        let report = runtime.run_code(&write, 10).unwrap();
+        let report = run_receiving(&mut runtime, &write, 10).unwrap();
 
         assert_eq!(report.status, RunStatus::Halted);
         assert_eq!(report.open_handles, 1);
@@ -5205,7 +5296,7 @@ mod tests {
         let read = [0x20, 0x12, 0x3c, 0x40, CAP_I2C_READ_U8 as u8, 0x50];
 
         runtime.run_code(&open, 10).unwrap();
-        let report = runtime.run_code(&read, 10).unwrap();
+        let report = run_receiving(&mut runtime, &read, 10).unwrap();
 
         assert_eq!(report.status, RunStatus::Halted);
         assert_eq!(report.return_value, Value::U8(0x5a));
@@ -5262,7 +5353,7 @@ mod tests {
         let read = [0x20, 0x12, 0x3c, 0x12, 0x03, 0x40, CAP_I2C_READ as u8, 0x50];
 
         runtime.run_code(&open, 10).unwrap();
-        let report = runtime.run_code(&read, 10).unwrap();
+        let report = run_receiving(&mut runtime, &read, 10).unwrap();
 
         assert_eq!(report.status, RunStatus::Halted);
         assert_eq!(report.open_handles, 1);

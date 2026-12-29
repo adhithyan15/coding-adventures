@@ -306,9 +306,22 @@ fn public_run_code_revokes_stale_alias_before_hal_close_after_generation_wrap() 
         );
     }
 
-    runtime
+    // The faulted run left two handles on the stack, so a new run (entry
+    // depth 0) is refused before it executes anything (BVM22, "Run entry
+    // state"); RESET_VM is how the host recovers, and it closes the new
+    // generation-1 resource exactly once.
+    let refused = runtime
         .run_code(&[0x40, CAP_GPIO_CLOSE as u8], 16)
-        .expect("the new generation-1 handle remains usable after stale refusal");
+        .unwrap_err();
+    assert_eq!(refused.kind, RuntimeErrorKind::EntryDepthMismatch);
+    assert_eq!(
+        runtime.hal().live_tokens,
+        vec![256],
+        "a refused run changes nothing"
+    );
+    runtime
+        .reset_vm()
+        .expect("the new generation-1 handle is released");
     assert!(runtime.hal().live_tokens.is_empty());
     let close_attempts: Vec<u32> = runtime
         .hal()
@@ -345,11 +358,18 @@ fn public_run_code_preserves_alias_and_unrelated_handle_after_failed_hal_close()
     assert_eq!(error.kind, RuntimeErrorKind::ResourceBusy);
     assert_eq!(runtime.hal().live_tokens, vec![1, 2]);
 
-    // The failed close left both the remaining alias and unrelated handle
-    // usable. Close each through the public bytecode path after retry.
+    // The failed close left both the remaining alias and the unrelated
+    // handle owned. A new run is refused, since the stack is not at its entry
+    // depth (BVM22, "Run entry state"), and RESET_VM releases both, each once.
     let retry = [0x22, 0x40, CAP_GPIO_CLOSE as u8, 0x40, CAP_GPIO_CLOSE as u8];
-    let report = runtime.run_code(&retry, 16).unwrap();
-    assert_eq!(report.status, RunStatus::Halted);
+    let refused = runtime.run_code(&retry, 16).unwrap_err();
+    assert_eq!(refused.kind, RuntimeErrorKind::EntryDepthMismatch);
+    assert_eq!(
+        runtime.hal().live_tokens,
+        vec![1, 2],
+        "a refused run changes nothing"
+    );
+    runtime.reset_vm().expect("both handles are released");
     assert!(runtime.hal().live_tokens.is_empty());
     assert_eq!(
         runtime.hal().events,
