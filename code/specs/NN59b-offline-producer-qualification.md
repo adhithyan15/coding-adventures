@@ -503,6 +503,18 @@ source/context/plan binding or claim a complete installed-source snapshot. Its
 local controls use three opaque synthetic files, checking ordinary positive
 inputs, an equal-size bound and an over-limit refusal before the inert probe.
 
+After the inert probe returns a runtime record that passes the existing runtime
+label, ABI and platform pin checks, but before constructing the installed CLI
+test case, read the same three selected input paths again through the same
+4096-byte bounded regular-file reader. Require the ordered names, byte lengths
+and SHA-256 digests to equal the pre-probe snapshot. A mismatch fails closed
+before a case, plan or capture callback can escape. A test-only case factory
+boundary may observe this gate using opaque temporary inputs and an inert probe;
+that boundary does not execute the selected interpreter or enter case setup.
+This post-probe gate covers selected input consistency only. It does not bind
+source, context or the completed plan, and does not establish the later
+pre-return cleanup guarantee.
+
 The test controller must derive the runtime record from the selected executable.
 The controller host must be Linux; an unsupported host refuses before creating
 the probe process, while pure installed-plan preflight remains available. On a
