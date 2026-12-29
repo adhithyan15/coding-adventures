@@ -1,4 +1,4 @@
-### Added — native row headers for numbered tables
+### Added â€” native row headers for numbered tables
 
 Recognize paired semantic corner and row-header prefixes without shifting data
 coordinates. Emit native table/header/cell peers with row-header associations,

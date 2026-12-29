@@ -1,0 +1,1 @@
+- Fixed the supply-chain walker on Windows: it split `CARGO_MANIFEST_DIR` at `/` only, so the first `..` threw the whole directory away and no manifest was found. The directory is now respelled with `/`, and a control pins the Windows case on every host.

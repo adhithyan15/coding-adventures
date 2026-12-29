@@ -89,10 +89,12 @@ ALLOWLIST = ROOT / "code/scripts/config/release-third-party-actions.json"
 
 FIRST_PARTY_OWNERS = {"actions", "github"}
 #: Removed on purpose; never re-listable, and refused in every workflow.
-#: softprops is replaced by publish_github_release.py, the other two by the
-#: local ``.github/actions/setup-uv`` and ``.github/actions/setup-chrome``.
+#: softprops is replaced by publish_github_release.py, peaceiris by
+#: deploy_gh_pages.py, and the other two by the local
+#: ``.github/actions/setup-uv`` and ``.github/actions/setup-chrome``.
 FORBIDDEN = {
     "softprops/action-gh-release",
+    "peaceiris/actions-gh-pages",
     "astral-sh/setup-uv",
     "browser-actions/setup-chrome",
 }

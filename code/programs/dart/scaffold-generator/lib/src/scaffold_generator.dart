@@ -488,10 +488,15 @@ List<ScaffoldFile> generateCommonFiles({
       ..writeln(directDependencies.join(', '));
   }
 
+  // The changelog is sharded from the first commit: the preamble in _meta.md
+  // and one file per entry (CI-S20). The heading carries no date, so the
+  // shard name (rank, slug, SHA-256 of the heading) is a constant.
+  const changelogMeta = '# Changelog\n\n'
+      'All notable changes to this package will be documented in this file.\n';
   final changelog = StringBuffer()
-    ..writeln('# Changelog')
+    ..writeln('## [0.1.0]')
     ..writeln()
-    ..writeln('## [0.1.0] - ${todayIso()}')
+    ..writeln('Released ${todayIso()}.')
     ..writeln()
     ..writeln('### Added')
     ..writeln()
@@ -507,7 +512,11 @@ List<ScaffoldFile> generateCommonFiles({
       content: '${readme.toString().trimRight()}\n',
     ),
     ScaffoldFile(
-      relativePath: 'CHANGELOG.md',
+      relativePath: 'CHANGELOG.d/_meta.md',
+      content: '$changelogMeta\n',
+    ),
+    ScaffoldFile(
+      relativePath: 'CHANGELOG.d/00010-0-1-0-3ba7e5b6.md',
       content: '${changelog.toString().trimRight()}\n',
     ),
     ScaffoldFile(

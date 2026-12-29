@@ -1,0 +1,17 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/ingot4-isa-conformance",
+  "source_digest": "36d248dce46f40534071cda67f889ab4c42914b9a0aadcddd6a3fe541ca2383b",
+  "manifest_digest": "453bbe2dc832d2323409050db0949a652c9eaca94a4a1588efa99310e63cd550",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "load_vectors",
+      "signature": "pub fn load_vectors() -> Result<Vec<vector::Vector>, vector::ParseError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
