@@ -579,9 +579,9 @@ measurements:
 | The VM stack at 4,096 instead of 2,048 ([4.5](#w0-baseline-measured-2026-12-28)) | | | +2,048 |
 | Staging, one slot, the record and the run state (the table above: 172), less what they replace, which W0 did not size separately | at most +172 | at most +172 | at most +172 |
 | A second arena's worth, if W15 adopts it | +8,192 | +8,192 | +0 |
-| Expected, by arithmetic | at most 48,296 | at most 36,376 | at most 23,856 |
-| The guard region below the VM stack ([4.5](#w0-baseline-measured-2026-12-28)) | | | +32 |
-| Left of the Uno R4's 32,768 for its 1 KB main stack and the core's heap | | | at least 8,912 |
+| Expected, by arithmetic | at most 48,296 | at most 36,376 | at most 23,824, plus a guard if one is needed |
+| A guard region below the VM stack, only if the stack cannot be placed lowest in RAM ([4.5](#w0-baseline-measured-2026-12-28)) | | | +0, or the largest frame rounded up (W7) |
+| Left of the Uno R4's 32,768 for its 1 KB main stack and the core's heap | | | at least 8,944, less the guard |
 
 W13 records the real figures, for each Uno R4 image (the UART bridge server
 and the SerialUSB server, whose static RAM W0 did not measure), and the
@@ -589,11 +589,11 @@ and the SerialUSB server, whose static RAM W0 did not measure), and the
 qualification table has run. The pass line is numeric:
 
 ```text
-static RAM + 1,024 (main stack) + heap high-water + 1,024 (never used) <= 32,768
+static RAM + main stack (1,024 unless W7 grows it) + heap high-water + 1,024 (never used) <= 32,768
 ```
 
-With the expected 23,856 bytes of static RAM that allows a heap high-water
-of 6,864. An image that does not report its heap high-water does not pass. If BVM25's
+With the expected 23,824 bytes of static RAM that allows a heap high-water
+of 6,896, less any guard and any growth of the main stack. An image that does not report its heap high-water does not pass. If BVM25's
 image is larger than its source, the Uno R4's `M` falls below 4,096 and the
 larger boards' `A` rises; both are decided in W15, with measurements.
 
@@ -1632,7 +1632,7 @@ W0 or W13 measurement with a pass condition in [4.5](#45-per-port-qualification-
 
 | Measure | Why |
 | --- | --- |
-| Stack high-water of `poll` with a slice inside it, on every port; on the Uno R4, of the VM's own 4,096-byte stack and of the 1 KB main stack beside it | the run now nests under the endpoint instead of under a frame handler, and W0 found today's paths already use 1,548 bytes there |
+| Stack high-water of `poll` with a slice inside it, on every port; on the Uno R4, of the VM's own 4,096-byte stack and of the main stack beside it, which now carries every interrupt handler | the run now nests under the endpoint instead of under a frame handler, and W0 found today's paths already use 1,548 bytes there |
 | The longest gap between two housekeeping rounds (a slice, plus `PROGRAM_END` with validation) against each port's watchdog and USB service needs | the loop is the only thing servicing them |
 | Jitter of a pin loop: the distribution of lap times, not the median | a slice turn, and a blocking response write (1.2 ms for a report on the ESP32's UART, 9.6 ms on the Uno R4's bridge, by W0's rates), land inside some laps |
 
@@ -2028,7 +2028,7 @@ Each must make the named test fail.
 | L22 | The length not compared; the CRC not compared; the id alone compared (today's behaviour); the comparison made after the erase; the check never switched on, so the board accepts any value as it does between W2 and W3; a background run discarded before the comparison |
 | L23 | The instruction test removed, so a loop with no sleep on a stopped clock runs to the cap; the limit computed from the lowest measured rate instead of the peak, so straight-line code on a working clock is accused; `>=` in place of `>`; the limit's product computed in 32 bits; the count not reset when the clock moves; the count kept per slice instead of across slices; the count reset at slice entry whether or not the clock moved; a whole slice's instructions charged to a reading taken in the middle of it; the fake clock advancing only on HAL calls, so a compute loop on the virtual board is accused; `executed` not called before the read at check point 3 or before the program's own `time.now_ms`; the TCP server on the host's wall clock with a board's peak; the `min` on the slice's quantum removed, so the faulting instruction depends on `slice_instructions`; the tick left out of the limit |
 | L24 | `since()` computed from the saturating report count; `executed` given the report count; the counted clock taking the counter as a total instead of a wrapping difference; `executed` not called before the program's `time.now_ms` or before the read that ends a run; a second path to `now_ms` beside `read_clock()`; `executed` with a default body, so a fake that forgets it compiles |
-| VM stack guard | The canary not checked after `poll`; checked only when a run ended; one canary word instead of both; `fault_stop` not called before the halt; the board serving another frame after a damaged canary. Each must make the virtual board's deep-recursion test fail |
+| VM stack guard | The handler's one-shot flag removed, so a faulting `fault_stop` is called again; the canary not checked after `poll`; checked only when a run ended; one canary word instead of both; `fault_stop` not called before the halt; the board serving another frame after a damaged canary. Each must make the virtual board's deep-recursion test fail |
 | L18 | The write deadline removed; `poll` returning before the slice on a read error; no delimiter after a partial write |
 | L19 | The idle `max_chunk_bytes` stated while a run exists |
 
@@ -2055,9 +2055,9 @@ everything the board sent kept (BVM20's rules).
 | Slice turn and clock read, cycles | Recorded; `slice_instructions` is set from them (W0 baseline below) |
 | Instructions per second of the fastest program (straight-line `Nop` laps of 100, 1,000 and the longest that fits, and any instruction W13 finds cheaper than `Nop`); the board's clock against the host's | `peak_instructions_per_second` is at least the largest rate seen in any trial; if it is not, the constant is raised before the port is qualified. The deadline allowance is set from the clock comparison. Measured again whenever the dispatch loop changes |
 | A stopped clock, on ports whose clock source can be halted from a test build | A pin loop and a loop of `sleep_ms(1)` both end with `ClockStuck` within the times of 2.2, pins undriven afterwards; with the clock running, 10 minutes of straight-line `Nop` laps never fault |
-| **Stack high-water**, by painting every stack the VM's paths can run on before the first frame and reading it after the whole of this table has run (largest upload and commit, a fault that releases every feature the port has, `STOP`, the deepest waiting call, interrupts enabled throughout). On the Uno R4: the VM's own stack of `vm_stack_bytes` **and** the 1 KB main stack | Every painted stack: the painted high-water **plus the computed interrupt nesting** (104 bytes and the largest handler frame for each priority level in use) is at most 75% of the stack, and the canary is intact. On the Uno R4, at most 3,072 of 4,096. A stack that was not painted, a figure the image does not report, or a path of this table that was not run before the reading, is a failure, not a pass. `vm_stack_bytes` may be lowered only to a size at which this row still passes |
+| **Stack high-water**, by painting every stack the VM's paths can run on before the first frame and reading it after the whole of this table has run (largest upload and commit, a fault that releases every feature the port has, `STOP`, the deepest waiting call, interrupts enabled throughout). On the Uno R4: the VM's own stack of `vm_stack_bytes` **and** the 1 KB main stack | Every painted stack: the painted high-water **plus the computed interrupt allowance** (on a VM stack entered through the process stack pointer, one 104-byte frame; on the stack that carries the handlers, each priority level's largest handler frame and a 104-byte frame for the level it preempts) is at most 75% of the stack, and the canary is intact. On the Uno R4, at most 3,072 of 4,096. A stack that was not painted, a figure the image does not report, or a path of this table that was not run before the reading, is a failure, not a pass. `vm_stack_bytes` may be lowered only to a size at which this row still passes |
 | A pin loop that ends at its instruction budget, and one that ends at its time budget, each run 64 times in a row without `RESET_VM` | Every run starts and ends the same way; `handles` is 0 after each; the pin is undriven between runs (W0 saw the 17th fail on the base without BVM22 step 1) |
-| **VM stack overflow**, on a port with `vm_stack_bytes > 0`, with a test image whose HAL has a deliberately deep recursion | With the guard region on: the fault is taken at the first write below the stack; `fault_stop` runs; every pin is in its safe state; the board halts and serves nothing; a marker placed in the statics below the guard is unchanged. With the guard region off in a second test image: the canary check after that `poll` calls `fault_stop` and halts. Both, 10 of 10. Also recorded: `_sbrk` allocates under `poll`, the stack-pointer monitor's state, and the trampoline's disassembly showing no prologue |
+| **VM stack overflow**, on a port with `vm_stack_bytes > 0`, with test images whose HAL has (a) a deliberately deep recursion of small frames and (b) one function with a frame larger than any real one (2 KB) called near the bottom of the stack | (a) and (b) both: the fault is taken at the first access outside the stack; the handler runs on the main stack; `fault_stop` runs; every pin is in its safe state; the board halts and serves nothing; a marker placed in the statics nearest the stack is unchanged; the core does not lock up (the halt is the handler's, shown by its marker). (c) With the protection off in a third image: the canary check after that `poll` calls `fault_stop` and halts. (d) With a `fault_stop` that faults: the handler's second entry halts without calling it again. Each 10 of 10. Also recorded: where the linker placed the stack; the guard's size against the largest frame in the stack-usage output, if a guard is used; `_sbrk` allocating under `poll`; the process-stack monitor's state; the trampoline's disassembly showing no prologue; the main stack pointer inside the main stack at every sample |
 | Longest gap between housekeeping rounds, including a `PROGRAM_END` of `max_program_bytes` | Inside the port's watchdog period and USB service need |
 | Lap-time distribution of `toggle` (jitter), and `toggle` / `mix` medians, before and after | Recorded under BVM20; no threshold is set here |
 | `STORE_PROGRAM` on ports that have it | Completes within `store_timeout_ms`; the host does not lose the device |
@@ -2104,60 +2104,98 @@ What this changes or contradicts:
 - **The Uno R4's 1 KB main stack is too small.** The VM's paths used 1,548
   bytes (frames of the bench core and interrupts included). **Decision: the
   Uno R4 live image runs the VM on its own statically allocated stack**,
-  entered the way the bench's `uno_run_on_bench_stack` does it: the main
-  stack pointer is moved to the top of a static array for the call to
-  `endpoint.poll` and restored after, so interrupts taken during a slice
-  land on that stack too. `vm_stack_bytes` is **4,096**. What W7 must
-  establish before that switch is relied on, each recorded with its
-  evidence, none assumed:
+  of `vm_stack_bytes` = **4,096**.
+
+  **The VM runs in thread mode on the process stack pointer; the main stack
+  pointer never leaves the main stack.** The bench moves the main stack
+  pointer itself into its array. That is not good enough for an image that
+  must fail safely: exceptions are then stacked and handled on the very
+  stack that has overflowed, the fault taken for the overflow cannot stack
+  its own frame, the core escalates and can lock up, and the pins stay as
+  the program left them. So instead:
+
+  - the trampoline points the process stack pointer at the top of the VM
+    stack, selects it for thread mode, calls `endpoint.poll`, and selects
+    the main stack pointer again on return. Thread mode stays privileged;
+  - every handler runs on the main stack, whatever state the VM stack is
+    in. When an interrupt or fault preempts the VM, the core pushes one
+    exception frame onto the VM stack and then switches; if that push itself
+    runs off the stack, the resulting fault is still handled on the main
+    stack;
+  - so the fault handler needs no stack surgery, and the question of the
+    main stack pointer's monitor does not arise: that pointer never moves.
+
+  What W7 must establish before the switch is relied on, each recorded with
+  its evidence, none assumed:
 
   - **The switch is a naked trampoline**: a function with no
-    compiler-generated prologue or epilogue (assembly, or `naked`), which
-    saves the old stack pointer in a callee-saved register, sets the new
-    one, calls, and restores. The bench's version is inline assembly inside
-    an ordinary function, which is correct only while the compiler does not
-    address anything relative to the stack pointer around it.
+    compiler-generated prologue or epilogue (assembly, or `naked`), because
+    the active stack pointer changes in the middle of it.
+  - **Nothing else in the core uses the process stack pointer** (no RTOS
+    task switch in this image), and the core's startup leaves thread mode
+    privileged.
   - **`_sbrk` does not compare the heap's end with the stack pointer.**
     Many newlib ports refuse to grow the heap past the current stack
-    pointer. With the stack pointer inside a static array below the heap,
-    that test would make every `malloc` under `poll` fail. If the core's
-    `_sbrk` does this, the image supplies one bounded by the linker's heap
-    limit instead, or shows that nothing under `poll` allocates.
-  - **The RA4M1's stack-pointer monitor tolerates it.** The chip can raise
-    an error when the main stack pointer leaves a configured range. Either
-    the monitor is shown to be off in this core, or the trampoline sets its
-    range to the VM stack on entry and back on exit.
+    pointer. In thread mode that is now a pointer into a static array below
+    the heap, and the test would make every `malloc` under `poll` fail. If
+    the core's `_sbrk` does this, the image supplies one bounded by the
+    linker's heap limit instead, or shows that nothing under `poll`
+    allocates.
+  - **The RA4M1's process-stack monitor**, if the core enables it, is set to
+    the VM stack's range (it is then one more guard); if the core leaves it
+    off, that is recorded. The main-stack monitor is untouched.
   - **Interrupt nesting is computed, not only observed.** Painting sees the
-    nesting that happened to occur. Each exception level stacks a frame of
-    up to 104 bytes with the floating-point context on this core, plus its
-    handler's own frame. The figure the row of 4.5 judges is
+    nesting that happened to occur. An exception frame is up to 104 bytes
+    with the floating-point context on this core.
 
     ```text
-    painted high-water of the non-interrupt paths
-      + sum over the priority levels the image uses of (104 + that level's largest handler frame)
+    VM stack:    painted high-water of the VM's paths + 104
+                 (one frame: the first interrupt to preempt the VM; everything
+                  nested above it is on the main stack)
+    main stack:  painted high-water of what runs on it outside the VM
+                 + sum over the priority levels the image uses of
+                   (that level's largest handler frame + 104 for the level it preempts)
     ```
 
-    with the levels read from the image's vector table and the handler
-    frames from the compiler's stack-usage output. Four levels cost at
-    least 416 bytes before any handler frame. The same sum is added for
-    the 1 KB main stack, where interrupts land while the VM is not running.
+    The levels are read from the image's vector table and the handler
+    frames from the compiler's stack-usage output. The main stack is 1 KB,
+    it now carries every handler, and W0 saw 232 bytes of it used while the
+    VM and the interrupts that preempted it were on the other stack; whether 1 KB is enough for the computed
+    sum is a W7 result, and if it is not the main stack grows and the RAM
+    table of 1.4 changes with it.
 
-  **Overflow is caught, not only measured.** A static stack that overflows
-  writes into whatever the linker placed below it. Two guards, both
-  required on a port that has a memory protection unit, as the RA4M1 does:
+  **Overflow is caught, not only measured.**
 
-  - **A no-access guard region directly below the stack**: the stack array
-    is aligned to 32 bytes and the 32 bytes below it are a memory-protection
-    region with no access, enabled before the first switch. An overflow then
-    faults at the first write below the stack instead of corrupting statics.
-    The fault handler is itself naked: it moves the stack pointer to the top
-    of the main stack before anything else (the faulting stack has no room
-    for an exception frame), calls the port's `fault_stop`, and halts. It
-    does not return to the VM.
-  - **A canary**: two words of a fixed pattern at the stack's lowest
-    addresses, checked by the trampoline after **every** `poll`. If either
-    is damaged the image calls `fault_stop` and halts. It does not serve
-    another frame: by then memory it does not own may have been written.
+  - **The VM stack is the lowest thing in RAM**, if the core's linker script
+    can be made to put it there. A stack grows down, so an overflow of any
+    size, one deep frame included, then leaves RAM and faults at the first
+    access, with no guard to jump over and nothing below to corrupt. This
+    is the preferred arrangement and W7 tries it first.
+  - **Otherwise, a no-access memory-protection region directly below the
+    stack, at least as large as the largest single frame** on any path the
+    VM stack can carry, taken from the compiler's stack-usage output and
+    rounded up to the region sizes the unit allows. A fixed 32 bytes is not
+    a guard: a function whose frame is larger steps over it and writes into
+    the statics beyond without touching it. This is fail-closed: a build in
+    which any function reachable under `poll` has a dynamic or unknown
+    frame (variable-length arrays, `alloca`, a missing stack-usage entry)
+    does not get this arrangement accepted, and the port is not qualified.
+  - **A canary** in either arrangement: two words of a fixed pattern at the
+    stack's lowest addresses, checked by the trampoline after **every**
+    `poll`. If either is damaged the image calls `fault_stop` and halts. It
+    does not serve another frame.
+  - **The fault handler** (memory-management, bus and hard fault) runs on
+    the main stack, sets a one-shot flag, calls the port's `fault_stop`,
+    and halts with interrupts off. It never returns to the VM. **If it is
+    entered with the flag already set**, a second fault happened inside the
+    handler or inside `fault_stop`: it halts at once and calls nothing. In
+    that case the pins may be left as they were, and the specification says
+    so; a port with a hardware watchdog lets it expire there.
+  - **What this does not police.** The memory-protection unit checks the
+    processor's own accesses. A peripheral writing by DMA is not checked,
+    so a DMA transfer aimed at the wrong address can still write anywhere,
+    the guard region included. That is no worse than today, and BVM27 adds
+    no DMA.
 
   A port with its own VM stack and **no** memory protection unit uses the
   canary alone, and its `PORT_LIMITS` documentation says that an overflow on
@@ -2173,7 +2211,8 @@ What this changes or contradicts:
   given depth against a modelled stack of `vm_stack_bytes`; past the limit
   it damages the modelled canary, and the test asserts that `fault_stop`
   ran, that the board served nothing afterwards, and that a fresh board
-  works.
+  works. The virtual board also models the handler's one-shot flag: a
+  `fault_stop` that itself faults halts the board without a second call.
 
   Why 4,096:
 
@@ -2229,7 +2268,7 @@ qualified while one of its rows is open:
 | Production ESP32 and Pico transports (anything but the bench's `Serial` and ring): `rx_buffer_bytes`, `rx_overflow`, `tx_bytes_per_second` | W13, per transport an image ships with |
 | The ESP32 and Pico live images' stack high-water | W13 |
 | The Uno R4 on a 4,096-byte VM stack, with the main stack beside it; its heap high-water | W7 builds it; W13 measures it |
-| The Uno R4's interrupt priority levels in use and each level's largest handler frame | W7, from the vector table and the compiler's stack-usage output; W13 checks the sum |
+| The Uno R4's interrupt priority levels in use and each level's largest handler frame; whether its 1 KB main stack carries every handler; whether its linker script can place the VM stack lowest in RAM; the largest frame under `poll` | W7, from the vector table, the linker map and the compiler's stack-usage output; W13 checks the sums on hardware |
 | The TCP server: turn and `write_deadline_ms` on the reference host (its clock and peak are the modelled board's, 1.8, so there is no host peak to measure) | W7 moves it onto `endpoint.poll`; W13 records it |
 | Chunked upload: time per chunk, time of the largest module, `max_chunk_bytes` of 237 during a run on the Uno R4 | W13; uploads over 248 bytes do not work before W4 |
 | A stopped clock on hardware | W13, where the port's clock source can be halted |
@@ -2274,7 +2313,7 @@ exists) and would otherwise be written twice.
 | W6a | W2, W5, W9a | Transport contract: `try_read_byte` required, bounded `write_all`, `dropped_responses`; `endpoint.poll` with "a slice in every poll", still driving the old background run. Deletes `serve_one`, `serve_available`, `poll_background` | L18 |
 | W6b | W6a | The run engine: run state with the waiting request, foreground runs driven by the loop, control requests in flight, `Busy`, whole-run budgets, the caps and `BudgetNotAllowed`, the restated release rows. Deletes the synchronous run | L6, L8, L9, L10; the device-level #24182 flips |
 | W6c | W6b | Board behaviour only; the fields are on the wire since W2. Session numbering from the boot nonce (with the exhaustive no-repeat check of 2.3), `NoSession`, `StaleSession` for a `RUN` naming another session; the last-run record, `RUN` repeated by request id, `RUN_STATUS`, `end_reason` | L16, L17, L20 |
-| W7 | W6b | Every firmware loop is `endpoint.poll`: ESP32 and Pico firmware crates, both Uno R4 servers (with the CDC write deadline), the bench live loop, the TCP server. The Uno R4 images run `endpoint.poll` on the VM's own painted stack of `vm_stack_bytes` through a naked trampoline, with the guard region, the canary check after every `poll` (`StackGuard`) and the naked fault handler; `_sbrk` and the stack-pointer monitor checked as 4.5 lists; the interrupt-nesting sum computed. Every live image reports its stack marks and, on the Uno R4, its heap high-water | The per-loop #24182 flips, on real loop bodies |
+| W7 | W6b | Every firmware loop is `endpoint.poll`: ESP32 and Pico firmware crates, both Uno R4 servers (with the CDC write deadline), the bench live loop, the TCP server. The Uno R4 images run `endpoint.poll` on the VM's own painted stack of `vm_stack_bytes` through a naked trampoline that runs the VM in thread mode on the process stack pointer, the main stack pointer staying on the main stack; the VM stack lowest in RAM, or else a guard region at least the largest frame in the stack-usage output (fail-closed on unknown frames); the canary check after every `poll` (`StackGuard`); the fault handler with its one-shot flag; `_sbrk`, the process-stack monitor and the absence of other users of the process stack pointer checked as 4.5 lists; the interrupt allowance computed for both stacks, and the main stack resized if 1 KB does not carry every handler. Every live image reports its stack marks and, on the Uno R4, its heap high-water | The per-loop #24182 flips, on real loop bodies |
 | W3 | W6b | Board upload: staging, arena with one slot, in-order chunks, `restart`, `max_chunk_bytes`, CRC at end, commit and packing, typed errors, `force`, `already_loaded`, the release at commit, `ProgramNotLoaded`, `STORE_PROGRAM` checking length and CRC, `UploadDiscardedByRun`, the flagged-module refusal at `PROGRAM_END` and in host `admit` | L2, L3, L13, L14, L15, L19, L21, L22; board half of the #24181 flips |
 | W4 | W3 | Rust client upload: splitter, buffer sizing at `HELLO_ACK`, the recovery table of 1.6, policies, `UploadReport`; CLI and `board-vm-host` | L1; the rest of the #24181 flips |
 | W8 | W6c | Rust client run control: `start_run`, `stop`, `wait_or_stop`, two outstanding ids, computed deadlines, the `RUN_STATUS` recovery of 2.8, `BoardReset`, `SessionLost`, `BoardUnresponsive`; CLI Ctrl-C | The client-level #24182 flips |
