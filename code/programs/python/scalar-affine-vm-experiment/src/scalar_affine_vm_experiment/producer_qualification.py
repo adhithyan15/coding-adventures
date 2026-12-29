@@ -140,9 +140,14 @@ def _tool(tool):
 
 def _origins(rows, expected):
     _need(type(rows) is list and len(rows) == len(expected), "test origin cardinality")
+    _origin_records(rows)
+    _need(rows == expected, "redirected test origins")
+
+
+def _origin_records(rows):
     for row in rows:
         _record(row, ("test_id", "path", "sha256"))
-    _need(rows == expected, "redirected test origins")
+    return rows
 
 
 def _inventory(payloads):
@@ -596,6 +601,9 @@ def _installed_handoff(plan):
     context = plan["context"]
     _need(type(context) is dict, "planned context sources")
     _output_context_sources(context.get("source_files"), sources)
+    origins = plan["test_origins"]
+    _need(type(origins) is list and len(origins) <= len(TESTS) + 2, "test origin cardinality")
+    _origin_records(origins)
 
 
 def _installed_commands(plan, context):
