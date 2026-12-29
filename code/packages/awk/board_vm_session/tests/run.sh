@@ -23,9 +23,9 @@
 #   close's cleanup runs after a failed cd .. lost-dir: the victim is killed
 #   workload count off by one .............. workloads: modules differ
 #   iterate writes trace_ok=false .......... iterate: rows
-# and in board-vm-session (cargo test):
-#   `foreground` ignored ................... tests/foreground.rs
-#   console chunks matched by prefix only .. tests/console.rs
+# and with cargo test:
+#   `foreground` ignored ................... board-vm-session tests/foreground.rs
+#   console chunks matched by prefix only .. board-vm-serial tests/console.rs
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 package=$(dirname "$here")

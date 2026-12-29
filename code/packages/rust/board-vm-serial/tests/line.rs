@@ -4,13 +4,14 @@
 //! A macOS or Linux pseudo-terminal holds a few kilobytes at most, so a far
 //! end that stops reading is a board that stops taking bytes.
 
+#![cfg(unix)]
+
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
-use crate::{BoardSerialTransport, SerialConfig, SerialPort, SerialWriteTimeout};
-
-use super::SerialLine;
-use crate::sync::TimedPort;
+use board_vm_serial::line::{fresh_nonces, monotonic_micros, SerialLine};
+use board_vm_serial::sync::TimedPort;
+use board_vm_serial::{BoardSerialTransport, SerialConfig, SerialPort, SerialWriteTimeout};
 
 const TIMEOUT: Duration = Duration::from_millis(300);
 
@@ -65,8 +66,8 @@ fn a_write_that_runs_out_of_budget_part_way_is_discarded() {
         assert!(took >= TIMEOUT && took < TIMEOUT * 3, "{took:?}");
         // What was queued is gone, so closing has nothing to wait for, and the
         // read timeout is what it was.
-        assert_eq!(line.port.bytes_to_write().unwrap(), 0);
-        assert_eq!(line.port.timeout(), TIMEOUT);
+        assert_eq!(line.port().bytes_to_write().unwrap(), 0);
+        assert_eq!(line.port().timeout(), TIMEOUT);
     });
 }
 
@@ -87,8 +88,8 @@ fn a_flush_gets_the_send_limit_not_the_read_poll() {
             took >= TIMEOUT - Duration::from_millis(20) && took < TIMEOUT * 2,
             "{took:?}"
         );
-        assert_eq!(line.port.bytes_to_write().unwrap(), 0);
-        assert_eq!(line.port.timeout(), Duration::from_millis(10));
+        assert_eq!(line.port().bytes_to_write().unwrap(), 0);
+        assert_eq!(line.port().timeout(), Duration::from_millis(10));
     });
 }
 
@@ -104,6 +105,42 @@ fn a_send_to_a_far_end_that_reads_succeeds_and_keeps_the_timeouts() {
         line.write_all(&[0x55; 200]).unwrap();
         line.flush().unwrap();
         assert_eq!(reader.join().unwrap().0, [0x55; 200]);
-        assert_eq!(line.port.timeout(), TIMEOUT);
+        assert_eq!(line.port().timeout(), TIMEOUT);
     });
+}
+
+#[test]
+fn single_reads_and_writes_reach_the_port_and_output_can_be_discarded() {
+    watchdog(|| {
+        let (mut line, mut far) = line();
+        assert_eq!(line.write(b"ping").unwrap(), 4);
+        let mut got = [0_u8; 4];
+        far.read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"ping");
+
+        far.write_all(b"pong").unwrap();
+        line.read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"pong");
+
+        line.discard_output().unwrap();
+        assert_eq!(line.port().bytes_to_write().unwrap(), 0);
+    });
+}
+
+#[test]
+fn the_clock_starts_near_zero_and_only_goes_forward() {
+    let clock = monotonic_micros();
+    let first = clock();
+    std::thread::sleep(Duration::from_millis(2));
+    let second = clock();
+    assert!(first < 1_000_000, "{first}");
+    assert!(second >= first + 2_000, "{first} {second}");
+}
+
+#[test]
+fn nonces_differ_from_each_other() {
+    let mut next = fresh_nonces();
+    let taken: std::collections::HashSet<u32> = (0..64).map(|_| next()).collect();
+    assert_eq!(taken.len(), 64);
+    assert!(!taken.contains(&0), "xorshift stuck at zero");
 }

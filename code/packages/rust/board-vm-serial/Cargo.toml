@@ -15,5 +15,8 @@ serialport = { version = "4", default-features = false }
 # non-blocking mode (see `src/bounded.rs`).
 libc = "0.2"
 
+[dev-dependencies]
+board-vm-loopback = { path = "../board-vm-loopback" }
+
 [lib]
 path = "src/lib.rs"

@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::io::{self, Read, Write};
 use std::rc::Rc;
 
-use board_vm_session::console::{ConsoleFilter, Micros, MAX_CHUNK_BYTES, MAX_SKIPPED_CHUNKS};
+use board_vm_serial::console::{ConsoleFilter, Micros, MAX_CHUNK_BYTES, MAX_SKIPPED_CHUNKS};
 
 /// Hands out `data` one byte at a time, then end of input. `fail_at` makes
 /// that one read time out.

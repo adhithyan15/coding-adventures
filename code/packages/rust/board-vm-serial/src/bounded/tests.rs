@@ -25,6 +25,10 @@ struct FakePort {
     /// Shared so that it can still be read after the port is dropped.
     discards: Arc<AtomicUsize>,
     breaks: Arc<AtomicUsize>,
+    /// Looking at the queue after this instant panics: a watchdog for a loop
+    /// that should have given up, with no thread needed (a thread here would
+    /// be a capability the crate does not otherwise have).
+    give_up_at: Option<Instant>,
 }
 
 impl FakePort {
@@ -38,6 +42,7 @@ impl FakePort {
             drains_after: None,
             discards: Arc::default(),
             breaks: Arc::default(),
+            give_up_at: None,
         }
     }
 
@@ -77,6 +82,9 @@ impl TimedIo for FakePort {
     }
 
     fn queued(&self) -> io::Result<u32> {
+        if let Some(limit) = self.give_up_at {
+            assert!(Instant::now() < limit, "the wait was never abandoned");
+        }
         if let Some(looks) = &self.drains_after {
             if looks.get() == 0 {
                 return Ok(0);
@@ -247,18 +255,15 @@ fn the_drop_wait_has_a_floor_and_a_cap() {
 
 #[test]
 fn an_endless_timeout_does_not_make_drop_wait_for_ever() {
-    let (discards, [primary, clone]) = stuck_pair(Duration::MAX);
+    let (discards, [mut primary, mut clone]) = stuck_pair(Duration::MAX);
     let started = Instant::now();
-    let (done, finished) = std::sync::mpsc::channel();
-    // Both drops are on the watched thread: a regression may block either.
-    std::thread::spawn(move || {
-        drop(clone);
-        drop(primary);
-        let _ = done.send(());
-    });
-    finished
-        .recv_timeout(DROP_DRAIN_CAP + Duration::from_secs(5))
-        .expect("drop is capped");
+    // A drop that waited for ever would keep looking at the stuck queue; the
+    // fake ends that with a panic well after the cap.
+    for port in [&mut primary, &mut clone] {
+        port.inner.give_up_at = Some(started + DROP_DRAIN_CAP + Duration::from_secs(5));
+    }
+    drop(clone);
+    drop(primary);
     assert!(started.elapsed() >= DROP_DRAIN_CAP);
     assert_eq!(discards.load(Ordering::SeqCst), 1);
 }

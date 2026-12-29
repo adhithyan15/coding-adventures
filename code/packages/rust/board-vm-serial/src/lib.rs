@@ -253,7 +253,5 @@ pub fn touch_arduino_bootloader_with_timing(
     Ok(())
 }
 
-#[cfg(all(test, unix))]
-mod pty_tests;
 #[cfg(test)]
 mod tests;

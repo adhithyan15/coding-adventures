@@ -104,4 +104,6 @@ cargo test -p board-vm-session
 ```
 
 End to end over `sim://`, seeded random and mutated request lines, injected
-transport faults with recovery, and a real TCP connection that goes silent.
+transport faults with recovery, a session over a faulty serial line, and a real
+TCP connection that goes silent. Start-up synchronisation, the console filter
+and `SerialLine` are tested where they live, in `board-vm-serial`.

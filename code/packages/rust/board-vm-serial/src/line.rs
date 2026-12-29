@@ -58,6 +58,12 @@ pub struct SerialLine {
 }
 
 impl SerialLine {
+    /// The port underneath, to look at: what is queued and which timeout it
+    /// is left with.
+    pub fn port(&self) -> &dyn SerialPort {
+        self.port.as_ref()
+    }
+
     /// `port`'s current timeout is the first send limit.
     pub fn new(port: Box<dyn SerialPort>) -> Self {
         let send_limit = port.timeout();
@@ -129,6 +135,3 @@ impl TimedPort for SerialLine {
             .map_err(io::Error::from)
     }
 }
-
-#[cfg(all(test, unix))]
-mod tests;

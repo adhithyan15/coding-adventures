@@ -108,3 +108,17 @@ been verified on Linux hardware.
   longer of the two.
 - A stream you pass to `BoardSerialTransport::from_stream` keeps whatever
   behaviour it already had; only ports opened with `open` are covered.
+
+## Tests
+
+```sh
+cargo test -p board-vm-serial
+```
+
+No board is needed. `tests/sync.rs` and `tests/console.rs` run start-up
+synchronisation and the console filter against scripted lines
+(`tests/common/fake_line.rs`, which `board-vm-session` shares); `tests/line.rs`
+and `tests/pty.rs` run `SerialLine` and the bounded port against
+pseudo-terminals (Unix only). Tests that start threads live under `tests/`, not
+`src/`, because the capability analyzer counts everything under `src/` towards
+the crate's manifest.

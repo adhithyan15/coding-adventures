@@ -3,9 +3,17 @@
 //! hung; the code under test opens the other end by path, exactly as it would
 //! open `/dev/ttyACM0`. No hardware is touched.
 
-use super::*;
+#![cfg(unix)]
+
+use board_vm_serial::{
+    BoardSerialTransport, ClearBuffer, SerialConfig, SerialPort, SerialWriteTimeout,
+    DEFAULT_BAUD_RATE,
+};
 use serialport::TTYPort;
 use std::io::ErrorKind;
+use std::io::{Read, Write};
+use std::time::Duration;
+
 use std::sync::{mpsc, Mutex};
 use std::time::Instant;
 
