@@ -673,9 +673,17 @@ fn crc32_ieee(bytes: &[u8]) -> u32 {
 #[cfg(any(test, not(target_arch = "arm")))]
 extern crate std;
 
+/// The one fake HAL, shared with every crate's tests.
+#[cfg(test)]
+#[path = "../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
+#[cfg(test)]
+use board_vm_runtime as hal_runtime;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake_hal::{FakeHal as SharedFake, HalModel};
     use board_vm_eject::{build_blink_eject_artifact, EjectOptions};
     use board_vm_host::BlinkProgram;
     use board_vm_ir::{
@@ -693,8 +701,9 @@ mod tests {
         Sleep(u16),
     }
 
-    struct FakeHal {
-        capabilities: CapabilitySet,
+    type FakeHal = SharedFake<FakeHalModel>;
+
+    struct FakeHalModel {
         fail_gpio_open: bool,
         close_failures_remaining: usize,
         now_ms: u32,
@@ -710,15 +719,17 @@ mod tests {
         }
 
         fn with_capabilities(capabilities: CapabilitySet) -> Self {
-            Self {
+            SharedFake::new_with(
+                FakeHalModel {
+                    fail_gpio_open: false,
+                    close_failures_remaining: 0,
+                    now_ms: 0,
+                    next_token: 1,
+                    events: Vec::new(),
+                    fault_stops: 0,
+                },
                 capabilities,
-                fail_gpio_open: false,
-                close_failures_remaining: 0,
-                now_ms: 0,
-                next_token: 1,
-                events: Vec::new(),
-                fault_stops: 0,
-            }
+            )
         }
 
         fn failing_gpio_open() -> Self {
@@ -728,49 +739,11 @@ mod tests {
         }
     }
 
-    impl BoardHal for FakeHal {
-        // BVM22 release operations. This fake drives only GPIO (closed through
-        // `gpio_close` below); it counts fault-stop calls.
-        const PIN_COUNT: u16 = 256;
-        fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn led_matrix_release(&mut self) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
+    impl HalModel for FakeHalModel {
         fn fault_stop(&mut self) -> bool {
             self.fault_stops += 1;
             true
         }
-
-        /// No buses: nothing for a bus to hold.
-        fn bus_lines(
-            &self,
-            _kind: board_vm_runtime::BusKind,
-            _bus: u16,
-        ) -> board_vm_runtime::BusLines {
-            board_vm_runtime::BusLines::NONE
-        }
-
-        fn capabilities(&self) -> CapabilitySet {
-            self.capabilities
-        }
-
         fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
             if self.fail_gpio_open {
                 return Err(HalError::BoardFault);
@@ -780,16 +753,10 @@ mod tests {
             self.events.push(Event::Open { pin, mode });
             Ok(token)
         }
-
         fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
             self.events.push(Event::Write { token, level });
             Ok(())
         }
-
-        fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-            Ok(Level::Low)
-        }
-
         fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::Close(token));
             if self.close_failures_remaining > 0 {
@@ -799,13 +766,11 @@ mod tests {
                 Ok(())
             }
         }
-
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
             self.now_ms += duration_ms as u32;
             self.events.push(Event::Sleep(duration_ms));
             Ok(())
         }
-
         fn now_ms(&self) -> u32 {
             self.now_ms
         }

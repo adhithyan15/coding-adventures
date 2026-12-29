@@ -23,9 +23,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use board_vm_ir::{encode_op, CapabilitySet, Module, Op, *};
 use board_vm_runtime::{
-    BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus,
-    Runtime, RuntimeError, RuntimeErrorKind,
+    ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus, Runtime,
+    RuntimeError, RuntimeErrorKind,
 };
+
+use board_vm_runtime as hal_runtime;
+#[path = "support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
 
 const BUDGET: u32 = 10_000;
 
@@ -89,8 +94,10 @@ const METHODS: [Method; 12] = [
 /// Raw tokens are deliberately left out so traces compare across runs.
 type Effect = (Method, u16, u16);
 
+type FaultyHal = FakeHal<FaultyHalModel>;
+
 #[derive(Default)]
-struct FaultyHal {
+struct FaultyHalModel {
     /// `(method, nth call counted from 1, error)`.
     fault: Option<(Method, u32, HalError)>,
     calls: BTreeMap<Method, u32>,
@@ -102,7 +109,7 @@ struct FaultyHal {
     misuse: BTreeSet<u32>,
 }
 
-impl FaultyHal {
+impl FaultyHalModel {
     fn enter(&mut self, method: Method) -> Result<(), HalError> {
         let count = self.calls.entry(method).or_insert(0);
         *count += 1;
@@ -145,41 +152,8 @@ impl FaultyHal {
     }
 }
 
-impl BoardHal for FaultyHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
+impl HalModel for FaultyHalModel {
+    fn initial_capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
             .with_network_tcp()
             .with_network_udp()
@@ -208,9 +182,6 @@ impl BoardHal for FaultyHal {
         self.enter(Method::Sleep)?;
         self.trace.push((Method::Sleep, 0, duration_ms));
         Ok(())
-    }
-    fn now_ms(&self) -> u32 {
-        0
     }
     fn network_tcp_open(&mut self, _i: u16, _ip: u32, port: u16) -> Result<u32, HalError> {
         self.do_open(Method::TcpOpen, port, 0)

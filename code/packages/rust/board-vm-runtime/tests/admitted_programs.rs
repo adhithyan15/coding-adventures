@@ -24,78 +24,32 @@ use board_vm_ir::{
     encode_op, validate, CapabilitySet, Module, Op, ValidateError, CAP_GPIO_CLOSE, CAP_GPIO_OPEN,
     CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
-use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, Runtime, RuntimeErrorKind,
-};
+use board_vm_runtime::{GpioMode, HalError, Level, RunCursor, RunEnd, Runtime, RuntimeErrorKind};
+
+use board_vm_runtime as hal_runtime;
+#[path = "support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
 
 const STACK: usize = 4;
+
+type AgreeableHal = FakeHal<AgreeableHalModel>;
 
 /// A board on which every operation succeeds, so a run ends only on its own
 /// terms: halt, return, budget, or an error of the program's making.
 #[derive(Default)]
-struct AgreeableHal {
+struct AgreeableHalModel {
     next_token: u32,
 }
 
-impl BoardHal for AgreeableHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
-
+impl HalModel for AgreeableHalModel {
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.next_token += 1;
         Ok(self.next_token)
     }
-
-    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-        Ok(())
-    }
-
     fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
         Ok(Level::High)
     }
-
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-
     fn now_ms(&self) -> u32 {
         7
     }

@@ -14,11 +14,15 @@ use board_vm_host::{HostSession, DEFAULT_PROGRAM_ID};
 use board_vm_ir::CapabilitySet;
 use board_vm_loopback::FakeHal;
 use board_vm_protocol::encode_wire_frame;
+use board_vm_runtime as hal_runtime;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, RuntimeErrorKind};
+#[path = "../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
 use board_vm_tcp_server::TcpServerPoll;
 use board_vm_tcp_server::{
     ConnectionEvent, OwnedBoardVmTcpServer, PeerCloseReason, TcpServerConfig, TcpServerError,
 };
+use fake_hal::{FakeHal as SharedFake, HalModel};
 
 /// How long a test waits for the kernel before calling it stuck. A connection
 /// that `connect` has returned for may not be in the listener's accept queue
@@ -47,8 +51,10 @@ const BLINK_MODULE: [u8; 36] = [
     0x10, 0x30, 0xEC, 0x00,
 ];
 
+type ScriptedHal = SharedFake<ScriptedHalModel>;
+
 #[derive(Clone)]
-struct ScriptedHal {
+struct ScriptedHalModel {
     inner: FakeHal,
     fail_closes: Rc<Cell<usize>>,
     fail_writes: Rc<Cell<usize>>,
@@ -74,14 +80,14 @@ impl ScriptedHal {
         close_attempts: Rc<Cell<usize>>,
         records: Rc<RefCell<Vec<HalRecord>>>,
     ) -> Self {
-        Self {
+        SharedFake::from_model(ScriptedHalModel {
             inner: FakeHal::new(),
             fail_closes,
             fail_writes,
             pass_writes: Rc::new(Cell::new(0)),
             close_attempts,
             records,
-        }
+        })
     }
 
     /// Let the first `writes` writes succeed whatever `fail_writes` says.
@@ -331,41 +337,8 @@ fn fault_ip(slice: &lap_model::Slice) -> usize {
     }
 }
 
-impl BoardHal for ScriptedHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
+impl HalModel for ScriptedHalModel {
+    fn initial_capabilities(&self) -> CapabilitySet {
         self.inner.capabilities()
     }
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {

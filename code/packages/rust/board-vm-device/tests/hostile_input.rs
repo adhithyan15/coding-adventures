@@ -285,10 +285,7 @@ fn invalid_modules_and_unsupported_capabilities_are_refused_before_running() {
     }
 
     // A board with no capabilities at all refuses even blink.
-    let bare = FakeBoard {
-        capabilities: Some(CapabilitySet::empty()),
-        ..FakeBoard::default()
-    };
+    let bare = FakeHal::new_with(FakeBoardModel::default(), CapabilitySet::empty());
     assert_refused(bare, "board without gpio", &blink_module());
 }
 

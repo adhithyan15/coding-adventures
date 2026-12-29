@@ -26,10 +26,7 @@ fn board(advertised: &'static [CapabilityDescriptor<'static>], hal: CapabilitySe
     descriptor.supports_store_program = true;
     BoardVmDevice::new(
         descriptor,
-        FakeBoard {
-            capabilities: Some(hal),
-            ..FakeBoard::default()
-        },
+        FakeHal::new_with(FakeBoardModel::default(), hal),
     )
 }
 
@@ -159,7 +156,7 @@ fn unreachable_and_short_form_calls_are_checked_too() {
 fn a_loaded_program_is_rechecked_before_store_and_run() {
     let mut device = board(&BLINK_MVP_WITH_PWM_CAPABILITIES, pwm());
     upload(&mut device, &pwm_module(), "pwm");
-    device.hal_mut().capabilities = Some(CapabilitySet::blink_mvp());
+    device.hal_mut().capabilities = CapabilitySet::blink_mvp();
     for frame in [
         store_frame(),
         run_frame(0, 100),
@@ -174,7 +171,7 @@ fn a_loaded_program_is_rechecked_before_store_and_run() {
     assert_eq!(device.hal().calls, 0);
     assert_eq!(device.poll_background(100), Ok(None));
 
-    device.hal_mut().capabilities = Some(pwm());
+    device.hal_mut().capabilities = pwm();
     expect_type(
         &mut device,
         &store_frame(),

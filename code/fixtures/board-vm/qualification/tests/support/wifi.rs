@@ -20,6 +20,7 @@ use board_vm_protocol::{
 };
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
 
+use super::fake_hal::{FakeHal as SharedFake, HalModel};
 use super::{FakeBoard, PROGRAM_ID};
 
 const LAB_SSID: &[u8] = b"model-ap";
@@ -102,14 +103,16 @@ impl Radio {
     }
 }
 
-struct FakeStation {
+type FakeStation = SharedFake<FakeStationModel>;
+
+struct FakeStationModel {
     gpio: FakeHal,
     radio: Rc<Radio>,
     state: StationState,
     present: bool,
 }
 
-impl FakeStation {
+impl FakeStationModel {
     fn check_interface(&self, interface: u16) -> Result<(), HalError> {
         if !self.present {
             return Err(HalError::UnsupportedMode);
@@ -155,41 +158,8 @@ impl FakeStation {
     }
 }
 
-impl BoardHal for FakeStation {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
+impl HalModel for FakeStationModel {
+    fn initial_capabilities(&self) -> CapabilitySet {
         let caps = self.gpio.capabilities();
         if self.present {
             caps.with_network_wifi().with_network_dns()
@@ -197,32 +167,25 @@ impl BoardHal for FakeStation {
             caps
         }
     }
-
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         self.gpio.gpio_open(pin, mode)
     }
-
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
         self.gpio.gpio_write(token, level)
     }
-
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
         self.gpio.gpio_read(token)
     }
-
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         self.gpio.gpio_close(token)
     }
-
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
         self.radio.advance(u32::from(duration_ms));
         Ok(())
     }
-
     fn now_ms(&self) -> u32 {
         self.radio.now.get()
     }
-
     fn network_wifi_associate(
         &mut self,
         interface: u16,
@@ -247,18 +210,15 @@ impl BoardHal for FakeStation {
         };
         Ok(Status::Associating as u8)
     }
-
     fn network_wifi_status(&mut self, interface: u16) -> Result<u8, HalError> {
         self.check_interface(interface)?;
         Ok(self.poll_status() as u8)
     }
-
     fn network_wifi_disconnect(&mut self, interface: u16) -> Result<(), HalError> {
         self.check_interface(interface)?;
         self.state = StationState::Down(Status::Offline);
         Ok(())
     }
-
     fn network_dns_resolve(&mut self, interface: u16, hostname: &[u8]) -> Result<u32, HalError> {
         self.check_interface(interface)?;
         if self.poll_status() != Status::Ready || hostname != LAB_SERVICE {
@@ -278,12 +238,12 @@ struct Fixture {
 impl Fixture {
     fn new(present: bool) -> Self {
         let radio = Rc::new(Radio::new());
-        let station = FakeStation {
+        let station = SharedFake::from_model(FakeStationModel {
             radio: Rc::clone(&radio),
             gpio: FakeHal::new(),
             state: StationState::Down(Status::Offline),
             present,
-        };
+        });
         let mut descriptor = DeviceDescriptor::blink_mvp("fake-wifi-station", 1);
         if present {
             descriptor.capabilities = &STATION_CAPS;
