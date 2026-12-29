@@ -183,3 +183,22 @@ fn every_combination_of_markers_does_what_it_says() {
     assert_eq!(adc_pwm - none, (adc - none) + (pwm - none));
     assert_eq!(all - none, (i2c - none) + (adc - none) + (pwm - none));
 }
+
+#[test]
+fn gpio_cannot_take_a_pin_pwm_holds() {
+    let mut board = board();
+    board.pwm_write(4, 100).unwrap();
+    assert_eq!(
+        board.gpio_open(4, GpioMode::Output),
+        Err(HalError::ResourceBusy)
+    );
+    // The refusal disturbed nothing.
+    assert_eq!(board.backend().lines().pwm.get(&0), Some(&4));
+    assert!(board.backend().lines().driven.contains(&4));
+
+    // A fault stop still takes everything back, and the pin is free again.
+    assert!(board.fault_stop());
+    assert!(board.backend().lines().driven.is_empty());
+    let pin = board.gpio_open(4, GpioMode::Output).unwrap();
+    board.gpio_close(pin).unwrap();
+}

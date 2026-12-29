@@ -972,4 +972,77 @@ mod tests {
         assert_eq!(descriptor.max_frame_payload, DEFAULT_MAX_FRAME_PAYLOAD);
         assert_eq!(descriptor.capabilities.len(), BLINK_MVP_CAPABILITIES.len());
     }
+    // ## The `const fn`s, run again at run time
+    //
+    // The tables, counts and descriptors are built at compile time, where no
+    // test sees the code run. Each is built again here and compared.
+
+    #[test]
+    fn the_pin_count_is_one_past_the_highest_pin() {
+        let table = core::hint::black_box(&ESP32_DEVKIT_V1_DIGITAL_PINS);
+        assert_eq!(pin_count(table), 40);
+        assert_eq!(pin_count(table), ESP32_DEVKIT_V1_PIN_COUNT);
+        assert_eq!(pin_count(&[]), 0);
+    }
+
+    #[test]
+    fn a_row_has_exactly_the_uses_it_names() {
+        let uses = |row: DigitalPinDescriptor| {
+            [
+                row.supports_input,
+                row.supports_output,
+                row.supports_pullup,
+                row.supports_pulldown,
+                row.supports_adc,
+                row.supports_pwm,
+                row.supports_touch,
+                row.boot_strap,
+            ]
+        };
+        let bare = || core::hint::black_box(pin(9, "label", "notes"));
+        assert_eq!(
+            (bare().gpio, bare().label, bare().notes),
+            (9, "label", "notes")
+        );
+        let (t, f) = (true, false);
+        assert_eq!(uses(bare()), [f, f, f, f, f, f, f, f]);
+        assert_eq!(uses(bare().input()), [t, f, f, f, f, f, f, f]);
+        assert_eq!(uses(bare().output()), [f, t, f, f, f, t, f, f]);
+        assert_eq!(uses(bare().pulls()), [f, f, t, t, f, f, f, f]);
+        assert_eq!(uses(bare().adc()), [f, f, f, f, t, f, f, f]);
+        assert_eq!(uses(bare().touch()), [f, f, f, f, f, f, t, f]);
+        assert_eq!(uses(bare().strap()), [f, f, f, f, f, f, f, t]);
+    }
+
+    /// Every feature set the board can have, each with its own table.
+    #[test]
+    fn each_feature_set_lists_exactly_its_calls() {
+        for bits in 0..8 {
+            let mut set = FeatureSet::blink_mvp();
+            for (bit, feature) in [Feature::I2c, Feature::Adc, Feature::Pwm]
+                .into_iter()
+                .enumerate()
+            {
+                if bits & (1 << bit) != 0 {
+                    set = set.with(feature);
+                }
+            }
+            let descriptor = esp32_device_descriptor_for_features(&ESP32_DEVKIT_V1, 5, set);
+            assert_eq!(descriptor.board_nonce, 5);
+            assert!(
+                board_vm_device::table_lists_exactly(descriptor.capabilities, set),
+                "{bits:03b}"
+            );
+        }
+        assert!(board_vm_device::table_lists_exactly(
+            esp32_device_descriptor(&ESP32_DEVKIT_V1, 5).capabilities,
+            FeatureSet::blink_mvp(),
+        ));
+    }
+
+    #[test]
+    #[should_panic]
+    fn a_feature_set_without_gpio_and_time_has_no_descriptor() {
+        let _ = esp32_device_descriptor_for_features(&ESP32_DEVKIT_V1, 0, FeatureSet::EMPTY);
+    }
 }

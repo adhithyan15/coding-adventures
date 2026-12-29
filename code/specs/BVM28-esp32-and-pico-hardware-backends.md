@@ -403,7 +403,9 @@ publication.
   of the eight combinations of markers. Generic implementations are circular (a
   `Present` slot needs the feature trait, whose supertrait needs the slot) and
   do not compile. So the markers have no defaults.
-* GPIO never takes a PWM channel back: the runtime gives a pin one owner.
+* A pin a PWM channel holds refuses `configure_gpio` with `ResourceBusy`, and a
+  GPIO release leaves it to `release_pwm`, so a refused open changes nothing.
+  The runtime already gives a pin one owner.
 * Two bounds the plan did not name: the conversion poll is 1 ms
   (`ADC_BOUND_US`), and every loop that waits is bounded by a count as well as
   by the clock, so a stopped clock ends it.
@@ -447,7 +449,9 @@ image, P4 I²C, ADC and PWM, P5 the bench).
 * The policy covers I²C, ADC and PWM, and tests drive them through
   `LineBackend`, but `PicoBackend` has no feature slots and `PicoBoard` offers
   GPIO and time only. **No step above gives the Pico the contract E1 gave the
-  ESP32.** It needs its own step before P4.
+  ESP32.** It needs its own step before P4. That step also decides whether the
+  per-combination backend macro moves to `board-vm-line-backend`: it names the
+  board's own traits, and the Pico has no feature traits yet to name.
 
 ## The capability report does not fit
 

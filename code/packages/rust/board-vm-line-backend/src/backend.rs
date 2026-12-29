@@ -72,13 +72,17 @@ impl<L, P: BoardPolicy, I, A, W> LineBackend<L, P, I, A, W> {
     }
 }
 
-/// GPIO and the clock. The runtime gives a pin one owner at a time, so none of
-/// these has a PWM channel to take back.
+/// GPIO and the clock. A pin a PWM channel holds is not GPIO's: it cannot be
+/// configured, and a GPIO release leaves it to [`Self::release_pwm`]. The
+/// runtime gives a pin one owner, so this only guards a caller that does not.
 impl<L: GpioLines + Clock + Watchdog + LinkPoll, P: BoardPolicy, I, A, W>
     LineBackend<L, P, I, A, W>
 {
     /// Prepare `pin`. An output drives nothing until its first write.
     pub fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
+        if self.channel_of(pin).is_some() {
+            return Err(HalError::ResourceBusy);
+        }
         let result = match mode {
             GpioMode::Output => self.lines.disconnect(pin),
             GpioMode::Input => self.lines.configure_input(pin, Pull::None),
@@ -101,8 +105,13 @@ impl<L: GpioLines + Clock + Watchdog + LinkPoll, P: BoardPolicy, I, A, W>
         Ok(if high { Level::High } else { Level::Low })
     }
 
-    /// Return `pin` to the safe state.
+    /// Return `pin` to the safe state. A pin under PWM is left alone: after a
+    /// refused open the HAL releases the pin, and that must not cut the PWM's
+    /// output while its channel stays taken. A fault stop releases PWM too.
     pub fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        if self.channel_of(pin).is_some() {
+            return Ok(());
+        }
         self.lines.disconnect(pin).map_err(board_fault)
     }
 
