@@ -915,16 +915,87 @@ class FailsClosed(unittest.TestCase):
                 )
                 self.assertTrue(any(p.startswith("spec:") for p in found), found)
 
-    def test_a_heading_inside_a_code_fence_does_not_end_a_section(self) -> None:
+    def test_hidden_text_is_not_the_spec(self) -> None:
         spec = "## A\n\none\n\n```sh\n# not a heading\n```\n\ntwo\n\n## B\n\nthree\n"
-        self.assertEqual(
-            check_api.section(spec, "## A"), "one ```sh # not a heading ``` two"
-        )
+        self.assertEqual(check_api.section(spec, "## A"), "one two")
         self.assertEqual(check_api.section(spec, "## B"), "three")
         self.assertIsNone(check_api.section(spec, "## C"))
         self.assertIsNone(check_api.section(spec + "\n## A\n", "## A"))
         deeper = "## A\n\none\n\n### A1\n\ntwo\n\n## B\n"
         self.assertEqual(check_api.section(deeper, "## A"), "one ### A1 two")
+        for text, seen in (
+            ("a\n```\nb\n```\nc", ["a", "", "", "", "c"]),
+            ("a\n~~~\nb\n```\nc\n~~~\nd", ["a", "", "", "", "", "", "d"]),
+            ("a\n````\nb\n```\nc\n````\nd", ["a", "", "", "", "", "", "d"]),
+            ("a\n```\nb\n``` not a close\nc", ["a", "", "", "", ""]),
+            ("a <!-- b --> c", ["a  c"]),
+            ("a <!-- b\nc\nd --> e\nf", ["a ", "", " e", "f"]),
+            ("a <!-- b --> c <!-- d\ne", ["a  c ", ""]),
+            ("<!--\n```\n-->\na", ["", "", "", "a"]),
+            ("   ```\nb\n   ```\nc", ["", "", "", "c"]),
+            ("a\n```\nb", ["a", "", ""]),
+        ):
+            with self.subTest(text):
+                self.assertEqual(check_api.visible(text), seen)
+
+    def test_a_hidden_copy_cannot_answer_for_a_renamed_section(self) -> None:
+        # The real heading is renamed and its checked sentence changed, and
+        # the old heading with the old text is planted where it does not
+        # render: in a ``` fence, a ~~~ fence, and an HTML comment.
+        heading = "#### PWM LEDs"
+        old = 'allowed **only with `load="indicator"`**'
+        body = SPEC[SPEC.index(heading) : SPEC.index("#### After a fault")]
+        self.assertIn(old, body)
+        for what, before, after in (
+            ("backtick fence", "```text\n", "```\n"),
+            ("tilde fence", "~~~\n", "~~~\n"),
+            ("long fence holding a short one", "````\n```\n", "```\n````\n"),
+            ("html comment", "<!--\n", "-->\n"),
+            ("indented fence", "   ```\n", "   ```\n"),
+        ):
+            with self.subTest(what):
+
+                def edit(spec: str, before: str = before, after: str = after) -> str:
+                    changed = body.replace(heading, "#### PWM LEDs (old)")
+                    changed = changed.replace(old, "allowed with any load")
+                    return spec.replace(body, f"{before}{body}{after}\n{changed}")
+
+                found = self.spec_problems_after(edit)
+                self.assertIn(
+                    f"spec: the section {heading!r} must appear exactly once", found
+                )
+
+    def test_a_hidden_sentence_or_table_is_not_read(self) -> None:
+        old = "**AWK has no declaration**"
+        row = (
+            "| `internal` | `RESET_VM`, once, best effort | `closed` | `board_unsafe` |"
+        )
+        header = "| After | Sent first | Handles then | If that reset fails |"
+        table = SPEC[SPEC.index(header) : SPEC.index("- After `board_refused`")]
+        self.assertIn(row, table)
+        changed = table.replace(
+            row, "| `internal` | `nothing` | `closed` | `nothing` |"
+        )
+        for before, after in (
+            ("```\n", "```\n"),
+            ("~~~\n", "~~~\n"),
+            ("<!--\n", "-->\n"),
+        ):
+            with self.subTest(before=before):
+                # The sentence is reworded; the old one sits hidden beside it.
+                found = self.spec_problems_after(
+                    lambda spec, b=before, a=after: spec.replace(
+                        old, f"AWK is different.\n\n{b}{old}\n{a}"
+                    )
+                )
+                self.assertTrue(any("exactly once, not 0" in p for p in found), found)
+                # The table is changed; the old one sits hidden above it.
+                found = self.spec_problems_after(
+                    lambda spec, b=before, a=after: spec.replace(
+                        table, f"{b}{table}{a}\n{changed}"
+                    )
+                )
+                self.assertTrue(any("recovery" in p for p in found), found)
 
     def test_a_table_that_appears_twice(self) -> None:
         # The second copy could say anything; reading only the first is a skip.

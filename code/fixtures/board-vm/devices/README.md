@@ -84,7 +84,9 @@ print([o["name"] for o in led["options"] if o.get("required") is True])
   and the indicator-only rule for `safe="on"`.
 - **How prose is read, and what that cannot catch.** A sentence is looked for
   only in the section that owns it (the spec is cut at that section's
-  heading, which must appear once), and it must stand there exactly once. A
+  heading, which must appear once), and it must stand there exactly once.
+  Text inside a code fence or an HTML comment is not read at all, for
+  headings, tables and sentences alike, so a hidden copy answers for nothing. A
   list read out of prose must have exactly one match too. So a copy placed
   elsewhere, or earlier in the same section, cannot stand in for a sentence
   that changed, and rewording a checked phrase fails until the checker is

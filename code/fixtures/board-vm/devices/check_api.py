@@ -968,14 +968,60 @@ INVARIANTS: dict[str, Callable[[dict], Iterator[str]]] = {
 # words.  A table that has moved or been renamed is a failure, never a skip.
 
 
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+
+
+def visible(spec: str) -> list[str]:
+    """The spec's lines as a reader of the rendered page sees them.
+
+    A line inside a code fence (three or more backticks, or tildes) or inside
+    an HTML comment is replaced by an empty line; a comment within a line is
+    cut out of it.  Line positions are kept.
+
+    Why it matters: a heading, a table or a sentence copied into a fence or a
+    comment is not what the spec says.  If the lookups below read such text,
+    the real heading could be renamed and its sentences changed while a
+    hidden copy of the old ones answered for them.  A fence closes only with
+    its own character, at least as long as it opened; an unclosed fence or
+    comment hides everything after it, as it does on the page.
+    """
+    out: list[str] = []
+    fence = ""  # the run of characters that opened the current fence
+    commented = False
+    for line in spec.splitlines():
+        if fence:
+            closing = _FENCE.match(line)
+            run = closing.group(1) if closing else ""
+            closes = run[:1] == fence[0] and len(run) >= len(fence)
+            if closes and not line.strip().strip(fence[0]):
+                fence = ""
+            out.append("")
+            continue
+        kept = ""
+        while line:
+            if commented:
+                _, ended, line = line.partition("-->")
+                commented = not ended
+            else:
+                before, began, line = line.partition("<!--")
+                kept += before
+                commented = bool(began)
+        opening = _FENCE.match(kept)
+        if opening:
+            fence = opening.group(1)
+            kept = ""
+        out.append(kept)
+    return out
+
+
 def table(spec: str, header: str) -> list[list[str]] | None:
     """Rows (as cells) of the table whose header row starts with ``header``.
 
     ``None`` when there is no such table.  Two tables with the same header are
     an error: reading the first and ignoring the second would let the second
-    say anything.
+    say anything.  Only ``visible`` lines are read.
     """
-    lines = spec.splitlines()
+    lines = visible(spec)
     starts = [index for index, line in enumerate(lines) if line.startswith(header)]
     if len(starts) > 1:
         raise ValueError(f"the table {header!r} appears {len(starts)} times")
@@ -996,26 +1042,21 @@ def section(spec: str, heading: str) -> str | None:
 
     Prose lookups are cut to the section that owns the sentence, so the same
     words elsewhere in the spec (an old copy, a quotation, a decoy) can
-    neither satisfy a check nor hide a changed original.  Lines inside a
-    code fence are not headings, whatever they start with.
+    neither satisfy a check nor hide a changed original.  Only ``visible``
+    lines count, for the heading and for the text alike: a heading or a
+    sentence inside a code fence or an HTML comment is neither.
     """
-    lines = spec.splitlines()
+    lines = visible(spec)
     if lines.count(heading) != 1:
         return None
     level = len(heading) - len(heading.lstrip("#"))
+    start = lines.index(heading) + 1
     body: list[str] = []
-    inside = fenced = False
-    for line in lines:
-        if line.startswith("```"):
-            fenced = not fenced
+    for line in lines[start:]:
         marks = len(line) - len(line.lstrip("#"))
-        is_heading = not fenced and marks > 0 and line[marks : marks + 1] == " "
-        if line == heading:
-            inside = True
-        elif inside and is_heading and marks <= level:
+        if 0 < marks <= level and line[marks : marks + 1] == " ":
             break
-        elif inside:
-            body.append(line)
+        body.append(line)
     return " ".join(" ".join(body).split())
 
 

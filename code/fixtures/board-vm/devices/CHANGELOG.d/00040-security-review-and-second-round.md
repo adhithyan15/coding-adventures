@@ -49,3 +49,6 @@
   it, any non-boolean value is `config`, it covers a re-run after a partial
   read, and a driver that overrides `read` does not inherit it. The contract
   lists what each language package must test (`"false"`, `0`, the subclass).
+- Headings, tables and sentences inside a code fence (backticks or tildes)
+  or an HTML comment are no longer read (`visible()`), so a hidden copy of a
+  renamed section cannot pass for it.
