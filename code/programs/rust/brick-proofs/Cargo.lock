@@ -37,6 +37,7 @@ dependencies = [
  "hnl-builder",
  "hnl-flat",
  "hw-proof",
+ "intel4004-simulator",
 ]
 
 [[package]]
@@ -83,7 +84,16 @@ dependencies = [
 
 [[package]]
 name = "hnl-bricks-io"
-version = "0.1.0"
+version = "0.2.0"
+dependencies = [
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
+ "hnl-builder",
+]
+
+[[package]]
+name = "hnl-bricks-mem"
+version = "0.1.1"
 dependencies = [
  "hnl-bricks-comb",
  "hnl-builder",
@@ -116,6 +126,10 @@ dependencies = [
  "hnl-flat",
  "lrat-check",
 ]
+
+[[package]]
+name = "intel4004-simulator"
+version = "0.2.0"
 
 [[package]]
 name = "itoa"

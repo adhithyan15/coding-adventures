@@ -580,3 +580,12 @@ empty-match suppression and execution receipts retain their behavior. The
 [functional qualification](DEFERRED-PEEK-QUALIFICATION.md) records the owned
 comparison controls, phase-continuation evidence and coverage limits; it makes
 no performance claim.
+
+Direct-literal trie pricing counts borrowed words and UTF-8 bytes without
+building temporary partitions. Its conservative compile fees remain the same,
+including duplicate words. Sequences and captures remain opaque to this direct
+price; malformed literals and indices are rejected in their original phase.
+The [streaming-price contract](../../../specs/SAFEX35-streaming-direct-trie-cost.md)
+describes the equivalence checks; this change alone makes no timing claim. See the
+[functional qualification](STREAM-TRIE-PRICE-QUALIFICATION.md) for source-bound
+checks, the uncovered defensive overflow return and remaining analysis gaps.

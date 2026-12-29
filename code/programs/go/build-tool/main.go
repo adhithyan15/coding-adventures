@@ -355,6 +355,7 @@ var bezier2dFlatteningConsumers = []struct{ name, language string }{
 var satSolverSharedCorpusConsumers = []struct{ name, language string }{
 	{name: "go/sat-solver", language: "go"},
 	{name: "typescript/sat-solver", language: "typescript"},
+	{name: "python/sat-solver", language: "python"},
 }
 
 // These are the program fronts whose native tests read sharedDiscoveryFixturePath.
@@ -884,8 +885,8 @@ func selectPackageRoots(
 			changed[consumer.name] = true
 		}
 	}
-	// VER09b's shared stateful SAT corpus is consumed directly by both
-	// standalone packages. Seed the exact readers even for deletion/rename-old
+	// VER09b's shared stateful SAT corpus is consumed directly by each
+	// standalone package. Seed the exact readers even for deletion/rename-old
 	// paths, before ordinary package-root matching returns.
 	if containsPath(changedFiles, satSolverSharedCorpusPath) {
 		for _, consumer := range satSolverSharedCorpusConsumers {

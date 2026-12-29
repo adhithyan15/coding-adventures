@@ -1,0 +1,1 @@
+- Unreleased: `parse` inherits the CSS parser's fixes and size limits; its error paths are now tested natively, and `code/specs/css-parser-wasm.warrant` states its contract.
