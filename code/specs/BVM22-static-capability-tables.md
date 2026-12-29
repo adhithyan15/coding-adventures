@@ -75,11 +75,11 @@ None of `board-vm-ir`, `board-vm-runtime` or `board-vm-device` contains
 | --- | --- | --- |
 | 1 | Where tables live and what identifies them | One `BoardTable` constant per firmware image, in the board's descriptor crate: a bit array, numbers, and host-only data. Identity is `board_id` plus a 16-byte digest of the whole table. The host refuses an unknown digest and refuses an array that differs from its copy by one bit |
 | 2 | What leaves the board | Capability names, descriptor tables, the list search, the separate admission scan, admission before every `RUN`, the runtime's repeated validation, per-pin structs and per-HAL mode matching, and pin labels. **Structural validation stays**, once per upload, and tests the call bit while it is there |
-| 3 | Typed pins | One bit per pin and mode. The host proves constant pin arguments and refuses computed ones unless a live session opts in. The HAL tests the same bit and returns an error |
+| 3 | Typed pins | One bit per pin and mode. The host proves constant pin arguments and refuses computed ones unless a live session opts in; storing and ejecting never accept the opt-in. The HAL tests the same bit and returns an error |
 | 4 | Protocol | `TABLE_QUERY` / `TABLE_REPORT`, carrying the array and the digest, replace `CAPS_QUERY` / `CAPS_REPORT`, which are deleted with `CapabilityDescriptor`. No compatibility path |
 | 5 | Eject | Every eject form runs the host's admission against the same table and requires proven pins. An embedded image will not build for a table other than the one its module was admitted against |
 | 6 | Verification | Host acceptance implies board acceptance, tested for every table; every bit test is checked exhaustively; the board is fuzzed with what the host refuses; layout arithmetic goes to a solver; faults are injected on both sides |
-| 7 | Migration | Eight steps, each one pull request, measurement first and last; old code is deleted in the step that replaces it |
+| 7 | Migration | Nine steps, each one pull request, measurement first and last; old code is deleted in the step that replaces it |
 
 **Owner decisions, 2026-12-28:**
 
@@ -92,7 +92,8 @@ None of `board-vm-ir`, `board-vm-runtime` or `board-vm-device` contains
    the first release on, an upgrade path is required
    ([After the first release](#after-the-first-release)).
 3. Computed pins are refused by default. A live session may opt in
-   explicitly; shipping never may.
+   explicitly; shipping never may, and storing a program on the board counts
+   as shipping.
 4. An ejected-only board is identified by the host registry alone. There is
    no identity stub firmware.
 
@@ -177,6 +178,11 @@ free positions, costs 16 bytes on every board, and makes the first bit of
 every later block a constant. 256 bits would cover the whole `CALL_U8`
 operand and spend 16 more bytes of zeros on every image for ids that the
 dense rule below says will not be used.
+
+**Bounds.** Layout version 1 allows at most 4,096 pin rows, and the table
+checker refuses more. Bit indices are computed in `u32`: `176 + 16·pin`
+does not fit `u16`, nor `usize` on a 16-bit target. `pin_allows` compares the
+pin with the row count before it computes an index.
 
 **Why 16 bits per pin.** Eleven are used. A 16-bit row makes the bit index
 `176 + 16·pin + mode`, a shift and an add, and leaves five positions for a
@@ -270,11 +276,29 @@ The host never picks the nearest table, the newest table, or a table by
 `board_id` alone, and it never works from a reported array without a registry
 entry: the array has no labels, routes or ranges.
 
+The host resolves the table again after every `HELLO`, and whenever
+`HELLO_ACK.board_nonce` differs from the one it resolved under: the board may
+have been reset or reflashed. A resolved table is never carried across either
+event, and never cached by port name or `board_id`.
+
 A developer bringing up a board that is not yet in a released host passes its
-table explicitly (`--board-table <file>`, the canonical encoding). The host
-hashes the file and applies the same checks. That is the only way to add a
-table at run time, and it keeps the client layers free of board names: they
-see tables through the registry interface only.
+table explicitly (`--board-table <file>`, the canonical encoding). The file
+is untrusted input:
+
+- it is decoded with fixed bounds and accepted only if re-encoding it gives
+  the same bytes;
+- it must pass the table consistency checks of section 6;
+- it never replaces or shadows a registry entry: a file whose `board_id` and
+  digest are in the registry is ignored in favour of the registry, and one
+  that claims a registry `board_id` under a different digest is used only for
+  a board that reports that digest;
+- the host then applies the same report checks as for any table;
+- a table from a file is used for `Interactive` sessions; using it for
+  `Shipping` (storing or ejecting) needs a second, explicit choice.
+
+That is the only way to add a table at run time, and it keeps the client
+layers free of board names: they see tables through the registry interface
+only.
 
 ## 2. What leaves the board, and what stays
 
@@ -308,7 +332,7 @@ All of these are deleted, not kept behind a switch.
 | `CAPS_QUERY` handling and the `CAPS_REPORT` encoder | Replaced by `TABLE_REPORT`, which copies a constant |
 | The advertised-list search in `admit_module` | The call bits *are* what the product offers. "Advertised" and "supported" were two lists because one was a run-time value; with one constant there is nothing to intersect |
 | `admit_module`'s own decode pass | `validate` already decodes every instruction |
-| Admission before every `RUN` | It existed because the HAL's abilities could change after upload. A constant cannot. Program bytes are immutable between `PROGRAM_END` and the next `PROGRAM_BEGIN`, so one validation covers every run |
+| Admission before every `RUN` | It existed because the HAL's abilities could change after upload. A constant cannot. One validation covers every run, provided the bytes that run are the bytes that were validated: `PROGRAM_BEGIN` and any failed `PROGRAM_END` leave no runnable program, and a chunk after `PROGRAM_END` is refused (P11) |
 | `validate` inside `run_module`, `run_module_slice` and the re-validation in `run_admitted_module_slice` | The device validates once; the runtime executes |
 | `BoardHal::capabilities()` and `CapabilitySet` | Replaced by an associated constant, `BoardHal::TABLE` |
 | Per-pin structs, the per-HAL pin search, each HAL's `supports_mode` match and its `normalize_*_pin` and `normalize_*_bus` functions | One shared bit test; see below |
@@ -323,6 +347,11 @@ All of these are deleted, not kept behind a switch.
 | The dispatch default arm | Free, and it makes "fails by construction" literal |
 | The pin × mode bit test in the HAL | A computed pin cannot be checked anywhere else |
 | Structural validation, one pass at `PROGRAM_END` and `STORE_PROGRAM` | See below |
+
+**Features by construction.** A handler whose feature bit is clear is not in
+the image, and its message gets `UnsupportedMessage`: `STORE_PROGRAM` and
+`RUN_STORED` without `program.store`, `PROGRAM_BEGIN` without
+`program.ram_exec`.
 
 **Dispatch by construction.** Each arm of `call` is guarded by a constant:
 `CAP_I2C_OPEN if H::TABLE.has_call(CAP_I2C_OPEN) => …`. The guard is known
@@ -379,15 +408,75 @@ per-board build option.
    repetition (per run, and twice per upload) and the names. Both go.
 4. **A build option doubles what must be verified.** Every property in
    section 6 would need to hold with and without it.
-5. **It keeps a later speed-up possible.** A module the board itself has
-   validated cannot overflow or underflow the stack, so the interpreter could
-   skip its run-time `push` and `pop` depth checks for such modules. That is a
-   separate change with its own measurements and its own argument that every
-   array access stays in bounds. It is not part of BVM22, and it would be
-   impossible if validation lived only on the host.
+5. **It keeps a later speed-up possible.** Under the preconditions listed
+   in "Run entry state" below, a module the board itself has validated cannot
+   overflow or underflow the stack, so the interpreter could skip its
+   run-time `push` and `pop` depth checks. That is a separate change with its
+   own measurements. It is not part of BVM22, which keeps every run-time
+   check, and it would be impossible if validation lived only on the host.
 
 A board with too little memory for a live VM carries no validator: it is
 ejected-only (section 4).
+
+### Run entry state
+
+`validate` assumes a run begins with an operand stack of depth 0, or 1 for a
+module with `FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES`. The runtime does not
+enforce that today: a fresh run clears the locals but not the stack (only
+`reset_vm` does), so a `RUN` without `RUN_FLAG_RESET_VM_BEFORE_RUN` after a
+run that left values starts deeper than validated, and a flagged module run
+on an empty stack starts shallower. The interpreter's own checks catch the
+resulting overflow or underflow, so this is not a memory-safety hole, but the
+validator's guarantee is false until it is fixed.
+
+**Rule.** A new run (one that does not resume the board's own cursor) starts
+only if the operand stack's depth equals the module's validated entry depth.
+Otherwise the board refuses the `RUN` with `InvalidProgram` before executing
+anything and changes no state. The host recovers with `RESET_VM` or the reset
+flag. The board does not clear the stack on its own: that would silently drop
+the handle a flagged module was written to receive.
+
+This is a fix to current code, independent of the tables, and is migration
+step 1.
+
+**Preconditions for ever removing the run-time stack depth checks.** All of
+them, each with its own test, and with array accesses still bounds-checked or
+proven in bounds:
+
+1. the module passed the board's own `validate` with the same `max_stack` and
+   the same table the interpreter runs under;
+2. the run starts at offset 0 with exactly the validated entry depth (the
+   rule above);
+3. a resumed run continues only from a cursor the board itself saved, for the
+   same module, with the stack untouched in between;
+4. the program bytes have not changed since validation (P11);
+5. the validator and the interpreter take every instruction's stack effect
+   from one shared table, so they cannot disagree.
+
+### Run-time faults
+
+Today a run-time fault in `handle_run` or `run_background_slice` is returned
+to the host with no cleanup: pins, PWM outputs and buses the program opened
+stay open and driven, and the stack keeps its contents, until `RESET_VM`,
+`STOP`, `PROGRAM_BEGIN` or a reset-flagged `RUN`.
+
+**Rule.** On any run-time fault, in a foreground run or a background slice,
+the board does the following before it answers:
+
+1. stops the run and discards its cursor;
+2. closes every open handle; closing a GPIO, PWM, DAC or bus handle returns
+   its pins to the port's documented safe state (high-impedance input unless
+   the port documents another), so no pin the program opened is still driven;
+3. empties the operand stack.
+
+The reply still carries the original fault and its bytecode offset. If a
+close fails, the reply is `BoardFault`, cleanup stays pending as it does for
+`RESET_VM`, and the board refuses `RUN` until it completes. `BudgetExceeded`
+is not a fault and cleans nothing up.
+
+BVM14 records that GPIO close is a no-op on the ESP32, Pico and Uno R4
+adapters. Under this rule those ports must make close return the pin to its
+safe state. This is also a fix to current code and is part of step 1.
 
 ### What a wrong or hostile program can do
 
@@ -401,8 +490,8 @@ ejected-only (section 4).
 | Calls what the chip can do but the product does not offer | Refused by the advertised list | Refused at upload; the code is not in the image |
 | Memory safety of the board | Holds | Holds |
 
-After a run-time fault the device closes every open handle, as it does today,
-and reports `Faulted` with the bytecode offset.
+After any run-time fault the board cleans up as "Run-time faults" above
+requires, then reports the fault with its bytecode offset.
 
 `Runtime` used directly, without the device endpoint, executes without upload
 validation, as `run_code` does now. Its callers are embedded images, whose
@@ -422,6 +511,11 @@ for `gpio.open`.
 | Constants whose bit is set, with a possible bus route | Proven |
 | Constants the table forbids (no such pin, reserved, mode bit clear, no such controller, route not possible) | Refused, naming the pin by its header label and the modes it does accept |
 | Not constants | Unknown |
+| Anything the analysis could not finish: a limit reached, an opcode or flag it does not model, states that do not merge | Unknown for every call site in the module |
+
+Only a completed analysis yields Proven. A test feeds `admit` modules that
+exhaust each limit and use each unmodelled feature and requires that none is
+accepted under `Interactive` or `Shipping`.
 
 A typed frontend ([BVM15](BVM15-board-vm-portable-development-and-shipping.md),
 BVM18) reaches the same answers earlier, on source, from pin types generated
@@ -432,7 +526,15 @@ bypass.
 | --- | --- |
 | `Interactive` (default for a live session) | Refused |
 | `InteractiveDynamicPins` (a live session asks for it explicitly) | Accepted; the module is reported as "pins checked on the board" |
-| `Shipping` (every eject) | Refused, with no opt-in |
+| `Shipping` (every eject, and every `STORE_PROGRAM`) | Refused, with no opt-in |
+
+A stored program runs unattended at boot, so it is shipped. The host runs
+`admit(table, module, Shipping)` again before it sends `STORE_PROGRAM` and
+refuses a module that the session accepted only under
+`InteractiveDynamicPins`; a test stores such a module and requires the
+refusal with nothing sent. A hostile host can still store a module with
+computed pins. The board cannot tell, and what bounds that program is the
+HAL's bit test and the fault rule of section 2, nothing more.
 
 Combinations (two opens of one pin, SDA and SCL on one controller) belong to
 BVM18's resource plan and are checked on the host from the routes. A
@@ -441,8 +543,9 @@ BVM18's resource plan and are checked on the host from the routes. A
 ### On the board
 
 Every call that takes a pin or a bus index makes the bit test of section 2
-before touching hardware. A refusal ends the run `Faulted` with `InvalidPin`
-or `UnsupportedMode`; nothing is undefined.
+before touching hardware. A refusal is a run-time fault with `InvalidPin` or
+`UnsupportedMode`: the board cleans up as section 2 requires and reports it.
+Nothing is undefined.
 
 ## 4. Protocol
 
@@ -500,10 +603,24 @@ All of these change in the steps of section 7, with the boards.
 | `board-vm-session` (the text-line program of BVM04h) | AWK and Lua (pure clients), Elixir through its NIF | The session resolves the table itself. `ok caps` becomes `board runtime table=<digest>`, the limits, and capabilities listed from the call bits with host-side names; `call <name>` is refused before assembly when its bit is clear. Clients change only where they parse `ok caps` |
 | `board_vm_session::link` | The Ruby and Python SDKs, which build frames themselves and use the link for the exchange | Each SDK sends `TABLE_QUERY` and decodes `TABLE_REPORT`; the registry lookup and `admit` are the shared Rust ones, reached through the same native extension |
 | `board-vm-language-core` | Bindings over its C interface | Resolves the table and exposes it as data |
-| Own codecs | TypeScript, Go, C and C++, Java, C# | Drop the `CapsReport` codec, add `TableReport`; take the registry as data exported from `board-vm-targets` in the canonical encoding |
+| Own codecs | TypeScript, Go, C and C++, Java, C# | Drop the `CapsReport` codec, add `TableReport`; take the registry as data exported from `board-vm-targets` in the canonical encoding; implement the report checks of section 1 |
 
 No client receives board-specific code. Each sees a table through the
 registry interface.
+
+The own-codec clients re-implement the report checks (digest lookup,
+`board_id`, array comparison), so BVM09 gains negative fixtures that every
+client must refuse, each with the expected error: one flipped array bit, an
+array one byte short and one byte long, an unknown digest, a known digest
+under another `board_id`, an unknown layout version, and trailing bytes after
+the array.
+
+They do not re-implement `admit`. An own-codec client uploads or stores a
+module only after the shared Rust `admit` has accepted it, reached through
+`board-vm-language-core`'s C interface or a WebAssembly build of it. A client
+that has not bound it verifies the table and may `PING`, `STOP` and read
+state, and refuses to upload or store. There is no second implementation of
+the pin policy.
 
 ### Errors
 
@@ -531,12 +648,13 @@ A table whose execution bit is clear has no live image.
 | Form | Check at eject time | Bound to the table by |
 | --- | --- | --- |
 | Native C (`native_c`) | `admit(table, module, Shipping)`, then `native_c`'s own admission (BVM20) | Every call it emits must have its bit set; the generated C is built for that board |
-| Embedded VM | `admit(table, module, Shipping)` | The artifact records the digest it was admitted against; the firmware asserts at compile time that it equals its own table's digest |
-| Stored on device | The board's upload validation, as for any upload | A stored program is validated again at boot before it runs, since the firmware may have been replaced since it was stored |
+| Embedded VM | `admit(table, module, Shipping)` | The artifact records the table digest it was admitted against and the module's length and SHA-256. The firmware build asserts that the digest equals its own table's and that the embedded bytes have that length and hash |
+| Stored on device | Host: `admit(table, module, Shipping)` before `STORE_PROGRAM` (section 3). Board: its upload validation, as for any upload | A stored program is validated again at boot before it runs, since the firmware may have been replaced since it was stored |
 
-An embedded image links no validator and no protocol endpoint. Its module was
-checked on the host against the exact table the image is built from, and the
-build fails otherwise. The artifact's existing `required_capabilities` list
+An embedded image links no validator and no protocol endpoint. The exact
+bytes it embeds were checked on the host against the exact table the image is
+built from, and the build fails otherwise: binding the table alone would let
+a different module be swapped in after admission. The artifact's existing `required_capabilities` list
 is checked against the call bits.
 
 ## 6. Verification
@@ -546,7 +664,7 @@ is checked against the call bits.
 | # | Property | Method |
 | --- | --- | --- |
 | P1 | For every table and every module: host `admit` accepts ⇒ the board's upload validation accepts | Property test over generated tables and modules, against the real device with a fake HAL; plus every registry table |
-| P2 | A module the board's validation accepts never returns `UnsupportedCapability`, `StackOverflow` or `StackUnderflow` when run | Property test; exhaustive for bounded code lengths |
+| P2 | Over any sequence of uploads and runs of validated modules (with and without the reset flag, after a halt that left values, after a fault, after a budget pause and resume, with and without the persistent-handles flag): every run the board starts never returns `UnsupportedCapability`, `StackOverflow` or `StackUnderflow`, and every run it does not start is refused with `InvalidProgram` and changes nothing | Stateful property test over generated sequences; exhaustive for bounded code lengths and sequence lengths |
 | P3 | Under `Interactive` and `Shipping`, an accepted module never gets `InvalidPin` or `UnsupportedMode` from the HAL | Property test with a HAL that tests the same array |
 | P4 | For every `u16` id: the validator accepts the call ⇔ the dispatch reaches a non-default arm ⇔ the call bit is set or the id is in `wide_calls` | Exhaustive: 65,536 ids for every registry table |
 | P5 | For every pin `0..=65535` and every mode: `pin_allows` returns exactly what the table's source rows say, with the right one of `InvalidPin` and `UnsupportedMode`; likewise every bus kind and index | Exhaustive for every registry table, against an oracle written from the row definitions without the shared function |
@@ -554,6 +672,8 @@ is checked against the call bits.
 | P7 | Equal tables have equal encodings; different tables have different encodings; decode(encode(t)) = t | Property test; the encoding has no optional or reorderable part |
 | P8 | The checked-in digest of every table equals the digest of its encoding | Unit test per descriptor crate, part of its package build |
 | P9 | An image contains no HAL code for a call whose bit is clear | Symbol check on the linked target image |
+| P11 | Over any order of `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `PROGRAM_END` (including ones that fail), `RUN`, `STORE_PROGRAM`, `RUN_STORED`, `STOP` and `RESET_VM`: the bytes that execute or are stored are exactly the bytes of the last upload that passed validation, and there are none if no upload has | Stateful property test against a model that records the last validated bytes |
+| P12 | After any run-time fault, at any call, in a foreground run or a background slice: no handle is open, the stack is empty, every pin the program opened is in its safe state, and the next `RUN` of a valid module succeeds | Property test with a recording HAL that injects each `HalError` at each call |
 | P10 | The host accepts a `TABLE_REPORT` ⇔ digest, `board_id` and every array bit agree with one registry entry | Property test: flip each bit of each registry array in turn; every flip is refused with that bit named |
 
 P1 holds by construction for the structural part, because `admit` calls the
@@ -565,7 +685,7 @@ the two sides.
 
 | Target | Encoding |
 | --- | --- |
-| Layout arithmetic: for every id below 128, every bus kind and index, and every pin and mode, the bit index is inside its own block, inside the array, never shifted out of range, and no two different questions share a bit | Bit-vector, with the pin number and the row count symbolic over all of `u16` |
+| Layout arithmetic: for every id below 128, every bus kind and index, and every pin and mode, the bit index is inside its own block, inside the array, never shifted out of range, and no two different questions share a bit | Bit-vector, with the pin number symbolic over all of `u16`, the row count over `0..=4096`, and the index in `u32` |
 | Table consistency: a `reserved` row has no mode bit; pull-up and pull-down imply input; every bus route names pins that exist; a bus's call bits are set only if such a controller exists; unnamed bits are zero; limits are within the runtime's | The array and numbers as constraints; the solver searches for a table the checker accepts that breaks a rule |
 | The resource plan: no accepted plan opens one pin twice or routes a bus through pins outside one controller's set | Bounded number of opens |
 
@@ -583,7 +703,10 @@ exhaustive enumeration; the generated source-bound evidence follows
 | The same, B looser | The host refuses what A forbids; nothing reaches the board |
 | `TABLE_REPORT` truncated, with a wrong length, an unknown layout version, or a digest filed under another `board_id`; or `UnsupportedMessage` in its place | The host refuses with the error of section 1 |
 | A registry file altered after export | Its digest no longer matches; refused |
-| Every HAL method returning each `HalError` at each call | The run faults, handles are closed or kept for retry per BVM14, and the board recovers on `RESET_VM` |
+| Every HAL method other than close returning each `HalError` at each call | The run faults; before the reply every handle is closed, every opened pin is in its safe state and the stack is empty (P12); the next `RUN` works without `RESET_VM` |
+| A close failing during that cleanup | The reply is `BoardFault`; the handle stays owned and cleanup pending; `RUN` is refused until a retry through `RESET_VM` or `STOP` completes it |
+| A `--board-table` file that is oversized, not canonical, inconsistent, or that claims a registry `board_id` | Refused or ignored as section 1 states; a registry entry is never overridden |
+| `HELLO_ACK` with a new `board_nonce` in the middle of a session | The host discards its table and resolves again before any upload |
 
 Each injected fault has three assertions: it is injected, it is handled, and
 the session or board recovers.
@@ -596,6 +719,20 @@ Each must make a named test fail:
   pin-mode bit (P3, P5) and a bus bit (P5), with the reported array left
   correct;
 - the same flips with the reported array following the board (P10);
+- the entry-depth check removed, so a run starts on a stack left by the
+  previous one (P2);
+- a chunk accepted after `PROGRAM_END`, and `program_len` kept across
+  `PROGRAM_BEGIN` (P11, one control each);
+- fault cleanup skipped, and GPIO close left as a no-op (P12, one control
+  each);
+- `admit` returning Proven for a module its analysis did not finish (the
+  section 3 test);
+- the host skipping `admit(.., Shipping)` before `STORE_PROGRAM` (the
+  section 3 test);
+- an embedded module replaced after admission with the digest unchanged (the
+  build assertion);
+- a table with more rows than the layout allows, and a bit index computed in
+  16 bits (the layout tests);
 - a dispatch guard removed (P4, P9);
 - the validator's call-bit test removed (P2);
 - `pin_allows` off by one row or one mode (P5);
@@ -609,7 +746,7 @@ Each must make a named test fail:
 ### Measurements
 
 On the three BVM20 boards (ESP32 DevKit V1, Raspberry Pi Pico, Arduino Uno R4
-WiFi, bench image and full image), before (step 0) and after (step 7), under
+WiFi, bench image and full image), before (step 0) and after (step 8), under
 BVM20's rules: full runs only, 30 trials per cell, median, interquartile
 range, minimum and maximum, evidence class device-instrumented, everything
 the board sent kept.
@@ -636,19 +773,21 @@ it is measured.
 ## 7. Migration
 
 Each step is one pull request. Old code is deleted in the step that replaces
-it. Steps 4 and 5 change the wire: between them the own-codec clients cannot
-talk to a board, which is acceptable only because nothing is released.
+it. Step 1 fixes current behaviour and does not depend on the tables. Steps 5
+and 6 change the wire: between them the own-codec clients cannot talk to a
+board, which is acceptable only because nothing is released.
 
 | Step | Adds | Deletes |
 | --- | --- | --- |
 | 0 | Baseline measurements; the bench harness learns the upload, pin-check and attribution measures | — |
-| 1 | `board-vm-table`: layout version 1, bit tests, canonical encoding, digest; the dense-id and layout tests; P5 and P7 on generated tables; the layout solver proof | — |
-| 2 | A `BoardTable` and digest in each descriptor crate, the Uno's GPIO mode bits stated; HALs test `pin_allows` and `bus_exists`; `board-vm-targets` derives from the tables; P5 and P8 on real tables; the consistency solver check | Per-pin structs in firmware, per-HAL pin and bus checks, `board-vm-targets`' name lists |
-| 3 | Host `admit` with policies and pin classification; P1 and P3 | — |
-| 4 | **The cut, Rust side.** `validate` tests the call bit; `BoardHal::TABLE`; constant-guarded dispatch; one validation per upload; `TABLE_QUERY` / `TABLE_REPORT` in `board-vm-protocol`, the device, `board-vm-client`, `board-vm-host`, `board-vm-session` and its AWK, Lua and Elixir clients, the Ruby and Python SDKs over `board_vm_session::link`, and `board-vm-language-core`; the BVM09 corpus regenerated; P2, P4, P9, P10; the compile-time fit and limit assertions | `CapabilitySet`, `capabilities()`, `admit_module`, admission per `RUN`, the runtime's repeated validation, `CapabilityDescriptor`, the 27 descriptor tables, `CAPS_QUERY` / `CAPS_REPORT` |
-| 5 | The own-codec clients (TypeScript, Go, C and C++, Java, C#): `TableReport` and the registry export | Their `CapsReport` codecs |
-| 6 | Eject checks against the table; the embedded digest assertion; the live RAM assertion and `EjectedOnly` | — |
-| 7 | Final measurements; the specifications below are rewritten | — |
+| 1 | **Fixes to current code.** The run entry-depth rule; cleanup on every run-time fault, with GPIO close returning pins to a safe state on the ESP32, Pico and Uno R4 ports; a chunk after `PROGRAM_END` refused; P2 over sequences, P11, P12 and their negative controls | The unchecked entry state; the uncleaned fault path |
+| 2 | `board-vm-table`: layout version 1 with its bounds, bit tests, canonical encoding, digest; the dense-id and layout tests; P5 and P7 on generated tables; the layout solver proof | — |
+| 3 | A `BoardTable` and digest in each descriptor crate, the Uno's GPIO mode bits stated; HALs test `pin_allows` and `bus_exists`; `board-vm-targets` derives from the tables; P5 and P8 on real tables; the consistency solver check | Per-pin structs in firmware, per-HAL pin and bus checks, `board-vm-targets`' name lists |
+| 4 | Host `admit` with policies and pin classification, including the unfinished-analysis rule and `Shipping` before `STORE_PROGRAM`; the `--board-table` decoder; P1 and P3 | — |
+| 5 | **The cut, Rust side.** `validate` tests the call bit; `BoardHal::TABLE`; constant-guarded dispatch and feature handlers; one validation per upload; `TABLE_QUERY` / `TABLE_REPORT` in `board-vm-protocol`, the device, `board-vm-client`, `board-vm-host`, `board-vm-session` and its AWK, Lua and Elixir clients, the Ruby and Python SDKs over `board_vm_session::link`, and `board-vm-language-core`; resolution after every `HELLO`; the BVM09 corpus regenerated with its negative fixtures; P4, P9, P10, and P2, P11, P12 run again; the compile-time fit and limit assertions | `CapabilitySet`, `capabilities()`, `admit_module`, admission per `RUN`, the runtime's repeated validation, `CapabilityDescriptor`, the 27 descriptor tables, `CAPS_QUERY` / `CAPS_REPORT` |
+| 6 | The own-codec clients (TypeScript, Go, C and C++, Java, C#): `TableReport`, the report checks against the BVM09 negative fixtures, the registry export, upload and store only through the shared `admit` | Their `CapsReport` codecs |
+| 7 | Eject checks against the table; the embedded digest, length and hash assertions; the live RAM assertion and `EjectedOnly` | — |
+| 8 | Final measurements; the specifications below are rewritten | — |
 
 ## After the first release
 
@@ -673,10 +812,10 @@ path. This section states the minimum; it does not design one.
 | BVM00 | "Board Descriptor": the board reports a bit array and a digest; limits, names and details are resolved on the host. "Capabilities": fixed per firmware image |
 | BVM01 | `0x03` / `0x04` become `TABLE_QUERY` / `TABLE_REPORT`; `CapsReport` and `CapabilityDescriptor` are removed; "Flow Control": the fit is a build-time assertion; host handling of reports |
 | BVM02 | "Portable Capability IDs": the dense-id rule and `wide_calls`. "Validation": the last rule becomes "every call id has its bit set"; validation runs once per upload |
-| BVM03 | "Capability Dispatch": constant-guarded arms. "Callable capabilities and admission": replaced by this document; one array, checked at `PROGRAM_END` and `STORE_PROGRAM`. HAL traits: `TABLE` replaces `capabilities()`; pin and bus checks are the shared bit tests |
+| BVM03 | A new run starts only at the validated entry depth; every run-time fault cleans up before the reply. "Capability Dispatch": constant-guarded arms. "Callable capabilities and admission": replaced by this document; one array, checked at `PROGRAM_END` and `STORE_PROGRAM`. HAL traits: `TABLE` replaces `capabilities()`; pin and bus checks are the shared bit tests |
 | BVM04h | `ok caps` reports `table=<digest>` and takes names from the host; `call` is checked against the call bits before assembly |
 | BVM06 | "The host must always use the actual board descriptor" becomes "the table whose digest and array the board reports". Target crates supply a `BoardTable`; `EjectedOnly` joins the eject policy |
-| BVM09 | The frame corpus rows for `0x03` and `0x04` are replaced; the corpus is regenerated once, in step 4 |
-| BVM14 | Capability mapping tests pin the array; the literal oracle rows (`gpio_open(6, Input)` and the rest) hold unchanged through the bit test; token narrowing is checked; the smoke procedure expects `TABLE_REPORT` in place of a descriptor count |
+| BVM09 | The frame corpus rows for `0x03` and `0x04` are replaced; the corpus is regenerated once, in step 5, and gains negative `TABLE_REPORT` fixtures that every client must refuse |
+| BVM14 | Capability mapping tests pin the array; the literal oracle rows (`gpio_open(6, Input)` and the rest) hold unchanged through the bit test; token narrowing is checked; GPIO close returns the pin to a documented safe state on every port; the smoke procedure expects `TABLE_REPORT` in place of a descriptor count |
 | BVM18 | The profile map is the table's pin rows, bus bits and ranges plus host-only labels and routes; "refresh its descriptor" becomes "verify its table" |
-| BVM20 | Adds the upload, pin-check and attribution measures; the call region no longer includes per-run admission after step 4, so results before and after are reported separately |
+| BVM20 | Adds the upload, pin-check and attribution measures; the call region no longer includes per-run admission after step 5, so results before and after are reported separately |
