@@ -277,7 +277,7 @@ category:action:target
    │       │      │
    │       │      └── What specific resource (path, host:port, variable name)
    │       └── What operation (read, write, connect, exec)
-   └── What kind of resource (fs, net, proc, env)
+   └── What kind of resource (fs, net, proc, env, audio, ...)
 ```
 
 | Category | Actions | Target Format | Examples |
@@ -293,6 +293,16 @@ category:action:target
 | `rand` | `read` | `*` | `rand:read:*` |
 | `thread` | `spawn`, `message` | Worker, thread or actor role, or `*` | `thread:spawn:decode-pool` |
 | `ui` | `read`, `write`, `event` | View or DOM subtree, or `*` | `ui:event:#editor` |
+| `audio` | `write` | `default`, a device label, or `*` | `audio:write:default` |
+| `clipboard` | `read`, `write` | `default` | `clipboard:write:default` |
+| `gpu` | `exec` | `default`, an adapter label, or `*` | `gpu:exec:default` |
+| `serial` | `read`, `write` | Port path or label; `fs`-style globs | `serial:read:/dev/ttyUSB*` |
+| `bluetooth` | `list`, `connect` | `service:<uuid>`, a peripheral label, or `*` | `bluetooth:connect:service:0000180d-0000-1000-8000-00805f9b34fb` |
+| `hid` | `list`, `connect` | `vid:pid`, `usage:<page>:<id>`, or `*` | `hid:connect:1050:0407` |
+| `notification` | `write` | `default` | `notification:write:default` |
+
+In the string form the target is everything after the second colon, so a
+target may itself contain colons.
 
 `stdout` is the taxonomy's unified process-output category: it covers writes
 to both standard output and standard error. Both streams therefore use
@@ -316,31 +326,136 @@ simulated host that controls every source of nondeterminism (VER00 §6.3):
 D21 ("Nondeterminism categories") gives the full semantics and which
 enforcement layers cover each pair today.
 
+#### Device categories
+
+The last seven rows of the table name host devices and device-like services.
+They use only action names the taxonomy already had, so the action vocabulary
+does not grow.
+
+| Pair(s) | Meaning | Narrow interface |
+|---------|---------|------------------|
+| `audio:write` | Send sound to an audio output | `AudioOutput.play(buffer)`; no enumeration |
+| `clipboard:read`, `clipboard:write` | Read or replace the system clipboard's text | Separate `ClipboardReader.readText` and `ClipboardWriter.writeText` |
+| `gpu:exec` | Run work on a graphics adapter | `GpuDevice.acquire()` returns an opaque provider handle |
+| `serial:read`, `serial:write` | Receive from or control a serial port | `SerialReader` / `SerialWriter`, each bound to one port |
+| `bluetooth:list`, `bluetooth:connect` | Discover peripherals, or open a connection to one | `BluetoothScanner.scan`; `BluetoothConnector.connect` returns a byte channel |
+| `hid:list`, `hid:connect` | Discover human interface devices, or open one | `HidEnumerator.list`; `HidConnector.open` |
+| `notification:write` | Show a system notification | `Notifier.notify(title, body)` |
+
+Each interface is the *whole* authority that its pair hands over. An
+`AudioOutput` cannot list devices, and a `ClipboardWriter` cannot read what the
+user last copied. This is the difference between lending someone a letter slot
+and lending them the front-door key.
+
+**Target grammar.**
+
+- `default` is the device the host picks when the user has not chosen one. It is
+  a reserved word, not a label.
+- A *label* is a non-empty, case-sensitive name chosen by the application. It is
+  never `default` or `*`, and a Bluetooth label never begins with `service:`.
+  The application binding maps each label to a real device. The library never
+  performs that mapping, so a library cannot redirect its own grant.
+- `service:<uuid>` uses the full 128-bit UUID in lowercase hyphenated form. A
+  grant for it covers discovering, or connecting to, that one service and no
+  other service on the same peripheral.
+- `vid:pid` is a USB-style vendor and product ID, and `usage:<page>:<id>` is a
+  HID usage page and usage ID. Every number is four lowercase hex digits
+  (`1050:0407`, `usage:f1d0:0001`), so that exact matching is well defined.
+- A serial target is a port path (`/dev/ttyACM0`, `COM3`) or a label, and may
+  use the same globs as an `fs` path.
+
+**Matching and attenuation.** These rules apply the "grant the smallest
+authority" principle to devices:
+
+1. Targets match exactly. The only patterns are the lone `*` and serial globs.
+2. `default` does not cover a named device, and a named grant does not cover
+   `default`, even when both happen to reach the same hardware today.
+3. No action implies another. `clipboard:write` cannot read, `hid:connect`
+   cannot list, and `serial:read` cannot write. Setting a serial port's line
+   control or baud rate changes what the port does, so it needs
+   `serial:write`.
+4. A `*` target, or a serial glob, needs explicit review.
+5. Delegation may only narrow. A holder of `audio:write:*` may hand a
+   dependency `audio:write:default`; nothing turns the latter back into the
+   former.
+
+| Held grant | Requested | Result |
+|------------|-----------|--------|
+| `audio:write:default` | play on `default` | allowed |
+| `audio:write:default` | play on `studio-monitors` | denied |
+| `audio:write:studio-monitors` | play on `default` | denied |
+| `audio:write:*` | play on either | allowed |
+| `serial:read:/dev/ttyUSB*` | read `/dev/ttyUSB1` | allowed |
+| `serial:read:/dev/ttyUSB*` | set the baud rate of `/dev/ttyUSB1` | denied |
+
+**Who declares what.**
+
+- A library that accepts an injected capability still declares it. The
+  manifest says what the code *does* with a device, whoever constructed the
+  handle.
+- Generated interfaces never default to a native backend. The application
+  passes one in, explicitly.
+- A native backend declares both the semantic pair and its `ffi` pair, for
+  example `audio:write:default` and `ffi:call:AudioToolbox`. The `ffi` pair says
+  *how* the code reaches the host; the new pair says *what* it does there.
+
+**Why there is no `device` category and no `audio:read`.** A generic `device`
+category would be an "everything" category: one grant would cover a speaker, a
+serial line and a security key. D21 forbids that shape. `audio:read` is absent
+because nothing in this repository captures from a microphone, and no camera
+pair exists because nothing captures from a camera. A new device class, or a
+new action on one of these categories, needs an amendment to this
+specification first.
+
+#### Browser persistence
+
+`localStorage` and IndexedDB are files by another name: they outlive the page
+and hold bytes under a key. They are not a new category. Declare them as
+`fs:read` and `fs:write` with a `web-storage:<name>` target, where `<name>` is
+the application's name for one store, for example
+`fs:write:web-storage:lesson-progress`. Removing an entry or clearing a store
+changes that store and is declared as `fs:write`. A `web-storage:` target names
+no host path: a path grant never covers it, and it never covers a path.
+
 #### Closed category/action contract
 
 Category and action are a pair, not two independent vocabularies. A manifest
-MUST use one of the 25 pairs in the table above. An action that is valid for a
+MUST use one of the 36 pairs in the table above. An action that is valid for a
 different category is still invalid; for example, `fs:connect`, `net:read`,
-`stdout:read`, `proc:spawn` and `ui:message` MUST be rejected.
+`stdout:read`, `proc:spawn`, `ui:message`, `audio:read` and `hid:read` MUST be
+rejected.
+
+The counts follow from the table. There are 18 categories and a union of 17
+actions, so 18 x 17 = 306 combinations can be written; 36 are valid (25 original
+pairs plus 11 device pairs) and the other 306 - 36 = 270 are invalid.
 
 The language-neutral fixture
 `code/specs/fixtures/capability-security-v1/taxonomy.json` is the executable
-form of this table. It lists the eleven categories, the 17-action union, the 25
-allowed pairs, and the expected 162 invalid cross-pairs. Its schema is
+form of this table. It lists the categories, the action union, the allowed
+pairs, and the expected number of invalid cross-pairs. Its schema is
 `code/specs/schemas/capability_taxonomy.schema.json`.
+
+**Rollout status.** The fixture, the schemas and the code still hold the
+original 11 categories, 25 pairs and 162 invalid cross-pairs. They reach the
+numbers above in slice S2 (see [Device category rollout](#device-category-rollout)).
+Until then a manifest that declares a device pair is rejected, which is the
+fail-closed direction, so no package may declare one before S2.
+
+The manifest `version` stays `1`: the change only adds values. A validator that
+predates it rejects the new pairs; it never misreads them.
 
 Every manifest schema and every ingestion or enforcement boundary MUST:
 
-1. recognize all 25 declared category/action pairs, with both manifest schemas
-   accepting all 25;
-2. reject all 162 other combinations drawn from the known category and action
+1. recognize all 36 declared category/action pairs, with both manifest schemas
+   accepting all 36;
+2. reject all 270 other combinations drawn from the known category and action
    vocabularies;
 3. reject unknown categories and unknown actions;
 4. reject the whole manifest before generation, analysis, or cage construction
    rather than dropping, weakening, or converting an invalid declaration; and
 5. test its local pair table exhaustively against the shared fixture.
 
-An enforcement backend that cannot safely implement one of the 25 recognized
+An enforcement backend that cannot safely implement one of the 36 recognized
 pairs MUST return an explicit unsupported-capability error before replacing or
 emitting output, and an OS sandbox planner MUST refuse to launch a plan that
 holds a pair it cannot enforce. It MUST NOT emit an empty namespace, a TODO, or an unguarded
@@ -437,6 +552,10 @@ These packages read `.tokens` and `.grammar` files from the `code/grammars/` dir
 Each declares exactly which file patterns it reads.
 
 **No packages currently need:** network, process, environment, FFI, or write access.
+
+This audit dates from the first version of this specification and is not a
+current inventory. In particular, packages that reach host devices are listed
+under [Device category rollout](#device-category-rollout).
 
 ---
 
@@ -817,6 +936,51 @@ reported: seeded randomness is pure computation.
 
 OCaml 5's default `Random` state starts from a fixed seed, so `Random.int`
 without `self_init` is deterministic and is not reported.
+
+**Device categories.** Each analyzer must flag at least these host APIs. "None"
+means no API is listed for that lane yet; it does not mean the lane cannot reach
+the device.
+
+| Category | TypeScript | Python | Rust |
+|----------|------------|--------|------|
+| `audio:write` | `AudioContext`, `webkitAudioContext`, `new Audio`, `speechSynthesis` | `audio_device_sink` (including a literal `import_module` / `load_module`), `sounddevice`, `pyaudio`, `simpleaudio`, `winsound` | `cpal`, `rodio`, linking `AudioToolbox` |
+| `clipboard:read`, `clipboard:write` | `navigator.clipboard.read*` / `write*`; `execCommand('copy')` and `'cut'` (write), `'paste'` (read) | `pyperclip`, Tk clipboard calls | `arboard` |
+| `gpu:exec` | `navigator.gpu`, `getContext('webgpu' / 'webgl' / 'webgl2')` | none | `wgpu`, linking `Metal` |
+| `serial:read`, `serial:write` | `navigator.serial` | `serial` (pyserial) | `serialport` |
+| `bluetooth:list`, `bluetooth:connect` | `navigator.bluetooth` | none | linking `CoreBluetooth` |
+| `hid:list`, `hid:connect` | `navigator.hid` | none | `hidapi`, `ctap_hid_fido2` |
+| `notification:write` | `Notification`, `showNotification` | none | none |
+
+How to read the table:
+
+- Where a category has two actions, the analyzer reports the action it can
+  establish from the call. An import or handle that could do either requires
+  both.
+- An analyzer establishes the pair, not the device. Which target is reached is
+  decided, and checked, at the application binding.
+- A module name computed at run time is **unresolved**. It is never a clean
+  pass.
+- Negative controls, which must *not* be flagged: `OfflineAudioContext` on its
+  own (it renders into memory and reaches no device), and injected `*Like`
+  interface types such as `AudioContextLike` (naming a shape is not reaching a
+  host).
+
+**Coverage gaps.** These are unchecked, not passed:
+
+- Go and OCaml need the pair tables only, because no device use was found in
+  those lanes. No escape rules are defined for them.
+- There are no Swift or Kotlin analyzers, so clipboard and notification use
+  there is unanalyzed.
+- There is no TypeScript or Python interface generator for the device
+  categories. The first adopting packages use hand-written injected bridges.
+- `AudioOutput.play(buffer)` does not express speech synthesis. A package that
+  speaks text declares `audio:write` and uses its own narrow injected bridge.
+- The Go cage generator accepts the new pairs but fails closed when asked to
+  generate them, until a follow-up.
+- The Rust OS sandboxes refuse every device category (Unsupported / `RCG006`)
+  until each one is lowered.
+- No analyzer is yet required to flag `localStorage` or IndexedDB, so
+  `web-storage:` declarations are checked by review only.
 
 ### Integration with Build System
 
@@ -1240,6 +1404,53 @@ All security packages use the `ca_` prefix:
 - Add install-hook scanner
 - Migrate Ruby to OIDC Trusted Publishing
 - Configure CODEOWNERS and GitHub rulesets
+
+---
+
+## Device Category Rollout
+
+The device categories land in slices, so that no layer ever accepts a pair that
+another layer silently drops.
+
+| Slice | Content |
+|-------|---------|
+| S1 | This specification. The code still enforces 25 pairs. |
+| S2 | One change: the schema, the fixture, every validator and every generator move to 36 pairs together. |
+| S3 | The analyzer escape tables above, with their negative controls. |
+| S4 | The first declarations: the audio packages. |
+
+**S2** also closes drift that predates this amendment:
+
+- `chief-of-staff-agent-manifest` (Rust) `valid_capability` lacks `rand`,
+  `thread` and `ui`.
+- The TypeScript analyzer's manifest loader (`src/manifest.ts`) accepts any
+  category or action string.
+- The Python analyzer's manifest loader likewise passes an unrecognised pair
+  through as `category:action` instead of rejecting the manifest.
+
+Other specifications that quote the 25-pair count (D21, OCAML06, VER08c and
+`capability-cage-rust`) are updated in the same change.
+
+**S3** lands back to back with S4, or starts report-only. S4 declares audio
+only, so the existing serial, GPU, HID, Bluetooth, clipboard and notification
+users need their own declarations before those rules can block.
+
+**S4** declares `audio:write:default` in `rust/audio-device-coreaudio` (together
+with `ffi:call:AudioToolbox`), `python/audio-device-sink`,
+`typescript/web-audio-sink` and `python/music-machine`. The closure to verify
+includes `music-machine-web`, `daw-studio-web` and `language-ladder`. These are
+new or changed non-empty profiles, so S4 needs the Layer 5 hardware-key
+approval.
+
+---
+
+## Amendment History
+
+- **2026-12-29** (issue #24092): added the `audio`, `clipboard`, `gpu`,
+  `serial`, `bluetooth`, `hid` and `notification` categories (11 pairs, no new
+  action names), their target grammar, attenuation rules, narrow interfaces and
+  analyzer expectations; defined the `web-storage:` form of `fs` targets. The
+  taxonomy goes from 25 valid and 162 invalid pairs to 36 and 270.
 
 ---
 
