@@ -23,11 +23,19 @@
 //! it: every ordinary error from a body would do that. LuaJIT is not
 //! supported.
 //!
-//! ## Errors the body raises itself
+//! ## Errors: raised here, and nowhere else
 //!
-//! `lua_error` is a `longjmp`, and a body may use it to leave through the
-//! trampoline. That is sound only because no frame it jumps over in this file
-//! holds anything that needs dropping. Keep it so.
+//! `lua_error` is a `longjmp`: it leaves a Rust function without running a
+//! destructor, so a `Vec` or `String` alive at that moment is lost, and the
+//! jump is undefined behaviour in Rust's terms. A caller chooses the size of
+//! those values. So no body raises: it returns [`Raise`], its values are
+//! dropped as it returns, and [`run`] raises with nothing left alive. The
+//! same goes for what raises from inside Lua's API: bodies use neither
+//! `luaL_check*` nor `lua_getfield` (which runs `__index`).
+//! `tests/test_net.lua` refuses all of these outside this file.
+//!
+//! What is left: a push can raise when Lua cannot allocate, which no caller's
+//! argument brings about short of exhausting the machine.
 
 use std::any::Any;
 use std::ffi::c_int;
@@ -38,28 +46,52 @@ use lua_bridge::{lua_State, lua_error, push_str};
 /// The longest panic text, in characters before escaping, that an error keeps.
 const DETAIL_LIMIT: usize = 160;
 
-/// Run a function's body, raising a Lua error if it panics.
-pub(crate) unsafe fn run(state: *mut lua_State, name: &str, body: impl FnOnce() -> c_int) -> c_int {
+/// Why a function raises: the Lua error's message.
+pub(crate) struct Raise(pub(crate) String);
+
+/// What a body may return: how many results it pushed, or why to raise.
+pub(crate) trait Outcome {
+    fn outcome(self) -> Result<c_int, Raise>;
+}
+
+impl Outcome for c_int {
+    fn outcome(self) -> Result<c_int, Raise> {
+        Ok(self)
+    }
+}
+
+impl Outcome for Result<c_int, Raise> {
+    fn outcome(self) -> Result<c_int, Raise> {
+        self
+    }
+}
+
+/// Run a function's body, then raise what it returned, or what it panicked
+/// with. This is the one place the module raises.
+pub(crate) unsafe fn run<T: Outcome>(
+    state: *mut lua_State,
+    name: &str,
+    body: impl FnOnce() -> T,
+) -> c_int {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         probe::trip(name);
-        body()
-    }));
-    let results = match outcome {
-        Ok(results) => Some(results),
-        Err(panic) => {
-            // The message is copied onto Lua's stack, and every Rust value
-            // here dropped, before the jump below.
-            let why = escaped(panic.as_ref());
-            // Forgotten, not dropped: a payload's own `Drop` could panic too,
-            // on the way into Lua.
-            std::mem::forget(panic);
-            push_str(state, &format!("native_panic: {name} panicked: {why}"));
-            None
+        body().outcome()
+    }))
+    .unwrap_or_else(|panic| {
+        let why = escaped(panic.as_ref());
+        // Forgotten, not dropped: a payload's own `Drop` could panic too,
+        // on the way into Lua.
+        std::mem::forget(panic);
+        Err(Raise(format!("native_panic: {name} panicked: {why}")))
+    });
+    match outcome {
+        Ok(results) => results,
+        Err(Raise(message)) => {
+            // Copied onto Lua's stack, and dropped, before the jump.
+            push_str(state, &message);
+            drop(message);
+            lua_error(state)
         }
-    };
-    match results {
-        Some(results) => results,
-        None => lua_error(state),
     }
 }
 

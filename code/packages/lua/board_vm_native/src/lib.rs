@@ -27,44 +27,68 @@ use board_vm_language_core::{
     LanguageNetworkInterface, LanguageOnboardLed, LanguagePicoUf2UploadOptions, LanguageSpiBus,
     LanguageTargetInfo, LanguageWirelessInterface,
 };
+use net::Raise;
 use lua_bridge::{
-    get_str, luaL_Reg, luaL_checkinteger, lua_Integer, lua_State, lua_createtable, lua_getfield,
+    get_str, luaL_Reg, lua_Integer, lua_State, lua_createtable,
     lua_gettop, lua_pop, lua_pushboolean, lua_pushinteger, lua_pushlstring, lua_pushnil,
     lua_rawgeti, lua_rawlen, lua_rawseti, lua_setfield, lua_toboolean, lua_tointegerx,
-    lua_tolstring, lua_type, push_str, raise_error, register_lib, LUA_TNIL, LUA_TTABLE,
+    lua_tolstring, lua_type, push_str, register_lib, LUA_TNIL, LUA_TTABLE,
 };
 
-unsafe fn check_u8(L: *mut lua_State, index: c_int, name: &str) -> u8 {
-    let value = luaL_checkinteger(L, index);
-    if !(0..=u8::MAX as lua_Integer).contains(&value) {
-        raise_error(L, &format!("{name} must fit in u8"));
-    }
-    value as u8
+extern "C" {
+    /// `t[k]` without metamethods: the key is popped and the value pushed.
+    fn lua_rawget(L: *mut lua_State, index: c_int) -> c_int;
 }
 
-unsafe fn check_u16(L: *mut lua_State, index: c_int, name: &str) -> u16 {
-    let value = luaL_checkinteger(L, index);
-    if !(0..=u16::MAX as lua_Integer).contains(&value) {
-        raise_error(L, &format!("{name} must fit in u16"));
+/// The argument at `index` as an integer (or a string that reads as one).
+unsafe fn check_integer(
+    L: *mut lua_State,
+    index: c_int,
+    name: &str,
+) -> Result<lua_Integer, Raise> {
+    let mut is_integer = 0;
+    let value = lua_tointegerx(L, index, &mut is_integer);
+    if is_integer == 0 {
+        return Err(Raise(format!(
+            "bad argument #{index}: {name} must be an integer"
+        )));
     }
-    value as u16
+    Ok(value)
 }
 
-unsafe fn check_u32(L: *mut lua_State, index: c_int, name: &str) -> u32 {
-    let value = luaL_checkinteger(L, index);
-    if !(0..=u32::MAX as lua_Integer).contains(&value) {
-        raise_error(L, &format!("{name} must fit in u32"));
-    }
-    value as u32
+unsafe fn check_u8(L: *mut lua_State, index: c_int, name: &str) -> Result<u8, Raise> {
+    u8::try_from(check_integer(L, index, name)?)
+        .map_err(|_| Raise(format!("{name} must fit in u8")))
 }
 
-unsafe fn check_bytes(L: *mut lua_State, index: c_int, name: &str) -> Vec<u8> {
+unsafe fn check_u16(L: *mut lua_State, index: c_int, name: &str) -> Result<u16, Raise> {
+    u16::try_from(check_integer(L, index, name)?)
+        .map_err(|_| Raise(format!("{name} must fit in u16")))
+}
+
+unsafe fn check_u32(L: *mut lua_State, index: c_int, name: &str) -> Result<u32, Raise> {
+    u32::try_from(check_integer(L, index, name)?)
+        .map_err(|_| Raise(format!("{name} must fit in u32")))
+}
+
+unsafe fn check_bytes(L: *mut lua_State, index: c_int, name: &str) -> Result<Vec<u8>, Raise> {
     let mut len = 0usize;
     let ptr = lua_tolstring(L, index, &mut len);
     if ptr.is_null() {
-        raise_error(L, &format!("{name} must be a string"));
+        return Err(Raise(format!("{name} must be a string")));
     }
-    std::slice::from_raw_parts(ptr as *const u8, len).to_vec()
+    Ok(std::slice::from_raw_parts(ptr as *const u8, len).to_vec())
+}
+
+/// The argument at `index` as text; `message` if it is not.
+unsafe fn check_text(L: *mut lua_State, index: c_int, message: &str) -> Result<String, Raise> {
+    get_str(L, index).ok_or_else(|| Raise(message.to_owned()))
+}
+
+/// Push `table[key]`, for the table at the absolute `index`.
+unsafe fn push_field(L: *mut lua_State, index: c_int, key: &str) {
+    push_str(L, key);
+    lua_rawget(L, index);
 }
 
 unsafe fn push_bytes(L: *mut lua_State, bytes: &[u8]) {
@@ -101,20 +125,25 @@ unsafe fn set_nil(L: *mut lua_State, key: &str) {
     lua_setfield(L, -2, key.as_ptr());
 }
 
-unsafe fn read_string_table(L: *mut lua_State, index: c_int, name: &str) -> Vec<String> {
+unsafe fn read_string_table(
+    L: *mut lua_State,
+    index: c_int,
+    name: &str,
+) -> Result<Vec<String>, Raise> {
     if lua_type(L, index) != LUA_TTABLE {
-        raise_error(L, &format!("{name} must be a table of strings"));
+        return Err(Raise(format!("{name} must be a table of strings")));
     }
+    let index = absolute_index(L, index);
     let len = lua_rawlen(L, index);
     let mut values = Vec::with_capacity(len as usize);
     for i in 1..=len {
         lua_rawgeti(L, index, i);
         let value = get_str(L, -1)
-            .unwrap_or_else(|| raise_error(L, &format!("{name}[{i}] must be a string")));
+            .ok_or_else(|| Raise(format!("{name}[{i}] must be a string")))?;
         values.push(value);
         lua_pop(L, 1);
     }
-    values
+    Ok(values)
 }
 
 unsafe fn absolute_index(L: *mut lua_State, index: c_int) -> c_int {
@@ -129,51 +158,55 @@ unsafe fn read_optional_string_field(
     L: *mut lua_State,
     table_index: c_int,
     key: &str,
-) -> Option<String> {
+) -> Result<Option<String>, Raise> {
     let table_index = absolute_index(L, table_index);
-    let c_key = CString::new(key).unwrap();
-    lua_getfield(L, table_index, c_key.as_ptr());
+    push_field(L, table_index, key);
     let value = if lua_type(L, -1) == LUA_TNIL {
         None
     } else {
-        Some(get_str(L, -1).unwrap_or_else(|| raise_error(L, &format!("{key} must be a string"))))
+        Some(get_str(L, -1).ok_or_else(|| Raise(format!("{key} must be a string")))?)
     };
     lua_pop(L, 1);
-    value
+    Ok(value)
 }
 
 unsafe fn read_bool_field(L: *mut lua_State, table_index: c_int, key: &str) -> bool {
     let table_index = absolute_index(L, table_index);
-    let c_key = CString::new(key).unwrap();
-    lua_getfield(L, table_index, c_key.as_ptr());
+    push_field(L, table_index, key);
     let value = lua_type(L, -1) != LUA_TNIL && lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
     value
 }
 
-unsafe fn read_string_array_field(L: *mut lua_State, table_index: c_int, key: &str) -> Vec<String> {
+unsafe fn read_string_array_field(
+    L: *mut lua_State,
+    table_index: c_int,
+    key: &str,
+) -> Result<Vec<String>, Raise> {
     let table_index = absolute_index(L, table_index);
-    let c_key = CString::new(key).unwrap();
-    lua_getfield(L, table_index, c_key.as_ptr());
+    push_field(L, table_index, key);
     let value = if lua_type(L, -1) == LUA_TNIL {
         Vec::new()
     } else {
-        read_string_table(L, -1, key)
+        read_string_table(L, -1, key)?
     };
     lua_pop(L, 1);
-    value
+    Ok(value)
 }
 
-unsafe fn read_u8_array_field(L: *mut lua_State, table_index: c_int, key: &str) -> Vec<u8> {
+unsafe fn read_u8_array_field(
+    L: *mut lua_State,
+    table_index: c_int,
+    key: &str,
+) -> Result<Vec<u8>, Raise> {
     let table_index = absolute_index(L, table_index);
-    let c_key = CString::new(key).unwrap();
-    lua_getfield(L, table_index, c_key.as_ptr());
+    push_field(L, table_index, key);
     if lua_type(L, -1) == LUA_TNIL {
         lua_pop(L, 1);
-        return Vec::new();
+        return Ok(Vec::new());
     }
     if lua_type(L, -1) != LUA_TTABLE {
-        raise_error(L, &format!("{key} must be a table of integers"));
+        return Err(Raise(format!("{key} must be a table of integers")));
     }
 
     let len = lua_rawlen(L, -1);
@@ -183,21 +216,21 @@ unsafe fn read_u8_array_field(L: *mut lua_State, table_index: c_int, key: &str) 
         let mut isnum = 0;
         let value = lua_tointegerx(L, -1, &mut isnum);
         if isnum == 0 || !(0..=u8::MAX as lua_Integer).contains(&value) {
-            raise_error(L, &format!("{key}[{i}] must fit in u8"));
+            return Err(Raise(format!("{key}[{i}] must fit in u8")));
         }
         values.push(value as u8);
         lua_pop(L, 1);
     }
     lua_pop(L, 1);
-    values
+    Ok(values)
 }
 
 unsafe fn read_bluetooth_discovered_devices(
     L: *mut lua_State,
     index: c_int,
-) -> Vec<LanguageBluetoothDiscoveredDevice> {
+) -> Result<Vec<LanguageBluetoothDiscoveredDevice>, Raise> {
     if lua_type(L, index) != LUA_TTABLE {
-        raise_error(L, "devices must be a table");
+        return Err(Raise("devices must be a table".to_owned()));
     }
 
     let table_index = absolute_index(L, index);
@@ -206,31 +239,26 @@ unsafe fn read_bluetooth_discovered_devices(
     for i in 1..=len {
         lua_rawgeti(L, table_index, i);
         if lua_type(L, -1) != LUA_TTABLE {
-            raise_error(L, &format!("devices[{i}] must be a table"));
+            return Err(Raise(format!("devices[{i}] must be a table")));
         }
-        let id = read_optional_string_field(L, -1, "id")
-            .unwrap_or_else(|| raise_error(L, &format!("devices[{i}].id must be a string")));
+        let id = read_optional_string_field(L, -1, "id")?
+            .ok_or_else(|| Raise(format!("devices[{i}].id must be a string")))?;
         devices.push(LanguageBluetoothDiscoveredDevice {
             id,
-            name: read_optional_string_field(L, -1, "name"),
-            address: read_optional_string_field(L, -1, "address"),
+            name: read_optional_string_field(L, -1, "name")?,
+            address: read_optional_string_field(L, -1, "address")?,
             paired: read_bool_field(L, -1, "paired"),
-            service_uuids: read_string_array_field(L, -1, "service_uuids"),
-            characteristic_uuids: read_string_array_field(L, -1, "characteristic_uuids"),
-            board_vm_rfcomm_channels: read_u8_array_field(L, -1, "board_vm_rfcomm_channels"),
+            service_uuids: read_string_array_field(L, -1, "service_uuids")?,
+            characteristic_uuids: read_string_array_field(L, -1, "characteristic_uuids")?,
+            board_vm_rfcomm_channels: read_u8_array_field(L, -1, "board_vm_rfcomm_channels")?,
         });
         lua_pop(L, 1);
     }
-    devices
+    Ok(devices)
 }
 
-fn core_result<T>(L: *mut lua_State, result: Result<T, LanguageCoreError>) -> T {
-    match result {
-        Ok(value) => value,
-        Err(error) => unsafe {
-            raise_error(L, &format!("Board VM language core error: {error:?}"))
-        },
-    }
+fn core_result<T>(result: Result<T, LanguageCoreError>) -> Result<T, Raise> {
+    result.map_err(|error| Raise(format!("Board VM language core error: {error:?}")))
 }
 
 unsafe fn push_wire_result(
@@ -650,59 +678,57 @@ unsafe fn lua_known_targets(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe fn lua_detect_target(L: *mut lua_State) -> c_int {
-    let selector = get_str(L, 1).unwrap_or_else(|| raise_error(L, "selector must be a string"));
+unsafe fn lua_detect_target(L: *mut lua_State) -> Result<c_int, Raise> {
+    let selector = check_text(L, 1, "selector must be a string")?;
     match detect_target(&selector) {
         Some(target) => push_target(L, &target),
         None => lua_pushnil(L),
     }
-    1
+    Ok(1)
 }
 
-unsafe fn lua_connection_options(L: *mut lua_State) -> c_int {
-    let selector = get_str(L, 1).unwrap_or_else(|| raise_error(L, "selector must be a string"));
+unsafe fn lua_connection_options(L: *mut lua_State) -> Result<c_int, Raise> {
+    let selector = check_text(L, 1, "selector must be a string")?;
     match connection_options_for_target(&selector) {
         Some(options) => push_connection_options(L, &options),
-        None => raise_error(L, &format!("unsupported board: {selector}")),
+        None => return Err(Raise(format!("unsupported board: {selector}"))),
     }
-    1
+    Ok(1)
 }
 
-unsafe fn lua_bluetooth_endpoint(L: *mut lua_State) -> c_int {
-    let endpoint = get_str(L, 1).unwrap_or_else(|| raise_error(L, "endpoint must be a string"));
+unsafe fn lua_bluetooth_endpoint(L: *mut lua_State) -> Result<c_int, Raise> {
+    let endpoint = check_text(L, 1, "endpoint must be a string")?;
     match core_parse_bluetooth_endpoint(&endpoint) {
         Some(endpoint) => push_bluetooth_endpoint(L, &endpoint),
         None => lua_pushnil(L),
     }
-    1
+    Ok(1)
 }
 
-unsafe fn lua_bluetooth_backend(L: *mut lua_State) -> c_int {
-    let endpoint = get_str(L, 1).unwrap_or_else(|| raise_error(L, "endpoint must be a string"));
+unsafe fn lua_bluetooth_backend(L: *mut lua_State) -> Result<c_int, Raise> {
+    let endpoint = check_text(L, 1, "endpoint must be a string")?;
     match core_bluetooth_backend_open_plan(&endpoint) {
         Some(plan) => push_bluetooth_backend_open_plan(L, &plan),
         None => lua_pushnil(L),
     }
-    1
+    Ok(1)
 }
 
-unsafe fn lua_bluetooth_transact(L: *mut lua_State) -> c_int {
-    let endpoint = get_str(L, 1).unwrap_or_else(|| raise_error(L, "endpoint must be a string"));
-    let wire = check_bytes(L, 2, "wire_frame");
+unsafe fn lua_bluetooth_transact(L: *mut lua_State) -> Result<c_int, Raise> {
+    let endpoint = check_text(L, 1, "endpoint must be a string")?;
+    let wire = check_bytes(L, 2, "wire_frame")?;
     let mut response = vec![0u8; wire.len().saturating_add(4096).max(4096)];
-    let len = core_result(
-        L,
-        bluetooth_transact_wire_frame(&endpoint, &wire, &mut response),
-    );
+    let len = core_result(bluetooth_transact_wire_frame(&endpoint, &wire, &mut response),
+    )?;
     push_bytes(L, &response[..len]);
-    1
+    Ok(1)
 }
 
-unsafe fn lua_bluetooth_endpoint_candidates(L: *mut lua_State) -> c_int {
-    let devices = read_bluetooth_discovered_devices(L, 1);
+unsafe fn lua_bluetooth_endpoint_candidates(L: *mut lua_State) -> Result<c_int, Raise> {
+    let devices = read_bluetooth_discovered_devices(L, 1)?;
     let candidates = bluetooth_endpoint_candidates_from_devices(&devices);
     push_bluetooth_endpoint_candidates(L, &candidates);
-    1
+    Ok(1)
 }
 
 unsafe fn lua_bluetooth_devices(L: *mut lua_State) -> c_int {
@@ -712,22 +738,22 @@ unsafe fn lua_bluetooth_devices(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe fn lua_esp_upload_options(L: *mut lua_State) -> c_int {
-    let selector = get_str(L, 1).unwrap_or_else(|| raise_error(L, "selector must be a string"));
+unsafe fn lua_esp_upload_options(L: *mut lua_State) -> Result<c_int, Raise> {
+    let selector = check_text(L, 1, "selector must be a string")?;
     match esp_upload_options_for_target(&selector) {
         Some(options) => push_esp_upload_options(L, &options),
         None => lua_pushnil(L),
     }
-    1
+    Ok(1)
 }
 
-unsafe fn lua_pico_uf2_upload_options(L: *mut lua_State) -> c_int {
-    let selector = get_str(L, 1).unwrap_or_else(|| raise_error(L, "selector must be a string"));
+unsafe fn lua_pico_uf2_upload_options(L: *mut lua_State) -> Result<c_int, Raise> {
+    let selector = check_text(L, 1, "selector must be a string")?;
     match pico_uf2_upload_options_for_target(&selector) {
         Some(options) => push_pico_uf2_upload_options(L, &options),
         None => lua_pushnil(L),
     }
-    1
+    Ok(1)
 }
 
 unsafe fn lua_devices(L: *mut lua_State) -> c_int {
@@ -737,43 +763,39 @@ unsafe fn lua_devices(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe fn lua_classify_devices(L: *mut lua_State) -> c_int {
-    let paths = read_string_table(L, 1, "paths");
+unsafe fn lua_classify_devices(L: *mut lua_State) -> Result<c_int, Raise> {
+    let paths = read_string_table(L, 1, "paths")?;
     let devices = discover_devices_from_paths(paths);
     push_devices(L, &devices);
-    1
+    Ok(1)
 }
 
-unsafe fn lua_hello_wire(L: *mut lua_State) -> c_int {
-    let next_request_id = check_u16(L, 1, "next_request_id");
-    let host_name = get_str(L, 2).unwrap_or_else(|| raise_error(L, "host_name must be a string"));
-    let host_nonce = check_u32(L, 3, "host_nonce");
+unsafe fn lua_hello_wire(L: *mut lua_State) -> Result<c_int, Raise> {
+    let next_request_id = check_u16(L, 1, "next_request_id")?;
+    let host_name = check_text(L, 2, "host_name must be a string")?;
+    let host_nonce = check_u32(L, 3, "host_nonce")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = vec![0; host_name.len().saturating_add(96)];
-    let built = core_result(
-        L,
-        build_hello_wire_frame(&mut session, &host_name, host_nonce, &mut wire),
-    );
-    push_wire_result(L, &session, built, &wire)
+    let built = core_result(build_hello_wire_frame(&mut session, &host_name, host_nonce, &mut wire),
+    )?;
+    Ok(push_wire_result(L, &session, built, &wire))
 }
 
-unsafe fn lua_caps_query_wire(L: *mut lua_State) -> c_int {
-    let next_request_id = check_u16(L, 1, "next_request_id");
+unsafe fn lua_caps_query_wire(L: *mut lua_State) -> Result<c_int, Raise> {
+    let next_request_id = check_u16(L, 1, "next_request_id")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = [0u8; 64];
-    let built = core_result(L, build_caps_query_wire_frame(&mut session, &mut wire));
-    push_wire_result(L, &session, built, &wire)
+    let built = core_result(build_caps_query_wire_frame(&mut session, &mut wire))?;
+    Ok(push_wire_result(L, &session, built, &wire))
 }
 
-unsafe fn lua_blink_module(L: *mut lua_State) -> c_int {
-    let pin = check_u8(L, 1, "pin");
-    let high_ms = check_u16(L, 2, "high_ms");
-    let low_ms = check_u16(L, 3, "low_ms");
-    let max_stack = check_u8(L, 4, "max_stack");
+unsafe fn lua_blink_module(L: *mut lua_State) -> Result<c_int, Raise> {
+    let pin = check_u8(L, 1, "pin")?;
+    let high_ms = check_u16(L, 2, "high_ms")?;
+    let low_ms = check_u16(L, 3, "low_ms")?;
+    let max_stack = check_u8(L, 4, "max_stack")?;
     let mut module = vec![0; BLINK_MODULE_LEN];
-    let len = core_result(
-        L,
-        build_blink_module(
+    let len = core_result(build_blink_module(
             BlinkProgram {
                 pin,
                 high_ms,
@@ -782,61 +804,53 @@ unsafe fn lua_blink_module(L: *mut lua_State) -> c_int {
             },
             &mut module,
         ),
-    );
+    )?;
     push_bytes(L, &module[..len]);
-    1
+    Ok(1)
 }
 
-unsafe fn lua_program_begin_wire(L: *mut lua_State) -> c_int {
-    let next_request_id = check_u16(L, 1, "next_request_id");
-    let program_id = check_u16(L, 2, "program_id");
-    let module = check_bytes(L, 3, "module");
+unsafe fn lua_program_begin_wire(L: *mut lua_State) -> Result<c_int, Raise> {
+    let next_request_id = check_u16(L, 1, "next_request_id")?;
+    let program_id = check_u16(L, 2, "program_id")?;
+    let module = check_bytes(L, 3, "module")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = [0u8; 96];
-    let built = core_result(
-        L,
-        build_program_begin_wire_frame(&mut session, program_id, &module, &mut wire),
-    );
-    push_wire_result(L, &session, built, &wire)
+    let built = core_result(build_program_begin_wire_frame(&mut session, program_id, &module, &mut wire),
+    )?;
+    Ok(push_wire_result(L, &session, built, &wire))
 }
 
-unsafe fn lua_program_chunk_wire(L: *mut lua_State) -> c_int {
-    let next_request_id = check_u16(L, 1, "next_request_id");
-    let program_id = check_u16(L, 2, "program_id");
-    let offset = check_u32(L, 3, "offset");
-    let chunk = check_bytes(L, 4, "chunk");
+unsafe fn lua_program_chunk_wire(L: *mut lua_State) -> Result<c_int, Raise> {
+    let next_request_id = check_u16(L, 1, "next_request_id")?;
+    let program_id = check_u16(L, 2, "program_id")?;
+    let offset = check_u32(L, 3, "offset")?;
+    let chunk = check_bytes(L, 4, "chunk")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = vec![0; chunk.len().saturating_add(96)];
-    let built = core_result(
-        L,
-        build_program_chunk_wire_frame(&mut session, program_id, offset, &chunk, &mut wire),
-    );
-    push_wire_result(L, &session, built, &wire)
+    let built = core_result(build_program_chunk_wire_frame(&mut session, program_id, offset, &chunk, &mut wire),
+    )?;
+    Ok(push_wire_result(L, &session, built, &wire))
 }
 
-unsafe fn lua_program_end_wire(L: *mut lua_State) -> c_int {
-    let next_request_id = check_u16(L, 1, "next_request_id");
-    let program_id = check_u16(L, 2, "program_id");
+unsafe fn lua_program_end_wire(L: *mut lua_State) -> Result<c_int, Raise> {
+    let next_request_id = check_u16(L, 1, "next_request_id")?;
+    let program_id = check_u16(L, 2, "program_id")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = [0u8; 64];
-    let built = core_result(
-        L,
-        build_program_end_wire_frame(&mut session, program_id, &mut wire),
-    );
-    push_wire_result(L, &session, built, &wire)
+    let built = core_result(build_program_end_wire_frame(&mut session, program_id, &mut wire),
+    )?;
+    Ok(push_wire_result(L, &session, built, &wire))
 }
 
-unsafe fn lua_run_wire(L: *mut lua_State) -> c_int {
-    let next_request_id = check_u16(L, 1, "next_request_id");
-    let program_id = check_u16(L, 2, "program_id");
-    let flags = check_u8(L, 3, "flags");
-    let instruction_budget = check_u32(L, 4, "instruction_budget");
-    let time_budget_ms = check_u32(L, 5, "time_budget_ms");
+unsafe fn lua_run_wire(L: *mut lua_State) -> Result<c_int, Raise> {
+    let next_request_id = check_u16(L, 1, "next_request_id")?;
+    let program_id = check_u16(L, 2, "program_id")?;
+    let flags = check_u8(L, 3, "flags")?;
+    let instruction_budget = check_u32(L, 4, "instruction_budget")?;
+    let time_budget_ms = check_u32(L, 5, "time_budget_ms")?;
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = [0u8; 96];
-    let built = core_result(
-        L,
-        build_run_wire_frame(
+    let built = core_result(build_run_wire_frame(
             &mut session,
             program_id,
             flags,
@@ -844,8 +858,8 @@ unsafe fn lua_run_wire(L: *mut lua_State) -> c_int {
             time_budget_ms,
             &mut wire,
         ),
-    );
-    push_wire_result(L, &session, built, &wire)
+    )?;
+    Ok(push_wire_result(L, &session, built, &wire))
 }
 
 unsafe fn lua_defaults(L: *mut lua_State) -> c_int {
@@ -861,10 +875,10 @@ unsafe fn lua_defaults(L: *mut lua_State) -> c_int {
 /// so the tests can prove the net. Built only for tests (the `panic-probe`
 /// feature).
 #[cfg(feature = "panic-probe")]
-unsafe fn lua_panic_probe_arm(L: *mut lua_State) -> c_int {
-    let name = get_str(L, 1).unwrap_or_else(|| raise_error(L, "name must be a string"));
+unsafe fn lua_panic_probe_arm(L: *mut lua_State) -> Result<c_int, Raise> {
+    let name = check_text(L, 1, "name must be a string")?;
     net::probe::arm(&name);
-    0
+    Ok(0)
 }
 
 /// The function table Lua gets. Every row is made by `entry!`, which nets it.

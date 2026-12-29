@@ -137,6 +137,69 @@ describe("the panic net", function()
         assert.is_nil(code:find("lua_newuserdata", 1, true))
     end)
 
+    -- A lua_error made while a body holds a Vec or a String jumps over it, and
+    -- leaks it at a size the caller chose. So only net.rs raises.
+    local raising = {
+        "lua_error", "raise_error", "luaL_error", "luaL_argerror", "luaL_check%w+",
+        "luaL_opt%w+", "lua_getfield", "lua_gettable", "lua_geti", "lua_getglobal",
+        "lua_call", "lua_next", "lua_len", "lua_concat", "lua_arith",
+    }
+
+    local function raising_calls(code)
+        local found = {}
+        for _, pattern in ipairs(raising) do
+            for name in code:gmatch("%f[%w_](" .. pattern .. ")%f[^%w_]") do
+                found[#found + 1] = name
+            end
+        end
+        return found
+    end
+
+    it("raises only in the net", function()
+        assert.are.same({}, raising_calls(read("../src/lib.rs")))
+        -- Controls: it sees them where they are, and in a new place.
+        assert.are.same({ "lua_error", "lua_error" }, raising_calls(read("../src/net.rs")))
+        assert.are.same({ "luaL_checkinteger" }, raising_calls("luaL_checkinteger(L, 1)"))
+    end)
+
+    -- Each call is refused while the body holds a copy of 64 KiB the caller
+    -- chose: a jump over it would lose 128 MiB in 2000 calls.
+    local function resident_kib()
+        local ps = assert(io.popen("ps -o rss= -p $PPID"))
+        local kib = tonumber(ps:read("*a"))
+        ps:close()
+        return kib
+    end
+
+    it("leaks nothing from a refused call", function()
+        if package.config:sub(1, 1) == "\\" then
+            pending("needs ps")
+            return
+        end
+        local big = string.rep("x", 65536)
+        local refused = {
+            ["a later argument"] = function() return native.hello_wire(1, big, -1) end,
+            ["the library's own refusal"] = function()
+                return native.program_chunk_wire(1, 1, 0, big)
+            end,
+            ["a second string"] = function() return native.bluetooth_transact(big, {}) end,
+            ["a later element"] = function() return native.classify_devices({ big, {} }) end,
+            ["a later field"] = function()
+                return native.bluetooth_endpoint_candidates({ { id = big, name = {} } })
+            end,
+        }
+        for name, call in pairs(refused) do
+            assert.is_false((pcall(call)), name)
+            for _ = 1, 200 do pcall(call) end
+            collectgarbage("collect")
+            local before = resident_kib()
+            for _ = 1, 2000 do pcall(call) end
+            collectgarbage("collect")
+            local grown = resident_kib() - before
+            assert.is_true(grown < 40 * 1024, name .. ": " .. grown .. " KiB grown")
+        end
+    end)
+
     it("sees a function made outside the net", function()
         local rogue = read("../src/lib.rs")
             .. '\nunsafe extern "C" fn lua_rogue() {}\nluaL_Reg { func: Some(lua_rogue) }\n'
