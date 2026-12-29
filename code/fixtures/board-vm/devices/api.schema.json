@@ -163,7 +163,7 @@
     "errors": {"type": "object", "required": ["effects", "always_present", "absent_when_not_applicable", "fields", "exchange_raises", "board_codes", "board_code_default", "answers", "specific_answer_overrides_any", "run_statuses", "raw_authority", "after", "kinds"], "additionalProperties": false, "properties": {
       "effects": {"type": "array", "items": {"enum": ["not_sent", "unknown"]}, "minItems": 2},
       "always_present": {"$ref": "#/$defs/names"}, "absent_when_not_applicable": {"const": true},
-      "exchange_raises": {"const": ["busy", "unsupported_board", "board_feature_disagreement", "board_fault", "board_unsafe", "link", "internal"]},
+      "exchange_raises": {"const": ["busy", "unsupported_board", "board_feature_disagreement", "board_fault", "board_reset", "board_unsafe", "link", "internal"]},
       "board_codes": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["code", "bvm01_name", "answer_to", "kind"], "additionalProperties": false,
         "properties": {"code": {"type": "integer", "minimum": 1}, "bvm01_name": {"$ref": "#/$defs/word"}, "answer_to": {"enum": ["any", "upload", "run"]}, "kind": {"$ref": "#/$defs/name"}}}},
       "board_code_default": {"const": "board_fault"},

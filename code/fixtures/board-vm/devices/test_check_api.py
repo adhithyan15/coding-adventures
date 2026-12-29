@@ -444,6 +444,9 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
         for device in d["devices"]
         for method in device["methods"]
         if method["name"] == "read" and "not_ready" in method["raises"]]),
+    ("I24", "a code for any request outside the exchange set", lambda d: next(
+        row for row in d["errors"]["board_codes"] if row["answer_to"] == "any"
+    ).update(kind="closed")),
     ("I23", "an argument that became optional", lambda d: pick(
         operator(d, "moving_average")["args"], "n").update(required=False)),
     ("I23", "a retry that must be given", lambda d: pick(
@@ -670,6 +673,19 @@ class FailsClosed(unittest.TestCase):
         self.assertIn("json: api.json", self.check(deep)[0])
         self.assertIn("json: api.schema.json", self.check(API, deep)[0])
 
+    def test_the_depth_limit_is_exact_and_ignores_strings(self) -> None:
+        limit = check_api.MAX_DEPTH
+        check_api.load_json("[" * limit + "]" * limit)
+        self.assertRaises(
+            ValueError,
+            check_api.load_json,
+            "[" * (limit + 1) + "]" * (limit + 1),
+        )
+        # Brackets in a string, escaped quotes and backslashes included, and
+        # siblings do not count.
+        text = '["\\"' + "[{" * limit + '", "\\\\", ' + "[], " * limit + "[]]"
+        self.assertEqual(len(check_api.load_json(text)), limit + 3)
+
     def test_nesting_too_deep_to_check(self) -> None:
         # Shallow enough to parse, deep enough to exhaust the walk that
         # follows: the validator uses two calls for each level of this
@@ -839,7 +855,7 @@ class FailsClosed(unittest.TestCase):
                 "`malformed_reading`, `reading_out_of_range` and `link` (open question 19)",
             ),
             (
-                "`board_unsafe`, `link`, `internal`. They are not repeated",
+                "`board_reset`, `board_unsafe`, `link`, `internal`. They are not repeated",
                 "`board_unsafe`, `link`. They are not repeated",
             ),
             (
@@ -897,7 +913,7 @@ class FailsClosed(unittest.TestCase):
         exchange = (
             "raise any of the exchange set:\n"
             "`busy`, `unsupported_board`, `board_feature_disagreement`, `board_fault`,\n"
-            "`board_unsafe`, `link`, `internal`. They are not repeated"
+            "`board_reset`, `board_unsafe`, `link`, `internal`. They are not repeated"
         )
         kinds = (
             "`bme280` is a `Thermometer`, `lsm6dsox` an `Accelerometer`, `button` a\n"

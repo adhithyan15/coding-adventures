@@ -531,7 +531,7 @@ fn a_reordered_transaction_fails() {
 
 // ------------------------------------------------------- the fault matrix
 
-/// What api.json lets one operation of one part raise, plus `board_reset`.
+/// What api.json lets one operation of one part raise.
 fn raises(part: &str, operation: &str) -> Vec<Json> {
     let api: Json = serde_json::from_str(include_str!(
         "../../../../fixtures/board-vm/devices/api.json"
@@ -542,9 +542,6 @@ fn raises(part: &str, operation: &str) -> Vec<Json> {
     let method = named(&named(&api["devices"], part)["methods"], operation);
     let mut allowed = list(&method["raises"]);
     allowed.extend(list(&api["errors"]["exchange_raises"]));
-    // A gap in the contract, noted in BVM26 "As built (D1)": the board code
-    // table gives `board_reset` to any request, and no list here names it.
-    allowed.push(Json::from("board_reset"));
     allowed
 }
 
@@ -611,4 +608,73 @@ fn a_single_fault_anywhere_never_changes_a_number() {
             assert!(struck > 0, "{part}: {kind:?} never took effect");
         }
     }
+}
+
+/// The kinds the executor raises on its own, which no fault of a part causes:
+/// each is in api.json for the operation that raised it.
+#[test]
+fn the_executors_own_errors_are_listed_for_their_operations() {
+    let listed = |part: &str, error: &DeviceError| {
+        let operation = error.operation.expect("operation");
+        assert!(
+            raises(part, operation)
+                .iter()
+                .any(|k| *k == error.kind.name()),
+            "{part} {operation}: {error}"
+        );
+        error.kind
+    };
+    for (part, address, options) in [
+        ("bme280", 0x76, None),
+        ("lsm6dsox", 0x6A, Some([2, 250, 104])),
+    ] {
+        let (bus, clock) = bench(address, fake_part(part), FaultPlan::new());
+        let mut session = Session::new(
+            Link::new(bus.clone(), clock),
+            SharedClock(clock),
+            ResourcePlan::new(profile(), features()),
+            cap(),
+        );
+        let handle = session.plan_mut().i2c_device(1, address).unwrap();
+        let mut sensor = Sensor::new(Boxed(driver_of(part, options)), handle);
+        sensor.open(&mut session).unwrap();
+        // The board restarts: `board_reset`, and the session is over.
+        bus.borrow_mut().reset_board();
+        let error = sensor.read(&mut session).unwrap_err();
+        assert_eq!(listed(part, &error), ErrorKind::BoardReset);
+        for error in [
+            sensor.read(&mut session).unwrap_err(),
+            sensor.open(&mut session).unwrap_err(),
+        ] {
+            assert_eq!(listed(part, &error), ErrorKind::Closed);
+        }
+
+        // A clock that goes backwards, at `open` and then at `read`.
+        for times in [vec![-1], vec![10, 9]] {
+            let (bus, clock) = bench(address, fake_part(part), FaultPlan::new());
+            let mut session = Session::new(
+                Link::new(bus, clock),
+                Times(times.into()),
+                ResourcePlan::new(profile(), features()),
+                cap(),
+            );
+            let handle = session.plan_mut().i2c_device(1, address).unwrap();
+            let mut sensor = Sensor::new(Boxed(driver_of(part, options)), handle);
+            let error = match sensor.open(&mut session) {
+                Ok(()) => sensor.read(&mut session).unwrap_err(),
+                Err(error) => error,
+            };
+            assert_eq!(listed(part, &error), ErrorKind::Config);
+        }
+    }
+}
+
+/// Answers with the listed times, one a call.
+struct Times(VecDeque<i64>);
+
+impl board_vm_drivers::Clock for Times {
+    fn now_ms(&mut self) -> i64 {
+        self.0.pop_front().unwrap_or(i64::MAX)
+    }
+    fn sleep_ms(&mut self, _: u32) {}
 }

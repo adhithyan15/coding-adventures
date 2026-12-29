@@ -184,12 +184,12 @@
         {"name": "humidity", "unit": "percentRH", "scale": 1000, "range": {"min": 0, "max": 100000}}
       ],
       "methods": [
-        {"name": "open", "args": [], "raises": ["wrong_chip", "calibration", "not_ready", "malformed_reading", "board_refused"], "exchanges": true},
+        {"name": "open", "args": [], "raises": ["closed", "config", "wrong_chip", "calibration", "not_ready", "malformed_reading", "board_refused"], "exchanges": true},
         {
           "name": "read",
           "args": [],
           "returns": "reading",
-          "raises": ["closed", "not_ready", "reading_out_of_range", "malformed_reading", "board_refused"],
+          "raises": ["config", "closed", "not_ready", "reading_out_of_range", "malformed_reading", "board_refused"],
           "exchanges": true
         },
         {"name": "close", "args": [], "raises": [], "exchanges": false}
@@ -216,12 +216,12 @@
         {"name": "die_temperature", "unit": "degC", "scale": 100, "range": {"min": -10300, "max": 15299}}
       ],
       "methods": [
-        {"name": "open", "args": [], "raises": ["wrong_chip", "malformed_reading", "board_refused"], "exchanges": true},
+        {"name": "open", "args": [], "raises": ["closed", "config", "wrong_chip", "malformed_reading", "board_refused"], "exchanges": true},
         {
           "name": "read",
           "args": [],
           "returns": "reading",
-          "raises": ["closed", "config_lost", "not_ready", "malformed_reading", "board_refused"],
+          "raises": ["config", "closed", "config_lost", "not_ready", "malformed_reading", "board_refused"],
           "exchanges": true
         },
         {"name": "close", "args": [], "raises": [], "exchanges": false}
@@ -235,8 +235,8 @@
       "options": [{"name": "active", "type": "enum", "required": true, "range": {"values": ["high", "low"]}}],
       "channels": [{"name": "pressed", "unit": "bool", "scale": 1, "range": {"min": 0, "max": 1}}],
       "methods": [
-        {"name": "open", "args": [], "raises": ["board_refused"], "exchanges": true},
-        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "malformed_reading", "board_refused"], "exchanges": true},
+        {"name": "open", "args": [], "raises": ["closed", "config", "board_refused"], "exchanges": true},
+        {"name": "read", "args": [], "returns": "reading", "raises": ["config", "closed", "malformed_reading", "board_refused"], "exchanges": true},
         {"name": "close", "args": [], "raises": [], "exchanges": false}
       ]
     },
@@ -276,8 +276,8 @@
         {"name": "voltage", "unit": "mV", "scale": 1, "range": {"min": 0, "max": 5500}}
       ],
       "methods": [
-        {"name": "open", "args": [], "raises": ["board_refused"], "exchanges": true},
-        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "malformed_reading", "board_refused"], "exchanges": true},
+        {"name": "open", "args": [], "raises": ["closed", "config", "board_refused"], "exchanges": true},
+        {"name": "read", "args": [], "returns": "reading", "raises": ["config", "closed", "malformed_reading", "board_refused"], "exchanges": true},
         {"name": "close", "args": [], "raises": [], "exchanges": false}
       ]
     }
@@ -388,7 +388,7 @@
           {"name": "count", "type": "count", "unit": "count", "required": true, "also": ["forever"], "range": {"min": 1, "max": 2147483647}}
         ],
         "returns": "tick",
-        "raises": ["config", "closed", "board_reset", "schedule_exhausted"],
+        "raises": ["config", "closed", "schedule_exhausted"],
         "exchanges": true
       },
       {
@@ -399,7 +399,7 @@
           {"name": "count", "type": "count", "unit": "count", "required": true, "also": ["forever"], "range": {"min": 1, "max": 2147483647}}
         ],
         "returns": "tick",
-        "raises": ["config", "closed", "board_reset", "schedule_exhausted"],
+        "raises": ["config", "closed", "schedule_exhausted"],
         "exchanges": true
       },
       {"name": "stop", "args": [], "raises": [], "exchanges": true},
@@ -657,7 +657,7 @@
       {"name": "reset", "type": "enum", "range": {"values": ["ok", "failed"]}, "meaning": "how the RESET_VM sent after board_fault or internal ended"},
       {"name": "close_errors", "type": "error_list", "meaning": "errors collected while closing, attached to the original error"}
     ],
-    "exchange_raises": ["busy", "unsupported_board", "board_feature_disagreement", "board_fault", "board_unsafe", "link", "internal"],
+    "exchange_raises": ["busy", "unsupported_board", "board_feature_disagreement", "board_fault", "board_reset", "board_unsafe", "link", "internal"],
     "board_codes": [
       {"code": 1, "bvm01_name": "InvalidFrame", "answer_to": "any", "kind": "link"},
       {"code": 2, "bvm01_name": "UnsupportedVersion", "answer_to": "any", "kind": "unsupported_board"},

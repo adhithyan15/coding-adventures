@@ -91,6 +91,35 @@ def _finite(text: str) -> float:
     return value
 
 
+# The fixture and its schema nest about ten deep.  The limit is stated here
+# because interpreters disagree: some parsers recurse and give up near a
+# thousand levels, others (Python 3.14) do not give up at all.
+MAX_DEPTH = 800
+
+
+def _too_deep(text: str) -> bool:
+    """Whether brackets outside strings nest more than ``MAX_DEPTH`` deep."""
+    depth = 0
+    in_string = escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > MAX_DEPTH:
+                return True
+        elif char in "]}":
+            depth -= 1
+    return False
+
+
 def load_json(text: str) -> object:
     """Parse ``text``; raise ``ValueError`` on anything ambiguous.
 
@@ -98,6 +127,8 @@ def load_json(text: str) -> object:
     same way: ``RecursionError`` is not a ``ValueError``, and letting it
     escape would turn a hostile file into a crash instead of a "no".
     """
+    if _too_deep(text):
+        raise ValueError("nested too deeply to read")
     try:
         return json.loads(
             text,
@@ -913,6 +944,21 @@ def i22_raises(doc: dict) -> Iterator[str]:
         yield "$.system.retry.idempotent_declaration: every language, once"
 
 
+def i24_any_codes_are_exchange_kinds(doc: dict) -> Iterator[str]:
+    """A board code that can answer *any* request can end *any* exchange.
+
+    So its kind belongs to the exchange set.  Without this a kind such as
+    ``board_reset`` is raised by every operation and listed by none.
+    """
+    common = set(doc["errors"]["exchange_raises"])
+    for row in doc["errors"]["board_codes"]:
+        if row["answer_to"] == "any" and row["kind"] not in common:
+            yield (
+                f"board code {row['code']:#06x} answers any request, but "
+                f"{row['kind']!r} is not in exchange_raises"
+            )
+
+
 # The only inputs a caller may leave out without a default taking their place.
 OPTIONAL_WITHOUT_DEFAULT = {"retry"}
 
@@ -959,6 +1005,7 @@ INVARIANTS: dict[str, Callable[[dict], Iterator[str]]] = {
     "I21": i21_options,
     "I22": i22_raises,
     "I23": i23_nothing_is_silently_optional,
+    "I24": i24_any_codes_are_exchange_kinds,
 }
 
 

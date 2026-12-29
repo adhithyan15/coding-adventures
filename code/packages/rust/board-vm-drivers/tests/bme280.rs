@@ -514,7 +514,7 @@ fn vectors() -> Vec<Vector> {
 #[test]
 fn every_fixture_vector_matches_the_arithmetic_alone() {
     let vectors = vectors();
-    assert_eq!(vectors.len(), 27);
+    assert_eq!(vectors.len(), 28);
     for v in &vectors {
         match v.calibration {
             None => assert_eq!(v.expect, Err("calibration".into()), "{}", v.name),

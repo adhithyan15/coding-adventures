@@ -1282,32 +1282,32 @@ the user's `asm` words, and only for that:
 Each operation has its **own** kinds, listed here. An operation that
 **exchanges** frames with the board may also raise any of the exchange set:
 `busy`, `unsupported_board`, `board_feature_disagreement`, `board_fault`,
-`board_unsafe`, `link`, `internal`. They are not repeated in each row.
+`board_reset`, `board_unsafe`, `link`, `internal`. They are not repeated in each row.
 
 | Operation | Own kinds | Exchanges |
 | --- | --- | --- |
-| `bme280` `open` | `wrong_chip`, `calibration`, `not_ready`, `malformed_reading`, `board_refused` | yes |
-| `bme280` `read` | `closed`, `not_ready`, `reading_out_of_range`, `malformed_reading`, `board_refused` | yes |
+| `bme280` `open` | `closed`, `config`, `wrong_chip`, `calibration`, `not_ready`, `malformed_reading`, `board_refused` | yes |
+| `bme280` `read` | `config`, `closed`, `not_ready`, `reading_out_of_range`, `malformed_reading`, `board_refused` | yes |
 | `bme280` `close` | none | no |
-| `lsm6dsox` `open` | `wrong_chip`, `malformed_reading`, `board_refused` | yes |
-| `lsm6dsox` `read` | `closed`, `config_lost`, `not_ready`, `malformed_reading`, `board_refused` | yes |
+| `lsm6dsox` `open` | `closed`, `config`, `wrong_chip`, `malformed_reading`, `board_refused` | yes |
+| `lsm6dsox` `read` | `config`, `closed`, `config_lost`, `not_ready`, `malformed_reading`, `board_refused` | yes |
 | `lsm6dsox` `close` | none | no |
-| `button` `open` | `board_refused` | yes |
-| `button` `read` | `closed`, `malformed_reading`, `board_refused` | yes |
+| `button` `open` | `closed`, `config`, `board_refused` | yes |
+| `button` `read` | `config`, `closed`, `malformed_reading`, `board_refused` | yes |
 | `button` `close` | none | no |
 | `led` `open` | `board_refused` | yes |
 | `led` `set` | `closed`, `board_refused` | yes |
 | `led` `close` | `board_refused` | yes |
-| `analog` `open` | `board_refused` | yes |
-| `analog` `read` | `closed`, `malformed_reading`, `board_refused` | yes |
+| `analog` `open` | `closed`, `config`, `board_refused` | yes |
+| `analog` `read` | `config`, `closed`, `malformed_reading`, `board_refused` | yes |
 | `analog` `close` | none | no |
 | `bus` `transact` | `config`, `rule_too_large`, `closed`, `not_ready`, `board_refused` | yes |
 | `board` `deploy` | `config`, `rule_too_large`, `closed`, `board_refused` | yes |
 | `rule` `plan` | `config`, `rule_too_large`, `unsupported_board` | no |
 | `rule` `stop` | `config` | yes |
 | `system` `add` | `config` | no |
-| `system` `schedule` | `config`, `closed`, `board_reset`, `schedule_exhausted` | yes |
-| `system` `every` | `config`, `closed`, `board_reset`, `schedule_exhausted` | yes |
+| `system` `schedule` | `config`, `closed`, `schedule_exhausted` | yes |
+| `system` `every` | `config`, `closed`, `schedule_exhausted` | yes |
 | `system` `stop` | none | yes |
 | `system` `close` | none | yes |
 | `reading` `value` | `config` | no |
@@ -1696,12 +1696,18 @@ above, or fixes a choice the text left open:
   and not an isolation boundary (§7).
 - A driver's `open` ends in its own `Opened` step, not `Done(Reading)`.
 - A module that gives up returns the step's index as a `u8`.
-- **Open: the operation lists do not name everything the executor raises.**
-  `board_reset` (any request can be answered `NoSession` or `StaleSession`)
-  is in no sensor operation's list and not in the exchange set; nor are
-  `closed` from `open` on a closed session, `config` from a clock that goes
-  wrong, or `rule_too_large` from a board with a very small cap. The drivers'
-  own kinds do match `api.json`, and a test holds them to it.
+- **What the executor raises is listed.** `board_reset` is in the exchange
+  set, since any request can be answered `NoSession` or `StaleSession`;
+  `closed` (a session that already ended) is in each sensor's `open`. A board
+  whose upload cap is smaller than the driver's largest module is refused at
+  `open` as `unsupported_board`, with nothing sent, so a driver operation
+  never raises `rule_too_large`.
+- **For the owner: a clock that goes wrong is `config`.** A negative,
+  backwards or too-large time from the injected clock is a defect of a host
+  service rather than a configuration mistake; it is listed as `config` on
+  each sensor's `open` and `read` until the owner decides otherwise.
+- **`STATUS_REG` bits 7:3 of the LSM6DSOX are always 0**; a byte with any set
+  is `malformed_reading`.
 - **`bme280` `open` can be `not_ready`**: a part still copying its
   non-volatile memory (`im_update`) after five tries. Trying again is safe.
 - **LSM6DSOX `open`** resets the part (`SW_RESET`, 2 ms) before writing
