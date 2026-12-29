@@ -33,6 +33,12 @@ const SETS: [(Params, Role); 2] = [
     (Params { width: 3 }, Role::Twin),
 ];
 
+/// Why the `/miter` rows say `collapsed constant-fold`.  The function is `q = rst ? 0 : s2` and
+/// `(s1', s2') = rst ? (0, 0) : (pin_in, s1)`: multiplexers and wires, which any faithful model
+/// writes with the very nodes the netlist has.  The evidence is elsewhere (`exhaustive`, the
+/// model sabotages, the sweep).
+pub const COLLAPSE_REASON: &str = "wiring and registers only (q = rst ? 0 : s2, next = rst ? 0 : {s1, pin}): any faithful model hashes to the netlist's own AIG nodes";
+
 /// The canonical keys.
 const KEYS: [&str; 1] = ["width"];
 
@@ -169,6 +175,12 @@ impl BrickProof for Brick {
     /// environment keeps equivalent.
     fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
         None
+    }
+
+    /// The one declared exception of the kit (conform row 6c): the block is wiring and
+    /// registers, so its miter collapses for every honest model.
+    fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+        Some(COLLAPSE_REASON)
     }
 
     fn sabotages(&self) -> Vec<String> {

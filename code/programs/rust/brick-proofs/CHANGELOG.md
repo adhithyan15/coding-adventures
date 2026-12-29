@@ -212,3 +212,17 @@ A re-review reached `validated` three ways; each is closed and has a test that f
   (`conform::sweep_outcome_for`; `sweep_outcome` is unchanged for callers).
 - Tests: an enumerated-but-restricted row of a size-less brick is `exhaustive-not-full`.  Contracts and
   READMEs describe the reshaped models and the independence caveat; ING05 wording fixed.
+
+### B1a: declared collapsed-miter exception
+
+- New required hook `BrickProof::collapsed_miter_reason(params)` (no default). Only `input-sync`
+  declares one: it is wiring and registers, so every honest model hashes to the netlist's nodes.
+- New conform row 6c and reason `miter-collapsed`: an undeclared or stale collapse fails, and a
+  declaring brick needs, for every set, an `exhaustive` row (`domain full`, native cross-check) and a
+  sweep enumerated in full with no survivor and no equivalent mutant. `conform::check_collapsed_miters`
+  and `conform::SweepSummary` are public.
+- `contracts/input-sync.md` says the functional evidence is the `exhaustive` row and the miter is
+  `trivial-miter`. No receipt or lock byte changes.
+- Tests: `no_miter_row_collapses` became `no_miter_row_of_a_combinational_brick_collapses`; new row 6c
+  negative tests; the worked brick passes 12 rows; the per-catalogue-name note asks a wiring-only
+  brick for `FlopSibling` (it has no gate to stick).

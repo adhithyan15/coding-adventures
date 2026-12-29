@@ -417,6 +417,9 @@ impl BrickProof for Damaged {
     fn no_size_parameter(&self) -> bool {
         false
     }
+    fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+        None
+    }
     fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
         None
     }

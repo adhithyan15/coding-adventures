@@ -330,6 +330,11 @@ impl BrickProof for Brick {
         None
     }
 
+    /// The miter is expected to be real evidence: no collapse is declared.
+    fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+        None
+    }
+
     fn sabotages(&self) -> Vec<String> {
         FAULTS.iter().map(|(name, _)| name.to_string()).collect()
     }

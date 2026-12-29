@@ -128,6 +128,9 @@ impl BrickProof for Dummy {
     fn no_size_parameter(&self) -> bool {
         self.paramless
     }
+    fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+        None
+    }
     fn constrained_equivalents(&self, params: &str) -> Option<(usize, String)> {
         self.justification
             .iter()

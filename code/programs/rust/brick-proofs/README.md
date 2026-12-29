@@ -40,8 +40,12 @@ over its stated domain only: the 11,664-set grid (totals up to 9) plus the regis
 
 `input-sync` and `gpio` also run the structural lint `check_synchronised_input` inside `prove`.
 The `intel4004-simulator` `WRR`/`RDR`/`WMP` replay is a test (`tests/test_ports_4004.rs`), `tested`.
-The `input-sync` miter is trivial after structural hashing (the model and the netlist are the same
-delay line), so its evidence rests on the enumeration against the plain-integer form.
+The `input-sync` miter is `trivial-miter` (VER18 6.6): the block is wiring and registers, so any
+faithful model hashes to the netlist's own nodes. The brick declares it (`collapsed_miter_reason`,
+required of every brick, `None` elsewhere) and `conform` row 6c holds the declaration to account:
+an undeclared or stale collapse is `miter-collapsed`, and a declaring brick needs, for every set, an
+`exhaustive` row checked against the native function and a sweep enumerated in full with no survivor
+and no equivalent mutant.
 
 ## Commands
 
@@ -63,7 +67,7 @@ never a panic).
 `registration`, `module-name`, `params-accepted`, `model-imports-builder`, `model-imports-hidden`,
 `model-files-mismatch`, `model-in-brick`, `manifest-edge`, `model-files`, `spec-digest`, `contract-missing`, `contract-incomplete`, `contract-not-pending`,
 `prove-failed`, `obligation-missing`, `registry-mismatch`, `control-missing`, `sabotage-accepted`,
-`sabotage-not-run`, `sweep-survivor`, `sweep-not-run`, `sweep-constrained-equivalent`, `sweep-not-enumerated`, `no-real-instance`, `no-twin`, `parameterless-shape`, `twin-not-enumerated`, `receipt-missing`, `receipt-stale`,
+`sabotage-not-run`, `sweep-survivor`, `sweep-not-run`, `sweep-constrained-equivalent`, `sweep-not-enumerated`, `no-real-instance`, `no-twin`, `parameterless-shape`, `twin-not-enumerated`, `miter-collapsed`, `receipt-missing`, `receipt-stale`,
 `lock-not-pinned`, `lock-transition`, `lock-stale`, `index-stale`, `netlist-not-built`,
 `model-crate-layout`, `exhaustive-not-full`. Row 5c (the K4 sweep) runs on every registered instance, real and twin:
 every single-cell mutant must be killed by the brick's claims (the miters and the reset, invariant and

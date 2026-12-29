@@ -52,7 +52,14 @@ over every 5-clock history.  Builder and model were written in the same author s
 
 ## Evidence
 
-Rows `reset`, `miter` (`checked`) and `exhaustive`; the structural lint run inside `prove`.
+**The functional evidence is the `exhaustive` row** of each set: every state and input enumerated
+(`domain full`) against the native model.  The `miter` row is a `trivial-miter` (VER18 6.6): the
+block is wiring and registers, so any faithful model hashes to the netlist's own nodes and the
+miter is constant false before any CNF (`collapsed constant-fold`).  It is not independent
+evidence.  The brick declares this (`collapsed_miter_reason`, conform row 6c), which requires the
+`exhaustive` row and a sweep enumerated in full with no survivor and no equivalent mutant for
+every registered set.  Also: rows `reset` (`checked`), the model sabotages below, and the
+structural lint run inside `prove`.
 
 ## Named sabotage
 
@@ -64,4 +71,5 @@ Model sabotage, each rejected in every registered set by a counterexample:
 
 Netlist sabotage for the structural lint (`brick-proofs/tests/test_ports.rs`): a pin read by a cell,
 by an output, by a single flop whose output is logic, and by two flops are each refused.
-The full single-cell sweep belongs to slice K4 and is `pending (K4)`.
+Conform row 5c sweeps every registered set for single-cell mutants, each enumerated.  The named
+design sabotage (5d) is `pending`.

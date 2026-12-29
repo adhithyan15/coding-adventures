@@ -100,6 +100,11 @@ impl BrickProof for Brick {
     fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
         None
     }
+
+    /// The miter is expected to be real evidence: no collapse is declared.
+    fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+        None
+    }
     fn name(&self) -> &str {
         NAME
     }

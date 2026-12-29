@@ -957,6 +957,9 @@ not a lie, but it is not independent evidence. As in VOS31 section 7.5, the row 
 `certificate_kind: "trivial-miter"` in the report (VER01), not `"miter"`. The control (section 7) is
 still mandatory and still must be SAT.
 
+In the brick kit a collapsed `/miter` row is refused unless the brick declares it and carries other
+evidence: ING05 2.14, conform row 6c (`miter-collapsed`).
+
 ### 6.7 The encoding, gate by gate, and why it composes (amendment, assurance epic #22223, slice A3 #22226)
 
 Everything above trusts `tcb.bitblast.encoding-correct`: that the CNF which `cdcl-sat` refutes says

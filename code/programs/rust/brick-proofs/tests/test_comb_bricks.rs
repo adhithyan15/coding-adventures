@@ -239,10 +239,12 @@ fn every_model_sabotage_is_rejected_by_a_counterexample() {
 }
 
 /// VER18 6.6: a miter that the encoder folded to a constant is no independent evidence.  Every
-/// `/miter` row of every registered brick must say `collapsed no`.
+/// `/miter` row of every registered **combinational** brick must say `collapsed no`.  (A
+/// sequential brick of wiring and registers cannot help collapsing; it declares it, and conform
+/// row 6c holds it to other evidence: see `test_conform`.)
 #[test]
-fn no_miter_row_collapses() {
-    for b in bricks::all() {
+fn no_miter_row_of_a_combinational_brick_collapses() {
+    for b in bricks::all().iter().filter(|b| b.kind() == BrickKind::Comb) {
         let text = kit::receipt(b.as_ref(), None).unwrap();
         let miters: Vec<&str> = text
             .lines()
@@ -289,4 +291,21 @@ fn only_the_full_adder_declares_no_size_parameter() {
         .collect();
     names.sort();
     assert_eq!(names, ["full-adder"]);
+}
+
+/// The collapsed-miter exception of row 6c is a short allowlist: over every registered brick,
+/// exactly `input-sync` declares it, for each of its sets.
+#[test]
+fn only_input_sync_declares_a_collapsed_miter() {
+    let mut declared: Vec<(String, String)> = Vec::new();
+    for b in bricks::all() {
+        for s in b.sets() {
+            if b.collapsed_miter_reason(&s.params).is_some() {
+                declared.push((b.name().to_string(), s.params));
+            }
+        }
+    }
+    declared.sort();
+    let want = ["width=3", "width=4"].map(|p| ("input-sync".to_string(), p.to_string()));
+    assert_eq!(declared, want);
 }

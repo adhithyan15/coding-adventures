@@ -18,7 +18,8 @@ fn the_worked_brick_is_validated() {
     let among: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
     let r = brick_proofs::conform::conform_among(&Brick, &among, &real_ctx());
     assert!(r.validated(), "{:?}", r.failures);
-    assert_eq!(r.passed.len(), 11, "{:?}", r.passed);
+    assert_eq!(r.passed.len(), 12, "{:?}", r.passed);
+    assert!(r.passed.iter().any(|p| p.starts_with("6c ")));
     assert!(
         r.passed.iter().any(|p| p.starts_with("5c ")),
         "{:?}",
@@ -368,6 +369,9 @@ fn row_4_prove_failed_and_a_claim_that_differs_from_the_registration() {
         fn no_size_parameter(&self) -> bool {
             false
         }
+        fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+            None
+        }
         fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
             None
         }
@@ -585,13 +589,14 @@ fn reasons_have_stable_names_and_display() {
         Reason::LockNotPinned("a".into()),
         Reason::LockTransition("a".into()),
         Reason::IndexStale("a".into()),
+        Reason::MiterCollapsed("a".into()),
     ];
     let mut seen = std::collections::BTreeSet::new();
     for r in &all {
         assert!(seen.insert(r.name()), "{} twice", r.name());
         assert!(r.to_string().starts_with(r.name()));
     }
-    assert_eq!(seen.len(), 23);
+    assert_eq!(seen.len(), 24);
     assert_eq!(Reason::NoTwin.to_string(), "no-twin");
     assert_eq!(Reason::SpecDigest("x".into()).to_string(), "spec-digest: x");
 }
@@ -610,6 +615,8 @@ struct Wrap<B: BrickProof> {
     extra_sabotage: Option<String>,
     /// `prove(Some(_))` answers with this refusal instead of running the engine.
     not_implemented: bool,
+    /// What `collapsed_miter_reason` answers, instead of the inner brick's own answer.
+    collapsed: Option<&'static str>,
 }
 
 impl<B: BrickProof> Wrap<B> {
@@ -618,6 +625,7 @@ impl<B: BrickProof> Wrap<B> {
             inner,
             extra_sabotage: None,
             not_implemented: false,
+            collapsed: None,
         }
     }
 }
@@ -628,6 +636,9 @@ impl<B: BrickProof> BrickProof for Wrap<B> {
     }
     fn no_size_parameter(&self) -> bool {
         false
+    }
+    fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+        self.collapsed
     }
     fn constrained_equivalents(&self, params: &str) -> Option<(usize, String)> {
         self.inner.constrained_equivalents(params)
@@ -799,6 +810,9 @@ fn blocker_2_an_error_that_is_not_a_counterexample_is_not_a_rejection() {
         }
         fn no_size_parameter(&self) -> bool {
             false
+        }
+        fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+            None
         }
         fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
             None
@@ -1045,6 +1059,9 @@ impl BrickProof for Miswired {
     fn no_size_parameter(&self) -> bool {
         false
     }
+    fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+        None
+    }
     fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
         None
     }
@@ -1163,6 +1180,9 @@ fn b2_a_sabotage_claim_must_name_a_registered_parameter_set() {
         }
         fn no_size_parameter(&self) -> bool {
             false
+        }
+        fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+            None
         }
         fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
             None
@@ -1409,6 +1429,9 @@ fn n_the_receipt_is_the_engines_text_not_the_bricks() {
         }
         fn no_size_parameter(&self) -> bool {
             false
+        }
+        fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+            None
         }
         fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
             None
@@ -1748,11 +1771,25 @@ fn row_5c_sweeps_every_registered_instance_of_every_brick_with_no_survivor() {
         for h in &heads {
             assert!(h.contains(" 0 survivors, score "), "{h}");
         }
-        // the score by catalogue name is printed, and no line says more than the ladder allows
-        assert!(r
-            .notes
+        // the score by catalogue name is printed, and no line says more than the ladder allows.
+        // A brick of wiring and registers (it declares its collapsed miter) has no gate to
+        // stick: its catalogue is the flop edits.
+        let name = if b
+            .sets()
             .iter()
-            .any(|n| n.contains("Stuck") && n.contains("score")));
+            .any(|s| b.collapsed_miter_reason(&s.params).is_some())
+        {
+            "FlopSibling"
+        } else {
+            "Stuck"
+        };
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains(name) && n.contains("score")),
+            "{name}: {:?}",
+            r.notes
+        );
         let text = r.lines().join("\n").to_lowercase();
         assert!(!text.contains("proved"), "{text}");
     }
@@ -2095,4 +2132,147 @@ fn row_5c_the_one_real_set_of_a_parameterless_brick_must_be_enumerated_in_the_sw
         .notes
         .iter()
         .any(|n| n.contains("enumeration cross-check: 23 of 23")));
+}
+
+// ------------------------------------------- row 6c: a collapsed miter is a declared exception --
+
+use brick_proofs::bricks::{input_sync, mux_tree};
+use brick_proofs::conform::{check_collapsed_miters, Report, SweepSummary};
+
+/// Conform `w` in the real program directory, registered in place of the brick it wraps.
+fn conform_in_place_of<B: BrickProof + 'static>(w: &Wrap<B>) -> Report {
+    let all = brick_proofs::bricks::all();
+    let list: Vec<&dyn BrickProof> = all
+        .iter()
+        .map(|b| {
+            if b.name() == w.name() {
+                w as &dyn BrickProof
+            } else {
+                b.as_ref()
+            }
+        })
+        .collect();
+    conform_among(w, &list, &real_ctx())
+}
+
+#[test]
+fn row_6c_an_undeclared_collapse_fails_by_name() {
+    // input-sync's own netlist and model, but no declaration: each set's miter is named
+    let r = conform_in_place_of(&Wrap::new(input_sync::Brick));
+    assert_eq!(names(&r), ["miter-collapsed"; 2], "{:?}", r.failures);
+    for (f, set) in r.failures.iter().zip(["width=4", "width=3"]) {
+        assert!(f.detail().starts_with(set), "{f}");
+        assert!(f.detail().contains("collapsed constant-fold"), "{f}");
+        assert!(f.detail().contains("does not declare"), "{f}");
+    }
+}
+
+#[test]
+fn row_6c_a_declared_collapse_passes_and_says_what_the_evidence_is() {
+    let r = conform_in_place_of(&Wrap {
+        collapsed: Some("wiring only"),
+        ..Wrap::new(input_sync::Brick)
+    });
+    assert!(r.validated(), "{:?}", r.failures);
+    assert!(r
+        .passed
+        .contains(&"6c a collapsed miter is declared and otherwise evidenced"));
+    assert_eq!(
+        r.notes
+            .iter()
+            .filter(|n| n.contains("trivial-miter") && n.contains("wiring only"))
+            .count(),
+        2,
+        "{:?}",
+        r.notes
+    );
+    // an empty reason is no declaration
+    let r = conform_in_place_of(&Wrap {
+        collapsed: Some("  "),
+        ..Wrap::new(input_sync::Brick)
+    });
+    assert_eq!(names(&r), ["miter-collapsed"; 2], "{:?}", r.failures);
+    assert!(r.failures[0].detail().contains("empty reason"));
+}
+
+#[test]
+fn row_6c_a_stale_declaration_fails() {
+    // the ripple adder's miter is real: claiming otherwise is stale in all three sets
+    let r = conform_in_place_of(&Wrap {
+        collapsed: Some("not so"),
+        ..Wrap::new(Brick)
+    });
+    assert_eq!(names(&r), ["miter-collapsed"; 3], "{:?}", r.failures);
+    for f in &r.failures {
+        assert!(f.detail().contains("a stale declaration"), "{f}");
+    }
+}
+
+#[test]
+fn row_6c_a_declaration_needs_an_exhaustive_row_in_every_set() {
+    // mux-tree's real instance is too wide to enumerate: it may not stand on such a declaration
+    let r = conform_in_place_of(&Wrap {
+        collapsed: Some("not so"),
+        ..Wrap::new(mux_tree::Brick)
+    });
+    assert!(
+        r.failures.iter().any(|f| f.name() == "miter-collapsed"
+            && f.detail().starts_with("n=8;w=4")
+            && f.detail().contains("needs an `exhaustive` row")),
+        "{:?}",
+        r.failures
+    );
+}
+
+#[test]
+fn row_6c_the_stand_in_evidence_is_read_from_the_rows_and_the_sweeps() {
+    let brick = input_sync::Brick;
+    let text = kit::receipt(&brick, None).unwrap();
+    let claims = verify_claims(&parse_receipt(&text).unwrap()).unwrap();
+    let sweeps: Vec<SweepSummary> = brick
+        .sets()
+        .iter()
+        .map(|s| SweepSummary {
+            params: s.params.clone(),
+            fully_enumerated: true,
+            survivors: 0,
+            equivalent: 0,
+        })
+        .collect();
+    assert!(check_collapsed_miters(&brick, &claims, &sweeps).is_empty());
+    // each way the exhaustive row of one set can fall short
+    let native = hw_proof::labels::label_token(hw_proof::labels::LABEL_ENUM_FULL);
+    for (from, to) in [
+        ("method enumerated", "method sat-drat"),
+        ("domain full", "domain restricted:x"),
+        (native.as_str(), "block,_not_compared"),
+    ] {
+        let mut altered = claims.clone();
+        for row in &mut altered[0].rows {
+            if row.id.ends_with("/exhaustive") {
+                row.text = row.text.replace(from, to);
+                if from.starts_with("method") {
+                    row.method = "sat-drat".to_string();
+                }
+            }
+        }
+        let found = check_collapsed_miters(&brick, &altered, &sweeps);
+        assert_eq!(found.len(), 1, "{from}: {found:?}");
+        assert!(found[0].detail().contains("needs an `exhaustive` row"));
+    }
+    // and each way its sweep can
+    let damage: [fn(&mut SweepSummary); 3] = [
+        |w| w.fully_enumerated = false,
+        |w| w.survivors = 1,
+        |w| w.equivalent = 1,
+    ];
+    for d in damage {
+        let mut bad = sweeps.clone();
+        d(&mut bad[0]);
+        let found = check_collapsed_miters(&brick, &claims, &bad);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].detail().contains("needs a sweep"), "{found:?}");
+    }
+    let found = check_collapsed_miters(&brick, &claims, &sweeps[1..]);
+    assert!(found[0].detail().contains("it was not swept"), "{found:?}");
 }

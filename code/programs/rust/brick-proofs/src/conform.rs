@@ -28,6 +28,9 @@
 //!          unless the brick says why, twins swept with enumeration        sweep-not-enumerated
 //!   row 6  a real instance and a twin enumerated over the full domain   no-real-instance, no-twin, twin-not-enumerated,
 //!          (a brick with no size parameter: one real set, enumerated)  parameterless-shape, exhaustive-not-full
+//!          (6c) a /miter row collapses only where the brick declares   miter-collapsed
+//!          it, and then every set has an exhaustive row and a clean,
+//!          fully enumerated sweep
 //!   row 7  the committed receipt is current; the versions table pins    receipt-missing, receipt-stale,
 //!          it and holds no row for an unregistered brick                 lock-not-pinned, lock-transition, lock-stale
 //!   row 8  Verilog votes (K5)                                            pending, never a pass
@@ -179,9 +182,13 @@ pub enum Reason {
     /// justification for this parameter set ([`crate::kit::BrickProof::constrained_equivalents`]).
     SweepConstrainedEquivalent(String),
     /// Row 5c: a twin's sweep was not enumerated in full: some `(claim, mutant)` pair was solved
-    /// by SAT alone.  The twin is the instance that carries the enumerated sweep (ING05 2.8); the
-    /// real instance is SAT-only by design.
+    /// by SAT alone.  The twin is the instance that carries the enumerated sweep (ING05 2.8); a
+    /// real instance need not be enumerated.
     SweepNotEnumerated(String),
+    /// Row 6c: a `/miter` row collapsed (VER18 6.6) without the brick declaring it, a declared
+    /// collapse no longer happens, or a declaring brick lacks the evidence that stands in for the
+    /// miter ([`crate::kit::BrickProof::collapsed_miter_reason`]).
+    MiterCollapsed(String),
     /// Row 6: no parameter set has the role `real`.
     NoRealInstance,
     /// Row 6: no parameter set has the role `twin`.
@@ -239,6 +246,7 @@ impl Reason {
             Reason::SweepNotRun(_) => "sweep-not-run",
             Reason::SweepConstrainedEquivalent(_) => "sweep-constrained-equivalent",
             Reason::SweepNotEnumerated(_) => "sweep-not-enumerated",
+            Reason::MiterCollapsed(_) => "miter-collapsed",
             Reason::NoRealInstance => "no-real-instance",
             Reason::NoTwin => "no-twin",
             Reason::TwinNotEnumerated(_) => "twin-not-enumerated",
@@ -283,6 +291,7 @@ impl Reason {
             | Reason::SweepConstrainedEquivalent(d)
             | Reason::SweepNotEnumerated(d)
             | Reason::TwinNotEnumerated(d)
+            | Reason::MiterCollapsed(d)
             | Reason::ExhaustiveNotFull(d)
             | Reason::ParamlessShape(d)
             | Reason::ReceiptMissing(d)
@@ -392,6 +401,8 @@ pub fn conform_among(b: &dyn BrickProof, all: &[&dyn BrickProof], ctx: &Ctx) -> 
     r.row("1 builder, registration, module names, typed errors", found);
     r.row("2a independence of the model", row2_independence(b, ctx));
     r.row("3 contract and provenance", row3(b, ctx));
+    // Row 6c reads both the receipt's claims and the sweeps of row 5c.
+    let mut receipt_claims = None;
     // Rows 4 to 7 need the regenerated receipt.
     let generated = kit::receipt(b, None);
     match (&generated, &registry) {
@@ -420,6 +431,7 @@ pub fn conform_among(b: &dyn BrickProof, all: &[&dyn BrickProof], ctx: &Ctx) -> 
                 "7a the committed receipt is current",
                 row7_receipt(b, ctx, text),
             );
+            receipt_claims = Some(claims);
         }
         (Err(f), _) => r.failures.push(Reason::ProveFailed(f.to_string())),
         (Ok(_), None) => {} // the registration failure is already reported
@@ -431,12 +443,29 @@ pub fn conform_among(b: &dyn BrickProof, all: &[&dyn BrickProof], ctx: &Ctx) -> 
             row7_lock(b, all, ctx, registry),
         );
     }
-    let (found, notes) = row5c_sweep(b);
+    let (found, notes, sweeps) = row5c_sweep(b);
     r.row(
         "5c the single-cell sweep of every registered instance",
         found,
     );
     r.notes.extend(notes);
+    if let Some(claims) = &receipt_claims {
+        let found = check_collapsed_miters(b, claims, &sweeps);
+        if found.is_empty() {
+            for s in b.sets() {
+                if let Some(why) = b.collapsed_miter_reason(&s.params) {
+                    r.notes.push(format!(
+                        "{}: the miter is trivial-miter (VER18 6.6), declared by the brick: {why}; the functional evidence is the exhaustive row",
+                        s.params
+                    ));
+                }
+            }
+        }
+        r.row(
+            "6c a collapsed miter is declared and otherwise evidenced",
+            found,
+        );
+    }
     r.pending
         .push("5d the named design sabotage (hand-written netlist bugs of the contract; not part of the K4 sweep)");
     r.pending.push("8 the Verilog votes (K5)");
@@ -1206,9 +1235,9 @@ pub fn check_controls(text: &str) -> Vec<Reason> {
 /// a cell where the claims are narrower than the design.  That count must be zero
 /// (`sweep-constrained-equivalent`) unless the brick states, for that parameter set, why
 /// ([`crate::kit::BrickProof::constrained_equivalents`], a required method with no default).
-/// A twin must also have been enumerated in full (`sweep-not-enumerated`); the real instance is
-/// swept by SAT alone, as documented.
-fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
+/// A twin must also have been enumerated in full (`sweep-not-enumerated`); a real instance is
+/// swept by SAT, and enumerated as well only where the work cap allows.
+fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>, Vec<SweepSummary>) {
     let sets = b.sets();
     let want: Vec<(String, Option<String>)> = sets
         .iter()
@@ -1225,6 +1254,7 @@ fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
     };
     let mut found = Vec::new();
     let mut notes = Vec::new();
+    let mut sweeps = Vec::new();
     let mut called = false;
     let result = b.prove(None, &mut |jobs: &[hw_proof::Job<'_>]| {
         called = true;
@@ -1264,6 +1294,13 @@ fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
             match hw_proof::sweep::sweep(first.net, &claims, &cfg) {
                 Err(f) => found.push(Reason::SweepNotRun(format!("{} ({role}): {f}", set.params))),
                 Ok(report) => {
+                    let all = report.score("all");
+                    sweeps.push(SweepSummary {
+                        params: set.params.clone(),
+                        fully_enumerated: report.work.fully_enumerated(),
+                        survivors: all.survivors,
+                        equivalent: all.equivalent,
+                    });
                     let (why, lines) = sweep_outcome_for(
                         &set.params,
                         role,
@@ -1291,7 +1328,101 @@ fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
             "the brick's prove never reached the engine: {why}"
         )));
     }
-    (found, notes)
+    (found, notes, sweeps)
+}
+
+/// What row 6c needs to know about one finished sweep of row 5c.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SweepSummary {
+    /// The parameter set swept.
+    pub params: String,
+    /// Every comb/step (claim, mutant) pair was enumerated as well as solved, and every mutant ran.
+    pub fully_enumerated: bool,
+    /// Mutants that survived.
+    pub survivors: usize,
+    /// Mutants equivalent to the original, in either scope.
+    pub equivalent: usize,
+}
+
+/// Row 6c (public so a test can hand it altered rows and sweeps).  Per registered set, the
+/// `/miter` row's own `collapsed` word must agree with the brick's
+/// [`BrickProof::collapsed_miter_reason`]: an undeclared collapse and a stale (or empty)
+/// declaration both fail.  Only `/miter` rows are read: a `reset` row is legitimately
+/// `propagation-only`.
+///
+/// A brick that declares a collapse for any set gives up its miter as evidence, so **every**
+/// registered set of it, real ones too, needs what stands in: a required row `method enumerated`,
+/// `domain full`, labelled as checked against a native function (the engine writes that label
+/// only for an unconstrained claim with a native form), and a sweep enumerated in full with no
+/// survivor and no equivalent mutant.  A set with no sweep result at all fails too.
+pub fn check_collapsed_miters(
+    b: &dyn BrickProof,
+    claims: &[VerifiedClaim],
+    sweeps: &[SweepSummary],
+) -> Vec<Reason> {
+    let sets = b.sets();
+    let mut found = Vec::new();
+    let native_full = hw_proof::labels::label_token(hw_proof::labels::LABEL_ENUM_FULL);
+    for s in &sets {
+        let collapsed = claims
+            .iter()
+            .filter(|c| c.line.params == s.params)
+            .flat_map(|c| c.rows.iter())
+            .filter(|r| r.id.ends_with("/miter"))
+            .find_map(|r| word_after(&r.text, "collapsed").filter(|w| *w != "no"));
+        match (collapsed, b.collapsed_miter_reason(&s.params)) {
+            (Some(how), None) => found.push(Reason::MiterCollapsed(format!(
+                "{}: the miter row says `collapsed {how}` (trivial-miter, VER18 6.6) and the brick does not declare it",
+                s.params
+            ))),
+            (None, Some(_)) => found.push(Reason::MiterCollapsed(format!(
+                "{}: the brick declares a collapsed miter but no miter row of this set collapses: a stale declaration",
+                s.params
+            ))),
+            (Some(_), Some(why)) if why.trim().is_empty() => found.push(Reason::MiterCollapsed(
+                format!("{}: the brick declares a collapsed miter with an empty reason", s.params),
+            )),
+            _ => {}
+        }
+    }
+    if !sets
+        .iter()
+        .any(|s| b.collapsed_miter_reason(&s.params).is_some())
+    {
+        return found;
+    }
+    for s in &sets {
+        let exhaustive = claims
+            .iter()
+            .filter(|c| c.line.params == s.params)
+            .flat_map(|c| c.rows.iter().filter(|r| c.line.requires.contains(&r.id)))
+            .any(|r| {
+                r.method == "enumerated"
+                    && word_after(&r.text, "domain") == Some("full")
+                    && word_after(&r.text, "label") == Some(native_full.as_str())
+            });
+        if !exhaustive {
+            found.push(Reason::MiterCollapsed(format!(
+                "{}: the brick declares a collapsed miter, so this set needs an `exhaustive` row (`method enumerated`, `domain full`, checked against the native function), and has none",
+                s.params
+            )));
+        }
+        let swept = sweeps.iter().find(|w| w.params == s.params);
+        if !swept.is_some_and(|w| w.fully_enumerated && w.survivors == 0 && w.equivalent == 0) {
+            found.push(Reason::MiterCollapsed(format!(
+                "{}: the brick declares a collapsed miter, so this set needs a sweep enumerated in full with no survivor and no equivalent mutant ({})",
+                s.params,
+                swept.map_or_else(
+                    || "it was not swept".to_string(),
+                    |w| format!(
+                        "fully enumerated: {}, survivors: {}, equivalent: {}",
+                        w.fully_enumerated, w.survivors, w.equivalent
+                    )
+                )
+            )));
+        }
+    }
+    found
 }
 
 /// What one finished sweep means for the gate: the reasons (empty when it passes) and the lines
