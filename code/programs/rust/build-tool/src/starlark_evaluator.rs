@@ -67,7 +67,7 @@
 // | py_library      | uv pip install + pytest                        |
 // | go_library      | go build + go test + go vet                    |
 // | ruby_library    | bundle install + rake test                     |
-// | ts_library      | npm install + vitest                           |
+// | ts_library      | npm ci + installed vitest (or npm scripts)     |
 // | rust_library    | cargo build + cargo test                       |
 // | elixir_library  | mix deps.get + mix test                        |
 //
@@ -484,8 +484,9 @@ fn get_string_list_field(map: &HashMap<String, StarlarkValue>, key: &str) -> Vec
 ///
 /// ```text
 /// ts_library / ts_binary:
-///   1. npm install --silent
-///   2. npx vitest run --coverage
+///   1. npm ci --quiet
+///   2. node node_modules/vitest/vitest.mjs run --coverage
+///      (test_runner "node": the package's build and test:coverage scripts)
 /// ```
 ///
 /// ## Rust rules
@@ -543,9 +544,16 @@ pub fn generate_commands(target: &Target) -> Vec<String> {
         ],
 
         // -- TypeScript --
+        // The lockfile-installed Vitest, by path. `npx` can run an unpinned
+        // copy from the npm cache or download one (#24135).
+        "ts_library" | "ts_binary" if target.test_runner == "node" => vec![
+            "npm ci --quiet".to_string(),
+            "npm run build --silent".to_string(),
+            "npm run test:coverage --silent".to_string(),
+        ],
         "ts_library" | "ts_binary" => vec![
-            "npm install --silent".to_string(),
-            "npx vitest run --coverage".to_string(),
+            "npm ci --quiet".to_string(),
+            "node node_modules/vitest/vitest.mjs run --coverage".to_string(),
         ],
 
         // -- Rust --
@@ -850,8 +858,29 @@ mod tests {
     fn test_typescript_commands() {
         let cmds = generate_commands(&make_target("ts_library"));
         assert_eq!(cmds.len(), 2);
-        assert!(cmds[0].contains("npm install"));
+        assert_eq!(cmds[0], "npm ci --quiet");
         assert!(cmds[1].contains("vitest"));
+    }
+
+    #[test]
+    fn test_typescript_commands_match_shared_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../specs/fixtures/typescript-rule-commands-v1/commands.json");
+        let text = std::fs::read_to_string(path).unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let mut target = make_target(case["rule"].as_str().unwrap());
+            target.test_runner = case["test_runner"].as_str().unwrap().to_string();
+            let expected: Vec<&str> = case["commands"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|command| command.as_str().unwrap())
+                .collect();
+            assert_eq!(generate_commands(&target), expected, "{case}");
+        }
     }
 
     #[test]

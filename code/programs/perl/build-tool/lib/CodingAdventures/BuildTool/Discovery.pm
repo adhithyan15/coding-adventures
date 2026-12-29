@@ -164,7 +164,8 @@ sub discover {
                     $source_mode = 'declared_sources';
                     $declared_srcs = [ @{ $targets[0]{srcs} } ];
                     for my $target (@targets) {
-                        push @commands, $starlark->generate_commands($target->{rule});
+                        push @commands, $starlark->generate_commands(
+                            $target->{rule}, $target->{test_runner});
                     }
                 } else {
                     $source_mode = 'extension';

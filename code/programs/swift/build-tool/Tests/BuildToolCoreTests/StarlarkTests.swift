@@ -1,4 +1,5 @@
 import BuildToolCore
+import Foundation
 import Testing
 
 struct StarlarkTests {
@@ -23,8 +24,33 @@ struct StarlarkTests {
         #expect(result.targets.first?.deps == ["typescript/logic-gates"])
         #expect(
             StarlarkEvaluator.generateCommands(for: result.targets[0])
-                == ["npm install --silent", "npx vitest run --coverage"]
+                == ["npm ci --quiet", "node node_modules/vitest/vitest.mjs run --coverage"]
         )
+    }
+
+    @Test
+    func typeScriptCommandsMatchSharedFixture() throws {
+        struct Fixture: Decodable {
+            struct Case: Decodable {
+                let rule: String
+                let test_runner: String
+                let commands: [String]
+            }
+            let cases: [Case]
+        }
+        // Tests/BuildToolCoreTests/<file> is six levels below code/.
+        var code = URL(fileURLWithPath: #filePath)
+        for _ in 0..<6 {
+            code.deleteLastPathComponent()
+        }
+        let data = try Data(contentsOf: code.appendingPathComponent("specs/fixtures/typescript-rule-commands-v1/commands.json"))
+        let fixture = try JSONDecoder().decode(Fixture.self, from: data)
+
+        #expect(!fixture.cases.isEmpty)
+        for entry in fixture.cases {
+            let target = BuildTarget(rule: entry.rule, name: "pkg", testRunner: entry.test_runner)
+            #expect(StarlarkEvaluator.generateCommands(for: target) == entry.commands)
+        }
     }
 
     @Test

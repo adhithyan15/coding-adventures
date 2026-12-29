@@ -279,13 +279,28 @@ describe("generateCommands", () => {
   // TypeScript rules
   // -------------------------------------------------------------------------
 
+  it("generates the shared fixture's TypeScript commands", () => {
+    const fixture = JSON.parse(
+      fs.readFileSync(
+        new URL("../../../../specs/fixtures/typescript-rule-commands-v1/commands.json", import.meta.url),
+        "utf-8",
+      ),
+    ) as { cases: { rule: string; test_runner: string; commands: string[] }[] };
+
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    for (const c of fixture.cases) {
+      const target = makeTarget({ rule: c.rule, testRunner: c.test_runner });
+      expect(generateCommands(target)).toEqual(c.commands);
+    }
+  });
+
   it("generates commands for ts_library", () => {
     const target = makeTarget({ rule: "ts_library" });
     const cmds = generateCommands(target);
 
     expect(cmds).toHaveLength(2);
-    expect(cmds[0]).toBe("npm install --silent");
-    expect(cmds[1]).toBe("npx vitest run --coverage");
+    expect(cmds[0]).toBe("npm ci --quiet");
+    expect(cmds[1]).toBe("node node_modules/vitest/vitest.mjs run --coverage");
   });
 
   it("generates commands for ts_binary", () => {
@@ -293,7 +308,7 @@ describe("generateCommands", () => {
     const cmds = generateCommands(target);
 
     expect(cmds).toHaveLength(2);
-    expect(cmds[0]).toBe("npm install --silent");
+    expect(cmds[0]).toBe("npm ci --quiet");
   });
 
   // -------------------------------------------------------------------------

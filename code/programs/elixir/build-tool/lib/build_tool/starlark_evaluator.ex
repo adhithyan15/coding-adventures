@@ -49,7 +49,7 @@ defmodule BuildTool.StarlarkEvaluator do
     | `py_library`     | `uv pip install --system -e ".[dev]"` + pytest   |
     | `go_library`     | `go build` + `go test` + `go vet`                |
     | `ruby_library`   | `bundle install` + `rake test`                   |
-    | `ts_library`     | `npm install` + `vitest`                         |
+    | `ts_library`     | `npm ci` + installed `vitest` (or npm scripts)   |
     | `rust_library`   | `cargo build` + `cargo test`                     |
     | `elixir_library` | `mix deps.get` + `mix test`                      |
 
@@ -347,10 +347,20 @@ defmodule BuildTool.StarlarkEvaluator do
         ]
 
       rule when rule in ["ts_library", "ts_binary"] ->
-        [
-          "npm install --silent",
-          "npx vitest run --coverage"
-        ]
+        # The lockfile-installed Vitest, by path. `npx` can run an unpinned
+        # copy from the npm cache or download one (#24135).
+        if test_runner == "node" do
+          [
+            "npm ci --quiet",
+            "npm run build --silent",
+            "npm run test:coverage --silent"
+          ]
+        else
+          [
+            "npm ci --quiet",
+            "node node_modules/vitest/vitest.mjs run --coverage"
+          ]
+        end
 
       rule when rule in ["rust_library", "rust_binary"] ->
         [

@@ -30,7 +30,7 @@ package CodingAdventures::BuildTool::StarlarkEval;
 #   py_library / py_binary      → uv pip install -e ".[dev]" && pytest
 #   go_library / go_binary      → go build && go test && go vet
 #   ruby_library                → bundle install && rake test
-#   ts_library / ts_binary      → npm install && npx vitest run
+#   ts_library / ts_binary      → npm ci && the installed vitest (or npm scripts)
 #   rust_library / rust_binary  → cargo build && cargo test
 #   elixir_library              → mix deps.get && mix test
 #   lua_library                 → luarocks make && busted
@@ -76,8 +76,10 @@ my %RULE_COMMANDS = (
     ruby_library    => ["bundle install --quiet", "bundle exec rake test"],
     ruby_binary     => ["bundle install --quiet", "bundle exec rake test"],
 
-    ts_library      => ["npm install --silent", "npx vitest run"],
-    ts_binary       => ["npm install --silent", "npx vitest run"],
+    # The lockfile-installed Vitest, by path. `npx` can run an unpinned copy
+    # from the npm cache or download one (#24135).
+    ts_library      => ["npm ci --quiet", "node node_modules/vitest/vitest.mjs run --coverage"],
+    ts_binary       => ["npm ci --quiet", "node node_modules/vitest/vitest.mjs run --coverage"],
 
     rust_library    => ["cargo build", "cargo test"],
     rust_binary     => ["cargo build", "cargo test"],
@@ -223,20 +225,35 @@ sub _parse_rule_call {
         @deps = ($deps_text =~ /["']([^"']+)["']/g);
     }
 
+    # Extract test_runner = "value"; "" when the rule's default applies.
+    my ($test_runner) = ($body =~ /\btest_runner\s*=\s*["']([^"']*)["']/);
+
     return {
         rule => $rule,
+        test_runner => $test_runner // '',
         name => $name,
         srcs => \@srcs,
         deps => \@deps,
     };
 }
 
+# TypeScript targets with test_runner = "node" run their own package scripts.
+my @TS_NODE_COMMANDS = (
+    "npm ci --quiet",
+    "npm run build --silent",
+    "npm run test:coverage --silent",
+);
+
 # generate_commands -- Return the shell commands for a given rule name.
 #
 # @param $rule -- Rule name string (e.g. "perl_library").
+# @param $test_runner -- The target's test_runner, if it declares one.
 # @return list of shell command strings, or empty list if unknown rule.
 sub generate_commands {
-    my ($self, $rule) = @_;
+    my ($self, $rule, $test_runner) = @_;
+    return @TS_NODE_COMMANDS
+        if ($rule eq 'ts_library' || $rule eq 'ts_binary')
+        && ($test_runner // '') eq 'node';
     return @{ $RULE_COMMANDS{$rule} // [] };
 }
 
@@ -261,7 +278,7 @@ sub commands_for_build_file {
     my @targets = $self->extract_targets($content);
     my @cmds;
     for my $t (@targets) {
-        push @cmds, $self->generate_commands($t->{rule});
+        push @cmds, $self->generate_commands($t->{rule}, $t->{test_runner});
     }
     return @cmds;
 }

@@ -76,7 +76,7 @@
  *   - ``py_library``  -> ``uv pip install`` + ``pytest``
  *   - ``go_library``  -> ``go build`` + ``go test`` + ``go vet``
  *   - ``ruby_library`` -> ``bundle install`` + ``rake test``
- *   - ``ts_library``  -> ``npm install`` + ``vitest``
+ *   - ``ts_library``  -> ``npm ci`` + the installed ``vitest``, or npm scripts
  *   - ``rust_library`` -> ``cargo build`` + ``cargo test``
  *   - ``elixir_library`` -> ``mix deps.get`` + ``mix test``
  *
@@ -432,7 +432,7 @@ function getStringList(dict: Record<string, unknown>, key: string): string[] {
  * | py_binary        | uv pip install + pytest                           |
  * | go_library/bin   | go build + go test + go vet                       |
  * | ruby_library/bin | bundle install + rake test                        |
- * | ts_library/bin   | npm install + vitest                              |
+ * | ts_library/bin   | npm ci + installed vitest (or npm scripts)        |
  * | rust_library/bin | cargo build + cargo test                          |
  * | elixir_lib/bin   | mix deps.get + mix test                           |
  *
@@ -507,9 +507,18 @@ export function generateCommands(target: Target): string[] {
     // -----------------------------------------------------------------------
     case "ts_library":
     case "ts_binary":
+      // The lockfile-installed Vitest, by path. `npx` can run an unpinned
+      // copy from the npm cache or download one (#24135).
+      if (target.testRunner === "node") {
+        return [
+          "npm ci --quiet",
+          "npm run build --silent",
+          "npm run test:coverage --silent",
+        ];
+      }
       return [
-        "npm install --silent",
-        "npx vitest run --coverage",
+        "npm ci --quiet",
+        "node node_modules/vitest/vitest.mjs run --coverage",
       ];
 
     // -----------------------------------------------------------------------

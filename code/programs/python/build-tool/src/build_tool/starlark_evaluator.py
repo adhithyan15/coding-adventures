@@ -458,8 +458,8 @@ def evaluate_build_file(
 #   go_binary         | go build ./...                | go test + go vet
 #   ruby_library      | bundle install --quiet        | bundle exec rake test
 #   ruby_binary       | bundle install --quiet        | bundle exec rake test
-#   ts_library        | npm ci --quiet                | npm exec --offline vitest
-#   ts_binary         | npm ci --quiet                | npm exec --offline vitest
+#   ts_library        | npm ci --quiet                | node …/vitest.mjs run
+#   ts_binary         | npm ci --quiet                | node …/vitest.mjs run
 #   rust_library      | cargo build                   | cargo test
 #   rust_binary       | cargo build                   | cargo test
 #   elixir_library    | mix deps.get                  | mix test --cover
@@ -529,8 +529,8 @@ def generate_commands(target: Target) -> list[str]:
         ]
 
     # --- TypeScript rules ---
-    # TypeScript packages install exactly the lockfile. Vitest runs offline
-    # from that install; Node-runner packages own their compile/test scripts.
+    # TypeScript packages install exactly the lockfile. Vitest runs from that
+    # install by path; Node-runner packages own their compile/test scripts.
     if rule in ("ts_library", "ts_binary"):
         commands = ["npm ci --quiet"]
         if target.test_runner == "node":
@@ -538,7 +538,9 @@ def generate_commands(target: Target) -> list[str]:
                 "npm run build --silent",
                 "npm run test:coverage --silent",
             ]
-        return commands + ["npm exec --offline -- vitest run --coverage"]
+        # The installed runner, by path: `npm exec` and `npx` can run an
+        # unpinned copy from the npm cache (#24135). No fallback exists.
+        return commands + ["node node_modules/vitest/vitest.mjs run --coverage"]
 
     # --- Rust rules ---
     # Rust packages use Cargo for everything.

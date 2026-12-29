@@ -8,6 +8,9 @@ Covers three areas:
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from _harness import raises
 
 from build_tool.starlark_evaluator import (
@@ -380,7 +383,7 @@ class TestGenerateCommands:
         cmds = generate_commands(t)
         assert cmds == [
             "npm ci --quiet",
-            "npm exec --offline -- vitest run --coverage",
+            "node node_modules/vitest/vitest.mjs run --coverage",
         ]
 
     def test_ts_library_node_runner(self):
@@ -396,8 +399,19 @@ class TestGenerateCommands:
         cmds = generate_commands(t)
         assert cmds == [
             "npm ci --quiet",
-            "npm exec --offline -- vitest run --coverage",
+            "node node_modules/vitest/vitest.mjs run --coverage",
         ]
+
+    def test_typescript_commands_match_shared_fixture(self):
+        root = Path(__file__).resolve().parents[5]
+        path = root / "code/specs/fixtures/typescript-rule-commands-v1/commands.json"
+        fixture = json.loads(path.read_text(encoding="utf-8"))
+        assert fixture["cases"]
+        for case in fixture["cases"]:
+            target = Target(
+                rule=case["rule"], name="pkg", test_runner=case["test_runner"]
+            )
+            assert generate_commands(target) == case["commands"], case
 
     # --- Rust rules ---
 

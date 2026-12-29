@@ -249,8 +249,19 @@ class TestStarlarkEvaluator < Minitest::Test
     commands = BuildTool::StarlarkEvaluator.generate_commands(target)
 
     assert_equal 2, commands.size
-    assert_equal "npm install --silent", commands[0]
-    assert_equal "npx vitest run --coverage", commands[1]
+    assert_equal "npm ci --quiet", commands[0]
+    assert_equal "node node_modules/vitest/vitest.mjs run --coverage", commands[1]
+  end
+
+  def test_typescript_commands_match_shared_fixture
+    repo_root = Pathname(__dir__).join("../../../../..").expand_path
+    cases = JSON.parse((repo_root / "code/specs/fixtures/typescript-rule-commands-v1/commands.json").read).fetch("cases")
+    refute_empty cases
+    cases.each do |entry|
+      rule, test_runner = entry.values_at("rule", "test_runner")
+      target = BuildTool::Target.new(rule: rule, name: "pkg", test_runner: test_runner)
+      assert_equal entry.fetch("commands"), BuildTool::StarlarkEvaluator.generate_commands(target)
+    end
   end
 
   def test_generate_commands_ts_binary
@@ -258,7 +269,7 @@ class TestStarlarkEvaluator < Minitest::Test
     commands = BuildTool::StarlarkEvaluator.generate_commands(target)
 
     assert_equal 2, commands.size
-    assert_equal "npm install --silent", commands[0]
+    assert_equal "npm ci --quiet", commands[0]
   end
 
   def test_generate_commands_rust_library

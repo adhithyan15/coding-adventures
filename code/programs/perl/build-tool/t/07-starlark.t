@@ -11,6 +11,7 @@ use FindBin qw($Bin);
 use lib "$Bin/../lib";
 
 use Test2::V0;
+use JSON::PP ();
 
 use CodingAdventures::BuildTool::StarlarkEval;
 
@@ -112,6 +113,22 @@ prove -l -v t/
 END
 
     ok(!$se->is_starlark($content), 'commented rule does not trigger Starlark');
+};
+
+# ---------------------------------------------------------------------------
+# TypeScript commands are the same in every build tool (#24135)
+# ---------------------------------------------------------------------------
+subtest 'TypeScript commands match the shared fixture' => sub {
+    open my $fh, '<:raw', "$Bin/../../../../specs/fixtures/typescript-rule-commands-v1/commands.json"
+        or die "cannot read fixture: $!";
+    local $/;
+    my $cases = JSON::PP->new->utf8->decode(<$fh>)->{cases};
+    ok(@$cases, 'fixture has cases');
+    for my $case (@$cases) {
+        my $content = qq{$case->{rule}(name = "pkg", test_runner = "$case->{test_runner}")\n};
+        is([ $se->commands_for_build_file($content) ], $case->{commands},
+            "$case->{rule} test_runner='$case->{test_runner}'");
+    }
 };
 
 done_testing();

@@ -111,9 +111,18 @@ public enum StarlarkEvaluator {
                 "bundle exec rake test",
             ]
         case "ts_library", "ts_binary":
+            // The lockfile-installed Vitest, by path. `npx` can run an
+            // unpinned copy from the npm cache or download one (#24135).
+            if target.testRunner == "node" {
+                return [
+                    "npm ci --quiet",
+                    "npm run build --silent",
+                    "npm run test:coverage --silent",
+                ]
+            }
             return [
-                "npm install --silent",
-                "npx vitest run --coverage",
+                "npm ci --quiet",
+                "node node_modules/vitest/vitest.mjs run --coverage",
             ]
         case "rust_library", "rust_binary":
             return [

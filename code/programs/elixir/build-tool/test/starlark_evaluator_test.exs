@@ -154,17 +154,33 @@ defmodule BuildTool.StarlarkEvaluatorTest do
     test "ts_library" do
       target = %Target{rule: "ts_library", name: "pkg"}
       assert StarlarkEvaluator.generate_commands(target) == [
-               "npm install --silent",
-               "npx vitest run --coverage"
+               "npm ci --quiet",
+               "node node_modules/vitest/vitest.mjs run --coverage"
              ]
     end
 
     test "ts_binary" do
       target = %Target{rule: "ts_binary", name: "app"}
       assert StarlarkEvaluator.generate_commands(target) == [
-               "npm install --silent",
-               "npx vitest run --coverage"
+               "npm ci --quiet",
+               "node node_modules/vitest/vitest.mjs run --coverage"
              ]
+    end
+
+    test "TypeScript commands match the shared fixture" do
+      cases =
+        "../../../../specs/fixtures/typescript-rule-commands-v1/commands.json"
+        |> Path.expand(__DIR__)
+        |> File.read!()
+        |> Jason.decode!()
+        |> Map.fetch!("cases")
+
+      assert cases != []
+
+      for entry <- cases do
+        target = %Target{rule: entry["rule"], name: "pkg", test_runner: entry["test_runner"]}
+        assert StarlarkEvaluator.generate_commands(target) == entry["commands"]
+      end
     end
 
     test "rust_library" do
