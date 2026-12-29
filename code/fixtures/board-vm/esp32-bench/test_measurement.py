@@ -226,24 +226,37 @@ class FlashRules(unittest.TestCase):
             analyze.flash_readback_problems(cells, {"native-mix": FAST}), []
         )
 
-    def test_pico_images_must_name_one_boot_stage(self):
+    def test_pico_images_must_name_their_boot_stage_and_agree_on_the_ssi(self):
         one = {**FAST, "flash_boot2": "w25q080", "flash_boot2_sha256": "a" * 64}
         other = {**one, "flash_boot2_sha256": "b" * 64}
-        boot = {**FAST, "cpu_hz": "125000000", "board": "pico"}
+        ssi = {"ssi_baudr": "2", "ssi_ctrlr0": "6225920", "ssi_spi_ctrlr0": "536871448"}
+        boot = {**FAST, **ssi, "cpu_hz": "125000000", "board": "pico"}
 
         def of(*records, vary=(), board="pico"):
             images = [(f"r{i}", r) for i, r in enumerate(records)]
             return analyze.image_problems(images, frozenset(vary), False, board=board)
 
         self.assertEqual(of(one, one, boot), [])
-        self.assertIn("differ in flash_boot2_sha256", " ".join(of(one, other)))
-        self.assertEqual(of(one, other, vary=("flash_boot2_sha256",)), [])
+        # The stage's hash is recorded, not compared (BVM21a); the three
+        # registers it leaves behind are.
+        self.assertEqual(of(one, other, boot), [])
+        for field in ssi:
+            with self.subTest(field):
+                self.assertIn(
+                    f"differ in {field}", " ".join(of(boot, {**boot, field: "4"}))
+                )
+                without = {k: v for k, v in boot.items() if k != field}
+                self.assertIn(
+                    f"no {field} on the boot line (r1)", " ".join(of(boot, without))
+                )
+                self.assertIn(
+                    f"unreadable {field}", " ".join(of({**boot, field: "0x4"}))
+                )
         # Missing is refused on a Pico, declared or not, and wherever a stage
         # is named without its hash; a boot line never has one.
-        for vary in ((), ("flash_boot2_sha256",)):
-            self.assertIn(
-                "no flash_boot2_sha256 recorded (r1)", " ".join(of(one, FAST, vary=vary))
-            )
+        self.assertIn(
+            "no flash_boot2_sha256 recorded (r1)", " ".join(of(one, FAST))
+        )
         named = {**FAST, "flash_boot2": "w25q080"}
         self.assertIn("no flash_boot2_sha256", " ".join(of(named, board=None)))
         self.assertIn(
