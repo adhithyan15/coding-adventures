@@ -9,23 +9,22 @@ encryption/decryption, replay checks, and key lookup.
 
 ## Current Scope
 
-- CCM* nonce construction for the IEEE 802.15.4-2006 style nonce:
-  `source extended address || frame counter || security level`
-- secured-frame byte material extraction:
-  authenticated header bytes, encrypted payload bytes, and MIC bytes
-- AES-CCM* encryption/decryption for 13-byte nonces and the 32-bit frame-counter
-  profile used by the first 802.15.4 security track
-- security source address extraction
-- outgoing frame counter allocation per source/key tuple
-- replay-window acceptance for monotonic incoming frame counters
-- key identifier normalization
-- small in-memory key store for tests and simulators
-- key-store and outgoing-counter summaries for supervisor coverage views
+- CCM* nonces for both IEEE 802.15.4 and Zigbee
+- secured-frame byte material extraction
+- send paths for 802.15.4 and Zigbee frames that spend one counter lease each
+- outgoing frame counters that survive resets
+- raw AES-128 CCM* (13-byte nonces, 32-bit counters) under `hazmat`
+- incoming replay protection bound to authentication
+- redacted, self-wiping keys and a small in-memory key store
 
 ## Not Yet Implemented
 
-- persistent replay databases
-- persistent outgoing frame counter storage
+- a real persistent `FrameCounterStore` (callers supply one; the in-memory
+  double behind the `testing` feature repeats counters across instances and
+  restarts, so never enable that feature in a product)
+- persistent replay windows (callers may save and `restore` them)
+- TSCH nonces, 40-bit counters, and the clear payload prefix of beacons, 2015
+  MAC commands and frames with information elements when they are encrypted
 - integration with Vault-backed real key custody
 
 ## Layer Position
@@ -45,40 +44,107 @@ Vault, or OS services.
 
 ## Secured Frame Parts
 
-`SecuredFrameParts::from_frame` turns a parsed `MacFrame` into the byte slices
-that the later AES-CCM* layer will need:
+`SecuredFrameParts::parse` cuts a received frame into what CCM* needs:
 
 ```text
-MacFrame
-  -> SecurityContext
-  -> CCM* nonce
-  -> authenticated_data    frame header + addressing + auxiliary security header
-  -> encrypted_payload     payload bytes excluding trailing MIC
-  -> mic                   trailing bytes selected by security level
+| header | open payload | private payload | MIC |
+\__ authenticated_data __/\ encrypted_payload /
 ```
 
-The package does not decrypt, encrypt, or authenticate yet. It only performs
-the byte accounting so that the AES-CCM* layer can stay small and testable.
+Without encryption the whole payload is open. An encrypted data frame has no
+open part; a pre-2015 MAC command keeps its command identifier open.
+`SecuredFrameParts::parse` takes the bytes as received (without FCS) and
+authenticates that header verbatim; reserved bits that are set are refused.
+`decrypt_and_verify` returns the whole payload, but says nothing about whether
+the frame is new: receivers use `IncomingReplayGuard`. It refuses levels `None`
+and `Enc`, which have no MIC; `decrypt_unauthenticated` reads those, and its
+output must be treated as forgeable.
 
-## AES-CCM*
+## Nonces
 
-`ccm_star_encrypt` and `ccm_star_decrypt` implement the first AES-CCM* profile
-used by this stack:
+```text
+              source (8)     counter (4)    last byte
+802.15.4      big-endian     big-endian     security level
+Zigbee        little-endian  little-endian  security control field
+```
 
-- AES-128 keys
-- 13-byte nonces
-- 2-byte CCM length/counter field
-- MIC lengths selected from the IEEE 802.15.4 security level
-- encryption controlled by the security level
-- constant-time MIC comparison during decrypt
+`hazmat::NonceLayout` makes the choice explicit. `seal_zigbee` takes the real
+security level and sends those bits as zero; a receiver restores them before
+building the nonce.
 
-The implementation is checked against RFC 3610 packet vector #1 for the
-underlying CCM byte layout. Higher-level Zigbee and Thread packages will decide
-which keys, frame counters, and replay state apply to a given frame.
+## Keys
 
-## Outgoing Frame Counters
+`Aes128Key` is neither `Copy` nor `Clone`, prints `Aes128Key(..)`, has no `==`
+and is wiped on drop. Wiping is best effort: moves can leave stale bytes, and
+the array passed to `new` is the caller's to wipe.
 
-`OutgoingFrameCounterStore` reserves monotonically increasing 32-bit counters
-per `(source extended address, normalized key identifier)` tuple. The store is
-in-memory by design, but accepts restored next-counter values so a future
-persistent backend can safely resume without reusing a secured frame counter.
+## Sending
+
+```rust
+use ieee802154_core::{Address, FrameType, KeyIdentifier, SecurityLevel};
+use ieee802154_security::{
+    seal_frame, testing::InMemoryFrameCounterStore, Aes128Key, OutgoingFrameCounters,
+    OutgoingHeader,
+};
+use std::num::NonZeroU32;
+
+// A test double (feature `testing`). Real devices implement
+// `FrameCounterStore` over flash.
+let mut store = InMemoryFrameCounterStore::new();
+let block = NonZeroU32::new(64).unwrap();
+let mut counters = OutgoingFrameCounters::new(&mut store, block);
+// Once, when fresh keys are installed.
+counters.provision(0x0011_2233_4455_6677, 0).unwrap();
+
+let header = OutgoingHeader {
+    frame_type: FrameType::Data,
+    frame_pending: false,
+    ack_request: true,
+    pan_id_compression: true,
+    sequence_number: 1,
+    destination_pan_id: Some(0x1234),
+    destination: Some(Address::Short(0x5678)),
+    source_pan_id: None,
+    key_identifier: KeyIdentifier::KeyIndex(1),
+};
+let key = Aes128Key::new([0; 16]);
+let lease = counters.reserve_next(0x0011_2233_4455_6677).unwrap();
+// `lease` is moved here: it cannot be used for a second frame.
+let frame = seal_frame(lease, &header, SecurityLevel::EncMic32, b"reading", &key).unwrap();
+assert!(frame.len() > 7);
+```
+
+**A nonce is used once, by construction.** `seal_frame` and `seal_zigbee` are
+the send paths. Each takes a lease by value and writes the source address and
+counter into the frame itself. A lease cannot be cloned or made by hand, and
+its counter cannot be read. Levels without a MIC are not sent. A header a
+receiver could not parse is refused before the counter is used, and the lease
+is returned in `SealError::unspent`.
+
+Counters are reserved in the store in blocks before use, so a reset skips the
+rest of a block. There is one counter per source address. A missing,
+unreachable, damaged or regressed record, or an exhausted counter space, is a
+typed error. A record restored from an old backup *while the device is off*
+cannot be detected: the store must not be rolled back, or the keys must be
+replaced. The same applies to provisioning a second, empty store for a source
+whose keys are still in use.
+
+## Hazardous Materials
+
+`hazmat` holds raw CCM* and the nonce constructors. It accepts any nonce, so
+reuse is the caller's to prevent: it breaks confidentiality and authenticity.
+It is for conformance vectors, analysers and upper layers that manage nonces
+themselves. Its decryption refuses levels without a MIC.
+
+## Replay Protection
+
+`IncomingReplayGuard::open_frame` takes the received bytes, the key and the
+receiver's minimum security level. It authenticates, checks the counter against
+the window for (source, key identifier), then advances it. A forged frame cannot
+move the window. Levels without a MIC, or below the minimum, are refused.
+
+## Testing
+
+`tests/vectors.rs` checks the IEEE 802.15.4 Annex C beacon, data and command
+frames and a worked Zigbee network-layer frame; the unit tests also check
+RFC 3610 packet vector #1.
