@@ -106,8 +106,13 @@ does not change after the shared graph is modified; each edge iterator has its
 own cursor. `snapshot.NodesIterator()` likewise owns the snapshot's node order:
 list labels are sorted, while matrix labels follow surviving registration order.
 Its `Next()` result distinguishes a valid empty label (`"", true`) from
-exhaustion (`"", false`). A new call creates an independent cursor, and a copied
-iterator value forks its cursor position; advancing the same handle from two
+exhaustion (`"", false`).
+
+`snapshot.NeighborsIterator(node)` returns the same copyable iterator over a
+detached, lexically sorted neighbor sequence in both representations. A missing
+node returns `NodeNotFoundError` and no iterator. A new call creates an
+independent cursor, and a copied iterator value forks its cursor position;
+advancing the same handle from two
 goroutines is unsupported.
 
 Create concurrent graphs with `NewConcurrentGraph`; its zero value is not

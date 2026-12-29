@@ -267,6 +267,17 @@ func (s *GraphSnapshot) NodesIterator() *NodeIterator {
 	return &NodeIterator{nodes: s.graph.Nodes()}
 }
 
+// NeighborsIterator owns one sorted neighbor read from this detached snapshot.
+// A missing node returns the same error as Neighbors and no iterator.
+// Fresh calls have independent cursors; one iterator handle is single-consumer.
+func (s *GraphSnapshot) NeighborsIterator(node string) (*NodeIterator, error) {
+	neighbors, err := s.graph.Neighbors(node)
+	if err != nil {
+		return nil, err
+	}
+	return &NodeIterator{nodes: neighbors}, nil
+}
+
 // Next returns the next node, or the zero string and false after exhaustion.
 // A present empty-string node therefore returns the empty string with true.
 func (i *NodeIterator) Next() (string, bool) {

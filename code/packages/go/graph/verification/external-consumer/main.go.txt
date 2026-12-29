@@ -1,0 +1,70 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	graph "github.com/adhithyan15/coding-adventures/code/packages/go/graph"
+)
+
+func collect(iterator *graph.NodeIterator) []string {
+	var result []string
+	for {
+		label, ok := iterator.Next()
+		if !ok {
+			if label != "" {
+				panic("nonzero exhaustion")
+			}
+			return result
+		}
+		result = append(result, label)
+	}
+}
+
+func main() {
+	for _, repr := range []graph.GraphRepr{graph.AdjacencyList, graph.AdjacencyMatrix} {
+		owner := graph.NewConcurrentGraph(repr)
+		for _, neighbor := range []string{"z", "", "a"} {
+			if err := owner.AddEdge("root", neighbor, 0); err != nil {
+				panic(err)
+			}
+		}
+		before := owner.Snapshot()
+		iterator, err := before.NeighborsIterator("root")
+		if err != nil {
+			panic(err)
+		}
+		if got := collect(iterator); !slices.Equal(got, []string{"", "a", "z"}) {
+			panic(fmt.Sprintf("neighbors: %q", got))
+		}
+		copyStart, err := before.NeighborsIterator("root")
+		if err != nil {
+			panic(err)
+		}
+		if _, ok := copyStart.Next(); !ok {
+			panic("early exhaustion")
+		}
+		fork := *copyStart
+		if got := collect(&fork); !slices.Equal(got, []string{"a", "z"}) {
+			panic("copied cursor")
+		}
+		if err := owner.RemoveEdge("root", "a"); err != nil {
+			panic(err)
+		}
+		stable, err := before.NeighborsIterator("root")
+		if err != nil || !slices.Equal(collect(stable), []string{"", "a", "z"}) {
+			panic("snapshot changed")
+		}
+		post, err := owner.Snapshot().NeighborsIterator("root")
+		if err != nil || !slices.Equal(collect(post), []string{"", "z"}) {
+			panic("post-write read")
+		}
+		missing, err := before.NeighborsIterator("absent")
+		var nodeMissing *graph.NodeNotFoundError
+		if missing != nil || !errors.As(err, &nodeMissing) {
+			panic("missing-node error")
+		}
+	}
+	fmt.Println("strict external Go NeighborsIterator consumer PASS")
+}

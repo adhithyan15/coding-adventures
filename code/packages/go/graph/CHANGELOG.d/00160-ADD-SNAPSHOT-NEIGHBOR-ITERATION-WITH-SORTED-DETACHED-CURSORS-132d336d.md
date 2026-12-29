@@ -1,0 +1,1 @@
+- Added `GraphSnapshot.NeighborsIterator(node)` using the existing copyable `NodeIterator` over one detached, sorted neighbor read. Missing nodes retain `NodeNotFoundError`; bounded adjacency-model, replayable fuzz, real-thread snapshot and external-module checks cover the opt-in read.
