@@ -162,3 +162,6 @@ code/packages/rust/ca-capability-analyzer/CHANGELOG.d/*.md whitespace=-blank-at-
 code/packages/ocaml/ca-capability-analyzer/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/ca-capability-analyzer/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/python/ca-capability-analyzer/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/ingot4-isa-conformance/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/ingot8-isa/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/disjoint-set/CHANGELOG.d/*.md whitespace=-blank-at-eof
