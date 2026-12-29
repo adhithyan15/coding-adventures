@@ -24,14 +24,20 @@ spec = importlib.util.spec_from_file_location("wasm_sweep", HERE / "sweep.py")
 sweep = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sweep)
 
-BOOT = "#BVMBOOT board=uno_r4 mode=wasm3_interp wl={wl} cpu_hz={hz}{extra}\n#SUM 1\n"
+BOOT = (
+    "#BVMBOOT board=uno_r4 mode=wasm3_interp wl={wl} cpu_hz={hz}"
+    "{flash}{extra}\n#SUM 1\n"
+)
+FLASH = " flash_hz=unknown flash_mode=unknown"
+BUILD = {"engine": "wasm3", "flash_hz": "unknown", "flash_mode": "unknown"}
 
 
 class FakeRun:
     """Stands in for subprocess.run: records commands, writes outputs."""
 
-    def __init__(self, hz=48000000, after="", fail=None):
+    def __init__(self, hz=48000000, after="", fail=None, flash=FLASH):
         self.hz, self.after, self.fail, self.commands = hz, after, fail, []
+        self.flash = flash
 
     def __call__(self, command, **_):
         self.commands.append(command)
@@ -40,11 +46,11 @@ class FakeRun:
             return subprocess.CompletedProcess(command, 1, "", f"{verb} broke")
         if verb == "collect":
             Path(command[-1]).write_text(
-                BOOT.format(wl=command[5], hz=self.hz, extra="")
+                BOOT.format(wl=command[5], hz=self.hz, flash=self.flash, extra="")
             )
         if verb == "info":
             Path(command[-1]).write_text(
-                BOOT.format(wl="x", hz=self.hz, extra=self.after)
+                BOOT.format(wl="x", hz=self.hz, flash=self.flash, extra=self.after)
             )
         return subprocess.CompletedProcess(command, 0, "", "")
 
@@ -72,6 +78,10 @@ class TestSweep(unittest.TestCase):
         (self.images / "firmware.sha256").write_text(
             hashlib.sha256(listing).hexdigest() + "\n"
         )
+        (self.images / "footprint.txt").write_text(
+            "engine=wasm3\nopt_flags=runtime:-O3\nidf_version=none\n"
+            "flash_hz=unknown\nflash_mode=unknown\n"
+        )
         (self.run_dir / "raw").mkdir(parents=True)
         (self.run_dir / "after").mkdir()
 
@@ -90,6 +100,7 @@ class TestSweep(unittest.TestCase):
             "wasm3_interp",
             workload,
             sweep.expected_images(self.images),
+            BUILD,
             run,
         )
 
@@ -130,6 +141,15 @@ class TestSweep(unittest.TestCase):
         why = self.cell(run, board="esp32", hz=240000000)
         self.assertEqual(why[0], "no recorded hash for a flashed file")
         self.assertEqual(run.commands, [])
+
+    def test_another_flash_clock_or_none_fails_the_cell(self):
+        for flash, why in (
+            (" flash_hz=40000000 flash_mode=unknown", "flash_hz=40000000"),
+            (" flash_mode=unknown", "no flash_hz"),
+        ):
+            with self.subTest(why):
+                got = self.cell(FakeRun(after=GOOD_AFTER, flash=flash))
+                self.assertIn(why, got[0])
 
     def test_another_clock_fails_the_cell(self):
         self.assertIn("not 48000000", self.cell(FakeRun(hz=120000000))[0])

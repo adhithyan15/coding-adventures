@@ -431,6 +431,7 @@ for f in bvm_bench.ino.bootloader.bin bvm_bench.ino.partitions.bin boot_app0.bin
 done
 printf 'program_bytes=1\\nstatic_ram_bytes=1\\nimage_bytes=1\\nimage_sha256=x\\n' \\
     > "$out/footprint.txt"
+printf 'flash_hz=80000000\\nflash_mode=qio\\nidf_version=5.5.6\\n' >> "$out/footprint.txt"
 """
 
 
@@ -470,6 +471,10 @@ class TestBuildRecords(unittest.TestCase):
         record = (out / "build.txt").read_text().splitlines()
         self.assertIn("builder=override", record)
         self.assertNotIn("fake_build", (out / "build.txt").read_text())
+        # The set's footprint, which a sweep holds every board to.
+        foot = (out / "footprint.txt").read_text().splitlines()
+        self.assertIn("engine=wasm3", foot)
+        self.assertIn("flash_hz=80000000", foot)
 
     def test_a_missing_flashed_file_fails_the_build(self):
         r, out = self.build("boot_app0.bin")

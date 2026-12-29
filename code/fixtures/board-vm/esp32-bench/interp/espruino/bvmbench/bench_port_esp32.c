@@ -44,11 +44,15 @@
 #include "jshardwareESP32.h"
 #include "jsutils.h"
 
+#include "bench_build.h" /* written by build_espruino.sh */
 #include "bench_config.h"
 #include "bench_port.h"
 #include "bench_port_espruino.h"
 
 extern int esp_clk_cpu_freq(void);
+
+/* Defines port_flash_hz and port_flash_mode from the SPI0 registers. */
+#include "bench_esp32_flash.h"
 
 uint32_t port_cycles(void) {
   uint32_t count;
@@ -122,8 +126,9 @@ void port_panic(void) { abort(); }
 int bench_port_info(char *buf, size_t cap, unsigned vars, unsigned free_vars,
                     const char *where, int tokenised) {
   return snprintf(buf, cap,
-                  " impl=espruino espruino=%s idf=%s vars=%u free_vars=%u "
-                  "heap_free=%u ble=%d wifi=%d code=%s tokens=%d",
+                  " impl=espruino opt=" BVM_BENCH_ESPRUINO_OPT " espruino=%s idf=%s "
+                  "vars=%u free_vars=%u heap_free=%u ble=%d wifi=%d code=%s "
+                  "tokens=%d",
                   JS_VERSION, esp_get_idf_version(), vars, free_vars,
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                   (int)ESP32_Get_NVS_Status(ESP_NETWORK_BLE),

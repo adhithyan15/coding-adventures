@@ -19,6 +19,8 @@
 
 use core::ptr::{addr_of, addr_of_mut};
 
+mod flash;
+
 // Link the Board VM half (its #[no_mangle] functions and panic handler).
 #[cfg(any(feature = "live", feature = "embedded"))]
 use board_vm_bench_firmware as _;
@@ -157,6 +159,21 @@ pub extern "C" fn port_cycles() -> u32 {
 #[no_mangle]
 pub extern "C" fn port_cpu_hz() -> u32 {
     unsafe { CPU_HZ }
+}
+
+/// The flash clock and width, read from the SSI (core/bench_port.h).
+#[no_mangle]
+pub extern "C" fn port_flash_hz() -> u32 {
+    // SAFETY: a read of a register that exists on every RP2040.
+    let baudr = unsafe { (*pac::XIP_SSI::ptr()).baudr().read().bits() };
+    flash::hz(baudr, port_cpu_hz())
+}
+
+#[no_mangle]
+pub extern "C" fn port_flash_mode() -> *const u8 {
+    // SAFETY: as above.
+    let ctrlr0 = unsafe { (*pac::XIP_SSI::ptr()).ctrlr0().read().bits() };
+    flash::mode(ctrlr0).as_ptr()
 }
 
 #[no_mangle]

@@ -93,7 +93,7 @@ version() { # <label> <command...>: first line of its version output
                 "$1/tools/cmake/version.cmake" 2>/dev/null | paste -sd. -
         }
         case "$interp" in
-        espruino)
+        espruino | espruino_o2)
             echo "espruino_commit=$(git -C "${BVM_ESPRUINO_DIR:-/nonexistent}" rev-parse HEAD 2>/dev/null || echo missing)"
             echo "esp_idf=$(idf_version "${IDF_PATH:-/nonexistent}")"
             echo "xtensa_esp32_elf=$(ls "${IDF_TOOLS_PATH:-/nonexistent}/tools/xtensa-esp32-elf/" 2>/dev/null | paste -sd' ' - || echo missing)"
@@ -105,7 +105,7 @@ version() { # <label> <command...>: first line of its version output
         # The image directory, when given, holds the build's own record of
         # its sources and SDKs (build.txt, written by the wasm runtimes'
         # build script) and its size report (size.txt).
-        for record in build.txt size.txt; do
+        for record in build.txt footprint.txt size.txt; do
             if [[ -n "$image_dir" && -f "$image_dir/$record" ]]; then
                 echo "### $record"
                 cat "$image_dir/$record"
@@ -113,6 +113,14 @@ version() { # <label> <command...>: first line of its version output
         done
         echo
     fi
+    # As each board read it back (the boot lines); "missing" if none says.
+    echo "## flash"
+    for key in flash_hz flash_mode; do
+        values=$(grep -h "^#BVMBOOT" "$run"/raw/*.txt 2>/dev/null \
+            | tr ' ' '\n' | sed -n "s/^$key=//p" | sort -u | paste -sd, -)
+        echo "$key=${values:-missing}"
+    done
+    echo
     echo "## board"
     # Boot chunks, minus what changes per build (mode, workload, heap).
     grep -h "^#BVMBOOT" "$run"/raw/*.txt 2>/dev/null \

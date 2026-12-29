@@ -27,6 +27,7 @@ import compare_interp
 from test_compare_interp import sealed, write_runs
 
 HERE = Path(__file__).resolve().parent
+FLASH_FIELDS = {"flash_hz": "80000000", "flash_mode": "qio"}
 sys.path.insert(0, str(HERE / "interp" / "micropython"))
 import sweep
 
@@ -128,6 +129,7 @@ class Comparisons(unittest.TestCase):
     def test_analyze_refuses_a_run_whose_images_differ(self):
         def cell(mode, features):
             boot = {"extra_features": features} if features else {}
+            boot.update(FLASH_FIELDS)
             return {
                 "mode": mode,
                 "workload": "mix",
@@ -141,9 +143,17 @@ class Comparisons(unittest.TestCase):
         cells = [cell("live", "small-endpoint"), cell("native", None)]
         with tempfile.TemporaryDirectory() as d:
             problems = analyze.run_problems(Path(d), cells, {})
-            varied = analyze.run_problems(Path(d), cells, {}, features_vary=True)
+            varied = analyze.run_problems(
+                Path(d), cells, {}, vary=frozenset({"extra_features"})
+            )
             footprints = analyze.run_problems(
-                Path(d), [], {}, {"live": {"extra_features": "x"}, "native-mix": {}}
+                Path(d),
+                [],
+                {},
+                {
+                    "live": {"extra_features": "x", **FLASH_FIELDS},
+                    "native-mix": dict(FLASH_FIELDS),
+                },
             )
         self.assertTrue(any("extra_features" in p for p in problems))
         self.assertFalse(any("extra_features" in p for p in varied))
@@ -157,7 +167,7 @@ class Comparisons(unittest.TestCase):
                 run.mkdir()
                 summary = {
                     "cells": [],
-                    "footprint": {"live": {"extra_features": features}},
+                    "footprint": {"live": {"extra_features": features, **FLASH_FIELDS}},
                 }
                 (run / "summary.json").write_text(json.dumps(summary))
                 runs.append(str(run))
@@ -182,7 +192,9 @@ class Comparisons(unittest.TestCase):
             line = text[start:end].split("\n")[0] + " extra_features=small-endpoint\n"
             path.write_text(text[:start] + sealed(line) + text[end:])
             _, problems = compare_interp.compare(a, b)
-            _, varied = compare_interp.compare(a, b, features_vary=True)
+            _, varied = compare_interp.compare(
+                a, b, vary=frozenset({"extra_features"})
+            )
         self.assertTrue(any("extra_features" in p for p in problems), problems)
         self.assertEqual(varied, [])
 
@@ -208,7 +220,7 @@ class Comparisons(unittest.TestCase):
                 run.mkdir()
                 summary = {
                     "cells": [],
-                    "footprint": {"live": {"extra_features": features}},
+                    "footprint": {"live": {"extra_features": features, **FLASH_FIELDS}},
                 }
                 (run / "summary.json").write_text(json.dumps(summary))
                 runs.append(str(run))
@@ -224,6 +236,7 @@ class Comparisons(unittest.TestCase):
             run, _ = write_runs(Path(d))
             (run / "raw" / "footprint-live.txt").write_text(
                 "extra_features=small-endpoint\nstatic_ram_bytes=1\n"
+                "flash_hz=80000000\nflash_mode=qio\n"
             )
             subprocess.run(
                 [
@@ -244,7 +257,7 @@ class Comparisons(unittest.TestCase):
         self.assert_on_every_table(
             text, "footprint live: small-endpoint", "native mix: none"
         )
-        self.assertIn("small-endpoint", data["extra_features_variable"])
+        self.assertIn("small-endpoint", data["declared_variables"])
 
     def test_compare_interp_table_carries_the_declaration(self):
         with tempfile.TemporaryDirectory() as d:
@@ -265,7 +278,7 @@ class Comparisons(unittest.TestCase):
             text = out.read_text()
             data = json.loads(out.with_suffix(".json").read_text())
         self.assert_on_every_table(text, "live mix: none")
-        self.assertIn("live mix", data["extra_features_variable"])
+        self.assertIn("live mix", data["declared_variables"])
 
     def test_the_sweep_refuses_a_cell_that_names_features(self):
         with tempfile.TemporaryDirectory() as d:

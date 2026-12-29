@@ -22,6 +22,8 @@ static uint64_t now_ns(void) {
 }
 uint32_t port_cycles(void) { return (uint32_t)now_ns(); }
 uint32_t port_cpu_hz(void) { return 1000000000u; }
+uint32_t port_flash_hz(void) { return 0; } /* no flash bus on the host */
+const char *port_flash_mode(void) { return "unknown"; }
 
 static uint8_t level_of[40];
 static uint8_t mode_of[40];

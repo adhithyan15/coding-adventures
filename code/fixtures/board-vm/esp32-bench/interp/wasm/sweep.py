@@ -142,6 +142,7 @@ def run_cell(
     mode: str,
     workload: str,
     images: dict[str, str],
+    build: dict[str, str],
     run: Callable = subprocess.run,
 ) -> tuple[str, str] | None:
     """None on success, else (kind of failure, its full text)."""
@@ -162,6 +163,9 @@ def run_cell(
     got = common.boot_cpu_hz(out)
     if got != cpu_hz:
         return f"ran at {got} Hz, not {cpu_hz}", ""
+    problem = common.boot_flash_problem(out, build)
+    if problem:
+        return problem, ""
     if board not in STACK_BOARDS:
         return None
     after = run_dir / "after" / f"{mode}-{workload}.txt"
@@ -189,9 +193,13 @@ def main(
     if not host:
         print("set BVM_BENCH_HOST to the bvm-bench binary", file=sys.stderr)
         return 2
-    meta = common.start_run(
-        run_dir, runtime, board, cpu_hz, trials, image_dir, Path(host)
-    )
+    try:
+        meta = common.start_run(
+            run_dir, runtime, board, cpu_hz, trials, image_dir, Path(host)
+        )
+    except (OSError, ValueError) as e:
+        print(f"{image_dir.name}: {e}", file=sys.stderr)
+        return 2
     if meta is None:
         print(
             f"{run_dir.name}: not empty; a run never adds to an old one",
@@ -249,6 +257,7 @@ def main(
             mode,
             workload,
             images,
+            meta["build"],
             run,
         )
 

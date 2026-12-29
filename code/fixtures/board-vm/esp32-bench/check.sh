@@ -23,6 +23,14 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../test_analyze.py
   python3 ../test_w0_summary.py
   python3 ../test_extra_features.py
+  python3 ../test_measurement.py
+  python3 ../interp/wasm/test_sweep.py
+  python3 ../interp/espruino/test_workloads.py
+  cc -std=c99 -Wall -Wextra -Werror -I.. ../test_bench_flash.c -o target/test_bench_flash
+  target/test_bench_flash
+  # The Pico port's flash decoding, a pure module of a no_std binary.
+  rustc --edition 2021 --test ../boards/pico/src/flash.rs -o target/test_pico_flash
+  target/test_pico_flash -q
 )
 # The firmware crate is no_std; only the release profile aborts on panic as the
 # firmware does. Embedded builds compile one module in, taken from the bench host.

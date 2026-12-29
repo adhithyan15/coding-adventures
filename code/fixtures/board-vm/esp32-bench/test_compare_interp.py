@@ -24,15 +24,44 @@ def sealed(text: str) -> str:
     return f"{text}#SUM {fnv1a(text.encode('latin-1'))}\n"
 
 
+FLASH = " flash_hz=80000000 flash_mode=qio"
+FOOT = "flash_hz=80000000\nflash_mode=qio\nopt_flags=c:-Os\nidf_version=5.5.6\n"
+
+
+def build_record(engine: str, **changes: str) -> dict:
+    """A sweep's meta.json "build" entry."""
+    build = {
+        "engine": engine,
+        "opt_flags": "interpreter:-O2",
+        "idf_version": "5.5.2",
+        "flash_hz": "80000000",
+        "flash_mode": "qio",
+    }
+    build.update(changes)
+    return build
+
+
 def espruino_boot(mode: str) -> str:
     """What an Espruino board adds to its boot chunk, when all is well."""
-    variant = mode.removeprefix("espruino_")
+    stock = mode.startswith("espruino_") and not mode.startswith("espruino_o2_")
+    opt = "Og" if stock else "O2"
+    variant = mode.rsplit("_", 1)[1]
     code = "flash" if variant == "flash" else "ram"
-    return f" impl=espruino ble=0 wifi=0 code={code} tokens={int(variant == 'ram')}"
+    return (
+        f" impl=espruino opt={opt} ble=0 wifi=0 code={code} "
+        f"tokens={int(variant == 'ram')}"
+    )
 
 
 def collect(
-    board: str, mode: str, wl: str, hz: int, trials: int, gap: int, extra: str = ""
+    board: str,
+    mode: str,
+    wl: str,
+    hz: int,
+    trials: int,
+    gap: int,
+    extra: str = "",
+    flash: str = FLASH,
 ) -> str:
     """A collect file whose every trial follows the oracle, `gap` cycles apart."""
     events, (kind, value) = oracle.expected(wl)
@@ -40,7 +69,7 @@ def collect(
     out.append(
         sealed(
             f"#BVMBOOT board={board} mode={mode} wl={wl} cpu_hz={hz} trace_max=528"
-            f"{extra}\n"
+            f"{flash}{extra}\n"
         )
     )
     for t in range(trials):
@@ -63,7 +92,13 @@ def write_runs(root: Path, hz20=240_000_000, hz21=240_000_000, board21="esp32"):
     (b / "raw").mkdir(parents=True)
     for run in (a, b):
         meta = {"status": "complete", "dirty_files_at_start": 0, "finished": "t"}
+        if run == b:
+            meta["build"] = build_record("micropython")
         (run / "meta.json").write_text(json.dumps(meta))
+    for m in ci.BVM20_MODES:
+        for wl in ci.WORKLOADS:
+            key = ci.analyze.footprint_key(m, wl)
+            (a / "raw" / f"footprint-{key}.txt").write_text(FOOT)
     gaps = {"live": 5000, "embedded": 5000, "native": 60, "handwritten": 60}
     gaps.update({"mpy_bytecode": 1200, "mpy_native": 800, "mpy_viper": 400})
     mpy = ci.common.modes("micropython")
@@ -79,14 +114,17 @@ def write_runs(root: Path, hz20=240_000_000, hz21=240_000_000, board21="esp32"):
     return a, b
 
 
-def write_espruino_run(root: Path, hz=240_000_000, extra=espruino_boot):
-    c = root / "espruino"
+def write_espruino_run(
+    root: Path, hz=240_000_000, extra=espruino_boot, engine="espruino"
+):
+    c = root / engine
     (c / "raw").mkdir(parents=True)
     meta = {"status": "complete", "dirty_files_at_start": 0, "finished": "t"}
-    meta["interpreter"] = "espruino"
+    meta["interpreter"] = engine
+    meta["build"] = build_record(engine)
     (c / "meta.json").write_text(json.dumps(meta))
     for wl in ci.WORKLOADS:
-        for m in ci.common.modes("espruino"):
+        for m in ci.common.modes(engine):
             (c / "raw" / f"{m}-{wl}.txt").write_text(
                 collect("esp32", m, wl, hz, 3, 9000, extra(m))
             )

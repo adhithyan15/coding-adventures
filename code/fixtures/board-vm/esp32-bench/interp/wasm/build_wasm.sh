@@ -137,7 +137,7 @@ for input in "$src" "$wasi" "$emit" "$here"; do
     fi
 done
 rm -rf "$out/toggle" "$out/mix" "$out/pulse" "$out/images.sha256" "$out/firmware.sha256" "$out/build.txt" \
-    "$out/runtime-src"
+    "$out/footprint.txt" "$out/runtime-src"
 
 # The runtime's sources, exactly as the pinned commit holds them. Replace
 # refs are ignored (GIT_NO_REPLACE_OBJECTS) and no line endings are
@@ -375,6 +375,27 @@ else
     fi
     echo "$set_digest" > "$out/firmware.sha256"
 fi
+
+# ----- How the set was built, for the sweep -----------------------------------
+# One footprint.txt for the set (sweep_common.read_build). The three images
+# must agree on the flash clock, read mode and ESP-IDF release: they are one
+# engine's figures.
+{
+    echo "engine=$runtime"
+    echo "opt_flags=runtime:-O$opt,c:-Os"
+    for key in flash_hz flash_mode idf_version; do
+        value=""
+        for wl in toggle mix pulse; do
+            one=$(sed -n "s/^$key=//p" "$out/$wl/image/footprint.txt")
+            if [[ -z "$one" || ( -n "$value" && "$one" != "$value" ) ]]; then
+                echo "build_wasm.sh: the images do not agree on $key" >&2
+                exit 1
+            fi
+            value=$one
+        done
+        echo "$key=$value"
+    done
+} > "$out/footprint.txt"
 
 # ----- What a replicator needs, for record_env.sh -----------------------------
 {

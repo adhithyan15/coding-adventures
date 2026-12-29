@@ -34,6 +34,15 @@
 # Every board compiles the same core/ sources, the same generated module and
 # ejected C, and its own port layer (boards/<board>/). Writes the image, the
 # exact sources compiled in, and footprint.txt to <out-dir>.
+#
+# footprint.txt also records what the image was configured for, which the
+# analysis holds against what the board reads back and against every other
+# image it is compared with:
+#   flash_hz, flash_mode  esp32: from the Arduino core's sdkconfig for this
+#                         FQBN (80 MHz QIO, pinned below); pico: the second
+#                         stage boot loader's (generic 03h, CLKDIV 4 at
+#                         125 MHz); uno_r4: "unknown" (internal flash)
+#   opt_flags, idf_version
 set -euo pipefail
 
 board=$1 mode=$2 workload=$3 out=$4
@@ -242,7 +251,7 @@ esp32)
     fi
     # GCC 14: rewrite the tools, sketch, build and home prefixes.
     arduino_compile "$tools/arduino-data" \
-        "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240" "$ldflags" \
+        "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240,FlashFreq=80,FlashMode=qio" "$ldflags" \
         "-ffile-prefix-map=$tools=/esp32-tools -ffile-prefix-map=$out=/build -ffile-prefix-map=$HOME=/home$hosted_includes"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/xtensa-esp-elf-size"
     nm="$bin/xtensa-esp-elf-nm"
@@ -308,6 +317,32 @@ done
 {
     echo "board=$board mode=$mode_name workload=$workload"
     echo "extra_features=$extra_features"
+    echo "engine=bvm20-$mode_name"
+    rust_flags=""
+    if [[ "$core_mode" == live || "$mode" == embedded ]]; then rust_flags=",rust:opt-level=s+lto"; fi
+    echo "opt_flags=c:-Os$rust_flags"
+    case "$board" in
+    esp32)
+        # The core's sdkconfig for the FQBN above, copied into the build.
+        # Each line is looked for on its own: a build that has none records
+        # nothing, and a run of it is refused (no flash_hz).
+        if grep -qx 'CONFIG_ESPTOOLPY_FLASHFREQ_80M=y' "$out/sdkconfig"; then echo "flash_hz=80000000"; fi
+        if grep -qx 'CONFIG_ESPTOOLPY_FLASHFREQ_40M=y' "$out/sdkconfig"; then echo "flash_hz=40000000"; fi
+        if grep -qx 'CONFIG_ESPTOOLPY_FLASHMODE_QIO=y' "$out/sdkconfig"; then echo "flash_mode=qio"; fi
+        if grep -qx 'CONFIG_ESPTOOLPY_FLASHMODE_DIO=y' "$out/sdkconfig"; then echo "flash_mode=dio"; fi
+        sed -nE 's/^# Espressif IoT Development Framework \(ESP-IDF\) ([0-9.]+) .*/idf_version=\1/p' "$out/sdkconfig"
+        ;;
+    pico)
+        echo "flash_hz=31250000"
+        echo "flash_mode=spi"
+        echo "idf_version=none"
+        ;;
+    uno_r4)
+        echo "flash_hz=unknown"
+        echo "flash_mode=unknown"
+        echo "idf_version=none"
+        ;;
+    esac
     berkeley=$("$size" -B "$elf" | awk 'NR == 2 {print $1, $2, $3}')
     read -r text data bss <<<"$berkeley"
     echo "text=$text data=$data bss=$bss"
