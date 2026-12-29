@@ -12,11 +12,14 @@ scalar bulk plan accepts a restricted whole-text literal shape. Choices
 with Split or Switch instructions fall outside it. This change leaves
 backend selection and bulk execution alone.
 
-The two sections below, the compiler observation and the first set of
-checks, describe the earlier source published at
-`1f4130335965b19a00bb5bf68a1d5b206f60c3d9`. Their counts and figures have
-not been rerun as measurements of the later source. Results for that
-source are in the last section.
+The next two sections are older than the last one, and they do not share
+one source. The compiler observation comes from an earlier compilation:
+VM `src` tree `4b91461833c586783f2010af2a0a3274aa9f266f` (commit
+`52795106dd`) against baseline `010b85f6ebce970f46f7846d5b20a9f7f71abf66`
+(commit `24cb9db81e`). The first set of checks describes the source
+published at `1f4130335965b19a00bb5bf68a1d5b206f60c3d9`, whose VM `src`
+tree is `89411f6be6b6c8147200449976e491267165bfa4`. Neither was rerun on
+the later source, which the last section covers.
 
 ## Earlier compiler observation
 
@@ -130,3 +133,27 @@ summaries, not the unique-row count used above, so the two are not
 comparable. The constructor call, both match arms (including the failed
 setup return) and the following use of the VM had nonzero counts. Branch
 coverage and safety remain unproven.
+
+### Added refusal and comparison tests
+
+Commit `3d6d9242ed5d1906fcfbf67cf0869e480fca57d0` (tree
+`cbd6efea199fff284da4f16cba4890166da2a0e6`, VM `src` tree
+`72006bfbeb7ee66c839d0d8892e5c5d1c3b62467`) changes only
+`src/checked/setup_tests.rs`. The commit adding this subsection changes only
+this file. The main commit and toolchain are those above.
+
+A refused workspace admission under Search and EachLine never reaches the
+visitor, and leaves usage empty. The same scan with exactly enough budget
+visits three matches. The owned-versus-borrowed comparison now also covers
+Search and EachLine, up to the first match. It does not compare iteration
+past the first match, and no allocator failure was forced.
+
+On this source the three VM `BUILD` commands exited 0: 407 passed and 9
+ignored with `--features trace`, 192 passed in the `--lib` run, and 11
+passed with 5 ignored in the fuzz targets. That is 610 passed and 14
+ignored, with none failed or filtered out. `cargo fmt -p safex-vm --
+--check` and all-target Clippy with `-D warnings`, with and without
+`--features trace`, exited 0.
+
+The frontend tests, library checks, policy scripts, capability analysis and
+coverage were not rerun. Their results above belong to the merge commit.
