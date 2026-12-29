@@ -75,7 +75,11 @@ def main(argv: list[str]) -> int:
                 if (cell["match"], cell["requested"]) != (TRIALS, TRIALS):
                     problems.append(f"{mode} {wl}: {cell['match']} trials matched")
                 variant = mode.removeprefix("espruino_")
-                boot = dict(cell["boot"], impl="espruino")  # the host build
+                # The host build is neither board engine, so it names no
+                # opt=; stand in for that and impl= before the board checks.
+                if "opt" in cell["boot"]:
+                    problems.append(f"{mode} {wl}: the host build names an opt=")
+                boot = dict(cell["boot"], impl="espruino", opt="Og")
                 problems += [
                     f"{mode} {wl}: {p}"
                     for p in common.espruino_boot_problems(boot, variant)
