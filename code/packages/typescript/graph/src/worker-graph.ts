@@ -28,6 +28,7 @@ type CallRequest =
   | { kind: "removeEdge" | "hasEdge" | "edgeWeight"; left: string; right: string }
   | { kind: "graphProperties" }
   | { kind: "isConnected" | "connectedComponents" | "hasCycle" }
+  | { kind: "shortestPath"; start: string; end: string }
   | { kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
   | { kind: "removeGraphProperty"; key: string }
   | { kind: "nodeProperties"; label: string }
@@ -187,6 +188,16 @@ export class WorkerGraph {
 
   hasCycle(): Promise<boolean> {
     return this.request({ kind: "hasCycle" }) as Promise<boolean>;
+  }
+
+  shortestPath(start: string, end: string): Promise<string[]> {
+    try {
+      assertLabel(start);
+      assertLabel(end);
+      return this.request({ kind: "shortestPath", start, end }) as Promise<string[]>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
   }
 
   graphProperties(): Promise<GraphPropertyBag> {

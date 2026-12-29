@@ -1,0 +1,23 @@
+# TypeScript WorkerGraph shortest-path read — bounded local verification
+
+## Source and scope
+
+This item stacks on independently verified `warehouse/typescript-graph-worker-cycle-stack@9e80c08bf8666f773dc1bff2bbed21cd2edb063f` and independently reviewed spec-first [DT00O](DT00O-typescript-graph-worker-shortest-path-read.md) commit `d847bd44edd1fbea628938b51e1bf105a9f82f39`. Fresh `origin/main` was `b0a6fc63e29cf572385b3218cddd016f3fffa597`, without WorkerGraph source overlap. Parent proxy/runner/wire blobs were `56325ad6`/`38b855f4`/`7da359c2`; unchanged ordinary algorithms and Graph remain `fb5c62b2`/`810da224`. Only the opt-in worker subpath gains an asynchronous shortest-path read.
+
+## Executed local package evidence
+
+- Node `v24.22.3` graph `bash -e BUILD` passed 219/219 tests; source-mapped coverage was 98.13% lines / 96.06% branches / 99.11% functions. BUILD log SHA-256: `ca37f53b84645904104f13125e3343bb792fdc4f66407a66d8aff8482b1b7373`. The same final log records strict packed NodeNext graph plus disjoint-set consumer PASS and clean `npm ls --all`. Graph and disjoint-set `0.1.0` tar SHA-256 values were `1b378ba2cb7b5c9dcc9aa0c527a69187ea69b1a8a03c4ccb7d0650beb74434ff` and `c9f5a7ac02a701c3d384959ae79276897abd34eefbd105a77dff9a7416f982ff`. This is local tarball closure, not publication.
+- Both representations: independent structural adjacency-map simple-path enumerator checks missing/disconnected/overflow outcomes or finite minimum cost without Graph/algorithm/snapshot input. The same acceptance predicate rejects fabricated disconnected, overflow, and wrong-cost outcomes. All 64 weighted three-node states per representation, existing 64 fixed-seed ×32-action and 256 checked-in 64-byte replay histories per representation, and ordinary-algorithm tie parity are exercised. Corpus SHA-256: `b800358676d82af1d53584d912dc710f4ffc570428c2091480ce2fa9bfc75a92`. Targeted compiled source/model/history tests passed 24/24 after the negative-control correction.
+- Each representation: 32 four-call mixed weight/remove/path/snapshot histories checked against finite serial orders with response-before-invocation constraints. A completed weight write rejects an in-domain stale path; a missing revision and wrong path are executed checker negatives. Logical calls originate on one proxy thread; the owner is a distinct Node worker. Direct tests cover all-unit BFS, weighted Dijkstra, zero weights, locale ties, missing/same/disconnected endpoints, deletion/re-addition, detached values, no read revision, and finite inputs whose path sums overflow; the runner preserves the overflow message in a plain `Error`.
+
+## Repository and review gates
+
+The rank-150 graph changelog shard passed scoped and global compiled `doc-shard-cli --check`. `sync-boundary --check` passed (log SHA-256 `7f18a34b5c9d08e960c83ae7549337658462b4f76bb466d8da2390c37988a734`). `validate-corpus` passed 210 cases/328 files with zero conformance runs (log SHA-256 `7f97a48e62c097445530cbd7224f73e7e7a055553ff97fac28a0bcd60db27ca5`).
+
+Normal validated Go1.26.1 plans ran on disposable full-tree commit `51fbd2842b091dbe7fc6700d632693e18204cb87` at tree `b233e9803184f02bed6bffed8ccb1a304a95550f`, byte-identical to the eleven staged scoped paths before this receipt-only plan pin. Feature-only `-diff-base d847bd44` discovered 6,536 packages/2 affected, passed orphan validation, and selected zero of 33 special jobs including optional build-tool and neural conformance (plan JSON SHA-256 `9f17e33b7ab58a8e9f5710c0526b0c65d3f25151050335ad5cf5bd3cb47e2464`; log `3367be0f8cedb3f16d37d8d0b68ac84905656e03b961a6c46c50eea81167df66`). Combined versus main `b0a6fc63` discovered 6,536/10 affected and selected only `human-language-corpus=true` among 33 special jobs because the parent stack changes shared `doc-shard-cli` source; optional build-tool lanes stayed false (plan JSON SHA-256 `d3bc9317806ab2706fe40436b1b54ad74e87850f457c53771663bcc42499ee81`; log `abf944874d3428d5c46f45e2a950c4f23e78f10149fc791b5bb1e498823f3465`). Plans report selection, not executed BUILDs or hosted CI.
+
+Independent source, model, gate, and changed-content security review passed at exact staged tree `a8cda3a5bfab4decd5db9f95299830855a0036d0`. CI-S19 exact-history/trigger gates, warehouse upload, and remote blob/tree verification remain pending.
+
+## Limits
+
+Bounded serial-order SAT is feasible; no solver was run. Finite enumeration and replay do not prove all weighted graphs, floating-point paths, schedules, liveness, fairness, or cache behavior. Message passing does not make a shared `Graph<T>` thread safe. No native Windows BUILD, hosted CI, PR, merge, or public publication is claimed. Stable object-label IDs and browser workers remain separate.

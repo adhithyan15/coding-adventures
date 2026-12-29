@@ -1,7 +1,7 @@
 /** The sole mutable Graph lives here, on a dedicated Node worker thread. */
 import { parentPort, workerData } from "node:worker_threads";
 import { Graph, type GraphPropertyBag } from "./graph.js";
-import { bfs, connectedComponents, dfs, hasCycle, isConnected } from "./algorithms.js";
+import { bfs, connectedComponents, dfs, hasCycle, isConnected, shortestPath } from "./algorithms.js";
 import {
   assertLabel,
   assertPropertyKey,
@@ -133,6 +133,11 @@ port.on("message", (raw: unknown) => {
         break;
       case "hasCycle":
         value = hasCycle(graph);
+        break;
+      case "shortestPath":
+        assertLabel(request.start);
+        assertLabel(request.end);
+        value = shortestPath(graph, request.start, request.end);
         break;
       case "graphProperties":
         value = graph.graphProperties();

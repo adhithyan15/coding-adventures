@@ -1,0 +1,1 @@
+- Add opt-in WorkerGraph `shortestPath(start, end)` as one worker read request with ordinary all-unit BFS/weighted Dijkstra parity and unchanged revision. Verify independent finite simple-path costs, overflow/disconnected outcomes, replayed and mixed histories, and a strict packed consumer.

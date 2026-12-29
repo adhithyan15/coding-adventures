@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GraphRepr, type GraphPropertyBag, type GraphPropertyValue } from "../src/graph.js";
+import { Graph } from "../src/graph.js";
+import { shortestPath as ordinaryShortestPath } from "../src/algorithms.js";
 import { WorkerGraph } from "../src/worker-graph.js";
 import type { WorkerGraphSnapshot } from "../src/worker-graph-wire.js";
 
@@ -134,6 +136,42 @@ class OrderedModel {
     return false;
   }
 
+  /** Independent simple-path cost oracle over the structural model. It does
+   * not call Graph, algorithms, or snapshots. */
+  shortestCost(start: string, end: string): "missing" | "disconnected" | "overflow" | number {
+    if (!this.nodes.has(start) || !this.nodes.has(end)) return "missing";
+    if (start === end) return 0;
+    let connected = false;
+    let best = Number.POSITIVE_INFINITY;
+    const visit = (node: string, seen: Set<string>, cost: number): void => {
+      if (node === end) {
+        connected = true;
+        if (cost < best) best = cost;
+        return;
+      }
+      for (const [neighbor, weight] of this.adjacency.get(node)!) {
+        if (seen.has(neighbor)) continue;
+        seen.add(neighbor);
+        visit(neighbor, seen, cost + weight);
+        seen.delete(neighbor);
+      }
+    };
+    visit(start, new Set([start]), 0);
+    return !connected ? "disconnected" : Number.isFinite(best) ? best : "overflow";
+  }
+
+  pathCost(start: string, end: string, path: readonly string[]): number | undefined {
+    if (path.length === 0 || path[0] !== start || path[path.length - 1] !== end) return undefined;
+    if (new Set(path).size !== path.length) return undefined;
+    let cost = 0;
+    for (let index = 1; index < path.length; index++) {
+      const weight = this.adjacency.get(path[index - 1])?.get(path[index]);
+      if (weight === undefined) return undefined;
+      cost += weight;
+    }
+    return cost;
+  }
+
   removeEdge(left: string, right: string): number | undefined {
     if (!this.hasEdge(left, right)) return undefined;
     if (this.edges.get(left)?.delete(right) !== true) this.edges.get(right)?.delete(left);
@@ -245,6 +283,16 @@ function rng(seed: number): () => number {
   };
 }
 
+function acceptsPathOutcome(
+  model: OrderedModel, start: string, end: string, outcome: readonly string[] | "overflow",
+): boolean {
+  const expected = model.shortestCost(start, end);
+  if (expected === "overflow") return outcome === "overflow";
+  if (outcome === "overflow") return false;
+  if (expected === "missing" || expected === "disconnected") return outcome.length === 0;
+  return model.pathCost(start, end, outcome) === expected;
+}
+
 async function replay(owner: WorkerGraph, model: OrderedModel, repr: GraphRepr, bytes: readonly number[]): Promise<void> {
   for (let step = 0; step < bytes.length; step++) {
     const byte = bytes[step];
@@ -331,6 +379,10 @@ async function replay(owner: WorkerGraph, model: OrderedModel, repr: GraphRepr, 
   assert.deepEqual(await owner.connectedComponents(), model.components(repr));
   assert.equal(await owner.isConnected(), model.isConnected(repr));
   assert.equal(await owner.hasCycle(), model.hasCycle());
+  const start = labels[bytes[0] % labels.length];
+  const end = labels[bytes[bytes.length - 1] % labels.length];
+  const path = await owner.shortestPath(start, end);
+  assert.equal(acceptsPathOutcome(model, start, end, path), true);
   for (const start of [labels[bytes[0] % labels.length], labels[bytes[bytes.length - 1] % labels.length]]) {
     for (const kind of ["bfs", "dfs"] as const) {
       const expected = model.traverse(start, repr, kind);
@@ -349,6 +401,25 @@ test("independent model rejects skipped deletion and fabricated query values", (
   assert.notDeepEqual(before, model.snapshot(GraphRepr.ADJACENCY_LIST));
   assert.equal(model.hasEdge("A", "B"), false);
   assert.notEqual(true, model.hasEdge("A", "B"));
+});
+
+test("independent simple-path model separates missing, disconnected, overflow, and finite routes", () => {
+  const model = new OrderedModel();
+  assert.equal(acceptsPathOutcome(model, "A", "C", []), true);
+  assert.equal(acceptsPathOutcome(model, "A", "C", ["A", "C"]), false);
+  model.addNode("A");
+  model.addNode("C");
+  assert.equal(acceptsPathOutcome(model, "A", "C", []), true);
+  assert.equal(acceptsPathOutcome(model, "A", "C", "overflow"), false);
+  model.addEdge("A", "B", Number.MAX_VALUE);
+  model.addEdge("B", "C", Number.MAX_VALUE);
+  assert.equal(acceptsPathOutcome(model, "A", "C", "overflow"), true);
+  assert.equal(acceptsPathOutcome(model, "A", "C", []), false); // fabricated disconnected outcome
+  assert.equal(acceptsPathOutcome(model, "A", "C", ["A", "B", "C"]), false);
+  model.addEdge("A", "C", 0);
+  assert.equal(acceptsPathOutcome(model, "A", "C", ["A", "C"]), true);
+  assert.equal(acceptsPathOutcome(model, "A", "C", ["A", "B", "C"]), false); // wrong cost
+  assert.equal(acceptsPathOutcome(model, "A", "C", "overflow"), false);
 });
 
 for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
@@ -447,6 +518,38 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
         assert.deepEqual(await owner.connectedComponents(), model.components(repr));
         assert.equal(await owner.isConnected(), model.isConnected(repr));
         assert.equal(await owner.hasCycle(), model.hasCycle());
+      } finally {
+        await owner.close();
+      }
+    }
+  });
+
+  test(`WorkerGraph ${repr}: 64 finite weighted three-node path states`, async () => {
+    const pairs = [["A", "B"], ["A", "C"], ["B", "C"]] as const;
+    for (let assignment = 0; assignment < 64; assignment++) {
+      const owner = new WorkerGraph(repr);
+      const model = new OrderedModel();
+      const ordinary = new Graph<string>(repr);
+      try {
+        for (const label of ["A", "B", "C"]) {
+          assert.equal(await owner.addNode(label), model.addNode(label));
+          ordinary.addNode(label);
+        }
+        let digits = assignment;
+        for (const [left, right] of pairs) {
+          const digit = digits % 4;
+          digits = Math.floor(digits / 4);
+          if (digit === 0) continue;
+          const weight = digit - 1;
+          assert.equal(await owner.addEdge(left, right, weight), model.addEdge(left, right, weight));
+          ordinary.addEdge(left, right, weight);
+        }
+        for (const start of ["A", "B", "C"]) for (const end of ["A", "B", "C"]) {
+          const actual = await owner.shortestPath(start, end);
+          assert.equal(acceptsPathOutcome(model, start, end, actual), true);
+          assert.deepEqual(actual, ordinaryShortestPath(ordinary, start, end));
+        }
+        assert.equal((await owner.snapshot()).revision, model.revision);
       } finally {
         await owner.close();
       }

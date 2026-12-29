@@ -31,6 +31,7 @@ export type WorkerGraphRequest =
     }
   | { id: number; kind: "snapshot" }
   | { id: number; kind: "isConnected" | "connectedComponents" | "hasCycle" }
+  | { id: number; kind: "shortestPath"; start: string; end: string }
   | { id: number; kind: "removeNode"; label: string }
   | { id: number; kind: "removeEdge"; left: string; right: string }
   | { id: number; kind: "hasNode"; label: string }

@@ -122,6 +122,14 @@ insertion order. See
 advancing revision. It treats present zero-weight edges and self-loops as
 edges, matching the ordinary undirected graph algorithm. See
 [`DT00N`](../../../specs/DT00N-typescript-graph-worker-cycle-read.md).
+`shortestPath(start, end)` runs as one worker read request and returns a
+detached string array without advancing revision. Missing or disconnected
+endpoints return `[]`; equal present endpoints return `[start]`. It follows
+the ordinary algorithm's global all-unit BFS versus weighted Dijkstra choice,
+including representation-specific tie order and zero-weight edges. Finite
+edge weights whose every path sum overflows reject with an `Error` preserving
+the ordinary overflow message. See
+[`DT00O`](../../../specs/DT00O-typescript-graph-worker-shortest-path-read.md).
 Queued requests complete before orderly close. Rejected inputs do not reach
 the worker. The protocol and its limits are specified in
 [`DT00H`](../../../specs/DT00H-typescript-graph-worker-owner.md).
