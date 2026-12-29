@@ -1757,6 +1757,68 @@ fn open_bootloader_reboot_transport(
     ))
 }
 
+/// Open the serial, TCP or Bluetooth transport that `options` names, for
+/// another front end (`board-vm-session`) that drives the same
+/// `BoardVmClient` without the REPL.
+///
+/// `sim://` is refused: this crate's simulator prints pin activity to
+/// standard output, and a front end that needs the simulator supplies its own
+/// so that it controls what is written there. Nothing on this path prints.
+pub fn open_hardware_transport(
+    options: &ReplOptions,
+) -> Result<(String, impl RawFrameTransport), CliError> {
+    if options.endpoint.as_deref().is_some_and(is_sim_endpoint) {
+        return Err(CliError::DeviceSelection(
+            "sim:// is not a hardware endpoint".to_owned(),
+        ));
+    }
+    open_repl_transport(options)
+}
+
+/// Bytes in both directions: all a frame reader needs from a socket.
+pub trait ByteStream: std::io::Read + Write {}
+
+impl<S: std::io::Read + Write> ByteStream for S {}
+
+/// What [`open_hardware_stream`] opened.
+pub enum HardwareStream {
+    /// A serial port, opened and settled as the board's open plan says.
+    Serial(Box<dyn SerialPort>),
+    /// A connected socket with its read and write timeouts set, as the
+    /// two directions of bytes it is; the caller needs nothing else of it.
+    Tcp(Box<dyn ByteStream>),
+    /// Bluetooth: whole frames go through the operating system's
+    /// transactor, so there is no byte stream to hand out.
+    Framed(Box<dyn RawFrameTransport>),
+}
+
+/// The same endpoints as [`open_hardware_transport`], one layer lower: the
+/// byte stream itself, before any frame reader is put on it.
+///
+/// A frame reader bounds a response in bytes, and the stream's timeout is
+/// per byte, so a peer that sends one byte inside every timeout holds a
+/// request for (frame size x timeout). A front end that must bound a whole
+/// exchange in time (`board-vm-session`) puts its own deadline between this
+/// stream and the frames. `sim://` is refused, as there.
+pub fn open_hardware_stream(options: &ReplOptions) -> Result<(String, HardwareStream), CliError> {
+    if options.endpoint.as_deref().is_some_and(is_sim_endpoint) {
+        return Err(CliError::DeviceSelection(
+            "sim:// is not a hardware endpoint".to_owned(),
+        ));
+    }
+    let (label, transport) = open_repl_transport(options)?;
+    let stream = match transport {
+        SessionTransport::Serial(serial) => {
+            HardwareStream::Serial(serial.into_inner().into_inner())
+        }
+        SessionTransport::Tcp(tcp) => HardwareStream::Tcp(Box::new(tcp.into_inner().into_inner())),
+        SessionTransport::Bluetooth(bluetooth) => HardwareStream::Framed(Box::new(bluetooth)),
+        // Not reachable: `sim://` was refused above.
+        SessionTransport::Sim(sim) => HardwareStream::Framed(Box::new(sim)),
+    };
+    Ok((label, stream))
+}
+
 fn open_repl_transport(options: &ReplOptions) -> Result<(String, SessionTransport), CliError> {
     if let Some(endpoint) = options.endpoint.as_deref() {
         ensure_endpoint_not_mixed_with_port(options.port.as_deref())?;
