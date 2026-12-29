@@ -1,4 +1,4 @@
-# build-tool: deps=test-bootstrap,pbt
+# build-tool: deps=dart/test-bootstrap,dart/pbt
 dart pub get
 dart format --output=none --set-exit-if-changed lib test
 dart analyze --fatal-infos
