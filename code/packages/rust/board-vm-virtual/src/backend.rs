@@ -392,3 +392,80 @@ macro_rules! gpio_port {
 
 gpio_port!(board_vm_esp32::Esp32Backend);
 gpio_port!(board_vm_pico::PicoBackend);
+
+#[cfg(test)]
+mod tests {
+    //! The backend calls no built-in module reaches.
+    use super::*;
+    use board_vm_fake_peripherals::{FaultKind, FaultPlan, FaultRule, Input, Selector};
+
+    fn backend() -> Backend {
+        Backend::new(SharedClock::default(), BusConfig::default(), 16)
+    }
+
+    #[test]
+    fn the_uno_reads_d13_low_and_no_other_pin() {
+        let mut uno = backend();
+        UnoR4Backend::configure_gpio(&mut uno, 13, GpioMode::Output).unwrap();
+        UnoR4Backend::write_gpio(&mut uno, 13, Level::High).unwrap();
+        assert_eq!(UnoR4Backend::read_gpio(&mut uno, 13), Ok(Level::Low));
+        assert_eq!(
+            UnoR4Backend::read_gpio(&mut uno, 2),
+            Err(HalError::InvalidPin)
+        );
+    }
+
+    /// A release asked for one function leaves a pin serving another.
+    #[test]
+    fn pwm_release_leaves_a_gpio_output_driven() {
+        let mut uno = backend();
+        UnoR4Backend::configure_gpio(&mut uno, 13, GpioMode::Output).unwrap();
+        UnoR4Backend::write_gpio(&mut uno, 13, Level::High).unwrap();
+        uno.release_pwm(13).unwrap();
+        assert_eq!(uno.bus().drive(13), PinDrive::High);
+    }
+
+    #[test]
+    fn a_pull_down_reads_low_and_a_port_sleep_moves_time() {
+        let mut esp = backend();
+        board_vm_esp32::Esp32Backend::configure_gpio(&mut esp, 4, GpioMode::InputPulldown).unwrap();
+        assert_eq!(
+            board_vm_esp32::Esp32Backend::read_gpio(&mut esp, 4),
+            Ok(Level::Low)
+        );
+        board_vm_pico::PicoBackend::sleep_ms(&mut esp, 7).unwrap();
+        assert_eq!(board_vm_pico::PicoBackend::now_ms(&esp), 7);
+    }
+
+    #[test]
+    fn single_byte_and_empty_i2c_reads() {
+        let mut uno = backend();
+        // Nothing wanted: the part is not asked, so none is needed.
+        assert_eq!(uno.read_i2c(0, 0x40, 0).unwrap().as_slice(), [0u8; 0]);
+        assert_eq!(uno.read_i2c_u8(0, 0x40), Err(HalError::UnsupportedMode));
+        // An address that is not one, and more than a buffer holds.
+        assert_eq!(uno.read_i2c(0, 0x140, 1), Err(HalError::UnsupportedMode));
+        assert_eq!(uno.read_i2c(0, 0x40, 33), Err(HalError::UnsupportedMode));
+    }
+
+    #[test]
+    fn a_stuck_pin_stops_everything_after_it() {
+        let mut uno = backend();
+        let stuck = FaultPlan::new().with(FaultRule::forever(
+            Selector::Any,
+            0,
+            FaultKind::StuckBus {
+                release_after_pulses: None,
+            },
+        ));
+        uno.bus()
+            .connect(14, Input::Level(BusLevel::High), stuck)
+            .unwrap();
+        assert!(uno.read_adc(14).is_err());
+        assert_eq!(uno.alive(), Err(HalError::BoardFault));
+        assert_eq!(
+            UnoR4Backend::write_gpio(&mut uno, 13, Level::High),
+            Err(HalError::BoardFault)
+        );
+    }
+}
