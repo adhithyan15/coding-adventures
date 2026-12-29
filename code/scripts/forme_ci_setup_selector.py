@@ -31,6 +31,16 @@ def _package_names(value: Any, label: str) -> set[str]:
     return set(value)
 
 
+def _all_package_names(plan: dict[str, Any]) -> set[str]:
+    packages = plan.get("packages")
+    if not isinstance(packages, list) or any(
+        not isinstance(package, dict) or not isinstance(package.get("name"), str)
+        for package in packages
+    ):
+        raise PlanSelectionError("build plan packages must list package names")
+    return {package["name"] for package in packages}
+
+
 def _shard_packages(plan: dict[str, Any], key: str, shard_index: int) -> set[str]:
     shards = plan.get(key)
     if not isinstance(shards, list) or not shards:
@@ -38,13 +48,11 @@ def _shard_packages(plan: dict[str, Any], key: str, shard_index: int) -> set[str
     matches = [
         shard
         for shard in shards
-        if isinstance(shard, dict) and type(shard.get("shard_index")) is int
-        and shard["shard_index"] == shard_index
+        if isinstance(shard, dict) and type(shard.get("index")) is int
+        and shard["index"] == shard_index
     ]
     if len(matches) != 1:
-        raise PlanSelectionError(
-            f"{key} must contain exactly one shard index {shard_index}"
-        )
+        raise PlanSelectionError(f"{key} must contain exactly one index {shard_index}")
     return _package_names(
         matches[0].get("package_names"), f"{key}[{shard_index}].package_names"
     )
@@ -86,17 +94,23 @@ def worker_packages(
         raise PlanSelectionError(
             f"plan selected {platform} PR shards but worker is unsharded"
         )
-    if platform == "windows":
-        overrides = plan.get("platform_overrides")
-        if not isinstance(overrides, dict) or not isinstance(
-            overrides.get("windows"), dict
-        ):
-            raise PlanSelectionError("build plan is missing platform_overrides.windows")
-        return _package_names(
-            overrides["windows"].get("affected_packages"),
-            "platform_overrides.windows.affected_packages",
-        )
-    return _package_names(plan.get("affected_packages"), "affected_packages")
+    overrides = plan.get("platform_overrides")
+    platform_override = overrides.get(platform) if isinstance(overrides, dict) else None
+    if platform_override is not None:
+        if not isinstance(platform_override, dict) or "affected_packages" not in platform_override:
+            raise PlanSelectionError(
+                f"platform_overrides.{platform}.affected_packages is required"
+            )
+        affected = platform_override["affected_packages"]
+        label = f"platform_overrides.{platform}.affected_packages"
+    elif "affected_packages" in plan:
+        affected = plan["affected_packages"]
+        label = "affected_packages"
+    else:
+        raise PlanSelectionError("build plan is missing affected_packages")
+    if affected is None:
+        return _all_package_names(plan)
+    return _package_names(affected, label)
 
 
 def required_setups(

@@ -36,9 +36,9 @@ class FormeCiSetupSelectorTests(unittest.TestCase):
         plan = {
             "pr_sharding_selected": True,
             "pr_shards": [
-                {"shard_index": 0, "package_names": ["rust/logic-gates"]},
+                {"index": 0, "package_names": ["rust/logic-gates"]},
                 {
-                    "shard_index": 1,
+                    "index": 1,
                     "package_names": [
                         "typescript/forme-sandbox-core",
                         "typescript/consumer",
@@ -61,9 +61,9 @@ class FormeCiSetupSelectorTests(unittest.TestCase):
         plan = {
             "windows_pr_sharding_selected": True,
             "windows_pr_shards": [
-                {"shard_index": 0, "package_names": ["rust/logic-gates"]},
+                {"index": 0, "package_names": ["rust/logic-gates"]},
                 {
-                    "shard_index": 1,
+                    "index": 1,
                     "package_names": [
                         "typescript/forme-sandbox-windows",
                         "typescript/consumer",
@@ -98,11 +98,67 @@ class FormeCiSetupSelectorTests(unittest.TestCase):
             )["windows_msvc_required"]
         )
 
+    def test_unsharded_platform_overrides_take_precedence(self) -> None:
+        plan = {
+            "affected_packages": ["typescript/forme-sandbox-linux"],
+            "platform_overrides": {
+                "linux": {"affected_packages": ["rust/logic-gates"]},
+                "windows": {
+                    "affected_packages": ["typescript/forme-sandbox-windows"]
+                },
+            },
+        }
+        self.assertFalse(
+            required_setups(
+                plan, platform="linux", shard_index=-1,
+                pr_shard=False, full_shard=False,
+            )["linux_cgroup_required"]
+        )
+        self.assertTrue(
+            required_setups(
+                plan, platform="windows", shard_index=-1,
+                pr_shard=False, full_shard=False,
+            )["windows_msvc_required"]
+        )
+
+    def test_null_unsharded_platform_closure_means_all_packages(self) -> None:
+        plan = {
+            "packages": [
+                {"name": "typescript/forme-sandbox-linux"},
+                {"name": "typescript/forme-sandbox-windows"},
+                {"name": "rust/logic-gates"},
+            ],
+            "affected_packages": ["rust/logic-gates"],
+            "platform_overrides": {
+                "linux": {"affected_packages": None},
+                "windows": {"affected_packages": None},
+            },
+        }
+        self.assertTrue(
+            required_setups(
+                plan, platform="linux", shard_index=-1,
+                pr_shard=False, full_shard=False,
+            )["linux_cgroup_required"]
+        )
+        self.assertTrue(
+            required_setups(
+                plan, platform="windows", shard_index=-1,
+                pr_shard=False, full_shard=False,
+            )["windows_msvc_required"]
+        )
+
+    def test_missing_unsharded_affected_packages_fails_closed(self) -> None:
+        with self.assertRaises(PlanSelectionError):
+            worker_packages(
+                {}, platform="linux", shard_index=-1,
+                pr_shard=False, full_shard=False,
+            )
+
     def test_full_build_worker_uses_its_full_shard_closure(self) -> None:
         plan = {
             "shards": [
-                {"shard_index": 0, "package_names": ["rust/logic-gates"]},
-                {"shard_index": 1, "package_names": ["typescript/forme-sandbox-linux"]},
+                {"index": 0, "package_names": ["rust/logic-gates"]},
+                {"index": 1, "package_names": ["typescript/forme-sandbox-linux"]},
             ]
         }
         self.assertTrue(
@@ -118,7 +174,7 @@ class FormeCiSetupSelectorTests(unittest.TestCase):
         )
 
     def test_missing_or_malformed_selected_shard_fails_closed(self) -> None:
-        malformed = {"pr_sharding_selected": True, "pr_shards": [{"shard_index": 0}]}
+        malformed = {"pr_sharding_selected": True, "pr_shards": [{"index": 0}]}
         with self.assertRaises(PlanSelectionError):
             worker_packages(
                 malformed,

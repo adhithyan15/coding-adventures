@@ -4837,10 +4837,10 @@ jobs:
 
       - name: Select Forme host setup for this shard
         id: forme-host-setup
-        if: runner.os == 'Linux' || runner.os == 'Windows'
+        if: runner.os == 'Linux'
         shell: bash
         env:
-          PLATFORM: ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          PLATFORM: linux
           SHARD_INDEX: ${{ matrix.shard_index }}
           PR_SHARD: ${{ matrix.pr_shard }}
           FULL_SHARD: ${{ matrix.sharded }}
@@ -5003,6 +5003,22 @@ jobs:
           python-version: '3.13.17'
           allow-prereleases: true
 
+      - name: Select Forme MSVC setup for this worker
+        id: forme-windows-host-setup
+        if: runner.os == 'Windows' && (needs.detect.outputs.full_build == 'true' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python -I code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform windows \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
       - name: Verify Linux Swift symlink test actually runs
         if: runner.os == 'Linux' && needs.detect.outputs.needs_swift == 'true'
         shell: bash
@@ -5057,7 +5073,7 @@ jobs:
         run: python -m unittest discover -s code/scripts/tests -p 'test_setup_msvc_dev_cmd.py'
 
       - name: Set up MSVC (Lua + C/C++ + Venture + LANG)
-        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true' || steps.forme-host-setup.outputs.windows_msvc_required == 'true') && runner.os == 'Windows'
+        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true' || steps.forme-windows-host-setup.outputs.windows_msvc_required == 'true') && runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 

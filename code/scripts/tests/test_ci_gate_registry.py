@@ -183,6 +183,10 @@ class CIGateRegistryTests(unittest.TestCase):
     def test_forme_host_setup_uses_the_downloaded_worker_plan(self) -> None:
         download = self.workflow.index("- name: Download build plan")
         selector = self.workflow.index("- name: Select Forme host setup for this shard")
+        windows_selector = self.workflow.index(
+            "- name: Select Forme MSVC setup for this worker"
+        )
+        python_setup = self.workflow.index("- name: Set up Python\n")
         cgroup_setup = self.workflow.index(
             "- name: Delegate Forme sandbox cgroup v2 root"
         )
@@ -192,7 +196,8 @@ class CIGateRegistryTests(unittest.TestCase):
         package_build = self.workflow.index("- name: Build and test affected packages")
         self.assertLess(download, selector)
         self.assertLess(selector, cgroup_setup)
-        self.assertLess(selector, msvc_setup)
+        self.assertLess(python_setup, windows_selector)
+        self.assertLess(windows_selector, msvc_setup)
         self.assertLess(msvc_setup, package_build)
         self.assertLess(cgroup_setup, package_build)
         self.assertIn(
@@ -203,9 +208,13 @@ class CIGateRegistryTests(unittest.TestCase):
             self.workflow[cgroup_setup:package_build],
         )
         self.assertIn(
-            "steps.forme-host-setup.outputs.windows_msvc_required == 'true'",
-            self.workflow[msvc_setup:package_build],
+            "steps.forme-windows-host-setup.outputs.windows_msvc_required == 'true'",
+            self.workflow[windows_selector:package_build],
         )
+        windows_selection = self.workflow[windows_selector:msvc_setup]
+        self.assertIn("python -I code/scripts/forme_ci_setup_selector.py", windows_selection)
+        self.assertIn("needs.detect.outputs.run_build_windows_os_suites == 'true'", windows_selection)
+        self.assertIn("needs.detect.outputs.run_build_windows_recipes == 'true'", windows_selection)
         self.assertIn(
             "needs.detect.outputs.run_build_linux_os_suites == 'true'",
             self.workflow[cgroup_setup:package_build],

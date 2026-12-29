@@ -128,13 +128,16 @@ contains `typescript/forme-sandbox-windows`.
 Read the downloaded build plan before either setup: a Linux PR-shard worker
 reads its indexed `pr_shards` entry; a Windows PR-shard worker reads its
 indexed `windows_pr_shards` entry; a full-build worker reads its indexed
-`shards` entry; an unsharded incremental Linux worker reads `affected_packages`,
-and an unsharded incremental Windows worker reads
-`platform_overrides.windows.affected_packages`. For shard entries,
+`shards` entry; an unsharded worker reads the current platform's
+`platform_overrides[os].affected_packages` when present, otherwise
+`affected_packages`. A null affected-package set means all packages in the
+plan. For shard entries,
 `package_names` is the exact package closure executed by that worker. A missing
 or malformed plan or selected shard is an error, not evidence that setup is
 unnecessary. These host setups do not broaden the impact-scoped test gate or
-change their existing privilege and toolchain behavior.
+change their existing privilege and toolchain behavior. The Windows selector
+runs only on workers where the Windows package build runs, after Python setup;
+it uses isolated mode so it only needs the Python standard library.
 
 ## Why every gate needs BOTH lists
 
