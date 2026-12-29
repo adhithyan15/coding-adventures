@@ -32,6 +32,10 @@ def _validate_installed_context_fields(context, platform):
         version = package["version"]
         if type(version) is not str or not version.isascii() or len(version.encode()) > 32:
             raise ContractError("invalid package version")
+    for package in packages:
+        name = package["name"]
+        if type(name) is not str or not name or not name.isascii() or len(name.encode()) > 48:
+            raise ContractError("invalid package name")
 
 
 def _parse_installed_provider_context(raw, expected_run_id, label):
