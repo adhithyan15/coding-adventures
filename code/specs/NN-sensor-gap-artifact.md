@@ -181,7 +181,9 @@ other split tag is rejected before family, arm, seed, summary, tail, or metric
 fields are inspected. No held-out role is accepted. After that preflight,
 score records must be from the two shared simple controls or the fixed linear
 and tanh4 families, with fixed arm and seed names and 153-row finite,
-nonnegative summary metrics. The fixed attempts and scores must agree on
+nonnegative summary metrics. A metric must have exact type `int` or `float`
+(booleans are rejected), convert to a finite binary64 value without overflow,
+and be nonnegative. The fixed attempts and scores must agree on
 successful model arm/family/seed identities. The snapshot function only
 projects bounded records; it does not train, refit, run a model, make a
 prediction, or compute a score.
