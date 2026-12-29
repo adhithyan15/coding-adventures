@@ -1,0 +1,10 @@
+% Generated from synthetic report bytes sha256:4f8316e51a2d4901062a937cd2df7ce8f57af046661b535dc9f0df6ab2c656e6; no paper text is evidence.
+dictionary rpc_retry_vocab {
+    define baseline_rs_effects : finding
+    define cached_rs_effects : finding
+    define baseline_rs_result : finding
+    define cached_rs_result : finding
+    define avoided_increment : finding
+    define rs_avoids_one_increment : hypothesis
+    define every_duplicate_has_one_effect : hypothesis
+}

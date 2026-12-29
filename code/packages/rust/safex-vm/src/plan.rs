@@ -198,6 +198,9 @@ pub(crate) struct BulkPlan {
     literal: Vec<u8>,
 }
 impl BulkPlan {
+    pub(crate) fn literal(&self) -> &[u8] {
+        &self.literal
+    }
     pub(crate) fn info(&self) -> BulkPlanInfo {
         BulkPlanInfo {
             facts: self.facts,
