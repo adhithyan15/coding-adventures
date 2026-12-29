@@ -37,6 +37,33 @@ dependents, and gives `select` a first view; its result is added to cargo's,
 never used to remove from it. `--locked` is used where there is a
 `Cargo.lock`. A fresh machine needs one `cargo fetch`.
 
+### Build-time tools
+
+The gate is for crates **shipped** in Mosaic UI products. A tool that only
+runs at build or CI time is listed, by crate directory with a reason, in
+`BUILD_TOOLS` in the gate script. It is not a root of the set: rules 1 and 2
+do not pick it, so what only it depends on is not pulled in. Today the list
+holds one entry, `mosaic-warrant-gate` (build-time verification tool; not
+linked into any shipped Mosaic crate).
+
+`check` and `select` refuse an entry that the name rule does not pick, or that
+any crate of the set ships with: a normal or build dependency, at any depth,
+as the manifests or cargo see it. So the list cannot hide a shipped crate.
+Dev-dependencies do not count, as in rule 3. The list is not
+`exclusions.json`: that only stops a crate being a seed by name, and this tool
+also depends on Mosaic crates, so rule 2 would pull it back in.
+
+Why (#24280): #23708 (the gate) and #23955 (which added
+`mosaic-warrant-gate`) merged in a race. Neither was tested with the other,
+and `main` failed: the tool brought itself, `warrant-grammar`,
+`test-bootstrap`, `sha256` and `zeroize` into the set with no data files.
+Removing the entry brings them back.
+
+Review: the list is in the gate script, so a change to it shows in the diff
+and checks every crate, and a unit test pins its exact contents. **Gap:**
+unlike `exclusions.json`, the gate does not mechanically refuse a new entry
+against the base ref, and neither file has a code-owner rule.
+
 **Harness crates** under `code/packages/mosaic/` and `code/programs/mosaic/`
 are component sources with a `Cargo.toml` that only hosts tests. They have no
 data file. The analyzer must report no finding on them, and a harness
@@ -241,6 +268,8 @@ run turns green again once the total is back down.
 ## Limits
 
 - The baseline records findings; it does not judge them.
+- A build-time tool is not analysed by this gate, and a change to it runs
+  nothing here.
 - The analyzer does not look at `tests/`, `benches/`, `examples/` or
   third-party dependencies (VER08a G-1, G-5).
 - Two findings of one kind in one crate are interchangeable.
