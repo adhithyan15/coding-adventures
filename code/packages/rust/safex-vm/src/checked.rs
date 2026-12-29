@@ -153,6 +153,18 @@ fn append(to: &mut String, more: &str) -> Result<(), MatchError> {
     Ok(())
 }
 
+/// Owned comparison and deliberately broken scalar advancement, absent from
+/// shipping builds. No shared mutable state or injected host service is used.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PeekMode {
+    #[default]
+    Deferred,
+    Eager,
+    SkipNextScalar,
+    StopEarly,
+}
+
 /// A validated, lowered pattern with its budgets.
 #[derive(Debug)]
 pub struct CheckedPattern {
@@ -175,6 +187,8 @@ pub struct CheckedPattern {
     scanner: Option<(&'static dyn StartScan, bool)>,
     /// The ASCII map of each of the program's classes ([`crate::class`]).
     class_sets: Box<[AsciiSet]>,
+    #[cfg(test)]
+    peek_mode: PeekMode,
 }
 
 impl CheckedPattern {
@@ -272,6 +286,8 @@ impl CheckedPattern {
             skip: SkipMode::Exact,
             scanner: None,
             class_sets: class::ascii_sets(&program),
+            #[cfg(test)]
+            peek_mode: PeekMode::Deferred,
             // Equality allows only the operations with one candidate start,
             // which `each line` otherwise has more than.
             // By what the pattern says, even if no comparison was written out.
@@ -390,6 +406,7 @@ impl CheckedPattern {
             skip: self.skip,
             scanner: self.scanner,
             class_sets: self.class_sets.clone(),
+            peek_mode: self.peek_mode,
         }
     }
 
@@ -694,8 +711,10 @@ impl CheckedPattern {
             };
             let (start, end) = (found.start, found.end);
             let empty = start == end;
-            // One scalar past `end`, or past the text to finish.
-            let step = text[end..].chars().next().map(char::len_utf8);
+            // Keep the old read placement only as an owned test comparison.
+            #[cfg(test)]
+            let eager_step =
+                (self.peek_mode == PeekMode::Eager).then(|| self.scalar_step(text, end, meters));
             if !(empty && previous_end == Some(end)) {
                 if visit(found, meters)?.is_break() {
                     return Ok(());
@@ -705,12 +724,42 @@ impl CheckedPattern {
             if !unanchored {
                 return Ok(());
             }
-            from = match (empty, step) {
-                (false, _) => end,
-                (true, Some(width)) => end + width,
-                (true, None) => return Ok(()),
+            from = if empty {
+                // Only an empty unanchored continuation needs this scalar.
+                // The visitor has continued; it cannot mutate the shared &str.
+                #[cfg(test)]
+                let step = eager_step.unwrap_or_else(|| self.scalar_step(text, end, meters));
+                #[cfg(not(test))]
+                let step = self.scalar_step(text, end, meters);
+                match step {
+                    Some(width) => end + width,
+                    None => return Ok(()),
+                }
+            } else {
+                end
             };
         }
+    }
+
+    /// Read one scalar width without charging logical VM work. The caller must
+    /// supply a checked match endpoint and use this only for continuation.
+    #[inline]
+    fn scalar_step(&self, text: &str, end: usize, _meters: &mut Meters) -> Option<usize> {
+        #[cfg(test)]
+        {
+            _meters.scalar_peeks += 1;
+            let mut chars = text[end..].chars();
+            let width = chars.next()?.len_utf8();
+            match self.peek_mode {
+                PeekMode::Deferred | PeekMode::Eager => Some(width),
+                // Both bad modes remain within UTF-8 bounds. They must give
+                // wrong finite witnesses, rather than hang or rely on panic.
+                PeekMode::SkipNextScalar => Some(width + chars.next().map_or(0, char::len_utf8)),
+                PeekMode::StopEarly => None,
+            }
+        }
+        #[cfg(not(test))]
+        text[end..].chars().next().map(char::len_utf8)
     }
 
     /// Charge `more` bytes of result memory, **before** it is allocated.
@@ -1133,5 +1182,7 @@ impl CheckedPattern {
     }
 }
 
+#[cfg(test)]
+mod deferred_peek_tests;
 #[cfg(test)]
 mod setup_tests;

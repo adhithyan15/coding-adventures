@@ -1,0 +1,289 @@
+use edsac_gatelevel::EdsacGateLevel;
+use edsac_simulator::{EdsacSimulator, EdsacState, Length, Opcode, StepTrace};
+
+const ORIGIN: usize = 17;
+const ADDRESSES: [usize; 6] = [0, 1, 510, 511, 1022, 1023];
+const ACCUMULATORS: [u128; 4] = [
+    1,
+    1_u128 << 53,
+    (1_u128 << 70) | (1_u128 << 36) | 1,
+    (1_u128 << 71) - 1,
+];
+
+#[derive(Clone, Copy, Debug)]
+struct Case {
+    opcode: Opcode,
+    code: u8,
+    length: Length,
+    length_bit: u8,
+    address: usize,
+    accumulator: u128,
+}
+
+fn cases() -> Vec<Case> {
+    let mut cases = Vec::with_capacity(96);
+    for (opcode, code) in [(Opcode::T, 5), (Opcode::U, 7)] {
+        for (length, length_bit) in [(Length::Short, 0), (Length::Long, 1)] {
+            for address in ADDRESSES {
+                for accumulator in ACCUMULATORS {
+                    cases.push(Case {
+                        opcode,
+                        code,
+                        length,
+                        length_bit,
+                        address,
+                        accumulator,
+                    });
+                }
+            }
+        }
+    }
+    cases
+}
+
+fn split_digits(value: u128, count: usize) -> Vec<u16> {
+    (0..count)
+        .map(|index| ((value >> ((count - index - 1) * 15)) & 0x7fff) as u16)
+        .collect()
+}
+
+fn accumulator_digits(value: u128) -> [u16; 5] {
+    split_digits(value << 4, 5).try_into().unwrap()
+}
+
+fn initial_frame(case: Case) -> EdsacState {
+    let mut memory = Box::new([0_u32; 1024]);
+    for (address, cell) in memory.iter_mut().enumerate() {
+        *cell = if address % 2 == 0 {
+            0x20020 + address as u32
+        } else {
+            0x1100 + address as u32
+        };
+    }
+    let raw = u32::from(case.code) * 4096 + (case.address as u32) * 2 + u32::from(case.length_bit);
+    memory[ORIGIN] = raw;
+    EdsacState {
+        memory,
+        scr: ORIGIN,
+        order_tank: 0x2aaa,
+        accumulator: accumulator_digits(case.accumulator),
+        multiplier: [0x1234, 0x2345, 0x3400],
+        multiplicand: [0x4567, 0x1234, 0x2400],
+        multiplicand_length: match case.length {
+            Length::Short => Length::Long,
+            Length::Long => Length::Short,
+        },
+        input: vec![0x11, 0x12, 0x13],
+        input_cursor: 1,
+        output: vec![0x1a, 0x1b],
+        last_output: 0x1b,
+        halted: false,
+        loaded_origin: ORIGIN,
+        loaded_words: 2,
+    }
+}
+
+fn multiplicand_before_store(initial: &EdsacState, case: Case) -> [u16; 3] {
+    let operand = match case.length {
+        Length::Short => u128::from(initial.memory[case.address] & 0x1ffff) << 18,
+        Length::Long => {
+            let even = case.address & !1;
+            (u128::from(initial.memory[even + 1]) << 18) + u128::from(initial.memory[even])
+        }
+    };
+    split_digits(operand << 10, 3).try_into().unwrap()
+}
+
+fn expected_frame(initial: &EdsacState, case: Case) -> EdsacState {
+    let mut expected = initial.clone();
+    expected.scr = ORIGIN + 1;
+    expected.order_tank =
+        u32::from(case.code) * 4096 + (case.address as u32) * 2 + u32::from(case.length_bit);
+    expected.multiplicand = multiplicand_before_store(initial, case);
+    expected.multiplicand_length = case.length;
+    match case.length {
+        Length::Short => expected.memory[case.address] = (case.accumulator >> 54) as u32,
+        Length::Long => {
+            let even = case.address & !1;
+            expected.memory[even] = ((case.accumulator >> 36) & 0x3ffff) as u32;
+            expected.memory[even + 1] = (case.accumulator >> 54) as u32;
+        }
+    }
+    if case.opcode == Opcode::T {
+        expected.accumulator = [0; 5];
+    }
+    expected
+}
+
+fn first_difference(actual: &EdsacState, expected: &EdsacState) -> Option<String> {
+    for index in 0..actual.memory.len() {
+        if actual.memory[index] != expected.memory[index] {
+            return Some(format!("memory[{index}]"));
+        }
+    }
+    if actual.scr != expected.scr {
+        return Some("scr".into());
+    }
+    if actual.order_tank != expected.order_tank {
+        return Some("order_tank".into());
+    }
+    if actual.accumulator != expected.accumulator {
+        return Some("accumulator".into());
+    }
+    if actual.multiplier != expected.multiplier {
+        return Some("multiplier".into());
+    }
+    if actual.multiplicand != expected.multiplicand {
+        return Some("multiplicand".into());
+    }
+    if actual.multiplicand_length != expected.multiplicand_length {
+        return Some("multiplicand_length".into());
+    }
+    if actual.input != expected.input {
+        return Some("input".into());
+    }
+    if actual.input_cursor != expected.input_cursor {
+        return Some("input_cursor".into());
+    }
+    if actual.output != expected.output {
+        return Some("output".into());
+    }
+    if actual.last_output != expected.last_output {
+        return Some("last_output".into());
+    }
+    if actual.halted != expected.halted {
+        return Some("halted".into());
+    }
+    if actual.loaded_origin != expected.loaded_origin {
+        return Some("loaded_origin".into());
+    }
+    if actual.loaded_words != expected.loaded_words {
+        return Some("loaded_words".into());
+    }
+    None
+}
+
+fn expected_trace(case: Case) -> StepTrace {
+    let suffix = if case.length == Length::Short {
+        'F'
+    } else {
+        'D'
+    };
+    let mnemonic = if case.opcode == Opcode::T { "T" } else { "U" };
+    StepTrace {
+        pc_before: ORIGIN,
+        pc_after: ORIGIN + 1,
+        instruction: u32::from(case.code) * 4096
+            + (case.address as u32) * 2
+            + u32::from(case.length_bit),
+        opcode: case.opcode,
+        address: case.address,
+        length: case.length,
+        mnemonic: mnemonic.into(),
+        description: format!("{mnemonic} {}{suffix}", case.address),
+        io_code: None,
+    }
+}
+
+#[test]
+fn paired_t_u_store_matrix_matches_independent_full_state_and_trace_oracle() {
+    let all_cases = cases();
+    assert_eq!(all_cases.len(), 96);
+    let mut counts = [[0_usize; 2]; 2];
+    for case in all_cases {
+        let opcode_index = usize::from(case.opcode == Opcode::U);
+        let length_index = usize::from(case.length == Length::Long);
+        counts[opcode_index][length_index] += 1;
+        let initial = initial_frame(case);
+        let expected_trace = expected_trace(case);
+        let expected = expected_frame(&initial, case);
+
+        let mut functional = EdsacSimulator::new();
+        let mut gate = EdsacGateLevel::new();
+        functional.restore(&initial).unwrap();
+        gate.restore(&initial).unwrap();
+        assert_eq!(
+            functional.state(),
+            initial,
+            "initial functional frame {case:?}"
+        );
+        assert_eq!(gate.state(), initial, "initial gate frame {case:?}");
+
+        let functional_trace = functional.step().unwrap();
+        let gate_trace = gate.step().unwrap();
+        assert_eq!(
+            functional_trace, expected_trace,
+            "functional trace {case:?}"
+        );
+        assert_eq!(gate_trace, expected_trace, "gate trace {case:?}");
+        assert_eq!(
+            first_difference(&functional.state(), &expected),
+            None,
+            "functional frame {case:?}"
+        );
+        assert_eq!(
+            first_difference(&gate.state(), &expected),
+            None,
+            "gate frame {case:?}"
+        );
+    }
+    assert_eq!(counts, [[24, 24], [24, 24]]);
+}
+
+#[test]
+fn independent_oracle_rejects_three_specific_wrong_frames() {
+    let odd_long_u = Case {
+        opcode: Opcode::U,
+        code: 7,
+        length: Length::Long,
+        length_bit: 1,
+        address: 1023,
+        accumulator: 1_u128 << 53,
+    };
+    let initial = initial_frame(odd_long_u);
+    let actual = expected_frame(&initial, odd_long_u);
+    assert_eq!((actual.memory[1022], actual.memory[1023]), (0x20000, 0));
+    let mut stale_junior = actual.clone();
+    stale_junior.memory[1022] = initial.memory[1022];
+    assert_eq!(
+        first_difference(&stale_junior, &actual).as_deref(),
+        Some("memory[1022]")
+    );
+
+    let short_t = Case {
+        opcode: Opcode::T,
+        code: 5,
+        length: Length::Short,
+        length_bit: 0,
+        address: 511,
+        accumulator: (1_u128 << 70) | (1_u128 << 36) | 1,
+    };
+    let initial = initial_frame(short_t);
+    let actual = expected_frame(&initial, short_t);
+    let mut post_write_operand = actual.clone();
+    let written = actual.memory[short_t.address] & 0x1ffff;
+    post_write_operand.multiplicand = split_digits(u128::from(written) << 28, 3)
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        first_difference(&post_write_operand, &actual).as_deref(),
+        Some("multiplicand")
+    );
+
+    let low_tail_u = Case {
+        opcode: Opcode::U,
+        code: 7,
+        length: Length::Short,
+        length_bit: 0,
+        address: 0,
+        accumulator: 1,
+    };
+    let initial = initial_frame(low_tail_u);
+    let actual = expected_frame(&initial, low_tail_u);
+    let mut cleared_tail = actual.clone();
+    cleared_tail.accumulator = [0; 5];
+    assert_eq!(
+        first_difference(&cleared_tail, &actual).as_deref(),
+        Some("accumulator")
+    );
+}
