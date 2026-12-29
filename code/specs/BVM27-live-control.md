@@ -630,6 +630,17 @@ without and with the fast form, as link-time-optimised static libraries
 script holds each port to the budget in the last rows and fails when a figure
 is over it or cannot be taken.
 
+The script also watches the hot paths, in two ways. Relative rules compare the
+build without the fast form to the build with it (the stack interpreter's RAM
+loop reaches the same things as often; `call` gains only named targets): they
+guard "the fast feature must not slow the stack interpreter", and a change made
+to both builds passes them. A committed baseline per port
+(`hot_path_<port>.txt`, for the ports that run loops from RAM) lists what
+`board_vm_run` and `board_vm_call` reach in the fast build and how often, and
+any difference fails: it guards hot-path changes in general. It is rewritten
+only with `--update-baseline`, so such a change is a reviewed diff. Neither
+check sees a path grow slower without reaching anything new.
+
 | Bytes | ESP32 | Pico | Uno R4 |
 | --- | ---: | ---: | ---: |
 | Fast-image cache (lent by the board) | 8,192 | 8,192 | 2,048 |

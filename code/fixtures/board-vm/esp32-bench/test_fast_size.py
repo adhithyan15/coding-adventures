@@ -16,6 +16,8 @@ from fast_size import (
     Sections,
     Unmeasured,
     added,
+    against_baseline,
+    baseline_file,
     build,
     build_environment,
     cargo_configs,
@@ -25,6 +27,7 @@ from fast_size import (
     read_sections,
     hot_code,
     relocation_targets,
+    write_baseline,
 )
 
 
@@ -240,6 +243,46 @@ class HotCode(unittest.TestCase):
         )
 
 
+class Baseline(unittest.TestCase):
+    """The fast build's hot paths are what the committed file says."""
+
+    def judged(self, **now):
+        with tempfile.TemporaryDirectory() as directory:
+            path = baseline_file(Path(directory), PICO)
+            write_baseline(path, PICO, built(0, **hot(PICO)))
+            return against_baseline(path, PICO, built(0, **hot(PICO, **now)))
+
+    def test_the_same_passes(self):
+        self.assertEqual(self.judged(), [])
+
+    def test_an_added_target_fails_and_is_named(self):
+        (failure,) = self.judged(call=("bvm_hook_gpio_open", HELPER))
+        self.assertIn(f"board_vm_call added {HELPER} (1 times)", failure)
+
+    def test_a_removed_target_fails_and_is_named(self):
+        (failure,) = self.judged(call=())
+        self.assertIn("board_vm_call removed bvm_hook_gpio_open (1 times)", failure)
+
+    def test_a_changed_count_fails_and_is_named(self):
+        (failure,) = self.judged(run=("bvm_hook_now_ms", "bvm_hook_now_ms"))
+        self.assertIn("board_vm_run changed bvm_hook_now_ms from 1 to 2 times", failure)
+
+    def test_a_missing_or_unreadable_baseline_fails(self):
+        fast = built(0, **hot(PICO))
+        with tempfile.TemporaryDirectory() as directory:
+            path = baseline_file(Path(directory), PICO)
+            (failure,) = against_baseline(path, PICO, fast)
+            self.assertIn("no baseline", failure)
+            write_baseline(path, PICO, fast)
+            entry = path.read_text().splitlines()[-1]
+            for extra in (entry, "nonsense", ".data.board_vm_run 0 memcpy"):
+                with self.subTest(extra):
+                    write_baseline(path, PICO, fast)
+                    path.write_text(path.read_text() + extra + "\n")
+                    (failure,) = against_baseline(path, PICO, fast)
+                    self.assertIn("not an entry, or a repeat", failure)
+
+
 class Placement(unittest.TestCase):
     def test_the_loop_in_its_section_passes(self):
         for port in PORTS:
@@ -337,13 +380,16 @@ class ConfigFiles(unittest.TestCase):
 class ExitStatus(unittest.TestCase):
     """The whole gate, with the build replaced by figures."""
 
-    def status(self, flash, find_tool=lambda: "llvm-size", fails_for=(), in_flash=()):
+    def status(
+        self, flash, find_tool=lambda: "llvm-size", fails_for=(), in_flash=(),
+        update=True, directory=None, run=("bvm_hook_now_ms",),
+    ):
         def take(port, _tool, _directory):
             if port.name in fails_for:
                 raise Unmeasured("no toolchain")
             symbols = dict.fromkeys(BOTH, 100) | FAST_SYMBOLS
             section = ".text.x" if port.name in in_flash else port.loop_section or ".text.x"
-            placed = hot(port) if port.loop_section else {}
+            placed = hot(port, run=run) if port.loop_section else {}
             return (
                 built(0, symbols=symbols, **placed),
                 built(flash, symbols=symbols, **placed),
@@ -351,10 +397,27 @@ class ExitStatus(unittest.TestCase):
             )
 
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            return main([], find_tool=find_tool, take=take)
+            with tempfile.TemporaryDirectory() as scratch:
+                return main(
+                    ["--update-baseline"] if update else [],
+                    find_tool=find_tool,
+                    take=take,
+                    baselines=Path(directory or scratch),
+                )
 
     def test_within_every_budget_passes(self):
         self.assertEqual(self.status(20_000), 0)
+
+    def test_only_an_update_accepts_a_changed_hot_path(self):
+        changed = ("bvm_hook_now_ms",) * 2
+        with tempfile.TemporaryDirectory() as directory:
+            same = {"directory": directory}
+            self.assertEqual(self.status(20_000, update=False, **same), 1)
+            self.assertEqual(self.status(20_000, **same), 0)
+            self.assertEqual(self.status(20_000, update=False, **same), 0)
+            self.assertEqual(self.status(20_000, update=False, run=changed, **same), 1)
+            self.assertEqual(self.status(20_000, run=changed, **same), 0)
+            self.assertEqual(self.status(20_000, update=False, run=changed, **same), 0)
 
     def test_one_loop_in_flash_fails(self):
         self.assertEqual(self.status(20_000, in_flash=("esp32",)), 1)

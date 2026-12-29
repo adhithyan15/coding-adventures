@@ -33,6 +33,16 @@ that name are seen: a port that placed code in RAM under another (a
 ``.ramfunc`` of its own linker script) would not be. Code placed in
 ``.data`` counts as data RAM here; the copy of it in flash is not counted.
 
+Those two rules are relative: they guard *the fast feature must not slow the
+stack interpreter*, and a call added to a hot path in both builds passes them.
+Changes to the hot paths in general are held by a **baseline**, one committed
+file per port with a loop section (``hot_path_<port>.txt``): every target the
+fast build's ``board_vm_run`` and ``board_vm_call`` reach, and how often. Any
+difference fails, naming the entry. ``--update-baseline`` rewrites the files, so
+an intended change is a reviewed diff in its commit. It accepts nothing else:
+budgets and the relative rules still judge. The baseline counts calls and
+addresses; it does not see a hot path get slower without reaching anything new.
+
 The script **fails closed**: a port it cannot build,
 a toolchain it cannot find, a section it does not recognise, a size symbol
 that is missing, or a fast build that holds no more code than the baseline
@@ -350,6 +360,75 @@ def hot_code(port: Port, base: Sections, fast: Sections) -> list[str]:
     return failures
 
 
+# The sections whose targets are written down.
+BASELINED = ("board_vm_run", "board_vm_call")
+
+
+def baseline_file(directory: Path, port: Port) -> Path:
+    return directory / f"hot_path_{port.name}.txt"
+
+
+def hot_paths(port: Port, fast: Sections) -> dict[tuple[str, str], int]:
+    """``(section, target) -> times`` for the port's baselined sections."""
+    prefix = port.loop_section.removesuffix("board_vm_fast_run")
+    return {
+        (prefix + short, target): times
+        for short in BASELINED
+        for target, times in fast.targets.get(prefix + short, Counter()).items()
+    }
+
+
+def write_baseline(path: Path, port: Port, fast: Sections) -> None:
+    lines = [
+        f"# What {port.name}'s fast build reaches from its hot RAM sections, and how often.",
+        "# Written by: python3 fast_size.py --update-baseline. Review the diff.",
+        "# section times target",
+    ]
+    lines += [
+        f"{section} {times} {target}"
+        for (section, target), times in sorted(hot_paths(port, fast).items())
+    ]
+    path.write_text("\n".join(lines) + "\n")
+
+
+def read_baseline(path: Path) -> dict[tuple[str, str], int]:
+    try:
+        text = path.read_text()
+    except OSError as error:
+        raise Unmeasured(f"no baseline: {error} (see --update-baseline)") from error
+    found: dict[tuple[str, str], int] = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line or line.startswith("#"):
+            continue
+        entry = re.match(r"^(\S+) ([1-9][0-9]*) (\S.*)$", line)
+        if not entry or (entry[1], entry[3]) in found:
+            raise Unmeasured(f"{path.name} line {number}: not an entry, or a repeat: {line!r}")
+        found[entry[1], entry[3]] = int(entry[2])
+    return found
+
+
+def against_baseline(path: Path, port: Port, fast: Sections) -> list[str]:
+    """Every difference between the fast build's hot paths and the file."""
+    try:
+        expected = read_baseline(path)
+    except Unmeasured as error:
+        return [f"{port.name}: {error}"]
+    found = hot_paths(port, fast)
+    failures = []
+    for section, target in sorted(expected.keys() | found.keys()):
+        before, after = expected.get((section, target)), found.get((section, target))
+        if before == after:
+            continue
+        if before is None:
+            change = f"added {target} ({after} times)"
+        elif after is None:
+            change = f"removed {target} ({before} times)"
+        else:
+            change = f"changed {target} from {before} to {after} times"
+        failures.append(f"{port.name}: {section} {change}, against {path.name}")
+    return failures
+
+
 def run(command: list[str], env: dict[str, str] | None = None, cwd: Path | None = None) -> str:
     try:
         done = subprocess.run(command, capture_output=True, text=True, env=env, cwd=cwd)
@@ -489,12 +568,21 @@ def report(port: Port, base: Sections, fast: Sections, cost: dict[str, int]) -> 
     return f"{port.name}: {figures}\n  {sizes} ({grew})"
 
 
-def main(argv: list[str] | None = None, ports=PORTS, find_tool=llvm_size, take=measure) -> int:
+def main(
+    argv: list[str] | None = None,
+    ports=PORTS,
+    find_tool=llvm_size,
+    take=measure,
+    baselines: Path = HERE,
+) -> int:
     """Measure and judge every port. The defaults are the real ones; the
     tests pass their own."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--target-dir", type=Path, default=HERE / "firmware" / "target" / "fast-size"
+    )
+    parser.add_argument(
+        "--update-baseline", action="store_true", help="rewrite the hot_path_<port>.txt files"
     )
     args = parser.parse_args(argv)
     failures: list[str] = []
@@ -513,6 +601,11 @@ def main(argv: list[str] | None = None, ports=PORTS, find_tool=llvm_size, take=m
         print(report(port, base, fast, cost))
         failures += over_budget(port, cost) + misplaced(port, symbols)
         failures += hot_code(port, base, fast)
+        if port.loop_section is not None:
+            path = baseline_file(baselines, port)
+            if args.update_baseline:
+                write_baseline(path, port, fast)
+            failures += against_baseline(path, port, fast)
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)
     return 1 if failures else 0

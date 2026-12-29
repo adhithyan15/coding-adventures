@@ -401,6 +401,15 @@ The gate also fails on a negative figure, on the fast loop outside its RAM
 section, on the stack interpreter's RAM loop reaching anything different, or
 anything a different number of times, in the fast build (or `call` newly
 reaching anything but a named method), and on a port that names no loop section
-having a `board_vm_*` section after all. `python3 stack_depth.py <library.a> <root>` estimates the deepest stack
+having a `board_vm_*` section after all.
+
+Two kinds of check watch the hot paths. The rules above are relative, comparing
+the build without the fast form to the build with it: they guard "the fast
+feature must not slow the stack interpreter". The committed baselines,
+`hot_path_esp32.txt` and `hot_path_pico.txt`, guard hot-path changes in
+general: they list what `board_vm_run` and `board_vm_call` reach in the fast
+build, and how often, and any difference fails. If a change is intended, run
+`python3 fast_size.py --update-baseline` and commit the diff with it. Neither
+sees a path grow slower without reaching anything new. `python3 stack_depth.py <library.a> <root>` estimates the deepest stack
 below a function in one of the Thumb libraries it leaves in
 `firmware/target/fast-size/`; it is an estimate, not a board measurement.
