@@ -915,3 +915,15 @@ path-data rules: exact string, absolute POSIX form, nonempty components without
 `.` or `..`, no backslash, and at most 4096 UTF-8 bytes. This adds no path
 resolution, normalization, reading, or authority. A refusal returns no plan or
 capture and uses the existing owned-case cleanup path exactly once.
+
+### Installed plan input-file bindings before handoff
+
+After existing installed path and external-reference checks, validate the
+assembled installed plan's `input_files` with the exact current consumer rules:
+an exact list of three ordered rows, each an exact ordered `{name, path}`
+record, with names `dataset.jsonl`, `graph.json`, and `run-config.json` in that
+order and each path passing the existing pure installed-path check. Extract
+this validation into `_installed_inputs(binding)`, returning the validated
+list; reuse it at the same consumer location and after the final selected-source
+checks before plan/capture handoff. Add no I/O, normalization, or role change.
+A refusal returns no plan/capture and uses the existing owned-case cleanup path.
