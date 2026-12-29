@@ -145,9 +145,29 @@ class Parsing(unittest.TestCase):
     def test_cli_validates_arguments(self):
         self.assertEqual(queue.arguments(["--owner", "38=Alice"]).owner, {38: "Alice"})
         self.assertEqual(queue.arguments(["--main-fix", f"work/alpha@{SHA}"]).main_fix, f"work/alpha@{SHA}")
+        self.assertEqual(
+            queue.arguments(["--hold", f"work/alpha@{SHA}=known CI failure"]).hold,
+            {f"work/alpha@{SHA}": "known CI failure"},
+        )
         for argv in (["--limit", "0"], ["--main-fix", "work/alpha"], ["--owner", "alice"]):
             with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
                 queue.arguments(argv)
+
+    def test_cli_holds_require_an_exact_head_and_unambiguous_reason(self):
+        for value in (
+            "work/alpha=missing SHA",
+            f"work/../alpha@{SHA}=bad branch",
+            "work/alpha@1234=short SHA",
+            f"work/alpha@{SHA}=   ",
+            f"work/alpha@{SHA}=first line\nsecond line",
+        ):
+            with self.subTest(value=value), self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+                queue.arguments(["--hold", value])
+        with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+            queue.arguments([
+                "--hold", f"work/alpha@{SHA}=first reason",
+                "--hold", f"work/alpha@{SHA}=second reason",
+            ])
 
 
 class LivePlan(unittest.TestCase):
@@ -246,6 +266,50 @@ class LivePlan(unittest.TestCase):
         self.assertEqual(result["next"]["head"], beta)
         self.pulls[0]["statusCheckRollup"] = [{"status": "QUEUED"}]
         self.assertIsNone(self.ready()["next"])
+
+    def test_exact_hold_keeps_waiting_fairness_and_other_choices(self):
+        held = self.branch("work/alice-held", {"held": "known failure"})
+        alice_next = self.branch("work/alice-next", {"alice": "independent"})
+        bob_next = self.branch("work/bob-next", {"bob": "also independent"})
+        self.comments.extend([
+            request(1, "work/alice-held", held, who="Alice", when="2026-12-29T19:01:00Z"),
+            request(2, "work/alice-next", alice_next, who="Alice", when="2026-12-29T19:05:00Z"),
+            request(3, "work/bob-next", bob_next, who="Bob", when="2026-12-29T19:03:00Z"),
+        ])
+
+        result = self.ready(holds={
+            f"work/alice-held@{held}": "Forme Windows package lacks MSVC setup",
+        })
+
+        self.assertEqual(result["waiting_requests"], 3)
+        self.assertEqual(result["unexamined"], 0)
+        self.assertEqual(result["blocked"], [{
+            "branch": "work/alice-held", "head": held,
+            "reason": "Forme Windows package lacks MSVC setup", "held": True,
+        }])
+        self.assertEqual([row["branch"] for row in result["eligible"]], [
+            "work/alice-next", "work/bob-next",
+        ])
+        self.assertEqual(result["next"]["head"], alice_next)
+
+    def test_hold_does_not_follow_a_new_sha_on_the_same_branch(self):
+        old = self.branch("work/held", {"held": "old"})
+        self.git("switch", "-q", "work/held")
+        (self.root / "held").write_text("new reviewed head\n")
+        self.git("add", "held")
+        self.git("commit", "-qm", "new reviewed head")
+        new = self.git("rev-parse", "HEAD").strip()
+        self.git("switch", "-q", "main")
+        self.comments.extend([
+            request(1, "work/held", old, who="Alice", when="2026-12-29T19:01:00Z"),
+            request(2, "work/held", new, who="Alice", when="2026-12-29T19:05:00Z"),
+        ])
+
+        result = self.ready(holds={f"work/held@{old}": "old SHA had a known CI failure"})
+
+        self.assertEqual(result["blocked"], [])
+        self.assertEqual(result["eligible"][0]["head"], new)
+        self.assertEqual(result["next"]["head"], new)
 
     def test_ranks_emergency_fix_only_on_current_red_main(self):
         normal = self.branch("work/normal", {"normal": "A"})
@@ -411,10 +475,16 @@ class LivePlan(unittest.TestCase):
         self.running = 0
         stream = StringIO()
         with redirect_stdout(stream):
-            self.assertEqual(queue.main(["--preview"], run=self.run_command, now=NOW), 0)
+            self.assertEqual(queue.main([
+                "--preview", "--hold", f"work/candidate@{head}=known failure",
+            ], run=self.run_command, now=NOW), 0)
         plan = json.loads(stream.getvalue())
         self.assertIsNone(plan["next"])
-        self.assertEqual(plan["eligible"][0]["head"], head)
+        self.assertEqual(plan["eligible"], [])
+        self.assertEqual(plan["blocked"], [{
+            "branch": "work/candidate", "head": head,
+            "reason": "known failure", "held": True,
+        }])
         self.git("config", "merge.example.driver", "exit 0")
         stream = StringIO()
         with redirect_stdout(stream):

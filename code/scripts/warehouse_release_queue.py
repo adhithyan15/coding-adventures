@@ -67,6 +67,24 @@ def valid_branch(branch: str) -> bool:
     )
 
 
+def parse_hold(value: str) -> tuple[str, str, str]:
+    """Parse an exact reviewed head and one-line reason for a known CI hold."""
+    target, separator, reason = value.partition("=")
+    branch, marker, head = target.rpartition("@")
+    reason = reason.strip()
+    if (
+        not separator
+        or not marker
+        or not valid_branch(branch)
+        or not SHA.fullmatch(head)
+        or not reason
+        or "\n" in reason
+        or "\r" in reason
+    ):
+        raise argparse.ArgumentTypeError("--hold requires BRANCH@FULL_SHA=REASON")
+    return branch, head, reason
+
+
 def release_tick(moment: datetime) -> datetime:
     """Return the start of the UTC 20-minute tick containing a timestamp."""
     if moment.tzinfo is None:
@@ -343,7 +361,7 @@ def pull_heads(pulls: list[dict]) -> dict:
 def plan(
     reader: Reader, now: datetime, priority: str = "", limit: int = 3,
     owners: dict[int, str] | None = None, *, preview: bool = False,
-    clock: Callable[[], datetime] | None = None,
+    holds: dict[str, str] | None = None, clock: Callable[[], datetime] | None = None,
 ) -> dict:
     """Return a ranked set that can proceed in parallel without Git conflicts."""
     queue = read_queue(reader.comments(), now)
@@ -406,6 +424,15 @@ def plan(
         return histories[branch]
 
     for request in eligible:
+        hold_reason = (holds or {}).get(f"{request.branch}@{request.head}")
+        if hold_reason is not None:
+            blocked.append({
+                "branch": request.branch, "head": request.head,
+                "reason": hold_reason, "held": True,
+            })
+            continue
+        if len(ready) == limit:
+            continue
         why = preflight(request, refs, main, known, active, reader, history)
         if why:
             blocked.append({"branch": request.branch, "reason": why})
@@ -416,8 +443,6 @@ def plan(
             "priority": f"{request.branch}@{request.head}" == priority,
         })
         active[request.branch] = request.head
-        if len(ready) == limit:
-            break
     if reader.refs("main").get("main") != main or reader.github_head("main") != main:
         raise QueueError("main moved during planning")
     for item in ready:
@@ -511,6 +536,11 @@ def arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--main-fix", default="", metavar="BRANCH@SHA")
     parser.add_argument("--limit", type=int, default=3, help="maximum mutually independent choices")
     parser.add_argument("--preview", action="store_true", help="show candidates even while the gate is closed")
+    parser.add_argument(
+        "--hold", action="append", default=[], type=parse_hold,
+        metavar="BRANCH@FULL_SHA=REASON",
+        help="block only this exact reviewed head while leaving independent choices available",
+    )
     parser.add_argument("--owner", action="append", default=[], metavar="PR=REQUESTER",
                         help="identify the owner of an older release without a matching request")
     args = parser.parse_args(argv)
@@ -527,6 +557,13 @@ def arguments(argv: Sequence[str] | None) -> argparse.Namespace:
             parser.error("--owner requires PR=REQUESTER")
         owners[int(number)] = name
     args.owner = owners
+    holds = {}
+    for branch, head, reason in args.hold:
+        target = f"{branch}@{head}"
+        if target in holds:
+            parser.error("--hold may name each exact branch and SHA only once")
+        holds[target] = reason
+    args.hold = holds
     return args
 
 
@@ -552,7 +589,10 @@ def main(
         def clock() -> datetime:
             return now or datetime.now(UTC)
 
-        document = plan(reader, clock(), args.main_fix, args.limit, args.owner, preview=args.preview, clock=clock)
+        document = plan(
+            reader, clock(), args.main_fix, args.limit, args.owner,
+            preview=args.preview, holds=args.hold, clock=clock,
+        )
     except (QueueError, OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
         reason = str(error) if isinstance(error, QueueError) else type(error).__name__
         print(json.dumps({"next": None, "gate": {"reasons": [reason]}}))
