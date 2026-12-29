@@ -1652,7 +1652,9 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   It reads, and never writes, the selection: `SCKSCR.CKSEL` 0 = HOCO,
   `SCKDIVCR` `ICK` 0, `PCKA` 0 (SCI9, SPI), `PCKB` 1, `PCKC` 0 (ADC timing),
   `PCKD` 0 (PWM), `FCK` 1, `HOCOCR2.HCFRQ1` 4 = 48 MHz (the frequency in
-  force) and `OFS1.HOCOFRQ1` 4 (the one reset loaded), which is what the
+  force) and `OFS1.HOCOFRQ1` 4 (the one reset loaded), and `HOCOUTCR` 00h,
+  no user trim: the manual prohibits anything else while HOCO clocks USB
+  (§8.2.23 p.152), and the measurement cannot see a trim. This is what the
   core's `bsp_clock_cfg.h` configures and the images rely on the bootloader
   having left. It then counts `CYCCNT` over 328 ticks (about 10 ms) of AGT0
   clocked from LOCO, starting and ending on a tick edge. A LOCO the
@@ -1686,6 +1688,11 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   may change while HOCO is stopped (§8.2.10 p.142); `OFS1` is only what reset
   loaded into it. `OFS1` is still read as a cross-check, so a board whose
   software set 48 MHz over another `OFS1` value is refused too.
+  **`OFS1` is advisory.** The frequency in force is `HOCOCR2`'s, and with
+  boot swap set the `OFS1` that applies is the one at 0000 2404h, not the
+  0x404 the check reads (§6.2.2 pp.108-109, which asks that both addresses
+  hold the same value). The disagreement stays a refusal, failing closed,
+  until check 10 on a real board decides whether the cross-check stays.
 - **An unfit board.** A stopped LOCO or cycle counter, or any mismatch: a
   server still answers `HELLO`, and every `RUN` is `board_fault` with a
   `boot clock: ...` message. A wrong selection names the field, what was read
@@ -1694,7 +1701,13 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   `SCKSCR.CKSEL`, `ICK`, `PCKA`, `PCKB`, `PCKC`, `PCKD`, `FCK`,
   `HOCOCR2.HCFRQ1` and `OFS1.HOCOFRQ1`). If the two HOCO fields disagree the
   reason names both, for example
-  `boot clock: HOCOCR2.HCFRQ1 is 5, expected 4 (OFS1.HOCOFRQ1 is 4)`. The link may be dead at a wrong clock (the UART
+  `boot clock: HOCOCR2.HCFRQ1 is 5, expected 4 (OFS1.HOCOFRQ1 is 4)`.
+  A user trim is `boot clock: HOCOUTCR trim is set, expected 00h`, without
+  the value (255 of them), which the probe reports. An AGT0 found running,
+  or in low-power mode, with its count source divided (`CKS` not 000b) is
+  left untouched and reported as
+  `boot clock: AGT0 is in use on a divided count source`: the check's waits
+  are sized for undivided LOCO. The link may be dead at a wrong clock (the UART
   server's baud rate, above all), so every image that checks also blinks D13:
   five short flashes, then dark, every 2.5 s of the board's own time; steady
   means the cycle counter does not move. Images with no host do nothing but
@@ -1713,7 +1726,8 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   set both. A wrong *source*, or a
   wrong HOCO frequency, is not covered by this and stays a refusal.
 - **The clock probe** (`uno-r4-clock-probe`). No VM and no check: it reads
-  `SCKSCR`, `SCKDIVCR`, `OFS1` and `HOCOCR2` and repeats them for ever, as a line at
+  `SCKSCR`, `SCKDIVCR`, `OFS1`, `HOCOCR2` and `HOCOUTCR` and repeats them
+  for ever, as two lines (the fifth does not fit in 64 bytes) at
   115200 baud on SCI9 (the port the USB bridge carries)
   and as blinks of D13 (`clock_report`: each hex digit as that many short
   flashes, 0 as one long one). A wrong PCLKA can garble the line; the blinks
@@ -1783,11 +1797,12 @@ SerialUSB server:
     after `MSTPD3` is cleared, which the check does before every counter read,
     and that the bootloader leaves `HOCOCR2.HCFRQ1` and `OFS1.HOCOFRQ1` both
     at 100b. If they differ on a good 48 MHz board, the cross-check refuses it
-    and has to be reconsidered.
+    and has to be reconsidered. Also whether the bootloader uses boot swap,
+    which decides which `OFS1` applies.
 11. **The boot clock check itself**: a normal boot accepts `RUN`, from a cold
     start and after a reset, and the measured frequency is recorded. A
     `boot clock:` refusal on a good board is recorded with its message.
-    Flash `uno-r4-clock-probe` and record `SCKSCR`, `SCKDIVCR`, `OFS1` and `HOCOCR2`,
+    Flash `uno-r4-clock-probe` and record `SCKSCR`, `SCKDIVCR`, `OFS1`, `HOCOCR2` and `HOCOUTCR`,
     from the serial line or the blinks, whether or not the check refuses: the
     dividers expected are the core's, not measured bootloader values. Check
     the fault blink's look once, by building with a wrong expectation.
