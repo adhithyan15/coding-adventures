@@ -18,6 +18,24 @@ without allocation. Host frontends and eject tooling can use it to attach a
 module's capability requirements to target-independent artifacts before a
 board-specific backend validates or compiles them.
 
+## The signature table
+
+`signature` writes down, once, what every instruction and capability takes off
+the stack, what it leaves and how it can fail. `validate` reads its stack
+effects; `board-vm-runtime`'s interpreter is checked against every row by
+test.
+
+```rust
+use board_vm_ir::{signature::{call_signature, FaultCause}, CAP_GPIO_OPEN};
+
+let open = call_signature(CAP_GPIO_OPEN).unwrap();
+assert_eq!(open.name, "gpio.open");
+assert_eq!(open.operands.len(), 2); // mode on top, then the pin
+// A mode above 3 faults with only the mode popped.
+assert_eq!(open.faults[0].cause, FaultCause::GpioModeOutOfRange);
+assert_eq!(open.faults[0].popped, 1);
+```
+
 ## Source-bound capability evidence
 
 `code/specs/board-vm-ir.warrant` binds the public
