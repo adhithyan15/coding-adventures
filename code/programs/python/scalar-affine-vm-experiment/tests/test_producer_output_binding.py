@@ -1597,7 +1597,7 @@ def installed_controller(
     source_paths = tuple(row[2] for row in source_roles)
     if len(source_roles) != 17 or len(set(source_paths)) != 17:
         raise SourceBindingError("source binding fixed source-only selection is invalid")
-    _bind_selected_source_rows(ROOT, initial_git_pair[1], source_roles, git_metadata_observer, source_reader)
+    source_hashes = {row.path: row.sha256 for row in _bind_selected_source_rows(ROOT, initial_git_pair[1], source_roles, git_metadata_observer, source_reader)}
     input_snapshot = installed_input_snapshot(profile)
     probe = _probe_selected_interpreter if probe_observer is None else probe_observer
     runtime = probe(profile.executable, profile.cwd)
@@ -1648,11 +1648,11 @@ def installed_controller(
         origin_specs = [(test, TEST_PATH) for test in TESTS] + [("nn59-instrumented-cli", INSTRUMENT_PATH), ("nn59-local-output-controller", CONTROLLER_PATH)]
         def real_source_identities(selected_context, selected_paths, selected_origins):
             selected_sources = sorted(selected_context["source_files"] + [
-                {"path": path, "sha256": sha((ROOT / path).read_bytes())}
+                {"path": path, "sha256": source_hashes[path]}
                 for path in selected_paths
             ], key=lambda row: row["path"])
             selected_origin_rows = [
-                {"test_id": test, "path": path, "sha256": sha((ROOT / path).read_bytes())}
+                {"test_id": test, "path": path, "sha256": source_hashes[path]}
                 for test, path in selected_origins
             ]
             return selected_sources, selected_origin_rows

@@ -1,0 +1,1 @@
+Reuse the selected source gate's three test-source SHA-256 values when constructing installed plan source and origin rows. This removes extra raw source reads during plan assembly while preserving row order and digest fanout.
