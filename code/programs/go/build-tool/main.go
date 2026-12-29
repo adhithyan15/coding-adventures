@@ -1975,6 +1975,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					BuildCommands: pe.BuildCommands,
 					Language:      pe.Language,
 					IsStarlark:    pe.IsStarlark,
+					EvalError:     pe.EvalError,
 					DeclaredSrcs:  pe.DeclaredSrcs,
 					DeclaredDeps:  pe.DeclaredDeps,
 					Root:          repoRoot,
@@ -2159,7 +2160,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		// declared targets (with srcs, deps, build commands). This replaces
 		// the raw shell command lines with generated commands from the rule.
 		starlarkCount, panicked := evaluateStarlarkBuilds(packages, repoRoot, os.Getenv("CI") != "", func(name string, err error) {
-			fmt.Fprintf(os.Stderr, "Warning: Starlark eval failed for %s: %v\n", logtext.Inert(name), logtext.Inert(err.Error()))
+			fmt.Fprintf(os.Stderr, "Error: %v (package %s)\n", logtext.Inert(err.Error()), logtext.Inert(name))
 		})
 		if panicked != nil {
 			// A runtime or limit error stops the run, without its raw
@@ -2370,6 +2371,10 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	// These are early-exit modes that compute metadata but don't build.
 
 	if *emitKilnGraph != "" {
+		// The export describes every package, so any broken BUILD is in it.
+		if refuseBrokenBuilds(triggerKnown, func(string) bool { return true }) {
+			return 1
+		}
 		if code := emitKilnLegacyGraph(triggerKnown, repoRoot, *emitKilnGraph, requireKilnConsumers); code != 0 {
 			return code
 		}
@@ -2787,6 +2792,7 @@ func emitBuildPlanAgainst(
 			Language:      pkg.Language,
 			BuildCommands: pkg.BuildCommands,
 			IsStarlark:    pkg.IsStarlark,
+			EvalError:     pkg.EvalError,
 			DeclaredSrcs:  pkg.DeclaredSrcs,
 			DeclaredDeps:  pkg.DeclaredDeps,
 		}
@@ -2807,6 +2813,13 @@ func emitBuildPlanAgainst(
 	// declare native prerequisites that must be scheduled only on that runner.
 	platformOverrides := make(map[string]plan.PlatformState)
 	platformLanguages := make(map[string]bool)
+	// What any runner of this plan would execute. A nil affected set means
+	// everything.
+	runsEverything := force || affectedSet == nil
+	runs := make(map[string]bool)
+	for name := range affectedSet {
+		runs[name] = affectedSet[name]
+	}
 	for _, goos := range planPlatforms {
 		// Selection (changed roots, repository-input consumers, affected
 		// closure) always sees the whole platform package set, exactly as
@@ -2852,6 +2865,10 @@ func emitBuildPlanAgainst(
 		if selectedNames != nil {
 			platformAffected = restrictAffected(platformAffected, selectedNames)
 		}
+		runsEverything = runsEverything || platformAffected == nil
+		for name, affected := range platformAffected {
+			runs[name] = runs[name] || affected
+		}
 		platformEdges := graphEdges(platformGraph)
 		languagePackages := platformPackages
 		if selectedNames != nil {
@@ -2884,6 +2901,11 @@ func emitBuildPlanAgainst(
 	languagesNeeded := computePlanLanguagesNeeded(packages, affectedSet, force, ciToolchains, neededLanguage)
 	for language := range platformLanguages {
 		languagesNeeded[language] = true
+	}
+
+	// A plan that would run a BUILD that does not evaluate is not written.
+	if refuseBrokenBuilds(packages, func(name string) bool { return runsEverything || runs[name] }) {
+		return 1
 	}
 
 	bp := &plan.BuildPlan{

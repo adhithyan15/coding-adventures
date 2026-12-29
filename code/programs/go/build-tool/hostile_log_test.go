@@ -123,7 +123,7 @@ func TestHostileStarlarkFailureIsInert(t *testing.T) {
 		"code/packages/python/" + hostileName + "/BUILD": "def broken(:\n",
 	})
 	_, output := runCLI(t, noHash, "-root", root, "-force", "-dry-run", "-ci-gates", "")
-	requireOutput(t, output, "Warning: Starlark eval failed for ", `\n:\:error:\:LF`)
+	requireOutput(t, output, "Error: STARLARK_EVAL_FAILED: ", `\n:\:error:\:LF`)
 	assertNoHostileCommands(t, output)
 }
 

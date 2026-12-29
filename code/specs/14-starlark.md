@@ -1130,8 +1130,8 @@ compiler does not know all fail. The interpreter returns every failure as an
 `syntax` is reserved for what the lexer, parser and compiler report as bad
 source (`*lexer.LexError`, `*parser.GrammarParseError`, the compiler's
 `*SyntaxError`). Every other failure, a recovered panic included, is
-`internal`. A host may treat a syntax error leniently (the build tool falls
-back to reading the file as shell), and must stop on anything else.
+`internal`. A host may confine the effect of a syntax error to the file that has
+it (the build tool fails that one package), and must stop on anything else.
 
 **Layer responsibilities.**
 
@@ -1170,8 +1170,13 @@ neither the text nor a symlink can leave the tree; it reads only regular files,
 and at most 1 MiB. Discovery confines a BUILD file to the tree it walks and the
 evaluator to the repository. A BUILD file that cannot be read stops the run.
 
-**Shell fallback.** Only a file that does not parse as Starlark falls back to
-being read as shell. Valid Starlark whose `_targets` is not a list of dicts
+**No shell fallback.** A BUILD file identified as Starlark is never read as
+shell because it does not evaluate. This changed in #24203: a file that did not
+parse used to be run line by line, with a warning. A file that does not parse
+now fails its package with `STARLARK_EVAL_FAILED`, the file and the first error
+line. A run that would execute it exits non-zero, a dry run lists it as failed,
+and no plan or export that would run it is written. Valid Starlark whose
+`_targets` is not a list of dicts, and any runtime, limit or loaded-file error,
 stops the run.
 
 **Resource limits** (CWE-674, CWE-834). Source size, token count, syntax and

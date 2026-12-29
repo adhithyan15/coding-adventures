@@ -65,6 +65,7 @@ type Package struct {
 	Language        string   // Canonical package/program bucket, or "unknown"
 	BuildContent    string   // Raw BUILD file content (used for Starlark detection)
 	IsStarlark      bool     // Whether this BUILD file is Starlark (vs shell)
+	EvalError       string   // Why the Starlark BUILD did not evaluate; a package with one never runs
 	DeclaredSrcs    []string // Explicit source files from Starlark srcs field
 	DeclaredDeps    []string // Explicit deps from Starlark deps field
 	ExtraToolchains []string // CI toolchains this package needs beyond its own

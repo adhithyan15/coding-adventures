@@ -315,6 +315,9 @@ is covered too. The runner obeys `::command::` at the start of a line and
   the log differs from the real name.
 - **Multi-line diagnostics** (validator errors, git's standard error) keep
   their layout inside a `stop-commands` block (`reporter.LogGuard.Block`).
+- **A Starlark BUILD with a syntax error** fails its package with
+  `STARLARK_EVAL_FAILED` and is never run as shell. A run or dry run that
+  selects it exits 1, and no plan or export that would run it is written.
 - **A Starlark runtime or limit error**, or any error in a loaded file, stops
   the run with exit code 2 and an escaped message. BUILD files are given `_ctx`
   (spec 15), and `load()` labels may not leave the repository.

@@ -166,6 +166,11 @@ type PackageEntry struct {
 	// IsStarlark indicates whether the BUILD file uses Starlark syntax.
 	IsStarlark bool `json:"is_starlark"`
 
+	// EvalError says why the Starlark BUILD did not evaluate. A plan only
+	// carries such a package when it does not run it; a worker that would
+	// run it anyway fails it instead of running an empty command list.
+	EvalError string `json:"eval_error,omitempty"`
+
 	// DeclaredSrcs are glob patterns from the Starlark srcs field.
 	DeclaredSrcs []string `json:"declared_srcs,omitempty"`
 

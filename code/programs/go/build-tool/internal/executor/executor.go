@@ -168,6 +168,9 @@ func unsupportedBuildCode(commands []string) (string, bool) {
 // On Windows, we use "cmd /C"; on Unix, "sh -c".
 func runPackageBuild(pkg discovery.Package, clippy bool) BuildResult {
 	start := time.Now()
+	if pkg.EvalError != "" {
+		return evalFailedResult(pkg)
+	}
 	if code, ok := unsupportedBuildCode(pkg.BuildCommands); ok {
 		return BuildResult{
 			PackageName: pkg.Name,
@@ -178,6 +181,22 @@ func runPackageBuild(pkg discovery.Package, clippy bool) BuildResult {
 
 	commands := swiftNativeBuildSystemCommands(clippyGatedCommands(pkg, clippy), runtime.GOOS)
 	return runCommands(pkg, commands, start)
+}
+
+// StarlarkEvalFailed is the reason code of a package whose Starlark BUILD did
+// not evaluate.
+const StarlarkEvalFailed = "STARLARK_EVAL_FAILED"
+
+// evalFailedResult is the outcome of such a package: failed, without running
+// anything.
+func evalFailedResult(pkg discovery.Package) BuildResult {
+	return BuildResult{
+		PackageName: pkg.Name,
+		Status:      "failed",
+		ReasonCode:  StarlarkEvalFailed,
+		Stderr:      pkg.EvalError,
+		ReturnCode:  1,
+	}
 }
 
 // RunPackage runs one package's BUILD commands in its directory, stopping at
@@ -959,7 +978,9 @@ func ExecuteBuilds(
 			}
 			failedMu.Unlock()
 
-			if depFailed && !selfUnsupported {
+			// Its own broken BUILD is reported even below a failed dependency.
+			selfBroken := pkg.EvalError != ""
+			if depFailed && !selfUnsupported && !selfBroken {
 				resultsMu.Lock()
 				results[name] = BuildResult{
 					PackageName: name,
@@ -969,7 +990,7 @@ func ExecuteBuilds(
 				tracker.Send(progress.Event{Type: progress.Skipped, Name: name})
 				continue
 			}
-			if depUnsupported && !selfUnsupported {
+			if depUnsupported && !selfUnsupported && !selfBroken {
 				resultsMu.Lock()
 				results[name] = BuildResult{
 					PackageName: name,
@@ -1006,6 +1027,22 @@ func ExecuteBuilds(
 					Status:      "skipped",
 				}
 				resultsMu.Unlock()
+				tracker.Send(progress.Event{Type: progress.Skipped, Name: name})
+				continue
+			}
+
+			// Selected to run, and cannot: fail it here so that a dry run
+			// says so too, and its dependents do not run.
+			if selfBroken {
+				resultsMu.Lock()
+				results[name] = evalFailedResult(pkg)
+				resultsMu.Unlock()
+				failedMu.Lock()
+				failedPackages[name] = true
+				failedMu.Unlock()
+				if !dryRun {
+					buildCache.Record(name, pkgHash, depHash, "failed")
+				}
 				tracker.Send(progress.Event{Type: progress.Skipped, Name: name})
 				continue
 			}

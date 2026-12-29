@@ -59,7 +59,7 @@ const (
 	msgConsumerBaseline  = "-consumer-baseline-root: "
 	msgBaselineIsHead    = "it is the checkout under test"
 	msgBaselineCommit    = "it is at "
-	msgBaselineNotTop    = " is not the top level of a worktree (it has no .git)"
+	msgBaselineNotTop    = " is not the top level of a worktree (git does not use a .git of its own there)"
 	msgConsumerExclusive = "Error: -clean-consumers cannot be combined with -force, plan, export or language-detection modes.\n"
 	msgConsumerNeedsMode = " is only valid with -clean-consumers.\n"
 )
@@ -243,7 +243,8 @@ func loadConsumerWorkspace(repoRoot string, weights *plan.ShardWeights, removed 
 		}
 		node := cleanconsumers.Package{
 			Name: pkg.Name, Dir: filepath.ToSlash(rel), Language: pkg.Language,
-			HasBuild: len(pkg.BuildCommands) > 0, Weight: fallback,
+			// A broken BUILD is still one: it must be selected to be refused.
+			HasBuild: len(pkg.BuildCommands) > 0 || pkg.EvalError != "", Weight: fallback,
 		}
 		if seconds, ok := weights.Durations[pkg.Name]; ok {
 			node.Weight = seconds
@@ -439,6 +440,42 @@ func cleanConsumers(ctx context.Context, repoRoot string, git gitexec.Git, o con
 	return report, err
 }
 
+// ownsGitDir says whether the git directory git uses in root is the one root's
+// own .git names: the directory itself, or what a worktree's .git file points
+// to. A .git that is merely there is not enough. Git passes over an empty .git
+// directory and answers from the repository above.
+func ownsGitDir(ctx context.Context, git gitexec.Git, root string) bool {
+	own := filepath.Join(root, ".git")
+	info, err := os.Lstat(own)
+	if err != nil {
+		return false
+	}
+	if !info.IsDir() {
+		data, err := buildfile.Read(root, ".git", buildfile.MaxBytes)
+		if err != nil {
+			return false
+		}
+		target, ok := strings.CutPrefix(strings.TrimRight(string(data), "\r\n"), "gitdir: ")
+		if !ok {
+			return false
+		}
+		own = filepath.FromSlash(target)
+		if !filepath.IsAbs(own) {
+			own = filepath.Join(root, own)
+		}
+	}
+	output, err := git.CommandContext(ctx, root, "rev-parse", "--absolute-git-dir").Output()
+	if err != nil {
+		return false
+	}
+	used, err := os.Stat(strings.TrimRight(string(output), "\r\n"))
+	if err != nil {
+		return false
+	}
+	named, err := os.Stat(own)
+	return err == nil && os.SameFile(used, named)
+}
+
 // baselineCheckout prepares the second tree. It must be another directory,
 // at the merge base: the head itself, or any other commit, would call new
 // failures old.
@@ -462,7 +499,7 @@ func baselineCheckout(ctx context.Context, repoRoot, baselineRoot, mergeBase str
 	// Anything below a checkout answers git as that checkout does, and would
 	// then be cleaned in its place. (git rev-parse --show-toplevel cannot
 	// tell: gitexec's --work-tree=. makes it answer with the directory.)
-	if _, err := os.Lstat(filepath.Join(root, ".git")); err != nil {
+	if !ownsGitDir(ctx, git, root) {
 		return none, errors.New(strconv.Quote(baselineRoot) + msgBaselineNotTop)
 	}
 	commit, err := cleanconsumers.GitTree{Git: git, Root: root}.Commit(ctx, "HEAD")

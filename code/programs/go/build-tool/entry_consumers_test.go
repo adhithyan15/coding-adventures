@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -145,6 +147,37 @@ func TestCleanConsumersEndToEnd(t *testing.T) {
 	below := filepath.Join(base, "code")
 	if code, text := run(consumerOptions{baselineRoot: below}); code != 2 || !strings.Contains(text, "is not the top level of a worktree") {
 		t.Errorf("baseline subdirectory: %d\n%s", code, text)
+	}
+
+	// Git passes over an empty .git directory and answers from the checkout
+	// above, so it does not make a directory a checkout. Nor does a .git file
+	// that names no git directory.
+	ownGit := filepath.Join(below, ".git")
+	if err := os.Mkdir(ownGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(name string) {
+		t.Helper()
+		code, text := run(consumerOptions{baselineRoot: below})
+		if code != 2 || !strings.Contains(text, strconv.Quote(below)+" is not the top level of a worktree") {
+			t.Errorf("%s: %d\n%s", name, code, text)
+		}
+	}
+	refused("empty .git directory")
+	if err := os.Remove(ownGit); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ownGit, []byte("not a pointer\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused("junk .git file")
+	if err := os.Remove(ownGit); err != nil {
+		t.Fatal(err)
+	}
+	for _, top := range []string{repo, base} { // a .git directory, a .git file
+		if !ownsGitDir(context.Background(), newHostGit(repo), top) {
+			t.Errorf("%s is refused", top)
+		}
 	}
 
 	// A baseline at the wrong commit would call new failures old.
