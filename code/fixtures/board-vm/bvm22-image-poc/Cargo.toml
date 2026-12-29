@@ -1,0 +1,58 @@
+[package]
+name = "board-vm-bvm22-image-poc"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Proof of concept for BVM22a: feature slots, images and the witnessed dispatch"
+
+# A design proof, not a product. BVM22a's step 3a builds the real thing in
+# board-vm-runtime and deletes this directory.
+
+[dependencies]
+board-vm-ir = { path = "../../../packages/rust/board-vm-ir" }
+
+[features]
+# The four link-only images that p8.sh disassembles. They are `no_main`
+# programs for a bare-metal target, so a host `cargo test` must not build
+# them.
+p8-images = []
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "p8-gpio-time-witnessed"
+path = "src/bin/p8_gpio_time_witnessed.rs"
+required-features = ["p8-images"]
+test = false
+bench = false
+
+[[bin]]
+name = "p8-gpio-time-handwritten"
+path = "src/bin/p8_gpio_time_handwritten.rs"
+required-features = ["p8-images"]
+test = false
+bench = false
+
+[[bin]]
+name = "p8-full-witnessed"
+path = "src/bin/p8_full_witnessed.rs"
+required-features = ["p8-images"]
+test = false
+bench = false
+
+[[bin]]
+name = "p8-full-handwritten"
+path = "src/bin/p8_full_handwritten.rs"
+required-features = ["p8-images"]
+test = false
+bench = false
+
+# The BVM20 bench images' settings (fixtures/board-vm/esp32-bench/boards/pico).
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+codegen-units = 1
+
+[workspace]

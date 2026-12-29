@@ -2,7 +2,10 @@
 
 **Status:** proposed design, 2026-12-28; owner decisions recorded the same day
 (see [Decisions](#decisions)). [Migration](#6-migration) step 2 is implemented,
-in `board-vm-ir/src/features.rs`; nothing uses that module until step 3. Scope: V1. What is left
+in `board-vm-ir/src/features.rs`; nothing uses that module until step 3.
+[BVM22a](BVM22a-feature-slots-and-images.md) amends how step 3 is built (the
+feature list is on an *image* type and is derived from sealed slot types; the
+dispatch stays one `match`) and splits it into eight pull requests. Scope: V1. What is left
 for later is listed in [Later](#later).
 **Changes:** [BVM00](BVM00-board-vm-architecture.md),
 [BVM01](BVM01-board-vm-protocol.md), [BVM02](BVM02-board-vm-bytecode-ir.md),
@@ -267,6 +270,15 @@ not move.
 
 ### A board advertises only what its HAL runs
 
+> **Amended by [BVM22a](BVM22a-feature-slots-and-images.md).** The intent of
+> this section stands: one statement per feature, from which the bit, the
+> validator's test and the dispatch all follow, and which cannot be stated
+> falsely. The mechanism below (a macro on the HAL type that sets the bit and
+> emits the arms, sealed by the macro) is replaced by BVM22a's: `features!`
+> declares an image type whose slots are checked by the compiler, the set is
+> computed from the slots, and the runtime's one `match` takes a witness in
+> every arm. Where the two differ, BVM22a is the design.
+
 Each HAL feature is a trait of its own (`GpioHal`, `I2cHal`, …) with no
 default bodies. A port invokes one macro on its concrete HAL type:
 `features!(UnoR4Hal: live_vm, gpio, time)`. For each name it lists, the macro
@@ -302,7 +314,10 @@ documentation and exists for the host codec. Neither is a guard. The real guard 
 types: they assert the rules among bits of section 1
 (`FeatureSet::first_broken_rule`, their one definition in code) in a constant evaluated
 when they are instantiated for a HAL, so an image whose set breaks a rule
-does not build however the set was made.
+does not build however the set was made. The same check refuses any set
+with a reserved bit or with a bit the registry does not name (24 to 63
+today): firmware must not claim a bit before it has a meaning. A host does
+the opposite with a board's set and ignores such bits.
 
 This replaces today's `BoardHal::capabilities()` and the 45 error-returning
 default methods BVM14 inventories. It is the compile-time form of the rule
@@ -1189,7 +1204,7 @@ to a board, which is acceptable only because nothing is released.
 | 0 | Baseline measurements; the bench harness learns the upload and attribution measures | — |
 | 1 | **Fixes to current code.** The run entry-depth rule. `PIN_COUNT` in each descriptor crate. Every pin- and bus-taking HAL call checks against the descriptor crate's constant (the Uno R4's GPIO modes and buses included); P12. `Runtime::release_all` on every run path, one pass over every resource, with the driven-pin bitmap (recorded before the HAL call) and the matrix flag; new HAL operations `pwm_release`, `dac_release`, `led_matrix_release`, `i2c_close`, `spi_close`, `uart_close`, `can_close`; `gpio_close` returning the pin to the safe state on the ESP32, Pico and Uno R4 ports; a failing open leaves nothing attached; release on a foreground `BudgetExceeded` and on a halt without keep; release when a paused background run is discarded; the fault-stop hook for a failed release with no host; the watchdog rules and the release-failure latch. Validation on every slot load. A chunk after `PROGRAM_END` refused. P2, P9, P10 and their negative controls. If this is too large for one pull request it splits into entry depth, release, and slot loading, in that order | The unchecked entry state; the fault path with no release; bus handles freed without touching hardware |
 | 2 | `board-vm-ir/src/features.rs`: the registry, the call-to-bit map, the set type and its codec; P5, P7 | — |
-| 3 | **The cut, Rust side.** Per-feature HAL traits and `features!` with its generated `FEATURES` and `dispatch`; the device type's rule assertion; `validate` tests the bit; generated dispatch and feature handlers; one validation per upload; the set in `HELLO_ACK` in `board-vm-protocol`, the device, `board-vm-client`, `board-vm-host`, `board-vm-session` and its AWK, Lua and Elixir clients, the Ruby and Python SDKs, and `board-vm-language-core`; host tables in the descriptor crates and `board-vm-targets` reading them; `admit` with policies and pin classification; the BVM09 corpus regenerated with its new fixtures; P1, P3, P4, P8, P11, P12, and P2, P9, P10 run again | `CapabilitySet`, `capabilities()`, the HAL's error-returning defaults, `admit_module`, admission per `RUN`, the runtime's repeated validation, `CapabilityDescriptor`, the 27 descriptor tables, `CAPS_QUERY` / `CAPS_REPORT`, the `0x70xx` feature ids, `board-vm-targets`' name lists |
+| 3 | **The cut, Rust side.** *Built as [BVM22a](BVM22a-feature-slots-and-images.md) describes, in its eight steps 3.1a to 3.6, each with its own "done when"; this row is the sum of them.* Per-feature HAL traits and `features!` with its generated `FEATURES` and `dispatch`; the device type's rule assertion; `validate` tests the bit; generated dispatch and feature handlers; one validation per upload; the set in `HELLO_ACK` in `board-vm-protocol`, the device, `board-vm-client`, `board-vm-host`, `board-vm-session` and its AWK, Lua and Elixir clients, the Ruby and Python SDKs, and `board-vm-language-core`; host tables in the descriptor crates and `board-vm-targets` reading them; `admit` with policies and pin classification; the BVM09 corpus regenerated with its new fixtures; P1, P3, P4, P8, P11, P12, and P2, P9, P10 run again | `CapabilitySet`, `capabilities()`, the HAL's error-returning defaults, `admit_module`, admission per `RUN`, the runtime's repeated validation, `CapabilityDescriptor`, the 27 descriptor tables, `CAPS_QUERY` / `CAPS_REPORT`, the `0x70xx` feature ids, `board-vm-targets`' name lists |
 | 4 | The own-codec clients (TypeScript, Go, C and C++, Java, C#): the new `HELLO_ACK` field against the BVM09 fixtures, the registry and host-table export, upload and store only through the shared `admit` | Their `CapsReport` codecs |
 | 5 | Eject checks; the board-facts hash; the embedded and native C board, bits, length and hash assertions; the live RAM assertion and ejected-only boards | — |
 | 6 | Final measurements; the specifications below are rewritten | — |

@@ -961,8 +961,13 @@ conditions, and adds four of its own.
 | (added) A corrupted image is memory safe | `TRAP` as operation 0 and as fill; total arithmetic; masked indexes; a zero count on a taken backward jump traps; the frame is zeroed per run. **Authority is not bounded for an unchecked or post-check-corrupted image**: its words can name any call the board has, with any slot as argument. What still stands between such an image and hardware is the handle test, the bridge's capability test and the HAL's own pin checks |
 
 Note on precondition 5: the interpreter's arms are still written by hand and
-are not generated from the table. "Generated from one table" closes with
-BVM22 step 3's generated dispatch.
+are not generated from the table, and
+[BVM22a](BVM22a-feature-slots-and-images.md) keeps them so: BVM22 step 3
+compiles the one hand-written `match` per image and does not generate it.
+The precondition is met as it is today, by the validator reading the table
+and `signature_tests` checking every arm against its row. BVM22a also says
+how the fast loop's dedicated operations and the bridge use an image's
+feature witnesses.
 
 What stays at run time: the handle test on every call that takes one, every
 check the HAL makes, value-dependent faults on computed operands, the budget

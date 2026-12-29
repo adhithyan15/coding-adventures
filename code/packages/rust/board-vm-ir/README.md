@@ -73,6 +73,8 @@ must pass the received bytes on: decoding drops any words after the first.
 
 `pin_interrupts`, `held_resources` and `link_loss_release` are reserved: no
 board sets them.
+`first_broken_rule` refuses a firmware set with one of them, or with a bit the
+registry does not name (24 to 63 today). Hosts ignore such bits instead.
 
 The registry is append-only. To add a feature or a call, change the registry
 or the `call_table!` entries, the table in BVM22 and, for a feature,
