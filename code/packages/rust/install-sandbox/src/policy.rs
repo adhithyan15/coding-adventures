@@ -121,6 +121,14 @@ impl Allowlist {
         let mut list = Allowlist::empty();
         for cap in &parse_capabilities(json)? {
             let target = cap.target.as_str();
+            // Browser storage is declared under `fs` but is not a path. Without
+            // this it would resolve as a relative file name.
+            if cap.category == Category::Fs && target.starts_with("web-storage:") {
+                return Err(PolicyError::Unsupported(format!(
+                    "{}:{}:{target} cannot be enforced by the install sandbox",
+                    cap.category, cap.action
+                )));
+            }
             match (cap.category, cap.action) {
                 (Category::Fs, Action::Read | Action::List) => list.allow_read(target)?,
                 (Category::Fs, Action::Write | Action::Create | Action::Delete) => {
@@ -412,6 +420,35 @@ mod tests {
                     err,
                     Err(PolicyError::Unsupported(_)) | Err(PolicyError::Manifest(_))
                 ),
+                "{cat}:{act} -> {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn device_categories_and_web_storage_are_rejected_as_unsupported() {
+        let uuid = "service:0000180d-0000-1000-8000-00805f9b34fb";
+        for (cat, act, target) in [
+            ("audio", "write", "default"),
+            ("clipboard", "read", "default"),
+            ("clipboard", "write", "default"),
+            ("gpu", "exec", "default"),
+            ("serial", "read", "/dev/ttyUSB0"),
+            ("serial", "write", "COM3"),
+            ("bluetooth", "list", "*"),
+            ("bluetooth", "connect", uuid),
+            ("hid", "list", "*"),
+            ("hid", "connect", "1050:0407"),
+            ("notification", "write", "default"),
+            ("fs", "read", "web-storage:progress"),
+            ("fs", "write", "web-storage:progress"),
+        ] {
+            let json = format!(
+                r#"{{"version":1,"package":"x","capabilities":[{{"category":"{cat}","action":"{act}","target":"{target}","justification":"j"}}],"justification":"j"}}"#
+            );
+            let err = Allowlist::from_manifest_json(&json);
+            assert!(
+                matches!(err, Err(PolicyError::Unsupported(_))),
                 "{cat}:{act} -> {err:?}"
             );
         }

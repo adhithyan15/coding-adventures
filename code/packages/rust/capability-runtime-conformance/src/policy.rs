@@ -431,7 +431,18 @@ impl RuntimePolicy {
                 }
                 // The plan refuses these before we get here (RCG006); keep the
                 // arm explicit so a new Category forces a decision.
-                (Category::Ffi, _) | (Category::Ui, _) => {
+                (
+                    Category::Ffi
+                    | Category::Ui
+                    | Category::Audio
+                    | Category::Clipboard
+                    | Category::Gpu
+                    | Category::Serial
+                    | Category::Bluetooth
+                    | Category::Hid
+                    | Category::Notification,
+                    _,
+                ) => {
                     return Err(Refusal {
                         id: FailureId::Rcg006,
                         reasons: vec![format!("{key} cannot be enforced at runtime")],

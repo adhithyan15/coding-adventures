@@ -977,6 +977,10 @@ fn lower_capability(capability: &Capability, os: OsFamily) -> SandboxRule {
 ///   category / target        every OS                 why
 ///   ----------------------   ----------------------   ------------------------------
 ///   ffi:*                    Unsupported              in-process code; nothing to broker (S-K6, S-I6)
+///   audio, clipboard, gpu,   Unsupported              no device category is lowered yet
+///   serial, bluetooth, hid,
+///   notification
+///   fs web-storage:<name>    Unsupported              a browser store, not a file
 ///   ui:*                     Unsupported              a view or DOM node lives in the agent's
 ///                                                     process; no primitive names one view
 ///                                                     and no UI broker exists
@@ -1010,6 +1014,15 @@ fn lower_capability(capability: &Capability, os: OsFamily) -> SandboxRule {
 /// Portable has no kernel boundary at all, so everything else on it is the
 /// broker; `launch_preconditions` refuses it anyway (`NoKernelBoundary`).
 fn lower_rule(capability: &Capability, os: OsFamily) -> (String, SandboxCoverage, &'static str) {
+    // `fs:*:web-storage:<name>` names a browser store. Lowered as a file rule
+    // it would look like a relative path and be brokered as one.
+    if capability.category == Category::Fs && capability.target.starts_with("web-storage:") {
+        return (
+            format!("{os}.web_storage.unenforceable"),
+            SandboxCoverage::Unsupported,
+            "browser storage lives inside a browser; no kernel rule or host broker reaches it",
+        );
+    }
     match capability.category {
         Category::Ffi => {
             return (
@@ -1023,6 +1036,21 @@ fn lower_rule(capability: &Capability, os: OsFamily) -> (String, SandboxCoverage
                 format!("{os}.ui.unenforceable"),
                 SandboxCoverage::Unsupported,
                 "a view or DOM node lives inside the agent's own process or display session; no sandbox primitive can scope access to one view and no UI broker exists",
+            )
+        }
+        // No device category is lowered yet, on any platform (Spec 13,
+        // "Device categories"). The plan therefore refuses to launch.
+        Category::Audio
+        | Category::Clipboard
+        | Category::Gpu
+        | Category::Serial
+        | Category::Bluetooth
+        | Category::Hid
+        | Category::Notification => {
+            return (
+                format!("{os}.{}.unenforceable", capability.category),
+                SandboxCoverage::Unsupported,
+                "no sandbox rule or host broker for this device category exists yet, so it cannot be enforced",
             )
         }
         // Settled for Portable too: with no kernel boundary there is, if
@@ -1198,7 +1226,14 @@ fn lower_linux(capability: &Capability) -> (&'static str, SandboxCoverage, &'sta
         | Category::Rand
         | Category::Time
         | Category::Thread
-        | Category::Ui => unreachable_lowering(),
+        | Category::Ui
+        | Category::Audio
+        | Category::Clipboard
+        | Category::Gpu
+        | Category::Serial
+        | Category::Bluetooth
+        | Category::Hid
+        | Category::Notification => unreachable_lowering(),
     }
 }
 
@@ -1234,7 +1269,14 @@ fn lower_macos(capability: &Capability) -> (&'static str, SandboxCoverage, &'sta
         | Category::Rand
         | Category::Time
         | Category::Thread
-        | Category::Ui => unreachable_lowering(),
+        | Category::Ui
+        | Category::Audio
+        | Category::Clipboard
+        | Category::Gpu
+        | Category::Serial
+        | Category::Bluetooth
+        | Category::Hid
+        | Category::Notification => unreachable_lowering(),
     }
 }
 
@@ -1261,7 +1303,14 @@ fn lower_windows(capability: &Capability) -> (&'static str, SandboxCoverage, &'s
         | Category::Rand
         | Category::Time
         | Category::Thread
-        | Category::Ui => unreachable_lowering(),
+        | Category::Ui
+        | Category::Audio
+        | Category::Clipboard
+        | Category::Gpu
+        | Category::Serial
+        | Category::Bluetooth
+        | Category::Hid
+        | Category::Notification => unreachable_lowering(),
     }
 }
 
@@ -1288,7 +1337,14 @@ fn lower_freebsd(capability: &Capability) -> (&'static str, SandboxCoverage, &'s
         | Category::Rand
         | Category::Time
         | Category::Thread
-        | Category::Ui => unreachable_lowering(),
+        | Category::Ui
+        | Category::Audio
+        | Category::Clipboard
+        | Category::Gpu
+        | Category::Serial
+        | Category::Bluetooth
+        | Category::Hid
+        | Category::Notification => unreachable_lowering(),
     }
 }
 
@@ -1315,7 +1371,14 @@ fn lower_openbsd(capability: &Capability) -> (&'static str, SandboxCoverage, &'s
         | Category::Rand
         | Category::Time
         | Category::Thread
-        | Category::Ui => unreachable_lowering(),
+        | Category::Ui
+        | Category::Audio
+        | Category::Clipboard
+        | Category::Gpu
+        | Category::Serial
+        | Category::Bluetooth
+        | Category::Hid
+        | Category::Notification => unreachable_lowering(),
     }
 }
 
@@ -1424,6 +1487,15 @@ mod tests {
         }
     }
 
+    /// `default` for the two categories whose grammar allows nothing else.
+    fn sample_target(category: Category, otherwise: &'static str) -> &'static str {
+        match category {
+            Category::Clipboard | Category::Notification => "default",
+            Category::Hid => "1050:0407",
+            _ => otherwise,
+        }
+    }
+
     /// Every valid (category, action) pair, with a target that is not a
     /// wildcard, plus the wildcard filesystem case.
     fn every_capability() -> Vec<Capability> {
@@ -1455,13 +1527,25 @@ mod tests {
             (Ui, Read),
             (Ui, Write),
             (Ui, Event),
+            (Audio, Write),
+            (Clipboard, Read),
+            (Clipboard, Write),
+            (Gpu, Exec),
+            (Serial, Read),
+            (Serial, Write),
+            (Bluetooth, List),
+            (Bluetooth, Connect),
+            (Hid, List),
+            (Hid, Connect),
+            (Notification, Write),
         ];
         // `Capability::new` refuses pairs capability-cage does not allow,
         // so the list cannot drift into invalid combinations.
         let mut capabilities: Vec<Capability> = pairs
             .iter()
             .filter_map(|(category, action)| {
-                Capability::new(*category, *action, "target", "every lowering arm").ok()
+                let target = sample_target(*category, "target");
+                Capability::new(*category, *action, target, "every lowering arm").ok()
             })
             .collect();
         capabilities.push(Capability::new(Fs, Read, "*", "wildcard").unwrap());
@@ -1472,8 +1556,8 @@ mod tests {
     fn no_lowering_on_any_platform_is_advisory() {
         // S-P2: what would be advisory is brokered or unsupported instead.
         let capabilities = every_capability();
-        // All 25 taxonomy pairs plus the wildcard filesystem case.
-        assert_eq!(capabilities.len(), 26);
+        // All 36 taxonomy pairs plus the wildcard filesystem case.
+        assert_eq!(capabilities.len(), 37);
         for os in OsFamily::all_supported() {
             for capability in &capabilities {
                 let rule = lower_capability(capability, os);
@@ -1538,6 +1622,42 @@ mod tests {
                         .any(|r| matches!(r, PlanRejection::UnsupportedRule(_))),
                     "{os}: {rejections:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn every_device_category_refuses_to_launch_on_every_platform() {
+        let devices: Vec<Capability> = every_capability()
+            .into_iter()
+            .filter(|capability| capability.category.is_device())
+            .collect();
+        assert_eq!(devices.len(), 11);
+        for os in OsFamily::all_supported() {
+            for capability in &devices {
+                let rule = lower_capability(capability, os);
+                assert_eq!(rule.coverage, SandboxCoverage::Unsupported, "{os}");
+                assert!(!rule.is_native(), "{os}");
+                let key = rule.capability_key();
+                let mut plan = SandboxPlan::empty("rust/device", os);
+                plan.rules.push(rule);
+                let rejections = plan.launch_preconditions().unwrap_err();
+                assert!(
+                    rejections.contains(&PlanRejection::UnsupportedRule(key.clone())),
+                    "{os}: {key}: {rejections:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn web_storage_is_unsupported_on_every_platform() {
+        for os in OsFamily::all_supported() {
+            for action in [Action::Read, Action::Write] {
+                let capability =
+                    Capability::new(Category::Fs, action, "web-storage:progress", "x").unwrap();
+                let rule = lower_capability(&capability, os);
+                assert_eq!(rule.coverage, SandboxCoverage::Unsupported, "{os} {action}");
             }
         }
     }

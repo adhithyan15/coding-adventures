@@ -400,6 +400,35 @@ fn ffi_and_ui_are_always_refused() {
 }
 
 #[test]
+fn every_device_category_and_web_storage_is_refused_with_rcg006() {
+    let uuid = "service:0000180d-0000-1000-8000-00805f9b34fb";
+    for capability in [
+        ("audio", "write", "default"),
+        ("clipboard", "read", "default"),
+        ("clipboard", "write", "default"),
+        ("gpu", "exec", "default"),
+        ("serial", "read", "/dev/ttyUSB0"),
+        ("serial", "write", "COM3"),
+        ("bluetooth", "list", "*"),
+        ("bluetooth", "connect", uuid),
+        ("hid", "list", "*"),
+        ("hid", "connect", "1050:0407"),
+        ("notification", "write", "default"),
+        ("fs", "read", "web-storage:progress"),
+        ("fs", "write", "web-storage:progress"),
+    ] {
+        let refusal = RuntimePolicy::from_manifest_json(
+            &manifest(&[capability]),
+            PolicyOptions {
+                allow_coarse_thread: true,
+            },
+        )
+        .expect_err("refused");
+        assert_eq!(refusal.id, FailureId::Rcg006, "{capability:?}");
+    }
+}
+
+#[test]
 fn invalid_manifest_is_refused_not_panicked() {
     for bad in ["", "not json", r#"{"version":1}"#] {
         let refusal =
