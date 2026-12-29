@@ -6,8 +6,9 @@
 //! | situation                          | what the backend must see                 |
 //! |------------------------------------|-------------------------------------------|
 //! | an open that fails after attaching | the matching release or close, then the error |
-//! | `fault_stop()` on a Minima         | every header pin with a mode released     |
-//! | `fault_stop()` on a WiFi           | the same, and the LED matrix released     |
+//! | `fault_stop()` on a Minima         | every header pin with a mode, every PWM pin, the DAC and every listed bus released |
+//! | `fault_stop()` on a WiFi           | the same (with the WiFi's buses), and the LED matrix released |
+//! | `fault_stop()` when every release fails | every release still attempted          |
 //! | `led_matrix_release` on a Minima   | nothing: the board has no matrix          |
 //! | a run that drives PWM, DAC, the matrix and every bus, then ends | every one released before the report |
 
@@ -16,7 +17,10 @@ use board_vm_ir::{
     CAP_PWM_WRITE, CAP_SPI_OPEN, CAP_UART_OPEN,
 };
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Runtime, RuntimeErrorKind};
-use board_vm_uno_r4::{UnoR4Backend, UnoR4Board, UNO_R4_DIGITAL_PINS};
+use board_vm_uno_r4::{
+    UnoR4Backend, UnoR4Board, UNO_R4_CAN_BUSES, UNO_R4_DIGITAL_PINS, UNO_R4_MINIMA_I2C_BUSES,
+    UNO_R4_MINIMA_UART_BUSES, UNO_R4_SPI_BUSES, UNO_R4_WIFI_I2C_BUSES, UNO_R4_WIFI_UART_BUSES,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Touch {
@@ -40,6 +44,8 @@ struct Recorder {
     touches: Vec<Touch>,
     fail_opens: bool,
     fail_matrix: bool,
+    /// Every release and close fails (after being recorded).
+    fail_releases: bool,
 }
 
 impl Recorder {
@@ -52,8 +58,15 @@ impl Recorder {
         }
     }
     fn close(&mut self, what: &'static str, bus: u8) -> Result<(), HalError> {
-        self.touches.push(Touch::Close(what, bus));
-        Ok(())
+        self.release(Touch::Close(what, bus))
+    }
+    fn release(&mut self, touch: Touch) -> Result<(), HalError> {
+        self.touches.push(touch);
+        if self.fail_releases {
+            Err(HalError::BoardFault)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -79,20 +92,16 @@ impl UnoR4Backend for Recorder {
         0
     }
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
-        self.touches.push(Touch::ReleaseGpio(pin));
-        Ok(())
+        self.release(Touch::ReleaseGpio(pin))
     }
     fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
-        self.touches.push(Touch::ReleasePwm(pin));
-        Ok(())
+        self.release(Touch::ReleasePwm(pin))
     }
     fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
-        self.touches.push(Touch::ReleaseDac(pin));
-        Ok(())
+        self.release(Touch::ReleaseDac(pin))
     }
     fn release_led_matrix(&mut self) -> Result<(), HalError> {
-        self.touches.push(Touch::ReleaseMatrix);
-        Ok(())
+        self.release(Touch::ReleaseMatrix)
     }
     fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
         self.close("i2c", bus)
@@ -185,28 +194,85 @@ fn an_open_that_fails_releases_what_it_attached() {
     );
 }
 
-#[test]
-fn fault_stop_undrives_every_header_pin_and_the_wifi_matrix() {
-    let pins: Vec<Touch> = UNO_R4_DIGITAL_PINS
+/// What `fault_stop` must reach, in its order, from this crate's tables:
+/// a backend's `release_gpio` undrives only what its `configure_gpio`
+/// drove, so a PWM output, the DAC and a bus need their own releases.
+fn fault_stop_expectation(wifi: bool) -> Vec<Touch> {
+    let gpio = UNO_R4_DIGITAL_PINS
         .iter()
         .filter(|d| d.supports_input || d.supports_output)
-        .map(|d| Touch::ReleaseGpio(d.arduino_pin))
-        .collect();
-    assert_eq!(pins.len(), 20);
+        .map(|d| Touch::ReleaseGpio(d.arduino_pin));
+    let pwm = UNO_R4_DIGITAL_PINS
+        .iter()
+        .filter(|d| d.supports_pwm)
+        .map(|d| Touch::ReleasePwm(d.arduino_pin));
+    let dac = UNO_R4_DIGITAL_PINS
+        .iter()
+        .filter(|d| d.supports_dac)
+        .map(|d| Touch::ReleaseDac(d.arduino_pin));
+    let i2c = if wifi {
+        &UNO_R4_WIFI_I2C_BUSES[..]
+    } else {
+        &UNO_R4_MINIMA_I2C_BUSES[..]
+    };
+    let uart = if wifi {
+        &UNO_R4_WIFI_UART_BUSES[..]
+    } else {
+        &UNO_R4_MINIMA_UART_BUSES[..]
+    };
+    let mut expected: Vec<Touch> = gpio.chain(pwm).chain(dac).collect();
+    expected.extend(i2c.iter().map(|b| Touch::Close("i2c", b.bus)));
+    expected.extend(UNO_R4_SPI_BUSES.iter().map(|b| Touch::Close("spi", b.bus)));
+    expected.extend(uart.iter().map(|b| Touch::Close("uart", b.bus)));
+    expected.extend(UNO_R4_CAN_BUSES.iter().map(|b| Touch::Close("can", b.bus)));
+    if wifi {
+        expected.push(Touch::ReleaseMatrix);
+    }
+    expected
+}
+
+#[test]
+fn fault_stop_undrives_every_pin_output_bus_and_the_wifi_matrix() {
+    // The table really has outputs beyond GPIO: six PWM pins and the DAC.
+    let minima_expected = fault_stop_expectation(false);
+    let count = |want: fn(&Touch) -> bool| minima_expected.iter().filter(|t| want(t)).count();
+    assert_eq!(count(|t| matches!(t, Touch::ReleaseGpio(_))), 20);
+    assert_eq!(count(|t| matches!(t, Touch::ReleasePwm(_))), 6);
+    assert_eq!(count(|t| matches!(t, Touch::ReleaseDac(14))), 1);
 
     let mut minima = UnoR4Board::minima(Recorder::default());
     minima.fault_stop();
-    assert_eq!(minima.backend().touches, pins);
+    assert_eq!(minima.backend().touches, minima_expected);
 
     let mut wifi = UnoR4Board::wifi(Recorder::default());
     wifi.fault_stop();
-    let mut expected = pins.clone();
-    expected.push(Touch::ReleaseMatrix);
-    assert_eq!(wifi.backend().touches, expected);
+    let wifi_expected = fault_stop_expectation(true);
+    assert!(wifi_expected.contains(&Touch::Close("i2c", 1)));
+    assert!(wifi_expected.contains(&Touch::Close("uart", 2)));
+    assert_eq!(wifi.backend().touches, wifi_expected);
 
     // A board with no matrix never drove one: nothing to release.
+    let before = minima.backend().touches.len();
     assert_eq!(minima.led_matrix_release(), Ok(()));
-    assert_eq!(minima.backend().touches, pins);
+    assert_eq!(minima.backend().touches.len(), before);
+}
+
+/// With no host to retry, one failed release must not stop the others.
+#[test]
+fn fault_stop_tries_every_release_when_every_release_fails() {
+    for wifi in [false, true] {
+        let recorder = Recorder {
+            fail_releases: true,
+            ..Recorder::default()
+        };
+        let mut board = if wifi {
+            UnoR4Board::wifi(recorder)
+        } else {
+            UnoR4Board::minima(recorder)
+        };
+        board.fault_stop();
+        assert_eq!(board.backend().touches, fault_stop_expectation(wifi));
+    }
 }
 
 fn assemble(ops: &[Op]) -> Vec<u8> {
@@ -277,4 +343,172 @@ fn a_run_that_ends_releases_every_kind_of_output() {
         }
         assert!(!runtime.holds_resources());
     }
+}
+
+/// A backend shaped like the Uno R4 WiFi's PWM backend: each release undoes
+/// only what its own kind drove. `release_gpio` undrives only pins that
+/// `configure_gpio` drove, so a PWM output, the DAC or a bus left driven by a
+/// program survives every `release_gpio`, and only its own release clears it.
+#[derive(Default)]
+struct Delegating {
+    gpio: Vec<u8>,
+    pwm: Vec<u8>,
+    dac: Vec<u8>,
+    buses: Vec<(&'static str, u8)>,
+    matrix: bool,
+}
+
+impl Delegating {
+    fn driven(&self) -> bool {
+        !(self.gpio.is_empty()
+            && self.pwm.is_empty()
+            && self.dac.is_empty()
+            && self.buses.is_empty()
+            && !self.matrix)
+    }
+    fn close(&mut self, kind: &'static str, bus: u8) -> Result<(), HalError> {
+        self.buses.retain(|&open| open != (kind, bus));
+        Ok(())
+    }
+}
+
+impl UnoR4Backend for Delegating {
+    fn configure_gpio(&mut self, pin: u8, _mode: GpioMode) -> Result<(), HalError> {
+        self.gpio.push(pin);
+        Ok(())
+    }
+    fn write_gpio(&mut self, _pin: u8, _level: Level) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn read_gpio(&mut self, _pin: u8) -> Result<Level, HalError> {
+        Ok(Level::Low)
+    }
+    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn now_ms(&self) -> u32 {
+        0
+    }
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        self.gpio.retain(|&driven| driven != pin);
+        Ok(())
+    }
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+        self.pwm.retain(|&driven| driven != pin);
+        Ok(())
+    }
+    fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
+        self.dac.retain(|&driven| driven != pin);
+        Ok(())
+    }
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        self.matrix = false;
+        Ok(())
+    }
+    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("i2c", bus)
+    }
+    fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("spi", bus)
+    }
+    fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("uart", bus)
+    }
+    fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("can", bus)
+    }
+    fn supports_pwm(&self) -> bool {
+        true
+    }
+    fn supports_dac(&self) -> bool {
+        true
+    }
+    fn supports_i2c(&self) -> bool {
+        true
+    }
+    fn supports_spi(&self) -> bool {
+        true
+    }
+    fn supports_uart(&self) -> bool {
+        true
+    }
+    fn supports_can(&self) -> bool {
+        true
+    }
+    fn write_pwm(&mut self, pin: u8, _duty: u16) -> Result<(), HalError> {
+        self.pwm.push(pin);
+        Ok(())
+    }
+    fn write_dac_u12(&mut self, pin: u8, _sample: u16) -> Result<(), HalError> {
+        self.dac.push(pin);
+        Ok(())
+    }
+    fn led_matrix_frame(&mut self, _frame: [u32; 3]) -> Result<(), HalError> {
+        self.matrix = true;
+        Ok(())
+    }
+    fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        self.buses.push(("i2c", bus));
+        Ok(())
+    }
+    fn open_spi(&mut self, bus: u8) -> Result<(), HalError> {
+        self.buses.push(("spi", bus));
+        Ok(())
+    }
+    fn open_uart(&mut self, bus: u8) -> Result<(), HalError> {
+        self.buses.push(("uart", bus));
+        Ok(())
+    }
+    fn open_can(&mut self, bus: u8) -> Result<(), HalError> {
+        self.buses.push(("can", bus));
+        Ok(())
+    }
+}
+
+/// Drive every PWM pin, the DAC, the matrix and every bus the WiFi lists
+/// (with no handle bookkeeping: a board with no host has only `fault_stop`),
+/// then check that `fault_stop` leaves nothing driven.
+#[test]
+fn fault_stop_leaves_nothing_driven_when_each_release_undoes_only_its_own_kind() {
+    let mut board = UnoR4Board::wifi(Delegating::default());
+    board.gpio_open(2, GpioMode::Output).unwrap();
+    for descriptor in UNO_R4_DIGITAL_PINS.iter() {
+        if descriptor.supports_pwm {
+            board
+                .pwm_write(u16::from(descriptor.arduino_pin), 1000)
+                .unwrap();
+        }
+        if descriptor.supports_dac {
+            board
+                .dac_write_u12(u16::from(descriptor.arduino_pin), 0x123)
+                .unwrap();
+        }
+    }
+    board.led_matrix_frame([1, 2, 3]).unwrap();
+    for bus in UNO_R4_WIFI_I2C_BUSES.iter() {
+        board.i2c_open(u16::from(bus.bus)).unwrap();
+    }
+    for bus in UNO_R4_SPI_BUSES.iter() {
+        board.spi_open(u16::from(bus.bus)).unwrap();
+    }
+    for bus in UNO_R4_WIFI_UART_BUSES.iter() {
+        board.uart_open(u16::from(bus.bus)).unwrap();
+    }
+    for bus in UNO_R4_CAN_BUSES.iter() {
+        board.can_open(u16::from(bus.bus)).unwrap();
+    }
+    assert_eq!(board.backend().pwm.len(), 6);
+    assert_eq!(board.backend().buses.len(), 7);
+
+    board.fault_stop();
+    let left = board.backend();
+    assert!(
+        !left.driven(),
+        "gpio {:?} pwm {:?} dac {:?} buses {:?} matrix {}",
+        left.gpio,
+        left.pwm,
+        left.dac,
+        left.buses,
+        left.matrix
+    );
 }

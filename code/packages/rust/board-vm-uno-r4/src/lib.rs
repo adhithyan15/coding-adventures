@@ -1563,15 +1563,50 @@ where
         self.backend.close_can(bus)
     }
 
-    /// Undrive every pin a program could drive: each header pin with a
-    /// mode (0 to 19; the transport is USB, on no header pin), and on the
-    /// WiFi the LED matrix, whose pins are not in the table. It cannot fail:
-    /// a release that fails is skipped and the rest still run.
+    /// Undrive everything a program could have driven, through every
+    /// release the backend has, because a backend's `release_gpio` covers
+    /// only the pins its own `configure_gpio` drives: a PWM output, the DAC
+    /// or a bus is undriven only by its own release. In order:
+    ///
+    /// | what                                         | release          |
+    /// |----------------------------------------------|------------------|
+    /// | each header pin with a GPIO mode (0 to 19)    | `release_gpio`   |
+    /// | each header pin with PWM                      | `release_pwm`    |
+    /// | each header pin with the DAC                  | `release_dac`    |
+    /// | each I2C, SPI, UART and CAN bus the variant lists | its `close_*` |
+    /// | the LED matrix (WiFi only; not in the pin table) | `release_led_matrix` |
+    ///
+    /// The transport is USB, on no header pin and no listed bus, so nothing
+    /// here can cut the host off. It cannot fail: a release that fails is
+    /// skipped and every other one still runs, since a board with no host
+    /// has nobody to retry for it.
     fn fault_stop(&mut self) {
         for descriptor in UNO_R4_DIGITAL_PINS.iter() {
             if descriptor.supports_input || descriptor.supports_output {
                 let _ = self.backend.release_gpio(descriptor.arduino_pin);
             }
+        }
+        for descriptor in UNO_R4_DIGITAL_PINS.iter() {
+            if descriptor.supports_pwm {
+                let _ = self.backend.release_pwm(descriptor.arduino_pin);
+            }
+        }
+        for descriptor in UNO_R4_DIGITAL_PINS.iter() {
+            if descriptor.supports_dac {
+                let _ = self.backend.release_dac(descriptor.arduino_pin);
+            }
+        }
+        for bus in i2c_buses(self.variant) {
+            let _ = self.backend.close_i2c(bus.bus);
+        }
+        for bus in spi_buses(self.variant) {
+            let _ = self.backend.close_spi(bus.bus);
+        }
+        for bus in uart_buses(self.variant) {
+            let _ = self.backend.close_uart(bus.bus);
+        }
+        for bus in can_buses(self.variant) {
+            let _ = self.backend.close_can(bus.bus);
         }
         if self.target().supports_led_matrix {
             let _ = self.backend.release_led_matrix();

@@ -564,8 +564,12 @@ step named:
   leaves alone: GPIO1 and GPIO3 on the ESP32 DevKit V1 (UART0, the USB
   bridge); D0 and D1 on the classic AVR Arduinos (the USB bridge); none on
   the Uno R4 (native USB) and the Pico (native USB). It also leaves the Pico
-  W's GPIO23 to GPIO25, which the wireless chip owns. On the Uno R4 WiFi it
-  releases the LED matrix as well as the header pins. The hostless runners
+  W's GPIO23 to GPIO25, which the wireless chip owns. On the Uno R4 it
+  goes through every release the backend has, not only `release_gpio`
+  (a backend's GPIO release covers only the pins its GPIO open drove): each
+  header pin with a mode, each PWM pin, the DAC pin, every I²C, SPI, UART
+  and CAN bus the variant lists and, on the WiFi, the LED matrix, carrying
+  on past each failure. The hostless runners
   that exist (the Uno R4 firmware's embedded blink and ejected programs, and
   the BVM20 bench's embedded mode) call it and halt when a release fails.
 - *No boot autorun, watchdog or latch.* No image autoruns a stored program
