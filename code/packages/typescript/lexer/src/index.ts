@@ -47,6 +47,7 @@ export type { Token, Trivia } from "./token.js";
 export {
   TOKEN_PRECEDED_BY_NEWLINE,
   TOKEN_CONTEXT_KEYWORD,
+  TOKEN_PRECEDED_BY_SPACE,
 } from "./token.js";
 export { tokenize, LexerError } from "./tokenizer.js";
 export type { LexerConfig } from "./tokenizer.js";
