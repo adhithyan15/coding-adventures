@@ -2,3 +2,4 @@ dist/
 dist-test/
 node_modules/
 coverage/
+dist-benchmark/

@@ -9,3 +9,11 @@
 
 ## 0.1.0
 - Initial TypeScript port of the hash map package.
+
+## 0.2.0
+
+- Add mutable `SeparateChainingHashTable<K, V>` with injected hash/equality,
+  separate chaining, bounded uint32 hashes, resizing, and snapshot iteration.
+- Preserve immutable `HashMap` behavior and exports.
+- Reject reentrant public table calls from hash/equality callbacks before mutation.
+- Add model-based replay, coverage, and an opt-in correctness-checked benchmark.
