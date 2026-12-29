@@ -77,7 +77,10 @@ codes are A, S, H, V, N, T, U, C, R, L, E, G, I, O, F, X, Y, and Z.
 - E/G branch on nonnegative/negative accumulator sign.
 - I reads a five-bit tape row into the low five bits of a short location.
 - O emits the high five bits of a short location; F copies the last emitted
-  code into the high five bits of a short location.
+  code into bits 12–16 of a short location and preserves every other bit.
+  For an even destination this includes preserving sandwich bit 17. This
+  is the contract of both software simulator models, not a physical
+  hardware claim.
 - X is the no-operation used by the Cambridge 1949 simulator, Y rounds at the
   35-bit boundary, and Z halts.
 
