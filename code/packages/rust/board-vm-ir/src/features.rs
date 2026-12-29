@@ -207,9 +207,17 @@ pub const ENCODED_FEATURE_SET_LEN: usize = 1 + WORDS_SENT as usize * WORD_BYTES;
 /// # Bits this code does not know
 ///
 /// A newer board may set a bit that was registered after this host was
-/// built. The set keeps such bits, but they have no effect: every question
-/// is asked about a registered [`Feature`], so an unknown bit can neither
-/// admit a call nor get a board refused.
+/// built. Such a bit never has an effect: every question is asked about a
+/// registered [`Feature`], so it can neither admit a call nor get a board
+/// refused. Whether it *survives* depends on where it is:
+///
+/// | bit | decoding | decoding, then encoding |
+/// | --- | --- | --- |
+/// | 21 to 63 (first word) | kept in the set | kept |
+/// | 64 and up (later words, `n > 1`) | dropped | lost, and `n` becomes 1 |
+///
+/// So anything that relays a `HELLO_ACK` (a bridge, a proxy, a recorder)
+/// must pass the bytes it received on, and never decode and re-encode them.
 ///
 /// # On the wire
 ///
@@ -229,7 +237,7 @@ pub const ENCODED_FEATURE_SET_LEN: usize = 1 + WORDS_SENT as usize * WORD_BYTES;
 /// | --- | --- |
 /// | 0 | no features |
 /// | 1 | what every V1 board sends |
-/// | 2..=255 | a later board; words after the first are not used |
+/// | 2..=255 | a later board; words after the first are dropped |
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FeatureSet(u64);
 
@@ -265,7 +273,7 @@ impl FeatureSet {
         Self(bits)
     }
 
-    /// All 64 bits, unknown ones included.
+    /// All 64 bits of the set, unregistered bits 21 to 63 included.
     pub const fn bits(self) -> u64 {
         self.0
     }
