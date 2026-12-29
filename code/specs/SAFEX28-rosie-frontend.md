@@ -24,10 +24,11 @@ parsing for RPL syntax. Whitespace, implicit token rules, escapes, entry mode,
 and match/output semantics must be taken from the pinned upstream version.
 
 Lexing MUST be linear in the source. Both token grammars therefore take all
-source after an unclosed quote as `UNTERMINATED` (reported as `Syntax`), and the
-rest of the line after an unclosed bracket as `UNTERMINATED_CLASS` (still
-outside the profile, since upstream classes can nest and span lines). No
-grammar rule accepts either.
+source after an unclosed quote as `UNTERMINATED`, and the rest of the line after
+an unclosed bracket as `UNTERMINATED_CLASS`. When no earlier construct is
+refused first, the unclosed quote is reported as `Syntax` and the unclosed
+bracket as outside the profile (upstream classes can nest and span lines);
+otherwise the earlier diagnostic stands. No grammar rule accepts either token.
 
 Before activation, commit the normative subset grammar, option table, and
 reference invocation contract. Recognizing a token spelling is not semantic

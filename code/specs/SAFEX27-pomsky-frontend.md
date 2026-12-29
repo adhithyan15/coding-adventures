@@ -24,8 +24,9 @@ transpilation as the primary compilation path. Typed AST conversion and semantic
 lowering are separate from syntactic recognition.
 
 Lexing MUST be linear in the source. Every profile's token grammar therefore
-has an `UNTERMINATED` token taking all source after an unclosed quote; the
-profile reports it as `Syntax` at that quote. No grammar rule accepts it.
+has an `UNTERMINATED` token taking all source after an unclosed quote. When no
+earlier construct is refused first, the profile reports `Syntax` at that quote;
+otherwise the earlier diagnostic stands. No grammar rule accepts the token.
 
 The grammar pair is cross-validated, registered with the repository frontend
 fixture ledger, and projected through the existing generator. Regeneration,

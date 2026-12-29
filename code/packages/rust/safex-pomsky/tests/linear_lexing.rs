@@ -105,3 +105,25 @@ fn choice_profile_lexes_unclosed_quotes_once() {
     syntax_within_pieces(choice_profile);
     unterminated_quotes_are_syntax(choice_profile);
 }
+
+/// The depth and arm guard runs on tokens before the parser. Delimiters that an
+/// unclosed quote swallows are not tokens, so no limit can refuse them first.
+#[test]
+fn choice_limits_do_not_count_delimiters_after_an_unclosed_quote() {
+    let options = ChoiceOptions::default();
+    let parens = "(".repeat(32);
+    let pipes = "|".repeat(32);
+    // With the quote closed, the same delimiters reach the guard and a limit.
+    for source in [format!("\"\"{parens}"), format!("(\"\"{pipes}")] {
+        let error = parse_choices(&source, &options).unwrap_err();
+        assert_eq!(error.category, Category::AnalysisLimit, "{source:?}");
+    }
+    let error = parse_choices(&format!("\"{parens}"), &options).unwrap_err();
+    assert_eq!((error.code, error.span), ("SFX-POM-005", 0..1));
+    // Inside a group the pipes are swallowed too, so the quote is reported.
+    let error = parse_choices(&format!("(\"{pipes}"), &options).unwrap_err();
+    assert_eq!((error.code, error.span), ("SFX-POM-005", 1..2));
+    // An earlier construct the parser refuses keeps its own diagnostic.
+    let error = parse_choices("(\"a\")|\"", &options).unwrap_err();
+    assert_eq!((error.code, error.span), ("SFX-POM-003", 5..6));
+}
