@@ -67,7 +67,9 @@ class PairedStressRecipe:
 
 
 def _bounded(value: object, lowest: float) -> bool:
-    return type(value) in (int, float) and lowest <= value <= _MAX_ABSOLUTE_ERROR_C
+    return (type(value) is int or type(value) is float) and (
+        lowest <= value <= _MAX_ABSOLUTE_ERROR_C
+    )
 
 
 def _check_metrics(metrics: PairedMetrics, sample_count: int) -> None:
