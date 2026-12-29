@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""BVM25 verification 2: the differential tests must catch each known way the
+fast form could be wrong.
+
+A test suite that has never failed proves little about what it would catch.
+This script copies the runtime (with the two crates its tests need) into an
+owned scratch directory, breaks one thing at a time by exact source text, and
+requires the fast-form tests to *fail* each time. It never edits the checkout.
+
+It fails closed:
+
+* every anchor must occur exactly once, so a refactor that moves the code is
+  an error here, not a mutant that silently changes nothing;
+* the unmutated copy must pass first;
+* a mutant counts as caught only if the tests were built and ran and at least
+  one named test failed. A compile error is a broken mutant, not a catch.
+
+Run: ``python3 code/scripts/check_board_vm_fast_mutants.py --check``
+(``--only NAME`` runs one mutant.)
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+WALK = "src/fast/walk.rs"
+TRANSLATE = "src/fast/translate.rs"
+MODEL = "src/fast/model.rs"
+LIB = "src/lib.rs"
+
+# (name, what is weakened, [(file, anchor, replacement), ...])
+MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
+    (
+        "subset-to-overlap",
+        "an operand is accepted if its set merely overlaps the accepted set",
+        [(WALK, "if !operand.within(Set::of(accepted)) {",
+          "if operand.0 != 0 && operand.0 & Set::of(accepted).0 == 0 {")],
+    ),
+    (
+        "local-set-not-propagated",
+        "a growing local set does not cause another pass",
+        [(WALK, "self.locals[index] = union;\n            self.changed = true;",
+          "self.locals[index] = union;")],
+    ),
+    (
+        "assignment-mask-ignored",
+        "a local read before any store is typed as if stored",
+        [(WALK, "if self.state.assigned & (1 << index) == 0 {", "if false {")],
+    ),
+    (
+        "mask-untested-at-backward-jump",
+        "a backward jump may bring fewer assignments than its target assumed",
+        [(WALK, "walked.assigned & !edge.assigned != 0 || ", "")],
+    ),
+    (
+        "join-accepts-different-stacks",
+        "two paths with different stack sets join",
+        [
+            (WALK, "if into.depth != edge.depth || into.stack != edge.stack {",
+             "if into.depth != edge.depth {"),
+            (WALK, "|| !walked.matches(&state)", ""),
+        ],
+    ),
+    (
+        "swap-in-picture-only",
+        "SWAP of computed values changes only the translator's picture",
+        [(TRANSLATE, "if self.ws.picture[a].is_constant() && self.ws.picture[b].is_constant() {",
+          "if true {")],
+    ),
+    (
+        "dup-over-in-picture-only",
+        "DUP and OVER of a computed value copy only the picture entry",
+        [(TRANSLATE, "self.ws.picture[before] = if entry.is_constant() {",
+          "self.ws.picture[before] = if true {")],
+    ),
+    (
+        "literal-copy-names-a-stack-slot",
+        "a copied constant refers to the original's stack slot",
+        [(TRANSLATE, "self.ws.picture[before] = if entry.is_constant() {\n                    entry\n",
+          "self.ws.picture[before] = if entry.is_constant() {\n"
+          "                    let value = entry.constant().unwrap_or(0);\n"
+          "                    Entry::Literal { slot: self.home(source), value }\n")],
+    ),
+    (
+        "swap-without-temporary",
+        "SWAP moves x to y then y to x",
+        [(TRANSLATE,
+          "self.mov(t, x)?;\n                    self.mov(x, y)?;\n                    self.mov(y, t)?;",
+          "let _ = t;\n                    self.mov(x, y)?;\n                    self.mov(y, x)?;")],
+    ),
+    (
+        "gpio-close-without-mask",
+        "gpio.close leaves copies of the handle unrewritten",
+        [(MODEL, "machine.tombstone(handle, u32::from(b), stack);",
+          "let _ = stack;")],
+    ),
+    (
+        "bridged-close-without-mask",
+        "a bridged close leaves copies of the handle unrewritten",
+        [(MODEL, "machine.tombstone(handle, locals, stack);",
+          "let _ = (locals, stack, handle);")],
+    ),
+    (
+        "gpio-close-scans-the-frame",
+        "gpio.close rewrites every frame slot equal to the handle",
+        [(MODEL, "machine.tombstone(handle, u32::from(b), stack);",
+          "let _ = stack;\n                    machine.scan(handle);")],
+    ),
+    (
+        "bridged-close-scans-the-frame",
+        "a bridged close rewrites every frame slot equal to the handle",
+        [(MODEL, "machine.tombstone(handle, locals, stack);",
+          "let _ = (locals, stack);\n                        machine.scan(handle);")],
+    ),
+    (
+        "arm-depends-on-operand-tag",
+        "a capability arm behaves differently for u8 and u32 operands",
+        [(LIB, "            CAP_RTC_SET => {\n",
+          "            CAP_RTC_SET => {\n"
+          "                if matches!(self.stack[..self.stack_len].last(), Some(Slot::U8(_))) {\n"
+          "                    let _ = self.hal.watchdog_kick();\n"
+          "                }\n")],
+    ),
+    (
+        "bridge-reports-placeholder-offset",
+        "a fault keeps the offset the bridged arm was given",
+        [(MODEL, "Some(hit) => RuntimeError { ip: hit.ip, kind },",
+          "Some(_) => RuntimeError { ip: PLACEHOLDER_IP, kind },")],
+    ),
+    (
+        "handle-kind-untested",
+        "a handle of any kind is accepted",
+        [(LIB, "!slot.open || slot.generation != handle.generation || slot.kind != kind",
+          "!slot.open || slot.generation != handle.generation || (slot.kind != kind && false)")],
+    ),
+    (
+        "generation-may-be-zero",
+        "a handle generation may wrap to the tombstone value",
+        [(LIB, "slot.generation = slot.generation.wrapping_add(1).max(1);\n        slot.kind = kind;",
+          "slot.generation = slot.generation.wrapping_add(1);\n        slot.kind = kind;")],
+    ),
+    (
+        "retarget-across-a-waiting-call",
+        "a waiting call writes straight into the local that takes its result",
+        [
+            (TRANSLATE, "self.emit(op::BRIDGE, self.home(base), flags, n)?;",
+             "let dest = if row.result.is_some() {\n"
+             "            self.retarget(base)?\n"
+             "        } else {\n"
+             "            self.home(base)\n"
+             "        };\n"
+             "        self.emit(op::BRIDGE, dest, flags, n)?;"),
+            (TRANSLATE,
+             "if row.result.is_some() {\n            self.ws.picture[base] = Entry::Home;\n        }",
+             "if row.result.is_some() {\n            self.finish_producer(dest, base)?;\n        }"),
+        ],
+    ),
+    (
+        "fusion-across-a-jump-target",
+        "NEZ fuses with a conditional jump that something jumps to",
+        [(TRANSLATE, "if !self.ws.walk.is_target(from) {", "if true {")],
+    ),
+    (
+        "count-dropped-at-join",
+        "instructions pending when paths join are never counted",
+        [(TRANSLATE, "// Every path arrives owing no count.\n            self.flush_count()?;",
+          "// Every path arrives owing no count.\n            self.since = 0;")],
+    ),
+    (
+        "trailing-halt-omitted",
+        "running off the end has no HALT",
+        [(TRANSLATE, "self.emit(op::HALT, 0, depth as u8, 0)?;", "")],
+    ),
+    (
+        "zero-count-trap-removed",
+        "a backward jump that counts nothing is taken",
+        [(MODEL, "if offset < 0 && $n == 0 {", "if offset < 0 && $n == 0 && false {")],
+    ),
+    (
+        "frame-not-zeroed",
+        "a run starts with the last run's frame",
+        [(MODEL, "self.frame = [0; FRAME_SLOTS];", "")],
+    ),
+]
+
+# A helper only the frame-scan mutants call: the wrong design, written out.
+SCAN = """
+    #[allow(dead_code)]
+    fn scan(&mut self, handle: Handle) {
+        let closed = encode_handle(handle);
+        for slot in self.frame.iter_mut() {
+            if *slot == closed {
+                *slot = u32::from(handle.index);
+            }
+        }
+    }
+
+    /// "Closing rewrites the copies":"""
+SCAN_ANCHOR = """
+    /// "Closing rewrites the copies":"""
+
+CRATES = ("board-vm-ir", "board-vm-asm", "board-vm-runtime")
+TESTS = ("fast_differential", "fast_form")
+
+
+def copy_crates(rust_root: Path, scratch: Path) -> Path:
+    for name in CRATES:
+        shutil.copytree(rust_root / name, scratch / name,
+                        ignore=shutil.ignore_patterns("target", ".git"))
+    manifest = scratch / "board-vm-runtime" / "Cargo.toml"
+    manifest.write_text(manifest.read_text(encoding="utf-8") + "\n[workspace]\n",
+                        encoding="utf-8")
+    return scratch / "board-vm-runtime"
+
+
+def apply(crate: Path, edits: list[tuple[str, str, str]]) -> dict[Path, str]:
+    """Apply the edits; return the original texts so they can be restored."""
+    originals: dict[Path, str] = {}
+    texts: dict[Path, str] = {}
+    for relative, anchor, replacement in [(MODEL, SCAN_ANCHOR, SCAN), *edits]:
+        path = crate / relative
+        if path not in texts:
+            originals[path] = texts[path] = path.read_text(encoding="utf-8")
+        found = texts[path].count(anchor)
+        if found != 1:
+            raise ValueError(f"anchor found {found} times in {relative}: {anchor!r}")
+        texts[path] = texts[path].replace(anchor, replacement)
+    for path, text in texts.items():
+        path.write_text(text, encoding="utf-8")
+    return originals
+
+
+def run_tests(crate: Path, toolchain: str | None) -> tuple[int, str]:
+    argv = ["cargo"]
+    if toolchain:
+        argv.append(f"+{toolchain}")
+    argv += ["test", "--offline", "--release", "--no-fail-fast",
+             "--features", "fast-model",
+             "--manifest-path", str(crate / "Cargo.toml"),
+             "--target-dir", str(crate.parent / "target")]
+    for test in TESTS:
+        argv += ["--test", test]
+    try:
+        done = subprocess.run(argv, cwd=crate, capture_output=True, text=True,
+                              timeout=600, check=False)
+    except subprocess.TimeoutExpired:
+        # A mutant that hangs the tests is noticed, but it is not evidence of
+        # a named failing test.
+        return -1, "timed out"
+    return done.returncode, done.stdout + done.stderr
+
+
+def failed_tests(output: str) -> list[str]:
+    return sorted(set(re.findall(r"^test (\S+) \.\.\. FAILED$", output, re.MULTILINE)))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--only", help="run one mutant by name")
+    parser.add_argument("--toolchain", help="a rustup toolchain, e.g. 1.100.0")
+    parser.add_argument("--scratch-parent", help="where to make the scratch copy")
+    args = parser.parse_args()
+    if not args.check:
+        parser.error("--check is required")
+    chosen = [m for m in MUTANTS if args.only in (None, m[0])]
+    if not chosen:
+        parser.error(f"no mutant named {args.only}")
+
+    rust_root = Path(__file__).resolve().parents[1] / "packages" / "rust"
+    with tempfile.TemporaryDirectory(prefix="board-vm-fast-mutants-",
+                                     dir=args.scratch_parent) as name:
+        crate = copy_crates(rust_root, Path(name).resolve(strict=True))
+        code, output = run_tests(crate, args.toolchain)
+        if code != 0:
+            print(output[-4000:])
+            print("the unmutated copy does not pass", file=sys.stderr)
+            return 1
+        survivors = []
+        for mutant, description, edits in chosen:
+            originals = apply(crate, edits)
+            try:
+                code, output = run_tests(crate, args.toolchain)
+            finally:
+                for path, text in originals.items():
+                    path.write_text(text, encoding="utf-8")
+            failures = failed_tests(output)
+            if code > 0 and failures:
+                print(f"CAUGHT   {mutant}: {description}; "
+                      f"{len(failures)} failed, e.g. {failures[0]}")
+            else:
+                survivors.append(mutant)
+                print(f"SURVIVED {mutant}: {description} (exit {code})")
+                print(output[-3000:])
+            sys.stdout.flush()
+    if survivors:
+        print(f"survivors: {', '.join(survivors)}", file=sys.stderr)
+        return 1
+    print(f"all {len(chosen)} mutants caught")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -611,6 +611,50 @@ fn a_copied_literal_survives_its_slot_being_reused() {
     must_agree(&bytes);
 }
 
+/// Where paths join, a value may be of either integer width. The image tags
+/// it with one of them, so no capability may behave differently for the two.
+#[test]
+fn a_bridged_argument_of_either_width_behaves_the_same() {
+    let bytes = module_of(0, |asm| {
+        repeat(asm, 5, 2, two_types_in_local_0);
+        asm.op(Op::LocalGet(0));
+        observe_int(asm);
+        asm.op(Op::PushU8(1));
+        observe_int(asm);
+    });
+    must_agree(&bytes);
+}
+
+/// A shuffle of two values computed at run time moves both, not only what the
+/// translator believes about them.
+#[test]
+fn computed_values_are_really_exchanged_and_copied() {
+    let computed = |asm: &mut Assembler, n: u8| {
+        ops(asm, &[Op::LocalGet(5), Op::PushU8(n), Op::AddU32]);
+    };
+    let bytes = looped(|asm| {
+        computed(asm, 10);
+        computed(asm, 20);
+        asm.op(Op::Swap);
+        observe_int(asm);
+        observe_int(asm);
+        computed(asm, 30);
+        asm.op(Op::Dup);
+        computed(asm, 40);
+        asm.op(Op::Swap);
+        observe_int(asm);
+        observe_int(asm);
+        observe_int(asm);
+        computed(asm, 50);
+        computed(asm, 60);
+        asm.op(Op::Over);
+        observe_int(asm);
+        observe_int(asm);
+        observe_int(asm);
+    });
+    must_agree(&bytes);
+}
+
 // ---------------------------------------------------------------------------
 // Handles
 // ---------------------------------------------------------------------------
@@ -1215,6 +1259,8 @@ fn a_cache_with_no_end_stops_at_the_guard() {
         op::word(op::COUNT, 255, 0, 0),
         op::word(op::BINARY_REG, 0, 1, 2),
         op::word(op::JMP, 0, 0, 0),
+        // Backward and counting nothing: the loop's own trap.
+        op::word(op::JMP, 0, 0, 0xFF),
     ] {
         let mut words = vec![fill; WORDS];
         words[WORDS - 1] = u32::from(op::TRAP);
@@ -1224,6 +1270,36 @@ fn a_cache_with_no_end_stops_at_the_guard() {
         assert_eq!(error.kind, RuntimeErrorKind::BoardFault);
         assert_ne!(error.ip, 0);
     }
+}
+
+/// A run starts from a zeroed frame, so even an image the check never saw
+/// cannot read what the last run computed.
+#[test]
+fn a_run_cannot_read_the_last_runs_frame() {
+    let first = looped(|asm| ops(asm, &[Op::PushU32(0xC0FFEE), Op::LocalSet(0)]));
+    let module = parse(&first);
+    let mut words = vec![0; WORDS];
+    let mut board = board_with(&mut words, &first);
+    let mut workspace = Workspace::new();
+    let limit = Slice::instructions(1000);
+    board
+        .run(&mut vm(), &module, &mut workspace, limit, RunEnd::FOREGROUND)
+        .unwrap()
+        .unwrap();
+    // RETURN slot 0 as a u32.
+    let read = [op::word(op::RETURN, 0, 1, 0), 4, 0, 0, 0, 0, 0, 0];
+    board.load_unchecked(&read, a_key(), an_info());
+    let report = board
+        .run(
+            &mut vm(),
+            &module,
+            &mut workspace,
+            Slice::instructions(1000),
+            RunEnd::FOREGROUND,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.return_value, board_vm_runtime::Value::U32(0));
 }
 
 /// The capability an event needs, so containment can be judged from outside.
