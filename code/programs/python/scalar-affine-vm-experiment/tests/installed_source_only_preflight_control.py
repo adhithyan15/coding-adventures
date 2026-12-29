@@ -266,7 +266,7 @@ def make_controls(
 
         def test_default_plan_test_source_digests_reuse_selected_bindings(self):
             with tempfile.TemporaryDirectory(
-                dir="/dev/shm", prefix="nn59-source-only-113cdb1f-"
+                dir="/dev/shm", prefix="nn59-plan-sources-2cdd7420-"
             ) as temporary:
                 root = Path(temporary)
                 inputs = tuple(
