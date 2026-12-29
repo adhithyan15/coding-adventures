@@ -363,6 +363,9 @@ export function buildPackageJson(opts: GeneratorOptions): string {
   };
   if (grammars) contributes.grammars = grammars;
   if (debuggers) contributes.debuggers = debuggers;
+  // Without contributes.breakpoints VS Code ignores gutter clicks in the
+  // language's files, so a debugger could never be given a breakpoint.
+  if (hasDap) contributes.breakpoints = [{ language: id }];
   contributes.configuration = {
     title: opts.languageName,
     properties: configurationProperties,
@@ -446,7 +449,16 @@ export function buildExtensionTs(opts: GeneratorOptions): string {
   }
   lines.push("");
   lines.push("export async function activate(context: vscode.ExtensionContext): Promise<void> {");
-  if (hasLsp) {
+  if (hasLsp && hasDap) {
+    // Do not wait for the language server: a missing or slow binary must not
+    // keep the debugger from being registered.  languageName and lspBinary are
+    // safe to embed here (see validateOptions).
+    lines.push(`  // LSP is optional: if ${opts.lspBinary} isn't on PATH (e.g. not yet built),`);
+    lines.push("  // log the error and continue.  DAP debugging works without the language server.");
+    lines.push("  startLanguageClient(context).catch((err: unknown) => {");
+    lines.push(`    console.warn(\`${opts.languageName}: language server failed to start: \${err}\`);`);
+    lines.push("  });");
+  } else if (hasLsp) {
     lines.push("  await startLanguageClient(context);");
   }
   if (hasDap) {
@@ -741,6 +753,8 @@ function buildTsconfig(): string {
       rootDir: "./src",
     },
     include: ["src/**/*"],
+    // Tests placed beside the sources must not ship in the extension.
+    exclude: ["src/**/*.test.ts", "src/**/*.spec.ts"],
   };
   return stableJson(tsconfig);
 }

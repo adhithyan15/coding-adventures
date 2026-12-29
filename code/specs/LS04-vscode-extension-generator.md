@@ -208,6 +208,7 @@ Fields are described in `code/packages/rust/grammar-tools/src/dump_spec.rs`.
     }],
     "grammars": [/* iff keywords */],
     "debuggers": [/* iff DAP */],
+    "breakpoints": [{ "language": "<language-id>" }],   // iff DAP
     "configuration": {
       "title": "<language-name>",
       "properties": {
@@ -244,6 +245,7 @@ let lspDispose: () => Promise<void> | undefined;
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   // LSP block — emitted iff --lsp-binary was provided.
   const { startLanguageClient } = await import("./lsp");
+  // (Not awaited when DAP is wired too: see Test Strategy.)
   lspDispose = await startLanguageClient(ctx);
 
   // DAP block — emitted iff --dap-binary was provided.
@@ -306,8 +308,18 @@ The generator MUST NOT:
 
 The generated extension is independently exercised in the demo:
 `code/packages/typescript/twig-vscode/` is created by running the
-generator with Twig's parameters; its `BUILD` runs `tsc -p .` against
-the emitted source.
+generator with Twig's parameters.  The repository adds its own `BUILD`,
+tests and bundling to that copy, and owns those (`BUILD`, `BUILD_windows`,
+`.gitignore`, `CHANGELOG.md`, and `package.json`'s `main`, `scripts` and
+`devDependencies`).  Every other generated file must match the generator's
+output: the generator's `twig-vscode-drift.test.ts` checks it, from
+`twig-vscode/twig.spec.json`, which a `twig-parser` test holds to
+`twig-spec-dump`.
+
+Two behaviours of the output are required: an extension with a debugger
+declares `contributes.breakpoints` for its language, and an extension with
+both capabilities registers the debugger without waiting for the language
+server to start.
 
 ## Future Work (Not in Scope)
 

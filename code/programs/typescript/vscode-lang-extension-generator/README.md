@@ -181,6 +181,16 @@ anywhere in the output.
 
 Coverage: ~98%.
 
+## The tracked twig-vscode copy
+
+`code/packages/typescript/twig-vscode` is checked in.
+`tests/twig-vscode-drift.test.ts` fails when a file this generator owns there
+differs from its output.  `BUILD`, `BUILD_windows`, `.gitignore`,
+`CHANGELOG.md`, the tests, and the `main`, `scripts` and `devDependencies` keys
+of `package.json` are maintained by hand.  The language metadata comes from
+`twig-vscode/twig.spec.json`, which `twig-parser`'s tests hold to
+`twig-spec-dump`.
+
 ## Spec
 
 `code/specs/LS04-vscode-extension-generator.md`.

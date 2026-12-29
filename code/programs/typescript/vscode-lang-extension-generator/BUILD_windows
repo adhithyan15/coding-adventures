@@ -1,3 +1,6 @@
+# tests/twig-vscode-drift.test.ts reads the tracked twig-vscode copy, so a
+# change there has to run these tests too.
+# build-tool: deps=typescript/twig-vscode
 npm ci --silent --prefix ..\..\..\packages\typescript\directed-graph
 npm ci --silent --prefix ..\..\..\packages\typescript\state-machine
 npm ci --silent --prefix ..\..\..\packages\typescript\cli-builder
