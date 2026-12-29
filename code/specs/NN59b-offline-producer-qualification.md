@@ -978,10 +978,11 @@ no plan/capture through existing owned cleanup.
 ### Installed plan run-root binding before handoff
 
 After the existing argv, command-row identity, and completed-plan byte bounds,
-check the constructed command arguments against the same pure root expression
-used by installed command consumption: `installed.log_root + "/runs"`. The first
-four command rows must carry that value at their constructed `--run-root` value
-position (accounting for the extra checkpoint module prefix); the infer row's
+check constructed arguments against a shared pure `_installed_run_root(binding)`
+expression equal to `installed.log_root + "/runs"`. Share fixed-position checks
+through `_installed_run_root_bindings(rows, root)`. The first four command rows
+must carry that value at their constructed `--run-root` value position
+(accounting for the extra checkpoint module prefix); the infer row's
 `--bundle-root` and `--input-file` values must use that root with the existing
 `/full-run` and `/full-run/inference-input.json` suffixes. This compares only
 the fixed constructed positions, adds no path access or normalization, and
