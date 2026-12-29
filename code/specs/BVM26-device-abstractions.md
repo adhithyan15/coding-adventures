@@ -738,9 +738,14 @@ release operations as well as writes. No firmware image links these crates.
   counts only writes long enough to take it.
 - A fault the part or pin cannot act out is refused when the plan is handed
   over, and `took_effect` reports how often each rule changed something.
-- A reset, unplug or power blink inside a transaction fails it and fills the
-  read buffer with 0xFF. **This may be louder than hardware**: a controller
-  reading a part that vanished can see 0xFF with no error. H1 should find out.
+- A part that goes away inside a transaction (unplug or power blink) looks as
+  it does to a real controller: `AddressNack` during an address byte,
+  `DataNack` during a written byte, and during a read **success with 0xFF**
+  for that byte and the rest. So a library or driver must validate data itself
+  (chip id re-check, plausibility, all-0xFF detection); the bus will not tell
+  it. A write-then-read has a second address byte after the repeated start.
+  A board reset inside a transaction is a `BoardReset`. H1 should confirm the
+  read-phase behaviour on real controllers.
 - A stuck bus is the error `NoResponse`, which a virtual board must turn into
   silence. It stays stuck until bus recovery or an explicit clear.
 - A forced BME280 measurement takes the data sheet's maximum time.

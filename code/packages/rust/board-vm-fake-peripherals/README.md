@@ -71,11 +71,31 @@ assert_eq!(bus.took_effect(1, 0x76, 0), 1); // rule 0 changed something once
 `pin_took_effect` is the same for a pin. A NACK rule overtaken by a stuck bus
 or a board reset on the same transaction counts zero.
 
-A scheduled board reset, an unplug or a power blink that falls **inside** a
-transaction fails it (`BoardReset`, `AddressNack`, `DataNack` or `ReadNack`),
-and the read buffer is filled with 0xFF. A real controller reading a part that
-vanished may see 0xFF and no error at all; the fake is louder on purpose, and
-a driver must not rely on getting the error.
+### A part that goes away in the middle
+
+An unplug or power blink inside a transaction looks the way it does to a real
+controller, which only finds out when it waits for an acknowledge:
+
+| Gone during | The board sees |
+| --- | --- |
+| an address byte (also the one after a repeated start) | `AddressNack` |
+| a written byte | `DataNack` |
+| a byte being read | **success**; that byte and the rest are 0xFF |
+
+**So a driver must check its data. The bus will not tell it.** Re-read the
+chip id after a suspicious sample, reject values the part cannot produce or
+the world is unlikely to (BME280 compensation of all-ones raw words is not a
+reading), and treat an all-0xFF burst as a missing part. A blink also resets
+the part's configuration, which only a read-back shows.
+
+A test sees what the board cannot with `i2c_events()` (which byte the part
+left at) and `timed_took_effect(bus, address, TimedFault::Unplug)`.
+
+A scheduled **board** reset inside a transaction is `BoardReset`, and every
+failed transaction leaves its read buffer filled with 0xFF.
+
+Parts are reached by type (`bme280_mut`, `registers_mut` and so on), so one
+cannot be swapped for a kind its fault plan was not checked against.
 
 A stuck bus returns `BusError::NoResponse`. That is not a timeout: a virtual
 board must send **no reply**, as a board without a bus timeout would.

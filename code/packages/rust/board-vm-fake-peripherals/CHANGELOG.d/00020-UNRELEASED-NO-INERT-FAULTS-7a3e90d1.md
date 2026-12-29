@@ -4,8 +4,13 @@
   `took_effect` / `pin_took_effect` count what each rule changed. `connect`
   and `set_pin_faults` now return `AttachError`.
 - `StuckBus` and `BoardReset` apply even when a NACK rule fires too.
-- A reset, unplug or power blink inside a transaction fails it; new
-  `BusError::ReadNack`, and a failed transaction's read buffer is 0xFF.
+- A part unplugged or power-blinked inside a transaction gives `AddressNack`
+  or `DataNack` while it owes an acknowledge, and **success with 0xFF** while
+  it is being read; `i2c_events` and `timed_took_effect` let a test see it. A
+  write-then-read clocks the second address byte. A board reset gives
+  `BoardReset`; a failed transaction's read buffer is 0xFF.
+- `part_mut` is replaced by accessors by concrete type, so a part cannot be
+  swapped past the fault check.
 - `pin_events` and `dropped_events` take `&mut self` and run a due reset.
 - Clock arithmetic saturates; an empty replay and `h4`/`h5` outside 12 bits
   are refused; `BUILD` says when coverage is not measured.

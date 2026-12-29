@@ -25,6 +25,10 @@
 //! | `WrongChipId` / `OutOfRange` / `BlankCalibration` / `NeverReady` | wrong data | the same bytes |
 //! | `PowerCycle` | success, but configuration is gone | reset, then the transaction |
 //! | `BoardReset` | the board restarts mid-transaction | nothing |
+//!
+//! The two timed events (unplug and power blink) can fall in the middle of a
+//! transaction; [`crate::FakeBus`] describes what the controller sees then,
+//! which during a read is nothing at all.
 
 /// Which transactions a rule counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
