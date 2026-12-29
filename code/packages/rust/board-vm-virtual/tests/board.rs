@@ -400,8 +400,16 @@ fn a_reset_during_a_poll_ends_the_background_run() {
     let due = uno.clock.now_us() + 150_000;
     uno.board.bus().schedule_board_reset(due);
     for _ in 0..40 {
-        uno.board.poll(1).unwrap();
+        let report = uno.board.poll(1).unwrap().report.unwrap();
+        // The slice the reset lands in, and all after it, report nothing:
+        // there is no board left to have run them.
+        if uno.clock.now_us() >= due {
+            assert_eq!(report, None);
+        } else {
+            assert_eq!(report.unwrap().status, RunStatus::Running);
+        }
     }
+    assert!(uno.clock.now_us() >= due);
     assert_eq!(uno.board.poll(1).unwrap().report.unwrap(), None);
     assert_eq!(drive(&mut uno, 13), PinDrive::Undriven);
     // A reset that came due between polls is seen by the next one.

@@ -398,6 +398,7 @@ mod tests {
     //! The backend calls no built-in module reaches.
     use super::*;
     use board_vm_fake_peripherals::{FaultKind, FaultPlan, FaultRule, Input, Selector};
+    use board_vm_runtime::BoardHal;
 
     fn backend() -> Backend {
         Backend::new(SharedClock::default(), BusConfig::default(), 16)
@@ -467,5 +468,52 @@ mod tests {
             UnoR4Backend::write_gpio(&mut uno, 13, Level::High),
             Err(HalError::BoardFault)
         );
+    }
+
+    #[test]
+    fn after_a_restart_the_old_run_touches_nothing_and_time_is_from_boot() {
+        let mut uno = backend();
+        uno.world.clock.elapse_us(9_000);
+        assert_eq!(UnoR4Backend::now_ms(&uno), 9);
+        uno.bus().reset_board();
+        assert_eq!(UnoR4Backend::now_ms(&uno), 0);
+        assert_eq!(uno.alive(), Err(HalError::BoardFault));
+        assert_eq!(
+            UnoR4Backend::write_gpio(&mut uno, 13, Level::High),
+            Err(HalError::BoardFault)
+        );
+        assert_eq!(uno.bus().drive(13), PinDrive::Undriven);
+    }
+
+    #[test]
+    fn an_adc_read_lets_go_of_the_pin() {
+        let mut uno = backend();
+        uno.write_pwm(3, 100).unwrap();
+        uno.read_adc(3).unwrap();
+        assert_eq!(uno.bus().drive(3), PinDrive::Undriven);
+    }
+
+    /// An input with no pull is noise; a pull is not.
+    #[test]
+    fn a_pull_holds_an_open_input() {
+        let mut esp = backend();
+        for (mode, level) in [
+            (GpioMode::InputPullup, Level::High),
+            (GpioMode::InputPulldown, Level::Low),
+        ] {
+            board_vm_esp32::Esp32Backend::configure_gpio(&mut esp, 4, mode).unwrap();
+            for _ in 0..16 {
+                assert_eq!(
+                    board_vm_esp32::Esp32Backend::read_gpio(&mut esp, 4),
+                    Ok(level)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_uno_offers_no_led_matrix() {
+        let board = board_vm_uno_r4::UnoR4Board::wifi(backend());
+        assert!(!board.capabilities().led_matrix);
     }
 }
