@@ -296,7 +296,7 @@ category:action:target
 | `audio` | `write` | `default`, a device label, or `*` | `audio:write:default` |
 | `clipboard` | `read`, `write` | `default` | `clipboard:write:default` |
 | `gpu` | `exec` | `default`, an adapter label, or `*` | `gpu:exec:default` |
-| `serial` | `read`, `write` | Port path or label; `fs`-style globs | `serial:read:/dev/ttyUSB*` |
+| `serial` | `read`, `write` | A label, `COM<n>`, or a `/dev/` path or restricted glob (see Serial targets) | `serial:read:/dev/ttyUSB*` |
 | `bluetooth` | `list`, `connect` | `service:<uuid>`, a peripheral label, or `*` | `bluetooth:connect:service:0000180d-0000-1000-8000-00805f9b34fb` |
 | `hid` | `list`, `connect` | `vid:pid`, `usage:<page>:<id>`, or `*` | `hid:connect:1050:0407` |
 | `notification` | `write` | `default` | `notification:write:default` |
@@ -385,7 +385,9 @@ may appear only as `*` inside the final segment, after a literal prefix of
 `tty` or `cu.` plus at least one character. `**`, `.` or `..` segments and `\\.\` forms
 are rejected. The backend MUST resolve symlinks, match the RESOLVED path, and
 refuse anything that is not a serial character device. A path or glob never
-covers a label, and a label never covers a path.
+covers a label, and a label never covers a path. In a glob, `*` matches zero or
+more characters other than `/`; the requested path is always literal. `COM<n>`
+means `COM[1-9][0-9]*`.
 
 | Serial target | Verdict |
 |---------------|---------|
@@ -471,7 +473,10 @@ changes that store and is declared as `fs:write`.
 The form is as closed as the device grammars. `<name>` matches
 `[A-Za-z0-9._-]+`, with no globs. `web-storage:` targets match only by exact
 string. No other fs target, including `*` and `**`, covers one. Only `read` and
-`write` are valid with this form. Path providers MUST refuse it. These rules are
+`write` are valid with this form. Every validator MUST reject the whole
+manifest if an `fs` target starting with `web-storage:` does not match this
+form, including a glob or an action other than `read` or `write`. Path
+providers MUST refuse it. These rules are
 enforced from S2; until then they are unenforced (see the coverage gaps under
 Layer 4).
 
@@ -1022,6 +1027,7 @@ How to read the table:
   access as the dotted form. A computed member name, context type or command on
   `navigator`, `window`, `globalThis`, `getContext` or `execCommand`, or a host
   object that escapes the analyzed code, is **UNRESOLVED**, never a clean pass.
+  Computed access on `document[x]` and `self.navigator` is treated the same way.
 - An analyzer establishes the pair, not the device. Which target is reached is
   decided, and checked, at the application binding.
 - A module name computed at run time is **unresolved**. It is never a clean
@@ -1063,6 +1069,10 @@ program names to their semantic pair, in addition to `proc:exec`:
 - Until S2 the device target grammar and the `web-storage:` rules are
   unenforced, and the existing path matchers would apply their own, wider,
   meaning to these strings.
+- A helper named at run time or inside a shell string (for example
+  `sh -c "pbcopy"`, or a name held in a struct field as in `vault-pm-cli-host`)
+  is not mapped. A computed program name is UNRESOLVED for device pairs, and a
+  path-qualified name is matched by its basename.
 - No analyzer is yet required to flag `localStorage` or IndexedDB, so
   `web-storage:` declarations are checked by review only.
 
@@ -1500,9 +1510,9 @@ another layer silently drops.
 |-------|---------|
 | S1 | This specification. The code is unchanged: schemas hold 25 pairs, and the TypeScript and Python analyzer loaders check none. |
 | S2 | One change: the schema, the fixture, every validator, generator and matcher move to 36 pairs together, with the target grammars and `web-storage:` rules enforced. `1050:*` and `service:*` are negative tests. |
-| S3 | The analyzer escape tables above, with their negative controls. |
+| S3 | The analyzer escape tables above, with their negative controls. Starts report-only. |
 | S4 | The first declarations: the audio packages. |
-| S5 | The existing serial, GPU, HID, Bluetooth, clipboard and notification users declare; the S3 rules become blocking. |
+| S5 | The existing serial, GPU, HID, Bluetooth, clipboard and notification users declare; S3 becomes blocking. |
 
 **S2** also closes drift that predates this amendment:
 
@@ -1516,8 +1526,8 @@ another layer silently drops.
 Other specifications that quote the 25-pair count (D21, OCAML06, VER08c and
 `capability-cage-rust`) are updated in the same change.
 
-**S3** lands back to back with S4, or starts report-only. It includes the
-helper-program mapping. A report-only finding is shown as **not passed**, never
+**S3** starts report-only, back to back with S4, and becomes blocking when S5
+lands. It includes the helper-program mapping. A report-only finding is shown as **not passed**, never
 as a pass, and report-only mode ends when S5 lands.
 
 **S4** declares `audio:write:default` in `rust/audio-device-coreaudio` (together
@@ -1528,7 +1538,8 @@ new or changed non-empty profiles, so S4 needs the Layer 5 hardware-key
 approval.
 
 **S5** declares the existing serial, GPU, HID, Bluetooth, clipboard and
-notification users, then makes the S3 rules blocking. One is
+notification users, then makes the S3 rules blocking, which ends report-only
+mode. One is
 `rust/vault-pm-cli-host` (`src/clipboard.rs`), which reaches the clipboard
 through helper programs: it declares `clipboard:read:default` and
 `clipboard:write:default` alongside its `proc:exec` entries. The same Layer 5
