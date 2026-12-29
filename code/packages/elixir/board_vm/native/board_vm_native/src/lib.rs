@@ -322,9 +322,13 @@ macro_rules! func {
     };
 }
 
+/// The size of the table, which the entry below reports from the same number:
+/// a function the count leaves out is silently `:not_loaded`.
+const FUNC_COUNT: usize = 21;
+
 /// `ErlNifFunc` holds raw pointers, so a static array of them needs a
 /// wrapper that promises it is never mutated.
-struct Funcs([ErlNifFunc; 21]);
+struct Funcs([ErlNifFunc; FUNC_COUNT]);
 unsafe impl Sync for Funcs {}
 
 static FUNCS: Funcs = Funcs([
@@ -365,7 +369,7 @@ static ENTRY: EntryHolder = EntryHolder(ErlNifEntry {
     major: ERL_NIF_MAJOR_VERSION,
     minor: ERL_NIF_MINOR_VERSION,
     name: c"Elixir.CodingAdventures.BoardVm.Native".as_ptr(),
-    num_of_funcs: 20,
+    num_of_funcs: FUNC_COUNT as _,
     funcs: FUNCS.0.as_ptr(),
     load: Some(load),
     reload: None,
