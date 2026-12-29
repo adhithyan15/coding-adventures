@@ -506,6 +506,11 @@ fn refusal(source: &str, options: &ExactLiteralOptions) -> safex_pomsky::Diagnos
         compile_exact_literal(source, options),
         Err(ExactLiteralCompileError::Frontend(ref other)) if *other == error
     ));
+    assert!(error.to_string().starts_with(error.code));
+    assert_eq!(
+        ExactLiteralCompileError::Frontend(error.clone()).to_string(),
+        error.to_string()
+    );
     error
 }
 

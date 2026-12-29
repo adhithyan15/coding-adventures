@@ -233,7 +233,19 @@ fn parse_with_storage(
         // Trivia eligibility is guaranteed by the sole fixed SPACE skip rule.
         // The shared coordinator validates exact partition ranges; do not rescan
         // trivia bytes here and charge only one visit for an unpriced byte walk.
+        #[cfg(test)]
+        let r = if storage.fault() == Fault::BadRange {
+            r.start + 1..r.end + 1
+        } else {
+            r
+        };
         if let LexicalPieceKind::Token(i) | LexicalPieceKind::Eof(i) = piece.kind {
+            #[cfg(test)]
+            let i = if storage.fault() == Fault::BadOrdinal {
+                i + 1
+            } else {
+                i
+            };
             if i != seen || i >= 5 {
                 return Err(broken());
             }
@@ -319,6 +331,20 @@ fn parse_with_storage(
             span.clone(),
         )
     })?;
+    #[cfg(test)]
+    let tree = {
+        let mut tree = tree;
+        match (storage.fault(), tree.children.get_mut(1)) {
+            (Fault::DroppedSuffix, _) => {
+                tree.children.pop();
+            }
+            (Fault::ReorderedSuffix, Some(ASTNodeOrToken::Node(suffix))) => {
+                suffix.children.swap(0, 2);
+            }
+            _ => {}
+        }
+        tree
+    };
     let mut visits = l.max_cst_visits.min(1024);
     charge(&mut visits, 1, span.clone())?;
     if tree.rule_name != "source" || tree.children.len() != 2 {
@@ -435,12 +461,31 @@ fn parse_with_storage(
 // A private pure ownership boundary, not a public allocator provider or host
 // capability. Tests own refusing collaborators; no global allocator is patched.
 trait CandidateStorage {
+    #[cfg(test)]
+    fn fault(&self) -> Fault {
+        Fault::Sound
+    }
     /// Room for one more decoded byte, asked for only after it is admitted.
     fn decoded(&mut self, value: &mut String) -> Result<(), ()>;
     fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()>;
     fn text(&mut self, value: &mut String, count: usize) -> Result<(), ()>;
 }
 struct FallibleStorage;
+/// Owned negative controls, absent from shipping builds. Each one models a
+/// stage that returns inconsistent data or a lowering that changes meaning.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fault {
+    Sound,
+    BadOrdinal,
+    BadRange,
+    DroppedSuffix,
+    ReorderedSuffix,
+    RepeatLastScalar,
+    WrongUpperBound,
+    ErasedRepeat,
+    BadChild,
+}
 impl CandidateStorage for FallibleStorage {
     fn decoded(&mut self, value: &mut String) -> Result<(), ()> {
         value.try_reserve(1).map_err(|_| ())
@@ -523,6 +568,10 @@ fn translate_with_storage(
                 lazy: false,
             },
         });
+        #[cfg(test)]
+        let root = faulted(&mut nodes, storage.fault());
+        #[cfg(not(test))]
+        let root = NodeId(1);
         let extent = match options.scope {
             Scope::WholeText => Extent::WholeText,
             Scope::AtStart => Extent::AtStart,
@@ -539,7 +588,7 @@ fn translate_with_storage(
                     ..Policies::default()
                 },
                 nodes,
-                root: NodeId(1),
+                root,
             },
             profile: EXACT_LITERAL_PROFILE,
             scope: options.scope,
@@ -557,13 +606,64 @@ pub fn compile_exact_literal(
     source: &str,
     options: &ExactLiteralOptions,
 ) -> Result<ExactLiteralPattern, ExactLiteralCompileError> {
-    let translation = translate_exact_literal(source, options)?;
+    compile_with_storage(source, options, &mut FallibleStorage)
+}
+fn compile_with_storage(
+    source: &str,
+    options: &ExactLiteralOptions,
+    storage: &mut impl CandidateStorage,
+) -> Result<ExactLiteralPattern, ExactLiteralCompileError> {
+    let translation = translate_with_storage(source, options, storage)?;
     let checked = CheckedPattern::compile(&translation.pattern, options.vm)
         .map_err(ExactLiteralCompileError::Core)?;
     Ok(ExactLiteralPattern {
         checked,
         translation,
     })
+}
+
+/// Rewrite the finished two-node candidate the way a wrong lowering would.
+#[cfg(test)]
+fn faulted(nodes: &mut Vec<Node>, fault: Fault) -> NodeId {
+    match fault {
+        Fault::RepeatLastScalar => {
+            let NodeKind::Literal { text, .. } = &mut nodes[0].kind else {
+                unreachable!("the first node is the literal")
+            };
+            let last = text.pop().expect("nonempty body").to_string();
+            let head = nodes[0].clone();
+            let mut tail = head.clone();
+            tail.kind = NodeKind::Literal {
+                text: last,
+                case: CaseMode::Exact,
+            };
+            let mut repeat = nodes.pop().expect("repeat node");
+            if let NodeKind::Repeat { child, .. } = &mut repeat.kind {
+                *child = NodeId(1);
+            }
+            let mut sequence = repeat.clone();
+            sequence.kind = NodeKind::Seq(vec![NodeId(0), NodeId(2)]);
+            nodes.extend([tail, repeat, sequence]);
+            NodeId(3)
+        }
+        Fault::WrongUpperBound => {
+            if let NodeKind::Repeat { max: Some(max), .. } = &mut nodes[1].kind {
+                *max += 1;
+            }
+            NodeId(1)
+        }
+        Fault::ErasedRepeat => {
+            nodes.pop();
+            NodeId(0)
+        }
+        Fault::BadChild => {
+            if let NodeKind::Repeat { child, .. } = &mut nodes[1].kind {
+                *child = NodeId(7);
+            }
+            NodeId(1)
+        }
+        _ => NodeId(1),
+    }
 }
 
 #[cfg(test)]
@@ -577,6 +677,75 @@ mod storage_tests {
         decoded: usize,
         refuse_decoded: bool,
     }
+    struct Faulty(Fault);
+    impl CandidateStorage for Faulty {
+        fn fault(&self) -> Fault {
+            self.0
+        }
+        fn decoded(&mut self, value: &mut String) -> Result<(), ()> {
+            FallibleStorage.decoded(value)
+        }
+        fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()> {
+            FallibleStorage.nodes(value, count)
+        }
+        fn text(&mut self, value: &mut String, count: usize) -> Result<(), ()> {
+            FallibleStorage.text(value, count)
+        }
+    }
+
+    #[test]
+    fn inconsistent_stage_outputs_fail_closed() {
+        for fault in [
+            Fault::BadOrdinal,
+            Fault::BadRange,
+            Fault::DroppedSuffix,
+            Fault::ReorderedSuffix,
+        ] {
+            let error = parse_with_storage(
+                "'ab'{2}",
+                &ExactLiteralOptions::default(),
+                &mut Faulty(fault),
+            )
+            .unwrap_err();
+            assert_eq!(error.category, Category::CoreRefusal, "{fault:?}");
+        }
+    }
+
+    #[test]
+    fn wrong_binding_bounds_and_simplification_change_observable_matches() {
+        let options = ExactLiteralOptions::default();
+        let find = |fault, text| {
+            compile_with_storage("'ab'{2}", &options, &mut Faulty(fault))
+                .unwrap()
+                .find(text)
+                .unwrap()
+        };
+        assert_eq!(find(Fault::Sound, "abab"), Some(0..4));
+        for (fault, witness) in [
+            (Fault::RepeatLastScalar, "abab"),
+            (Fault::WrongUpperBound, "ababab"),
+            (Fault::ErasedRepeat, "ab"),
+        ] {
+            assert_ne!(
+                find(Fault::Sound, witness),
+                find(fault, witness),
+                "{fault:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_malformed_candidate_cannot_bypass_checked_construction() {
+        let error = compile_with_storage(
+            "'ab'{2}",
+            &ExactLiteralOptions::default(),
+            &mut Faulty(Fault::BadChild),
+        )
+        .unwrap_err();
+        assert!(matches!(error, ExactLiteralCompileError::Core(_)));
+        assert!(!error.to_string().is_empty());
+    }
+
     impl CandidateStorage for OwnedStorage {
         fn decoded(&mut self, value: &mut String) -> Result<(), ()> {
             self.decoded += 1;
