@@ -509,6 +509,16 @@ refitting, or scoring. The implementation returns only the ordered model
 outputs and does not claim an actual-source, installed-wheel, or host replay
 qualification.
 
+### Replay the outer artifact envelope once
+
+`replay_artifact` verifies the outer artifact digest and canonical JSON once,
+then completes the existing envelope and checkpoint-triplet validation before
+restoring the selected checkpoint. Share the one validated parsed document
+with replay so the outer bytes are not authenticated and parsed again. Keep
+the standalone checkpoint decode, checkpoint semantics, wire and error
+behavior, and public return shape unchanged. This change adds no authority,
+source, or replay capability.
+
 ## Installed artifact replay command v1
 
 The installed command route is
