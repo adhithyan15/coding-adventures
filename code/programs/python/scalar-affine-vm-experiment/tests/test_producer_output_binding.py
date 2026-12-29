@@ -2054,7 +2054,7 @@ class InstalledPostProbeInputGateTests(unittest.TestCase):
 class InstalledFinalInputHandoffTests(unittest.TestCase):
     """Only synthetic selected inputs and an injected inert owned case are used."""
 
-    def _run_controller(self, drift_during_plan, observed):
+    def _run_controller(self, drift_during_plan, observed, read_failure=False):
         with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-red-ccbade58-") as temporary:
             root = Path(temporary)
             inputs = tuple(root / name for name in ("dataset.jsonl", "run-config.json", "graph.json"))
@@ -2096,7 +2096,9 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
                     "source_revision": profile.source_revision, "source_files": []}).decode()
 
             def source_identities(_context, _paths, _origins):
-                if drift_during_plan:
+                if read_failure:
+                    inputs[1].unlink()
+                elif drift_during_plan:
                     inputs[0].write_bytes(b"dataset!")
                 return ([{"path": "synthetic-source.py", "sha256": "c" * 64}],
                         [{"test_id": "synthetic-test", "path": "synthetic-test.py", "sha256": "d" * 64}])
@@ -2121,6 +2123,13 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
         observed = {}
         with self.assertRaisesRegex(ValueError, "selected inputs changed before installed plan handoff"):
             self._run_controller(True, observed)
+        self.assertEqual(observed["cleanup_calls"], ["setup", "cleanup"])
+        self.assertFalse(observed["owned_root_exists"])
+
+    def test_final_selected_input_read_failure_refuses_and_cleans_once(self):
+        observed = {}
+        with self.assertRaisesRegex(SourceBindingError, "selected file read failed"):
+            self._run_controller(False, observed, read_failure=True)
         self.assertEqual(observed["cleanup_calls"], ["setup", "cleanup"])
         self.assertFalse(observed["owned_root_exists"])
 
