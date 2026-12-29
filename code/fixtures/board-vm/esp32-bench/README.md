@@ -134,6 +134,19 @@ sleep) alike, and leaves what differs between modes: getting from one effect
 to the next. What a hook does after `t_out` (storing its trace record and
 returning) stays in both figures. The ratio table is given for both.
 
+## Against on-board interpreters (BVM21)
+
+`interp/` runs the same workloads under MicroPython
+([`interp/micropython/`](interp/micropython/README.md), all three boards) and
+Espruino ([`interp/espruino/`](interp/espruino/README.md), ESP32 only), with
+the same bench core recording every effect. `interp/sweep_common.py` holds
+what the two sweeps share, and `compare_interp.py` puts them beside a
+board's BVM20 run:
+
+```sh
+python3 compare_interp.py <bvm20-run-dir> <bvm21-run-dir>... [--out table.md]
+```
+
 ## Wire format
 
 Everything the board sends is a chunk ending in one 0x00 byte: either a
