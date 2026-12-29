@@ -1087,6 +1087,11 @@ program names to their semantic pair, in addition to `proc:exec`:
   timer given text), a star import from a process module, a process module used
   as a bare value, spawn options that cannot be read and a file that cannot be
   inspected are all UNRESOLVED.
+- Where an analyzer cannot prove what a value is, the answer is UNRESOLVED:
+  any name in the arguments or options of a `child_process` call, a computed
+  member of that module, any value use of `Function`, `.constructor(text)`, a
+  timer argument that is not provably a function, and a Python process or
+  device module asked for a computed attribute.
 - Evidence text is escaped and cut at about 120 characters, so source cannot
   forge report lines.
 
@@ -1127,6 +1132,8 @@ program names to their semantic pair, in addition to `proc:exec`:
   wrapper script that calls it is not seen.
 - Rust does not follow a dependency renamed in the workspace manifest.
 - `sudo` and other wrappers hide the helper program they run.
+- TypeScript does not follow `setTimeout` or `setInterval` held under another
+  name.
 
 ### Integration with Build System
 

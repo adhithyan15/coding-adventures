@@ -38,6 +38,8 @@ export interface DeviceFinding {
 const MAX_NODES = 250_000;
 const MAX_EVIDENCE = 120;
 const MAX_CHAIN = 256;
+/** Type nodes examined per file before no annotation is believed any more. */
+const MAX_TYPE_CHECKS = 20_000;
 
 type Pairs = readonly string[];
 
@@ -107,6 +109,7 @@ const GPU_CONTEXTS: ReadonlySet<string> = new Set([
   "webgl2",
   "experimental-webgl",
 ]);
+const LOOKUPS: readonly string[] = Object.freeze(["querySelector", "getElementById", "getElementsBy"]);
 const MEDIA_TYPES: ReadonlySet<string> = new Set([
   "HTMLMediaElement",
   "HTMLAudioElement",
@@ -208,6 +211,46 @@ function isText(node: ts.Expression): boolean {
   return false;
 }
 
+/**
+ * Is this expression made of literals alone, and unable to turn on a shell?
+ * Anything read from a name, spread, computed or inherited is not.
+ */
+function isConstant(node: ts.Expression): boolean {
+  const stack: ts.Expression[] = [node];
+  while (stack.length > 0) {
+    const current = unwrap(stack.pop() as ts.Expression);
+    const kind = current.kind;
+    if (isLiteral(current) || ts.isNumericLiteral(current) || kind === ts.SyntaxKind.TrueKeyword ||
+        kind === ts.SyntaxKind.FalseKeyword || kind === ts.SyntaxKind.NullKeyword) {
+      continue;
+    }
+    if (ts.isArrayLiteralExpression(current)) {
+      for (const element of current.elements) stack.push(element);
+      continue;
+    }
+    if (!ts.isObjectLiteralExpression(current)) return false;
+    for (const property of current.properties) {
+      if (!ts.isPropertyAssignment(property)) return false;
+      const key = property.name;
+      if (!ts.isIdentifier(key) && !isLiteral(key) && !ts.isNumericLiteral(key)) return false;
+      if (key.text === "__proto__") return false;
+      if (key.text === "shell" && property.initializer.kind !== ts.SyntaxKind.FalseKeyword) return false;
+      stack.push(property.initializer);
+    }
+  }
+  return true;
+}
+
+/** The name or call at the bottom of `a.b[c].d`. */
+function chainRoot(node: ts.Expression): ts.Expression {
+  let current = unwrap(node);
+  while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current) ||
+      ts.isAwaitExpression(current)) {
+    current = unwrap(current.expression);
+  }
+  return current;
+}
+
 // ── Small syntax helpers ───────────────────────────────────────────────────
 
 function isLiteral(node: ts.Node | undefined): node is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral {
@@ -299,33 +342,76 @@ const PRIMITIVE_TYPES: ReadonlySet<ts.SyntaxKind> = new Set([
 ]);
 
 /**
- * Is a value of this declared type certainly not a `Window` or `Navigator`?
- * Aliases, enums and classes declared in the same file are looked through; an
- * imported or unknown name is a doubt, and a doubt answers no.
+ * Answers "is a value of this declared type certainly not a `Window` or
+ * `Navigator`?" for one file.
+ *
+ * Aliases, enums and classes declared at the top of the same file are looked
+ * through; an imported, merged or unknown name is a doubt, and a doubt answers
+ * no. The declarations are indexed once, verdicts are remembered by name, and
+ * the total work is capped: past the cap no annotation hides anything.
  */
-function clearlyNotHost(type: ts.TypeNode, sourceFile: ts.SourceFile): boolean {
-  const stack: ts.TypeNode[] = [type];
-  for (let steps = 0; stack.length > 0; steps++) {
-    if (steps >= MAX_CHAIN) return false;
-    const current = stack.pop() as ts.TypeNode;
-    if (PRIMITIVE_TYPES.has(current.kind) || ts.isArrayTypeNode(current) || ts.isTupleTypeNode(current)) {
-      continue;
+class TypeVerdicts {
+  private declarations: Map<string, ts.Statement | null> | null = null;
+  private readonly verdicts = new Map<string, boolean>();
+  private budget = MAX_TYPE_CHECKS;
+
+  constructor(private readonly sourceFile: ts.SourceFile) {}
+
+  /** Top-level type names; null for a name declared more than once. */
+  private index(): Map<string, ts.Statement | null> {
+    if (this.declarations === null) {
+      this.declarations = new Map();
+      for (const s of this.sourceFile.statements) {
+        if (!ts.isTypeAliasDeclaration(s) && !ts.isEnumDeclaration(s) && !ts.isClassDeclaration(s) &&
+            !ts.isInterfaceDeclaration(s)) {
+          continue;
+        }
+        const name = s.name?.text;
+        if (name !== undefined) this.declarations.set(name, this.declarations.has(name) ? null : s);
+      }
     }
-    if (ts.isUnionTypeNode(current)) {
-      stack.push(...current.types);
-      continue;
-    }
-    if (!ts.isTypeReferenceNode(current) || !ts.isIdentifier(current.typeName)) return false;
-    const name = current.typeName.text;
-    const local = sourceFile.statements.find(
-      (s) => (ts.isTypeAliasDeclaration(s) || ts.isEnumDeclaration(s) || ts.isClassDeclaration(s)) &&
-        s.name?.text === name,
-    );
-    if (local !== undefined && ts.isTypeAliasDeclaration(local)) stack.push(local.type);
-    else if (local === undefined && !DATA_TYPES.has(name)) return false;
-    else if (local !== undefined && ts.isClassDeclaration(local) && local.heritageClauses) return false;
+    return this.declarations;
   }
-  return true;
+
+  clearlyNotHost(type: ts.TypeNode): boolean {
+    const root = ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName) ? type.typeName.text : null;
+    const visited = new Set<string>();
+    const stack: ts.TypeNode[] = [type];
+    const no = (): boolean => {
+      if (root !== null) this.verdicts.set(root, false);
+      return false;
+    };
+    while (stack.length > 0) {
+      if (this.budget-- <= 0) return false;
+      const current = stack.pop() as ts.TypeNode;
+      if (PRIMITIVE_TYPES.has(current.kind) || ts.isArrayTypeNode(current) || ts.isTupleTypeNode(current)) {
+        continue;
+      }
+      if (ts.isUnionTypeNode(current)) {
+        if (current.types.length > this.budget) return false;
+        for (const member of current.types) stack.push(member);
+        continue;
+      }
+      if (!ts.isTypeReferenceNode(current) || !ts.isIdentifier(current.typeName)) return no();
+      const name = current.typeName.text;
+      const known = this.verdicts.get(name);
+      if (known === false) return no();
+      if (known === true || visited.has(name)) continue;
+      visited.add(name);
+      const local = this.index().get(name);
+      if (local === undefined) {
+        if (!DATA_TYPES.has(name)) return no();
+      } else if (local === null) {
+        return no();
+      } else if (ts.isTypeAliasDeclaration(local)) {
+        stack.push(local.type);
+      } else if (!ts.isEnumDeclaration(local) && !(ts.isClassDeclaration(local) && !local.heritageClauses)) {
+        return no();
+      }
+    }
+    for (const name of visited) this.verdicts.set(name, true);
+    return true;
+  }
 }
 
 /**
@@ -340,24 +426,25 @@ function clearlyNotHost(type: ts.TypeNode, sourceFile: ts.SourceFile): boolean {
 function hides(
   declaration: ts.VariableDeclaration | ts.ParameterDeclaration,
   name: string,
+  types: TypeVerdicts,
   sourceFile: ts.SourceFile,
 ): boolean {
   const type = declaration.type;
   if (name === "window" || name === "navigator") {
-    return ts.isParameter(declaration) && type !== undefined && clearlyNotHost(type, sourceFile);
+    return ts.isParameter(declaration) && type !== undefined && types.clearlyNotHost(type);
   }
   // Whole words only: `WindowType` is not the browser's `Window`.
   return !/\b(Window|Navigator|typeof globalThis)\b/.test(type?.getText(sourceFile) ?? "");
 }
 
 /** The names a scope declares that hide a host global of the same name. */
-function declaredIn(scope: ts.Node, sourceFile: ts.SourceFile): ReadonlySet<string> {
+function declaredIn(scope: ts.Node, types: TypeVerdicts, sourceFile: ts.SourceFile): ReadonlySet<string> {
   const names = new Set<string>();
   const addVariable = (declaration: ts.VariableDeclaration | ts.ParameterDeclaration): void => {
     const bound = new Set<string>();
     bindingNames(declaration.name, bound);
     for (const name of bound) {
-      if (hides(declaration, name, sourceFile)) names.add(name);
+      if (hides(declaration, name, types, sourceFile)) names.add(name);
     }
   };
   if (ts.isFunctionLike(scope)) {
@@ -447,6 +534,50 @@ function patternKeys(pattern: ts.ObjectBindingPattern | ts.ObjectLiteralExpressi
   );
 }
 
+/** Every name a scope declares, with the node that declares it. */
+function scopeDeclarations(scope: ts.Node): ReadonlyMap<string, ts.Node> {
+  const names = new Map<string, ts.Node>();
+  const bind = (declaration: ts.VariableDeclaration | ts.ParameterDeclaration): void => {
+    const bound = new Set<string>();
+    bindingNames(declaration.name, bound);
+    for (const name of bound) names.set(name, declaration);
+  };
+  if (ts.isFunctionLike(scope)) {
+    for (const parameter of scope.parameters) bind(parameter);
+    if (ts.isFunctionExpression(scope) && scope.name !== undefined) names.set(scope.name.text, scope);
+  }
+  if ((ts.isForStatement(scope) || ts.isForOfStatement(scope) || ts.isForInStatement(scope)) &&
+      scope.initializer !== undefined && ts.isVariableDeclarationList(scope.initializer)) {
+    for (const declaration of scope.initializer.declarations) bind(declaration);
+  }
+  if (ts.isCatchClause(scope) && scope.variableDeclaration !== undefined) bind(scope.variableDeclaration);
+  const statements: ts.Statement[] = [];
+  if (ts.isSourceFile(scope) || ts.isBlock(scope) || ts.isModuleBlock(scope) || ts.isCaseClause(scope) ||
+      ts.isDefaultClause(scope)) {
+    for (const statement of scope.statements) statements.push(statement);
+  }
+  if (ts.isCaseBlock(scope)) {
+    for (const clause of scope.clauses) for (const statement of clause.statements) statements.push(statement);
+  }
+  for (const statement of statements) {
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) bind(declaration);
+    } else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) ||
+        ts.isEnumDeclaration(statement)) && statement.name !== undefined) {
+      names.set(statement.name.text, statement);
+    } else if (ts.isImportDeclaration(statement) && statement.importClause !== undefined) {
+      const clause = statement.importClause;
+      if (clause.name !== undefined) names.set(clause.name.text, clause);
+      const bindings = clause.namedBindings;
+      if (bindings !== undefined && ts.isNamespaceImport(bindings)) names.set(bindings.name.text, bindings);
+      if (bindings !== undefined && ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) names.set(element.name.text, element);
+      }
+    }
+  }
+  return names;
+}
+
 // ── The scan ───────────────────────────────────────────────────────────────
 
 /** Where a chain of member accesses has got to. */
@@ -461,15 +592,22 @@ class DeviceScan {
   /** Local names bound to one of its functions. */
   private readonly processFunctions = new Map<string, string>();
   private readonly mediaNames = new Set<string>();
-  /** Names this file shows to be a list or a function. */
-  private readonly shapes = new Map<string, "list" | "function">();
+  /** Local names for `createRequire`, and the loaders it made. */
+  private readonly factories = new Set<string>(["createRequire"]);
+  private readonly loaders = new Set<string>();
+  /** Names assigned after declaration, or declared with `var`. */
+  private readonly mutable = new Set<string>();
+  private readonly declarations = new Map<ts.Node, ReadonlyMap<string, ts.Node>>();
+  private readonly types: TypeVerdicts;
   /** Does this file name child_process anywhere? */
   private usesProcess = false;
 
   constructor(
     private readonly sourceFile: ts.SourceFile,
     private readonly file: string,
-  ) {}
+  ) {
+    this.types = new TypeVerdicts(sourceFile);
+  }
 
   private add(node: ts.Node, capability: string | null, why?: string): void {
     const at = this.sourceFile.getLineAndCharacterOfPosition(node.getStart(this.sourceFile));
@@ -494,7 +632,7 @@ class DeviceScan {
     for (let scope: ts.Node | undefined = node.parent; scope !== undefined; scope = scope.parent) {
       let names = this.scopes.get(scope);
       if (names === undefined) {
-        names = declaredIn(scope, this.sourceFile);
+        names = declaredIn(scope, this.types, this.sourceFile);
         this.scopes.set(scope, names);
       }
       if (names.has(name)) return true;
@@ -535,8 +673,41 @@ class DeviceScan {
       ts.isCallExpression(value) &&
       isProcessSpecifier(value.arguments[0]) &&
       (value.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        value.expression.getText(this.sourceFile) === "require")
+        this.isLoader(value.expression))
     );
+  }
+
+  /** `require`, or a function `createRequire` made. */
+  private isLoader(callee: ts.Expression): boolean {
+    const target = unwrap(callee);
+    if (ts.isCallExpression(target)) return this.factories.has(calleeName(target.expression) ?? "");
+    const name = calleeName(target);
+    return name === "require" || (ts.isIdentifier(target) && this.loaders.has(target.text));
+  }
+
+  /** Learn the loaders and reassigned names before anything relies on them. */
+  private collectLoader(node: ts.Node): void {
+    if (ts.isImportSpecifier(node) && node.propertyName?.text === "createRequire") {
+      this.factories.add(node.name.text);
+    }
+    let target: ts.Node | undefined;
+    let value: ts.Expression | undefined;
+    if (ts.isVariableDeclaration(node)) {
+      [target, value] = [node.name, node.initializer];
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+      [target, value] = [unwrap(node.left), node.right];
+      if (ts.isIdentifier(target)) this.mutable.add(target.text);
+    }
+    if (ts.isVariableDeclarationList(node) && (node.flags & ts.NodeFlags.BlockScoped) === 0) {
+      for (const declaration of node.declarations) bindingNames(declaration.name, this.mutable);
+    }
+    if (target !== undefined && value !== undefined && ts.isIdentifier(target)) {
+      const made = unwrap(value);
+      if (ts.isCallExpression(made) && this.factories.has(calleeName(made.expression) ?? "")) {
+        this.loaders.add(target.text);
+      }
+    }
   }
 
   /** Bind the names a pattern or identifier takes from child_process. */
@@ -547,8 +718,13 @@ class DeviceScan {
     }
     if (ts.isObjectBindingPattern(target)) {
       for (const element of target.elements) {
-        if (!ts.isIdentifier(element.name)) continue;
         const from = element.propertyName;
+        // A rest or computed key can carry any function away.
+        if (element.dotDotDotToken !== undefined || !ts.isIdentifier(element.name) ||
+            (from !== undefined && ts.isComputedPropertyName(from))) {
+          this.add(element, null);
+        }
+        if (!ts.isIdentifier(element.name)) continue;
         const member = from !== undefined && ts.isIdentifier(from) ? from : element.name;
         this.processFunctions.set(element.name.text, member.text);
       }
@@ -557,18 +733,6 @@ class DeviceScan {
 
   /** Record what `child_process` and media-element names are bound to. */
   private collectBinding(node: ts.Node): void {
-    if (ts.isFunctionDeclaration(node) && node.name !== undefined) this.shapes.set(node.name.text, "function");
-    if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && ts.isIdentifier(node.name)) {
-      const value = node.initializer === undefined ? undefined : unwrap(node.initializer);
-      const type = node.type;
-      if ((type !== undefined && ts.isArrayTypeNode(type)) ||
-          (value !== undefined && ts.isArrayLiteralExpression(value))) {
-        this.shapes.set(node.name.text, "list");
-      } else if ((type !== undefined && ts.isFunctionTypeNode(type)) ||
-          (value !== undefined && (ts.isArrowFunction(value) || ts.isFunctionExpression(value)))) {
-        this.shapes.set(node.name.text, "function");
-      }
-    }
     // Any mention at all switches on the backstop for unattributed calls.
     if (isProcessSpecifier(node)) this.usesProcess = true;
     if (ts.isImportDeclaration(node) && isProcessSpecifier(node.moduleSpecifier) && node.importClause) {
@@ -613,7 +777,7 @@ class DeviceScan {
       const type = node.type?.getText(this.sourceFile) ?? "";
       const value = node.initializer?.getText(this.sourceFile) ?? "";
       const media = [...MEDIA_TYPES].some((t) => type.includes(t) || value.includes(t)) ||
-        value.includes("querySelector(") || value.includes("getElementById(") ||
+        LOOKUPS.some((lookup) => value.includes(lookup)) ||
         value.startsWith("new Audio(") ||
         value.includes("createElement('audio'") || value.includes('createElement("audio"') ||
         value.includes("createElement('video'") || value.includes('createElement("video"');
@@ -623,6 +787,7 @@ class DeviceScan {
 
   run(): DeviceFinding[] {
     const nodes = this.runtimeNodes();
+    for (const node of nodes) this.collectLoader(node);
     for (const node of nodes) this.collectBinding(node);
     for (const node of nodes) {
       if (ts.isIdentifier(node)) this.identifier(node);
@@ -646,6 +811,9 @@ class DeviceScan {
     if (!isValueReference(node)) return;
     // Any use of `eval`: called, aliased or `(0, eval)(..)`.
     if (name === "eval" && !this.shadowed(node, name)) this.add(node.parent, null);
+    // Any use of `Function` too; `x instanceof Function` only tests it.
+    if (name === "Function" && !isProbe(node) && !this.shadowed(node, name)) this.add(node.parent, null);
+    if (name === "require" || this.loaders.has(name)) this.loaderReference(node);
     if (this.processModules.has(name) || this.processFunctions.has(name)) {
       this.processReference(node);
       return;
@@ -659,9 +827,28 @@ class DeviceScan {
     this.follow(node, state);
   }
 
+  /** A loader handed on can load anything, anywhere. */
+  private loaderReference(node: ts.Identifier): void {
+    let current: ts.Node = node;
+    while (isWrapper(current.parent)) current = current.parent;
+    const parent = current.parent;
+    if (ts.isCallExpression(parent) && parent.expression === current) return;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === current) return;
+    if (ts.isBinaryExpression(parent) && parent.left === current) return;
+    if (!isProbe(current)) this.add(node, null, `${node.text} is passed on as a value`);
+  }
+
   /** `deps.navigator` or `win.AudioContext`: a host reached through a holder. */
   private access(node: ts.PropertyAccessExpression | ts.ElementAccessExpression): void {
     const member = memberName(node);
+    this.processAccess(node, member);
+    if (member === "constructor") {
+      const parent = node.parent;
+      const used = ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent) ||
+        ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === node);
+      // Aliased, the constructor of a function is `Function`.
+      if (!used && !isProbe(node)) this.add(node, null);
+    }
     if (member === "showNotification") this.addAll(node, NOTIFY);
     if (member === "execCommand" || member === "getContext") {
       const parent = node.parent;
@@ -678,10 +865,46 @@ class DeviceScan {
     this.follow(node, member);
   }
 
+  /** Members of `child_process`, however the module was reached. */
+  private processAccess(
+    node: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+    member: string | null,
+  ): void {
+    const root = chainRoot(node);
+    const loaded = this.loadsProcess(root);
+    if (!loaded && !(ts.isIdentifier(root) && this.processModules.has(root.text))) return;
+    const called = ts.isCallExpression(node.parent) && node.parent.expression === node;
+    if (member === null) this.add(node, null);
+    else if (loaded && SPAWN_NAMES.has(member) && !called) this.add(node, null);
+  }
+
+  /** A fresh `require("child_process")` must be bound, or a member of it used. */
+  private processLoad(node: ts.CallExpression): void {
+    if (!this.loadsProcess(node)) return;
+    let current: ts.Node = node;
+    while (isWrapper(current.parent) || ts.isAwaitExpression(current.parent)) current = current.parent;
+    const parent = current.parent;
+    if (ts.isVariableDeclaration(parent) || ts.isExpressionStatement(parent)) return;
+    if (ts.isBinaryExpression(parent) && parent.right === current &&
+        parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(unwrap(parent.left))) {
+      return;
+    }
+    if (ts.isElementAccessExpression(parent) && parent.expression === current) return;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === current) {
+      if (parent.name.text !== "then") return;
+      const call = parent.parent;
+      const callback = ts.isCallExpression(call) ? call.arguments[0] : undefined;
+      if (callback !== undefined && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) return;
+    }
+    this.add(node, null);
+  }
+
   /** One step along a chain; null when the member leads nowhere of interest. */
   private step(state: State, member: string): State | null {
     if (state === "global") {
-      if (GLOBAL_NAMES.has(member)) return "global";
+      // `frames[0]` is another window.
+      if (GLOBAL_NAMES.has(member) || /^[0-9]+$/.test(member)) return "global";
+      if (member === "Function" || member === "eval") return "generated";
       if (member === "navigator" || member === "document" || member === "HTMLMediaElement") return member;
       return DEVICE_GLOBALS.has(member) || STORAGE_GLOBALS.has(member) ? member : null;
     }
@@ -701,6 +924,11 @@ class DeviceScan {
         parent.expression === node
           ? parent
           : null;
+
+      if (state === "generated") {
+        if (!isProbe(node)) this.add(node, null);
+        return;
+      }
 
       // Devices that are reached the moment they are named.
       const device = DEVICE_GLOBALS.get(state);
@@ -805,7 +1033,19 @@ class DeviceScan {
   }
 
   private construct(node: ts.NewExpression): void {
-    if (calleeName(node.expression) === "Function") this.add(node, null);
+    const name = calleeName(node.expression);
+    if (name === "Function") this.add(node, null);
+    if (name === "constructor") this.constructorCall(node);
+  }
+
+  /** `x.constructor("..")` compiles text when `x` is a function. */
+  private constructorCall(node: ts.CallExpression | ts.NewExpression): void {
+    const inert = (node.arguments ?? []).every((argument) => {
+      const value = unwrap(argument);
+      return ts.isNumericLiteral(value) || value.kind === ts.SyntaxKind.TrueKeyword ||
+        value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword;
+    });
+    if (!inert) this.add(node, null);
   }
 
   // ── Calls ────────────────────────────────────────────────────────────────
@@ -816,7 +1056,9 @@ class DeviceScan {
     const first = node.arguments[0] === undefined ? undefined : unwrap(node.arguments[0]);
 
     if (this.runsText(expression, name, first)) this.add(node, null);
-    if (node.expression.kind === ts.SyntaxKind.ImportKeyword || name === "require") {
+    if (name === "constructor") this.constructorCall(node);
+    this.processLoad(node);
+    if (node.expression.kind === ts.SyntaxKind.ImportKeyword || this.isLoader(node.expression)) {
       if (first !== undefined && !isLiteral(first)) this.add(node, null, "module name computed at run time");
       return;
     }
@@ -844,8 +1086,8 @@ class DeviceScan {
   }
 
   /**
-   * Is this `eval`, `Function(..)`, or a timer given source text? Whatever the
-   * text does, no analyzer of this file sees it.
+   * Is this `eval`, `Function(..)`, or a timer given something that is not
+   * provably a function? Whatever text does, no analyzer of this file sees it.
    */
   private runsText(expression: ts.Expression, name: string | null, first: ts.Expression | undefined): boolean {
     if (name === null) return false;
@@ -857,7 +1099,48 @@ class DeviceScan {
     // A direct `eval(..)` is reported by `identifier`, with its other uses.
     if (name === "eval") return !ts.isIdentifier(expression);
     if (name === "Function") return true;
-    return (name === "setTimeout" || name === "setInterval") && first !== undefined && isText(first);
+    if (name !== "setTimeout" && name !== "setInterval") return false;
+    return first !== undefined && !this.isFunction(first);
+  }
+
+  /**
+   * A function written here, bound here by `const` or `function`, made by
+   * `.bind(..)`, or handed over by `new Promise`. A type annotation is not
+   * proof.
+   */
+  private isFunction(node: ts.Expression): boolean {
+    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return true;
+    if (ts.isCallExpression(node)) {
+      return ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "bind";
+    }
+    if (!ts.isIdentifier(node) || this.mutable.has(node.text)) return false;
+    const declaration = this.declarationOf(node);
+    if (declaration === null) return false;
+    if (ts.isFunctionDeclaration(declaration)) return true;
+    if (ts.isVariableDeclaration(declaration)) {
+      const value = declaration.initializer === undefined ? undefined : unwrap(declaration.initializer);
+      return value !== undefined && ts.isIdentifier(declaration.name) &&
+        (ts.isArrowFunction(value) || ts.isFunctionExpression(value));
+    }
+    if (!ts.isParameter(declaration) || declaration.initializer !== undefined) return false;
+    const executor = declaration.parent;
+    const made = executor.parent;
+    return ts.isNewExpression(made) && calleeName(made.expression) === "Promise" &&
+      made.arguments?.[0] === executor;
+  }
+
+  /** The nearest declaration of this name in an enclosing scope. */
+  private declarationOf(node: ts.Identifier): ts.Node | null {
+    for (let scope: ts.Node | undefined = node.parent; scope !== undefined; scope = scope.parent) {
+      let names = this.declarations.get(scope);
+      if (names === undefined) {
+        names = scopeDeclarations(scope);
+        this.declarations.set(scope, names);
+      }
+      const found = names.get(node.text);
+      if (found !== undefined) return found;
+    }
+    return null;
   }
 
   /** `.play()` is a common method name, so the receiver must look like media. */
@@ -865,9 +1148,10 @@ class DeviceScan {
     const text = receiver.getText(this.sourceFile);
     if ([...MEDIA_TYPES].some((t) => text.includes(t))) return true;
     // An element looked up in the document may be an <audio> or <video>.
-    if (text.includes("querySelector(") || text.includes("getElementById(")) return true;
+    if (LOOKUPS.some((lookup) => text.includes(lookup))) return true;
     const parts = text.split("?").join("").split("!").join("").split(".");
-    return parts.some((part) => {
+    return parts.some((indexed) => {
+      const part = indexed.split("[")[0];
       const lower = part.toLowerCase();
       return (
         this.mediaNames.has(part) ||
@@ -950,8 +1234,8 @@ class DeviceScan {
     const verdict = helperProgram(program, args);
     this.addAll(node, verdict.pairs);
     if (verdict.opaque) this.add(node, null, `${program} runs a script or a shell`);
-    if (known && this.optionsUnknown(node)) {
-      this.add(node, null, `${member} options may ask for a shell`);
+    if (known && !this.argumentsProven(node, member)) {
+      this.add(node, null, `${member} arguments or options may ask for a shell`);
     }
   }
 
@@ -963,36 +1247,19 @@ class DeviceScan {
   }
 
   /**
-   * Could the options of this spawn turn on `shell`? Yes unless every argument
-   * after the program is a list, a callback, or an object literal whose
-   * properties are all named and none of which enables a shell.
+   * Is every argument after the program written out here? Only an inline
+   * literal list or object, an inline callback, and the fourth argument of
+   * `execFile` (always the callback) are believed. A name is never looked up:
+   * it may be shadowed, reassigned or changed after it was built.
    */
-  private optionsUnknown(node: ts.CallExpression): boolean {
-    return node.arguments.slice(1).some((argument, index) => {
-      if (ts.isSpreadElement(argument)) return true;
+  private argumentsProven(node: ts.CallExpression, member: string): boolean {
+    return node.arguments.slice(1).every((argument, index) => {
+      if (ts.isSpreadElement(argument)) return false;
       const value = unwrap(argument);
-      if (ts.isArrayLiteralExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value)) {
-        return false;
-      }
-      if (ts.isObjectLiteralExpression(value)) {
-        return value.properties.some((property) => {
-          const key = property.name;
-          if (key === undefined || ts.isComputedPropertyName(key)) return true;
-          const text = ts.isIdentifier(key) || isLiteral(key) ? key.text : "";
-          return text === "shell" &&
-            !(ts.isPropertyAssignment(property) && property.initializer.kind === ts.SyntaxKind.FalseKeyword);
-        });
-      }
-      // A name: fine only if this file shows it to be a list (position 1) or
-      // a function (a callback).
-      if (!ts.isIdentifier(value)) return true;
-      const kind = this.declaredShape(value.text);
-      return !(kind === "function" || (kind === "list" && index === 0));
+      if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return true;
+      if (index === 2 && member.startsWith("execFile")) return true;
+      return isConstant(value);
     });
-  }
-
-  private declaredShape(name: string): "list" | "function" | null {
-    return this.shapes.get(name) ?? null;
   }
 }
 

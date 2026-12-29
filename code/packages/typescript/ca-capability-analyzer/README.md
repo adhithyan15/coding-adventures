@@ -83,6 +83,12 @@ Choices where the specification is silent:
   timers given text and files that cannot be inspected are too.
 - In a file that loads `child_process`, a spawn-named call that cannot be
   attributed to it, or options that might turn on a shell, are UNRESOLVED.
+- A `child_process` call proves its arguments only when they are written out as
+  literals (an inline callback and `execFile`'s fourth argument aside). A name,
+  spread, computed key, `__proto__` or `shell` other than `false` is UNRESOLVED.
+- So are computed members of `child_process`, any value use of `Function`,
+  `.constructor(text)`, and a timer whose first argument is not provably a
+  function (a type annotation is not proof).
 - `--json` adds `passed` (false with any device finding) and `enforcedPassed`.
 - `if (navigator.clipboard)` and `typeof window` are probes, not access.
 - A declared `web-storage:<name>` covers storage findings with the same action,

@@ -175,10 +175,10 @@ describe("device detectors (Spec 13 S3)", () => {
     check([
       [`${cp}spawnSync('xclip', ['-o']);`, ["clipboard:read"]],
       [`${cp}execFile('xsel', ['-i'], (e) => done(e));`, ["clipboard:write"]],
-      [`${cp}spawn('xclip', [flag]);`, BOTH_CLIP],
-      [`${cp}const args: string[] = []; spawn('xclip', args);`, BOTH_CLIP],
+      [`${cp}spawn('xclip', [flag]);`, ["?", ...BOTH_CLIP]],
+      [`${cp}const args: string[] = []; spawn('xclip', args);`, ["?", ...BOTH_CLIP]],
       [`${cp}spawn('git', ['x'], { shell: true });`, ["?"]],
-      [`${cp}spawn('git', ['x'], { shell: false, cwd });`, []],
+      [`${cp}spawn('git', ['x'], { shell: false, cwd: '/' });`, []],
       ["import * as cp from 'child_process';\ncp.execFileSync('pbpaste');", ["clipboard:read"]],
       ["const cp = require('child_process');\ncp.spawn('say', ['x']);", ["audio:write"]],
       ["const { execFile: run } = require('node:child_process');\nrun('pbcopy');", ["clipboard:write"]],
@@ -261,7 +261,7 @@ describe("device detectors (Spec 13 S3)", () => {
       ["setTimeout('go()', 1)", ["?"]],
       ["setInterval(`go(${x})`, 1)", ["?"]],
       ["window.setTimeout('a' + b, 1)", ["?"]],
-      ["setTimeout(tick, 1); setInterval(() => go(), 2); model.eval(); x instanceof Function;", []],
+      ["function tick() {} setTimeout(tick, 1); setInterval(() => go(), 2); model.eval(); x instanceof Function;", []],
     ]);
   });
 
@@ -288,7 +288,7 @@ describe("device detectors (Spec 13 S3)", () => {
       [`${cp}spawn('git', opts);`, ["?"]],
       [`${cp}spawn('git', ...rest);`, ["?"]],
       [`${cp}execFile('git', [], makeOptions());`, ["?"]],
-      [`${cp}const a = ['x']; const cb = () => 1; execFile('git', a, cb);`, []],
+      [`${cp}execFile('git', ['x'], () => 1);`, []],
       [`${cp}function cb() {} execFile('git', ['x'], { cwd: '/' }, cb);`, []],
     ]);
   });
@@ -344,6 +344,109 @@ describe("device detectors (Spec 13 S3)", () => {
     }
     expect(printableEvidence(`a\nb\u0007c\u2028${"y".repeat(500)}`).length).toBe(120);
     expect(printableEvidence("a\nb\u0007")).toBe("a\\nb\\u0007");
+  });
+
+  it("never trusts a name in spawn arguments or options (N1)", () => {
+    const cp = "import { spawn, execFile } from 'child_process';\n";
+    const unresolved = [
+      `${cp}function o() {} export function b(o: any) { spawn('echo|pbcopy', [], o); }`,
+      `${cp}const o = () => 1; function b(o: any) { spawn('echo', [], o); }`,
+      `${cp}const args: string[] = []; function b(args: any) { spawn('git', args); }`,
+      `${cp}const o = () => {}; o.shell = true; spawn('git', [], o);`,
+      `${cp}spawn('git', [], { shell: false, __proto__: { shell: true } });`,
+      `${cp}spawn('git', [], { '__proto__': { shell: true } });`,
+      `${cp}spawn('git', [], { shell: flag });`,
+      `${cp}spawn('git', [x]);`,
+      `${cp}spawn('git', [...xs]);`,
+      `${cp}spawn('git', [], { env: { ...process.env } });`,
+      `${cp}execFile('git', ['x'], done);`,
+    ];
+    check(unresolved.map((source): [string, string[]] => [source, ["?"]]));
+    check([
+      [`${cp}spawn('git', ['log', '-1'], { shell: false, stdio: ['ignore', 1], env: { A: 'b' } });`, []],
+      [`${cp}execFile('git', ['x'], { timeout: 5 }, done);`, []],
+      [`${cp}execFile('git', ['x'], (e) => done(e));`, []],
+    ]);
+  });
+
+  it("reports computed members and loose loads of child_process (N5)", () => {
+    const made = "import { createRequire as cr } from 'module';\nconst req = cr(import.meta.url);\n";
+    const unresolved = [
+      "require('child_process')['ex' + 'ec']('pbcopy')",
+      "(await import('node:child_process'))[k]('x')",
+      "import * as cp from 'child_process';\ncp['ex' + 'ec']('pbcopy');",
+      "import * as cp from 'child_process';\ncp.default[k]('x');",
+      "const run = require('child_process').exec;\nrun('pbcopy');",
+      "use(require('child_process'));",
+      "import('child_process').then(use);",
+      "const { ['ex' + 'ec']: run } = require('child_process');",
+      "const { ...all } = require('child_process');",
+      `${made}req(name);`,
+      `${made}const other = req;`,
+      "createRequire(import.meta.url)(name)",
+      "const load = require;",
+    ];
+    check(unresolved.map((source): [string, string[]] => [source, ["?"]]));
+    check([
+      [`${made}req('child_process').execFileSync('pbcopy');`, ["clipboard:write"]],
+      [`${made}req('./data.json'); typeof require; require.resolve('x');`, []],
+    ]);
+  });
+
+  it("reports generated code however it is reached (N5)", () => {
+    const unresolved = [
+      "const F = Function; F('x')()",
+      "apply(Function, args)",
+      "Function.prototype.constructor",
+      "const F = window.Function;",
+      "use(globalThis.eval)",
+      "(() => {}).constructor('go()')()",
+      "new ((() => {}) as any).constructor(body)",
+      "const C = (() => {}).constructor;",
+      "setTimeout(code, 1)",
+      "setInterval(this.tick, 1)",
+      "function f(cb: () => void) { setTimeout(cb, 1); }",
+      "const cb = () => 1; function f(cb) { setTimeout(cb, 1); }",
+      "let cb = () => 1; cb = text; setTimeout(cb, 1);",
+      "function tick() {} tick = 'go()'; setTimeout(tick, 1);",
+      "setTimeout(make(), 1)",
+      "function f(o) { var cb = o; } const cb = () => 1; setTimeout(cb, 1);",
+    ];
+    check(unresolved.map((source): [string, string[]] => [source, ["?"]]));
+    check([
+      ["x instanceof Function; typeof Function; this.constructor.name; a.constructor === B;", []],
+      ["const cb = () => 1; function tick() {} setTimeout(cb, 1); setInterval(tick, 1);", []],
+      ["new Promise((resolve) => setTimeout(resolve, 5)); setTimeout(go.bind(this), 1);", []],
+      ["switch (x) { case 1: const cb = () => 1; setTimeout(cb, 1); }", []],
+    ]);
+  });
+
+  it("stays on the global through window indexes and list lookups", () => {
+    check([
+      ["window.frames[0].Notification.requestPermission()", ["notification:write"]],
+      ["top[1].navigator.clipboard.readText()", ["clipboard:read"]],
+      ["frames[0].localStorage.clear()", ["fs:write:web-storage"]],
+      ["window.frames[i].Notification", ["?"]],
+      ["const el = document.querySelectorAll('audio')[0]; el.play();", ["audio:write"]],
+      ["const all = document.getElementsByTagName('video'); all[0].play();", ["audio:write"]],
+    ]);
+  });
+
+  it("bounds the work of reading type annotations (N2)", () => {
+    const aliases = Array.from({ length: 3000 }, (_, i) => `type T${i} = number;`).join("\n");
+    const union = Array.from({ length: 3000 }, (_, i) => `T${i}`).join(" | ");
+    const users = Array.from({ length: 1500 }, (_, i) => `function f${i}(window: ${"T2999 | "}U) { window[k]; }`);
+    const source = `${aliases}\ntype U = ${union};\n${users.join("\n")}`;
+    expect(source.length > 150_000).toBe(true);
+    const started = Date.now();
+    const labels = found(source);
+    // About two minutes before; the bound is generous for slow hosts.
+    expect(Date.now() - started < 20_000).toBe(true);
+    expect(labels).toEqual([]);
+    // Past the cap an annotation no longer hides the global.
+    const huge = Array.from({ length: 30_000 }, () => "number").join(" | ");
+    expect(found(`function f(window: ${huge}) { window[k]; }`)).toEqual(["?"]);
+    check([["type A = B; type A = C; function f(window: A) { window[k]; }", ["?"]]]);
   });
 
   it("parses program paths and argument lists", () => {
