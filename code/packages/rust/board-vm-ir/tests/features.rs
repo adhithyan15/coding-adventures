@@ -12,8 +12,8 @@
 //! row skipped.
 
 use board_vm_ir::features::{
-    call_feature, Feature, FeatureRule, FeatureSet, FeatureSetError, PortFacts, CALL_FEATURES,
-    ENCODED_FEATURE_SET_LEN,
+    call_feature, CallFeature, Feature, FeatureRule, FeatureSet, FeatureSetError, PortFacts,
+    CALL_FEATURES, ENCODED_FEATURE_SET_LEN,
 };
 use board_vm_ir::CapabilitySet;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -327,11 +327,32 @@ fn the_exported_call_table_is_the_specification_table() {
         .map(|(_, id, bit)| (id, bit))
         .collect();
     let mut exported = BTreeMap::new();
-    for &(id, feature) in CALL_FEATURES {
+    let constants = call_constants();
+    for &CallFeature { id, name, feature } in CALL_FEATURES {
         assert_eq!(exported.insert(id, feature as u8), None, "{id:#x} twice");
         assert_eq!(call_feature(id), Some(feature));
+        // The name is the constant's own, as it stands in the source.
+        assert_eq!(constants.get(name), Some(&id), "{name}");
     }
     assert_eq!(exported, listed);
+}
+
+#[test]
+fn the_difference_is_what_the_other_set_lacks() {
+    let mut state = 23_u64;
+    for _ in 0..1_000 {
+        let (a, b) = (next_random(&mut state), next_random(&mut state));
+        let missing = FeatureSet::from_bits(a).difference(FeatureSet::from_bits(b));
+        for bit in 0..64 {
+            let expected = a >> bit & 1 == 1 && b >> bit & 1 == 0;
+            assert_eq!(missing.bits() >> bit & 1 == 1, expected, "bit {bit}");
+        }
+    }
+    const NEEDED: FeatureSet = FeatureSet::EMPTY.with(Feature::Gpio).with(Feature::I2c);
+    const BOARD: FeatureSet = FeatureSet::EMPTY.with(Feature::Gpio).with(Feature::Time);
+    const MISSING: FeatureSet = NEEDED.difference(BOARD);
+    assert!(MISSING.features().eq([Feature::I2c]));
+    assert_eq!(NEEDED.difference(NEEDED), FeatureSet::EMPTY);
 }
 
 // --- looking features up, building and listing sets -------------------------

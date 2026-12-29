@@ -40,7 +40,8 @@ assert!(!set.supports_call(CAP_I2C_OPEN)); // this board has no I2C
 
 Firmware builds a set with `FeatureSet::EMPTY.with(..)`, checks the rules
 among bits with `first_broken_rule`, and lists its features with `features()`.
-`CALL_FEATURES` is the call table as data. Anything that relays a board's set
+`CALL_FEATURES` is the call table as data, with each constant's name, and
+`needed.difference(board)` is what a board is missing. Anything that relays a board's set
 must pass the received bytes on: decoding drops any words after the first.
 
 | Bit | Feature |

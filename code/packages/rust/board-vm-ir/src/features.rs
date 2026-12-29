@@ -175,6 +175,17 @@ const _: () = {
     }
 };
 
+/// One row of [`CALL_FEATURES`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallFeature {
+    /// The call id in the bytecode.
+    pub id: u16,
+    /// The name of the id's constant in this crate, such as `CAP_GPIO_OPEN`.
+    pub name: &'static str,
+    /// The feature a board needs to run the call.
+    pub feature: Feature,
+}
+
 /// Builds [`CALL_FEATURES`] and [`call_feature`] from one table, so the list
 /// that is exported and the lookup that is run cannot differ.
 macro_rules! call_table {
@@ -182,8 +193,11 @@ macro_rules! call_table {
         /// Every call id that some board may run, with the feature it needs,
         /// in the order of BVM22's call table. This is the table to export to
         /// hosts written in other languages (migration step 4).
-        pub const CALL_FEATURES: &[(u16, Feature)] =
-            &[$($(($call, Feature::$feature),)+)*];
+        pub const CALL_FEATURES: &[CallFeature] = &[$($(CallFeature {
+            id: $call,
+            name: stringify!($call),
+            feature: Feature::$feature,
+        },)+)*];
 
         /// The feature a call needs, or `None` if no board may ever run it.
         ///
@@ -418,6 +432,13 @@ impl FeatureSet {
     /// ```
     pub const fn with(self, feature: Feature) -> Self {
         Self(self.0 | feature.mask())
+    }
+
+    /// The bits of this set that `other` lacks, for saying what is missing:
+    /// `needed.difference(board)` is what the board would need for the
+    /// program. It is empty when this set is a subset of `other`.
+    pub const fn difference(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
     }
 
     /// The registered features in the set, in bit order. Bits with no
