@@ -189,6 +189,65 @@ class PublicApiTests(unittest.TestCase):
             [(step, bits.to_bytes(1, "little")) for step, bits in expected],
         )
 
+    def test_iteration_rejects_overwrite_after_first_advance(self) -> None:
+        ring = neural_probe_trace.ProbeRing(158, 3, b"r" * 16, b"p" * 16)
+        for step in (1, 2, 3):
+            ring.append(step, step)
+        pending = ring.iter_entries()
+        self.assertEqual(next(pending), (1, b"\x01"))
+
+        ring.append(4, 4)
+        ring.append(5, 5)
+        # The next physical slot was overwritten with step 5.
+        with self.assertRaisesRegex(RuntimeError, "probe ring changed during iteration"):
+            next(pending)
+        self.assertEqual(
+            list(ring.iter_entries()), [(3, b"\x03"), (4, b"\x04"), (5, b"\x05")]
+        )
+
+    def test_iteration_rejects_same_identity_reset_with_restored_last_step(self) -> None:
+        run_id, probe_id = b"r" * 16, b"p" * 16
+        ring = neural_probe_trace.ProbeRing(140, 3, run_id, probe_id)
+        ring.append(1, 1)
+        ring.append(2, 2)
+        pending = ring.iter_entries()
+        self.assertEqual(next(pending), (1, b"\x01"))
+
+        ring.reset(run_id, probe_id)
+        ring.append(1, 4)
+        ring.append(2, 5)
+        # Restoring the same cursors and last step does not revive the iterator.
+        with self.assertRaisesRegex(RuntimeError, "probe ring changed during iteration"):
+            next(pending)
+        self.assertEqual(list(ring.iter_entries()), [(1, b"\x04"), (2, b"\x05")])
+
+    def test_unstarted_iteration_captures_current_window(self) -> None:
+        run_id, probe_id = b"r" * 16, b"p" * 16
+        ring = neural_probe_trace.ProbeRing(140, 3, run_id, probe_id)
+        ring.append(1, 1)
+        pending = ring.iter_entries()
+        ring.reset(run_id, probe_id)
+        ring.append(7, 5)
+        self.assertEqual(next(pending), (7, b"\x05"))
+        ring.append(8, 6)
+        with self.assertRaises(StopIteration):
+            next(pending)
+
+    def test_iteration_survives_rejected_mutations(self) -> None:
+        run_id, probe_id = b"r" * 16, b"p" * 16
+        ring = neural_probe_trace.ProbeRing(140, 3, run_id, probe_id)
+        ring.append(1, 1)
+        ring.append(2, 2)
+        pending = ring.iter_entries()
+        self.assertEqual(next(pending), (1, b"\x01"))
+        with self.assertRaises(ValueError):
+            ring.append(2, 3)
+        with self.assertRaises(ValueError):
+            ring.append(3, 8)
+        with self.assertRaises(ValueError):
+            ring.reset(run_id, b"short")
+        self.assertEqual(list(pending), [(2, b"\x02")])
+
     def test_encode_into_releases_caller_buffer_after_caught_size_error(self) -> None:
         run_id, probe_id = b"r" * 16, b"p" * 16
         ring = neural_probe_trace.ProbeRing(140, 3, run_id, probe_id)
