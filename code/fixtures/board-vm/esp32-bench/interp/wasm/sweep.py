@@ -43,6 +43,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import time
@@ -197,7 +198,6 @@ def main(
             file=sys.stderr,
         )
         return 2
-    # One read of the list: the bytes hashed are the bytes copied and used.
 
     def fail_run(reason: str) -> int:
         # Nothing was flashed; the record says why, and is finished.
@@ -208,6 +208,13 @@ def main(
         print(reason, file=sys.stderr)
         return 1
 
+    # A set built with a stand-in builder (build_wasm.sh's BVM_BENCH_BUILD)
+    # records a marker, not a digest, and is never flashed.
+    if not re.fullmatch(r"[0-9a-f]{64}", meta["firmware_sha256"]):
+        return fail_run(
+            f"firmware.sha256 is not a SHA-256: {meta['firmware_sha256']!r}"
+        )
+    # One read of the list: the bytes hashed are the bytes copied and used.
     try:
         listing = (image_dir / "images.sha256").read_bytes()
         (run_dir / "images.sha256").write_bytes(listing)

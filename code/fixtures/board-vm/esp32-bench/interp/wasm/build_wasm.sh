@@ -39,6 +39,10 @@
 #   and build.sh's own (BVM_BENCH_HOST, BVM_ESP32_TOOLS, ...).
 #   BVM_BENCH_BUILD   the image builder; default ../../build.sh. Tests
 #                     pass a stand-in to check this script's own refusals.
+#                     Set, it fails closed: a warning on stderr,
+#                     firmware.sha256 holds `test-stand-in-builder` (not a
+#                     digest, so sweep.py refuses to flash the set) and
+#                     build.txt says builder=override.
 #
 # Neither checkout is edited, and neither is read directly: the runtime's
 # sources are exported from the pinned commit with `git archive` into
@@ -149,7 +153,18 @@ esac
 GIT_NO_REPLACE_OBJECTS=1 git -C "$src" -c core.autocrlf=false \
     archive --format=tar "$want" -- "$part" | tar -x -f - -C "$tree"
 
-builder=${BVM_BENCH_BUILD:-$bench/build.sh}
+# The image builder. A stand-in (BVM_BENCH_BUILD, for tests) must never
+# pass for a real build: it is announced, recorded without its path, and
+# its set's firmware.sha256 is a marker no images.sha256 can hash to.
+if [[ -n ${BVM_BENCH_BUILD:-} ]]; then
+    builder=$BVM_BENCH_BUILD
+    builder_kind=override
+    echo "build_wasm.sh: WARNING: BVM_BENCH_BUILD replaces build.sh;" \
+        "this set is a test stand-in and sweep.py will refuse it" >&2
+else
+    builder=$bench/build.sh
+    builder_kind=build.sh
+fi
 
 # The optimisation level of the runtime's sources (see the header).
 opt=${BVM_WASM_OPT:-3}
@@ -350,12 +365,22 @@ for wl in toggle mix pulse; do
     done
     echo "$board $runtime $wl: $(grep -E '^(program_bytes|static_ram_bytes)=' "$dir/image/footprint.txt" | paste -sd' ' -)"
 done
-(cd "$out" && shasum -a 256 images.sha256 | cut -c1-64 > firmware.sha256)
+if [[ $builder_kind == override ]]; then
+    echo "test-stand-in-builder" > "$out/firmware.sha256"
+else
+    set_digest=$(shasum -a 256 < "$out/images.sha256" | cut -c1-64)
+    if [[ ! $set_digest =~ ^[0-9a-f]{64}$ ]]; then
+        echo "build_wasm.sh: no SHA-256 for $out/images.sha256" >&2
+        exit 1
+    fi
+    echo "$set_digest" > "$out/firmware.sha256"
+fi
 
 # ----- What a replicator needs, for record_env.sh -----------------------------
 {
     echo "runtime=$runtime mode=$mode_name board=$board"
     echo "runtime_source_commit=$got"
+    echo "builder=$builder_kind"
     echo "runtime_opt=-O$opt"
     echo "wasi_sdk=$wasi_version"
     echo "wasi_clang=$("$clang" --version | head -1)"

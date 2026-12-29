@@ -463,6 +463,13 @@ class TestBuildRecords(unittest.TestCase):
         self.assertEqual(len(lines), 12)  # 3 workloads x 4 files
         for line in lines:
             self.assertRegex(line, r"^[0-9a-f]{64}  (toggle|mix|pulse)/image/\S+$")
+        # A stand-in builder never passes for a real build.
+        self.assertIn("WARNING: BVM_BENCH_BUILD replaces build.sh", r.stderr)
+        marker = (out / "firmware.sha256").read_text()
+        self.assertEqual(marker, "test-stand-in-builder\n")
+        record = (out / "build.txt").read_text().splitlines()
+        self.assertIn("builder=override", record)
+        self.assertNotIn("fake_build", (out / "build.txt").read_text())
 
     def test_a_missing_flashed_file_fails_the_build(self):
         r, out = self.build("boot_app0.bin")

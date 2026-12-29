@@ -184,6 +184,15 @@ class TestSweep(unittest.TestCase):
         self.assertIn("cannot read or copy images.sha256", meta["failures"][0])
         self.assertEqual(run.commands, [])
 
+    def test_a_stand_in_build_is_never_flashed(self):
+        # build_wasm.sh with BVM_BENCH_BUILD set writes this marker.
+        (self.images / "firmware.sha256").write_text("test-stand-in-builder\n")
+        run = FakeRun(after=GOOD_AFTER)
+        code, meta = self.run_main(run)
+        self.assertEqual((code, meta["status"]), (1, "failed"))
+        self.assertIn("firmware.sha256 is not a SHA-256", meta["failures"][0])
+        self.assertEqual(run.commands, [])
+
     def test_a_harness_error_fails_the_cell_and_finishes_the_run(self):
         # A file that cannot be read is an error in one cell; the run's
         # record still ends "failed", never "running".
