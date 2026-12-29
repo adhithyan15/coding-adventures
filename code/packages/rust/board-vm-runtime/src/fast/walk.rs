@@ -132,7 +132,7 @@ pub struct State {
 }
 
 impl State {
-    fn unreached(depth: u8) -> Self {
+    const fn unreached(depth: u8) -> Self {
         Self {
             stack: [Set::EMPTY; STACK],
             depth,
@@ -198,7 +198,7 @@ impl Default for Walk {
 }
 
 impl Walk {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             locals: [Set::EMPTY; MAX_LOCALS],
             late: [None; LATE_TARGETS],
@@ -211,7 +211,7 @@ impl Walk {
             ip: 0,
             changed: false,
             failure: None,
-            high_water: HighWater::default(),
+            high_water: HighWater::EMPTY,
             max_stack: 0,
         }
     }

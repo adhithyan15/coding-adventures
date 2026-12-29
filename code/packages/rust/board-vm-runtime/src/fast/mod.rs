@@ -163,6 +163,19 @@ pub struct ImageInfo {
     pub high_water: HighWater,
 }
 
+impl ImageInfo {
+    /// The facts of no image: `Default`, usable in a `const`.
+    pub const EMPTY: Self = Self {
+        words: 0,
+        prologue_words: 0,
+        keepable: false,
+        passes: 0,
+        constants: 0,
+        instructions: 0,
+        high_water: HighWater::EMPTY,
+    };
+}
+
 /// The most of each fixed record that was in use at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HighWater {
@@ -171,6 +184,24 @@ pub struct HighWater {
     pub pending_jumps: u8,
     pub join_depth: u8,
 }
+
+impl HighWater {
+    /// Nothing in use: `Default`, usable in a `const`.
+    pub const EMPTY: Self = Self {
+        live_targets: 0,
+        late_targets: 0,
+        pending_jumps: 0,
+        join_depth: 0,
+    };
+}
+
+/// The most RAM the fast form's two statics may take on any target, the image
+/// cache apart (a board sizes that itself). Checked at compile time, so that
+/// every build with the feature, a board's included, fails when one grows
+/// past it. BVM27 1.4 records the figures; `fast_size.py` in the bench gates
+/// them per port.
+const _: () = assert!(core::mem::size_of::<Workspace>() <= 1300);
+const _: () = assert!(core::mem::size_of::<run::FastForm<'static>>() <= 352);
 
 /// What identifies an image (BVM25, "Where the image lives"). A paused run
 /// resumes only on a field-for-field equal key.
@@ -228,11 +259,11 @@ pub struct ImageSlot<'a> {
 impl<'a> ImageSlot<'a> {
     /// `words` should be a power of two no larger than [`MAX_CODE_WORDS`];
     /// any other length gets no image ([`NoImage::ImageTooLarge`]).
-    pub fn new(words: &'a mut [u32]) -> Self {
+    pub const fn new(words: &'a mut [u32]) -> Self {
         Self {
             words,
             key: None,
-            info: ImageInfo::default(),
+            info: ImageInfo::EMPTY,
             epoch: 0,
         }
     }

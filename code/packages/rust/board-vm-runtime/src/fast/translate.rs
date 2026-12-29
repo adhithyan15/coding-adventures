@@ -120,7 +120,10 @@ impl Default for Workspace {
 }
 
 impl Workspace {
-    pub fn new() -> Self {
+    /// `const`, so that a board can lay the workspace out in a static at
+    /// compile time. Building it at run time would pass all of it through the
+    /// caller's stack, and the Uno R4's main stack (1 KB) is smaller than it.
+    pub const fn new() -> Self {
         Self {
             walk: Walk::new(),
             picture: [Entry::Home; STACK],

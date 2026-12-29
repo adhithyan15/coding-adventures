@@ -12,7 +12,7 @@ use board_vm_runtime::fast::check::{check, CheckWorkspace};
 use board_vm_runtime::fast::{
     form_of, next_counter, op, ImageInfo, ImageKey, ImageSlot, NoImage, Port, Workspace,
 };
-use board_vm_runtime::fast::{ProgramId, RanIn};
+use board_vm_runtime::fast::{FastForm, ProgramId, RanIn};
 use board_vm_runtime::{RunCursor, SliceLimits};
 use board_vm_runtime::{RunEnd, RunStatus, Runtime, RuntimeError, RuntimeErrorKind};
 
@@ -1956,4 +1956,23 @@ fn the_workspace_stays_within_its_ram_budget() {
     let bytes = std::mem::size_of::<Workspace>();
     println!("Workspace: {bytes} bytes");
     assert!(bytes <= 1_300, "{bytes}");
+}
+
+/// A board lays both structures out in statics at compile time, so neither
+/// passes through the stack on its way there. This stops compiling if either
+/// constructor stops being `const`.
+#[test]
+fn the_fast_statics_are_built_at_compile_time() {
+    static WORKSPACE: std::sync::Mutex<Workspace> = std::sync::Mutex::new(Workspace::new());
+    const EMPTY: ImageInfo = ImageInfo::EMPTY;
+    const _FORM: fn(&mut [u32]) = |words| {
+        let _ = FastForm::new(words);
+    };
+    const fn form(words: &mut [u32]) -> FastForm<'_> {
+        FastForm::new(words)
+    }
+    let mut words = [0u32; 8];
+    assert_eq!(form(&mut words).image().info(), None);
+    assert_eq!(EMPTY, ImageInfo::default());
+    assert!(WORKSPACE.lock().is_ok());
 }

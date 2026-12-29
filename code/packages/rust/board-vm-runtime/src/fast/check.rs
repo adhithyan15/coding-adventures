@@ -83,7 +83,7 @@ impl Default for CheckWorkspace {
 }
 
 impl CheckWorkspace {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             starts: [0; MAX_CODE_WORDS / 32],
             calls: [0; 64],

@@ -173,7 +173,9 @@ pub struct FastForm<'a> {
 }
 
 impl<'a> FastForm<'a> {
-    pub fn new(words: &'a mut [u32]) -> Self {
+    /// `const`, so that a board's frame is laid out in its static and never
+    /// built on the stack.
+    pub const fn new(words: &'a mut [u32]) -> Self {
         Self {
             image: ImageSlot::new(words),
             frame: [0; FRAME_SLOTS],
