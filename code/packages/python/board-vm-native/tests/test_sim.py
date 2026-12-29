@@ -65,9 +65,8 @@ class TestSimSmoke:
         connection = _connect("sim://uno-r4-wifi")
         assert connection.board_id == "arduino-uno-r4-wifi"
         assert "mirrors a firmware" in connection.transport.label
-        # smoke() itself hands the refusal back.
-        kinds = [result.kind for result in connection.smoke().results]
-        assert kinds == ["hello_ack", "error"]
+        kinds = [r.kind for r in connection.smoke(query_caps=False).results]
+        assert kinds == ["hello_ack"]
 
     def test_the_other_profiles_are_unqualified_too(self):
         for profile in ("pico", "pico-w"):

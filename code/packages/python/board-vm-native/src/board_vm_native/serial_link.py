@@ -13,6 +13,8 @@ Nothing is retried for you: a RUN that timed out may still have run.
 
 from __future__ import annotations
 
+from .errors import TransportError
+
 import math
 from collections.abc import Callable
 from typing import Any, Self
@@ -24,7 +26,7 @@ DEFAULT_TIMEOUT_MS = 1_000
 DEFAULT_SETTLE_MS = 2_000
 
 
-class SerialTransportError(OSError):
+class SerialTransportError(TransportError):
     """The cable or the board failed; the port has been closed."""
 
 

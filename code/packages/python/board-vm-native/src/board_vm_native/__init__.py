@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
+from .errors import BoardError, ProtocolError, TransportError
 from . import board_vm_native as _native
 from . import workloads
 from .program import Program
@@ -70,8 +71,9 @@ GPIO_MODES = {
 }
 
 
-# The reply that means a step was done.  Anything else does not.
-_REPLY_KINDS = {
+# The message that answers each step.  A STORE_PROGRAM reply has no body, so it
+# is told apart by its message type and not by what its payload decodes to.
+_REPLY_TYPES = {
     "hello": "hello_ack",
     "capabilities": "caps_report",
     "program_begin": "program_begin",
@@ -79,67 +81,52 @@ _REPLY_KINDS = {
     "program_end": "program_end",
     "run": "run_report",
     "stop": "run_report",
+    "store_program": "store_program",
 }
+# A board that cannot read a request's id answers its error with this one.
+_UNDECODABLE_REQUEST_ID = 0
 
 
-# The longest piece of a board's own words an exception message carries.
-_MAX_BOARD_TEXT = 200
+def _require_done(result: ProtocolResult, request_id: int) -> None:
+    """Raise unless ``result`` says the board did what was asked.
 
-
-def _printable(text: str) -> str:
-    """A board's words, safe to show on a terminal or write to a log.
-
-    A message can hold anything, and a terminal obeys some of it: ESC starts a
-    command, CR or LF forges a line, and a bidirectional control (U+202E)
-    reorders the text around it.  Each character Python does not call
-    printable, which includes all of those, is spelled as its escape.
+    ```text
+      no reply                      ProtocolError
+      another request's reply       ProtocolError
+      an error reply                BoardError
+      another kind of message       ProtocolError
+      a run report, "faulted"       BoardError
+      anything else                 done
+    ```
     """
-    shown = "".join(
-        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
-        for char in text[:_MAX_BOARD_TEXT]
-    )
-    return shown + "..." if len(text) > _MAX_BOARD_TEXT else shown
-
-
-class BoardError(RuntimeError):
-    """The board answered a request with an error, or with something that is
-    not the reply to it.
-
-    ``command`` is the step that was refused, ``code`` and ``board_message``
-    are the board's own error number and words, and ``result`` is the whole
-    reply.
-    """
-
-    def __init__(self, result: ProtocolResult) -> None:
-        payload = result.payload or {}
-        self.result = result
-        self.command = result.command
-        self.code: int | None = payload.get("code")
-        self.board_message: str | None = payload.get("message")
-        # ``board_message`` stays as sent; only what is shown is escaped.
-        detail = " ".join(
-            _printable(str(part))
-            for part in (self.code, self.board_message)
-            if part is not None
+    reply = result.decoded_response
+    if reply is None:
+        raise ProtocolError(f"Board VM board sent no reply to {result.command}")
+    refused = bool(reply.get("error")) or result.kind == "error"
+    answered = reply.get("request_id")
+    if answered != request_id and not (refused and answered == _UNDECODABLE_REQUEST_ID):
+        raise ProtocolError(
+            f"Board VM reply to {result.command} is for request {answered}, not {request_id}"
         )
-        if result.decoded_response is None:
-            what = f"sent no reply to {result.command}"
-        elif result.refused:
-            what = f"rejected {result.command}: {detail or 'an error reply'}"
-        else:
-            what = f"answered {result.command} with a {result.kind} reply"
-        super().__init__(f"Board VM board {what}")
+    if refused:
+        raise BoardError(result)
+    if reply.get("message_type") != _REPLY_TYPES[result.command]:
+        raise ProtocolError(
+            f"Board VM board answered {result.command} with a {reply.get('message_type')} message"
+        )
+    if result.kind == "run_report" and result.payload.get("status") == "faulted":
+        raise BoardError(result)
 
 
 class FrameLimitConfigurationError(ValueError):
     """Raised when a host-local BVM frame payload limit is invalid."""
 
 
-class FrameTooLargeError(OSError):
+class FrameTooLargeError(TransportError):
     """Raised when a received or outgoing frame exceeds the configured bound."""
 
 
-class UnsupportedTimeoutError(OSError):
+class UnsupportedTimeoutError(TransportError):
     """Raised when a stream cannot provide the requested bounded-read behavior."""
 
 
@@ -599,13 +586,6 @@ class ProtocolResult:
         return self.decoded_response.get("payload")
 
     @property
-    def refused(self) -> bool:
-        """Did the board answer with an error?  ``False`` when no reply was read."""
-        if self.decoded_response is None:
-            return False
-        return bool(self.decoded_response.get("error")) or self.kind == "error"
-
-    @property
     def board_descriptor(self) -> BoardDescriptor | None:
         if self.kind != "caps_report" or self.payload is None:
             return None
@@ -615,22 +595,6 @@ class ProtocolResult:
 @dataclass(frozen=True)
 class SessionResult:
     results: list[ProtocolResult]
-
-    def raise_for_errors(self) -> SessionResult:
-        """Raise :class:`BoardError` for the first step that was not done.
-
-        That is a step the board refused, or one answered with a reply of the
-        wrong kind.  Returns ``self``, so it can end a call.  A step with no
-        reply read (a write-only transport) is not judged.
-        """
-        for result in self.results:
-            expected = _REPLY_KINDS.get(result.command, result.kind)
-            answered_otherwise = (
-                result.decoded_response is not None and result.kind != expected
-            )
-            if result.refused or answered_otherwise:
-                raise BoardError(result)
-        return self
 
     @property
     def frames(self) -> list[bytes]:
@@ -918,6 +882,16 @@ def _snapshot_raw_module_bytes(value: bytes | bytearray) -> bytes:
 
 
 class Session:
+    """A conversation with a board over ``transport.transact``.
+
+    Every call that talks to the board returns only when the board has done
+    what was asked.  Otherwise it raises :class:`BoardError` or
+    :class:`ProtocolError`, and a call of several steps stops at the first
+    one, so a refused upload is never followed by a run.
+
+    To build frames without a board, use :class:`FrameBuilder`.
+    """
+
     def __init__(
         self,
         *,
@@ -953,12 +927,7 @@ class Session:
         host_nonce: int = DEFAULT_HOST_NONCE,
         query_caps: bool = True,
     ) -> SessionResult:
-        """Send ``HELLO`` and ``CAPS_QUERY`` and return the replies, unjudged.
-
-        A refusal is one of the results, not an exception.  To make this a
-        test that can fail, end it with ``.raise_for_errors()``, as
-        ``connect(smoke=True)`` does.
-        """
+        """Send ``HELLO`` and ``CAPS_QUERY``; raise if either is not answered."""
         results = [self.hello(host_name=host_name, host_nonce=host_nonce)]
         if query_caps:
             results.append(self.capabilities())
@@ -1507,18 +1476,20 @@ class Session:
             raise FrameTooLargeError(
                 f"outgoing Board VM payload exceeds {self.effective_payload_limit} bytes"
             )
+        if self.transport is None:
+            raise TransportError(
+                f"Board VM session has no transport, so {command} was not sent; pass "
+                "transport= (for a serial port, SerialTransport), or use FrameBuilder "
+                "to build frames"
+            )
+        # ``_call_native`` has just moved past this frame's id; ids skip 0.
+        request_id = self.next_request_id - 1 or 0xFFFF
         response = None
         decoded = None
         try:
-            if self.transport is not None:
-                if hasattr(self.transport, "transact"):
-                    response = self.transport.transact(frame, timeout_ms=self.timeout_ms)
-                elif hasattr(self.transport, "write"):
-                    self.transport.write(frame)
-                else:
-                    raise TypeError(
-                        "Board VM transport must expose transact(frame, timeout_ms=...) or write(frame)"
-                    )
+            if not hasattr(self.transport, "transact"):
+                raise TypeError("Board VM transport must expose transact(frame, timeout_ms=...)")
+            response = self.transport.transact(frame, timeout_ms=self.timeout_ms)
             if response is not None:
                 if enforce_limit:
                     response = _snapshot_bounded_response(
@@ -1531,16 +1502,24 @@ class Session:
                             f"Board VM response payload exceeds {self.effective_payload_limit} bytes"
                         )
                 decoded = self.decode_response(response)
-                if enforce_limit and command == "hello" and decoded.get("kind") == "hello_ack":
+            result = ProtocolResult(
+                command=command, frame=frame, response=response, decoded_response=decoded
+            )
+            _require_done(result, request_id)
+            if response is not None:
+                if enforce_limit and command == "hello":
                     advertised = int(decoded["payload"]["max_frame_payload"])
                     if advertised == 0:
                         raise RuntimeError("HELLO_ACK max_frame_payload must be nonzero")
                     self.effective_payload_limit = min(self.local_max_frame_payload, advertised)
                     self._set_builtin_transport_limit(self.effective_payload_limit)
+        except BoardError:
+            # The link worked: keep it.
+            raise
         except Exception:
             self._close_builtin_transport_after_failure()
             raise
-        return ProtocolResult(command=command, frame=frame, response=response, decoded_response=decoded)
+        return result
 
     def _frame_limit_enabled(self) -> bool:
         transport_type = type(self.transport)
@@ -1785,6 +1764,33 @@ class Session:
         raise ValueError(f"unsupported GPIO write value: {value!r}")
 
 
+class FrameBuilder(Session):
+    """The frames a session would send, with no board and no replies.
+
+    Its calls are :class:`Session`'s, so a whole ``blink`` or ``run_command``
+    can be turned into frames.  Each result has ``response`` ``None``: nothing
+    was sent and nothing was done, and the type says so.
+
+    ```python
+    frames = FrameBuilder().blink(pin=13).frames
+    ```
+    """
+
+    def __init__(
+        self, *, next_request_id: int = 1, max_frame_payload: int = DEFAULT_MAX_FRAME_PAYLOAD
+    ):
+        super().__init__(
+            next_request_id=next_request_id, max_frame_payload=max_frame_payload
+        )
+
+    def _dispatch(self, command: str, frame: bytes) -> ProtocolResult:
+        if _outgoing_payload_length(frame) > self.effective_payload_limit:
+            raise FrameTooLargeError(
+                f"outgoing Board VM payload exceeds {self.effective_payload_limit} bytes"
+            )
+        return ProtocolResult(command=command, frame=frame, response=None, decoded_response=None)
+
+
 class Connection:
     def __init__(
         self,
@@ -1866,7 +1872,7 @@ class Connection:
         host_nonce: int = DEFAULT_HOST_NONCE,
         query_caps: bool = True,
     ) -> SessionResult:
-        """:meth:`Session.smoke` over this connection: replies, unjudged."""
+        """:meth:`Session.smoke` over this connection."""
         return self.session().smoke(
             host_name=host_name,
             host_nonce=host_nonce,
@@ -2763,18 +2769,15 @@ def _connect_sim(
 
 
 def _require_smoke(connection: Connection, *, owns_transport: bool) -> None:
-    """``connect(smoke=True)``: pass only if the board answered every step.
+    """``connect(smoke=True)``: pass only if the board did every step.
 
-    A step with no reply read judged nothing, so it fails too: a write-only
-    transport, or a serial connection given no transport, cannot smoke test.
+    :meth:`Session.smoke` raises on anything else, a missing reply included.
 
     The connection is not handed out on failure, so a transport ``connect``
     opened itself is closed here; one the caller passed in is left alone.
     """
     try:
-        for result in connection.smoke().raise_for_errors().results:
-            if result.decoded_response is None:
-                raise BoardError(result)
+        connection.smoke()
     except BaseException:
         close = getattr(connection.transport, "close", None)
         if owns_transport and close is not None:
@@ -2919,6 +2922,9 @@ __all__ = [
     "Capability",
     "Connection",
     "EspUploadOptions",
+    "FrameBuilder",
+    "ProtocolError",
+    "TransportError",
     "NativeSerialLink",
     "PicoUf2UploadOptions",
     "Program",

@@ -1,0 +1,230 @@
+"""A call returns only when the board did what it asked (#24272).
+
+Every ``Session`` call that talks to a board is run against a board that
+misbehaves at one of its steps, once for each step and each way of
+misbehaving.  The call must raise the right kind of error, name the step, and
+send nothing further.
+"""
+
+from __future__ import annotations
+
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
+from fake_board import AnsweringBoard, error, hello_ack, parse
+
+import board_vm_native as sdk
+from board_vm_native import (
+    BoardError,
+    FrameBuilder,
+    ProtocolError,
+    Session,
+    TransportError,
+    connect,
+)
+
+COMMAND_OF = {
+    0x01: "hello",
+    0x03: "capabilities",
+    0x05: "program_begin",
+    0x06: "program_chunk",
+    0x07: "program_end",
+    0x08: "run",
+    0x0A: "stop",
+    0x0C: "store_program",
+}
+FIRST = {"handshake": True, "query_caps": True}
+
+# Every call that talks to the board, by the name of the method it exercises.
+CALLS = [
+    ("hello", lambda s: s.hello()),
+    ("capabilities", lambda s: s.capabilities()),
+    ("board_descriptor", lambda s: s.board_descriptor()),
+    ("smoke", lambda s: s.smoke()),
+    ("upload", lambda s: s.upload(module_bytes=s.blink_module())),
+    ("upload_blink", lambda s: s.upload_blink()),
+    ("upload_gpio_read", lambda s: s.upload_gpio_read(pin=13)),
+    ("upload_gpio_write", lambda s: s.upload_gpio_write(pin=13, value=True)),
+    ("upload_gpio_open", lambda s: s.upload_gpio_open(pin=13)),
+    ("upload_gpio_handle_read", lambda s: s.upload_gpio_handle_read()),
+    ("upload_gpio_handle_write", lambda s: s.upload_gpio_handle_write(value=True)),
+    ("upload_gpio_handle_close", lambda s: s.upload_gpio_handle_close()),
+    ("upload_time_now", lambda s: s.upload_time_now()),
+    ("upload_time_sleep_ms", lambda s: s.upload_time_sleep_ms(duration_ms=1)),
+    ("upload_raw_module", lambda s: s.upload_raw_module(code=b"\x00", max_stack=1)),
+    ("store_program", lambda s: s.store_program()),
+    ("run", lambda s: s.run()),
+    ("stop", lambda s: s.stop()),
+    ("blink", lambda s: s.blink(**FIRST)),
+    ("gpio_read", lambda s: s.gpio_read(pin=13, **FIRST)),
+    ("gpio_write", lambda s: s.gpio_write(pin=13, value=True, **FIRST)),
+    ("gpio_high", lambda s: s.gpio_high(pin=13)),
+    ("gpio_low", lambda s: s.gpio_low(pin=13)),
+    ("gpio_open", lambda s: s.gpio_open(pin=13, **FIRST)),
+    ("gpio_handle_read", lambda s: s.gpio_handle_read()),
+    ("gpio_handle_write", lambda s: s.gpio_handle_write(value=True)),
+    ("gpio_handle_close", lambda s: s.gpio_handle_close()),
+    ("time_now", lambda s: s.time_now(**FIRST)),
+    ("time_sleep_ms", lambda s: s.time_sleep_ms(1, **FIRST)),
+    ("run_command", lambda s: s.run_command("blink 42")),
+]
+FAULTS = {
+    "error": BoardError,
+    "wrong_kind": ProtocolError,
+    "wrong_request": ProtocolError,
+    "nothing": ProtocolError,
+}
+
+
+def _steps(call) -> list[str]:
+    """The commands a call sends to a board that does everything."""
+    board = AnsweringBoard()
+    call(Session(transport=board))
+    return [COMMAND_OF[parse(wire)[0]] for wire in board.frames]
+
+
+def _fails(call, board, expected):
+    try:
+        call(Session(transport=board))
+    except expected as caught:
+        return caught
+    raise AssertionError(f"did not raise {expected.__name__}")
+
+
+def test_the_table_has_every_call_that_talks_to_a_board():
+    quiet = {"decode_response", "raw_module", "module", "caps", "sleep_ms"}
+    methods = {
+        name
+        for name in dir(Session)
+        if not name.startswith("_") and not name.endswith("_module")
+    } | {"upload_raw_module"}
+    assert methods - quiet == {name for name, _ in CALLS}
+
+
+def test_every_fault_at_every_step_of_every_call_raises_and_stops_there():
+    for name, call in CALLS:
+        steps = _steps(call)
+        assert steps, name
+        for index, command in enumerate(steps):
+            for fault, expected in FAULTS.items():
+                board = AnsweringBoard({index: fault})
+                caught = _fails(call, board, expected)
+                where = f"{name}, step {index} ({command}), {fault}: {caught}"
+                assert len(board.frames) == index + 1, where
+                assert command in str(caught), where
+                if expected is BoardError:
+                    assert (caught.command, caught.code) == (command, 7), where
+
+
+def test_a_faulted_program_is_not_success():
+    for name, call in CALLS:
+        for index, command in enumerate(_steps(call)):
+            if command in {"run", "stop"}:
+                caught = _fails(call, AnsweringBoard({index: "faulted"}), BoardError)
+                assert caught.command == command, name
+                assert str(caught) == f"Board VM board rejected {command}: program faulted"
+
+
+def test_an_error_for_an_unreadable_request_is_still_the_boards_answer():
+    board = AnsweringBoard({0: lambda _id: error(0, 3, "frame CRC mismatch")})
+    assert _fails(Session.hello, board, BoardError).board_message == "frame CRC mismatch"
+    # An error naming some other request is not this request's answer.
+    board = AnsweringBoard({0: lambda request_id: error(request_id + 5)})
+    _fails(Session.hello, board, ProtocolError)
+
+
+def test_a_reply_that_fails_is_not_learned_from():
+    board = AnsweringBoard({0: lambda request_id: hello_ack(request_id + 1, 0)})
+    session = Session(transport=board, max_frame_payload=1024)
+    with raises(ProtocolError):
+        session.hello()
+    assert session.effective_payload_limit == 1024
+
+
+def test_the_errors_are_the_ruby_sdks_three():
+    assert issubclass(ProtocolError, TransportError)
+    assert not issubclass(BoardError, TransportError)
+    for transport_error in (
+        sdk.SerialTransportError,
+        sdk.SimTransportError,
+        sdk.FrameTooLargeError,
+        sdk.UnsupportedTimeoutError,
+    ):
+        assert issubclass(transport_error, TransportError)
+
+
+def test_a_session_with_no_transport_sends_nothing_and_says_so():
+    session = Session()
+    for call in (Session.hello, Session.run, Session.blink):
+        try:
+            call(session)
+        except TransportError as caught:
+            assert "has no transport" in str(caught)
+        else:
+            raise AssertionError("a call with no transport succeeded")
+
+
+def test_a_write_only_transport_is_refused_before_anything_is_written():
+    class WriteOnly:
+        written = 0
+
+        def write(self, _frame):
+            self.written += 1
+
+    board = WriteOnly()
+    with raises(TypeError, match="transact"):
+        Session(transport=board).blink()
+    assert board.written == 0
+
+
+def test_a_serial_connection_with_no_transport_is_refused():
+    with raises(TransportError, match="has no transport"):
+        connect("esp32", port="/dev/never-opened", smoke=True)
+    connection = connect("esp32", port="/dev/never-opened")
+    with raises(TransportError, match="has no transport"):
+        connection.session().blink()
+
+
+def test_connect_smoke_fails_when_any_step_does():
+    for index, fault in ((0, "error"), (1, "error"), (1, "wrong_kind"), (0, "nothing")):
+        board = AnsweringBoard({index: fault})
+        with raises(FAULTS[fault]):
+            connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
+        # The caller's transport is the caller's to close.
+        assert not board.closed
+
+
+def test_a_frame_builder_builds_and_claims_nothing():
+    result = FrameBuilder().blink(**FIRST)
+    assert [r.command for r in result.results] == _steps(lambda s: s.blink(**FIRST))
+    assert result.responses == [None] * len(result.results)
+    assert result.frames == _frames(lambda s: s.blink(**FIRST))
+    with raises(sdk.FrameTooLargeError):
+        FrameBuilder(max_frame_payload=1).hello()
+
+
+def _frames(call) -> list[bytes]:
+    board = AnsweringBoard()
+    call(Session(transport=board))
+    return board.frames
+
+
+def test_a_board_cannot_write_to_the_terminal_through_an_exception():
+    hostile = "a\x1b[2J\r\nforged\x9b31m\u202ereversed\u2066"
+    board = AnsweringBoard({0: lambda request_id: error(request_id, 7, hostile)})
+    caught = _fails(Session.hello, board, BoardError)
+    assert caught.board_message == hostile
+    shown = str(caught)
+    assert shown.isprintable(), repr(shown)
+    assert shown.endswith(
+        "7 a\\x1b[2J\\r\\nforged\\x9b31m\\u202ereversed\\u2066"
+    ), repr(shown)
+
+    board = AnsweringBoard({0: lambda request_id: error(request_id, 7, "x" * 201)})
+    caught = _fails(Session.hello, board, BoardError)
+    assert str(caught).endswith("7 " + "x" * 200 + "...")
+    assert len(caught.board_message) == 201
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_namespace(_suite, "board-vm-refusals", globals())
+    raise SystemExit(run_main(_suite))

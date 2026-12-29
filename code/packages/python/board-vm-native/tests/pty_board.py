@@ -19,79 +19,19 @@ import struct
 import threading
 import tty
 
-HELLO, CAPS_QUERY, RUN, PING, PONG = 0x01, 0x03, 0x08, 0x14, 0x15
-IS_RESPONSE = 0x02
-CAPABILITIES = ("gpio.open", "gpio.write", "gpio.read", "gpio.close")
-
-
-def _crc16(data: bytes) -> int:
-    crc = 0xFFFF
-    for byte in data:
-        crc ^= byte << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021 if crc & 0x8000 else crc << 1) & 0xFFFF
-    return crc
-
-
-def _cobs_encode(data: bytes) -> bytes:
-    out = bytearray()
-    block = bytearray()
-    for byte in data:
-        if byte == 0:
-            out += bytes([len(block) + 1]) + block
-            block.clear()
-        else:
-            block.append(byte)
-            if len(block) == 254:
-                out += b"\xff" + block
-                block.clear()
-    out += bytes([len(block) + 1]) + block
-    return bytes(out)
-
-
-def _cobs_decode(data: bytes) -> bytes:
-    out = bytearray()
-    index = 0
-    while index < len(data):
-        code = data[index]
-        out += data[index + 1 : index + code]
-        index += code
-        if code < 255 and index < len(data):
-            out.append(0)
-    return bytes(out)
-
-
-def _uleb(value: int) -> bytes:
-    out = bytearray()
-    while True:
-        byte, value = value & 0x7F, value >> 7
-        out.append(byte | 0x80 if value else byte)
-        if not value:
-            return bytes(out)
-
-
-def _string(text: str) -> bytes:
-    return _uleb(len(text)) + text.encode()
-
-
-def frame(kind: int, request_id: int, payload: bytes, flags: int = IS_RESPONSE) -> bytes:
-    raw = struct.pack("<BBBH", 1, flags, kind, request_id) + _uleb(len(payload)) + payload
-    return _cobs_encode(raw + struct.pack("<H", _crc16(raw))) + b"\x00"
-
-
-def parse(wire: bytes) -> tuple[int, int, bytes]:
-    raw = _cobs_decode(wire[:-1])
-    _version, _flags, kind, request_id = struct.unpack("<BBBH", raw[:5])
-    index = 5
-    while raw[index] & 0x80:
-        index += 1
-    return kind, request_id, raw[index + 1 : -2]
-
-
-def hello_ack(request_id: int, nonce: int) -> bytes:
-    body = b"\x01" + _string("fake") + _string("fake-vm") + struct.pack("<IIH", nonce, 2, 512)
-    return frame(0x02, request_id, body)
-
+from fake_board import (
+    CAPABILITIES,
+    CAPS_QUERY,
+    HELLO,
+    PING,
+    PONG,
+    RUN,
+    frame,
+    hello_ack,
+    parse,
+)
+from fake_board import string as _string
+from fake_board import uleb as _uleb
 
 def _reply(kind: int, request_id: int, payload: bytes) -> bytes:
     if kind == HELLO:

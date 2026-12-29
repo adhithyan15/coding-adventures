@@ -7,9 +7,9 @@ message layouts. Those remain in `board-vm-language-core`, with this package
 wrapping that Rust boundary through the repo-local `python-bridge`.
 
 ```python
-from board_vm_native import Session
+from board_vm_native import FrameBuilder
 
-session = Session()
+session = FrameBuilder()  # builds frames; nothing is sent
 frames = session.blink(program_id=1, instruction_budget=12).frames
 read_frames = session.gpio_read(pin=13, mode="pullup").frames
 write_frames = session.gpio_write(pin=13, value=True).frames
@@ -102,12 +102,9 @@ print(reading["temperature"].value / reading["temperature"].scale)
   limit. A `sim://` connection never discovers, lists or opens a serial port,
   and `port=`, `via=`, `transport=`, `flash=` and the like are refused with it.
 - The Uno R4 WiFi profile refuses what its firmware refuses: its capability
-  reply does not fit a frame (issue #24245), so `connect(..., smoke=True)`
-  raises `BoardError` there; connect without it and ask for
+  reply does not fit a frame (issue #24245), so `connect(..., smoke=True)` and
+  `capabilities()` raise `BoardError` there; connect without smoke and ask for
   `smoke(query_caps=False)`. It has no GPIO input either.
-- `smoke()` returns the board's replies without judging them; end it with
-  `.raise_for_errors()` to fail on a refusal. Other calls (`upload`, `run` and
-  the rest) also hand a refusal back as a result: check `result.refused`.
 - `read_bme280` returns integers with a unit and a scale, or raises
   `SimDeviceError` with the driver's error name in `kind`. It is
   **provisional** until the device layer for real boards (BVM26 section 9,
@@ -122,8 +119,20 @@ exercised by the `sim://` tests.
 ## Frames
 
 Each frame is a Rust-produced Board VM wire frame ready for a transport to
-write to a board. A `Session` can also dispatch through any object that exposes
-`transact(frame, timeout_ms=...)` or `write(frame)`.
+write to a board. A `Session` talks to a board through any object that exposes
+`transact(frame, timeout_ms=...)`.
+
+A `Session` call returns only when the board has done what it asked:
+
+| What came back | Raises |
+|---|---|
+| an error reply, or a run report saying `faulted` | `BoardError` |
+| nothing, another request's reply, or another kind of message | `ProtocolError` |
+| a failed link, or no transport at all | `TransportError` |
+
+`ProtocolError` is a `TransportError`, as in the Ruby SDK. A call of several
+steps stops at the first that fails. `FrameBuilder` has the same calls and only
+builds their frames.
 
 The built-in TCP and stream-backed RFCOMM transports bound received frames and
 apply one deadline to each complete response. `Session(max_frame_payload=4096)`
@@ -181,6 +190,7 @@ while the VM keeps the original handle for later `gpio_handle_read()`,
 The REPL-style sugar is intentionally thin as well:
 
 ```python
+session = FrameBuilder()  # or a Session with a transport
 session.run_command("store-program 1 0 run-if-no-host")
 session.run_command("gpio-read 13 pullup 24")
 session.run_command("gpio-write 13 high 24")

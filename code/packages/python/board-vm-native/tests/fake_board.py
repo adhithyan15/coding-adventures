@@ -14,6 +14,8 @@ spoil::
     wrong_request  the right reply, to another request
     nothing        no reply at all
     faulted        a run report saying the program faulted
+
+or a function of the request id that returns whatever bytes a test wants.
 """
 
 from __future__ import annotations
@@ -76,7 +78,8 @@ def uleb(value: int) -> bytes:
 
 
 def string(text: str) -> bytes:
-    return uleb(len(text)) + text.encode()
+    data = text.encode()
+    return uleb(len(data)) + data
 
 
 def frame(kind: int, request_id: int, payload: bytes, flags: int = IS_RESPONSE) -> bytes:
@@ -150,6 +153,8 @@ class AnsweringBoard:
         fault = self.faults.get(len(self.frames))
         self.frames.append(wire)
         kind, request_id, payload = parse(wire)
+        if callable(fault):
+            return fault(request_id)
         if fault is None:
             return reply(kind, request_id, payload)
         if fault == "error":

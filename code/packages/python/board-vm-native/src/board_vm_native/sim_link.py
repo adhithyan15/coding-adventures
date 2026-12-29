@@ -14,6 +14,8 @@ show nothing about a board.
 
 from __future__ import annotations
 
+from .errors import TransportError
+
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Self
@@ -26,7 +28,7 @@ def is_sim_endpoint(endpoint: object) -> bool:
     return isinstance(endpoint, str) and endpoint.startswith(SIM_ENDPOINT_SCHEME)
 
 
-class SimTransportError(OSError):
+class SimTransportError(TransportError):
     """The virtual board did not answer, or the transport is closed."""
 
 

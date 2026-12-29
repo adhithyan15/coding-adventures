@@ -22,7 +22,7 @@ from coding_adventures_test_bootstrap import (
 
 import board_vm_native as board_vm_native_module
 from board_vm_native import (
-    BoardError,
+    FrameBuilder,
     BluetoothTransport,
     BoardDescriptor,
     BoardDevice,
@@ -62,14 +62,6 @@ from board_vm_native import (
     select_runtime_device,
 )
 from fake_board import AnsweringBoard
-
-
-class FakeWriteTransport:
-    def __init__(self):
-        self.frames = []
-
-    def write(self, frame):
-        self.frames.append(frame)
 
 
 class FakeRunner:
@@ -178,9 +170,9 @@ def _uleb128(value):
             return bytes(encoded)
 
 
-def _wire_frame(message_type, payload, *, request_id=1, corrupt_crc=False, flags=1):
+def _wire_frame(message_type, payload, *, request_id=1, corrupt_crc=False):
     raw = (
-        bytes((1, flags, message_type))
+        bytes((1, 1, message_type))
         + struct.pack("<H", request_id)
         + _uleb128(len(payload))
         + payload
@@ -209,111 +201,6 @@ class _ResponseTransport:
         if not self.responses:
             return None
         return self.responses.pop(0)
-
-
-def _error_wire(code, message, *, request_id, flags=0x06):
-    """An ERROR frame, marked as an error response unless ``flags`` says not."""
-    payload = struct.pack("<HHHI", code, request_id, 0, 0)
-    payload += _uleb128(len(message)) + message
-    return _wire_frame(0x13, payload, request_id=request_id, flags=flags)
-
-
-class _ClosingResponseTransport(_ResponseTransport):
-    closed = False
-
-    def close(self):
-        self.closed = True
-
-
-def test_connect_smoke_fails_when_the_board_refuses_a_step():
-    for responses, step in (
-        ([_hello_ack_wire(256), _error_wire(7, b"no caps", request_id=2)], "capabilities"),
-        ([_error_wire(7, b"no caps", request_id=1)], "hello"),
-    ):
-        board = _ClosingResponseTransport(*responses)
-        try:
-            connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
-        except BoardError as error:
-            assert error.command == step
-            assert (error.code, error.board_message) == (7, "no caps")
-            assert str(error) == f"Board VM board rejected {step}: 7 no caps"
-            assert error.result.refused
-        else:
-            raise AssertionError(f"a refused {step} passed the smoke test")
-        # The caller's transport is the caller's to close.
-        assert not board.closed
-
-
-def test_connect_smoke_fails_on_any_reply_that_is_not_the_steps_own():
-    # An ERROR frame not marked as an error decodes as a "raw" reply, which
-    # is not a capability report either.
-    board = _ResponseTransport(
-        _hello_ack_wire(256), _error_wire(7, b"no caps", request_id=2, flags=0x02)
-    )
-    try:
-        connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
-    except BoardError as error:
-        assert (error.command, error.result.refused) == ("capabilities", False)
-        assert str(error) == "Board VM board answered capabilities with a raw reply"
-    else:
-        raise AssertionError("a smoke step with the wrong reply passed")
-
-
-def test_connect_smoke_fails_when_no_reply_is_read():
-    # Nothing came back, so nothing was tested: a write-only transport, a
-    # silent one, and a serial connection with no transport at all.
-    for transport in (FakeWriteTransport(), _ResponseTransport(), None):
-        try:
-            connect("esp32", transport=transport, port="/dev/never-opened", smoke=True)
-        except BoardError as error:
-            assert str(error) == "Board VM board sent no reply to hello"
-        else:
-            raise AssertionError(f"a smoke test with no reply passed: {transport}")
-
-
-def test_a_board_cannot_write_to_the_terminal_through_an_exception():
-    hostile = "a\x1b[2J\r\nforged\x9b31m\u202ereversed\u2066"
-    board = _ResponseTransport(_error_wire(7, hostile.encode(), request_id=1))
-    try:
-        connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
-    except BoardError as error:
-        assert error.board_message == hostile
-        shown = str(error)
-        assert shown.isprintable(), repr(shown)
-        assert shown.endswith(
-            "7 a\\x1b[2J\\r\\nforged\\x9b31m\\u202ereversed\\u2066"
-        ), repr(shown)
-    else:
-        raise AssertionError("a refusal passed")
-
-    board = _ResponseTransport(_error_wire(7, b"x" * 201, request_id=1))
-    try:
-        connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
-    except BoardError as error:
-        assert str(error).endswith("7 " + "x" * 200 + "...")
-        assert len(error.board_message) == 201
-    else:
-        raise AssertionError("a refusal passed")
-
-
-def test_smoke_hands_refusals_back_and_raise_for_errors_judges_them():
-    session = Session(
-        transport=_ResponseTransport(
-            _hello_ack_wire(256), _error_wire(7, b"no caps", request_id=2)
-        )
-    )
-    result = session.smoke()
-    assert [r.refused for r in result.results] == [False, True]
-    try:
-        result.raise_for_errors()
-    except BoardError as error:
-        assert error.command == "capabilities"
-    else:
-        raise AssertionError("expected a BoardError")
-
-    # A write-only transport reads no reply, so there is nothing to judge.
-    silent = Session(transport=FakeWriteTransport()).smoke()
-    assert silent.raise_for_errors() is silent
 
 
 class _ScriptSocket:
@@ -1103,7 +990,7 @@ def test_session_checks_semantic_payload_length_before_response_decode():
 
 
 def test_native_session_builds_protocol_bytes_in_rust():
-    session = Session()
+    session = FrameBuilder()
 
     hello = session.hello(host_nonce=0x1234_ABCD)
     assert isinstance(hello.frame, bytes)
@@ -1167,7 +1054,7 @@ def check_raw_module_public_methods_reject_non_bytes_without_side_effects(
     input_kind,
 ):
     events = []
-    transport = FakeWriteTransport()
+    transport = AnsweringBoard()
     session = Session(transport=transport)
     bad_value = _invalid_raw_module_input(input_kind, events)
     values = {"code": b"\x00", "const_pool": b""}
@@ -1868,7 +1755,7 @@ def test_connect_can_prompt_for_the_connection_option_after_the_board():
         pick_connection=True,
         input_func=lambda _prompt: "2",
         output=output,
-        transport=FakeWriteTransport(),
+        transport=AnsweringBoard(),
     )
 
     assert connection.connection_transport == "wifi"
@@ -2160,7 +2047,7 @@ def test_pick_device_prompts_for_ambiguous_devices():
 
 def test_python_connect_auto_selects_device_and_dispatches_native_session():
     found = devices(["/dev/tty.usbserial-CP2102-esp32"])
-    transport = FakeWriteTransport()
+    transport = AnsweringBoard()
 
     connection = connect(
         "esp32",
@@ -2303,9 +2190,8 @@ def test_python_pico_flash_can_smoke_rediscovered_runtime_port():
     assert len(transport.frames) == 2
 
 
-def test_session_dispatches_frames_through_write_transport():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+def test_a_frame_builder_composes_a_whole_blink():
+    session = FrameBuilder()
 
     result = session.blink(program_id=7, instruction_budget=24, handshake=True, query_caps=True)
 
@@ -2317,25 +2203,23 @@ def test_session_dispatches_frames_through_write_transport():
         "program_end",
         "run",
     ]
-    assert result.frames == transport.frames
+    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
     assert all(isinstance(frame, bytes) and frame for frame in result.frames)
     assert result.responses == [None] * 6
     assert result.decoded_responses == [None] * 6
 
 
-def test_session_smoke_dispatches_hello_and_capabilities():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+def test_a_frame_builder_composes_a_smoke():
+    session = FrameBuilder()
 
     result = session.smoke(host_nonce=123)
 
     assert [item.command for item in result.results] == ["hello", "capabilities"]
-    assert result.frames == transport.frames
+    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
 
 
 def test_run_command_accepts_repl_style_blink():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+    session = FrameBuilder()
 
     result = session.run_command("blink 42", program_id=9)
 
@@ -2345,36 +2229,33 @@ def test_run_command_accepts_repl_style_blink():
         "program_end",
         "run",
     ]
-    assert result.frames == transport.frames
+    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
 
 
 def test_run_command_accepts_repl_style_stop():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+    session = FrameBuilder()
 
     result = session.run_command("stop")
 
     assert [item.command for item in result.results] == ["stop"]
-    assert result.frames == transport.frames
+    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
 
 
-def test_store_program_dispatches_rust_owned_wire_frame():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+def test_a_frame_builder_builds_the_rust_owned_store_program_frame():
+    session = FrameBuilder()
 
     result = session.store_program(program_id=9, slot=2, boot_policy="run-at-boot")
     command = session.run_command("store-program 10 3 store-only")
 
     assert result.command == "store_program"
     assert isinstance(result.frame, bytes)
-    assert result.frame == transport.frames[0]
+    assert result.frame
     assert [item.command for item in command.results] == ["store_program"]
-    assert command.frames == transport.frames[1:]
+    assert command.frames and command.frames != [result.frame]
 
 
 def test_run_accepts_configurable_rust_owned_flags():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+    session = FrameBuilder()
 
     result = session.run(
         program_id=9,
@@ -2386,13 +2267,12 @@ def test_run_accepts_configurable_rust_owned_flags():
 
     assert result.command == "run"
     assert isinstance(result.frame, bytes)
-    assert result.frame == transport.frames[0]
+    assert result.frame
     assert session.next_request_id == 2
 
 
 def test_run_command_accepts_repl_style_gpio_read():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+    session = FrameBuilder()
 
     result = session.run_command("gpio-read 13 pullup 24", program_id=9)
 
@@ -2402,12 +2282,11 @@ def test_run_command_accepts_repl_style_gpio_read():
         "program_end",
         "run",
     ]
-    assert result.frames == transport.frames
+    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
 
 
 def test_run_command_accepts_repl_style_gpio_write_and_levels():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+    session = FrameBuilder()
 
     result = session.run_command("gpio-write 13 high 24", program_id=9)
     high = session.run_command("gpio-high 13 24", program_id=10)
@@ -2431,12 +2310,11 @@ def test_run_command_accepts_repl_style_gpio_write_and_levels():
         "program_end",
         "run",
     ]
-    assert result.frames + high.frames + low.frames == transport.frames
+    assert all(r.frames for r in (result, high, low))
 
 
 def test_run_command_accepts_repl_style_gpio_handle_commands():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+    session = FrameBuilder()
 
     open_result = session.run_command("gpio-open 13 output 24", program_id=9)
     read = session.run_command("gpio-handle-read 24", program_id=10)
@@ -2467,12 +2345,11 @@ def test_run_command_accepts_repl_style_gpio_handle_commands():
         "program_end",
         "run",
     ]
-    assert open_result.frames + read.frames + write.frames + close.frames == transport.frames
+    assert all(r.frames for r in (open_result, read, write, close))
 
 
 def test_run_command_accepts_repl_style_time_now():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+    session = FrameBuilder()
 
     result = session.run_command("time-now 42", program_id=9)
 
@@ -2482,12 +2359,11 @@ def test_run_command_accepts_repl_style_time_now():
         "program_end",
         "run",
     ]
-    assert result.frames == transport.frames
+    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
 
 
 def test_run_command_accepts_repl_style_time_sleep_ms():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+    session = FrameBuilder()
 
     result = session.run_command("time-sleep-ms 250 42", program_id=9)
     upload = session.run_command("upload-time-sleep-ms 125", program_id=10)
@@ -2503,12 +2379,11 @@ def test_run_command_accepts_repl_style_time_sleep_ms():
         "program_chunk",
         "program_end",
     ]
-    assert result.frames + upload.frames == transport.frames
+    assert all(r.frames for r in (result, upload))
 
 
 def test_upload_raw_module_uses_rust_owned_module_builder():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
+    session = FrameBuilder()
 
     result = session.upload_raw_module(
         program_id=12,
@@ -2522,7 +2397,7 @@ def test_upload_raw_module_uses_rust_owned_module_builder():
         "program_chunk",
         "program_end",
     ]
-    assert result.frames == transport.frames
+    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
 
 
 def test_board_descriptor_wraps_rust_decoded_capability_payload():
