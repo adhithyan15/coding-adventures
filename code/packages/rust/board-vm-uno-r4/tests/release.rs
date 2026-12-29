@@ -9,6 +9,7 @@
 //! | `fault_stop()` on a Minima         | every header pin with a mode, every PWM pin, the DAC and every listed bus released |
 //! | `fault_stop()` on a WiFi           | the same (with the WiFi's buses), and the LED matrix released |
 //! | `fault_stop()` when every release fails | every release still attempted          |
+//! | `fault_stop()` when any one release fails | `false`, and every release still attempted |
 //! | `led_matrix_release` on a Minima   | nothing: the board has no matrix          |
 //! | a run that drives PWM, DAC, the matrix and every bus, then ends | every one released before the report |
 //! | `bus_lines` for every listed bus         | the descriptor's pins; none for an unlisted bus |
@@ -52,6 +53,8 @@ struct Recorder {
     fail_matrix: bool,
     /// Every release and close fails (after being recorded).
     fail_releases: bool,
+    /// Only this release or close fails (after being recorded).
+    fail_only: Option<Touch>,
 }
 
 impl Recorder {
@@ -69,7 +72,7 @@ impl Recorder {
     }
     fn release(&mut self, touch: Touch) -> Result<(), HalError> {
         self.touches.push(touch);
-        if self.fail_releases {
+        if self.fail_releases || self.fail_only == Some(touch) {
             Err(HalError::BoardFault)
         } else {
             Ok(())
@@ -338,6 +341,39 @@ fn fault_stop_tries_every_release_when_every_release_fails() {
         };
         assert!(!board.fault_stop(), "a failed release is reported");
         assert_eq!(board.backend().touches, fault_stop_expectation(wifi));
+    }
+}
+
+/// Each release on its own: `fault_stop` answers `false` when exactly one
+/// release or close fails, whichever it is, and still attempts all of them.
+/// With every release failing together (above), a `fault_stop` that heeded
+/// only some results would still answer `false`; this sweep isolates each
+/// result, so one that is ignored (a bus close's, say) answers `true` and
+/// fails here.
+#[test]
+fn fault_stop_reports_each_single_failed_release() {
+    for wifi in [false, true] {
+        let expected = fault_stop_expectation(wifi);
+        for &failing in &expected {
+            let recorder = Recorder {
+                fail_only: Some(failing),
+                ..Recorder::default()
+            };
+            let mut board = if wifi {
+                UnoR4Board::wifi(recorder)
+            } else {
+                UnoR4Board::minima(recorder)
+            };
+            assert!(
+                !board.fault_stop(),
+                "wifi {wifi}: {failing:?} failed but fault_stop answered true"
+            );
+            assert_eq!(
+                board.backend().touches,
+                expected,
+                "wifi {wifi}: {failing:?}"
+            );
+        }
     }
 }
 
