@@ -623,6 +623,21 @@ Consequences a caller can rely on:
   (for example `time.sleep_ms`) is one uninterrupted stretch of wall time;
   the instruction budget never bounded wall time, and a program that needs to
   stay responsive between sleeps must loop.
+- **A budget of 1 is one lap.** With `b = 1` the first check point a slice
+  reaches after executing anything ends it, so the slice runs from its
+  cursor to the first backward jump the program takes: the rest of the lap
+  it is in. A program that takes no backward jump runs to its end. Such a
+  slice executes at most `L` instructions. This is the smallest slice there
+  is, and it is what a device gives background work:
+  `board-vm-device`'s `DEFAULT_BACKGROUND_INSTRUCTION_SLICE` is 1, and
+  `poll_background` clamps any larger request to it. The reason is latency.
+  A budget `b > 1` runs two laps of any loop that is `b - 1` instructions
+  long, and the laps' sleeps with them; the earlier default of 13 ran two
+  laps of the 11-instruction blink loop, about a second, between two looks
+  at the transport. One lap is the least a slice can do, so it is the most
+  often a device can return to its host. The cost is throughput for programs
+  with very short laps, which do little work per poll; a board that wants
+  to trade the other way raises the constant.
 
 ### The count stays exact
 

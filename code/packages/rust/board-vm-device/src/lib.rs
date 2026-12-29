@@ -40,7 +40,21 @@ use board_vm_runtime::{
 
 pub const DEFAULT_DEVICE_RUNTIME_ID: &str = "board-vm-device";
 pub const DEFAULT_MAX_FRAME_PAYLOAD: u16 = 256;
-pub const DEFAULT_BACKGROUND_INSTRUCTION_SLICE: u32 = 13;
+/// The instruction budget of one background slice, and the most a caller of
+/// `poll_background` can ask for.
+///
+/// The runtime checks a budget only at slice entry and after a taken backward
+/// jump (BVM03, "Instruction Budget"), so a budget of 1 does not mean "one
+/// instruction". It means "stop at the first backward jump": a slice runs
+/// from where the program is to the end of the lap it is in, or to the
+/// program's end if it never loops back. One lap is the smallest unit a
+/// slice can be, and the device takes the smallest so that it returns to its
+/// transport as often as the program allows. Any larger budget `b` would run
+/// two laps of a loop `b - 1` instructions long, and a lap's sleeps with it.
+///
+/// What it costs: a program whose laps are very short does little work
+/// between two looks at the transport.
+pub const DEFAULT_BACKGROUND_INSTRUCTION_SLICE: u32 = 1;
 
 pub const ERROR_INVALID_FRAME: u16 = 0x0001;
 pub const ERROR_UNSUPPORTED_MESSAGE: u16 = 0x0003;
@@ -2750,7 +2764,9 @@ fn protocol_status_from_runtime(status: RuntimeRunStatus) -> ProtocolRunStatus {
 
 fn limit_background_budget(instruction_budget: u32) -> u32 {
     // Equivalent to `.max(1).min(DEFAULT_…)`; `DEFAULT_BACKGROUND_INSTRUCTION_SLICE`
-    // (13) is always ≥ 1, so `clamp`'s min ≤ max precondition holds.
+    // is 1, so `clamp`'s min ≤ max precondition holds and every background
+    // slice is one lap whatever was asked for. The clamp stays so that the
+    // cap can be raised in one place.
     instruction_budget.clamp(1, DEFAULT_BACKGROUND_INSTRUCTION_SLICE)
 }
 
@@ -5867,12 +5883,10 @@ mod tests {
         let poll = device.poll_background(100).unwrap().unwrap();
         assert_eq!(poll.program_id, DEFAULT_PROGRAM_ID);
         assert_eq!(poll.status, RunStatus::Running);
-        // The second slice starts at the top of the loop. One lap is 11
-        // instructions, short of the slice's 13, so a second lap runs.
-        assert_eq!(
-            poll.instructions_executed,
-            BLINK_FIRST_SLICE + 2 * BLINK_LAP
-        );
+        // The caller asked for 100 instructions; a background slice is one
+        // lap whatever is asked for. The second slice starts at the top of
+        // the loop and ends at its backward jump.
+        assert_eq!(poll.instructions_executed, BLINK_FIRST_SLICE + BLINK_LAP);
         let lap = [
             Some(Event::GpioWrite {
                 token: 1,
@@ -5885,8 +5899,15 @@ mod tests {
             }),
             Some(Event::SleepMs(250)),
         ];
-        assert_eq!(&device.hal().events()[5..9], &lap);
-        assert_eq!(&device.hal().events()[9..13], &lap);
+        assert_eq!(&device.hal().events()[5..], &lap);
+
+        // And one more lap per poll, never two.
+        let poll = device.poll_background(100).unwrap().unwrap();
+        assert_eq!(
+            poll.instructions_executed,
+            BLINK_FIRST_SLICE + 2 * BLINK_LAP
+        );
+        assert_eq!(&device.hal().events()[9..], &lap);
 
         let ping = session.ping_frame(&mut request).unwrap();
         let response_len = handle(

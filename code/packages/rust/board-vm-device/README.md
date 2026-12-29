@@ -39,12 +39,13 @@ bounded instruction slice before returning `RUN_REPORT`. Firmware can call
 `poll_background()` between transport events to continue the active program
 without making the protocol server disappear behind a long-running bytecode loop.
 
-A slice is bounded in instructions, not cut at an exact count: the runtime
-stops it at the first backward jump at which it has executed at least its
-budget (`DEFAULT_BACKGROUND_INSTRUCTION_SLICE`, 13), or lets straight-line code
-finish. A slice therefore executes at most its budget minus one plus the
-program's length in bytes (BVM03, "Instruction Budget"). For a blink loop of
-11 instructions that is two laps per slice.
+A background slice is one lap. The runtime checks an instruction budget only
+at slice entry and after a taken backward jump, and the device gives every
+slice a budget of 1 (`DEFAULT_BACKGROUND_INSTRUCTION_SLICE`), so a slice runs
+to the first backward jump the program takes, or to the program's end if it
+takes none. It therefore executes at most the program's length in bytes
+(BVM03, "Instruction Budget"). `poll_background` clamps the budget it is
+given to that same 1: a caller cannot ask for more than a lap.
 
 `STOP`, `RESET_VM`, program replacement, reboot, and reset-before-run propagate
 runtime cleanup failures as error responses. A failed reset does not report
