@@ -384,7 +384,6 @@
     "code/packages/rust/hash-map/required_capabilities.json": "948d5c7378c1d774cd790b6dc756d1eaae3c5c5ba969736d8be848e2e66adaec",
     "code/packages/rust/hash-set/required_capabilities.json": "948d5c7378c1d774cd790b6dc756d1eaae3c5c5ba969736d8be848e2e66adaec",
     "code/packages/rust/hmac/required_capabilities.json": "82589a72a6f7a42ceb3623eae23b5f933309673ff73a05bab857fefc8a7b98c2",
-    "code/packages/rust/html-to-layout/required_capabilities.json": "731d848d942f3bac4a5778b89c508dc84f74b41ad3eb9730b36059c9ad38f299",
     "code/packages/rust/html-to-paint/required_capabilities.json": "731d848d942f3bac4a5778b89c508dc84f74b41ad3eb9730b36059c9ad38f299",
     "code/packages/rust/hyperloglog/required_capabilities.json": "948d5c7378c1d774cd790b6dc756d1eaae3c5c5ba969736d8be848e2e66adaec",
     "code/packages/rust/idl-repl/required_capabilities.json": "0749c7d487fac5e36725b462a63e47e347f04cb6ae50613355988bfc01ba81f7",

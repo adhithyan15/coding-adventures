@@ -69,7 +69,8 @@ then push once after batching the complete fix.
 
 If GitHub reports `CONFLICTING`, fetch `origin/main`, merge it into the feature
 branch, resolve the conflict from both sides' intended behavior, rerun affected
-validation and mandatory security review, and push normally. Do not rewrite a
+validation and mandatory security review, and push the reviewed SHA with
+`release_push` (CI-S19), never a bare `git push`. Do not rewrite a
 shared branch merely to make the graph tidy. Re-read the PR immediately before
 pushing so auto-merge cannot race a local conflict repair.
 

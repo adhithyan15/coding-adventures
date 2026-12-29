@@ -1,0 +1,33 @@
+{
+  "name": "@coding-adventures/monotonic-time-source-contracts",
+  "version": "0.1.0",
+  "description": "Monotonic time source contracts",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "required_capabilities.json"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc -p tsconfig.json",
+    "typecheck:test": "node node_modules/typescript/bin/tsc --noEmit -p tsconfig.test.json",
+    "test": "node --experimental-transform-types --test tests/contracts.test.ts"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}

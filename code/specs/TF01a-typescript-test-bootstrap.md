@@ -347,7 +347,7 @@ and depth as the assertion that holds the matcher:
 | limit | value |
 |-------|-------|
 | units of work | 10,000,000: one per pair of values or pairing step, one per 16 typed-array elements compared, one per 16 elements whose keys are listed |
-| levels of nesting | 1,000; a `Set` or `Map` level counts as two, because it takes more stack |
+| levels of nesting | 400; a `Set` or `Map` level counts as two, because it takes more stack. A cold comparison just under the cap must fit in half of V8's default stack (it was 1,000 until a value just under that cap overflowed the stack on macOS arm64) |
 | matchers that are direct members of one `Set` or `Map` | 1,000 |
 
 Cycles end because a pair already being compared is assumed equal; a failed

@@ -13,12 +13,15 @@ rulebook turing_1936_claims {
         source "A. M. Turing (1936), § 1" trust authoritative
 
     relate paper_claim_evidence(t36_single_move, 2)
+        quote "change the square which is being scanned, but only by" at 4461 snapshot "b1ecc7cc245d35ba4f76e2ab26956702bff2d653a51cf1b7f58d74155a37adad"
+        source "A. M. Turing (1936), § 1" trust authoritative
+    relate paper_claim_evidence(t36_single_move, 3)
         quote "shifting it one place to right or left" at 4516 snapshot "b1ecc7cc245d35ba4f76e2ab26956702bff2d653a51cf1b7f58d74155a37adad"
         source "A. M. Turing (1936), § 1" trust authoritative
     rule {
         head: paper_claim(paper_section(turing_1936, 1), t36_single_move)
-        when: paper_claim_evidence(t36_single_move, 2)
-        quote "change the square which is being scanned, but only by" at 4461 snapshot "b1ecc7cc245d35ba4f76e2ab26956702bff2d653a51cf1b7f58d74155a37adad"
+        when: paper_claim_evidence(t36_single_move, 2), paper_claim_evidence(t36_single_move, 3)
+        quote "the machine writes down a new symbol on the scanned \nsquare: in other configurations it erases the scanned symbol." at 4324 snapshot "b1ecc7cc245d35ba4f76e2ab26956702bff2d653a51cf1b7f58d74155a37adad"
         source "A. M. Turing (1936), § 1" trust authoritative
     }
 

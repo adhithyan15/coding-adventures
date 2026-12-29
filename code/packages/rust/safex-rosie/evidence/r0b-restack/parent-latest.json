@@ -1,0 +1,45 @@
+{
+  "state": "closed",
+  "merged": true,
+  "merged_at": "2026-12-28T14:11:50Z",
+  "head_sha": "0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051",
+  "merge_commit_sha": "fa431679d9f2fc74e55830536dfdc846be747ad2",
+  "base_ref": "main",
+  "mergeable": null,
+  "mergeable_state": "unknown",
+  "workflows": [
+    {
+      "id": 52246176468,
+      "name": "MYCIN byte-grounded consultation",
+      "head_sha": "0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52246176450,
+      "name": "Deploy VisiCalc HTML Demo",
+      "head_sha": "0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52246176589,
+      "name": "Human Languages Books",
+      "head_sha": "0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52246176506,
+      "name": "CI",
+      "head_sha": "0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "mode": "read-only; no worktree/reference mutation or native work"
+}
