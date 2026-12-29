@@ -671,7 +671,11 @@ unsafe fn wire_result(
     let result = PyDict_New();
     dict_set(result, "frame", bytes_to_py(&buffer[..written.len]));
     // The id the frame carries, which its reply must repeat.
-    dict_set(result, "request_id", usize_to_py(written.request_id as usize));
+    dict_set(
+        result,
+        "request_id",
+        usize_to_py(written.request_id as usize),
+    );
     dict_set(
         result,
         "next_request_id",
