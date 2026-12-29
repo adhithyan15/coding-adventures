@@ -1,3 +1,5 @@
+## Unreleased: shared sim closes on panic
+
 ### Added
 
 - `sim::SharedSim`: the board behind a lock, for a host language with threads.

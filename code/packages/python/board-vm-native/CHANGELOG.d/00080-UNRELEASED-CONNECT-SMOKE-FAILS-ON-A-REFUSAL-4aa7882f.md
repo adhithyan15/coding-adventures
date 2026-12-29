@@ -1,3 +1,5 @@
+## Unreleased: connect smoke fails on a refusal
+
 ### Fixed
 
 - `connect(..., smoke=True)` raises `BoardError` when the board answers a

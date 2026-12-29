@@ -183,6 +183,11 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   // The Lua Board VM SDK and ruby-bridge, each two sections when sharded.
   "code/packages/lua/board_vm_native/CHANGELOG.md": 1,
   "code/packages/rust/ruby-bridge/CHANGELOG.md": 1,
+  // The Python and Elixir Board VM SDKs and the session crate, at their
+  // section count at registration minus one.
+  "code/packages/python/board-vm-native/CHANGELOG.md": 19,
+  "code/packages/elixir/board_vm/CHANGELOG.md": 13,
+  "code/packages/rust/board-vm-session/CHANGELOG.md": 23,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,

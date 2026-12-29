@@ -1,3 +1,5 @@
+## Unreleased: sim door for loaded sdks
+
 - `sim::SimSession`: the virtual board for an SDK loaded into the process
   (the Python and Ruby extensions, issue #24254). `open` takes a `sim://`
   endpoint of at most `MAX_ENDPOINT_BYTES`, `exchange` takes one wire frame and

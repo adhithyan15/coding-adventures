@@ -1,3 +1,5 @@
+## Unreleased: sim panic closes the board
+
 ### Security
 
 - A panic in a `sim://` board now closes it before its lock is let go, so a

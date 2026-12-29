@@ -1,3 +1,5 @@
+## Unreleased: f2d review minors
+
 - Tests: the Elixir and Rust scenario size limits are checked to be the same
   number, and the board-process fault test is named for what it injects (a
   reset; a stuck bus cannot be reached through a `Board` process, because the

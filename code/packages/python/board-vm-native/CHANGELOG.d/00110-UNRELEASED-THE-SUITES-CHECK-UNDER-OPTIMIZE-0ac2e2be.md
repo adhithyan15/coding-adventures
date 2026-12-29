@@ -1,3 +1,5 @@
+## Unreleased: the suites check under optimize
+
 ### Fixed
 
 - The test suites use `check()` instead of `assert`, which `PYTHONOPTIMIZE`

@@ -1,3 +1,5 @@
+## Unreleased: sim is the virtual board
+
 ### Changed
 
 - `sim://` is `board-vm-virtual` (BVM26 F2c), not the loopback board:

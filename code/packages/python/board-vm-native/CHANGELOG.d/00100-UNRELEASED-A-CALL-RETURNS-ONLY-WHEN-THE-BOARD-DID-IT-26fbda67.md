@@ -1,3 +1,5 @@
+## Unreleased: a call returns only when the board did it
+
 ### Changed
 
 - Every `Session` call raises unless the board did what was asked (#24272):

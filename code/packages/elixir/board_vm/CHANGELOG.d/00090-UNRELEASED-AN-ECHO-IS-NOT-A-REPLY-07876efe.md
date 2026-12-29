@@ -1,3 +1,5 @@
+## Unreleased: an echo is not a reply
+
 ### Security
 
 - A test pins that a looped-back line is refused: an echoed request is

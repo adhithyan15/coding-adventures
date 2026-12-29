@@ -167,6 +167,9 @@ jobs:
               'code/packages/rust/board-vm-uno-r4/CHANGELOG.d/*.md'
               'code/packages/lua/board_vm_native/CHANGELOG.d/*.md'
               'code/packages/rust/ruby-bridge/CHANGELOG.d/*.md'
+              'code/packages/python/board-vm-native/CHANGELOG.d/*.md'
+              'code/packages/elixir/board_vm/CHANGELOG.d/*.md'
+              'code/packages/rust/board-vm-session/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
               'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
               'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
@@ -402,6 +405,9 @@ jobs:
             code/packages/rust/board-vm-uno-r4/CHANGELOG.md \
             code/packages/lua/board_vm_native/CHANGELOG.md \
             code/packages/rust/ruby-bridge/CHANGELOG.md \
+            code/packages/python/board-vm-native/CHANGELOG.md \
+            code/packages/elixir/board_vm/CHANGELOG.md \
+            code/packages/rust/board-vm-session/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
             code/specs/data/medical-shorthand/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \

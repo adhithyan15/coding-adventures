@@ -1,3 +1,5 @@
+## Unreleased: connect opens its serial port
+
 ### Changed
 
 - `connect` over serial uses `port=` without a `transport=`: the first session

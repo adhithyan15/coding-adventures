@@ -1,3 +1,5 @@
+## Unreleased: board text is escaped in errors
+
 ### Security
 
 - `BoardError` escapes control and bidirectional characters in the board's

@@ -1,3 +1,5 @@
+## Unreleased: sim read limits and panics
+
 - `sim::SimSession::read_bme280` takes the program limit from the board and the
   frame size from its `HELLO_ACK` instead of repeating 248 and 256, and the
   board's host id from `Profile::board_id` (also `SimSession::board_id`).

@@ -1,3 +1,5 @@
+## Unreleased: foreground test loops
+
 ### Fixed
 
 - The foreground test used a straight-line program, which finishes in one

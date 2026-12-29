@@ -1,3 +1,5 @@
+## Unreleased: release check survives optimize
+
 ### Security
 
 - The release check no longer uses `assert`, which `PYTHONOPTIMIZE` strips,

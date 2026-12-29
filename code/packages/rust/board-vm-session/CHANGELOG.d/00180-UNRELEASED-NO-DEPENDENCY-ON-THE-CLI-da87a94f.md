@@ -1,3 +1,5 @@
+## Unreleased: no dependency on the cli
+
 ### Changed
 
 - No dependency on `board-vm-cli` (#24260). The `sim://` link is now

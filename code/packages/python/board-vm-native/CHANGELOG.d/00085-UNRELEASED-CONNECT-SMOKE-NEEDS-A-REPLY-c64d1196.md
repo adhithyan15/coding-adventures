@@ -1,3 +1,5 @@
+## Unreleased: connect smoke needs a reply
+
 ### Fixed
 
 - `connect(..., smoke=True)` raises when a smoke step has no reply read, as
