@@ -297,14 +297,15 @@ if ($isWindows -and (Test-Command "dotnet")) {
     }
     # The host loads the bridge by name from beside the executable. The project
     # does not copy it there, so do it once the output folder exists.
-    $xamlExecutables = @(Get-ChildItem -Path (Join-Path $outputRoot "xaml/bin") `
+    # -LiteralPath keeps [ and ] in the output folder from being read as wildcards.
+    $xamlExecutables = @(Get-ChildItem -LiteralPath (Join-Path $outputRoot "xaml/bin") `
         -Filter "VentureChrome.exe" -Recurse -File)
     if ($xamlExecutables.Count -eq 0) {
         throw "dotnet build produced no VentureChrome.exe"
     }
     foreach ($xamlExecutable in $xamlExecutables) {
-        Copy-Item -Force $xamlBridge `
-            (Join-Path $xamlExecutable.DirectoryName "venture_browser_windows.dll")
+        Copy-Item -Force -LiteralPath $xamlBridge `
+            -Destination (Join-Path $xamlExecutable.DirectoryName "venture_browser_windows.dll")
     }
     Write-Host "==> Testing xaml direct launch and interactions"
     $acceptanceArgs = @("test", "-p", "venture-browser-windows", "--test", "xaml_project_build")
