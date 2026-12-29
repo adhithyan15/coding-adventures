@@ -3,6 +3,10 @@
 **Status:** normative for `board-vm-session` version 1, the Lua client
 `coding_adventures.board_vm_session` and the AWK client
 (`code/packages/awk/board_vm_session`).
+**Amended, ahead of code,** for BVM26 (device abstractions; its item DOC1)
+and BVM27 (live control; its W0b): sections 10 and 11. Until BVM26's item
+F3 and BVM27's W10 land, the program implements sections 1 to 9 as they
+stand; where 10 or 11 changes one of them it says so.
 
 ## 1. Why this exists
 
@@ -390,3 +394,134 @@ can run programs, and read and write files, which includes FIFOs.
 README documents the functions. It follows section 3 strictly, closes the
 session on any line it cannot match to its request, and bounds every exchange
 with a watchdog process, because AWK has no read timeout.
+
+## 10. Live control (BVM27)
+
+Added for BVM27. It changes sections 4, 5, 6 and 7 when BVM27's W10 lands;
+nothing here is implemented yet.
+
+**Uploads of any size the board takes.** `upload` sends a module as chunks
+of the size the board states (BVM01 `ProgramBegin`), so the 504-byte limit
+of section 6 is deleted. The limits become the board's `max_program_bytes`
+and, for `upload .. hex`, what fits in a request line: 4,087 bytes with a
+five-digit program id. `ok upload` gains `chunks`, `retries` and
+`replaced=<fresh|atomic|discarded|already_loaded>`. An upload never drops
+the loaded program unless the line ends with the word `discard_first`.
+
+**Runs.** The paragraph of section 4 that begins "Without `foreground`" is
+replaced:
+
+- Every `run` carries the session number of the session program's own
+  `HELLO_ACK`. A client never sees or supplies it.
+- Without `foreground`, `run` starts a **background run** and is answered
+  after its first slice, with `running` or the final status. The board then
+  advances the run by itself, on every port and on `sim://` alike; the
+  line's budget limits the whole run, and no time budget is sent. A board
+  without the `background_runs` feature refuses it before anything is sent.
+- With `foreground`, the board answers when the run ends. The time budget
+  sent is `--timeout-ms`, or the board's foreground cap if that is smaller,
+  so "a foreground run must finish within `--timeout-ms`" is now enforced by
+  the board's clock and reported as `budget_exceeded`. An instruction budget
+  above the board's foreground cap is refused before anything is sent.
+- `status` is a new request: `RUN_STATUS`. It changes nothing and is how a
+  client learns that a background run ended on its own.
+
+| Request | Meaning |
+|---|---|
+| `status` | read the board's last-run record |
+| `stop` | stop the run, release everything; unchanged in meaning |
+
+| Response | Keys |
+|---|---|
+| `ok status` | `state=<none|in_flight|ended> mode=<foreground|background> end_reason=<halted|faulted|instruction_budget|time_budget|stopped|hello|discarded> dropped_responses`, then the keys of `ok run` for that run, then `code` and `detail` if it ended with an error |
+
+**While a foreground `run` is waiting** the session reads its input. `stop`
+and `status` are accepted; any other line is answered at once with
+`err <verb> kind=run_in_progress` and does not reach the board. `status` is
+answered at once. `stop` is answered after the `run`'s own line, which then
+says `status=stopped`. Rule 2 of section 3 still holds: exactly one
+response line for each request line. The order can differ from the request
+order only in this case, and every response names its verb.
+
+**Errors.** `kind=board` lines carry the board's `code` as before, which
+covers the codes BVM27 adds (BVM01: `0x0006` to `0x0008`, `0x0210` to
+`0x021A`, `0x0221`). They also carry `detail=N` when the board sent one
+(BVM01 renames `ErrorPayload.bytecode_offset` to `detail`), and `offset=N`
+when the code is a run-time or validation error, where `detail` is a
+bytecode offset. That second key is the "bytecode offset on error lines"
+BVM26 asks for; the two documents asked for one field under two names, and
+both keys are given so that neither reading is wrong.
+
+New kinds, none of which has the name of a BVM26 kind:
+
+| Kind | Cause |
+|---|---|
+| `run_in_progress` | a line other than `stop` or `status` while a foreground `run` is waiting |
+| `session_lost` | the board is in another session (another `HELLO` has happened); the outcome of the `run` is unknown and it is not sent again |
+| `reset_detected` | the board's boot nonce changed, or it answered `NoSession`; the run is gone and is not sent again |
+| `unresponsive` | no answer to `RUN_STATUS` or `STOP` after the retries of BVM27 2.8 |
+
+Section 7.1 gains one rule: after a reconnection the session is a new
+session on the board, and a `run` from before it is never repeated by the
+session program on its own.
+
+## 11. Devices, claims and raw authority (BVM26)
+
+Added for BVM26, in its wording where it states a rule. BVM26 is a proposed
+design; this section is what its item F3 implements.
+
+**Additions.**
+
+- A `push_bytes:<hex>` assembly word. It replaces the sentence of 4.1 that
+  says `push_bytes` is not available in version 1.
+- The bytecode offset on error lines (`offset=N`, section 10).
+- A trace option that echoes each module's CRC, so that Lua and AWK can
+  observe the modules the session builds.
+- `claim i2c <name> <bus> <addr>` and then
+  `i2c <name> write <hex> read <n> [poll <reg> <mask> <want> <tries>]`.
+- Verbs `device`, `read`, `set`, `output_state`, `system`, `tick` and
+  `deploy`, which run the Rust drivers inside the session program.
+- `sim` verbs, refused on other endpoints.
+
+`output_state` reports an actuator's state. It returns the variant's name,
+`driven`, `unknown` or `not_driven`, with `confirmed_ms` and `age_ms`, a
+`value` only for `driven`, and the last commanded value. The name keeps it
+apart from BVM01's `READ_STATE`, which reads a VM's state and has nothing to
+do with a pin.
+
+**Bus operations act on grants; `asm` is the declared escape hatch.** This
+changes today's `upload .. asm`.
+
+- The `i2c` verb acts only through a **claim**: the same sealed,
+  single-claim handle for one bus and address that a device holds. The line
+  names a claim made earlier in the session, and the host refuses an
+  address that is not claimed. An address a device holds cannot be claimed
+  again.
+- `asm` words, `push_bytes` among them, have **whole-board authority**: they
+  can address any pin or bus part, whatever has been claimed. They need an
+  explicit board-level grant: the session program is opened with raw
+  authority by whoever starts it, and the session then says `raw on`. The
+  host refuses `raw on` in a session opened without it, and refuses `asm`
+  before `raw on`.
+- Raw authority is refused outright on any network or shared endpoint: TCP
+  (localhost included), a virtual board served to more than one client, and
+  the like. `raw on` is an explicit choice made again in each session, and
+  it is recorded in the session log.
+- Every module the session builds, raw or not, passes the same shared
+  `admit` and upload cap before it is sent. **These check the module, not
+  its target:** they say a board can run it, not that the user was granted
+  the address or pin it touches. Only the claim does that.
+
+**Error kinds.** No BVM26 kind has the name of a kind in section 7.
+`out_of_range` here means a request argument out of range, and on a session
+line `kind=out_of_range` is always this document's; the driver's kind for a
+converted value outside a part's range is `reading_out_of_range`. Every
+kind of section 7 except `board` maps to exactly one BVM26 kind; `board`
+carries the board's code, and BVM26's board code table maps every code.
+
+**Not yet specified.** BVM26 names the verbs `device`, `read`, `set`,
+`output_state`, `system`, `tick` and `deploy`, the `sim` verbs, the trace
+option and the way a session is opened with raw authority, but gives no
+request syntax, response keys or limits for them. They are written into
+sections 2, 4, 5 and 6 of this document as the first step of F3, before its
+code; until then no client may depend on a spelling.
