@@ -950,9 +950,9 @@ class FailsClosed(unittest.TestCase):
             ("a `<!--` b", ["line 1: an HTML comment"]),
             ("a --> b", ["line 1: an HTML comment"]),
             ("```\n<!--\n```", ["line 2: an HTML comment"]),
-            ("a\n\n[//]: # (hidden)", ["line 3: a link-reference comment"]),
-            ("[comment]: <> (hidden)", ["line 1: a link-reference comment"]),
-            ("  [//]: # 'hidden'", ["line 1: a link-reference comment"]),
+            ("a\n\n[//]: # (hidden)", ["line 3: a link-reference definition"]),
+            ("[comment]: <> (hidden)", ["line 1: a link-reference definition"]),
+            ("  [//]: # 'hidden'", ["line 1: a link-reference definition"]),
             ("```x``` is a span", ["line 1: not a well-formed fence line"]),
             ("``` two words", ["line 1: not a well-formed fence line"]),
             ("~~~ a`b", ["line 1: not a well-formed fence line"]),
@@ -971,7 +971,38 @@ class FailsClosed(unittest.TestCase):
             ("- a\n\n    more of a", ["line 3: an indented code block"]),
             ("a\n    wrapped line", []),
             ("```\n\n    in a fence\n```", []),
-            ("```\na\n```\n    after a fence", []),
+            ("```\na\n```\n    after a fence", ["line 4: an indented code block"]),
+            ("# Title\n    after a heading", ["line 2: an indented code block"]),
+            ("[label]: https://example.test", ["line 1: a link-reference definition"]),
+            ("see [label]: not at the margin", []),
+            ("<pre>", ["line 1: a line of HTML"]),
+            ("   <div hidden>", ["line 1: a line of HTML"]),
+            ("<?x", ["line 1: a line of HTML"]),
+            ("<![CDATA[", ["line 1: a line of HTML"]),
+            ("a < b and `<pre>` in a sentence", []),
+            ("```\n<pre>\n```", []),
+            ("- ```\n  x", ["line 1: a code fence after a list or quote marker"]),
+            ("> ~~~", ["line 1: a code fence after a list or quote marker"]),
+            ("1. ```", ["line 1: a code fence after a list or quote marker"]),
+            ("  - > ```sh", ["line 1: a code fence after a list or quote marker"]),
+            ("- a list item with ``` later", []),
+            ("Title\n=====", ["line 2: a setext heading underline or bare rule"]),
+            ("Title\n---", ["line 2: a setext heading underline or bare rule"]),
+            ("| a |\n| --- |\n| b |", []),
+            ("```\n---\n```", []),
+            (" ## A", ["line 1: an indented heading"]),
+            ("   # A", ["line 1: an indented heading"]),
+            ("##\tA", ["line 1: a heading marker followed by a tab"]),
+            ("## A\n\ntext", []),
+            ("a\x0cb", ["line 1: the character U+000C"]),
+            ("a\nb\u2028c", ["line 2: the character U+2028"]),
+            ("a\u2029b", ["line 1: the character U+2029"]),
+            ("a\x85b", ["line 1: the character U+0085"]),
+            ("a\x0bb", ["line 1: the character U+000B"]),
+            ("a\x00b", ["line 1: the character U+0000"]),
+            ("a\rb", ["line 1: the character U+000D"]),
+            ("```\na\x0cb\n```", ["line 2: the character U+000C"]),
+            ("a\r\nb\tc\r\n", []),
         ):  # fmt: skip
             with self.subTest(text):
                 self.assertEqual(check_api.unreadable(text), complaints)
@@ -984,13 +1015,21 @@ class FailsClosed(unittest.TestCase):
             ("BVM01", "protocol"),
         ):
             for extra, what in (
-                ("<!-- note -->", "an HTML comment"),
+                ("A note <!-- hidden --> here.", "an HTML comment"),
                 ("Write `<!--` to open.", "an HTML comment"),
                 ("And `-->` to close.", "an HTML comment"),
-                ("[//]: # (note)", "a link-reference comment"),
+                ("[//]: # (note)", "a link-reference definition"),
                 ("```text``` marks a block.", "not a well-formed fence line"),
                 ("~~~", "a code fence is never closed"),
                 ("    indented", "an indented code block"),
+                ("<div hidden>", "a line of HTML"),
+                ("- ```", "a code fence after a list or quote marker"),
+                ("x\u2028y", "the character U+2028"),
+                ("x\x0cy", "the character U+000C"),
+                ("Title\n=====", "a setext heading underline or bare rule"),
+                (" ## Indented", "an indented heading"),
+                ("##\tTabbed", "a heading marker followed by a tab"),
+                ("[label]: https://example.test", "a link-reference definition"),
             ):
                 with self.subTest(name=name, extra=extra):
                     edited = dict(texts, **{name: texts[name] + "\n\n" + extra + "\n"})
@@ -1003,6 +1042,14 @@ class FailsClosed(unittest.TestCase):
                         self.assertTrue(
                             problem.endswith(f"{what} is not allowed"), found
                         )
+
+    def test_lines_are_split_only_at_line_feeds(self) -> None:
+        text = "a\x0cb\u2028c\x85d\r\ne\n"
+        self.assertEqual(check_api.lines_of(text), ["a\x0cb\u2028c\x85d", "e", ""])
+        # A fence "closer" after a form feed is not a line, so it closes
+        # nothing: the heading after it stays hidden.
+        hidden = check_api.visible("```\nx\x0c```\n## A\n```")
+        self.assertEqual(hidden, ["", "", "", ""])
 
     def test_a_hidden_copy_cannot_answer_for_a_renamed_section(self) -> None:
         # The real heading is renamed and its checked sentence changed, and

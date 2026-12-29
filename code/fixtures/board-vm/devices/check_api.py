@@ -53,6 +53,7 @@ import json
 import math
 import re
 import sys
+import unicodedata
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -974,6 +975,19 @@ INVARIANTS: dict[str, Callable[[dict], Iterator[str]]] = {
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})([^`\s]*)[ ]*")
 
 
+def lines_of(text: str) -> list[str]:
+    """``text`` as lines, split on a line feed (with its carriage return).
+
+    Not ``str.splitlines``: that also breaks at a form feed, U+2028, U+0085
+    and a dozen other characters that Markdown does not treat as line ends.
+    Splitting there would let a "line" the checker sees (say, a fence
+    closer) sit in the middle of what a renderer reads as one line.
+    ``unreadable`` refuses those characters outright; this keeps the
+    checker's own idea of a line the plain one in any case.
+    """
+    return re.split(r"\r?\n", text)
+
+
 def _fences(text: str) -> Iterator[tuple[int, str, bool, str]]:
     """Walk ``text``: (line number, line, inside a fence?, complaint or "").
 
@@ -986,7 +1000,7 @@ def _fences(text: str) -> Iterator[tuple[int, str, bool, str]]:
     disagree about it or read it as something other than a fence.
     """
     opener = ""
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(lines_of(text), 1):
         starts = line.lstrip(" ")[:3] in ("```", "~~~")
         shape = _FENCE.fullmatch(line) if starts else None
         if not starts:
@@ -1014,42 +1028,82 @@ def _fences(text: str) -> Iterator[tuple[int, str, bool, str]]:
         yield number, "", True, "a code fence is never closed"
 
 
-_LINK_COMMENT = re.compile(r"\s*\[(//|comment)\]:", re.IGNORECASE)
+# Line shapes ``unreadable`` refuses outside a fence.  Each is (pattern,
+# what it is); the reasons are in the docstring below.
+_MARKER = r"(?:(?:[-*+]|\d{1,9}[.)])[ \t]+|>[ \t]*)"
+_REFUSED_LINES = (
+    (re.compile(r" {0,3}<"), "a line of HTML"),
+    (re.compile(rf"[ \t]*{_MARKER}+(?:```|~~~)"), "a code fence after a list or quote marker"),
+    (re.compile(r" {0,3}(?:=+|-+)[ \t]*$"), "a setext heading underline or bare rule"),
+    (re.compile(r" {1,3}#{1,6}(?:[ \t]|$)"), "an indented heading"),
+    (re.compile(r" {0,3}#+\t"), "a heading marker followed by a tab"),
+    (re.compile(r" {0,3}\[[^\]]*\]:"), "a link-reference definition"),
+)  # fmt: skip
+_HEADING = re.compile(r"#{1,6}(?: |$)")
+
+
+def _odd_characters(text: str) -> Iterator[str]:
+    """Characters that are, or act as, line breaks the checker does not split on.
+
+    Every control character except line feed, carriage return and tab, plus
+    the Unicode line and paragraph separators.  A carriage return is allowed
+    only as part of CR LF.  These are refused anywhere, fences included,
+    because some tools break a line at them and others do not.
+    """
+    for number, line in enumerate(lines_of(text), 1):
+        for char in line:
+            lone_return = char == "\r"
+            control = unicodedata.category(char) == "Cc" and char != "\t"
+            if lone_return or control or char in "\u2028\u2029":
+                yield f"line {number}: the character U+{ord(char):04X}"
+                break
 
 
 def unreadable(text: str) -> list[str]:
     """What in a spec this checker will not read, each with its line.
 
-    The checker reads Markdown with a few string rules, not a Markdown
-    parser.  Markdown has several ways to put text in a file that a reader of
-    the page never sees, or sees as code, and a parser's worth of edge cases
-    in how they nest.  Chasing those one at a time does not end.  So the
-    specs the checker reads may simply not contain them, and a spec that does
-    is refused before any comparison is made:
+    The checker reads Markdown with a few line rules, not a Markdown parser.
+    Markdown has many ways to put text in a file that a reader of the page
+    never sees, sees as code, or sees as a heading the rules would miss, and
+    a parser's worth of edge cases in how they nest.  Chasing those one at a
+    time does not end.  So the specs the checker reads may simply not
+    contain them, and a spec that does is refused before any comparison:
 
     * an HTML comment: ``<!--`` anywhere, or ``-->`` outside a code fence
       (inside one it is an arrow in a diagram, and with no opener anywhere
       it cannot close a comment);
-    * a link-reference comment line (``[//]: # (...)``, ``[comment]: ...``);
-    * a fence line that is not exactly an opener or its closer, and a fence
-      left open;
+    * a line of HTML: one whose first character, after up to three spaces,
+      is ``<`` (``<pre>``, ``<div hidden>``, ``<?``, ``<![CDATA[``);
+    * a fence line that is not exactly an opener or its closer, a fence left
+      open, and a fence opener after a list or quote marker (``- ```...``),
+      which opens a fence these rules would not see;
+    * odd line breaks (``_odd_characters``), anywhere;
+    * a heading that is not a plain ``#`` line at the margin: a setext
+      underline (a line of only ``=`` or ``-``; the specs use no bare
+      rules, and table rows start with ``|``), one indented one to three
+      spaces, or one whose ``#`` run is followed by a tab;
+    * a link-reference definition (``[label]: ...``), which renders as
+      nothing; ``[//]: # (...)`` comments are one kind;
     * an indented code block: a line indented four spaces or a tab that
-      follows a blank line, outside a fence.  That also refuses an indented
-      paragraph inside a list item; none of the specs has one.
+      follows a blank line, a heading or a closed fence, outside a fence.
+      That also refuses an indented paragraph inside a list item; none of
+      the specs has one.
     """
-    problems = []
+    problems = list(_odd_characters(text))
     blank_before = True
     for number, line, fenced, complaint in _fences(text):
         found = [complaint] if complaint else []
         if "<!--" in line or (not fenced and "-->" in line):
             found.append("an HTML comment")
         if not fenced:
-            if _LINK_COMMENT.match(line):
-                found.append("a link-reference comment")
+            found += [what for shape, what in _REFUSED_LINES if shape.match(line)]
             indented = line.startswith(("    ", "\t")) or line.lstrip(" ")[:1] == "\t"
             if indented and line.strip() and blank_before:
                 found.append("an indented code block")
-        blank_before = not line.strip() and not fenced
+        # What an indented code block may follow: a blank line, a heading,
+        # or the line that closed a fence (``fenced`` is true for that line
+        # and false for the next).
+        blank_before = not line.strip() or bool(_HEADING.match(line)) or fenced
         problems += [f"line {number}: {what}" for what in found]
     return problems
 
@@ -1076,7 +1130,7 @@ def _visible(spec: str) -> tuple[str, ...]:
     changes nothing but the time taken.  The last item ``_fences`` yields
     for an unclosed fence is not a line, hence the cut to length."""
     lines = ["" if fenced else line for _, line, fenced, _ in _fences(spec)]
-    return tuple(lines[: len(spec.splitlines())])
+    return tuple(lines[: len(lines_of(spec))])
 
 
 def table(spec: str, header: str) -> list[list[str]] | None:
@@ -1141,7 +1195,7 @@ def tick_keys(spec: str) -> set[str] | None:
     heading above it must be the composition section's, which must itself
     appear once.  Anything else is ``None``: not found.
     """
-    lines = spec.splitlines()
+    lines = lines_of(spec)
     shown = visible(spec)
     starts = [i for i, line in enumerate(lines) if line.lstrip().startswith("tick = {")]
     if len(starts) != 1 or not lines[starts[0]].startswith("tick = {"):

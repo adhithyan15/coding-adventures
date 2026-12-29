@@ -97,18 +97,32 @@ print([o["name"] for o in led["options"] if o.get("required") is True])
   a checked sentence cannot be caught mechanically**: a new sentence saying
   the opposite, in other words or without backticks, passes. Only a reader
   catches that.
-- **What the checked specs may not contain.** The checker reads Markdown
-  with string rules, not a Markdown parser, so it refuses what it cannot read
-  with confidence instead of guessing. BVM26, BVM04h and BVM01 may not
-  contain: an HTML comment (`<!--` anywhere, or `-->` outside a code fence);
-  a link-reference comment line (`[//]: # (...)`, `[comment]: ...`); a line
-  starting with three backticks or tildes that is not exactly a fence opener
-  (the run and an optional info word) or its closer (the same character, at
-  least as long, nothing else), or a fence left open; or an indented code
-  block, meaning any line indented four spaces or a tab after a blank line,
-  outside a fence. The last rule also forbids an indented paragraph inside a
-  list item. A spec with any of these is reported line by line and is not
-  compared at all.
+- **Accepted limits.** The checker reads BVM26, BVM04h and BVM01 with line
+  rules, not a Markdown parser. So it refuses the constructs it cannot read
+  with confidence, reports each with its line, and does not compare a spec
+  that has one:
+  - an HTML comment (`<!--` anywhere, or `-->` outside a code fence), and
+    any line of HTML: one whose first character, after up to three spaces,
+    is `<`;
+  - a line starting with three backticks or tildes that is not exactly a
+    fence opener (the run and an optional info word) or its closer (the same
+    character, at least as long, nothing else); a fence left open; a fence
+    opener after a list or quote marker;
+  - odd line breaks, anywhere, fences included: any control character other
+    than line feed, tab and the carriage return of a CR LF pair, and U+2028
+    and U+2029. Lines are split only at a line feed;
+  - a heading that is not a plain `#` line at the margin: a setext underline
+    or bare rule (a line of only `=` or `-`), a heading indented one to
+    three spaces, a `#` run followed by a tab;
+  - a link-reference definition (`[label]: ...`), comments written that way
+    included;
+  - an indented code block: any line indented four spaces or a tab after a
+    blank line, a heading or a closed fence, outside a fence. That also
+    forbids an indented paragraph inside a list item.
+
+  Anything else a renderer hides or reflows is a known limit; the list above
+  is where the line is drawn, not a claim that nothing is beyond it. And
+  prose that contradicts a checked sentence is uncatchable, as said above.
 - What it ties to BVM01: every error code, every request a host can send
   (the `any` answer class) and every run status, by name and value. To
   BVM04h: every session kind.

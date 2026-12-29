@@ -61,3 +61,9 @@
   span at the start of a line is no longer taken for one.
 - `tick_keys()` reads the tick sketch only when the spec has exactly one, in
   one fence, under the composition heading.
+- Further refusals in the three checked specs: lines of HTML, a fence opener
+  after a list or quote marker, odd line-break characters, setext, indented
+  and tab-marked headings, and every link-reference definition. An indented
+  line after a heading or a closed fence counts as an indented code block.
+  Lines are split only at a line feed. The README's "Accepted limits" states
+  where the line is drawn.
