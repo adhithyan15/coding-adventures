@@ -56,24 +56,6 @@
     "neural-framework-conformance": {
       "scope": "job",
       "description": "NN49 six-native-language training and thirty directed checkpoint exchanges.",
-      "packages": [
-        "python/neural-framework",
-        "typescript/neural-framework",
-        "python/matrix",
-        "typescript/matrix",
-        "rust/neural-framework",
-        "rust/matrix",
-        "rust/bounded-json",
-        "go/neural-framework",
-        "go/matrix",
-        "ruby/neural-framework",
-        "ruby/matrix",
-        "c/neural-framework",
-        "c/matrix",
-        "c/float-math",
-        "c/bounded-json",
-        "c/iso-harness"
-      ],
       "paths": [
         "code/packages/python/neural-framework/**",
         "code/packages/typescript/neural-framework/**",
