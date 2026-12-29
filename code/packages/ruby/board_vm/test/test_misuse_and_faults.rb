@@ -455,18 +455,32 @@ module CodingAdventures
         BoardVM.uno_r4_wifi(via: :wifi, endpoint: endpoint, timeout_ms: timeout_ms)
       end
 
+      # Every step here but one is decided by what the server does, not by the
+      # clock, so its deadline is only a guard against a hang.  A short one
+      # measured the machine instead (#24269): the recovery exchange waits for
+      # the server thread to finish the faulty behaviour, accept and answer,
+      # and on a loaded machine that alone can take longer than 200 ms.
+      HANG_GUARD_MS = 10_000
+
+      # The one step that must time out: the server says nothing.  Load can
+      # only make this later, never make it pass.
+      SILENCE_MS = 200
+
       def test_close_garbage_short_and_oversized_replies_then_recovery
+        silent = ->(client, _b) { client.read }
         faults = {
-          closed: after_request(nil),
-          short: after_request("\x05\x01\x02".b),
-          garbage: after_request("junk\x00".b),
-          oversized: after_request("a".b * 70_000),
-          silent: ->(client, _b) { client.read }
+          closed: [after_request(nil), /closed/],
+          short: [after_request("\x05\x01\x02".b), /closed/],
+          garbage: [after_request("junk\x00".b), /corrupt Board VM response/],
+          oversized: [after_request("a".b * 70_000), /exceeds 65536 bytes/],
+          silent: [silent, /timed out waiting for Board VM response/]
         }
-        faults.each do |name, fault|
+        faults.each do |name, (fault, message)|
           serve(fault, healthy) do |endpoint|
-            board = connect(endpoint)
-            assert_raises(TransportError, name.to_s) { board.session.stop }
+            board = connect(endpoint, timeout_ms: HANG_GUARD_MS)
+            limit = (name == :silent) ? SILENCE_MS : nil
+            error = assert_raises(TransportError, name.to_s) { board.session.stop(timeout_ms: limit) }
+            assert_match message, error.message, name.to_s
             assert_equal "run_report", board.session.stop.kind, name.to_s
             board.close
           end
