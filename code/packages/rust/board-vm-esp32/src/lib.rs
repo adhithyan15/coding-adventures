@@ -88,17 +88,19 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         "boot strap; avoid changing during reset",
     ),
+    // No mode: UART0 carries the live image's link (BVM22, "Transport
+    // pins have no mode"). A program that drove it would cut the host off.
     pin(
         1,
         "GPIO1/TX0",
-        true,
-        true,
-        true,
-        true,
         false,
         false,
         false,
-        "UART0 transmit; shared with flashing console",
+        false,
+        false,
+        false,
+        false,
+        "UART0 transmit; the Board VM host link and flashing console; reserved",
     ),
     pin(
         2,
@@ -112,17 +114,19 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         "common onboard LED; boot strap on many modules",
     ),
+    // No mode: UART0 carries the live image's link (BVM22, "Transport
+    // pins have no mode"). A program that drove it would cut the host off.
     pin(
         3,
         "GPIO3/RX0",
-        true,
-        true,
-        true,
-        true,
         false,
         false,
         false,
-        "UART0 receive; shared with flashing console",
+        false,
+        false,
+        false,
+        false,
+        "UART0 receive; the Board VM host link and flashing console; reserved",
     ),
     pin(
         4,
@@ -133,7 +137,7 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         false,
         true,
-        true,
+        false,
         "GPIO / touch-capable",
     ),
     pin(
@@ -420,6 +424,33 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
     ),
 ];
 
+/// How many pin numbers the DevKit V1's pin table spans: its highest GPIO
+/// number plus one (GPIO39, so 40). BVM22 calls this `PIN_COUNT`.
+///
+/// It is a compile-time constant computed from the table itself, so the two
+/// cannot disagree. The runtime sizes the record of pins a program has driven
+/// by it (5 bytes for 40 pins), and refuses a `pwm.write` or `dac.write_u12`
+/// on a pin at or beyond it before the HAL is asked. Not every number below
+/// it is a pin (GPIO20 and GPIO24 do not exist, GPIO6 to 11 are reserved for
+/// the flash): the HAL's own table check refuses those.
+pub const ESP32_DEVKIT_V1_PIN_COUNT: u16 = pin_count(&ESP32_DEVKIT_V1_DIGITAL_PINS);
+
+/// Highest pin number in `pins` plus one, refused at compile time above 256
+/// (the runtime's driven-pin record has room for 256 pins).
+const fn pin_count(pins: &[DigitalPinDescriptor]) -> u16 {
+    let mut count = 0u16;
+    let mut index = 0;
+    while index < pins.len() {
+        let next = pins[index].gpio as u16 + 1;
+        if next > count {
+            count = next;
+        }
+        index += 1;
+    }
+    assert!(count <= 256, "PIN_COUNT is at most 256");
+    count
+}
+
 pub const ESP32_DEVKIT_V1: TargetDescriptor = TargetDescriptor {
     board_id: "esp32-devkit-v1",
     display_name: "ESP32 DevKit V1 / ESP32-WROOM-32",
@@ -446,13 +477,56 @@ pub trait Esp32Backend {
     fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError>;
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
     fn now_ms(&self) -> u32;
+
+    /// Return `pin` to the safe state (BVM22, "The safe state"): undriven,
+    /// which on the ESP32 is input with no pull, output disabled and the GPIO
+    /// matrix detached from any peripheral. Called for a closed GPIO handle,
+    /// for a `configure_gpio` that failed part way, and by the fault-stop
+    /// hook. Releasing a pin that was never driven is harmless.
+    ///
+    /// There is deliberately no default: a backend that forgot it would
+    /// leave every closed pin driven, which is the bug this replaces, so a
+    /// backend without it does not compile.
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError>;
 }
 
+/// The pins the live image's link uses: UART0, the DevKit's USB-to-serial
+/// console. The table gives them no mode, so no program can open them and
+/// the fault-stop hook (which undrives only pins with a mode) leaves them
+/// alone: a board that stopped itself can still answer the host (BVM22,
+/// "Transport pins have no mode"). Checked when the crate compiles.
+pub const ESP32_DEVKIT_V1_TRANSPORT_PINS: [u8; 2] = [1, 3];
+
+const _: () = {
+    let mut index = 0;
+    while index < ESP32_DEVKIT_V1_DIGITAL_PINS.len() {
+        let pin = ESP32_DEVKIT_V1_DIGITAL_PINS[index];
+        let mut transport = 0;
+        while transport < ESP32_DEVKIT_V1_TRANSPORT_PINS.len() {
+            if ESP32_DEVKIT_V1_TRANSPORT_PINS[transport] == pin.gpio {
+                assert!(
+                    !pin.supports_input && !pin.supports_output,
+                    "a transport pin has a mode"
+                );
+            }
+            transport += 1;
+        }
+        index += 1;
+    }
+};
+
+/// The Board VM HAL for an ESP32 DevKit V1, over a backend that owns the
+/// chip's registers.
+///
+/// It holds no target descriptor of its own. Every pin check reads
+/// [`ESP32_DEVKIT_V1_DIGITAL_PINS`], this crate's compile-time table, the
+/// same table the host's tables are built from (BVM22, "The HAL checks every
+/// pin and bus"). A table passed in at run time could say anything; a
+/// constant cannot.
 pub struct Esp32Board<B>
 where
     B: Esp32Backend,
 {
-    target: &'static TargetDescriptor,
     backend: B,
 }
 
@@ -460,16 +534,13 @@ impl<B> Esp32Board<B>
 where
     B: Esp32Backend,
 {
-    pub const fn new(target: &'static TargetDescriptor, backend: B) -> Self {
-        Self { target, backend }
-    }
-
-    pub fn devkit_v1(backend: B) -> Self {
-        Self::new(&ESP32_DEVKIT_V1, backend)
+    /// A `const fn`, so a firmware image can lay the board out in a `static`.
+    pub const fn devkit_v1(backend: B) -> Self {
+        Self { backend }
     }
 
     pub fn target(&self) -> &'static TargetDescriptor {
-        self.target
+        &ESP32_DEVKIT_V1
     }
 
     pub fn backend(&self) -> &B {
@@ -481,7 +552,7 @@ where
     }
 
     pub fn into_device(self, board_nonce: u32) -> Esp32Device<B> {
-        let descriptor = esp32_device_descriptor(self.target, board_nonce);
+        let descriptor = esp32_device_descriptor(&ESP32_DEVKIT_V1, board_nonce);
         BoardVmDevice::new(descriptor, self)
     }
 }
@@ -491,17 +562,44 @@ where
     B: Esp32Backend,
 {
     fn capabilities(&self) -> CapabilitySet {
-        self.target.capabilities
+        ESP32_DEVKIT_V1.capabilities
     }
 
+    // Every method below that takes a pin, or a token that stands for one,
+    // checks it against the pin table before the backend hears of it:
+    //
+    // | call         | refused with      | when                                  |
+    // |--------------|-------------------|---------------------------------------|
+    // | `gpio_open`  | `InvalidPin`      | no such pin in the table              |
+    // |              | `UnsupportedMode` | the pin does not offer the mode (a    |
+    // |              |                   | reserved flash pin offers none)       |
+    // | `gpio_write` | `InvalidPin`      | the token is not a pin number (above  |
+    // | `gpio_read`  |                   | `u16`, or not in the table)           |
+    // |              | `UnsupportedMode` | the pin cannot drive / cannot read    |
+    //
+    // PWM, ADC, DAC and the buses are not implemented on this board: the
+    // trait's defaults refuse them with `UnsupportedMode` without touching
+    // anything.
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
-        let pin = normalize_digital_pin(self.target, pin, mode)?;
-        self.backend.configure_gpio(pin, mode)?;
+        let pin = normalize_digital_pin(pin, mode)?;
+        if let Err(error) = self.backend.configure_gpio(pin, mode) {
+            // An open that fails returns no token, so the runtime can never
+            // close it: the HAL must leave the pin as it found it (BVM22,
+            // "a failing open leaves nothing attached"). If even that
+            // release fails, the pin may be driven and nothing records it:
+            // stop every pin and report a board fault (the run then faults
+            // and releases the rest).
+            if self.backend.release_gpio(pin).is_err() {
+                self.fault_stop();
+                return Err(HalError::BoardFault);
+            }
+            return Err(error);
+        }
         Ok(pin as u32)
     }
 
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
-        let descriptor = digital_pin(self.target, token as u16).ok_or(HalError::InvalidPin)?;
+        let descriptor = token_pin(token)?;
         if !descriptor.supports_output {
             return Err(HalError::UnsupportedMode);
         }
@@ -509,15 +607,24 @@ where
     }
 
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
-        let descriptor = digital_pin(self.target, token as u16).ok_or(HalError::InvalidPin)?;
+        let descriptor = token_pin(token)?;
         if !descriptor.supports_input {
             return Err(HalError::UnsupportedMode);
         }
         self.backend.read_gpio(descriptor.gpio)
     }
 
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
+    /// Undrive the pin. It was once a no-op, which left a closed output
+    /// driving its last level through `STOP` and `RESET_VM`. A pin with no
+    /// mode (a flash pin, a transport pin) was never opened: closing it is
+    /// `Ok` and touches nothing, since touching would disturb the flash or
+    /// the host link.
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        let descriptor = token_pin(token)?;
+        if !descriptor.supports_input && !descriptor.supports_output {
+            return Ok(());
+        }
+        self.backend.release_gpio(descriptor.gpio)
     }
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -527,20 +634,89 @@ where
     fn now_ms(&self) -> u32 {
         self.backend.now_ms()
     }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // The runtime calls these from `release_all`. The trait gives them no
+    // defaults, so every port states what each one does; a later step
+    // generates the arms from the `features!` set.
+    //
+    // This board offers PWM, DAC, the LED matrix and the buses to nobody:
+    // `capabilities()` leaves them out, and the trait's `pwm_write`,
+    // `dac_write_u12`, `led_matrix_frame` and `*_open` refuse without
+    // touching a register. So none of them can be driving or open, and each
+    // release below has nothing to undo. (The runtime may still call
+    // `pwm_release` for a pin whose `pwm_write` it recorded and the HAL
+    // then refused: recording happens before the call.)
+    const PIN_COUNT: u16 = ESP32_DEVKIT_V1_PIN_COUNT;
+
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    /// Undrive every pin a program could drive: each pin in the table that
+    /// has a mode. Reserved pins (the flash pins and the transport's, which
+    /// have no mode) are never touched. A pin whose release fails is left,
+    /// the rest are still released, and the answer is `false`.
+    fn fault_stop(&mut self) -> bool {
+        let mut all_released = true;
+        for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS.iter() {
+            let has_mode = descriptor.supports_input || descriptor.supports_output;
+            if has_mode {
+                all_released &= self.backend.release_gpio(descriptor.gpio).is_ok();
+            }
+        }
+        all_released
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
 }
 
-pub fn digital_pin(
-    target: &'static TargetDescriptor,
-    pin: u16,
-) -> Option<&'static DigitalPinDescriptor> {
-    target
-        .digital_pins
+/// The pin a GPIO token stands for. The runtime hands back the token
+/// `gpio_open` returned, which is the pin number; it is narrowed with a
+/// checked conversion (a token above `u16::MAX` is no pin, not pin
+/// `token % 65536`) and looked up in the table again.
+fn token_pin(token: u32) -> Result<&'static DigitalPinDescriptor, HalError> {
+    let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+    digital_pin(pin).ok_or(HalError::InvalidPin)
+}
+
+/// The DevKit V1 pin numbered `pin`, from the compile-time table.
+pub fn digital_pin(pin: u16) -> Option<&'static DigitalPinDescriptor> {
+    ESP32_DEVKIT_V1_DIGITAL_PINS
         .iter()
         .find(|descriptor| descriptor.gpio as u16 == pin)
 }
 
-pub fn is_valid_digital_pin(target: &'static TargetDescriptor, pin: u16, mode: GpioMode) -> bool {
-    digital_pin(target, pin)
+pub fn is_valid_digital_pin(pin: u16, mode: GpioMode) -> bool {
+    digital_pin(pin)
         .map(|descriptor| descriptor.supports_mode(mode))
         .unwrap_or(false)
 }
@@ -596,12 +772,8 @@ const fn pin(
     }
 }
 
-fn normalize_digital_pin(
-    target: &'static TargetDescriptor,
-    pin: u16,
-    mode: GpioMode,
-) -> Result<u8, HalError> {
-    let descriptor = digital_pin(target, pin).ok_or(HalError::InvalidPin)?;
+fn normalize_digital_pin(pin: u16, mode: GpioMode) -> Result<u8, HalError> {
+    let descriptor = digital_pin(pin).ok_or(HalError::InvalidPin)?;
     if descriptor.supports_mode(mode) {
         Ok(descriptor.gpio)
     } else {
@@ -626,6 +798,7 @@ mod tests {
         Configure(u8, GpioMode),
         Write(u8, Level),
         Sleep(u16),
+        Release(u8),
     }
 
     struct FakeBackend {
@@ -666,6 +839,11 @@ mod tests {
         fn now_ms(&self) -> u32 {
             self.now_ms
         }
+
+        fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::Release(pin));
+            Ok(())
+        }
     }
 
     // This test deliberately pins fields of the compile-time `ESP32_DEVKIT_V1`
@@ -682,24 +860,39 @@ mod tests {
 
     #[test]
     fn knows_common_gpio2_led_pin() {
-        let gpio2 = digital_pin(&ESP32_DEVKIT_V1, 2).unwrap();
+        let gpio2 = digital_pin(2).unwrap();
         assert_eq!(gpio2.label, "GPIO2/LED");
         assert!(gpio2.supports_output);
         assert_eq!(ESP32_DEVKIT_V1.onboard_led_pin, Some(2));
     }
 
+    /// The ESP32 samples five strapping pins at reset: GPIO0, GPIO2, GPIO5,
+    /// GPIO12 (MTDI) and GPIO15 (MTDO), per the ESP32 Series Datasheet's
+    /// "Strapping Pins" section. GPIO4 is not one; the table once said it
+    /// was.
+    #[test]
+    fn boot_strap_flags_are_exactly_the_five_strapping_pins() {
+        let mut strapping: Vec<u8> = ESP32_DEVKIT_V1_DIGITAL_PINS
+            .iter()
+            .filter(|descriptor| descriptor.boot_strap)
+            .map(|descriptor| descriptor.gpio)
+            .collect();
+        strapping.sort_unstable();
+        assert_eq!(strapping, [0, 2, 5, 12, 15]);
+    }
+
     #[test]
     fn rejects_flash_reserved_and_input_only_output_modes() {
         assert_eq!(
-            normalize_digital_pin(&ESP32_DEVKIT_V1, 6, GpioMode::Input),
+            normalize_digital_pin(6, GpioMode::Input),
             Err(HalError::UnsupportedMode)
         );
         assert_eq!(
-            normalize_digital_pin(&ESP32_DEVKIT_V1, 34, GpioMode::Output),
+            normalize_digital_pin(34, GpioMode::Output),
             Err(HalError::UnsupportedMode)
         );
         assert_eq!(
-            normalize_digital_pin(&ESP32_DEVKIT_V1, 99, GpioMode::Input),
+            normalize_digital_pin(99, GpioMode::Input),
             Err(HalError::InvalidPin)
         );
     }
@@ -722,6 +915,7 @@ mod tests {
         let module = parse_module(&module[..len]).unwrap();
         let report = runtime.run_module(&module, 13).unwrap();
 
+        // The foreground budget stop ends the run and undrives the pin.
         assert_eq!(report.status, RunStatus::BudgetExceeded);
         assert_eq!(
             runtime.hal().backend().events,
@@ -731,6 +925,7 @@ mod tests {
                 Event::Sleep(100),
                 Event::Write(2, Level::Low),
                 Event::Sleep(100),
+                Event::Release(2),
             ]
         );
     }

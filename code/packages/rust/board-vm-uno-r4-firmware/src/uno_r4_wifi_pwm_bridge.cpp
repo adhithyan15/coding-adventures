@@ -23,6 +23,16 @@ constexpr uint32_t kAdcNormalizedMax = 65535u;
 constexpr uint32_t kAdcScanPollLimit = 100000u;
 constexpr uint16_t kI2cMax7BitAddress = 0x7Fu;
 constexpr uint8_t kHeaderSpiBus = 0;
+// The header SPI bus's own pins (D13 SCK, D11 COPI, D12 CIPO), undriven
+// when the bus is closed.
+constexpr uint8_t kHeaderSpiPins[] = {13, 11, 12};
+// The pin table below (`g_pin_cfg`) replaces the variant's and holds only
+// the header, D0 to D19: `release_pin`, `getPinCfgs` and so `TwoWire` and
+// `PwmOut` reach only those. Every pin this bridge configures or releases
+// must be inside it, which the static_asserts after the table check.
+// (`board_vm_uno_r4_firmware::uno_r4_wifi_release` mirrors this number and
+// its tests read this file to keep the two equal.)
+constexpr unsigned int kBridgePinCount = 20;
 
 struct PwmSlot {
   uint8_t pin;
@@ -50,9 +60,12 @@ PwmSlot g_pwm_slots[] = {
   {10, {}, nullptr, false},
   {11, {}, nullptr, false},
 };
+// Only the header bus. The WiFi's Qwiic bus (Wire1, D26 SCL / D27 SDA) is
+// outside the pin table, so `TwoWire::begin` could never configure it
+// (`cfg_pins` refuses an index at or beyond PINS_COUNT); the Rust backend
+// refuses to open it, and there is no slot for it here.
 I2cSlot g_i2c_slots[] = {
   {0, WIRE_SCL_PIN, WIRE_SDA_PIN, {}, nullptr, false},
-  {1, WIRE1_SCL_PIN, WIRE1_SDA_PIN, {}, nullptr, false},
 };
 bool g_pwm_channels_reserved = false;
 adc_instance_ctrl_t g_board_vm_adc_ctrl = {};
@@ -63,7 +76,14 @@ bool g_board_vm_adc_initialized = false;
 dac_instance_ctrl_t g_board_vm_dac_ctrl = {};
 dac_extended_cfg_t g_board_vm_dac_extend = {};
 dac_cfg_t g_board_vm_dac_cfg = {};
+// Set the moment R_DAC_Open succeeds and R_DAC_Start succeeds, so that a
+// write failing between the two still leaves the release a DAC to close.
 bool g_board_vm_dac_opened = false;
+bool g_board_vm_dac_started = false;
+// Every pin `board_vm_uno_r4_spi_transfer` has driven as a chip select, one
+// bit per Arduino pin number, so that closing the bus can undrive them.
+uint32_t g_spi_cs_pins = 0;
+bool g_spi_started = false;
 
 PwmSlot *find_slot(uint8_t pin) {
   for (auto &slot : g_pwm_slots) {
@@ -280,8 +300,40 @@ extern "C" const PinMuxCfg_t g_pin_cfg[] = {
 
 extern "C" ioport_instance_ctrl_t g_ioport_ctrl = {};
 
+// Every pin this bridge drives or releases is inside the table: a release
+// given a pin beyond it answers false, and the board would then refuse
+// every run until a power cycle (BVM22: a release that cannot succeed
+// leaves the resource recorded).
+template <size_t N>
+constexpr bool all_in_table(const uint8_t (&pins)[N]) {
+  for (size_t index = 0; index < N; ++index) {
+    if (pins[index] >= kBridgePinCount) {
+      return false;
+    }
+  }
+  return true;
+}
+static_assert(sizeof(g_pin_cfg) / sizeof(g_pin_cfg[0]) == kBridgePinCount,
+              "the bridge pin table is the header, D0 to D19");
+static_assert(all_in_table(kPwmPins), "every PWM pin is in the pin table");
+static_assert(all_in_table(kAdcPins), "every ADC pin is in the pin table");
+static_assert(all_in_table(kHeaderSpiPins), "every header SPI pin is in the pin table");
+static_assert(kDacPin < kBridgePinCount, "the DAC pin is in the pin table");
+static_assert(WIRE_SCL_PIN < kBridgePinCount && WIRE_SDA_PIN < kBridgePinCount,
+              "the header I2C pins are in the pin table");
+
 extern "C" unsigned int PINCOUNT_fn() {
   return sizeof(g_pin_cfg) / sizeof(g_pin_cfg[0]);
+}
+
+// The safe state (BVM22): input, no pull, no peripheral function. Writing
+// the pin's PFS register with only the input direction clears the pull-up,
+// the open-drain bit and the peripheral select together.
+static bool release_pin(uint8_t pin) {
+  if (pin >= PINCOUNT_fn()) {
+    return false;
+  }
+  return R_IOPORT_PinCfg(nullptr, g_pin_cfg[pin].pin, IOPORT_CFG_PORT_DIRECTION_INPUT) == FSP_SUCCESS;
 }
 
 int32_t getPinIndex(bsp_io_port_pin_t pin) {
@@ -343,33 +395,19 @@ extern "C" bool board_vm_uno_r4_pwm_write(uint8_t pin, uint16_t duty) {
   return pwm->pulse_perc(duty_percent);
 }
 
-extern "C" bool board_vm_uno_r4_adc_read(uint8_t pin, uint16_t *sample) {
-  if (sample == nullptr || !is_adc_header_pin(pin)) {
-    return false;
-  }
-
-  auto cfg = getPinCfgs(pin, PIN_CFG_REQ_ADC);
-  if (cfg[0] == 0) {
-    return false;
-  }
-
+// One conversion on `channel`, whose pin is already analog-enabled. Every
+// failure returns false; the caller releases the pin either way.
+static bool adc_sample(uint8_t channel, uint16_t *sample) {
   initialize_adc_config();
 
   if (g_board_vm_adc_ctrl.opened) {
     R_ADC_Close(&g_board_vm_adc_ctrl);
   }
 
-  uint8_t channel = GET_CHANNEL(cfg[0]);
   g_board_vm_adc_channel_cfg.scan_mask = 1u << channel;
   g_board_vm_adc_channel_cfg.scan_mask_group_b = 0;
   g_board_vm_adc_channel_cfg.add_mask = 0;
   g_board_vm_adc_channel_cfg.sample_hold_mask = 0;
-
-  fsp_err_t pin_status =
-      R_IOPORT_PinCfg(&g_ioport_ctrl, g_pin_cfg[pin].pin, IOPORT_CFG_ANALOG_ENABLE);
-  if (pin_status != FSP_SUCCESS) {
-    return false;
-  }
 
   if (R_ADC_Open(&g_board_vm_adc_ctrl, &g_board_vm_adc_cfg) != FSP_SUCCESS) {
     return false;
@@ -404,6 +442,29 @@ extern "C" bool board_vm_uno_r4_adc_read(uint8_t pin, uint16_t *sample) {
   return true;
 }
 
+// An ADC read has no handle and nothing records its pin, so it leaves
+// nothing behind (BVM22, "Unrecorded state"): once the pin is analog-enabled,
+// every path returns it to the safe state before answering, and a read whose
+// release fails answers false. The source test in uno_r4_wifi_release.rs
+// checks that nothing returns between the two.
+extern "C" bool board_vm_uno_r4_adc_read(uint8_t pin, uint16_t *sample) {
+  if (sample == nullptr || !is_adc_header_pin(pin)) {
+    return false;
+  }
+
+  auto cfg = getPinCfgs(pin, PIN_CFG_REQ_ADC);
+  if (cfg[0] == 0) {
+    return false;
+  }
+  uint8_t channel = GET_CHANNEL(cfg[0]);
+
+  bool enabled =
+      R_IOPORT_PinCfg(&g_ioport_ctrl, g_pin_cfg[pin].pin, IOPORT_CFG_ANALOG_ENABLE) == FSP_SUCCESS;
+  bool sampled = enabled && adc_sample(channel, sample);
+  bool released = release_pin(pin);
+  return sampled && released;
+}
+
 extern "C" bool board_vm_uno_r4_dac_write_u12(uint8_t pin, uint16_t sample) {
   if (pin != kDacPin || sample > kDacU12Max) {
     return false;
@@ -429,17 +490,21 @@ extern "C" bool board_vm_uno_r4_dac_write_u12(uint8_t pin, uint16_t sample) {
     if (R_DAC_Open(&g_board_vm_dac_ctrl, &g_board_vm_dac_cfg) != FSP_SUCCESS) {
       return false;
     }
-    if (R_DAC_Write(&g_board_vm_dac_ctrl, sample) != FSP_SUCCESS) {
-      return false;
-    }
+    // Opened from here on, whatever fails next: the release must see it to
+    // stop and close the DAC, and a later write must not open it twice.
+    g_board_vm_dac_opened = true;
+  }
+  if (R_DAC_Write(&g_board_vm_dac_ctrl, sample) != FSP_SUCCESS) {
+    return false;
+  }
+  // Started once; a write after a failed start tries again.
+  if (!g_board_vm_dac_started) {
     if (R_DAC_Start(&g_board_vm_dac_ctrl) != FSP_SUCCESS) {
       return false;
     }
-    g_board_vm_dac_opened = true;
-    return true;
+    g_board_vm_dac_started = true;
   }
-
-  return R_DAC_Write(&g_board_vm_dac_ctrl, sample) == FSP_SUCCESS;
+  return true;
 }
 
 extern "C" bool board_vm_uno_r4_i2c_write_u8(uint8_t bus, uint16_t address, uint8_t byte) {
@@ -612,12 +677,18 @@ extern "C" bool board_vm_uno_r4_spi_transfer(uint8_t bus, uint8_t cs_pin, const 
     return false;
   }
 
+  // Recorded before the pin is driven, so a close finds it even if the
+  // configuration below fails part way.
+  if (cs_pin < 32) {
+    g_spi_cs_pins |= 1u << cs_pin;
+  }
   if (R_IOPORT_PinCfg(nullptr, g_pin_cfg[cs_pin].pin, IOPORT_CFG_PORT_DIRECTION_OUTPUT) != FSP_SUCCESS ||
       R_IOPORT_PinWrite(nullptr, g_pin_cfg[cs_pin].pin, BSP_IO_LEVEL_HIGH) != FSP_SUCCESS) {
     return false;
   }
 
   SPI.begin();
+  g_spi_started = true;
   SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
   if (R_IOPORT_PinWrite(nullptr, g_pin_cfg[cs_pin].pin, BSP_IO_LEVEL_LOW) != FSP_SUCCESS) {
     SPI.endTransaction();
@@ -640,3 +711,77 @@ extern "C" bool board_vm_uno_r4_spi_transfer(uint8_t bus, uint8_t cs_pin, const 
   *actual_read_len = read_len;
   return true;
 }
+
+// ## Release (BVM22, "Run-time faults and release")
+//
+// Each stops what it names and returns every pin involved to the safe state.
+// Each is harmless on something never started, and returns false only when
+// a pin could not be undriven: the runtime then keeps the resource recorded
+// and refuses runs until a later release succeeds.
+
+extern "C" bool board_vm_uno_r4_pwm_release(uint8_t pin) {
+  PwmSlot *slot = find_slot(pin);
+  if (slot == nullptr) {
+    return false;
+  }
+  if (slot->started) {
+    slot->pwm->end();
+    slot->started = false;
+  }
+  return release_pin(pin);
+}
+
+extern "C" bool board_vm_uno_r4_dac_release(uint8_t pin) {
+  if (pin != kDacPin) {
+    return false;
+  }
+  if (g_board_vm_dac_started) {
+    R_DAC_Stop(&g_board_vm_dac_ctrl);
+    g_board_vm_dac_started = false;
+  }
+  if (g_board_vm_dac_opened) {
+    R_DAC_Close(&g_board_vm_dac_ctrl);
+    g_board_vm_dac_opened = false;
+  }
+  return release_pin(pin);
+}
+
+extern "C" bool board_vm_uno_r4_i2c_close(uint8_t bus) {
+  I2cSlot *slot = find_i2c_slot(bus);
+  if (slot == nullptr) {
+    // Not a bus this bridge can start (the Rust backend sends only bus 0).
+    return false;
+  }
+  if (slot->started) {
+    slot->wire->end();
+    slot->started = false;
+  }
+  bool scl = release_pin(slot->scl_pin);
+  bool sda = release_pin(slot->sda_pin);
+  return scl && sda;
+}
+
+extern "C" bool board_vm_uno_r4_spi_close(uint8_t bus) {
+  if (bus != kHeaderSpiBus) {
+    return false;
+  }
+  if (g_spi_started) {
+    SPI.end();
+    g_spi_started = false;
+  }
+  bool released = true;
+  for (uint8_t pin : kHeaderSpiPins) {
+    released = release_pin(pin) && released;
+  }
+  for (uint8_t pin = 0; pin < 32; ++pin) {
+    if ((g_spi_cs_pins & (1u << pin)) != 0) {
+      if (release_pin(pin)) {
+        g_spi_cs_pins &= ~(1u << pin);
+      } else {
+        released = false;
+      }
+    }
+  }
+  return released;
+}
+

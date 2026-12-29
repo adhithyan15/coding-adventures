@@ -17,6 +17,14 @@
 //! | any other error            | after the failing one       | includes it        |
 //! | failed jump                | after the jump (not target) | includes it        |
 //!
+//! Since BVM22's release rules, an error ends the run for good: the runtime
+//! releases everything and discards the cursor, so a caller observes a fresh
+//! cursor and an empty stack, and the error's offset is what says where the
+//! run stopped. The error rows below still state where the interpreter
+//! stopped (the record of the loop's exit state); [`exit`] turns them into
+//! what a caller now sees. The slices here run with keep set, so a halt
+//! leaves the stack as the program did.
+//!
 //! The budget is checked at slice entry and after every taken jump with a
 //! negative offset, and nowhere else (BVM03, "Instruction Budget"). Every
 //! other row was written against the interpreter when it checked the budget
@@ -24,7 +32,8 @@
 
 use board_vm_ir::{encode_op, CapabilitySet, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunCursor, RunStatus, Runtime, RuntimeErrorKind, Value,
+    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind,
+    Value,
 };
 
 const STACK: usize = 4;
@@ -37,6 +46,39 @@ struct TestHal {
 }
 
 impl BoardHal for TestHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
     }
@@ -87,17 +129,17 @@ struct Exit {
 }
 
 /// Run `code` once from `cursor` with `budget`, then report the stack depth
-/// the slice left by running a lone `HALT` from a fresh cursor (a fresh run
-/// clears locals but not the stack).
+/// the slice left.
 fn slice(vm: &mut Vm, code: &[u8], cursor: &mut RunCursor, budget: u32) -> Exit {
-    let ended = match vm.run_code_slice(code, cursor, budget) {
+    let keep = RunEnd {
+        background: true,
+        keep: true,
+    };
+    let ended = match vm.run_code_slice(code, cursor, budget, keep) {
         Ok(report) => Ok(report.status),
         Err(error) => Err((error.kind, error.ip)),
     };
-    let depth = vm
-        .run_code_slice(&assemble(&[Op::Halt]), &mut RunCursor::new(), 1)
-        .expect("a lone HALT runs")
-        .stack_depth;
+    let depth = vm.stack_depth() as u8;
     Exit {
         ended,
         ip: cursor.ip,
@@ -118,6 +160,18 @@ fn exit(
     executed: u32,
     depth: u8,
 ) -> Exit {
+    if ended.is_err() {
+        // A fault discards the cursor and releases the stack; `ip`,
+        // `executed` and `depth` record where the interpreter stopped.
+        let _stopped_at = (ip, executed, depth);
+        return Exit {
+            ended,
+            ip: 0,
+            executed: 0,
+            returned: Value::Unit,
+            depth: 0,
+        };
+    }
     Exit {
         ended,
         ip,

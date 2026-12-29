@@ -327,6 +327,39 @@ fn fault_ip(slice: &lap_model::Slice) -> usize {
 }
 
 impl BoardHal for ScriptedHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         self.inner.capabilities()
     }
@@ -661,7 +694,11 @@ fn zero_configured_background_budget_is_rejected_before_bind() {
 
 #[test]
 fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
-    let close_failures = Rc::new(Cell::new(1));
+    // Two close failures: the run's own release after the write fault
+    // (BVM22, "Run-time faults and release") and the server's
+    // `stop_and_reset` when it closes the peer. Only then is custody
+    // retained.
+    let close_failures = Rc::new(Cell::new(2));
     let write_failures = Rc::new(Cell::new(1));
     let close_attempts = Rc::new(Cell::new(0));
     let records = Rc::new(RefCell::new(Vec::new()));
@@ -724,7 +761,7 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
                     error:
                         board_vm_device::BackgroundRunError::Runtime(board_vm_runtime::RuntimeError {
                             ip,
-                            kind: RuntimeErrorKind::BoardFault,
+                            kind: RuntimeErrorKind::CleanupFailed,
                         }),
                 },
             error:
@@ -752,9 +789,9 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
     assert_eq!(close_attempts.get(), attempts_before_shutdown);
     assert!(server.retry_cleanup().is_ok());
     assert_eq!(close_attempts.get(), attempts_before_shutdown + 1);
-    // The model's calls up to the failing write, then the close that failed
-    // and the retry that succeeded.
-    assert_eq!(*records.borrow(), model_records_then_closes(&model, 2));
+    // The model's calls up to the failing write, then the run's release
+    // and the server's close that failed, and the retry that succeeded.
+    assert_eq!(*records.borrow(), model_records_then_closes(&model, 3));
 }
 
 #[test]
@@ -840,7 +877,11 @@ fn scheduled_background_failure_with_successful_cleanup_allows_fresh_factory_pee
 
 #[test]
 fn queued_peer_waits_for_explicit_retry_before_accept() {
-    let close_failures = Rc::new(Cell::new(1));
+    // Two close failures: the run's own release after the write fault
+    // (BVM22, "Run-time faults and release") and the server's
+    // `stop_and_reset` when it closes the peer. Only then is custody
+    // retained.
+    let close_failures = Rc::new(Cell::new(2));
     let write_failures = Rc::new(Cell::new(1));
     let close_attempts = Rc::new(Cell::new(0));
     let factory_calls = Rc::new(Cell::new(0));
@@ -883,9 +924,9 @@ fn queued_peer_waits_for_explicit_retry_before_accept() {
         server.poll(),
         Err(TcpServerError::CleanupPending { .. })
     ));
-    assert_eq!(close_attempts.get(), 1);
-    assert!(server.retry_cleanup().is_ok());
     assert_eq!(close_attempts.get(), 2);
+    assert!(server.retry_cleanup().is_ok());
+    assert_eq!(close_attempts.get(), 3);
     assert_eq!(factory_calls.get(), 1);
     let accepted = poll_until_non_idle(&mut server);
     assert!(
@@ -899,7 +940,11 @@ fn queued_peer_waits_for_explicit_retry_before_accept() {
 
 #[test]
 fn pending_drop_does_not_implicitly_retry_cleanup() {
-    let close_failures = Rc::new(Cell::new(1));
+    // Two close failures: the run's own release after the write fault
+    // (BVM22, "Run-time faults and release") and the server's
+    // `stop_and_reset` when it closes the peer. Only then is custody
+    // retained.
+    let close_failures = Rc::new(Cell::new(2));
     let write_failures = Rc::new(Cell::new(1));
     let close_attempts = Rc::new(Cell::new(0));
     let records = Rc::new(RefCell::new(Vec::new()));
@@ -928,10 +973,10 @@ fn pending_drop_does_not_implicitly_retry_cleanup() {
         error,
         TcpServerError::CleanupPending { error: Some(_), .. }
     ));
-    assert_eq!(close_attempts.get(), 1);
+    assert_eq!(close_attempts.get(), 2);
     drop(peer);
     drop(server);
-    assert_eq!(close_attempts.get(), 1);
+    assert_eq!(close_attempts.get(), 2);
 }
 
 mod p1_23_owned_server {
@@ -1823,17 +1868,26 @@ mod p1_26_instruction_budget {
             };
             assert_eq!(report.status, status);
             assert_eq!(report.instructions_executed, slice.executed);
-            assert_eq!(report.stack_depth, slice.stack_depth);
-            assert_eq!(report.open_handles, slice.open_handles);
+            // A halt without keep releases the pin and empties the stack
+            // before the report (BVM22); a pause keeps both.
+            let (depth, open) = if status == RunStatus::Halted {
+                (0, 0)
+            } else {
+                (slice.stack_depth, slice.open_handles)
+            };
+            assert_eq!(report.stack_depth, depth);
+            assert_eq!(report.open_handles, open);
             assert_eq!(report.elapsed_ms, slice.elapsed_ms);
         }
         // Nothing is left to schedule.
         assert!(!device.is_background_running());
         assert_eq!(device.poll_background(u32::MAX).unwrap(), None);
+        // The halt's release closed the pin; `stop_and_reset` finds nothing
+        // left to close.
         let mut expected_events = model_events(&model);
+        expected_events.push(FakeEvent::GpioClose { token: 1 });
         assert_eq!(device.hal().events(), expected_events.as_slice());
         device.stop_and_reset().unwrap();
-        expected_events.push(FakeEvent::GpioClose { token: 1 });
         assert_eq!(device.hal().events(), expected_events.as_slice());
         assert_eq!(board_vm_host::crc32_ieee(&FINITE_MODULE), FINITE_CRC32);
     }
@@ -1991,7 +2045,10 @@ mod p1_idle_background_failure {
 
     #[test]
     fn idle_background_failure_retains_exact_custody_without_extra_traffic() {
-        let close_failures = Rc::new(Cell::new(1));
+        // Two close failures: the run's own release after the write fault
+        // (BVM22) and the server's `stop_and_reset` when it closes the
+        // peer. Only then is custody retained.
+        let close_failures = Rc::new(Cell::new(2));
         let write_failures = Rc::new(Cell::new(0));
         let close_attempts = Rc::new(Cell::new(0));
         let records = Rc::new(RefCell::new(Vec::new()));
@@ -2084,7 +2141,7 @@ mod p1_idle_background_failure {
                     error: board_vm_device::BackgroundRunError::Runtime(
                         board_vm_runtime::RuntimeError {
                             ip,
-                            kind: RuntimeErrorKind::BoardFault
+                            kind: RuntimeErrorKind::CleanupFailed
                         }
                     )
                 },
@@ -2094,11 +2151,11 @@ mod p1_idle_background_failure {
                 })
             } if peer == expected_peer && ip == expected_ip
         ));
-        assert_eq!(close_attempts.get(), 1);
+        assert_eq!(close_attempts.get(), 2);
         let quarantined = records.borrow().clone();
-        // Every call the model makes up to the failing write, then the one
-        // close that failed.
-        assert_eq!(quarantined, model_records_then_closes(&model, 1));
+        // Every call the model makes up to the failing write, then the two
+        // closes that failed: the run's release and the server's.
+        assert_eq!(quarantined, model_records_then_closes(&model, 2));
 
         let repeated = server.poll().unwrap_err();
         assert!(matches!(
@@ -2109,7 +2166,7 @@ mod p1_idle_background_failure {
         ));
         assert_eq!(*records.borrow(), quarantined);
         assert!(server.retry_cleanup().is_ok());
-        assert_eq!(close_attempts.get(), 2);
+        assert_eq!(close_attempts.get(), 3);
         assert_eq!(
             *records.borrow(),
             [quarantined, vec![HalRecord::Close { token: 1 }]].concat()

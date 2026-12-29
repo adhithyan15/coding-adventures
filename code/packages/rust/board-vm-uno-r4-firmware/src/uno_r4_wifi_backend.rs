@@ -7,6 +7,8 @@ use embedded_hal::delay::DelayNs;
 
 use crate::uno_r4_wifi_led::{UnoR4WifiLed, UNO_R4_WIFI_LED_PIN};
 use crate::uno_r4_wifi_led_matrix::UnoR4WifiLedMatrix;
+#[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
+use crate::uno_r4_wifi_release::{self, UnoR4WifiReleasePort};
 
 pub struct UnoR4WifiLedBackend {
     led: Option<UnoR4WifiLed>,
@@ -96,6 +98,53 @@ impl UnoR4Backend for UnoR4WifiLedBackend {
         self.matrix.set_frame(frame);
         Ok(())
     }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // This backend drives two things: the LED on D13 and the LED matrix.
+    // It configures no other pin (`configure_gpio` refuses them) and offers
+    // no PWM, DAC or bus (`supports_*` are all false, so the board refuses
+    // those calls before they reach it), so the releases of those have
+    // nothing to undo.
+
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        if pin == UNO_R4_WIFI_LED_PIN {
+            if let Some(led) = self.led.take() {
+                led.release();
+            }
+        }
+        Ok(())
+    }
+
+    fn release_pwm(&mut self, _pin: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn release_dac(&mut self, _pin: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    /// Blank the matrix and turn its charlieplexed pins back to inputs.
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        self.matrix.clear();
+        Ok(())
+    }
+
+    fn close_i2c(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn close_spi(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn close_uart(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn close_can(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
 }
 
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
@@ -133,9 +182,7 @@ impl UnoR4WifiPwmBackend {
         &mut self,
         bus: u8,
     ) -> Result<&mut board_vm_uno_r4_uart::UnoR4WifiSerialUart, HalError> {
-        if bus != 0 {
-            return Err(HalError::UnsupportedMode);
-        }
+        uno_r4_wifi_release::open_uart(bus)?;
         if self.uart.is_none() {
             self.uart = Some(
                 board_vm_uno_r4_uart::UnoR4WifiSerialUart::new()
@@ -232,17 +279,19 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
         }
     }
 
-    fn open_i2c(&mut self, bus: u8) -> Result<u32, HalError> {
-        Ok(0x12_0000 | bus as u32)
+    /// Only the header bus: the Qwiic bus is outside the bridge's pin
+    /// table, so the Arduino core cannot configure it.
+    fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        uno_r4_wifi_release::open_i2c(bus)
     }
 
-    fn open_spi(&mut self, bus: u8) -> Result<u32, HalError> {
-        Ok(0x13_0000 | bus as u32)
+    fn open_spi(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
     }
 
-    fn open_uart(&mut self, bus: u8) -> Result<u32, HalError> {
+    fn open_uart(&mut self, bus: u8) -> Result<(), HalError> {
         self.uart(bus)?;
-        Ok(0x14_0000 | bus as u32)
+        Ok(())
     }
 
     fn write_uart(&mut self, bus: u8, byte: u8) -> Result<(), HalError> {
@@ -251,9 +300,16 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
         uart.flush().map_err(|_| HalError::BoardFault)
     }
 
+    /// One byte for a program's `uart.read`, waiting at most the port's
+    /// limit (`UNO_R4_UART_WAIT_LIMIT_US`, the I2C timeout). With nothing
+    /// arriving the read used to spin for ever, so the board never served
+    /// `STOP` or `RESET_VM` again and its outputs stayed driven; now it
+    /// fails, and the run's fault releases what the program held. A timeout,
+    /// like a line error, is the board's `BoardFault`: `HalError` has no
+    /// timeout of its own.
     fn read_uart(&mut self, bus: u8) -> Result<u8, HalError> {
         self.uart(bus)?
-            .read_byte()
+            .read_byte_within_limit()
             .map_err(|_| HalError::BoardFault)
     }
 
@@ -357,6 +413,75 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
     fn reboot_to_bootloader(&mut self) -> Result<(), HalError> {
         board_vm_uno_r4_usb_cdc::reboot_to_bootloader()
     }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // The policy (which bus goes where, which buses were never opened) is
+    // `uno_r4_wifi_release`, tested off the board against a model of the
+    // bridge; `BridgePort` below is the real bridge it drives.
+
+    /// Only D13 (the LED) is ever configured as GPIO by this backend; its
+    /// other outputs are released by their own releases.
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        self.inner.release_gpio(pin)
+    }
+
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+        uno_r4_wifi_release::release_pwm(&mut BridgePort, pin)
+    }
+
+    fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
+        uno_r4_wifi_release::release_dac(&mut BridgePort, pin)
+    }
+
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        self.inner.release_led_matrix()
+    }
+
+    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        uno_r4_wifi_release::close_i2c(&mut BridgePort, bus)
+    }
+
+    fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
+        uno_r4_wifi_release::close_spi(&mut BridgePort, bus)
+    }
+
+    /// Drop the UART handle, then stop SCI9 and undrive D22 and D23.
+    fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
+        if bus == board_vm_uno_r4::UNO_R4_WIFI_D22_D23_UART_BUS.bus {
+            self.uart = None;
+        }
+        uno_r4_wifi_release::close_uart(&mut BridgePort, bus)
+    }
+
+    /// This backend offers no CAN (`supports_can` is false): nothing opened.
+    fn close_can(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+}
+
+/// The real bridge behind `UnoR4WifiReleasePort`: the C++ entry points, and
+/// the UART crate's register release for Serial1.
+#[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
+struct BridgePort;
+
+#[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
+impl UnoR4WifiReleasePort for BridgePort {
+    fn pwm_release(&mut self, pin: u8) -> bool {
+        unsafe { board_io_ffi::board_vm_uno_r4_pwm_release(pin) }
+    }
+    fn dac_release(&mut self, pin: u8) -> bool {
+        unsafe { board_io_ffi::board_vm_uno_r4_dac_release(pin) }
+    }
+    fn i2c_close(&mut self, bus: u8) -> bool {
+        unsafe { board_io_ffi::board_vm_uno_r4_i2c_close(bus) }
+    }
+    fn spi_close(&mut self, bus: u8) -> bool {
+        unsafe { board_io_ffi::board_vm_uno_r4_spi_close(bus) }
+    }
+    fn serial1_release(&mut self) -> bool {
+        board_vm_uno_r4_uart::release_serial_pins().is_ok()
+    }
 }
 
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
@@ -389,6 +514,10 @@ mod board_io_ffi {
             read_len: usize,
             actual_read_len: *mut usize,
         ) -> bool;
+        pub fn board_vm_uno_r4_pwm_release(pin: u8) -> bool;
+        pub fn board_vm_uno_r4_dac_release(pin: u8) -> bool;
+        pub fn board_vm_uno_r4_i2c_close(bus: u8) -> bool;
+        pub fn board_vm_uno_r4_spi_close(bus: u8) -> bool;
         pub fn board_vm_uno_r4_spi_transfer(
             bus: u8,
             cs_pin: u8,

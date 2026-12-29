@@ -31,20 +31,30 @@ compile_error!("enable exactly one of `live` and `embedded`");
 #[cfg(feature = "board-esp32")]
 mod board {
     pub use board_vm_esp32::{
-        ESP32_VM_MAX_HANDLES as MAX_HANDLES, ESP32_VM_MAX_PROGRAM_BYTES as MAX_PROGRAM,
-        ESP32_VM_MAX_STACK_VALUES as MAX_STACK,
+        ESP32_DEVKIT_V1_PIN_COUNT as PIN_COUNT, ESP32_VM_MAX_HANDLES as MAX_HANDLES,
+        ESP32_VM_MAX_PROGRAM_BYTES as MAX_PROGRAM, ESP32_VM_MAX_STACK_VALUES as MAX_STACK,
     };
     #[cfg(feature = "live")]
     /// Evaluated at build time; the per-boot nonce is set at init.
     pub const DESCRIPTOR: board_vm_device::DeviceDescriptor<'static> =
         board_vm_esp32::esp32_device_descriptor(&board_vm_esp32::ESP32_DEVKIT_V1, 0);
+
+    /// The DevKit V1 pin table's answer for opening `pin` in `mode`.
+    pub fn check_gpio_open(pin: u16, mode: GpioMode) -> Result<(), HalError> {
+        match board_vm_esp32::digital_pin(pin) {
+            None => Err(HalError::InvalidPin),
+            Some(descriptor) if descriptor.supports_mode(mode) => Ok(()),
+            Some(_) => Err(HalError::UnsupportedMode),
+        }
+    }
+    use board_vm_runtime::{GpioMode, HalError};
 }
 
 #[cfg(feature = "board-uno-r4")]
 mod board {
     pub use board_vm_uno_r4::{
-        UNO_R4_VM_MAX_HANDLES as MAX_HANDLES, UNO_R4_VM_MAX_PROGRAM_BYTES as MAX_PROGRAM,
-        UNO_R4_VM_MAX_STACK_VALUES as MAX_STACK,
+        UNO_R4_PIN_COUNT as PIN_COUNT, UNO_R4_VM_MAX_HANDLES as MAX_HANDLES,
+        UNO_R4_VM_MAX_PROGRAM_BYTES as MAX_PROGRAM, UNO_R4_VM_MAX_STACK_VALUES as MAX_STACK,
     };
     #[cfg(feature = "live")]
     /// Evaluated at build time; the per-boot nonce is set at init. It offers
@@ -58,18 +68,41 @@ mod board {
             0,
             board_vm_ir::CapabilitySet::blink_mvp(),
         );
+
+    /// The Uno R4 pin table's answer for opening `pin` in `mode`.
+    pub fn check_gpio_open(pin: u16, mode: GpioMode) -> Result<(), HalError> {
+        match u8::try_from(pin)
+            .ok()
+            .and_then(board_vm_uno_r4::digital_pin)
+        {
+            None => Err(HalError::InvalidPin),
+            Some(descriptor) if descriptor.supports_mode(mode) => Ok(()),
+            Some(_) => Err(HalError::UnsupportedMode),
+        }
+    }
+    use board_vm_runtime::{GpioMode, HalError};
 }
 
 #[cfg(feature = "board-pico")]
 mod board {
     pub use board_vm_pico::{
-        PICO_VM_MAX_HANDLES as MAX_HANDLES, PICO_VM_MAX_PROGRAM_BYTES as MAX_PROGRAM,
-        PICO_VM_MAX_STACK_VALUES as MAX_STACK,
+        PICO_PIN_COUNT as PIN_COUNT, PICO_VM_MAX_HANDLES as MAX_HANDLES,
+        PICO_VM_MAX_PROGRAM_BYTES as MAX_PROGRAM, PICO_VM_MAX_STACK_VALUES as MAX_STACK,
     };
     #[cfg(feature = "live")]
     /// Evaluated at build time; the per-boot nonce is set at init.
     pub const DESCRIPTOR: board_vm_device::DeviceDescriptor<'static> =
         board_vm_pico::pico_device_descriptor(&board_vm_pico::PICO, 0);
+
+    /// The Pico pin table's answer for opening `pin` in `mode`.
+    pub fn check_gpio_open(pin: u16, mode: GpioMode) -> Result<(), HalError> {
+        match board_vm_pico::digital_pin(pin) {
+            None => Err(HalError::InvalidPin),
+            Some(descriptor) if descriptor.supports_mode(mode) => Ok(()),
+            Some(_) => Err(HalError::UnsupportedMode),
+        }
+    }
+    use board_vm_runtime::{GpioMode, HalError};
 }
 
 #[cfg(not(any(
@@ -95,10 +128,32 @@ extern "C" {
 }
 
 /// The VM's view of the board: every operation is one hook call. The GPIO
-/// token is the pin number, as in native code. Pin policy (which pins the
-/// bench lets a program touch) lives in the hooks, so it is identical for
-/// every deployment mode.
+/// token is the pin number, as in native code.
+///
+/// Two checks guard a pin, in order. `gpio_open` first asks the board's
+/// descriptor crate (its compile-time pin table, BVM22 "The HAL checks every
+/// pin and bus"), so a pin or mode the board forbids never reaches a hook.
+/// Then the hooks enforce the bench's own policy (pins 2 and 4 only), which
+/// is identical for every deployment mode, native code included.
+///
+/// `gpio_write`, `gpio_read` and `gpio_close` take a token, not a pin, and
+/// are not re-checked against the table here: the runtime passes only a
+/// token this HAL returned from a successful open, and the hooks re-check
+/// the pin. Re-checking would add work to the measured toggle path, which
+/// BVM20's numbers would then have to be re-measured for.
+///
+/// Release (BVM22): the runtime closes every handle a run leaves open when
+/// the run ends (a fault, a foreground budget stop, a halt), through
+/// `gpio_close`. The bench workloads close their own pins, so a well-behaved
+/// run adds no close; one that faults adds the closes of what it held. The
+/// bench core's close hook returns the pin to an undriven input on every
+/// board port (bench_core.c), and the fault-stop hook closes both bench
+/// pins.
 struct BenchHal;
+
+/// The pins the bench policy lets a program use, released by the fault-stop
+/// hook.
+const BENCH_PINS: [u16; 2] = [2, 4];
 
 fn hook_result(code: i32) -> Result<(), HalError> {
     if code < 0 {
@@ -114,13 +169,19 @@ impl BoardHal for BenchHal {
     }
 
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
+        board::check_gpio_open(pin, mode)?;
         let mode = match mode {
             GpioMode::Input => 0,
             GpioMode::Output => 1,
             GpioMode::InputPullup => 2,
             GpioMode::InputPulldown => 3,
         };
-        hook_result(unsafe { bvm_hook_gpio_open(pin, mode) })?;
+        if let Err(error) = hook_result(unsafe { bvm_hook_gpio_open(pin, mode) }) {
+            // An open that fails leaves nothing attached (BVM22): the hook
+            // refuses a pin before touching it, and the close is harmless.
+            unsafe { bvm_hook_gpio_close(pin) };
+            return Err(error);
+        }
         Ok(pin as u32)
     }
 
@@ -146,6 +207,58 @@ impl BoardHal for BenchHal {
 
     fn now_ms(&self) -> u32 {
         unsafe { bvm_hook_now_ms() }
+    }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // The trait gives these no defaults (a later step generates them from
+    // the `features!` set). This HAL offers GPIO and time only
+    // (`capabilities()`); PWM, DAC, the matrix and the buses are refused by
+    // the trait without a hook call, so none can be driving or open and
+    // each release has nothing to undo.
+    const PIN_COUNT: u16 = board::PIN_COUNT;
+
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    /// Close every pin the bench lets a program drive, each even after one
+    /// fails, and answer whether every close succeeded.
+    fn fault_stop(&mut self) -> bool {
+        let mut all_released = true;
+        for pin in BENCH_PINS {
+            all_released &= hook_result(unsafe { bvm_hook_gpio_close(pin) }).is_ok();
+        }
+        all_released
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
     }
 }
 
@@ -176,8 +289,8 @@ fn encode_value(value: Value) -> (u8, u32) {
 #[cfg(feature = "embedded")]
 mod embedded {
     use super::*;
-    use board_vm_ir::{parse_module, validate, Module};
-    use board_vm_runtime::{RunStatus, Runtime};
+    use board_vm_ir::{parse_module, validate, Module, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES};
+    use board_vm_runtime::{RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind};
 
     static MODULE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embedded-module.bvm"));
 
@@ -185,6 +298,13 @@ mod embedded {
     // WiFi's main stack is 1 KB, too small for boot-time temporaries.
     static mut RUNTIME: Runtime<BenchHal, MAX_STACK, MAX_HANDLES> = Runtime::new(BenchHal);
     static mut PARSED: Option<Module<'static>> = None;
+    /// What the module was validated against at init, so a run need not
+    /// validate again (`run_admitted_module_slice`).
+    static mut ADMITTED: CapabilitySet = CapabilitySet::empty();
+    /// Set once a release has failed: the fault-stop hook has run, and the
+    /// image halts, starting no further run (BVM22, "When release fails",
+    /// the embedded row).
+    static mut HALTED: bool = false;
 
     /// Parse and validate the compiled-in module once, at boot, the way a
     /// shipped embedded image would. Returns the module length, or -1.
@@ -196,27 +316,60 @@ mod embedded {
         let Ok(module) = parse_module(bytes) else {
             return -1;
         };
-        if validate(&module, CapabilitySet::blink_mvp(), MAX_STACK as u8).is_err() {
+        // A module that requests persistent handles needs a handle an
+        // earlier run left, and every trial starts released: it could never
+        // start, so it is refused here, once.
+        if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
+            return -1;
+        }
+        let runtime_ptr = &raw const RUNTIME;
+        let admitted = (*runtime_ptr).hal().capabilities();
+        if validate(&module, admitted, MAX_STACK as u8).is_err() {
             return -1;
         }
         PARSED = Some(module);
+        ADMITTED = admitted;
         bytes.len() as i32
     }
 
-    /// Run the module once from the start. Validation happened at init, so
-    /// this measures interpretation only.
+    /// How a trial's run ends: a halt keeps what the program left, so that
+    /// [`bench_embedded_release`] releases it after the clock stops. A
+    /// fault or a budget stop still releases inside the run (BVM22's table;
+    /// keep does not apply to them).
+    const TRIAL_END: RunEnd = RunEnd {
+        background: false,
+        keep: true,
+    };
+
+    /// Run the module once from the start, through the module's own entry
+    /// (its flags and constant pool, not just its code). Validation
+    /// happened at init and the release comes after, so this measures
+    /// interpretation only.
     #[no_mangle]
     pub unsafe extern "C" fn bench_embedded_run(budget: u32, out: *mut BenchResult) {
         // Raw pointers: references to a `static mut` are refused by the
         // compiler. The C core calls in from one thread only.
         let parsed_ptr = &raw const PARSED;
         let runtime_ptr = &raw mut RUNTIME;
+        let halted_ptr = &raw mut HALTED;
         let Some(module) = *parsed_ptr else {
             (*out).status = STATUS_FAULTED;
             return;
         };
+        if *halted_ptr {
+            (*out).status = STATUS_FAULTED;
+            return;
+        }
         let runtime = &mut *runtime_ptr;
-        let result = match runtime.run_code(module.code, budget) {
+        let admitted_ptr = &raw const ADMITTED;
+        let admitted = *admitted_ptr;
+        let result = match runtime.run_admitted_module_slice(
+            &module,
+            admitted,
+            &mut RunCursor::new(),
+            budget,
+            TRIAL_END,
+        ) {
             Ok(report) => {
                 let (kind, value) = encode_value(report.return_value);
                 let status = match report.status {
@@ -231,9 +384,17 @@ mod embedded {
                     instructions: report.instructions_executed,
                 }
             }
-            Err(_) => {
-                // Release whatever the faulted run left open.
-                let _ = runtime.reset_vm();
+            Err(error) => {
+                // The runtime released whatever the faulted run held before
+                // it returned. If that release failed there is no host to
+                // retry it: stop the board and run nothing more.
+                if matches!(
+                    error.kind,
+                    RuntimeErrorKind::CleanupFailed | RuntimeErrorKind::CleanupPending
+                ) {
+                    runtime.hal_mut().fault_stop();
+                    *halted_ptr = true;
+                }
                 BenchResult {
                     status: STATUS_FAULTED,
                     kind: 0,
@@ -243,6 +404,20 @@ mod embedded {
             }
         };
         *out = result;
+    }
+
+    /// Release what the last trial's halt kept (handles, the stack), after
+    /// the C core has stopped the clock. If the release fails there is no
+    /// host to retry it: stop the board and run nothing more.
+    #[no_mangle]
+    pub unsafe extern "C" fn bench_embedded_release() {
+        let runtime_ptr = &raw mut RUNTIME;
+        let halted_ptr = &raw mut HALTED;
+        let runtime = &mut *runtime_ptr;
+        if runtime.release_all().is_err() {
+            runtime.hal_mut().fault_stop();
+            *halted_ptr = true;
+        }
     }
 }
 

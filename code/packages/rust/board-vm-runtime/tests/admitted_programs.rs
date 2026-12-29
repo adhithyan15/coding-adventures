@@ -24,7 +24,9 @@ use board_vm_ir::{
     encode_op, validate, CapabilitySet, Module, Op, ValidateError, CAP_GPIO_CLOSE, CAP_GPIO_OPEN,
     CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, RunCursor, Runtime, RuntimeErrorKind};
+use board_vm_runtime::{
+    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, Runtime, RuntimeErrorKind,
+};
 
 const STACK: usize = 4;
 
@@ -36,6 +38,39 @@ struct AgreeableHal {
 }
 
 impl BoardHal for AgreeableHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
     }
@@ -173,7 +208,7 @@ fn no_admitted_program_ever_stops_on_a_stack_error() {
         }
         let mut vm: Runtime<AgreeableHal, STACK, 4> = Runtime::new(AgreeableHal::default());
         let mut cursor = RunCursor::new();
-        if let Err(error) = vm.run_code_slice(&code, &mut cursor, 2_000) {
+        if let Err(error) = vm.run_code_slice(&code, &mut cursor, 2_000, RunEnd::BACKGROUND) {
             assert!(
                 !matches!(
                     error.kind,

@@ -31,7 +31,7 @@
 
 use board_vm_ir::{encode_op, CapabilitySet, Module, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN};
 use board_vm_runtime::{
-    BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunStatus, Runtime,
+    BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime,
     RuntimeErrorKind, Value,
 };
 
@@ -46,6 +46,39 @@ struct QuietHal {
 }
 
 impl BoardHal for QuietHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
     }
@@ -268,22 +301,29 @@ fn run_in_slices(
     pauses: &mut usize,
 ) -> Outcome {
     let mut cursor = RunCursor::new();
-    loop {
+    // Kept, so a halt leaves the stack as the program did and its depth can
+    // be compared with the model; the case then releases it itself, as a
+    // host's RESET_VM would, so the next case starts on an empty stack.
+    let keep = RunEnd {
+        background: true,
+        keep: true,
+    };
+    let outcome = loop {
         let budget = 1 + rng.below(6) as u32;
         let admitted = vm.hal().capabilities();
-        match vm.run_admitted_module_slice(module, admitted, &mut cursor, budget) {
+        match vm.run_admitted_module_slice(module, admitted, &mut cursor, budget, keep) {
             Ok(report) => match report.status {
                 RunStatus::BudgetExceeded => {
                     *pauses += 1;
                     continue;
                 }
                 RunStatus::Halted if !returns => {
-                    return Outcome::Halted {
+                    break Outcome::Halted {
                         depth: report.stack_depth as usize,
                     }
                 }
                 RunStatus::Halted => {
-                    return Outcome::Returned {
+                    break Outcome::Returned {
                         value: report.return_value,
                         depth: report.stack_depth as usize,
                     }
@@ -291,13 +331,16 @@ fn run_in_slices(
                 RunStatus::Faulted => panic!("a stack program cannot fault the board"),
             },
             Err(error) => {
-                return Outcome::Failed {
+                break Outcome::Failed {
                     kind: error.kind,
                     ip: error.ip,
                 }
             }
         }
-    }
+    };
+    vm.release_all()
+        .expect("the quiet board releases everything");
+    outcome
 }
 
 #[test]
@@ -340,7 +383,7 @@ fn random_stack_and_local_programs_match_the_value_stack_model() {
             Outcome::Failed { .. } => 2,
         }] += 1;
         // A failed run leaves the VM needing a reset, as on a device.
-        vm.reset_vm().unwrap();
+        vm.release_all().unwrap();
     }
     // The generator must reach every ending, or the comparison is hollow.
     assert!(
@@ -383,7 +426,18 @@ fn bytes_survive_every_stack_and_local_move() {
         const_pool: pool,
     };
     let mut vm: Vm = Runtime::new(QuietHal::default());
-    let report = vm.run_module(&module, 100).unwrap();
+    // Kept, so the halt leaves the stack for the depth check below.
+    let report = vm
+        .run_module_slice(
+            &module,
+            &mut RunCursor::new(),
+            100,
+            RunEnd {
+                background: false,
+                keep: true,
+            },
+        )
+        .unwrap();
     assert_eq!(
         report.return_value,
         Value::Bytes(ByteBuffer::from_slice(pool).unwrap())

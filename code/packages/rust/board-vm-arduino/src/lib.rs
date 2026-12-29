@@ -137,9 +137,16 @@ pub trait ArduinoBackend {
         Ok(Level::Low)
     }
 
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
+    /// Return the pin `token` names to the safe state (BVM22, "The safe
+    /// state"): undriven, input with no pull and no peripheral attached.
+    /// The board passes the pin number as the token, as it does for every
+    /// GPIO call. Called for a closed handle, for an open that failed part
+    /// way, and by the fault-stop hook; harmless on a pin never driven.
+    ///
+    /// Unlike the operations around it this has no default: a no-op close
+    /// left a closed output driving its last level, so a backend without it
+    /// does not compile.
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError>;
 
     fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
         Ok(())
@@ -150,18 +157,47 @@ pub trait ArduinoBackend {
     }
 }
 
+/// Whether the board's host link is the USB-to-serial bridge on D0 and D1
+/// (the classic AVR boards without native USB). Those boards' tables give
+/// D0 and D1 no mode (checked by this crate's tests), so no program opens
+/// them and the fault-stop hook leaves them alone.
+pub fn serial_transport_on_d0_d1(target: &ArduinoTargetDescriptor) -> bool {
+    matches!(
+        target.board_id,
+        "arduino-uno-r3" | "arduino-nano-classic" | "arduino-pro-mini" | "arduino-mega-2560"
+    )
+}
+
+/// The Board VM HAL for one Arduino-family board, over a backend that maps
+/// header pins to the MCU's ports.
+///
+/// It holds the *position* of its board in [`ARDUINO_TARGETS`], not a
+/// descriptor. Every pin check reads that compile-time table, the same table
+/// the host's tables are built from (BVM22, "The HAL checks every pin and
+/// bus"). A descriptor value cannot be trusted: its fields are public, so a
+/// caller can copy a constant and change its pin list. [`ArduinoBoard::new`]
+/// accepts a descriptor only if it equals one of the constants, field for
+/// field, and otherwise builds nothing.
 pub struct ArduinoBoard<B> {
-    target: &'static ArduinoTargetDescriptor,
+    target_index: usize,
     backend: B,
 }
 
 impl<B> ArduinoBoard<B> {
-    pub const fn new(target: &'static ArduinoTargetDescriptor, backend: B) -> Self {
-        Self { target, backend }
+    /// The board for `target`, or `None` if `target` is not, field for
+    /// field, one of [`ARDUINO_TARGETS`].
+    pub fn new(target: &ArduinoTargetDescriptor, backend: B) -> Option<Self> {
+        let target_index = ARDUINO_TARGETS
+            .iter()
+            .position(|candidate| candidate == target)?;
+        Some(Self {
+            target_index,
+            backend,
+        })
     }
 
-    pub const fn target(&self) -> &'static ArduinoTargetDescriptor {
-        self.target
+    pub fn target(&self) -> &'static ArduinoTargetDescriptor {
+        &ARDUINO_TARGETS[self.target_index]
     }
 
     pub const fn backend(&self) -> &B {
@@ -178,26 +214,52 @@ where
     B: ArduinoBackend,
 {
     fn capabilities(&self) -> CapabilitySet {
-        self.target.capabilities
+        self.target().capabilities
     }
 
+    // Every method below that takes a pin, or a token standing for one,
+    // checks it against the board's pin table before the backend hears of
+    // it: `InvalidPin` for no such pin (a token is narrowed with a checked
+    // conversion, never truncated), `UnsupportedMode` for a pin that does
+    // not offer the mode, cannot drive (write) or cannot read (read).
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
-        let pin = normalize_digital_pin(self.target, pin, mode)?;
-        self.backend.gpio_open(pin, mode)
+        let pin = normalize_digital_pin(self.target(), pin, mode)?;
+        match self.backend.gpio_open(pin, mode) {
+            Ok(token) => Ok(token),
+            Err(error) => {
+                // An open that fails returns no token, so the runtime can
+                // never close it: release the pin here (BVM22, "a failing
+                // open leaves nothing attached"). If that release fails too,
+                // the pin may be driven and nothing records it: stop every
+                // pin and report a board fault.
+                if self.backend.gpio_close(u32::from(pin)).is_err() {
+                    self.fault_stop();
+                    return Err(HalError::BoardFault);
+                }
+                Err(error)
+            }
+        }
     }
 
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
-        validate_token(self.target, token)?;
+        validate_token(self.target(), token, GpioMode::Output)?;
         self.backend.gpio_write(token, level)
     }
 
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
-        validate_token(self.target, token)?;
+        validate_token(self.target(), token, GpioMode::Input)?;
         self.backend.gpio_read(token)
     }
 
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
-        validate_token(self.target, token)?;
+        // Closing needs only that the token is a pin, whatever its modes. A
+        // pin with no mode (the serial link's D0 and D1) was never opened:
+        // `Ok`, and nothing touched, since touching would cut the host off.
+        let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+        let descriptor = digital_pin(self.target(), pin).ok_or(HalError::InvalidPin)?;
+        if !descriptor.supports_input && !descriptor.supports_output {
+            return Ok(());
+        }
         self.backend.gpio_close(token)
     }
 
@@ -207,6 +269,64 @@ where
 
     fn now_ms(&self) -> u32 {
         self.backend.now_ms()
+    }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // The trait gives these no defaults, so every port states what each one
+    // does; a later step generates the arms from the `features!` set. This
+    // port offers only GPIO and time (`capabilities()`), and the trait's
+    // PWM, DAC, matrix and bus calls refuse without reaching the backend,
+    // so none of them can be driving or open: each release has nothing to
+    // undo.
+    const PIN_COUNT: u16 = ARDUINO_PIN_COUNT;
+
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    /// Undrive every pin of this board with a mode. D0 and D1, where they
+    /// carry the host link, have none, so they are left alone. A pin whose
+    /// release fails is skipped, the rest are still released, and the
+    /// answer is `false`.
+    fn fault_stop(&mut self) -> bool {
+        let mut all_released = true;
+        for descriptor in self.target().digital_pins.iter() {
+            let has_mode = descriptor.supports_input || descriptor.supports_output;
+            if has_mode {
+                all_released &= self.backend.gpio_close(u32::from(descriptor.pin)).is_ok();
+            }
+        }
+        all_released
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
     }
 }
 
@@ -253,13 +373,15 @@ pub fn normalize_digital_pin(
     }
 }
 
-fn validate_token(target: &'static ArduinoTargetDescriptor, token: u32) -> Result<u8, HalError> {
-    if token > u16::MAX as u32 {
-        return Err(HalError::InvalidPin);
-    }
-    digital_pin(target, token as u16)
-        .map(|descriptor| descriptor.pin)
-        .ok_or(HalError::InvalidPin)
+/// The pin a GPIO token names, if it can be used as `use_as`. The token
+/// must be exactly a pin number: above `u16::MAX` it is no pin.
+fn validate_token(
+    target: &'static ArduinoTargetDescriptor,
+    token: u32,
+    use_as: GpioMode,
+) -> Result<u8, HalError> {
+    let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+    normalize_digital_pin(target, pin, use_as)
 }
 
 const fn pin(
@@ -348,7 +470,35 @@ pub const ARDUINO_STANDARD_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     pin(19, "A5/D19/SCL", true, false),
 ];
 
-pub const ARDUINO_MEGA_2560_DIGITAL_PINS: [DigitalPinDescriptor; 70] = generated_pins::<70>(54, 16);
+/// The standard header on a board whose host link is the USB-to-serial
+/// bridge on D0 and D1 (the Uno R3, the classic Nano, the Pro Mini). D0 and
+/// D1 have no mode there (BVM22, "Transport pins have no mode"): a program
+/// that drove them would cut the host off, and the fault-stop hook, which
+/// undrives only pins with a mode, leaves them alone.
+pub const ARDUINO_SERIAL_LINK_DIGITAL_PINS: [DigitalPinDescriptor; 20] =
+    serial_link_on_d0_d1(ARDUINO_STANDARD_DIGITAL_PINS);
+
+/// `pins` with D0 and D1 given no mode: the host link's serial pins.
+const fn serial_link_on_d0_d1<const N: usize>(
+    mut pins: [DigitalPinDescriptor; N],
+) -> [DigitalPinDescriptor; N] {
+    let mut index = 0;
+    while index < N {
+        if pins[index].pin <= 1 {
+            pins[index].supports_input = false;
+            pins[index].supports_output = false;
+            pins[index].supports_pullup = false;
+            pins[index].supports_pulldown = false;
+            pins[index].supports_pwm = false;
+            pins[index].notes = "the Board VM host link's serial pin; reserved";
+        }
+        index += 1;
+    }
+    pins
+}
+
+pub const ARDUINO_MEGA_2560_DIGITAL_PINS: [DigitalPinDescriptor; 70] =
+    serial_link_on_d0_d1(generated_pins::<70>(54, 16));
 pub const ARDUINO_LEONARDO_DIGITAL_PINS: [DigitalPinDescriptor; 24] = generated_pins::<24>(18, 6);
 pub const ARDUINO_DUE_DIGITAL_PINS: [DigitalPinDescriptor; 76] = generated_pins::<76>(54, 12);
 pub const ARDUINO_NANO_EVERY_DIGITAL_PINS: [DigitalPinDescriptor; 22] = generated_pins::<22>(14, 8);
@@ -526,7 +676,7 @@ pub const ARDUINO_UNO_R3: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
     capabilities: blink_capabilities(),
-    digital_pins: &ARDUINO_STANDARD_DIGITAL_PINS,
+    digital_pins: &ARDUINO_SERIAL_LINK_DIGITAL_PINS,
     notes: "Classic Arduino Uno backend contract; tiny profile starts with GPIO/time over the shared Arduino HAL shape.",
 };
 
@@ -550,7 +700,7 @@ pub const ARDUINO_NANO_CLASSIC: ArduinoTargetDescriptor = ArduinoTargetDescripto
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
     capabilities: blink_capabilities(),
-    digital_pins: &ARDUINO_STANDARD_DIGITAL_PINS,
+    digital_pins: &ARDUINO_SERIAL_LINK_DIGITAL_PINS,
     notes: "Classic Nano backend contract; shares the ATmega328P tiny-profile backend with Uno R3.",
 };
 
@@ -574,7 +724,7 @@ pub const ARDUINO_PRO_MINI: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
     capabilities: blink_capabilities(),
-    digital_pins: &ARDUINO_STANDARD_DIGITAL_PINS,
+    digital_pins: &ARDUINO_SERIAL_LINK_DIGITAL_PINS,
     notes: "External serial adapter expected; backend contract is still the same tiny-profile AVR GPIO/time path.",
 };
 
@@ -1160,6 +1310,32 @@ pub const ARDUINO_TARGETS: [ArduinoTargetDescriptor; 26] = [
     ARDUINO_OPTA_WIFI,
 ];
 
+/// How many pin numbers the largest Arduino pin table spans: its highest pin
+/// number plus one. BVM22 calls this `PIN_COUNT`. One [`ArduinoBoard`] type
+/// serves every Arduino target, and the runtime's record of driven pins is
+/// sized per type, so the count is the maximum over [`ARDUINO_TARGETS`].
+/// Computed at compile time; refused above 256.
+pub const ARDUINO_PIN_COUNT: u16 = max_pin_count(&ARDUINO_TARGETS);
+
+const fn max_pin_count(targets: &[ArduinoTargetDescriptor]) -> u16 {
+    let mut count = 0u16;
+    let mut target = 0;
+    while target < targets.len() {
+        let pins = targets[target].digital_pins;
+        let mut index = 0;
+        while index < pins.len() {
+            let next = pins[index].pin as u16 + 1;
+            if next > count {
+                count = next;
+            }
+            index += 1;
+        }
+        target += 1;
+    }
+    assert!(count <= 256, "PIN_COUNT is at most 256");
+    count
+}
+
 pub fn arduino_device_descriptor(
     target: &'static ArduinoTargetDescriptor,
     board_nonce: u32,
@@ -1191,6 +1367,7 @@ mod tests {
         Configure(u8, GpioMode),
         Write(u32, Level),
         Sleep(u16),
+        Close(u32),
     }
 
     #[derive(Default)]
@@ -1227,6 +1404,11 @@ mod tests {
 
         fn now_ms(&self) -> u32 {
             self.now_ms
+        }
+
+        fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+            self.events.push(Event::Close(token));
+            Ok(())
         }
     }
 
@@ -1292,7 +1474,7 @@ mod tests {
                     .unwrap()
                     .pin
             });
-            let board = ArduinoBoard::new(target, FakeBackend::new());
+            let board = ArduinoBoard::new(target, FakeBackend::new()).unwrap();
             let mut runtime: Runtime<_, 8, 4> = Runtime::new(board);
             let mut module = [0u8; BLINK_MODULE_LEN];
             let len = write_blink_module(
@@ -1322,6 +1504,8 @@ mod tests {
                     Event::Sleep(25),
                     Event::Write(pin as u32, Level::Low),
                     Event::Sleep(25),
+                    // The foreground budget stop ends the run: pin undriven.
+                    Event::Close(pin as u32),
                 ],
                 "{}",
                 target.board_id
@@ -1331,7 +1515,7 @@ mod tests {
 
     #[test]
     fn backend_rejects_unknown_pins_before_backend_io() {
-        let mut board = ArduinoBoard::new(&ARDUINO_UNO_R3, FakeBackend::new());
+        let mut board = ArduinoBoard::new(&ARDUINO_UNO_R3, FakeBackend::new()).unwrap();
         assert_eq!(
             board.gpio_open(255, GpioMode::Output),
             Err(HalError::InvalidPin)

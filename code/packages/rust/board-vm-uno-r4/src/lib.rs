@@ -32,7 +32,7 @@ use board_vm_device::{
     BLINK_MVP_WITH_PWM_DAC_AND_LED_MATRIX_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
 };
 use board_vm_ir::CapabilitySet;
-use board_vm_runtime::{BoardHal, ByteBuffer, GpioMode, HalError, Level};
+use board_vm_runtime::{BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level};
 
 pub const UNO_R4_CLOCK_HZ: u32 = 48_000_000;
 pub const UNO_R4_FLASH_BYTES: u32 = 256 * 1024;
@@ -96,11 +96,32 @@ pub struct TargetDescriptor {
 pub struct DigitalPinDescriptor {
     pub arduino_pin: u8,
     pub label: &'static str,
+    /// The GPIO modes the pin accepts. A pin with none of the four is
+    /// reserved: the HAL refuses to open it, so no program can drive it.
+    /// The RA4M1's ports have pull-ups and no pull-downs, so
+    /// `supports_pulldown` is false on every pin.
+    pub supports_input: bool,
+    pub supports_output: bool,
+    pub supports_pullup: bool,
+    pub supports_pulldown: bool,
     pub supports_pwm: bool,
     pub supports_adc: bool,
     pub supports_dac: bool,
     pub supports_interrupt: bool,
     pub notes: &'static str,
+}
+
+impl DigitalPinDescriptor {
+    /// Whether the pin accepts `mode`. A pull-up or pull-down input needs
+    /// both input and that pull.
+    pub const fn supports_mode(self, mode: GpioMode) -> bool {
+        match mode {
+            GpioMode::Input => self.supports_input,
+            GpioMode::Output => self.supports_output,
+            GpioMode::InputPullup => self.supports_input && self.supports_pullup,
+            GpioMode::InputPulldown => self.supports_input && self.supports_pulldown,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +195,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 0,
         label: "D0/RX0",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: false,
         supports_dac: false,
@@ -183,6 +208,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 1,
         label: "D1/TX0",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: false,
         supports_dac: false,
@@ -192,6 +221,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 2,
         label: "D2",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: false,
         supports_dac: false,
@@ -201,6 +234,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 3,
         label: "D3",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: true,
         supports_adc: false,
         supports_dac: false,
@@ -210,6 +247,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 4,
         label: "D4",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: false,
         supports_dac: false,
@@ -219,6 +260,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 5,
         label: "D5",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: true,
         supports_adc: false,
         supports_dac: false,
@@ -228,6 +273,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 6,
         label: "D6",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: true,
         supports_adc: false,
         supports_dac: false,
@@ -237,6 +286,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 7,
         label: "D7",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: false,
         supports_dac: false,
@@ -246,6 +299,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 8,
         label: "D8",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: false,
         supports_dac: false,
@@ -255,6 +312,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 9,
         label: "D9",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: true,
         supports_adc: false,
         supports_dac: false,
@@ -264,6 +325,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 10,
         label: "D10/CS",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: true,
         supports_adc: false,
         supports_dac: false,
@@ -273,6 +338,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 11,
         label: "D11/COPI",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: true,
         supports_adc: false,
         supports_dac: false,
@@ -282,6 +351,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 12,
         label: "D12/CIPO",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: false,
         supports_dac: false,
@@ -291,6 +364,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 13,
         label: "D13/SCK",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: false,
         supports_dac: false,
@@ -300,6 +377,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 14,
         label: "A0/D14",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: true,
         supports_dac: true,
@@ -309,6 +390,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 15,
         label: "A1/D15",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: true,
         supports_dac: false,
@@ -318,6 +403,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 16,
         label: "A2/D16",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: true,
         supports_dac: false,
@@ -327,6 +416,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 17,
         label: "A3/D17",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: true,
         supports_dac: false,
@@ -336,6 +429,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 18,
         label: "A4/SDA/D18",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: true,
         supports_dac: false,
@@ -345,6 +442,10 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     DigitalPinDescriptor {
         arduino_pin: 19,
         label: "A5/SCL/D19",
+        supports_input: true,
+        supports_output: true,
+        supports_pullup: true,
+        supports_pulldown: false,
         supports_pwm: false,
         supports_adc: true,
         supports_dac: false,
@@ -352,6 +453,33 @@ pub const UNO_R4_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
         notes: "Analog input A5 / I2C SCL / digital pin 19",
     },
 ];
+
+/// How many pin numbers the Uno R4's pin table spans: its highest pin number
+/// plus one (A5/D19, so 20). BVM22 calls this `PIN_COUNT`. The Minima and
+/// the WiFi share the header, so they share the count.
+///
+/// It is computed from the table at compile time, so the two cannot
+/// disagree. The runtime sizes its record of driven pins by it and refuses a
+/// `pwm.write` or `dac.write_u12` on a pin at or beyond it before the HAL is
+/// asked. Bus pins above it (the WiFi's Qwiic and module UART pins) are
+/// reached only through a bus, by bus number, never as a pin.
+pub const UNO_R4_PIN_COUNT: u16 = pin_count(&UNO_R4_DIGITAL_PINS);
+
+/// Highest pin number in `pins` plus one, refused at compile time above 256
+/// (the runtime's driven-pin record has room for 256 pins).
+const fn pin_count(pins: &[DigitalPinDescriptor]) -> u16 {
+    let mut count = 0u16;
+    let mut index = 0;
+    while index < pins.len() {
+        let next = pins[index].arduino_pin as u16 + 1;
+        if next > count {
+            count = next;
+        }
+        index += 1;
+    }
+    assert!(count <= 256, "PIN_COUNT is at most 256");
+    count
+}
 
 pub const UNO_R4_HEADER_I2C_BUS: I2cBusDescriptor = I2cBusDescriptor {
     bus: 0,
@@ -549,12 +677,52 @@ pub const UNO_R4_WIFI: TargetDescriptor = TargetDescriptor {
     watchdog: Some(UNO_R4_WATCHDOG),
 };
 
+/// The chip-level operations an Uno R4 needs, implemented by firmware over
+/// the RA4M1's registers or the Arduino core, and by fakes in tests.
+///
+/// The backend sees only pins and buses that [`UnoR4Board`] has already
+/// checked against this crate's tables. Opening a bus returns nothing: the
+/// board issues the token (the bus number) itself and maps it back, so a
+/// backend cannot hand the runtime a token the board would misread.
 pub trait UnoR4Backend {
     fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError>;
     fn write_gpio(&mut self, pin: u8, level: Level) -> Result<(), HalError>;
     fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError>;
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
     fn now_ms(&self) -> u32;
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // Each returns what it names to the safe state: every pin involved
+    // undriven (input, no pull, its pin function select back to plain
+    // GPIO, so no peripheral drives it) and the peripheral stopped. The
+    // board calls them for a closed handle, for an open that failed part
+    // way (`close_*` after a failed `open_*`), from the runtime's
+    // `release_all` and from the fault-stop hook. Each must be harmless on
+    // something never opened or driven.
+    //
+    // None has a default, unlike the operations above: a backend that
+    // forgot one would leave that output driven through `STOP`, which is
+    // the bug these replace, so a backend without them does not compile. A
+    // backend that offers no such peripheral says so in its own body.
+
+    /// Undrive a pin opened as GPIO.
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError>;
+    /// Stop the pin's PWM output and undrive the pin.
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError>;
+    /// Stop the DAC and undrive its pin.
+    fn release_dac(&mut self, pin: u8) -> Result<(), HalError>;
+    /// Blank the LED matrix and undrive its pins.
+    fn release_led_matrix(&mut self) -> Result<(), HalError>;
+    /// Stop the I²C controller and undrive its pins.
+    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError>;
+    /// Stop the SPI controller and undrive its pins and every chip select
+    /// it drove.
+    fn close_spi(&mut self, bus: u8) -> Result<(), HalError>;
+    /// Stop the UART and undrive its pins.
+    fn close_uart(&mut self, bus: u8) -> Result<(), HalError>;
+    /// Stop the CAN controller and undrive its pins.
+    fn close_can(&mut self, bus: u8) -> Result<(), HalError>;
 
     fn supports_pwm(&self) -> bool {
         false
@@ -628,15 +796,15 @@ pub trait UnoR4Backend {
         Err(HalError::UnsupportedMode)
     }
 
-    fn open_i2c(&mut self, _bus: u8) -> Result<u32, HalError> {
+    fn open_i2c(&mut self, _bus: u8) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
 
-    fn open_spi(&mut self, _bus: u8) -> Result<u32, HalError> {
+    fn open_spi(&mut self, _bus: u8) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
 
-    fn open_uart(&mut self, _bus: u8) -> Result<u32, HalError> {
+    fn open_uart(&mut self, _bus: u8) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
 
@@ -648,7 +816,7 @@ pub trait UnoR4Backend {
         Err(HalError::UnsupportedMode)
     }
 
-    fn open_can(&mut self, _bus: u8) -> Result<u32, HalError> {
+    fn open_can(&mut self, _bus: u8) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
 
@@ -825,11 +993,19 @@ pub trait UnoR4Backend {
     }
 }
 
+/// The Board VM HAL for an Uno R4 Minima or WiFi.
+///
+/// It records which of the two boards it is and nothing else about the
+/// target. Every pin and bus check reads this crate's compile-time tables
+/// ([`UNO_R4_DIGITAL_PINS`] and the variant's bus lists), the same tables the
+/// host's tables are built from (BVM22, "The HAL checks every pin and bus").
+/// There is no constructor that takes a descriptor: a table passed in at run
+/// time could say anything.
 pub struct UnoR4Board<B>
 where
     B: UnoR4Backend,
 {
-    target: &'static TargetDescriptor,
+    variant: UnoR4Variant,
     backend: B,
 }
 
@@ -837,20 +1013,22 @@ impl<B> UnoR4Board<B>
 where
     B: UnoR4Backend,
 {
-    pub const fn new(target: &'static TargetDescriptor, backend: B) -> Self {
-        Self { target, backend }
+    pub const fn minima(backend: B) -> Self {
+        Self {
+            variant: UnoR4Variant::Minima,
+            backend,
+        }
     }
 
-    pub fn minima(backend: B) -> Self {
-        Self::new(&UNO_R4_MINIMA, backend)
-    }
-
-    pub fn wifi(backend: B) -> Self {
-        Self::new(&UNO_R4_WIFI, backend)
+    pub const fn wifi(backend: B) -> Self {
+        Self {
+            variant: UnoR4Variant::Wifi,
+            backend,
+        }
     }
 
     pub fn target(&self) -> &'static TargetDescriptor {
-        self.target
+        variant_target(self.variant)
     }
 
     pub fn backend(&self) -> &B {
@@ -861,15 +1039,28 @@ where
         &mut self.backend
     }
 
+    /// The error a failed open returns: its own, if the release that undid
+    /// it succeeded; otherwise `BoardFault`, after the fault-stop hook has
+    /// undriven every pin (what the open attached may still be driven, and
+    /// no token records it).
+    fn failed_open(&mut self, error: HalError, released: Result<(), HalError>) -> HalError {
+        if released.is_err() {
+            self.fault_stop();
+            return HalError::BoardFault;
+        }
+        error
+    }
+
     pub fn into_device(self, board_nonce: u32) -> UnoR4Device<B> {
         let capabilities = self.resolved_capabilities();
         let descriptor =
-            uno_r4_device_descriptor_for_capabilities(self.target, board_nonce, capabilities);
+            uno_r4_device_descriptor_for_capabilities(self.target(), board_nonce, capabilities);
         BoardVmDevice::new(descriptor, self)
     }
 
     fn resolved_capabilities(&self) -> CapabilitySet {
-        let mut capabilities = self.target.capabilities;
+        let target = self.target();
+        let mut capabilities = target.capabilities;
         capabilities.pwm = self.backend.supports_pwm();
         capabilities.adc = self.backend.supports_adc();
         capabilities.dac = self.backend.supports_dac();
@@ -881,13 +1072,13 @@ where
         capabilities.watchdog = self.backend.supports_watchdog();
         capabilities.storage = self.backend.supports_storage();
         capabilities.network_tcp =
-            self.target.supports_wifi_module && self.backend.supports_network_tcp();
+            target.supports_wifi_module && self.backend.supports_network_tcp();
         capabilities.network_udp =
-            self.target.supports_wifi_module && self.backend.supports_network_udp();
+            target.supports_wifi_module && self.backend.supports_network_udp();
         capabilities.network_wifi =
-            self.target.supports_wifi_module && self.backend.supports_network_wifi();
+            target.supports_wifi_module && self.backend.supports_network_wifi();
         capabilities.network_dns =
-            self.target.supports_wifi_module && self.backend.supports_network_dns();
+            target.supports_wifi_module && self.backend.supports_network_dns();
         capabilities
     }
 }
@@ -900,24 +1091,59 @@ where
         self.resolved_capabilities()
     }
 
+    // Every method below that takes a pin, a bus, or a token standing for
+    // one checks it against this crate's tables before the backend hears of
+    // it. `InvalidPin` means no such pin or bus (on this variant);
+    // `UnsupportedMode` means the pin exists but not for this use:
+    //
+    // | call                        | checked against                       |
+    // |-----------------------------|---------------------------------------|
+    // | `gpio_open`                 | pin table, and the pin's GPIO modes   |
+    // | `gpio_write` / `gpio_read`  | token narrowed exactly to a pin; the  |
+    // |                             | pin can drive / can read              |
+    // | `pwm_write`                 | pin table, `supports_pwm`             |
+    // | `adc_read`                  | pin table, `supports_adc`             |
+    // | `dac_write_u12`             | pin table, `supports_dac`             |
+    // | `*_open` (I2C, SPI, UART,   | the variant's bus list                |
+    // | CAN)                        |                                       |
+    // | bus calls taking a token    | token narrowed exactly to a bus on    |
+    // |                             | the variant's list                    |
+    // | `spi_transfer` chip select  | pin table, can drive                  |
+    //
+    // A token is never masked: a token the board did not issue is refused,
+    // not read as whichever pin or bus its low bits name.
+    //
+    // An open that fails returns no token, so the runtime can never close
+    // it: each open below releases what it may have attached before it
+    // returns the error (BVM22, "a failing open leaves nothing attached").
+    // If that release fails too, something may be driven that nothing
+    // records: the open stops every pin (the fault-stop hook) and reports
+    // a board fault, so the run faults and releases the rest.
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
-        let pin = normalize_digital_pin(pin)?;
-        self.backend.configure_gpio(pin, mode)?;
+        let pin = normalize_gpio_pin(pin, mode)?;
+        if let Err(error) = self.backend.configure_gpio(pin, mode) {
+            let released = self.backend.release_gpio(pin);
+            return Err(self.failed_open(error, released));
+        }
         Ok(pin as u32)
     }
 
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
-        let pin = normalize_digital_pin(token as u16)?;
+        let pin = normalize_gpio_token(token, GpioMode::Output)?;
         self.backend.write_gpio(pin, level)
     }
 
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
-        let pin = normalize_digital_pin(token as u16)?;
+        let pin = normalize_gpio_token(token, GpioMode::Input)?;
         self.backend.read_gpio(pin)
     }
 
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
+    /// Undrive the pin the token names. It was once a no-op, which left a
+    /// closed output driving its last level through `STOP` and `RESET_VM`.
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+        let pin = normalize_digital_pin(pin)?;
+        self.backend.release_gpio(pin)
     }
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -947,68 +1173,84 @@ where
     }
 
     fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
-        let bus = normalize_i2c_bus(self.target, bus)?;
-        self.backend.open_i2c(bus)
+        let bus = normalize_i2c_bus(self.variant, bus)?;
+        if let Err(error) = self.backend.open_i2c(bus) {
+            let released = self.backend.close_i2c(bus);
+            return Err(self.failed_open(error, released));
+        }
+        Ok(bus as u32)
     }
 
     fn spi_open(&mut self, bus: u16) -> Result<u32, HalError> {
-        let bus = normalize_spi_bus(self.target, bus)?;
-        self.backend.open_spi(bus)
+        let bus = normalize_spi_bus(self.variant, bus)?;
+        if let Err(error) = self.backend.open_spi(bus) {
+            let released = self.backend.close_spi(bus);
+            return Err(self.failed_open(error, released));
+        }
+        Ok(bus as u32)
     }
 
     fn uart_open(&mut self, bus: u16) -> Result<u32, HalError> {
-        let bus = normalize_uart_bus(self.target, bus)?;
-        self.backend.open_uart(bus)
+        let bus = normalize_uart_bus(self.variant, bus)?;
+        if let Err(error) = self.backend.open_uart(bus) {
+            let released = self.backend.close_uart(bus);
+            return Err(self.failed_open(error, released));
+        }
+        Ok(bus as u32)
     }
 
     fn uart_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
-        let bus = normalize_uart_token(self.target, token)?;
+        let bus = normalize_uart_token(self.variant, token)?;
         self.backend.write_uart(bus, byte)
     }
 
     fn uart_read(&mut self, token: u32) -> Result<u8, HalError> {
-        let bus = normalize_uart_token(self.target, token)?;
+        let bus = normalize_uart_token(self.variant, token)?;
         self.backend.read_uart(bus)
     }
 
     fn can_open(&mut self, bus: u16) -> Result<u32, HalError> {
-        let bus = normalize_can_bus(self.target, bus)?;
-        self.backend.open_can(bus)
+        let bus = normalize_can_bus(self.variant, bus)?;
+        if let Err(error) = self.backend.open_can(bus) {
+            let released = self.backend.close_can(bus);
+            return Err(self.failed_open(error, released));
+        }
+        Ok(bus as u32)
     }
 
     fn can_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
-        let bus = normalize_can_token(self.target, token)?;
+        let bus = normalize_can_token(self.variant, token)?;
         self.backend.write_can(bus, byte)
     }
 
     fn can_read(&mut self, token: u32) -> Result<u8, HalError> {
-        let bus = normalize_can_token(self.target, token)?;
+        let bus = normalize_can_token(self.variant, token)?;
         self.backend.read_can(bus)
     }
 
     fn rtc_now(&mut self) -> Result<u32, HalError> {
-        if self.target.rtc.is_none() {
+        if self.target().rtc.is_none() {
             return Err(HalError::UnsupportedMode);
         }
         self.backend.rtc_now()
     }
 
     fn rtc_set(&mut self, epoch_seconds: u32) -> Result<(), HalError> {
-        if self.target.rtc.is_none() {
+        if self.target().rtc.is_none() {
             return Err(HalError::UnsupportedMode);
         }
         self.backend.rtc_set(epoch_seconds)
     }
 
     fn watchdog_configure(&mut self, timeout_ms: u32) -> Result<(), HalError> {
-        if self.target.watchdog.is_none() {
+        if self.target().watchdog.is_none() {
             return Err(HalError::UnsupportedMode);
         }
         self.backend.watchdog_configure(timeout_ms)
     }
 
     fn watchdog_kick(&mut self) -> Result<(), HalError> {
-        if self.target.watchdog.is_none() {
+        if self.target().watchdog.is_none() {
             return Err(HalError::UnsupportedMode);
         }
         self.backend.watchdog_kick()
@@ -1018,17 +1260,17 @@ where
         if bytes.len() > u8::MAX as usize {
             return Err(HalError::InvalidPin);
         }
-        let region = normalize_storage_region(self.target, region, offset, bytes.len() as u8)?;
+        let region = normalize_storage_region(self.target(), region, offset, bytes.len() as u8)?;
         self.backend.storage_write(region, offset, bytes)
     }
 
     fn storage_read(&mut self, region: u16, offset: u16, len: u8) -> Result<ByteBuffer, HalError> {
-        let region = normalize_storage_region(self.target, region, offset, len)?;
+        let region = normalize_storage_region(self.target(), region, offset, len)?;
         self.backend.storage_read(region, offset, len)
     }
 
     fn storage_size(&mut self, region: u16) -> Result<u32, HalError> {
-        storage_region_size(self.target, region)
+        storage_region_size(self.target(), region)
     }
 
     fn network_tcp_open(
@@ -1037,7 +1279,7 @@ where
         remote_ipv4: u32,
         remote_port: u16,
     ) -> Result<u32, HalError> {
-        if !self.target.supports_wifi_module {
+        if !self.target().supports_wifi_module {
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
@@ -1076,7 +1318,7 @@ where
         remote_ipv4: u32,
         remote_port: u16,
     ) -> Result<u32, HalError> {
-        if !self.target.supports_wifi_module {
+        if !self.target().supports_wifi_module {
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
@@ -1120,7 +1362,7 @@ where
         ssid: &[u8],
         passphrase: &[u8],
     ) -> Result<u8, HalError> {
-        if !self.target.supports_wifi_module {
+        if !self.target().supports_wifi_module {
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
@@ -1132,7 +1374,7 @@ where
     }
 
     fn network_wifi_disconnect(&mut self, interface: u16) -> Result<(), HalError> {
-        if !self.target.supports_wifi_module {
+        if !self.target().supports_wifi_module {
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
@@ -1140,7 +1382,7 @@ where
     }
 
     fn network_wifi_status(&mut self, interface: u16) -> Result<u8, HalError> {
-        if !self.target.supports_wifi_module {
+        if !self.target().supports_wifi_module {
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
@@ -1148,7 +1390,7 @@ where
     }
 
     fn network_dns_resolve(&mut self, interface: u16, hostname: &[u8]) -> Result<u32, HalError> {
-        if !self.target.supports_wifi_module {
+        if !self.target().supports_wifi_module {
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
@@ -1159,7 +1401,7 @@ where
     }
 
     fn network_dns_set_server(&mut self, interface: u16, server_ipv4: u32) -> Result<(), HalError> {
-        if !self.target.supports_wifi_module {
+        if !self.target().supports_wifi_module {
             return Err(HalError::UnsupportedMode);
         }
         let interface = normalize_network_interface(interface)?;
@@ -1183,7 +1425,7 @@ where
             return Err(HalError::InvalidPin);
         }
         let Some(descriptor) = self
-            .target
+            .target()
             .storage_regions
             .iter()
             .find(|storage| storage.region == UNO_R4_PROGRAM_STORE_REGION as u8)
@@ -1224,32 +1466,42 @@ where
         write_bytes: &[u8],
         read_len: u8,
     ) -> Result<ByteBuffer, HalError> {
-        let bus = normalize_spi_token(self.target, token)?;
-        let cs_pin = normalize_digital_pin(cs_pin)?;
+        let bus = normalize_spi_token(self.variant, token)?;
+        let cs_pin = normalize_gpio_pin(cs_pin, GpioMode::Output)?;
+        // The chip select must not be one of the bus's own lines: driving
+        // it as a GPIO would fight the controller, and the bus's close
+        // would release it twice (BVM22, "The SPI chip select").
+        if spi_buses(self.variant)
+            .iter()
+            .filter(|d| d.bus == bus)
+            .any(|d| [d.copi_pin, d.cipo_pin, d.sck_pin].contains(&cs_pin))
+        {
+            return Err(HalError::ResourceBusy);
+        }
         self.backend
             .transfer_spi(bus, cs_pin, write_bytes, read_len)
     }
 
     fn i2c_write_u8(&mut self, token: u32, address: u16, byte: u8) -> Result<(), HalError> {
-        let bus = normalize_i2c_token(self.target, token)?;
+        let bus = normalize_i2c_token(self.variant, token)?;
         normalize_i2c_address(address)?;
         self.backend.write_i2c_u8(bus, address, byte)
     }
 
     fn i2c_write(&mut self, token: u32, address: u16, bytes: &[u8]) -> Result<(), HalError> {
-        let bus = normalize_i2c_token(self.target, token)?;
+        let bus = normalize_i2c_token(self.variant, token)?;
         normalize_i2c_address(address)?;
         self.backend.write_i2c(bus, address, bytes)
     }
 
     fn i2c_read_u8(&mut self, token: u32, address: u16) -> Result<u8, HalError> {
-        let bus = normalize_i2c_token(self.target, token)?;
+        let bus = normalize_i2c_token(self.variant, token)?;
         normalize_i2c_address(address)?;
         self.backend.read_i2c_u8(bus, address)
     }
 
     fn i2c_read(&mut self, token: u32, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
-        let bus = normalize_i2c_token(self.target, token)?;
+        let bus = normalize_i2c_token(self.variant, token)?;
         normalize_i2c_address(address)?;
         self.backend.read_i2c(bus, address, len)
     }
@@ -1261,17 +1513,169 @@ where
         write_bytes: &[u8],
         read_len: u8,
     ) -> Result<ByteBuffer, HalError> {
-        let bus = normalize_i2c_token(self.target, token)?;
+        let bus = normalize_i2c_token(self.variant, token)?;
         normalize_i2c_address(address)?;
         self.backend
             .transfer_i2c(bus, address, write_bytes, read_len)
     }
 
     fn led_matrix_frame(&mut self, frame: [u32; 3]) -> Result<(), HalError> {
-        if !self.target.supports_led_matrix {
+        if !self.target().supports_led_matrix {
             return Err(HalError::UnsupportedMode);
         }
         self.backend.led_matrix_frame(frame)
+    }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // The runtime calls these from `release_all`. The trait gives them no
+    // defaults, so every port states what each does; a later step generates
+    // the arms from the `features!` set. Each checks its argument as the
+    // matching write or open did, and asks the backend only about what that
+    // call could have reached:
+    //
+    // | release              | argument the write/open refused | answer        |
+    // |----------------------|---------------------------------|---------------|
+    // | `pwm_release(pin)`   | not a PWM pin                   | `Ok`, nothing touched: `pwm_write` refused it first |
+    // | `dac_release(pin)`   | not a DAC pin                   | `Ok`, likewise |
+    // | `led_matrix_release` | a variant with no matrix        | `Ok`, likewise |
+    // | `*_close(token)`     | a token naming no bus           | `InvalidPin`: no open issued it |
+    //
+    // (The runtime records a PWM or DAC pin before the write, so it may ask
+    // to release a pin the write then refused.)
+    const PIN_COUNT: u16 = UNO_R4_PIN_COUNT;
+
+    fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
+        match normalize_pwm_pin(pin) {
+            Ok(pin) => self.backend.release_pwm(pin),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn dac_release(&mut self, pin: u16) -> Result<(), HalError> {
+        match normalize_dac_pin(pin) {
+            Ok(pin) => self.backend.release_dac(pin),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        if self.target().supports_led_matrix {
+            self.backend.release_led_matrix()
+        } else {
+            Ok(())
+        }
+    }
+
+    fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
+        let bus = normalize_i2c_token(self.variant, token)?;
+        self.backend.close_i2c(bus)
+    }
+
+    fn spi_close(&mut self, token: u32) -> Result<(), HalError> {
+        let bus = normalize_spi_token(self.variant, token)?;
+        self.backend.close_spi(bus)
+    }
+
+    fn uart_close(&mut self, token: u32) -> Result<(), HalError> {
+        let bus = normalize_uart_token(self.variant, token)?;
+        self.backend.close_uart(bus)
+    }
+
+    fn can_close(&mut self, token: u32) -> Result<(), HalError> {
+        let bus = normalize_can_token(self.variant, token)?;
+        self.backend.close_can(bus)
+    }
+
+    /// Undrive everything a program could have driven, through every
+    /// release the backend has, because a backend's `release_gpio` covers
+    /// only the pins its own `configure_gpio` drives: a PWM output, the DAC
+    /// or a bus is undriven only by its own release. In order:
+    ///
+    /// | what                                         | release          |
+    /// |----------------------------------------------|------------------|
+    /// | each header pin with a GPIO mode (0 to 19)    | `release_gpio`   |
+    /// | each header pin with PWM                      | `release_pwm`    |
+    /// | each header pin with the DAC                  | `release_dac`    |
+    /// | each I2C, SPI, UART and CAN bus the variant lists | its `close_*` |
+    /// | the LED matrix (WiFi only; not in the pin table) | `release_led_matrix` |
+    ///
+    /// The transport is USB, on no header pin and no listed bus, so nothing
+    /// here can cut the host off. A release that fails is skipped and every
+    /// other one still runs, since a board with no host has nobody to retry
+    /// for it; the answer is `false` if any failed.
+    fn fault_stop(&mut self) -> bool {
+        let mut all_released = true;
+        let mut note = |result: Result<(), HalError>| all_released &= result.is_ok();
+        for descriptor in UNO_R4_DIGITAL_PINS.iter() {
+            if descriptor.supports_input || descriptor.supports_output {
+                note(self.backend.release_gpio(descriptor.arduino_pin));
+            }
+        }
+        for descriptor in UNO_R4_DIGITAL_PINS.iter() {
+            if descriptor.supports_pwm {
+                note(self.backend.release_pwm(descriptor.arduino_pin));
+            }
+        }
+        for descriptor in UNO_R4_DIGITAL_PINS.iter() {
+            if descriptor.supports_dac {
+                note(self.backend.release_dac(descriptor.arduino_pin));
+            }
+        }
+        for bus in i2c_buses(self.variant) {
+            note(self.backend.close_i2c(bus.bus));
+        }
+        for bus in spi_buses(self.variant) {
+            note(self.backend.close_spi(bus.bus));
+        }
+        for bus in uart_buses(self.variant) {
+            note(self.backend.close_uart(bus.bus));
+        }
+        for bus in can_buses(self.variant) {
+            note(self.backend.close_can(bus.bus));
+        }
+        if self.target().supports_led_matrix {
+            note(self.backend.release_led_matrix());
+        }
+        all_released
+    }
+
+    /// The lines of each bus, from this variant's descriptor tables, so the
+    /// runtime keeps one owner per pin (BVM22): a GPIO handle on D11 to D13
+    /// while the header SPI bus is open, or on A4/A5 (D18/D19) while the
+    /// header I2C bus is, is refused, and so is the reverse. The SPI default
+    /// chip select is not a line: the program names its chip select with
+    /// each transfer. A bus the variant does not list has none.
+    fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines {
+        let pins = |pins: &[u8]| {
+            let mut wide = [0u16; BusLines::MAX];
+            for (wide, &pin) in wide.iter_mut().zip(pins) {
+                *wide = u16::from(pin);
+            }
+            BusLines::new(&wide[..pins.len()])
+        };
+        let Ok(bus) = u8::try_from(bus) else {
+            return BusLines::NONE;
+        };
+        let found = match kind {
+            BusKind::I2c => i2c_buses(self.variant)
+                .iter()
+                .find(|d| d.bus == bus)
+                .map(|d| pins(&[d.sda_pin, d.scl_pin])),
+            BusKind::Spi => spi_buses(self.variant)
+                .iter()
+                .find(|d| d.bus == bus)
+                .map(|d| pins(&[d.copi_pin, d.cipo_pin, d.sck_pin])),
+            BusKind::Uart => uart_buses(self.variant)
+                .iter()
+                .find(|d| d.bus == bus)
+                .map(|d| pins(&[d.tx_pin, d.rx_pin])),
+            BusKind::Can => can_buses(self.variant)
+                .iter()
+                .find(|d| d.bus == bus)
+                .map(|d| pins(&[d.tx_pin, d.rx_pin])),
+        };
+        found.unwrap_or(BusLines::NONE)
     }
 
     fn supports_bootloader_reboot(&self) -> bool {
@@ -1320,76 +1724,86 @@ fn normalize_dac_pin(pin: u16) -> Result<u8, HalError> {
     }
 }
 
-fn normalize_i2c_bus(target: &TargetDescriptor, bus: u16) -> Result<u8, HalError> {
+/// The board a variant names, from this crate's constants.
+const fn variant_target(variant: UnoR4Variant) -> &'static TargetDescriptor {
+    match variant {
+        UnoR4Variant::Minima => &UNO_R4_MINIMA,
+        UnoR4Variant::Wifi => &UNO_R4_WIFI,
+    }
+}
+
+fn i2c_buses(variant: UnoR4Variant) -> &'static [I2cBusDescriptor] {
+    match variant {
+        UnoR4Variant::Minima => &UNO_R4_MINIMA_I2C_BUSES,
+        UnoR4Variant::Wifi => &UNO_R4_WIFI_I2C_BUSES,
+    }
+}
+
+fn uart_buses(variant: UnoR4Variant) -> &'static [UartBusDescriptor] {
+    match variant {
+        UnoR4Variant::Minima => &UNO_R4_MINIMA_UART_BUSES,
+        UnoR4Variant::Wifi => &UNO_R4_WIFI_UART_BUSES,
+    }
+}
+
+// Both variants have the one header SPI bus and the one CAN bus.
+fn spi_buses(_variant: UnoR4Variant) -> &'static [SpiBusDescriptor] {
+    &UNO_R4_SPI_BUSES
+}
+
+fn can_buses(_variant: UnoR4Variant) -> &'static [CanBusDescriptor] {
+    &UNO_R4_CAN_BUSES
+}
+
+/// `bus` if `listed` contains it, else `InvalidPin`. Bus numbers above
+/// `u8::MAX` are no bus.
+fn listed_bus(bus: u16, listed: impl Iterator<Item = u8>) -> Result<u8, HalError> {
     let bus = u8::try_from(bus).map_err(|_| HalError::InvalidPin)?;
-    if target
-        .i2c_buses
-        .iter()
-        .any(|descriptor| descriptor.bus == bus)
-    {
+    let mut listed = listed;
+    if listed.any(|candidate| candidate == bus) {
         Ok(bus)
     } else {
         Err(HalError::InvalidPin)
     }
 }
 
-fn normalize_i2c_token(target: &TargetDescriptor, token: u32) -> Result<u8, HalError> {
-    let bus = u16::try_from(token & 0xff).map_err(|_| HalError::InvalidPin)?;
-    normalize_i2c_bus(target, bus)
+/// The bus a token stands for. The board issues the bus number as the
+/// token, so the token must be exactly a listed bus number: a checked
+/// narrowing, never `token & 0xff`.
+fn bus_token(token: u32) -> Result<u16, HalError> {
+    u16::try_from(token).map_err(|_| HalError::InvalidPin)
 }
 
-fn normalize_spi_bus(target: &TargetDescriptor, bus: u16) -> Result<u8, HalError> {
-    let bus = u8::try_from(bus).map_err(|_| HalError::InvalidPin)?;
-    if target
-        .spi_buses
-        .iter()
-        .any(|descriptor| descriptor.bus == bus)
-    {
-        Ok(bus)
-    } else {
-        Err(HalError::InvalidPin)
-    }
+fn normalize_i2c_bus(variant: UnoR4Variant, bus: u16) -> Result<u8, HalError> {
+    listed_bus(bus, i2c_buses(variant).iter().map(|d| d.bus))
 }
 
-fn normalize_spi_token(target: &TargetDescriptor, token: u32) -> Result<u8, HalError> {
-    let bus = u16::try_from(token & 0xff).map_err(|_| HalError::InvalidPin)?;
-    normalize_spi_bus(target, bus)
+fn normalize_i2c_token(variant: UnoR4Variant, token: u32) -> Result<u8, HalError> {
+    normalize_i2c_bus(variant, bus_token(token)?)
 }
 
-fn normalize_uart_bus(target: &TargetDescriptor, bus: u16) -> Result<u8, HalError> {
-    let bus = u8::try_from(bus).map_err(|_| HalError::InvalidPin)?;
-    if target
-        .uart_buses
-        .iter()
-        .any(|descriptor| descriptor.bus == bus)
-    {
-        Ok(bus)
-    } else {
-        Err(HalError::InvalidPin)
-    }
+fn normalize_spi_bus(variant: UnoR4Variant, bus: u16) -> Result<u8, HalError> {
+    listed_bus(bus, spi_buses(variant).iter().map(|d| d.bus))
 }
 
-fn normalize_uart_token(target: &TargetDescriptor, token: u32) -> Result<u8, HalError> {
-    let bus = u16::try_from(token & 0xff).map_err(|_| HalError::InvalidPin)?;
-    normalize_uart_bus(target, bus)
+fn normalize_spi_token(variant: UnoR4Variant, token: u32) -> Result<u8, HalError> {
+    normalize_spi_bus(variant, bus_token(token)?)
 }
 
-fn normalize_can_bus(target: &TargetDescriptor, bus: u16) -> Result<u8, HalError> {
-    let bus = u8::try_from(bus).map_err(|_| HalError::InvalidPin)?;
-    if target
-        .can_buses
-        .iter()
-        .any(|descriptor| descriptor.bus == bus)
-    {
-        Ok(bus)
-    } else {
-        Err(HalError::InvalidPin)
-    }
+fn normalize_uart_bus(variant: UnoR4Variant, bus: u16) -> Result<u8, HalError> {
+    listed_bus(bus, uart_buses(variant).iter().map(|d| d.bus))
 }
 
-fn normalize_can_token(target: &TargetDescriptor, token: u32) -> Result<u8, HalError> {
-    let bus = u16::try_from(token & 0xff).map_err(|_| HalError::InvalidPin)?;
-    normalize_can_bus(target, bus)
+fn normalize_uart_token(variant: UnoR4Variant, token: u32) -> Result<u8, HalError> {
+    normalize_uart_bus(variant, bus_token(token)?)
+}
+
+fn normalize_can_bus(variant: UnoR4Variant, bus: u16) -> Result<u8, HalError> {
+    listed_bus(bus, can_buses(variant).iter().map(|d| d.bus))
+}
+
+fn normalize_can_token(variant: UnoR4Variant, token: u32) -> Result<u8, HalError> {
+    normalize_can_bus(variant, bus_token(token)?)
 }
 
 fn normalize_i2c_address(address: u16) -> Result<(), HalError> {
@@ -1736,12 +2150,34 @@ where
     UnoR4Board::wifi(backend).into_device(board_nonce)
 }
 
+/// The pin numbered `pin`, or `InvalidPin`. Numbers above `u8::MAX` are no
+/// pin (checked narrowing, not truncation).
 fn normalize_digital_pin(pin: u16) -> Result<u8, HalError> {
-    if is_valid_digital_pin(pin) {
-        Ok(pin as u8)
-    } else {
-        Err(HalError::InvalidPin)
+    u8::try_from(pin)
+        .ok()
+        .and_then(digital_pin)
+        .map(|descriptor| descriptor.arduino_pin)
+        .ok_or(HalError::InvalidPin)
+}
+
+/// The pin numbered `pin` if it accepts `mode`: `InvalidPin` if there is no
+/// such pin, `UnsupportedMode` if there is but not in that mode (a reserved
+/// pin accepts no mode).
+fn normalize_gpio_pin(pin: u16, mode: GpioMode) -> Result<u8, HalError> {
+    let pin = normalize_digital_pin(pin)?;
+    match digital_pin(pin) {
+        Some(descriptor) if descriptor.supports_mode(mode) => Ok(pin),
+        Some(_) => Err(HalError::UnsupportedMode),
+        None => Err(HalError::InvalidPin),
     }
+}
+
+/// The pin a GPIO token stands for, if it can be used as `use_as` (`Output`
+/// to write, `Input` to read). The token is the pin number `gpio_open`
+/// returned, narrowed with a checked conversion.
+fn normalize_gpio_token(token: u32, use_as: GpioMode) -> Result<u8, HalError> {
+    let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+    normalize_gpio_pin(pin, use_as)
 }
 
 #[cfg(test)]
@@ -1813,6 +2249,14 @@ mod tests {
         NetworkDnsSetServer(u8, u32),
         LedMatrixFrame([u32; 3]),
         BootloaderReboot,
+        ReleaseGpio(u8),
+        ReleasePwm(u8),
+        ReleaseDac(u8),
+        ReleaseLedMatrix,
+        CloseI2c(u8),
+        CloseSpi(u8),
+        CloseUart(u8),
+        CloseCan(u8),
     }
 
     struct FakeBackend {
@@ -1852,6 +2296,46 @@ mod tests {
 
         fn now_ms(&self) -> u32 {
             self.now_ms
+        }
+
+        fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::ReleaseGpio(pin));
+            Ok(())
+        }
+
+        fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::ReleasePwm(pin));
+            Ok(())
+        }
+
+        fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::ReleaseDac(pin));
+            Ok(())
+        }
+
+        fn release_led_matrix(&mut self) -> Result<(), HalError> {
+            self.events.push(Event::ReleaseLedMatrix);
+            Ok(())
+        }
+
+        fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseI2c(bus));
+            Ok(())
+        }
+
+        fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseSpi(bus));
+            Ok(())
+        }
+
+        fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseUart(bus));
+            Ok(())
+        }
+
+        fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseCan(bus));
+            Ok(())
         }
 
         fn supports_pwm(&self) -> bool {
@@ -1929,19 +2413,19 @@ mod tests {
             Ok(())
         }
 
-        fn open_i2c(&mut self, bus: u8) -> Result<u32, HalError> {
+        fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
             self.events.push(Event::I2cOpen(bus));
-            Ok(0x1_2000 | bus as u32)
+            Ok(())
         }
 
-        fn open_spi(&mut self, bus: u8) -> Result<u32, HalError> {
+        fn open_spi(&mut self, bus: u8) -> Result<(), HalError> {
             self.events.push(Event::SpiOpen(bus));
-            Ok(0x2_2000 | bus as u32)
+            Ok(())
         }
 
-        fn open_uart(&mut self, bus: u8) -> Result<u32, HalError> {
+        fn open_uart(&mut self, bus: u8) -> Result<(), HalError> {
             self.events.push(Event::UartOpen(bus));
-            Ok(0x3_2000 | bus as u32)
+            Ok(())
         }
 
         fn write_uart(&mut self, bus: u8, byte: u8) -> Result<(), HalError> {
@@ -1954,9 +2438,9 @@ mod tests {
             Ok(0x5a)
         }
 
-        fn open_can(&mut self, bus: u8) -> Result<u32, HalError> {
+        fn open_can(&mut self, bus: u8) -> Result<(), HalError> {
             self.events.push(Event::CanOpen(bus));
-            Ok(0x4_2000 | bus as u32)
+            Ok(())
         }
 
         fn write_can(&mut self, bus: u8, byte: u8) -> Result<(), HalError> {
@@ -2335,6 +2819,8 @@ mod tests {
                 Event::Sleep(250),
                 Event::Write(13, Level::Low),
                 Event::Sleep(250),
+                // The foreground budget stop ends the run: pin undriven.
+                Event::ReleaseGpio(13),
             ]
         );
     }
@@ -2810,7 +3296,7 @@ mod tests {
     fn i2c_open_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        assert_eq!(board.i2c_open(1).unwrap(), 0x1_2001);
+        assert_eq!(board.i2c_open(1).unwrap(), 1);
         assert_eq!(board.backend().events, vec![Event::I2cOpen(1)]);
     }
 
@@ -2826,7 +3312,7 @@ mod tests {
     fn spi_open_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        assert_eq!(board.spi_open(0).unwrap(), 0x2_2000);
+        assert_eq!(board.spi_open(0).unwrap(), 0);
         assert_eq!(board.backend().events, vec![Event::SpiOpen(0)]);
     }
 
@@ -2842,7 +3328,7 @@ mod tests {
     fn uart_open_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        assert_eq!(board.uart_open(2).unwrap(), 0x3_2002);
+        assert_eq!(board.uart_open(2).unwrap(), 2);
         assert_eq!(board.backend().events, vec![Event::UartOpen(2)]);
     }
 
@@ -2858,7 +3344,7 @@ mod tests {
     fn uart_write_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        board.uart_write(0x3_2002, 0xa5).unwrap();
+        board.uart_write(2, 0xa5).unwrap();
 
         assert_eq!(board.backend().events, vec![Event::UartWrite(2, 0xa5)]);
     }
@@ -2867,7 +3353,7 @@ mod tests {
     fn uart_write_rejects_unknown_bus() {
         let mut board = UnoR4Board::minima(FakeBackend::new());
 
-        assert_eq!(board.uart_write(0x3_2001, 0xa5), Err(HalError::InvalidPin));
+        assert_eq!(board.uart_write(0x3_2002, 0xa5), Err(HalError::InvalidPin));
         assert_eq!(board.uart_write(0x3_2099, 0xa5), Err(HalError::InvalidPin));
     }
 
@@ -2875,7 +3361,7 @@ mod tests {
     fn uart_read_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        assert_eq!(board.uart_read(0x3_2002).unwrap(), 0x5a);
+        assert_eq!(board.uart_read(2).unwrap(), 0x5a);
         assert_eq!(board.backend().events, vec![Event::UartRead(2)]);
     }
 
@@ -2891,7 +3377,7 @@ mod tests {
     fn can_open_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        assert_eq!(board.can_open(0).unwrap(), 0x4_2000);
+        assert_eq!(board.can_open(0).unwrap(), 0);
         assert_eq!(board.backend().events, vec![Event::CanOpen(0)]);
     }
 
@@ -2907,7 +3393,7 @@ mod tests {
     fn can_write_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        board.can_write(0x4_2000, 0xa5).unwrap();
+        board.can_write(0, 0xa5).unwrap();
 
         assert_eq!(board.backend().events, vec![Event::CanWrite(0, 0xa5)]);
     }
@@ -2916,7 +3402,7 @@ mod tests {
     fn can_write_rejects_unknown_bus() {
         let mut board = UnoR4Board::minima(FakeBackend::new());
 
-        assert_eq!(board.can_write(0x4_2001, 0xa5), Err(HalError::InvalidPin));
+        assert_eq!(board.can_write(1, 0xa5), Err(HalError::InvalidPin));
         assert_eq!(board.can_write(0x4_2099, 0xa5), Err(HalError::InvalidPin));
     }
 
@@ -2924,7 +3410,7 @@ mod tests {
     fn can_read_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        assert_eq!(board.can_read(0x4_2000).unwrap(), 0x5a);
+        assert_eq!(board.can_read(0).unwrap(), 0x5a);
         assert_eq!(board.backend().events, vec![Event::CanRead(0)]);
     }
 
@@ -2932,7 +3418,7 @@ mod tests {
     fn can_read_rejects_unknown_bus() {
         let mut board = UnoR4Board::minima(FakeBackend::new());
 
-        assert_eq!(board.can_read(0x4_2001), Err(HalError::InvalidPin));
+        assert_eq!(board.can_read(1), Err(HalError::InvalidPin));
         assert_eq!(board.can_read(0x4_2099), Err(HalError::InvalidPin));
     }
 
@@ -3253,7 +3739,7 @@ mod tests {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
         assert_eq!(
-            board.spi_transfer(0x2_2000, 10, &[0x9f], 3).unwrap(),
+            board.spi_transfer(0, 10, &[0x9f], 3).unwrap(),
             ByteBuffer::from_slice(&[0x9f, 0x01, 0x02]).unwrap()
         );
         assert_eq!(
@@ -3267,20 +3753,43 @@ mod tests {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
         assert_eq!(
-            board.spi_transfer(0x2_2001, 10, &[0x9f], 3),
+            board.spi_transfer(1, 10, &[0x9f], 3),
             Err(HalError::InvalidPin)
         );
         assert_eq!(
-            board.spi_transfer(0x2_2000, 99, &[0x9f], 3),
+            board.spi_transfer(0, 99, &[0x9f], 3),
             Err(HalError::InvalidPin)
         );
+    }
+
+    /// BVM22, "The SPI chip select": the bus's own lines (D11 COPI, D12
+    /// CIPO, D13 SCK) are refused as a chip select before the backend is
+    /// asked; D10, the conventional one, and any other header pin with an
+    /// output mode pass.
+    #[test]
+    fn spi_transfer_refuses_a_chip_select_on_the_bus_lines() {
+        for variant in [UnoR4Board::wifi, UnoR4Board::minima] {
+            let mut board = variant(FakeBackend::new());
+            for line in [11, 12, 13] {
+                assert_eq!(
+                    board.spi_transfer(0, line, &[0x9f], 3),
+                    Err(HalError::ResourceBusy),
+                    "D{line}"
+                );
+            }
+            assert_eq!(board.backend().events, vec![]);
+            for free in [10, 9, 2] {
+                board.spi_transfer(0, free, &[0x9f], 3).unwrap();
+            }
+            assert_eq!(board.backend().events.len(), 3);
+        }
     }
 
     #[test]
     fn i2c_write_u8_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        board.i2c_write_u8(0x1_2001, 0x3c, 0xa5).unwrap();
+        board.i2c_write_u8(1, 0x3c, 0xa5).unwrap();
 
         assert_eq!(
             board.backend().events,
@@ -3292,23 +3801,15 @@ mod tests {
     fn i2c_write_u8_rejects_unknown_bus_or_address() {
         let mut board = UnoR4Board::minima(FakeBackend::new());
 
-        assert_eq!(
-            board.i2c_write_u8(0x1_2001, 0x3c, 0xa5),
-            Err(HalError::InvalidPin)
-        );
-        assert_eq!(
-            board.i2c_write_u8(0x1_2000, 0x80, 0xa5),
-            Err(HalError::InvalidPin)
-        );
+        assert_eq!(board.i2c_write_u8(1, 0x3c, 0xa5), Err(HalError::InvalidPin));
+        assert_eq!(board.i2c_write_u8(0, 0x80, 0xa5), Err(HalError::InvalidPin));
     }
 
     #[test]
     fn i2c_write_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        board
-            .i2c_write(0x1_2001, 0x3c, &[0xde, 0xad, 0xbe])
-            .unwrap();
+        board.i2c_write(1, 0x3c, &[0xde, 0xad, 0xbe]).unwrap();
 
         assert_eq!(
             board.backend().events,
@@ -3321,11 +3822,11 @@ mod tests {
         let mut board = UnoR4Board::minima(FakeBackend::new());
 
         assert_eq!(
-            board.i2c_write(0x1_2001, 0x3c, &[0xde, 0xad, 0xbe]),
+            board.i2c_write(1, 0x3c, &[0xde, 0xad, 0xbe]),
             Err(HalError::InvalidPin)
         );
         assert_eq!(
-            board.i2c_write(0x1_2000, 0x80, &[0xde, 0xad, 0xbe]),
+            board.i2c_write(0, 0x80, &[0xde, 0xad, 0xbe]),
             Err(HalError::InvalidPin)
         );
     }
@@ -3334,7 +3835,7 @@ mod tests {
     fn i2c_read_u8_runs_through_bus_metadata() {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
-        assert_eq!(board.i2c_read_u8(0x1_2001, 0x3c).unwrap(), 0x5a);
+        assert_eq!(board.i2c_read_u8(1, 0x3c).unwrap(), 0x5a);
         assert_eq!(board.backend().events, vec![Event::I2cReadU8(1, 0x3c)]);
     }
 
@@ -3342,8 +3843,8 @@ mod tests {
     fn i2c_read_u8_rejects_unknown_bus_or_address() {
         let mut board = UnoR4Board::minima(FakeBackend::new());
 
-        assert_eq!(board.i2c_read_u8(0x1_2001, 0x3c), Err(HalError::InvalidPin));
-        assert_eq!(board.i2c_read_u8(0x1_2000, 0x80), Err(HalError::InvalidPin));
+        assert_eq!(board.i2c_read_u8(1, 0x3c), Err(HalError::InvalidPin));
+        assert_eq!(board.i2c_read_u8(0, 0x80), Err(HalError::InvalidPin));
     }
 
     #[test]
@@ -3351,7 +3852,7 @@ mod tests {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
         assert_eq!(
-            board.i2c_read(0x1_2001, 0x3c, 3).unwrap(),
+            board.i2c_read(1, 0x3c, 3).unwrap(),
             ByteBuffer::from_slice(&[0xca, 0xfe, 0x42]).unwrap()
         );
         assert_eq!(board.backend().events, vec![Event::I2cRead(1, 0x3c, 3)]);
@@ -3361,8 +3862,8 @@ mod tests {
     fn i2c_read_rejects_unknown_bus_or_address() {
         let mut board = UnoR4Board::minima(FakeBackend::new());
 
-        assert_eq!(board.i2c_read(0x1_2001, 0x3c, 3), Err(HalError::InvalidPin));
-        assert_eq!(board.i2c_read(0x1_2000, 0x80, 3), Err(HalError::InvalidPin));
+        assert_eq!(board.i2c_read(1, 0x3c, 3), Err(HalError::InvalidPin));
+        assert_eq!(board.i2c_read(0, 0x80, 3), Err(HalError::InvalidPin));
     }
 
     #[test]
@@ -3370,9 +3871,7 @@ mod tests {
         let mut board = UnoR4Board::wifi(FakeBackend::new());
 
         assert_eq!(
-            board
-                .i2c_transfer(0x1_2001, 0x3c, &[0x00, 0x10], 3)
-                .unwrap(),
+            board.i2c_transfer(1, 0x3c, &[0x00, 0x10], 3).unwrap(),
             ByteBuffer::from_slice(&[0x11, 0x22, 0x33]).unwrap()
         );
         assert_eq!(
@@ -3386,11 +3885,11 @@ mod tests {
         let mut board = UnoR4Board::minima(FakeBackend::new());
 
         assert_eq!(
-            board.i2c_transfer(0x1_2001, 0x3c, &[0x00, 0x10], 3),
+            board.i2c_transfer(1, 0x3c, &[0x00, 0x10], 3),
             Err(HalError::InvalidPin)
         );
         assert_eq!(
-            board.i2c_transfer(0x1_2000, 0x80, &[0x00, 0x10], 3),
+            board.i2c_transfer(0, 0x80, &[0x00, 0x10], 3),
             Err(HalError::InvalidPin)
         );
     }

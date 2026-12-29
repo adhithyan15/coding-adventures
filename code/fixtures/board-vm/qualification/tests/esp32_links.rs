@@ -24,6 +24,14 @@ const BLINK_EFFECTS: &[Effect] = &[
     Effect::Write(2, Level::High),
     Effect::Wait(250),
 ];
+/// The same, after `STOP`: the stop closes the handle and the close returns
+/// GPIO2 to the safe state (BVM22).
+const STOPPED_EFFECTS: &[Effect] = &[
+    Effect::Configure(2, GpioMode::Output),
+    Effect::Write(2, Level::High),
+    Effect::Wait(250),
+    Effect::Release(2),
+];
 
 fn serial(board: &Board) -> Client<BoardSerialTransport<Link>> {
     Client::new(BoardSerialTransport::from_stream(Link::new(board, 3)))
@@ -80,7 +88,7 @@ fn exercise<T: RawFrameTransport>(mut client: Client<T>, board: &Board) {
     let stop = client.stop().unwrap();
     assert_eq!(stop.status, RunStatus::Stopped);
     assert_eq!(stop.open_handles, 0);
-    assert_eq!(board.borrow().hal().backend().effects, BLINK_EFFECTS);
+    assert_eq!(board.borrow().hal().backend().effects, STOPPED_EFFECTS);
 }
 
 #[test]
@@ -119,7 +127,7 @@ fn partial_ble_run_cannot_dispatch_or_block_serial() {
     let mut reconnected = ble(&board, 20);
     discover(&mut reconnected);
     assert_eq!(reconnected.stop().unwrap().open_handles, 0);
-    assert_eq!(board.borrow().hal().backend().effects, BLINK_EFFECTS);
+    assert_eq!(board.borrow().hal().backend().effects, STOPPED_EFFECTS);
 }
 
 #[test]
@@ -143,7 +151,7 @@ fn lost_usb_run_reply_can_be_stopped_over_ble_without_replay() {
     let stop = radio.stop().unwrap();
     assert_eq!(stop.status, RunStatus::Stopped);
     assert_eq!(stop.open_handles, 0);
-    assert_eq!(board.borrow().hal().backend().effects, BLINK_EFFECTS);
+    assert_eq!(board.borrow().hal().backend().effects, STOPPED_EFFECTS);
 }
 
 #[test]

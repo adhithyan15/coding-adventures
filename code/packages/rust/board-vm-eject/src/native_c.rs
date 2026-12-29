@@ -56,8 +56,11 @@
 //! The VM's instruction budget does not exist in native code. The budget is
 //! a development-time guard; an ejected program must terminate on its own.
 //! A hook that reports an error ends the C function with a fault status, as
-//! the VM would fault, but the VM's later STOP/cleanup sequence is the
-//! firmware's job, not this function's.
+//! the VM would fault. The interpreter then releases every handle the run
+//! held before it returns (BVM22, "Run-time faults and release"); this
+//! function does not. Returning the pins to the safe state after a faulted
+//! ejected run is the firmware's job, through its fault-stop hook. That is a
+//! known gap of native ejection, recorded in BVM22.
 
 use core::fmt::{self, Write};
 

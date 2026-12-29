@@ -91,6 +91,10 @@ mod tests {
         fn now_ms(&self) -> u32 {
             0
         }
+
+        fn release_gpio(&mut self, _pin: u8) -> Result<(), HalError> {
+            Ok(())
+        }
     }
 
     #[derive(Default)]

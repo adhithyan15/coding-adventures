@@ -13,7 +13,7 @@ use board_vm_ir::{
     MAX_BYTE_BUFFER_LEN,
 };
 use board_vm_runtime::{
-    BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunStatus, Runtime,
+    BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime,
     RuntimeErrorKind, Value,
 };
 
@@ -42,6 +42,39 @@ fn all_capabilities() -> CapabilitySet {
 struct RefusingHal;
 
 impl BoardHal for RefusingHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         all_capabilities()
     }
@@ -77,6 +110,9 @@ impl BoardHal for RefusingHal {
 #[derive(Default)]
 struct OpeningHal {
     opens: usize,
+    /// Refuse UDP closes as the trait's default does, so a socket opened
+    /// here can never be released.
+    refuse_udp_close: bool,
 }
 
 impl OpeningHal {
@@ -87,6 +123,39 @@ impl OpeningHal {
 }
 
 impl BoardHal for OpeningHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         all_capabilities()
     }
@@ -152,6 +221,17 @@ impl BoardHal for OpeningHal {
     ) -> Result<u32, HalError> {
         self.token()
     }
+
+    // A board that opens a socket must be able to close it: the fault that
+    // ends each case below releases the socket, and a refused close turns
+    // the case's error into `CleanupFailed` (BVM22).
+    fn network_udp_close(&mut self, _token: u32) -> Result<(), HalError> {
+        if self.refuse_udp_close {
+            Err(HalError::UnsupportedMode)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 fn run<H: BoardHal, const STACK: usize, const HANDLES: usize>(
@@ -190,6 +270,39 @@ struct GpioLedgerHal {
 }
 
 impl BoardHal for GpioLedgerHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
     }
@@ -290,26 +403,37 @@ fn public_run_code_revokes_stale_alias_before_hal_close_after_generation_wrap() 
                 GpioLedgerEntry::Open { .. } => None,
             })
             .collect();
+        // 1..=255 by the program; 256 by the fault's release. The stale
+        // alias was rejected before it could add a second close of 256.
         assert_eq!(
             close_attempts,
-            (1..=255).collect::<Vec<_>>(),
+            (1..=256).collect::<Vec<_>>(),
             "the stale alias must be rejected before an extra HAL close attempt"
         );
-        assert_eq!(ledger.live_tokens, vec![256]);
+        // The fault released the wrapped generation-1 resource, once.
+        assert!(ledger.live_tokens.is_empty());
         assert_eq!(
             ledger.events.last(),
-            Some(&GpioLedgerEntry::Open {
+            Some(&GpioLedgerEntry::Close {
+                token: 256,
+                released: true
+            }),
+            "the fault's release closes the new resource exactly once"
+        );
+        let opens_before_close = &ledger.events[ledger.events.len() - 2];
+        assert_eq!(
+            opens_before_close,
+            &GpioLedgerEntry::Open {
                 pin: 13,
                 token: 256
-            }),
-            "the wrapped generation-1 resource remains live"
+            }
         );
     }
 
-    runtime
-        .run_code(&[0x40, CAP_GPIO_CLOSE as u8], 16)
-        .expect("the new generation-1 handle remains usable after stale refusal");
-    assert!(runtime.hal().live_tokens.is_empty());
+    // The fault ended the run and released everything (BVM22, "Run-time
+    // faults and release"), so the next run starts on an empty stack.
+    let next = runtime.run_code(&[0x00], 16).unwrap();
+    assert_eq!((next.open_handles, next.stack_depth), (0, 0));
     let close_attempts: Vec<u32> = runtime
         .hal()
         .events
@@ -320,13 +444,6 @@ fn public_run_code_revokes_stale_alias_before_hal_close_after_generation_wrap() 
         })
         .collect();
     assert_eq!(close_attempts, (1..=256).collect::<Vec<_>>());
-    assert_eq!(
-        runtime.hal().events.last(),
-        Some(&GpioLedgerEntry::Close {
-            token: 256,
-            released: true
-        })
-    );
 }
 
 #[test]
@@ -343,13 +460,11 @@ fn public_run_code_preserves_alias_and_unrelated_handle_after_failed_hal_close()
 
     let error = runtime.run_code(&setup, 32).unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::ResourceBusy);
-    assert_eq!(runtime.hal().live_tokens, vec![1, 2]);
 
-    // The failed close left both the remaining alias and unrelated handle
-    // usable. Close each through the public bytecode path after retry.
-    let retry = [0x22, 0x40, CAP_GPIO_CLOSE as u8, 0x40, CAP_GPIO_CLOSE as u8];
-    let report = runtime.run_code(&retry, 16).unwrap();
-    assert_eq!(report.status, RunStatus::Halted);
+    // The failed close left both the remaining alias and the unrelated
+    // handle owned, so the fault's release (BVM22) closes both, each once:
+    // the alias's retry now succeeds, and the stale alias does not close
+    // token 1 a second time.
     assert!(runtime.hal().live_tokens.is_empty());
     assert_eq!(
         runtime.hal().events,
@@ -473,7 +588,7 @@ fn every_operand_instruction_rejects_each_strict_truncated_prefix() {
             let mut runtime = Runtime::<_, 8, 2>::new(RefusingHal);
             let mut cursor = RunCursor::new();
             assert_kind(
-                runtime.run_code_slice(&code, &mut cursor, 1),
+                runtime.run_code_slice(&code, &mut cursor, 1, RunEnd::BACKGROUND),
                 RuntimeErrorKind::InvalidBytecode,
             );
             assert_eq!(cursor.ip, 0, "opcode {opcode:#04x}, prefix {present}");
@@ -486,19 +601,28 @@ fn every_operand_instruction_rejects_each_strict_truncated_prefix() {
 fn cursor_zero_budget_and_relative_jumps_have_exact_statuses() {
     let mut runtime = Runtime::<_, 8, 2>::new(RefusingHal);
     let mut cursor = RunCursor::default();
-    let zero = runtime.run_code_slice(&[0x01], &mut cursor, 0).unwrap();
+    let zero = runtime
+        .run_code_slice(&[0x01], &mut cursor, 0, RunEnd::BACKGROUND)
+        .unwrap();
     assert_eq!(zero.status, RunStatus::BudgetExceeded);
     assert_eq!(cursor.ip, 0);
     assert_eq!(zero.instructions_executed, 0);
 
-    let empty = runtime.run_code_slice(&[], &mut cursor, 0).unwrap();
+    let empty = runtime
+        .run_code_slice(&[], &mut cursor, 0, RunEnd::BACKGROUND)
+        .unwrap();
     assert_eq!(empty.status, RunStatus::Halted);
     assert_eq!(cursor.ip, 0);
 
     let mut runtime = Runtime::<_, 8, 2>::new(RefusingHal);
     let mut cursor = RunCursor::new();
     let forward = runtime
-        .run_code_slice(&[0x30, 0x01, 0x01, 0x01], &mut cursor, 2)
+        .run_code_slice(
+            &[0x30, 0x01, 0x01, 0x01],
+            &mut cursor,
+            2,
+            RunEnd::BACKGROUND,
+        )
         .unwrap();
     assert_eq!(forward.status, RunStatus::Halted);
     assert_eq!(cursor.ip, 4);
@@ -507,7 +631,7 @@ fn cursor_zero_budget_and_relative_jumps_have_exact_statuses() {
     let mut runtime = Runtime::<_, 8, 2>::new(RefusingHal);
     let mut cursor = RunCursor::new();
     let looped = runtime
-        .run_code_slice(&[0x30, 0xFE], &mut cursor, 5)
+        .run_code_slice(&[0x30, 0xFE], &mut cursor, 5, RunEnd::BACKGROUND)
         .unwrap();
     assert_eq!(looped.status, RunStatus::BudgetExceeded);
     assert_eq!(cursor.ip, 0);
@@ -563,11 +687,15 @@ fn module_slice_revalidates_and_resumes_with_each_requested_budget() {
     };
     let mut runtime = Runtime::<_, 4, 1>::new(RefusingHal);
     let mut cursor = RunCursor::default();
-    let first = runtime.run_module_slice(&module, &mut cursor, 1).unwrap();
+    let first = runtime
+        .run_module_slice(&module, &mut cursor, 1, RunEnd::BACKGROUND)
+        .unwrap();
     assert_eq!(first.status, RunStatus::BudgetExceeded);
     assert_eq!(cursor.ip, 2);
     assert_eq!(first.instructions_executed, 2);
-    let second = runtime.run_module_slice(&module, &mut cursor, 1).unwrap();
+    let second = runtime
+        .run_module_slice(&module, &mut cursor, 1, RunEnd::BACKGROUND)
+        .unwrap();
     assert_eq!(second.status, RunStatus::Halted);
     assert_eq!(cursor.ip, 3);
     assert_eq!(second.instructions_executed, 3);
@@ -579,10 +707,13 @@ fn module_slice_revalidates_and_resumes_with_each_requested_budget() {
         const_pool: &[],
     };
     assert_kind(
-        runtime.run_module_slice(&invalid, &mut cursor, 1),
+        runtime.run_module_slice(&invalid, &mut cursor, 1, RunEnd::BACKGROUND),
         RuntimeErrorKind::ValidationFailed,
     );
-    assert_eq!(cursor.ip, 3);
+    // The cursor was not fresh, so the refused resume ended the run: its
+    // cursor is reset and nothing can resume past the refusal (BVM22, "A
+    // resumed run refused before it starts").
+    assert_eq!(cursor, RunCursor::default());
 }
 
 #[test]
@@ -1261,9 +1392,27 @@ fn opened_handles_reach_default_io_refusals_without_success_values() {
         0x40,
         CAP_NETWORK_UDP_CLOSE as u8,
     ];
-    assert_kind(
-        run::<_, 12, 4>(OpeningHal::default(), &udp_close),
-        RuntimeErrorKind::UnsupportedMode,
+    // With a board that refuses the close, the program's own close fails,
+    // and so does the release that follows the fault: the socket is still
+    // held, and the answer says so (BVM22, "When release fails").
+    let refusing = || OpeningHal {
+        refuse_udp_close: true,
+        ..OpeningHal::default()
+    };
+    let mut vm = Runtime::<OpeningHal, 12, 4>::new(refusing());
+    let error = vm.run_code(&udp_close, 512).unwrap_err();
+    assert_eq!(
+        (error.kind, error.ip),
+        (RuntimeErrorKind::CleanupFailed, 11)
+    );
+    assert!(vm.cleanup_pending() && vm.holds_resources());
+    assert_kind(vm.run_code(&[0x00], 1), RuntimeErrorKind::CleanupPending);
+    // A board that closes it: the program's close succeeds.
+    assert_eq!(
+        run::<_, 12, 4>(OpeningHal::default(), &udp_close)
+            .unwrap()
+            .open_handles,
+        0
     );
 }
 
@@ -1271,6 +1420,39 @@ fn opened_handles_reach_default_io_refusals_without_success_values() {
 struct AbilityHal(CapabilitySet);
 
 impl BoardHal for AbilityHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         self.0
     }
@@ -1314,19 +1496,31 @@ fn admitted_slice_revalidates_only_when_the_capabilities_changed() {
     let mut runtime: Runtime<AbilityHal, 4, 1> = Runtime::new(AbilityHal(admitted_for));
 
     let report = runtime
-        .run_admitted_module_slice(&module, admitted_for, &mut RunCursor::new(), 8)
+        .run_admitted_module_slice(
+            &module,
+            admitted_for,
+            &mut RunCursor::new(),
+            8,
+            RunEnd::BACKGROUND,
+        )
         .unwrap();
     assert_eq!(report.status, RunStatus::Halted);
 
     runtime.hal_mut().0 = CapabilitySet::empty();
     let error = runtime
-        .run_admitted_module_slice(&module, admitted_for, &mut RunCursor::new(), 8)
+        .run_admitted_module_slice(
+            &module,
+            admitted_for,
+            &mut RunCursor::new(),
+            8,
+            RunEnd::BACKGROUND,
+        )
         .unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
 
     // The checked entry point is unchanged.
     let error = runtime
-        .run_module_slice(&module, &mut RunCursor::new(), 8)
+        .run_module_slice(&module, &mut RunCursor::new(), 8, RunEnd::BACKGROUND)
         .unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
 }

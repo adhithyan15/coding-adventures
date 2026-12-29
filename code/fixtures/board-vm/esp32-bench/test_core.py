@@ -180,6 +180,21 @@ class CoreTests(unittest.TestCase):
         # toggle: open, 500 writes, close.
         self.assertEqual(len(trace.splitlines()) - 1, 502)
 
+    def test_a_closed_pin_is_left_undriven(self):
+        # BVM22: closing returns the pin to the safe state. The toggle
+        # workload opens pin 2 as an output (mode 1) and closes it; the fake
+        # port reports the last mode each pin was put in.
+        before = next(
+            t for t in chunks(run(self.exe["native"], b"\x00#I\n")) if "fake=1" in t
+        )
+        self.assertIn("pin2=- pin4=-", before)
+        after = [
+            t
+            for t in chunks(run(self.exe["native"], b"\x00#T 1\n\x00#I\n"))
+            if "fake=1" in t
+        ]
+        self.assertIn("pin2=0", after[-1])
+
     def test_the_core_compiles_in_every_build_mode(self):
         # Live and embedded need the VM's Rust symbols to link, so compile only.
         for mode in ("live", "embedded", "native", "handwritten", "interp"):

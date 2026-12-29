@@ -719,7 +719,11 @@ one budget-1 slice   <=  L instructions of dispatch  +  65.535 s  +  32 * T
 and a HAL that blocks for ever in a read makes every bound here infinite. A
 board port states its `T` (its longest I2C, UART, socket, connect, Wi-Fi
 join and flash wait); a HAL without one must be given one before the board
-is used where it has to answer its host. The runtime cannot shorten a
+is used where it has to answer its host. The Uno R4 port's `T` is finite:
+nominally at least 100 ms, at most about 3 s. Its longest wait is a UART
+read, counted in status polls whose cost is estimated from the
+disassembly, and the real ceiling is a hardware measurement, BVM27's W13
+(BVM22, "A wait a program causes is bounded"). The runtime cannot shorten a
 single call: a program that sleeps 65 seconds in one call keeps the board
 for 65 seconds, and a host that needs a shorter answer time must refuse
 such programs at admission or bound the sleep in the HAL.

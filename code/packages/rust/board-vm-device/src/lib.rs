@@ -31,11 +31,11 @@ use board_vm_protocol::{
     RunRequest, RunStatus as ProtocolRunStatus, Value as ProtocolValue, CAP_FLAG_BYTECODE_CALLABLE,
     CAP_FLAG_PROTOCOL_FEATURE, CAP_PROGRAM_RAM_EXEC, CAP_PROGRAM_STORE, FLAG_IS_ERROR_RESPONSE,
     FLAG_IS_RESPONSE, NO_BYTECODE_OFFSET, NO_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN,
-    RUN_FLAG_RESET_VM_BEFORE_RUN,
+    RUN_FLAG_KEEP_HANDLES_AFTER_RUN, RUN_FLAG_RESET_VM_BEFORE_RUN,
 };
 use board_vm_runtime::{
-    BoardHal, HalError, RunCursor, RunReport as RuntimeRunReport, RunStatus as RuntimeRunStatus,
-    Runtime, RuntimeError, Value as RuntimeValue,
+    Abandoned, BoardHal, HalError, RunCursor, RunEnd, RunReport as RuntimeRunReport,
+    RunStatus as RuntimeRunStatus, Runtime, RuntimeError, Value as RuntimeValue,
 };
 
 pub const DEFAULT_DEVICE_RUNTIME_ID: &str = "board-vm-device";
@@ -1698,6 +1698,9 @@ struct BackgroundRun {
     /// Every slice's report gives `elapsed_ms` from here, so a background run
     /// reports how long it has been running, not the board's uptime.
     started_ms: u32,
+    /// The RUN asked to keep handles, stack and outputs when the run halts
+    /// (`RUN_FLAG_KEEP_HANDLES_AFTER_RUN`).
+    keep: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1825,10 +1828,58 @@ where
     /// Stop any background execution and release all VM-owned HAL resources.
     ///
     /// The runtime remains in place when cleanup fails so a caller can retry
-    /// without losing custody of resources whose close operation failed.
+    /// without losing custody of resources whose close operation failed; the
+    /// board's fault-stop hook has undriven its pins meanwhile (see
+    /// [`Self::release_everything`]).
     pub fn stop_and_reset(&mut self) -> Result<(), RuntimeError> {
         self.background = None;
-        self.runtime.reset_vm()
+        self.release_everything()
+    }
+
+    /// `release_all`, and if it fails, the HAL's fault-stop hook (BVM22,
+    /// "When release fails"). A failed release means something may still be
+    /// driven, and a live device may wait any length of time for the host's
+    /// `STOP` or `RESET_VM`: until then, nothing a program drove is left
+    /// driven. The runtime keeps its records (and refuses runs with
+    /// `CleanupPending`) so that the host still learns of the failure and
+    /// retries the release itself.
+    fn release_everything(&mut self) -> Result<(), RuntimeError> {
+        let released = self.runtime.release_all();
+        if released.is_err() {
+            self.runtime.hal_mut().fault_stop();
+        }
+        released
+    }
+
+    /// The fault-stop hook for a run whose own release failed: the runtime
+    /// answers `CleanupFailed` after trying to release at the end of a run,
+    /// and the device stops the pins exactly as [`Self::release_everything`]
+    /// does.
+    fn after_run(
+        &mut self,
+        result: Result<RuntimeRunReport, RuntimeError>,
+    ) -> Result<RuntimeRunReport, BoardFault> {
+        if let Err(error) = result {
+            if error.kind == board_vm_runtime::RuntimeErrorKind::CleanupFailed {
+                self.runtime.hal_mut().fault_stop();
+            }
+        }
+        result.map_err(BoardFault::from_runtime)
+    }
+
+    /// Drop a paused background run, if there is one, releasing everything
+    /// it holds first (BVM22: a paused run discarded for any reason other
+    /// than its own resume is released; keep does not apply). With no
+    /// background run this does nothing: what a finished run kept stays.
+    ///
+    /// If the release fails the run is still dropped (its cursor is
+    /// meaningless once the caller goes on), the runtime keeps custody of
+    /// what it could not release, and the error is `BoardFault::Cleanup`.
+    fn discard_background(&mut self) -> Result<(), BoardFault> {
+        if self.background.take().is_some() {
+            self.release_everything().map_err(BoardFault::Cleanup)?;
+        }
+        Ok(())
     }
 
     pub fn hal(&self) -> &H {
@@ -2117,9 +2168,11 @@ where
             return Err(BoardFault::PayloadTooLarge);
         }
         // A paused run describes the old bytes: its admission and its cursor
-        // are both meaningless once they are overwritten. (PROGRAM_BEGIN has
-        // already stopped it; this keeps the rule where the write is.)
-        self.background = None;
+        // are both meaningless once they are overwritten, so it is
+        // discarded, and like every discard it releases what it holds.
+        // (PROGRAM_BEGIN has already stopped it; this keeps the rule where
+        // the write is.)
+        self.discard_background()?;
         self.program[offset..end].copy_from_slice(chunk.bytes);
         self.upload.received_len = self.upload.received_len.max(end);
         write_program_chunk_response(chunk, request.request_id, payload_out, frame_out)
@@ -2143,7 +2196,7 @@ where
             return Err(BoardFault::InvalidProgram);
         }
         self.admit_program(self.upload.expected_len)?;
-        self.background = None;
+        self.discard_background()?;
         self.program_len = self.upload.expected_len;
         self.program_id = end.program_id;
         self.upload.active = false;
@@ -2166,8 +2219,8 @@ where
 
         // Persisting is a promise to run later, so it gets the same check.
         self.admit_program(self.program_len)?;
+        self.discard_background()?;
         let program = &self.program[..self.program_len];
-        self.background = None;
         self.runtime
             .hal_mut()
             .store_program(store.program_id, store.slot, store.boot_policy, program)
@@ -2197,6 +2250,15 @@ where
         if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
             self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         }
+        // A paused background run is released before the new run's entry
+        // check; a refused release refuses this RUN.
+        self.discard_background()?;
+        let keep = run.flags & RUN_FLAG_KEEP_HANDLES_AFTER_RUN != 0;
+        // Whatever the runtime still holds now, after the optional reset and
+        // the discard, an earlier run kept. If this run is then refused a
+        // pin or bus with `ResourceBusy`, the answer says so and names the
+        // way out (see `BoardFault::KeptBusy`).
+        let kept_before = self.runtime.holds_resources();
 
         let module = parse_module(&self.program[..self.program_len])
             .map_err(|_| BoardFault::InvalidBytecode)?;
@@ -2211,22 +2273,27 @@ where
                 cursor: RunCursor::new(),
                 admitted: Some(admitted_for),
                 started_ms,
+                keep,
             });
-            let report =
-                self.run_background_slice(limit_background_budget(run.instruction_budget))?;
+            let report = self
+                .run_background_slice(limit_background_budget(run.instruction_budget))
+                .map_err(|fault| fault.blaming_kept_handles(kept_before))?;
             return write_run_report_response(report, request.request_id, payload_out, frame_out);
         }
 
-        self.background = None;
+        let result = self.runtime.run_admitted_module_slice(
+            &module,
+            admitted_for,
+            &mut RunCursor::new(),
+            run.instruction_budget,
+            RunEnd {
+                background: false,
+                keep,
+            },
+        );
         let report = self
-            .runtime
-            .run_admitted_module_slice(
-                &module,
-                admitted_for,
-                &mut RunCursor::new(),
-                run.instruction_budget,
-            )
-            .map_err(BoardFault::Runtime)?;
+            .after_run(result)
+            .map_err(|fault| fault.blaming_kept_handles(kept_before))?;
         write_run_report_response(
             BackgroundRunReport::from_runtime(
                 run.program_id,
@@ -2288,7 +2355,22 @@ where
         {
             return Err(BoardFault::InvalidFrame);
         }
-        self.stop_and_reset().map_err(BoardFault::Cleanup)?;
+        // RESET_VM is the host's last word on what the program held (BVM22,
+        // "When release fails"). If the release fails again, the fault-stop
+        // hook undrives every pin, and the runtime forgets everything: the
+        // pins are safe, and what a fault-stop cannot reach (sockets) is
+        // abandoned and reported. If the hook itself reports a release it
+        // could not make, a pin may still be driven, and that is reported
+        // too. Either way the VM is reset and runs are no longer refused; a
+        // report is an error answer, since the empty RESET_VM answer cannot
+        // carry it.
+        self.background = None;
+        if self.runtime.release_all().is_err() {
+            let abandoned = self.runtime.fault_stop_and_abandon();
+            if !abandoned.is_empty() {
+                return Err(BoardFault::Abandoned(abandoned));
+            }
+        }
         write_response(MessageType::RESET_VM, request.request_id, &[], frame_out)
     }
 
@@ -2320,7 +2402,11 @@ where
         if !self.runtime.hal().supports_bootloader_reboot() {
             return Err(BoardFault::UnsupportedMessage);
         }
-        self.stop_and_reset().map_err(BoardFault::Cleanup)?;
+        // A board that cannot release must still be reflashable: if the
+        // release fails, the fault-stop hook (inside `stop_and_reset`) has
+        // undriven every pin, and the reboot goes ahead. The reboot clears
+        // whatever the runtime still recorded.
+        let _ = self.stop_and_reset();
         self.bootloader_reboot_requested = true;
         write_response(
             MessageType::BOOTLOADER_REBOOT,
@@ -2337,8 +2423,10 @@ where
         let Some(mut background) = self.background.take() else {
             return Err(BoardFault::InvalidProgram);
         };
+        // From here every refusal discards the paused run, so it releases
+        // what the run holds first (see `discard_background`).
         if background.program_id != self.program_id || self.program_len == 0 {
-            return Err(BoardFault::InvalidProgram);
+            return Err(self.release_discarded(BoardFault::InvalidProgram));
         }
 
         // Admission is not repeated per slice. It is repeated if there is no
@@ -2346,19 +2434,25 @@ where
         // against. A refusal returns here, leaving no background run.
         let supported = self.runtime.hal().capabilities();
         if background.admitted != Some(supported) {
-            background.admitted = Some(self.admit_program(self.program_len)?);
+            match self.admit_program(self.program_len) {
+                Ok(admitted) => background.admitted = Some(admitted),
+                Err(refusal) => return Err(self.release_discarded(refusal)),
+            }
         }
-        let module = parse_module(&self.program[..self.program_len])
-            .map_err(|_| BoardFault::InvalidBytecode)?;
-        let report = self
-            .runtime
-            .run_admitted_module_slice(
-                &module,
-                supported,
-                &mut background.cursor,
-                instruction_budget,
-            )
-            .map_err(BoardFault::Runtime)?;
+        let Ok(module) = parse_module(&self.program[..self.program_len]) else {
+            return Err(self.release_discarded(BoardFault::InvalidBytecode));
+        };
+        let result = self.runtime.run_admitted_module_slice(
+            &module,
+            supported,
+            &mut background.cursor,
+            instruction_budget,
+            RunEnd {
+                background: true,
+                keep: background.keep,
+            },
+        );
+        let report = self.after_run(result)?;
         let report = BackgroundRunReport::from_background(
             background.program_id,
             report,
@@ -2373,6 +2467,15 @@ where
             self.background = None;
         }
         Ok(report)
+    }
+
+    /// The answer for a paused run dropped by `refusal`: release what it
+    /// holds, and if that fails, report the failed release instead.
+    fn release_discarded(&mut self, refusal: BoardFault) -> BoardFault {
+        match self.release_everything() {
+            Ok(()) => refusal,
+            Err(error) => BoardFault::Cleanup(error),
+        }
     }
 
     /// Run admission (see [`admit_module`]) on the first `len` program bytes
@@ -2782,7 +2885,9 @@ fn map_background_run_error(error: BoardFault) -> BackgroundRunError {
         BoardFault::InvalidBytecode | BoardFault::UnsupportedCapability { .. } => {
             BackgroundRunError::InvalidBytecode
         }
-        BoardFault::Runtime(error) => BackgroundRunError::Runtime(error),
+        BoardFault::Runtime(error) | BoardFault::Cleanup(error) => {
+            BackgroundRunError::Runtime(error)
+        }
         _ => BackgroundRunError::InvalidProgram,
     }
 }
@@ -2811,10 +2916,24 @@ enum BoardFault {
     PayloadTooLarge,
     InvalidProgram,
     InvalidBytecode,
-    UnsupportedCapability { ip: usize },
+    UnsupportedCapability {
+        ip: usize,
+    },
     Hal(HalError),
     Runtime(RuntimeError),
+    /// A `ResourceBusy` in a run that started while something an earlier
+    /// run kept (with `RUN_FLAG_KEEP_HANDLES_AFTER_RUN`) was still held.
+    /// The usual cause is "open, write, keep" run twice: the second run's
+    /// open of the same pin finds the kept handle (BVM22, "One owner per
+    /// pin"). The code and offset are those of any `ResourceBusy` run fault;
+    /// only the words differ, so the host is told the cause and the way out
+    /// (STOP or RESET_VM between the runs, or close the handle first)
+    /// instead of "resource busy". The fault's release has already freed
+    /// what was kept.
+    KeptBusy(RuntimeError),
     Cleanup(RuntimeError),
+    /// `RESET_VM` reset the VM, but only by abandoning these.
+    Abandoned(Abandoned),
 }
 
 /// Parse a stored module and decide whether this board may run it at all.
@@ -2875,6 +2994,42 @@ impl From<ProtocolError> for BoardFault {
 }
 
 impl BoardFault {
+    /// A run's `ResourceBusy`, told apart when the run started holding what
+    /// an earlier run kept (`kept_before`); every other fault is unchanged.
+    ///
+    /// | fault                  | kept_before | becomes        |
+    /// |------------------------|-------------|----------------|
+    /// | `Runtime(ResourceBusy)`| true        | `KeptBusy`     |
+    /// | `Runtime(ResourceBusy)`| false       | itself         |
+    /// | anything else          | either      | itself         |
+    fn blaming_kept_handles(self, kept_before: bool) -> Self {
+        match self {
+            Self::Runtime(error)
+                if kept_before
+                    && error.kind == board_vm_runtime::RuntimeErrorKind::ResourceBusy =>
+            {
+                Self::KeptBusy(error)
+            }
+            other => other,
+        }
+    }
+
+    /// How a run's runtime error reaches the host.
+    ///
+    /// A run the runtime refused to *start* because the operand stack is not
+    /// at the module's entry depth (BVM22, "Run entry state") is the host's
+    /// mistake in sequencing runs, not a fault in the program: it is
+    /// `InvalidProgram`, with no bytecode offset, and nothing ran. Every other
+    /// runtime error is a fault of the run and keeps its offset.
+    fn from_runtime(error: RuntimeError) -> Self {
+        match error.kind {
+            board_vm_runtime::RuntimeErrorKind::EntryDepthMismatch => Self::InvalidProgram,
+            board_vm_runtime::RuntimeErrorKind::CleanupFailed
+            | board_vm_runtime::RuntimeErrorKind::CleanupPending => Self::Cleanup(error),
+            _ => Self::Runtime(error),
+        }
+    }
+
     fn code(self) -> u16 {
         match self {
             Self::Protocol(ProtocolError::BadCrc) => ERROR_BAD_CRC,
@@ -2894,7 +3049,8 @@ impl BoardFault {
                 HalError::InvalidPin | HalError::UnsupportedMode | HalError::ResourceBusy,
             ) => ERROR_INVALID_PROGRAM,
             Self::Hal(HalError::BoardFault) => ERROR_BOARD_FAULT,
-            Self::Cleanup(_) => ERROR_BOARD_FAULT,
+            Self::Cleanup(_) | Self::Abandoned(_) => ERROR_BOARD_FAULT,
+            Self::KeptBusy(_) => ERROR_INVALID_PROGRAM,
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => ERROR_INVALID_BYTECODE,
@@ -2906,7 +3062,14 @@ impl BoardFault {
 
     fn bytecode_offset(self) -> u32 {
         match self {
-            Self::Runtime(error) => error.ip as u32,
+            Self::Runtime(error) | Self::KeptBusy(error) => error.ip as u32,
+            // A release that failed at the end of a run keeps the offset
+            // where the run stopped; any other cleanup failure has none.
+            Self::Cleanup(error)
+                if error.kind == board_vm_runtime::RuntimeErrorKind::CleanupFailed =>
+            {
+                error.ip as u32
+            }
             Self::UnsupportedCapability { ip } => ip as u32,
             _ => NO_BYTECODE_OFFSET,
         }
@@ -2926,14 +3089,62 @@ impl BoardFault {
             Self::Hal(HalError::ResourceBusy) => "resource busy",
             Self::Hal(HalError::BoardFault) => "board fault",
             Self::Cleanup(_) => "resource cleanup failed",
+            Self::Abandoned(abandoned) => abandoned_message(abandoned),
+            Self::KeptBusy(_) => KEPT_BUSY_MESSAGE,
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => "invalid bytecode",
                 board_vm_runtime::RuntimeErrorKind::BoardFault => "board fault",
+                // A pin, bus or handle slot this run already holds.
+                board_vm_runtime::RuntimeErrorKind::ResourceBusy => "resource busy",
                 _ => "runtime rejected program",
             },
         }
     }
+}
+
+/// The words of a run refused a pin or bus while something an earlier run
+/// kept is still held ([`BoardFault::KeptBusy`]). They say what is true
+/// whenever they are sent (an earlier run's handles or PWM, DAC or matrix
+/// outputs are held) and the way out, without claiming that a kept handle is
+/// the owner the run collided with: the runtime's `ResourceBusy` does not say
+/// which owner it found.
+pub const KEPT_BUSY_MESSAGE: &str =
+    "resource busy while kept handles or outputs are held: STOP, RESET_VM or close them";
+
+/// The error message for a `RESET_VM` that reset the VM by abandoning
+/// resources the fault-stop hook cannot reach: which kinds, in words.
+/// The words of a `RESET_VM` that reset the VM but could not leave the
+/// board in the safe state, indexed by four bits: a pin still driven (the
+/// fault-stop hook reported a failed release; 8), then abandoned TCP (4),
+/// UDP (2) and DNS (1) sockets. A still-driven pin comes first: it is what
+/// needs action.
+const ABANDONED_MESSAGES: [&str; 16] = [
+    // Never built: `handle_reset_vm` answers success for nothing.
+    "reset",
+    "reset; abandoned dns socket",
+    "reset; abandoned udp sockets",
+    "reset; abandoned udp and dns sockets",
+    "reset; abandoned tcp sockets",
+    "reset; abandoned tcp sockets and dns socket",
+    "reset; abandoned tcp and udp sockets",
+    "reset; abandoned tcp, udp and dns sockets",
+    "reset; pins may still be driven",
+    "reset; pins may still be driven; abandoned dns socket",
+    "reset; pins may still be driven; abandoned udp sockets",
+    "reset; pins may still be driven; abandoned udp and dns sockets",
+    "reset; pins may still be driven; abandoned tcp sockets",
+    "reset; pins may still be driven; abandoned tcp sockets and dns socket",
+    "reset; pins may still be driven; abandoned tcp and udp sockets",
+    "reset; pins may still be driven; abandoned tcp, udp and dns sockets",
+];
+
+fn abandoned_message(abandoned: Abandoned) -> &'static str {
+    let index = usize::from(abandoned.pins_still_driven) << 3
+        | usize::from(abandoned.tcp_sockets != 0) << 2
+        | usize::from(abandoned.udp_sockets != 0) << 1
+        | usize::from(abandoned.dns_socket);
+    ABANDONED_MESSAGES[index]
 }
 
 fn write_response(
@@ -3118,6 +3329,8 @@ mod tests {
         gpio_close_count: usize,
         gpio_close_success_count: usize,
         gpio_close_failures_remaining: u8,
+        /// How many times the device called the fault-stop hook.
+        fault_stops: usize,
     }
 
     impl FakeHal {
@@ -3133,6 +3346,7 @@ mod tests {
                 gpio_close_count: 0,
                 gpio_close_success_count: 0,
                 gpio_close_failures_remaining: 0,
+                fault_stops: 0,
             }
         }
 
@@ -3154,6 +3368,44 @@ mod tests {
     }
 
     impl BoardHal for FakeHal {
+        // BVM22 release operations. This fake drives no real pins, so there is
+        // nothing to return to a safe state.
+        const PIN_COUNT: u16 = 256;
+        fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn led_matrix_release(&mut self) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn fault_stop(&mut self) -> bool {
+            self.fault_stops += 1;
+            true
+        }
+
+        /// No buses: nothing for a bus to hold.
+        fn bus_lines(
+            &self,
+            _kind: board_vm_runtime::BusKind,
+            _bus: u16,
+        ) -> board_vm_runtime::BusLines {
+            board_vm_runtime::BusLines::NONE
+        }
+
         fn capabilities(&self) -> CapabilitySet {
             self.capabilities
         }
@@ -3338,6 +3590,7 @@ mod tests {
             cursor: RunCursor::new(),
             admitted: None,
             started_ms: 0,
+            keep: false,
         });
         device.bootloader_reboot_requested = true;
         device.hal_mut().now_ms = 55;
@@ -4478,14 +4731,19 @@ mod tests {
         device.poll_background(100).unwrap().unwrap();
         assert_eq!(device.admissions, 3);
 
-        // No longer enough: nothing more executes and the run is gone.
+        // No longer enough: nothing more executes and the run is gone. The
+        // one call the board sees is the release of the pin it held (BVM22).
         device.hal_mut().capabilities = CapabilitySet::empty();
         let events = device.hal().event_len;
         assert_eq!(
             device.poll_background(100),
             Err(BackgroundRunError::InvalidBytecode)
         );
-        assert_eq!(device.hal().event_len, events);
+        assert_eq!(device.hal().event_len, events + 1);
+        assert!(matches!(
+            device.hal().events[events],
+            Some(Event::GpioClose(_))
+        ));
         assert!(!device.is_background_running());
     }
 
@@ -4509,6 +4767,7 @@ mod tests {
             cursor: RunCursor::new(),
             admitted: None,
             started_ms: 0,
+            keep: false,
         });
 
         assert_eq!(
@@ -4664,8 +4923,9 @@ mod tests {
         );
         assert!(device.is_background_running());
 
-        // All three command paths must surface a close failure without
-        // restarting work, reporting STOPPED, or requesting a reboot.
+        // STOP and RUN must surface a close failure without restarting work
+        // or reporting STOPPED; each failed release also calls the
+        // fault-stop hook. BOOTLOADER_REBOOT goes ahead regardless.
         device.runtime_mut().hal_mut().gpio_close_failures_remaining = 3;
         let stop = session.stop_frame(&mut request).unwrap();
         let response_len = handle(
@@ -4749,6 +5009,7 @@ mod tests {
             "an unflagged run after failed cleanup must not install a stalled background run"
         );
 
+        let fault_stops_before = device.hal().fault_stops;
         let reboot = session.bootloader_reboot_frame(&mut request).unwrap();
         let response_len = handle(
             &mut device,
@@ -4756,15 +5017,17 @@ mod tests {
             &mut device_payload,
             &mut response,
         );
+        // The release fails again, the fault-stop hook runs, and the reboot
+        // is accepted: a board that cannot release can still be reflashed.
         let frame = decode_frame(&response[..response_len]).unwrap();
-        assert_eq!(frame.message_type, MessageType::ERROR);
-        assert_eq!(
-            decode_error_payload(frame.payload).unwrap().code,
-            ERROR_BOARD_FAULT
-        );
-        assert!(!device.take_bootloader_reboot_requested());
+        assert_eq!(frame.message_type, MessageType::BOOTLOADER_REBOOT);
+        assert!(device.take_bootloader_reboot_requested());
         assert_eq!(device.hal().gpio_open_count, 1);
         assert_eq!(device.hal().gpio_close_success_count, 0);
+        // STOP's failed release stopped the pins once already; the reboot's
+        // failed release does so again.
+        assert!(fault_stops_before >= 1, "{fault_stops_before}");
+        assert_eq!(device.hal().fault_stops, fault_stops_before + 1);
 
         let reset = session.reset_vm_frame(&mut request).unwrap();
         let response_len = handle(
@@ -4790,6 +5053,109 @@ mod tests {
                 .count(),
             4
         );
+    }
+
+    /// A chunk or an end that overwrites the bytes a paused run describes
+    /// discards that run, and like every discard releases what it holds.
+    /// (PROGRAM_BEGIN stops the run first, so only a state set by hand
+    /// reaches these lines; they must still not drop a held pin.)
+    #[test]
+    fn a_chunk_or_end_over_a_paused_run_releases_it() {
+        for end in [false, true] {
+            let mut device = new_device();
+            let mut session = HostSession::new();
+            let mut host_payload = [0u8; 128];
+            let mut request = [0u8; 192];
+            let mut device_payload = [0u8; 256];
+            let mut response = [0u8; 320];
+            upload_blink_program(
+                &mut device,
+                &mut session,
+                &mut host_payload,
+                &mut request,
+                &mut device_payload,
+                &mut response,
+            );
+            let run = session
+                .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+                .unwrap();
+            handle(
+                &mut device,
+                &request[..run.len],
+                &mut device_payload,
+                &mut response,
+            );
+            assert!(device.is_background_running());
+            assert_eq!(device.hal().gpio_close_success_count, 0);
+
+            // An upload of the same bytes, open without the stop that
+            // PROGRAM_BEGIN performs.
+            let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+            let len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+            device.upload = UploadState {
+                program_id: DEFAULT_PROGRAM_ID,
+                expected_len: len,
+                expected_crc32: crc32_ieee(&module[..len]),
+                received_len: if end { len } else { 0 },
+                active: true,
+            };
+            let frame = if end {
+                session
+                    .program_end_frame(DEFAULT_PROGRAM_ID, &mut host_payload, &mut request)
+                    .unwrap()
+            } else {
+                session
+                    .program_chunk_frame(
+                        DEFAULT_PROGRAM_ID,
+                        0,
+                        &module[..len],
+                        &mut host_payload,
+                        &mut request,
+                    )
+                    .unwrap()
+            };
+            handle(
+                &mut device,
+                &request[..frame.len],
+                &mut device_payload,
+                &mut response,
+            );
+            assert!(!device.is_background_running(), "end {end}");
+            assert_eq!(device.hal().gpio_close_success_count, 1, "end {end}");
+            assert!(!device.runtime().holds_resources(), "end {end}");
+        }
+    }
+
+    /// Every combination of abandoned kinds, and a still-driven pin, has its
+    /// own words, and they name exactly what was abandoned or left driven.
+    #[test]
+    fn an_abandoned_report_names_exactly_the_kinds_abandoned() {
+        let mut seen = std::vec::Vec::new();
+        for pins in [false, true] {
+            for tcp in [0u8, 2] {
+                for udp in [0u8, 1] {
+                    for dns in [false, true] {
+                        let abandoned = Abandoned {
+                            tcp_sockets: tcp,
+                            udp_sockets: udp,
+                            dns_socket: dns,
+                            pins_still_driven: pins,
+                        };
+                        let fault = BoardFault::Abandoned(abandoned);
+                        assert_eq!(fault.code(), ERROR_BOARD_FAULT);
+                        let message = fault.message();
+                        assert!(message.starts_with("reset"), "{message}");
+                        assert_eq!(message.contains("driven"), pins, "{message}");
+                        assert_eq!(message.contains("tcp"), tcp != 0, "{message}");
+                        assert_eq!(message.contains("udp"), udp != 0, "{message}");
+                        assert_eq!(message.contains("dns"), dns, "{message}");
+                        assert!(!seen.contains(&message), "{message} twice");
+                        seen.push(message);
+                    }
+                }
+            }
+        }
+        assert_eq!(seen.len(), 16);
     }
 
     #[test]

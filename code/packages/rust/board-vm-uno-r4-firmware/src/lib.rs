@@ -2,10 +2,11 @@
 
 use board_vm_ir::{
     collect_required_capabilities, parse_module, validate, CapabilitySet, Module, ModuleError,
-    RequiredCapabilitiesError, ValidateError, MODULE_VERSION,
+    RequiredCapabilitiesError, ValidateError, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
+    MODULE_VERSION,
 };
 use board_vm_protocol::{ProgramFormat, BOOT_RUN_AT_BOOT, BOOT_RUN_IF_NO_HOST, BOOT_STORE_ONLY};
-use board_vm_runtime::{BoardHal, RunReport, RunStatus, Runtime, RuntimeError};
+use board_vm_runtime::{BoardHal, RunReport, RunStatus, Runtime, RuntimeError, RuntimeErrorKind};
 
 pub mod arduino_usb_link;
 pub mod ejected_blink;
@@ -23,6 +24,7 @@ pub mod uno_r4_wifi_backend;
 pub mod uno_r4_wifi_led;
 #[cfg(target_arch = "arm")]
 pub mod uno_r4_wifi_led_matrix;
+pub mod uno_r4_wifi_release;
 
 pub const EMBEDDED_BLINK_MODULE: [u8; 36] = [
     0x42, 0x56, 0x4D, 0x31, 0x01, 0x01, 0x04, 0x00, 0x1A, 0x12, 0x0D, 0x12, 0x01, 0x40, 0x01, 0x20,
@@ -109,6 +111,11 @@ pub enum FirmwareSmokeError {
     ArtifactMetadataMismatch,
     ArtifactCrcMismatch,
     ArtifactRequiredCapabilitiesMismatch,
+    /// The module requests persistent handles: it is written to start with
+    /// a handle an earlier run left on the stack. With no host, every run
+    /// starts released (depth 0), so it could never pass the entry-depth
+    /// check; it is refused when the image is checked, not at every boot.
+    PersistentHandlesUnsupported,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,6 +129,7 @@ pub enum FirmwareSmokeErrorKind {
     ArtifactMetadataMismatch,
     ArtifactCrcMismatch,
     ArtifactRequiredCapabilitiesMismatch,
+    PersistentHandlesUnsupported,
 }
 
 impl FirmwareSmokeErrorKind {
@@ -136,6 +144,7 @@ impl FirmwareSmokeErrorKind {
             Self::ArtifactMetadataMismatch => "artifact_metadata_mismatch",
             Self::ArtifactCrcMismatch => "artifact_crc_mismatch",
             Self::ArtifactRequiredCapabilitiesMismatch => "artifact_required_capabilities_mismatch",
+            Self::PersistentHandlesUnsupported => "persistent_handles_unsupported",
         }
     }
 }
@@ -153,6 +162,9 @@ impl FirmwareSmokeError {
             Self::ArtifactCrcMismatch => FirmwareSmokeErrorKind::ArtifactCrcMismatch,
             Self::ArtifactRequiredCapabilitiesMismatch => {
                 FirmwareSmokeErrorKind::ArtifactRequiredCapabilitiesMismatch
+            }
+            Self::PersistentHandlesUnsupported => {
+                FirmwareSmokeErrorKind::PersistentHandlesUnsupported
             }
         }
     }
@@ -363,6 +375,69 @@ impl From<RuntimeError> for FirmwareSmokeError {
     }
 }
 
+impl FirmwareSmokeError {
+    /// Whether the image must halt: a release failed with no host to retry
+    /// it, and the fault-stop hook has run (BVM22, "When release
+    /// fails", the embedded row). An embedded image then starts no further
+    /// run and does not restart; looping back to run again would let a
+    /// later release succeed and the program start over a board that
+    /// stopped itself.
+    pub fn must_halt(&self) -> bool {
+        matches!(
+            self,
+            Self::Runtime(RuntimeError {
+                kind: RuntimeErrorKind::CleanupFailed | RuntimeErrorKind::CleanupPending,
+                ..
+            })
+        )
+    }
+}
+
+/// Run `module` in the foreground on an image with no host: an ejected or
+/// embedded program, or a boot autorun.
+///
+/// BVM22's release table applies inside the runtime: a fault, a budget
+/// stop and a halt without keep all release everything before this
+/// returns. What no runtime can do is retry a release that failed, since
+/// only a host's `RESET_VM` or `STOP` does that. So when a release fails,
+/// here or in the run, this calls the port's fault-stop hook, which undrives
+/// every pin a program could drive, and the error says the image must halt
+/// ([`FirmwareSmokeError::must_halt`]).
+fn run_without_host<H, const MAX_STACK: usize, const MAX_HANDLES: usize>(
+    runtime: &mut Runtime<H, MAX_STACK, MAX_HANDLES>,
+    module: &Module<'_>,
+    instruction_budget: u32,
+) -> Result<RunReport, FirmwareSmokeError>
+where
+    H: BoardHal,
+{
+    // A module that requests persistent handles needs a handle an earlier
+    // run left, and this releases everything first, so it could only be
+    // refused at its entry depth. The image checks refuse it earlier; this
+    // keeps the rule where the run is.
+    if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
+        return Err(FirmwareSmokeError::PersistentHandlesUnsupported);
+    }
+    // Whatever an earlier run kept is released first, as the old pre-run
+    // reset did.
+    if let Err(error) = runtime.release_all() {
+        runtime.hal_mut().fault_stop();
+        return Err(FirmwareSmokeError::Runtime(RuntimeError {
+            ip: error.ip,
+            kind: RuntimeErrorKind::CleanupFailed,
+        }));
+    }
+    match runtime.run_module(module, instruction_budget) {
+        Ok(report) => Ok(report),
+        Err(error) => {
+            if error.kind == RuntimeErrorKind::CleanupFailed {
+                runtime.hal_mut().fault_stop();
+            }
+            Err(error.into())
+        }
+    }
+}
+
 impl From<RequiredCapabilitiesError> for FirmwareSmokeError {
     fn from(value: RequiredCapabilitiesError) -> Self {
         Self::RequiredCapabilities(value)
@@ -469,10 +544,11 @@ where
 {
     let report = match validated.boot_plan.action {
         EjectedBootAction::StoreOnly => None,
-        EjectedBootAction::Run => {
-            runtime.reset_vm()?;
-            Some(runtime.run_module(&validated.module, instruction_budget)?)
-        }
+        EjectedBootAction::Run => Some(run_without_host(
+            runtime,
+            &validated.module,
+            instruction_budget,
+        )?),
     };
     Ok(EjectedBootRun {
         boot_plan: validated.boot_plan,
@@ -524,8 +600,7 @@ where
 {
     let validated =
         validate_ejected_firmware_program(program, runtime.hal().capabilities(), MAX_STACK as u8)?;
-    runtime.reset_vm()?;
-    Ok(runtime.run_module(&validated.module, instruction_budget)?)
+    run_without_host(runtime, &validated.module, instruction_budget)
 }
 
 pub fn run_blink_smoke_once<H, const MAX_STACK: usize, const MAX_HANDLES: usize>(
@@ -536,8 +611,7 @@ where
     H: BoardHal,
 {
     let module = parse_module(&EMBEDDED_BLINK_MODULE)?;
-    runtime.reset_vm()?;
-    Ok(runtime.run_module(&module, instruction_budget)?)
+    run_without_host(runtime, &module, instruction_budget)
 }
 
 fn parse_checked_ejected_program(
@@ -558,6 +632,9 @@ fn parse_checked_ejected_program(
     let module = parse_module(program.module)?;
     if crc32_ieee(program.module) != program.module_crc32 {
         return Err(FirmwareSmokeError::ArtifactCrcMismatch);
+    }
+    if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
+        return Err(FirmwareSmokeError::PersistentHandlesUnsupported);
     }
     if module.flags != program.module_flags || module.max_stack != program.max_stack {
         return Err(FirmwareSmokeError::ArtifactMetadataMismatch);
@@ -623,6 +700,8 @@ mod tests {
         now_ms: u32,
         next_token: u32,
         events: Vec<Event>,
+        /// How many times the fault-stop hook ran.
+        fault_stops: usize,
     }
 
     impl FakeHal {
@@ -638,6 +717,7 @@ mod tests {
                 now_ms: 0,
                 next_token: 1,
                 events: Vec::new(),
+                fault_stops: 0,
             }
         }
 
@@ -649,6 +729,44 @@ mod tests {
     }
 
     impl BoardHal for FakeHal {
+        // BVM22 release operations. This fake drives only GPIO (closed through
+        // `gpio_close` below); it counts fault-stop calls.
+        const PIN_COUNT: u16 = 256;
+        fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn led_matrix_release(&mut self) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn fault_stop(&mut self) -> bool {
+            self.fault_stops += 1;
+            true
+        }
+
+        /// No buses: nothing for a bus to hold.
+        fn bus_lines(
+            &self,
+            _kind: board_vm_runtime::BusKind,
+            _bus: u16,
+        ) -> board_vm_runtime::BusLines {
+            board_vm_runtime::BusLines::NONE
+        }
+
         fn capabilities(&self) -> CapabilitySet {
             self.capabilities
         }
@@ -891,6 +1009,40 @@ mod tests {
             FirmwareSmokeErrorKind::ArtifactRequiredCapabilitiesMismatch.as_str(),
             "artifact_required_capabilities_mismatch"
         );
+        assert_eq!(
+            FirmwareSmokeErrorKind::PersistentHandlesUnsupported.as_str(),
+            "persistent_handles_unsupported"
+        );
+    }
+
+    /// A module that requests persistent handles is refused when the image
+    /// is checked: with no host it could never start (every run starts
+    /// released, at depth 0, and it needs depth 1).
+    #[test]
+    fn rejects_an_ejected_module_that_requests_persistent_handles() {
+        let blink = EjectedFirmwareProgram::blink();
+        let mut bytes = blink.module.to_vec();
+        bytes[5] |= FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES;
+        let program = EjectedFirmwareProgram {
+            module: &bytes,
+            module_crc32: crc32_ieee(&bytes),
+            module_flags: bytes[5],
+            ..blink
+        };
+        let error = validate_ejected_program(program, CapabilitySet::blink_mvp(), 16).unwrap_err();
+        assert_eq!(error, FirmwareSmokeError::PersistentHandlesUnsupported);
+        assert_eq!(
+            error.kind(),
+            FirmwareSmokeErrorKind::PersistentHandlesUnsupported
+        );
+        // And the run itself refuses it before touching the board.
+        let mut runtime: Runtime<_, 16, 8> = Runtime::new(FakeHal::new());
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            run_without_host(&mut runtime, &module, 100),
+            Err(FirmwareSmokeError::PersistentHandlesUnsupported)
+        );
+        assert!(!runtime.holds_resources());
     }
 
     #[test]
@@ -1007,8 +1159,11 @@ mod tests {
 
         let report = run_blink_smoke_once(&mut runtime, SMOKE_INSTRUCTION_BUDGET).unwrap();
 
+        // A foreground budget stop ends the run, and with no host to stop
+        // it the runtime releases the pin itself (BVM22).
         assert_eq!(report.status, RunStatus::BudgetExceeded);
-        assert_eq!(report.open_handles, 1);
+        assert_eq!(report.open_handles, 0);
+        assert_eq!(runtime.hal().events.last(), Some(&Event::Close(1)));
         assert_eq!(
             &runtime.hal().events[..5],
             &[
@@ -1030,49 +1185,65 @@ mod tests {
         );
     }
 
-    fn assert_reset_close_failure_is_propagated_and_retryable(
+    /// A release that fails with no host to retry it (BVM22, "When a
+    /// release fails with no host to retry"): the run's answer says the
+    /// image must halt, the fault-stop hook has run, the pin stays recorded
+    /// and no run starts while it is. Were the image to call again (it
+    /// halts instead), the pre-run release retries the close first, and a
+    /// healthy close lets the program run.
+    fn assert_failed_release_stops_the_board(
         mut run_wrapper: impl FnMut(&mut Runtime<FakeHal, 16, 8>) -> Result<(), FirmwareSmokeError>,
     ) {
         let mut runtime: Runtime<FakeHal, 16, 8> = Runtime::new(FakeHal::new());
-        let seed = run_blink_smoke_once(&mut runtime, SMOKE_INSTRUCTION_BUDGET).unwrap();
-        assert_eq!(seed.open_handles, 1);
+        runtime.hal_mut().close_failures_remaining = 1;
+
+        let error = run_wrapper(&mut runtime).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                FirmwareSmokeError::Runtime(RuntimeError {
+                    kind: RuntimeErrorKind::CleanupFailed,
+                    ..
+                })
+            ),
+            "{error:?}"
+        );
+        assert!(error.must_halt());
+        assert_eq!(runtime.hal().fault_stops, 1);
+        assert!(runtime.cleanup_pending() && runtime.holds_resources());
+        assert_eq!(runtime.hal().events.last(), Some(&Event::Close(1)));
+
+        // The pre-run release fails again: nothing runs, the hook runs again.
         runtime.hal_mut().close_failures_remaining = 1;
         let event_start = runtime.hal().events.len();
+        let error = run_wrapper(&mut runtime).unwrap_err();
+        assert!(error.must_halt());
+        assert_eq!(runtime.hal().fault_stops, 2);
+        assert_eq!(&runtime.hal().events[event_start..], &[Event::Close(1)]);
 
-        assert_eq!(
-            run_wrapper(&mut runtime),
-            Err(FirmwareSmokeError::Runtime(RuntimeError {
-                ip: 0,
-                kind: RuntimeErrorKind::BoardFault,
-            }))
-        );
-        assert_eq!(
-            &runtime.hal().events[event_start..],
-            &[Event::Close(1)],
-            "a failed reset must retain the HAL owner and stop before running again"
-        );
-
+        // A healthy close: the retry succeeds and the program runs again.
+        let event_start = runtime.hal().events.len();
         run_wrapper(&mut runtime).unwrap();
         let retry_events = &runtime.hal().events[event_start..];
         assert_eq!(retry_events[0], Event::Close(1));
-        assert_eq!(retry_events[1], Event::Close(1));
-        assert!(retry_events[2..]
+        assert!(retry_events[1..]
             .iter()
             .any(|event| matches!(event, Event::Open { .. })));
-        runtime.reset_vm().unwrap();
         assert_eq!(runtime.hal().events.last(), Some(&Event::Close(2)));
+        assert!(!runtime.holds_resources());
+        assert_eq!(runtime.hal().fault_stops, 2);
     }
 
     #[test]
-    fn blink_smoke_propagates_reset_close_failure_and_retries_owned_gpio() {
-        assert_reset_close_failure_is_propagated_and_retryable(|runtime| {
+    fn blink_smoke_stops_the_board_when_a_release_fails() {
+        assert_failed_release_stops_the_board(|runtime| {
             run_blink_smoke_once(runtime, SMOKE_INSTRUCTION_BUDGET).map(|_| ())
         });
     }
 
     #[test]
-    fn ejected_program_propagates_reset_close_failure_and_retries_owned_gpio() {
-        assert_reset_close_failure_is_propagated_and_retryable(|runtime| {
+    fn ejected_program_stops_the_board_when_a_release_fails() {
+        assert_failed_release_stops_the_board(|runtime| {
             run_ejected_program_once(
                 runtime,
                 EjectedFirmwareProgram::blink(),
@@ -1083,8 +1254,8 @@ mod tests {
     }
 
     #[test]
-    fn ejected_boot_propagates_reset_close_failure_and_retries_owned_gpio() {
-        assert_reset_close_failure_is_propagated_and_retryable(|runtime| {
+    fn ejected_boot_stops_the_board_when_a_release_fails() {
+        assert_failed_release_stops_the_board(|runtime| {
             run_ejected_boot_program_once(
                 runtime,
                 EjectedFirmwareProgram::blink(),
@@ -1106,8 +1277,11 @@ mod tests {
         )
         .unwrap();
 
+        // A foreground budget stop ends the run, and with no host to stop
+        // it the runtime releases the pin itself (BVM22).
         assert_eq!(report.status, RunStatus::BudgetExceeded);
-        assert_eq!(report.open_handles, 1);
+        assert_eq!(report.open_handles, 0);
+        assert_eq!(runtime.hal().events.last(), Some(&Event::Close(1)));
         assert_eq!(
             &runtime.hal().events[..5],
             &[
@@ -1162,8 +1336,11 @@ mod tests {
                 open_handles: Some(report.open_handles),
             }
         );
+        // A foreground budget stop ends the run, and with no host to stop
+        // it the runtime releases the pin itself (BVM22).
         assert_eq!(report.status, RunStatus::BudgetExceeded);
-        assert_eq!(report.open_handles, 1);
+        assert_eq!(report.open_handles, 0);
+        assert_eq!(runtime.hal().events.last(), Some(&Event::Close(1)));
         assert_eq!(
             &runtime.hal().events[..5],
             &[
@@ -1249,7 +1426,8 @@ mod tests {
                 // the first sleep to return at or past the budget of 100:
                 // the ninth lap's second (96 falls short, 101 does not).
                 instructions_executed: Some(3 + 8 * 11 + 10),
-                open_handles: Some(1),
+                // The budget stop released the pin before the report.
+                open_handles: Some(0),
             })
         );
         assert!(!runtime.hal().events.is_empty());
@@ -1308,7 +1486,8 @@ mod tests {
                 // the first sleep to return at or past the budget of 100:
                 // the ninth lap's second (96 falls short, 101 does not).
                 instructions_executed: Some(3 + 8 * 11 + 10),
-                open_handles: Some(1),
+                // The budget stop released the pin before the report.
+                open_handles: Some(0),
                 error: None,
             }
         );
