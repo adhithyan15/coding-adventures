@@ -13,6 +13,13 @@
 
 namespace {
 
+// The firmware writes `SystemCoreClock` itself, as 48 MHz
+// (`board_vm_uno_r4_firmware::uno_r4_core_clock`, #24262). That is only true
+// of this clock configuration.
+static_assert(BSP_CFG_CLOCK_SOURCE == BSP_CLOCKS_SOURCE_CLOCK_HOCO, "core clock is not HOCO");
+static_assert(BSP_CFG_HOCO_FREQUENCY == 4, "HOCO is not 48 MHz");
+static_assert(BSP_CFG_ICLK_DIV == BSP_CLOCKS_SYS_CLOCK_DIV_1, "ICLK is divided");
+
 constexpr uint8_t kPwmPins[] = {3, 5, 6, 9, 10, 11};
 constexpr uint8_t kAdcPins[] = {14, 15, 16, 17, 18, 19};
 constexpr uint8_t kDacPin = 14;

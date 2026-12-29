@@ -18,6 +18,7 @@ mod scripted_probe_stream;
 #[cfg(not(target_arch = "arm"))]
 pub mod serial_usb_artifact;
 pub mod serial_usb_server;
+pub mod uno_r4_core_clock;
 #[cfg(target_arch = "arm")]
 pub mod uno_r4_wifi_backend;
 #[cfg(target_arch = "arm")]

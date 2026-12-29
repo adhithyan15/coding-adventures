@@ -1637,6 +1637,14 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   (`bsp_clock_cfg.h`) is the high-speed on-chip oscillator (HOCO) at 48 MHz,
   undivided; that the bootloader, built from the same vendor package, leaves
   it so is **assumed, not checked**.
+  The linked SerialUSB image tells the vendor code that value (#24262): the
+  FSP keeps it in `SystemCoreClock`, which only `SystemInit` would fill, and
+  computes the ADC's stabilisation delay, PWM periods and SPI bit rates from
+  it, so at 0 none of them was right. `main` writes 48 MHz there before any
+  vendor call, and the C++ bridge refuses to compile for another clock
+  configuration. Writing the variable sets no clock. On a board, still to
+  check: PWM frequency, SPI bit rate, and ADC readings straight after open
+  against later ones.
 - One owner per pin is the runtime's rule (BVM22): GPIO, PWM and a bus cannot
   hold the same pin.
 - Each pin is driven through its own `PmnPFS` register

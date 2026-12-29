@@ -9,6 +9,8 @@ mod firmware {
     use board_vm_uno_r4_firmware::serial_usb_server::{
         serial_usb_endpoint, serve_serial_usb_available,
     };
+    #[cfg(board_vm_uno_r4_arduino_usb_link)]
+    use board_vm_uno_r4_firmware::uno_r4_core_clock::set_vendor_core_clock;
     #[cfg(not(board_vm_uno_r4_arduino_usb_link))]
     use board_vm_uno_r4_firmware::uno_r4_wifi_backend::UnoR4WifiLedBackend;
     #[cfg(board_vm_uno_r4_arduino_usb_link)]
@@ -20,6 +22,10 @@ mod firmware {
 
     #[cortex_m_rt::entry]
     fn main() -> ! {
+        // Before any call into the Arduino core or the FSP (#24262).
+        #[cfg(board_vm_uno_r4_arduino_usb_link)]
+        set_vendor_core_clock();
+
         let mut backend = UnoR4WifiLedBackend::new();
         let mut usb = UnoR4WifiSerialUsb::serial_usb();
         usb.begin();
