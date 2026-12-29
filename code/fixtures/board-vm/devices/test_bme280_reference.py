@@ -85,7 +85,8 @@ ERRORS = {
     "every calibration value at its maximum": "reading_out_of_range",
     "every calibration value at its minimum": "calibration",  # dig_P1 is 0
     "dig_P1 zero": "calibration",
-    "dig_P1 of one": "reading_out_of_range",
+    "dig_P1 of one, at room temperature": "reading_out_of_range",
+    "dig_P1 of one, warmer": "reading_out_of_range",
     "dig_T2 at maximum": "reading_out_of_range",
     "dig_P4 at maximum": "reading_out_of_range",
     "dig_P4 at minimum": "reading_out_of_range",
@@ -169,6 +170,15 @@ class Checks(unittest.TestCase):
                     self.assertTrue(refused)
                 else:
                     self.assertFalse(refused)
+
+    def test_a_zero_divisor_is_refused_before_the_division(self) -> None:
+        vector = by_name("dig_P1 of one, warmer")
+        cal = vector["calibration"]
+        t_fine = ref.fine_temperature(cal, vector["adc_t"])
+        with self.assertRaises(ref.DeviceError) as caught:
+            ref.pressure(cal, t_fine, vector["adc_p"])
+        self.assertEqual(caught.exception.kind, "reading_out_of_range")
+        self.assertIn("divisor is 0", str(caught.exception))
 
     def test_one_byte_short_of_blank_is_not_blank(self) -> None:
         cal = dict(by_name("blank calibration, every byte 0xFF")["calibration"])
