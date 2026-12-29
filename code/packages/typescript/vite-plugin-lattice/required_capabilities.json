@@ -2,6 +2,25 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/vite-plugin-lattice",
-  "capabilities": [],
-  "justification": "Pure computation. No filesystem, network, process, or environment access needed."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "vite-supplied-lattice-file",
+      "justification": "During hot module replacement, plugin.ts reads the one changed .lattice file whose path Vite passes to handleHotUpdate. It ignores every other suffix."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "caller-named-dist-directory",
+      "justification": "check-dist-cli.mjs lists the one build output directory named on its command line, which must be below the working directory with no '..' or symlink on the way."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-named-dist-directory",
+      "justification": "check-dist-cli.mjs reads the files of that same directory to prove the Lattice compiler is not in them."
+    }
+  ],
+  "justification": "The plugin reads the changed .lattice file Vite names; check-dist-cli lists and reads the one dist directory it is given. In a build, the plugin starts a Vite server inside the same process, with HMR and WebSocket off, so it does not listen; through it Vite loads the app's configuration and the compiler modules, and may write its own temporary files. Those Vite accesses are not listed here. The package's own code writes no files and starts no subprocess."
 }

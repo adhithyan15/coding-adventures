@@ -305,28 +305,19 @@ fn the_ratchet_fails_in_both_directions() {
     assert!(problems.is_empty() && skips.len() == 1);
 }
 
-/// Only what an unchecked access can do is #22958.  Any other way of failing
-/// to finish on an off-tape case stays visible.
+/// A return or crash in a checked native column is a new regression.
 #[test]
-fn control_only_a_return_or_a_signal_is_the_unchecked_tape() {
+fn native_bounds_regressions_stay_visible() {
     let case = corpus::load().into_iter().find(|c| c.id == "bounds-write-left").expect("case");
     for (column, run) in [("native", "native-run"), ("llvm", "llvm-run")] {
-        let class = |ending| {
+        let assert_unfiled = |ending| {
             let cell = ledger::judge(column, &case, &Observed::failed(ending), true);
-            (cell.class, cell.issues)
+            assert_eq!(cell.class, Class::Unfiled, "{column}");
+            assert!(cell.issues.is_empty(), "{column}");
         };
-        let crash = |stage, what: &str| Ending::Crash { stage, what: what.to_string() };
-        let filed = (Class::KnownDivergence, vec!["#22958"]);
-        assert_eq!(class(Ending::Returned), filed);
-        assert_eq!(class(crash(run, "signal 11")), filed);
-        for (stage, what) in [
-            (run, "timeout"),
-            (run, "spawn: No such file or directory"),
-            (run, "unrecognised failure"),
-            ("harness", "panic"),
-            ("harness", "timeout"),
-        ] {
-            assert_eq!(class(crash(stage, what)), (Class::Unfiled, vec![]), "{column} {stage}: {what}");
+        assert_unfiled(Ending::Returned);
+        for (stage, what) in [(run, "signal 11"), (run, "timeout"), ("harness", "panic")] {
+            assert_unfiled(Ending::Crash { stage, what: what.to_string() });
         }
     }
 }
