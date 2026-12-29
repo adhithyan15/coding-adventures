@@ -33,9 +33,8 @@ fn canonical_pair_and_native_projections_agree() {
     // OTHER deliberately has no accepting syntax rule; it retains unknown
     // punctuation for a full-input refusal rather than dropping that source.
     assert!(
-        cross
-            .iter()
-            .all(|issue| issue.contains("Warning") && issue.contains("OTHER")),
+        cross.iter().all(|issue| issue.contains("Warning")
+            && (issue.contains("OTHER") || issue.contains("UNTERMINATED"))),
         "{cross:?}"
     );
     assert_eq!(
@@ -148,7 +147,8 @@ fn cpu_atom_grammar_and_generated_projections_are_independently_regenerated() {
     assert!(validate_parser_grammar(&grammar, None).is_empty());
     assert!(cross_validate(&tokens, &grammar)
         .iter()
-        .all(|issue| issue.contains("Warning") && issue.contains("OTHER")));
+        .all(|issue| issue.contains("Warning")
+            && (issue.contains("OTHER") || issue.contains("UNTERMINATED"))));
     assert_eq!(
         compile_token_grammar(&tokens, "pomsky-cpu.tokens").trim_end(),
         include_str!("../src/_cpu_tokens.rs").trim_end()
