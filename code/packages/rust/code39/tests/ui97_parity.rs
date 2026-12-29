@@ -131,6 +131,24 @@ const CORPUS_ACCEPTS: usize = 79;
 /// The longest value the Rust layout accepts.
 const RUST_LONGEST: usize = 4096;
 
+/// A 64-bit FNV-1a digest of the whole fixture, with any `\r\n` read as `\n`.
+///
+/// The counts and the pinned case names above catch a case that is added,
+/// removed or renamed. They cannot catch a case whose *body* is swapped for
+/// another case's: the names, outcomes and counts all still match, and the
+/// input the old body tested silently drops out of the corpus. Pinning the
+/// bytes closes that.
+///
+/// FNV-1a is not a cryptographic hash, and it does not need to be. The fixture
+/// is a reviewed, committed file. The pin is here to make an *accidental* edit
+/// fail loudly, not to resist a forger. It is a few lines of std-only code,
+/// which keeps the crate free of a hashing dependency.
+///
+/// Update it only when the generator has been re-run, and review the fixture
+/// diff that came with it. `fixture_digest_hex` in the failure message prints
+/// the new value.
+const FIXTURE_FNV1A_64: u64 = 0xcf17_2bc5_c0cb_a5b0;
+
 const ALPHABET: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
 
 /// Why the fixture could not be read. A test reader is still a reader of a file:
@@ -384,17 +402,44 @@ fn fixture_path() -> PathBuf {
         .join("code39-parity.tsv")
 }
 
+/// The fixture's bytes, read with the size cap. One byte past the cap is
+/// enough for `parse` to know the file is too big.
+fn fixture_bytes() -> Result<Vec<u8>, FixtureError> {
+    let file = File::open(fixture_path()).map_err(|error| FixtureError::Io(error.kind()))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_FIXTURE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| FixtureError::Io(error.kind()))?;
+    Ok(bytes)
+}
+
 fn load() -> Corpus {
-    let read = || -> Result<Corpus, FixtureError> {
-        let file = File::open(fixture_path()).map_err(|error| FixtureError::Io(error.kind()))?;
-        let mut bytes = Vec::new();
-        // One byte past the cap is enough to know the file is too big.
-        file.take(MAX_FIXTURE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| FixtureError::Io(error.kind()))?;
-        parse(&bytes)
-    };
-    read().unwrap_or_else(|error| panic!("cannot read the parity corpus: {error:?}"))
+    fixture_bytes()
+        .and_then(|bytes| parse(&bytes))
+        .unwrap_or_else(|error| panic!("cannot read the parity corpus: {error:?}"))
+}
+
+/// FNV-1a, 64-bit, over `bytes` with each `\r\n` read as `\n`, so a checkout
+/// that turned line endings into CRLF still matches.
+///
+/// | step | value |
+/// |---|---|
+/// | start | `0xcbf2_9ce4_8422_2325` (the 64-bit offset basis) |
+/// | per byte | XOR the byte in, then multiply by `0x0000_0100_0000_01b3`, wrapping |
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        index += 1;
+        // A `\r` that is followed by `\n` is not part of the content.
+        if byte == b'\r' && bytes.get(index) == Some(&b'\n') {
+            continue;
+        }
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 /// The scene the new screen will draw: bars only, default sizes.
@@ -505,6 +550,29 @@ fn check_scene(case: &Case, accepted: &Accepted) -> Result<(), String> {
 }
 
 /// A gutted or half-generated corpus must not pass by having nothing to check.
+#[test]
+fn the_fixture_is_the_reviewed_one() {
+    let bytes = fixture_bytes().unwrap_or_else(|error| panic!("cannot read: {error:?}"));
+    let digest = fnv1a_64(&bytes);
+    assert_eq!(
+        digest, FIXTURE_FNV1A_64,
+        "the parity fixture changed: fixture_digest_hex = {digest:#018x}. \
+         Re-run the generator, review the fixture diff, then update the pin."
+    );
+}
+
+#[test]
+fn the_digest_reads_crlf_as_lf_and_sees_every_other_byte() {
+    // FNV-1a of the empty input is the offset basis.
+    assert_eq!(fnv1a_64(b""), 0xcbf2_9ce4_8422_2325);
+    // A published FNV-1a 64 test vector.
+    assert_eq!(fnv1a_64(b"a"), 0xaf63_dc4c_8601_ec8c);
+    assert_eq!(fnv1a_64(b"x\r\ny\n"), fnv1a_64(b"x\ny\n"));
+    // A lone `\r` is content, and so is a swap of two bytes.
+    assert_ne!(fnv1a_64(b"x\ry"), fnv1a_64(b"xy"));
+    assert_ne!(fnv1a_64(b"ab"), fnv1a_64(b"ba"));
+}
+
 #[test]
 fn the_corpus_covers_what_p1_names() {
     let corpus = load();
