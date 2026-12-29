@@ -11,7 +11,7 @@ import sys
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
 from urllib.parse import urlparse
 
 from . import board_vm_native as _native
@@ -911,6 +911,8 @@ class Session:
     ):
         self.next_request_id = next_request_id
         self.transport = transport
+        # Set by Connection.session: where to ask for the transport each time.
+        self._transport_source: Any = None
         self.timeout_ms = timeout_ms
         self.local_max_frame_payload = _validate_max_frame_payload(max_frame_payload)
         self.effective_payload_limit = self.local_max_frame_payload
@@ -1481,6 +1483,8 @@ class Session:
         return bytes(result["frame"])
 
     def _dispatch(self, command: str, frame: bytes) -> ProtocolResult:
+        if self._transport_source is not None:
+            self.transport = self._transport_source()
         enforce_limit = self._frame_limit_enabled()
         if enforce_limit and _outgoing_payload_length(frame) > self.effective_payload_limit:
             raise FrameTooLargeError(
@@ -1829,6 +1833,10 @@ class Connection:
         self.target = target
         self.port = None if port is None else str(port)
         self.transport = transport
+        # True only for a transport this connection built, which it must close.
+        # One passed in stays the caller's.
+        self._owns_transport = False
+        self._closed = False
         self.endpoint = None if endpoint is None else str(endpoint)
         self.connection_option = dict(connection_option or select_connection_option(target.board_id))
         self.runner = _default_runner if runner is None else runner
@@ -1872,9 +1880,49 @@ class Connection:
         return bool(self.connection_option.get("ota_update"))
 
     def session(self, **options: Any) -> Session:
-        options.setdefault("transport", self._active_transport())
+        """A session over this connection's transport.
+
+        Unless a ``transport=`` is given, the session asks the connection for it
+        at every exchange, so it follows a port that was closed for a flash, and
+        stops when the connection is closed.
+        """
+        follows = "transport" not in options
+        if follows:
+            options["transport"] = self._active_transport()
         options.setdefault("max_frame_payload", self.max_frame_payload)
-        return Session(**options)
+        session = Session(**options)
+        if follows:
+            session._transport_source = self._active_transport
+        return session
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        """Close what this connection opened.  Safe to call twice."""
+        self._closed = True
+        self._release_owned_transport()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def _release_owned_transport(self) -> None:
+        """Close and forget a transport this connection built, if it has one."""
+        if not self._owns_transport:
+            return
+        transport, self.transport = self.transport, None
+        self._owns_transport = False
+        close = getattr(transport, "close", None)
+        if close is not None:
+            close()
+
+    def _require_open(self) -> None:
+        if self._closed:
+            raise TransportError("this Board VM connection is closed")
 
     def smoke(
         self,
@@ -1891,6 +1939,7 @@ class Connection:
         )
 
     def flash(self) -> Any:
+        self._require_open()
         if self.connection_transport == "sim" or is_sim_endpoint(self.endpoint):
             raise ValueError("a simulated board cannot be flashed")
         if self.firmware_image is None:
@@ -1901,6 +1950,8 @@ class Connection:
                 f"{display_name} flashing is known in target metadata, but Python host flashing "
                 f"over {self.connection_transport} is not wired yet; choose via='serial'"
             )
+        # The upload tool needs the port to itself.
+        self._release_owned_transport()
         if self.family == "esp32":
             command = esp_upload_command(
                 self.board_id,
@@ -1924,9 +1975,11 @@ class Connection:
         raise ValueError(f"Python flash sugar does not support {self.board_id!r}")
 
     def _active_transport(self) -> Any:
+        self._require_open()
         if self.transport is not None:
             return self.transport
         if is_sim_endpoint(self.endpoint):
+            self._owns_transport = True
             self.transport = SimTransport(self.endpoint)
             return self.transport
         if self._tcp_endpoint_connection():
@@ -1936,6 +1989,7 @@ class Connection:
                     f"{display_name} requires a Board VM TCP endpoint; "
                     "pass endpoint='tcp://host:port' or choose via='serial'"
                 )
+            self._owns_transport = True
             self.transport = TcpTransport(
                 self.endpoint,
                 timeout_ms=self.timeout_ms,
@@ -1949,6 +2003,7 @@ class Connection:
                     f"{display_name} requires a Board VM Bluetooth endpoint; "
                     "pass endpoint=... or choose via='serial'"
                 )
+            self._owns_transport = True
             self.transport = BluetoothTransport(
                 self.endpoint,
                 timeout_ms=self.timeout_ms,
@@ -1958,6 +2013,7 @@ class Connection:
             return self.transport
         if self.serial_connection and self.port:
             # Opened by the first exchange, not here, as in the Ruby SDK.
+            self._owns_transport = True
             self.transport = self.serial_transport(self.port, timeout_ms=self.timeout_ms)
             return self.transport
         return None
@@ -1972,6 +2028,8 @@ class Connection:
         return _connection_uses_bluetooth_endpoint(self.connection_option)
 
     def rediscover_runtime_port(self) -> BoardDevice:
+        # A transport opened on the old path is of no use on the new one.
+        self._release_owned_transport()
         deadline = time.monotonic() + (self.pico_runtime_port_wait_ms / 1000)
         last_error: ValueError | None = None
         while True:
@@ -2758,7 +2816,7 @@ def connect(
     if flash:
         connection.flash()
     if smoke:
-        _require_smoke(connection, owns_transport=transport is None)
+        _require_smoke(connection)
     return connection
 
 
@@ -2791,25 +2849,25 @@ def _connect_sim(
         timeout_ms=timeout_ms,
         max_frame_payload=max_frame_payload,
     )
+    # Built here, so the connection's to close.
+    connection._owns_transport = True
     if smoke:
-        _require_smoke(connection, owns_transport=True)
+        _require_smoke(connection)
     return connection
 
 
-def _require_smoke(connection: Connection, *, owns_transport: bool) -> None:
+def _require_smoke(connection: Connection) -> None:
     """``connect(smoke=True)``: pass only if the board did every step.
 
     :meth:`Session.smoke` raises on anything else, a missing reply included.
 
-    The connection is not handed out on failure, so a transport ``connect``
-    opened itself is closed here; one the caller passed in is left alone.
+    The connection is not handed out on failure, so it is closed here, which
+    leaves alone a transport the caller passed in.
     """
     try:
         connection.smoke()
     except BaseException:
-        close = getattr(connection.transport, "close", None)
-        if owns_transport and close is not None:
-            close()
+        connection.close()
         raise
 
 

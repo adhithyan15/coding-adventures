@@ -273,6 +273,53 @@ module CodingAdventures
         assert_equal 1, transport.frames.length
       end
 
+      # Serial transports that are never opened: they note what happens.
+      def serial_ports(events)
+        lambda do |port:, **|
+          board = FakeTransactTransport.new
+          board.define_singleton_method(:close) { events << "close #{port}" }
+          events << "open #{port}"
+          board
+        end
+      end
+
+      def tool_runner(events)
+        runner = FakeRunner.new
+        lambda_runner = Object.new
+        lambda_runner.define_singleton_method(:call) do |argv, chdir: nil|
+          events << "tool"
+          runner.call(argv, chdir: chdir)
+        end
+        lambda_runner
+      end
+
+      def test_flash_closes_the_port_first_and_the_next_call_reopens_it
+        events = []
+        connection = BoardVM.connect(board: :uno_r4_wifi, port: "/dev/fake",
+          serial_transport: serial_ports(events), runner: tool_runner(events))
+        session = connection.session
+        session.hello
+        connection.flash!
+        session.hello
+        connection.close
+        connection.close
+
+        assert_equal ["open /dev/fake", "close /dev/fake", "tool", "open /dev/fake", "close /dev/fake"], events
+        assert_raises(SessionClosedError) { connection.flash! }
+      end
+
+      def test_flash_leaves_an_injected_transport_open
+        events = []
+        board = FakeTransactTransport.new
+        board.define_singleton_method(:close) { events << "close" }
+        connection = BoardVM.connect(board: :uno_r4_wifi, port: "/dev/fake",
+          transport: board, runner: tool_runner(events))
+        connection.session.hello
+        connection.flash!
+
+        assert_equal ["tool"], events
+      end
+
       def test_a_failed_upload_tool_is_not_a_flash
         failed = CommandResult.new(["board-vm"], nil, "New upload port: /dev/elsewhere", "no", 2)
         connection = BoardVM.connect(board: :uno_r4_wifi, port: "/dev/fake", runner: FakeRunner.new([failed]))

@@ -2069,10 +2069,9 @@ module CodingAdventures
         [Integer(high_ms) + Integer(low_ms) + 500, 250].max
       end
 
+      # Said by the native call that built the frame being dispatched.
       def current_request_id
-        # Ids are u16 and skip 0, so the one before 1 is 65535.
-        upcoming = native_session.next_request_id
-        (upcoming <= 1) ? 0xFFFF : upcoming - 1
+        native_session.last_request_id
       end
 
       def default_capabilities_timeout_ms

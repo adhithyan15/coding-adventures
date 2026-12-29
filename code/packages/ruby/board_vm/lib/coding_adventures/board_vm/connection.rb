@@ -57,13 +57,17 @@ module CodingAdventures
         pico_runtime_port_poll_ms: DEFAULT_PICO_RUNTIME_PORT_POLL_MS,
         bluetooth_backend_plan: nil,
         console_prefix: "",
-        settle_ms: SerialTransport::DEFAULT_SETTLE_MS
+        settle_ms: SerialTransport::DEFAULT_SETTLE_MS,
+        serial_transport: SerialTransport.method(:new)
       )
         @board = board
         @port = port
         @cargo_workspace = cargo_workspace
         @runner = runner
         @transport = transport
+        # False for a transport passed in, which stays the caller's.
+        @owns_transport = transport.nil?
+        @serial_transport = serial_transport
         @connection_option = connection_option
         @endpoint = endpoint
         @baud_rate = baud_rate
@@ -197,6 +201,8 @@ module CodingAdventures
       end
 
       def flash!
+        raise SessionClosedError, "Board VM connection is closed" if closed?
+
         if sim_connection?
           raise UnsupportedBoardError, "a simulated board cannot be flashed"
         end
@@ -206,6 +212,8 @@ module CodingAdventures
             "#{connection_display_name} flashing is known in target metadata, but Ruby host flashing over #{connection_transport} is not wired yet; choose via: :serial"
         end
 
+        # The upload tool needs the port to itself.
+        release_owned_transport
         case board
         when :uno_r4_wifi
           flash_uno_r4_wifi!
@@ -1066,7 +1074,19 @@ module CodingAdventures
         result
       end
 
+      # Close and forget a transport this connection built.  The next exchange
+      # opens one on whatever the port is by then.
+      def release_owned_transport
+        return unless @owns_transport
+
+        transport = @transport
+        @transport = nil
+        transport.close if transport.respond_to?(:close)
+      end
+
       def rediscover_pico_runtime_port!
+        # A transport opened on the old path is of no use on the new one.
+        release_owned_transport
         timeout_seconds = @pico_runtime_port_wait_ms.to_f / 1000.0
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout_seconds
         last_error = nil
@@ -1208,7 +1228,7 @@ module CodingAdventures
           raise TransportError, "USB/serial Board VM connection requires a serial port"
         end
 
-        @transport = SerialTransport.new(
+        @transport = @serial_transport.call(
           port: port,
           baud_rate: baud_rate,
           timeout_ms: timeout_ms,

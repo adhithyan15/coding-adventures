@@ -190,17 +190,121 @@ def test_a_failed_upload_tool_is_not_a_flash():
         connection.flash()
 
 
+class LoggedBoard(AnsweringBoard):
+    """An answering board that notes when its port is closed."""
+
+    def __init__(self, faults, port, events):
+        super().__init__(faults)
+        self.port, self.events, self.closes = port, events, 0
+
+    def close(self):
+        super().close()
+        self.closes += 1
+        self.events.append(f"close {self.port}")
+
+
+def _tool(events):
+    """A runner that notes that it ran, and succeeds."""
+
+    def run(command, *, cwd=None):
+        events.append("tool")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    return run
+
+
+def test_flash_closes_the_port_first_and_the_next_call_reopens_it():
+    ports = SerialPorts()
+    connection = connect(
+        "esp32",
+        port="/dev/never-opened",
+        serial_transport=ports,
+        runner=_tool(ports.events),
+        firmware_image="never-read.bin",
+    )
+    session = connection.session()
+    session.hello()
+    connection.flash()
+    check(ports.events == ["close /dev/never-opened", "tool"])
+    # A session made before the flash follows the connection to the new port.
+    session.hello()
+    check(len(ports.boards) == 2)
+    check(len(ports.boards[1].frames) == 1)
+
+
+def test_rediscovery_moves_the_connection_to_the_new_port():
+    ports = SerialPorts()
+    found = sdk.BoardDevice(
+        {"port": "/dev/never-new", "board_id": "raspberry-pi-pico", "kind": "runtime"}
+    )
+    connection = connect(
+        "raspberry-pi-pico",
+        port="/dev/never-old",
+        serial_transport=ports,
+        runner=_tool(ports.events),
+        firmware_image="never-read.uf2",
+        pico_uf2_mount="/never/mounted",
+        device_discovery=lambda: [found],
+        pico_runtime_port_wait_ms=0,
+    )
+    session = connection.session()
+    session.hello()
+    connection.flash()
+    session.hello()
+    check(ports.events == ["close /dev/never-old", "tool"])
+    check(ports.opened == ["/dev/never-old", "/dev/never-new"])
+
+
+def test_close_closes_the_port_once_and_stops_the_connection():
+    ports = SerialPorts()
+    with connect("esp32", port="/dev/never-opened", serial_transport=ports) as connection:
+        session = connection.session()
+        session.hello()
+    connection.close()
+    check(connection.closed)
+    check(ports.boards[0].closes == 1)
+    for call in (session.hello, connection.session, connection.flash):
+        with raises(TransportError, match="is closed"):
+            call()
+    check(len(ports.opened) == 1)
+
+
+def test_an_injected_transport_is_never_closed():
+    events = []
+    board = LoggedBoard(None, "injected", events)
+    with connect(
+        "esp32",
+        port="/dev/never-opened",
+        transport=board,
+        runner=_tool(events),
+        firmware_image="never-read.bin",
+    ) as connection:
+        connection.session().hello()
+        connection.flash()
+        connection.session().hello()
+    check(board.closes == 0)
+    check(events == ["tool"])
+
+
+def test_a_failed_smoke_leaves_an_injected_transport_open():
+    board = AnsweringBoard({0: "nothing"})
+    with raises(ProtocolError, match="no reply"):
+        connect("esp32", port="/dev/never-opened", transport=board, smoke=True)
+    check(not board.closed)
+
+
 class SerialPorts:
     """Stands where ``SerialTransport`` does, so that no real port is opened."""
 
-    def __init__(self, faults=None):
+    def __init__(self, faults=None, events=None):
         self.faults = faults
+        self.events = [] if events is None else events
         self.opened = []
         self.boards = []
 
     def __call__(self, port, *, timeout_ms):
         self.opened.append(port)
-        self.boards.append(AnsweringBoard(self.faults))
+        self.boards.append(LoggedBoard(self.faults, port, self.events))
         return self.boards[-1]
 
 
@@ -240,6 +344,27 @@ def test_the_request_id_wraps_past_zero():
     session.hello()
     session.hello()
     check([parse(wire)[1] for wire in board.frames] == [0xFFFF, 1])
+
+
+# The bytes the firmware's encoder sends for a stored program, which a Rust test
+# in board-vm-device holds to this file (#24275).
+# Found from the package, not from this file: the negative controls run a copy
+# of this file from a temporary directory.
+FIRMWARE_REPLIES = (
+    sdk.DEFAULT_RUST_WORKSPACE.parents[1] / "fixtures/board-vm/protocol/v1/store-program-reply.tsv"
+)
+
+
+def test_the_firmwares_store_program_reply_is_accepted():
+    rows = FIRMWARE_REPLIES.read_text(encoding="utf-8").splitlines()
+    [row] = [line for line in rows if line.startswith("STORE_PROGRAM_OK_V1\t")]
+    reply = bytes.fromhex(row.split("\t")[-1])
+    session = Session(transport=AnsweringBoard({0: lambda _id: reply}))
+
+    result = session.store_program(program_id=1, slot=2)
+
+    check(result.decoded_response["message_type"] == "store_program")
+    check(result.decoded_response["request_id"] == 1)
 
 
 class EchoingLine:

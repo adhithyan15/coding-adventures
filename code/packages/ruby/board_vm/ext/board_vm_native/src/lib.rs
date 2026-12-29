@@ -13,17 +13,17 @@ use board_vm_host::{
     LedMatrixFrameProgram, PwmWriteProgram, RtcNowProgram, RtcSetProgram, SpiOpenProgram,
     SpiReadProgram, SpiTransferProgram, SpiWriteProgram, StorageReadProgram, StorageSizeProgram,
     StorageWriteProgram, TimeNowProgram, TimeSleepMsProgram, UartOpenProgram, UartReadProgram,
-    UartWriteProgram,
-    WatchdogConfigureProgram, WatchdogKickProgram, ADC_READ_MODULE_LEN, BLINK_MODULE_LEN,
-    CAN_OPEN_MODULE_LEN, CAN_READ_MODULE_LEN, CAN_WRITE_MODULE_LEN, DAC_WRITE_U12_MODULE_LEN,
-    GPIO_HANDLE_CLOSE_MODULE_LEN, GPIO_HANDLE_READ_MODULE_LEN, GPIO_HANDLE_WRITE_MODULE_LEN,
-    GPIO_OPEN_MODULE_LEN, GPIO_READ_MODULE_LEN, GPIO_WRITE_MODULE_LEN, I2C_OPEN_MODULE_LEN,
-    I2C_READ_MODULE_LEN, I2C_READ_U8_MODULE_LEN, I2C_TRANSFER_MAX_MODULE_LEN,
-    I2C_WRITE_MAX_MODULE_LEN, I2C_WRITE_U8_MODULE_LEN, LED_MATRIX_FRAME_MODULE_LEN,
-    PWM_WRITE_MODULE_LEN, RTC_NOW_MODULE_LEN, RTC_SET_MODULE_LEN, SPI_OPEN_MODULE_LEN,
-    SPI_READ_MODULE_LEN, SPI_TRANSFER_MAX_MODULE_LEN, SPI_WRITE_MAX_MODULE_LEN,
-    STORAGE_READ_MODULE_LEN, STORAGE_SIZE_MODULE_LEN, STORAGE_WRITE_MAX_MODULE_LEN, TIME_NOW_MODULE_LEN,
-    TIME_SLEEP_MS_MODULE_LEN, UART_OPEN_MODULE_LEN, UART_READ_MODULE_LEN, UART_WRITE_MODULE_LEN,
+    UartWriteProgram, WatchdogConfigureProgram, WatchdogKickProgram, ADC_READ_MODULE_LEN,
+    BLINK_MODULE_LEN, CAN_OPEN_MODULE_LEN, CAN_READ_MODULE_LEN, CAN_WRITE_MODULE_LEN,
+    DAC_WRITE_U12_MODULE_LEN, GPIO_HANDLE_CLOSE_MODULE_LEN, GPIO_HANDLE_READ_MODULE_LEN,
+    GPIO_HANDLE_WRITE_MODULE_LEN, GPIO_OPEN_MODULE_LEN, GPIO_READ_MODULE_LEN,
+    GPIO_WRITE_MODULE_LEN, I2C_OPEN_MODULE_LEN, I2C_READ_MODULE_LEN, I2C_READ_U8_MODULE_LEN,
+    I2C_TRANSFER_MAX_MODULE_LEN, I2C_WRITE_MAX_MODULE_LEN, I2C_WRITE_U8_MODULE_LEN,
+    LED_MATRIX_FRAME_MODULE_LEN, PWM_WRITE_MODULE_LEN, RTC_NOW_MODULE_LEN, RTC_SET_MODULE_LEN,
+    SPI_OPEN_MODULE_LEN, SPI_READ_MODULE_LEN, SPI_TRANSFER_MAX_MODULE_LEN,
+    SPI_WRITE_MAX_MODULE_LEN, STORAGE_READ_MODULE_LEN, STORAGE_SIZE_MODULE_LEN,
+    STORAGE_WRITE_MAX_MODULE_LEN, TIME_NOW_MODULE_LEN, TIME_SLEEP_MS_MODULE_LEN,
+    UART_OPEN_MODULE_LEN, UART_READ_MODULE_LEN, UART_WRITE_MODULE_LEN,
     WATCHDOG_CONFIGURE_MODULE_LEN, WATCHDOG_KICK_MODULE_LEN,
 };
 use board_vm_language_core::{
@@ -40,12 +40,12 @@ use board_vm_language_core::{
     build_rtc_set_module, build_run_background_wire_frame, build_run_wire_frame,
     build_spi_open_module, build_spi_read_module, build_spi_transfer_module,
     build_spi_write_module, build_stop_wire_frame, build_storage_read_module,
-    build_storage_size_module, build_storage_write_module, build_store_program_wire_frame, build_time_now_module,
-    build_time_sleep_ms_module, build_uart_open_module, build_uart_read_module,
-    build_uart_write_module, build_watchdog_configure_module, build_watchdog_kick_module,
-    capability_board_metadata, capability_bytecode_callable, capability_flag_names,
-    capability_protocol_feature, connection_transport_name, decode_wire_response,
-    detect_target as core_detect_target,
+    build_storage_size_module, build_storage_write_module, build_store_program_wire_frame,
+    build_time_now_module, build_time_sleep_ms_module, build_uart_open_module,
+    build_uart_read_module, build_uart_write_module, build_watchdog_configure_module,
+    build_watchdog_kick_module, capability_board_metadata, capability_bytecode_callable,
+    capability_flag_names, capability_protocol_feature, connection_transport_name,
+    decode_wire_response, detect_target as core_detect_target,
     discover_bluetooth_devices as core_discover_bluetooth_devices,
     discover_devices as core_discover_devices, discover_devices_from_paths,
     discover_pico_bootsel_mounts as core_discover_pico_bootsel_mounts,
@@ -53,7 +53,7 @@ use board_vm_language_core::{
     host_endpoint_transport_name, known_targets, network_protocol_name, onboard_led_kind,
     parse_bluetooth_endpoint as core_parse_bluetooth_endpoint, pico_uf2_upload_options_for_target,
     program_format_name, raw_module_len, run_status_name, wireless_transport_name,
-    BoardVmLanguageSession, DecodedLanguageResponse, DecodedLanguageResponseBody,
+    BoardVmLanguageSession, BuiltWireFrame, DecodedLanguageResponse, DecodedLanguageResponseBody,
     LanguageBluetoothBackendOpenPlan, LanguageBluetoothDiscoveredDevice, LanguageBluetoothEndpoint,
     LanguageBluetoothEndpointCandidate, LanguageConnectionOption, LanguageCoreError,
     LanguageDigitalPin, LanguageEspUploadOptions, LanguageHostDevice, LanguageI2cBus,
@@ -64,6 +64,8 @@ use ruby_bridge::VALUE;
 
 struct RubyBoardVmSession {
     inner: BoardVmLanguageSession,
+    // The id of the request most recently built, which its reply must repeat.
+    last_request_id: u16,
 }
 
 unsafe extern "C" fn session_alloc(klass: VALUE) -> VALUE {
@@ -71,6 +73,7 @@ unsafe extern "C" fn session_alloc(klass: VALUE) -> VALUE {
         klass,
         RubyBoardVmSession {
             inner: BoardVmLanguageSession::new(),
+            last_request_id: 0,
         },
     )
 }
@@ -82,6 +85,11 @@ extern "C" fn session_initialize(self_val: VALUE) -> VALUE {
 extern "C" fn session_next_request_id(self_val: VALUE) -> VALUE {
     let session = unsafe { ruby_bridge::unwrap_data::<RubyBoardVmSession>(self_val) };
     ruby_bridge::usize_to_rb(session.inner.next_request_id() as usize)
+}
+
+extern "C" fn session_last_request_id(self_val: VALUE) -> VALUE {
+    let session = unsafe { ruby_bridge::unwrap_data::<RubyBoardVmSession>(self_val) };
+    ruby_bridge::usize_to_rb(session.last_request_id as usize)
 }
 
 extern "C" fn session_hello_wire(
@@ -97,7 +105,7 @@ extern "C" fn session_hello_wire(
         let mut wire = vec![0; host_name.len().saturating_add(64).max(128)];
         let written =
             build_hello_wire_frame(&mut session.inner, &host_name, host_nonce, &mut wire)?;
-        Ok(bytes_result(&wire, written.len))
+        Ok(sent_result(session, &wire, written))
     })
 }
 
@@ -105,7 +113,7 @@ extern "C" fn session_caps_query_wire(self_val: VALUE) -> VALUE {
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_caps_query_wire_frame(&mut session.inner, &mut wire)?;
-        Ok(bytes_result(&wire, written.len))
+        Ok(sent_result(session, &wire, written))
     })
 }
 
@@ -625,7 +633,7 @@ extern "C" fn session_program_begin_wire(
         let mut wire = [0u8; 96];
         let written =
             build_program_begin_wire_frame(&mut session.inner, program_id, &module, &mut wire)?;
-        Ok(bytes_result(&wire, written.len))
+        Ok(sent_result(session, &wire, written))
     })
 }
 
@@ -649,7 +657,7 @@ extern "C" fn session_program_chunk_wire(
             &chunk,
             &mut wire,
         )?;
-        Ok(bytes_result(&wire, written.len))
+        Ok(sent_result(session, &wire, written))
     })
 }
 
@@ -659,7 +667,7 @@ extern "C" fn session_program_end_wire(self_val: VALUE, program_id_val: VALUE) -
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_program_end_wire_frame(&mut session.inner, program_id, &mut wire)?;
-        Ok(bytes_result(&wire, written.len))
+        Ok(sent_result(session, &wire, written))
     })
 }
 
@@ -682,7 +690,7 @@ extern "C" fn session_store_program_wire(
             boot_policy,
             &mut wire,
         )?;
-        Ok(bytes_result(&wire, written.len))
+        Ok(sent_result(session, &wire, written))
     })
 }
 
@@ -702,7 +710,7 @@ extern "C" fn session_run_background_wire(
             instruction_budget,
             &mut wire,
         )?;
-        Ok(bytes_result(&wire, written.len))
+        Ok(sent_result(session, &wire, written))
     })
 }
 
@@ -728,7 +736,7 @@ extern "C" fn session_run_wire(
             time_budget_ms,
             &mut wire,
         )?;
-        Ok(bytes_result(&wire, written.len))
+        Ok(sent_result(session, &wire, written))
     })
 }
 
@@ -736,7 +744,7 @@ extern "C" fn session_stop_wire(self_val: VALUE) -> VALUE {
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_stop_wire_frame(&mut session.inner, &mut wire)?;
-        Ok(bytes_result(&wire, written.len))
+        Ok(sent_result(session, &wire, written))
     })
 }
 
@@ -771,7 +779,7 @@ extern "C" fn session_blink_upload_run_frames(
             &module,
             &mut begin_wire,
         )?;
-        ruby_bridge::array_push(frames, bytes_result(&begin_wire, begin.len));
+        ruby_bridge::array_push(frames, sent_result(session, &begin_wire, begin));
 
         let mut chunk_wire = vec![0; module.len().saturating_add(64).max(128)];
         let chunk = build_program_chunk_wire_frame(
@@ -781,11 +789,11 @@ extern "C" fn session_blink_upload_run_frames(
             &module,
             &mut chunk_wire,
         )?;
-        ruby_bridge::array_push(frames, bytes_result(&chunk_wire, chunk.len));
+        ruby_bridge::array_push(frames, sent_result(session, &chunk_wire, chunk));
 
         let mut end_wire = [0u8; 64];
         let end = build_program_end_wire_frame(&mut session.inner, program_id, &mut end_wire)?;
-        ruby_bridge::array_push(frames, bytes_result(&end_wire, end.len));
+        ruby_bridge::array_push(frames, sent_result(session, &end_wire, end));
 
         let mut run_wire = [0u8; 96];
         let run = build_run_background_wire_frame(
@@ -794,7 +802,7 @@ extern "C" fn session_blink_upload_run_frames(
             instruction_budget,
             &mut run_wire,
         )?;
-        ruby_bridge::array_push(frames, bytes_result(&run_wire, run.len));
+        ruby_bridge::array_push(frames, sent_result(session, &run_wire, run));
 
         Ok(frames)
     })
@@ -909,6 +917,11 @@ fn with_session_mut(
         Ok(value) => value,
         Err(error) => raise_core_error("BoardVM::Native::Session", error),
     }
+}
+
+fn sent_result(session: &mut RubyBoardVmSession, buffer: &[u8], written: BuiltWireFrame) -> VALUE {
+    session.last_request_id = written.request_id;
+    bytes_result(buffer, written.len)
 }
 
 fn bytes_result(buffer: &[u8], len: usize) -> VALUE {
@@ -2415,6 +2428,12 @@ pub extern "C" fn Init_board_vm_native() {
         session_class,
         "next_request_id",
         session_next_request_id as *const c_void,
+        0,
+    );
+    ruby_bridge::define_method_raw(
+        session_class,
+        "last_request_id",
+        session_last_request_id as *const c_void,
         0,
     );
     ruby_bridge::define_method_raw(
