@@ -2,11 +2,9 @@ REM # build-tool: deps=elixir/test_bootstrap,rust/board-vm-arduino,rust/board-vm
 REM # Windows: the same steps as BUILD, in cmd syntax (each line runs as its own cmd /C).
 REM # The NIF DLL has no enif_* imports: erl-nif-bridge calls through the callback
 REM # table the BEAM passes to nif_init. :erlang.load_nif appends ".dll" itself.
-cd native\board_vm_native && cargo build --release --locked --features panic-probe
-if not exist priv mkdir priv
-copy /Y native\board_vm_native\target\release\board_vm_native.dll priv\board_vm_native.dll
-mix deps.get --quiet && mix format --check-formatted && mix test --cover
-elixir check_release.exs probes priv\board_vm_native.dll
+REM # The probe-enabled library must not outlive the tests, passing or not, so
+REM # the build, the tests and the deletion are one line.
+(cargo build --manifest-path native\board_vm_native\Cargo.toml --release --locked --features panic-probe && cargo test --manifest-path native\board_vm_native\Cargo.toml --release --locked --features panic-probe && (if not exist priv mkdir priv) && copy /Y native\board_vm_native\target\release\board_vm_native.dll priv\board_vm_native.dll && mix deps.get --quiet && mix format --check-formatted && mix test --cover && elixir check_release.exs probes priv\board_vm_native.dll) && ((if exist priv\board_vm_native.dll del /q priv\board_vm_native.dll) & (if exist native\board_vm_native\target\release\board_vm_native.dll del /q native\board_vm_native\target\release\board_vm_native.dll)) || (((if exist priv\board_vm_native.dll del /q priv\board_vm_native.dll) & (if exist native\board_vm_native\target\release\board_vm_native.dll del /q native\board_vm_native\target\release\board_vm_native.dll)) & exit /b 1)
 cd native\board_vm_native && cargo build --release --locked
 copy /Y native\board_vm_native\target\release\board_vm_native.dll priv\board_vm_native.dll
 elixir check_release.exs release priv\board_vm_native.dll

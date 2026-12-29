@@ -387,10 +387,12 @@ limit without knowing the payload layout.
    panic returns `{:error, :native_panic}` and the BEAM carries on. A
    virtual board that panicked while locked answers `{:error,
    :sim_poisoned}` from then on; other boards are unaffected. A serial port
-   whose NIF panicked is closed. The deliberate-panic NIFs the tests use exist
+   whose NIF panicked is closed, its unsent output discarded so that the
+   close cannot wait for the tty to drain. The deliberate-panic NIFs the tests use exist
    only in a test build (the `panic-probe` cargo feature): build with
    `cargo build --release --locked --features panic-probe` before `mix test`.
-   `BUILD` then rebuilds without it and `check_release.exs` confirms that.
+   `BUILD` deletes that library when the tests end, passing or not, then
+   rebuilds without the feature and `check_release.exs` confirms that.
 3. **Long calls run on dirty schedulers.** Assembling, validating,
    decoding modules and replies (a peer chooses the reply), building
    requests (a `PROGRAM_BEGIN` checksums the whole module), and every call

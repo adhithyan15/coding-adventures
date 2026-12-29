@@ -118,22 +118,31 @@ impl SerialResource {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Release the port. Unsent output is discarded first: closing a tty
-    /// otherwise waits for it to drain, which a board that has stopped
-    /// reading can stretch into many seconds.
+    /// Release the port, discarding unsent output first. A panic on the way
+    /// still closes it, and the same way.
     fn close(&self) {
-        if let Some(port) = self.lock().take() {
-            // The port is already out of the resource: a panic from here on
-            // drops it, which closes it.
-            probe::trip("serial_close");
-            let _ = port.clear(ClearBuffer::Output);
-        }
+        closing_on_panic(&mut self.lock(), |slot| {
+            if slot.is_some() {
+                probe::trip("serial_close");
+            }
+            if let Some(port) = slot.take() {
+                discard_and_close(port);
+            }
+        });
     }
 }
 
-/// Run `work` on an open port's slot, closing the port if it panics. The
-/// caller holds the lock, so no other process sees the port in between. The
-/// panic carries on to the net, which answers `{:error, :native_panic}`.
+/// Throw away unsent output, then close. Closing a tty otherwise waits for
+/// the output to drain, which a board that has stopped reading can stretch
+/// into many seconds, on a scheduler thread.
+fn discard_and_close(port: Box<dyn SerialPort>) {
+    let _ = port.clear(ClearBuffer::Output);
+}
+
+/// Run `work` on an open port's slot, closing the port if it panics: its
+/// unsent output is discarded, as for any close that cannot wait. The caller
+/// holds the lock, so no other process sees the port in between. The panic
+/// carries on to the net, which answers `{:error, :native_panic}`.
 fn closing_on_panic<R>(
     slot: &mut Option<Box<dyn SerialPort>>,
     work: impl FnOnce(&mut Option<Box<dyn SerialPort>>) -> R,
@@ -141,9 +150,12 @@ fn closing_on_panic<R>(
     match catch_unwind(AssertUnwindSafe(|| work(slot))) {
         Ok(result) => result,
         Err(panic) => {
-            // Closing a half-changed port may panic too; the first one is
-            // what is reported.
-            let _ = catch_unwind(AssertUnwindSafe(|| drop(slot.take())));
+            // Closing a half-changed port may panic too (it is then dropped
+            // while unwinding, so still closed); the first panic is what is
+            // reported.
+            if let Some(port) = slot.take() {
+                let _ = catch_unwind(AssertUnwindSafe(|| discard_and_close(port)));
+            }
             resume_unwind(panic)
         }
     }
@@ -158,14 +170,18 @@ pub mod probe {
     /// Make the next [`trip`] of `entry` panic.
     #[cfg(feature = "panic-probe")]
     pub fn arm(entry: &[u8]) {
-        *ARMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = entry.to_vec();
+        *ARMED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = entry.to_vec();
     }
 
     #[inline]
     pub fn trip(entry: &str) {
         #[cfg(feature = "panic-probe")]
         {
-            let mut armed = ARMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut armed = ARMED
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             if armed.as_slice() == entry.as_bytes() {
                 armed.clear();
                 drop(armed);
@@ -234,7 +250,8 @@ pub unsafe fn serial_open(
     let config = SerialConfig::new(path).baud_rate(baud).dtr_on_open(true);
     Ok(match open_port(&config) {
         Ok(port) => {
-            // A panic here drops the port, which closes it.
+            // A panic here drops the port, which closes it. Nothing has
+            // been written to it, so there is no output to wait for.
             probe::trip("serial_open");
             ok(
                 env,
@@ -389,4 +406,208 @@ pub unsafe fn serial_close(
 ) -> TermResult<ERL_NIF_TERM> {
     serial_arg(env, argv[0], rtype)?.close();
     Ok(make_atom(env, "ok"))
+}
+
+#[cfg(test)]
+mod tests {
+    //! The closes that must not wait, on a port that only takes notes.
+
+    use super::*;
+    use board_vm_serial::{DataBits, FlowControl, Parity};
+    use serialport::StopBits;
+    use std::io;
+    use std::sync::Arc;
+
+    type Log = Arc<Mutex<Vec<String>>>;
+
+    struct FakePort {
+        log: Log,
+        clear_panics: bool,
+    }
+
+    impl Drop for FakePort {
+        fn drop(&mut self) {
+            self.log.lock().unwrap().push("closed".to_owned());
+        }
+    }
+
+    impl Read for FakePort {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Ok(0)
+        }
+    }
+
+    impl Write for FakePort {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            Ok(bytes.len())
+        }
+        /// A real tty's flush waits for the output to drain.
+        fn flush(&mut self) -> io::Result<()> {
+            self.log.lock().unwrap().push("waited".to_owned());
+            Ok(())
+        }
+    }
+
+    impl SerialPort for FakePort {
+        fn clear(&self, buffer: ClearBuffer) -> serialport::Result<()> {
+            self.log.lock().unwrap().push(format!("cleared {buffer:?}"));
+            assert!(!self.clear_panics, "clear fails");
+            Ok(())
+        }
+        fn name(&self) -> Option<String> {
+            None
+        }
+        fn baud_rate(&self) -> serialport::Result<u32> {
+            Ok(0)
+        }
+        fn data_bits(&self) -> serialport::Result<DataBits> {
+            Ok(DataBits::Eight)
+        }
+        fn flow_control(&self) -> serialport::Result<FlowControl> {
+            Ok(FlowControl::None)
+        }
+        fn parity(&self) -> serialport::Result<Parity> {
+            Ok(Parity::None)
+        }
+        fn stop_bits(&self) -> serialport::Result<StopBits> {
+            Ok(StopBits::One)
+        }
+        fn timeout(&self) -> Duration {
+            Duration::ZERO
+        }
+        fn set_baud_rate(&mut self, _: u32) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_data_bits(&mut self, _: DataBits) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_flow_control(&mut self, _: FlowControl) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_parity(&mut self, _: Parity) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_stop_bits(&mut self, _: StopBits) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_timeout(&mut self, _: Duration) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn write_request_to_send(&mut self, _: bool) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn write_data_terminal_ready(&mut self, _: bool) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn read_clear_to_send(&mut self) -> serialport::Result<bool> {
+            Ok(true)
+        }
+        fn read_data_set_ready(&mut self) -> serialport::Result<bool> {
+            Ok(true)
+        }
+        fn read_ring_indicator(&mut self) -> serialport::Result<bool> {
+            Ok(false)
+        }
+        fn read_carrier_detect(&mut self) -> serialport::Result<bool> {
+            Ok(false)
+        }
+        fn bytes_to_read(&self) -> serialport::Result<u32> {
+            Ok(0)
+        }
+        fn bytes_to_write(&self) -> serialport::Result<u32> {
+            Ok(1)
+        }
+        fn try_clone(&self) -> serialport::Result<Box<dyn SerialPort>> {
+            Err(serialport::Error::new(
+                serialport::ErrorKind::Unknown,
+                "no clone",
+            ))
+        }
+        fn set_break(&self) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn clear_break(&self) -> serialport::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// `probe` is one global, and every `close` trips it: the tests that
+    /// close a resource take turns.
+    static CLOSING: Mutex<()> = Mutex::new(());
+
+    fn fake(clear_panics: bool) -> (Box<dyn SerialPort>, Log) {
+        let log = Log::default();
+        let port = FakePort {
+            log: Arc::clone(&log),
+            clear_panics,
+        };
+        (Box::new(port), log)
+    }
+
+    fn panic_text(panic: Box<dyn std::any::Any + Send>) -> &'static str {
+        panic
+            .downcast_ref::<&str>()
+            .copied()
+            .unwrap_or("another panic")
+    }
+
+    #[test]
+    fn a_panic_path_close_discards_output_before_the_port_goes() {
+        let (port, log) = fake(false);
+        let mut slot = Some(port);
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            closing_on_panic(&mut slot, |_| -> () { panic!("the work fails") })
+        }));
+        assert_eq!(panic_text(outcome.unwrap_err()), "the work fails");
+        assert!(slot.is_none());
+        assert_eq!(*log.lock().unwrap(), ["cleared Output", "closed"]);
+    }
+
+    #[test]
+    fn a_clear_that_panics_still_closes_and_the_first_panic_is_reported() {
+        let (port, log) = fake(true);
+        let mut slot = Some(port);
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            closing_on_panic(&mut slot, |_| -> () { panic!("the work fails") })
+        }));
+        assert_eq!(panic_text(outcome.unwrap_err()), "the work fails");
+        assert!(slot.is_none());
+        assert_eq!(*log.lock().unwrap(), ["cleared Output", "closed"]);
+    }
+
+    #[test]
+    fn work_that_succeeds_keeps_the_port() {
+        let (port, log) = fake(false);
+        let mut slot = Some(port);
+        assert_eq!(closing_on_panic(&mut slot, |_| 7), 7);
+        assert!(slot.is_some());
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn close_discards_output_and_may_be_called_twice() {
+        let _turn = CLOSING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (port, log) = fake(false);
+        let resource = SerialResource(Mutex::new(Some(port)));
+        resource.close();
+        resource.close();
+        assert_eq!(*log.lock().unwrap(), ["cleared Output", "closed"]);
+    }
+
+    #[cfg(feature = "panic-probe")]
+    #[test]
+    fn a_close_that_panics_discards_output_and_closes_all_the_same() {
+        let _turn = CLOSING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (port, log) = fake(false);
+        let resource = SerialResource(Mutex::new(Some(port)));
+        probe::arm(b"serial_close");
+        let outcome = catch_unwind(AssertUnwindSafe(|| resource.close()));
+        assert!(outcome.is_err());
+        assert!(resource.lock().is_none());
+        assert_eq!(*log.lock().unwrap(), ["cleared Output", "closed"]);
+    }
 }

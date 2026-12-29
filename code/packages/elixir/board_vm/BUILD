@@ -8,10 +8,10 @@
 # The tests need deliberate panics, behind the panic-probe feature. So: build
 # with it, test, then build again without it, so that the library left in
 # priv/ is the release one, and show that it is.
-cd native/board_vm_native && cargo build --release --locked --features panic-probe
-mkdir -p priv && { cp native/board_vm_native/target/release/libboard_vm_native.dylib priv/board_vm_native.so 2>/dev/null || cp native/board_vm_native/target/release/libboard_vm_native.so priv/board_vm_native.so; }
-mix deps.get --quiet && mix format --check-formatted && mix test --cover
-elixir check_release.exs probes priv/board_vm_native.so
+#
+# The probe-enabled library must not outlive the tests, passing or not: a
+# trap deletes it. (Each line is its own shell, so it is all one line.)
+trap 'rm -f priv/board_vm_native.so native/board_vm_native/target/release/libboard_vm_native.so native/board_vm_native/target/release/libboard_vm_native.dylib' EXIT; trap 'exit 130' INT TERM; (cd native/board_vm_native && cargo build --release --locked --features panic-probe) && (cd native/board_vm_native && cargo test --release --locked --features panic-probe) && mkdir -p priv && { cp native/board_vm_native/target/release/libboard_vm_native.dylib priv/board_vm_native.so 2>/dev/null || cp native/board_vm_native/target/release/libboard_vm_native.so priv/board_vm_native.so; } && mix deps.get --quiet && mix format --check-formatted && mix test --cover && elixir check_release.exs probes priv/board_vm_native.so
 cd native/board_vm_native && cargo build --release --locked
 { cp native/board_vm_native/target/release/libboard_vm_native.dylib priv/board_vm_native.so 2>/dev/null || cp native/board_vm_native/target/release/libboard_vm_native.so priv/board_vm_native.so; }
 elixir check_release.exs release priv/board_vm_native.so
