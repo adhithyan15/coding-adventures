@@ -3,3 +3,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_shortest_path_weig
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_vertex_connectivity.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_edge_connectivity.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_biconnected_components.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_bridges.ps1

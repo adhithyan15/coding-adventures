@@ -22,6 +22,7 @@ graph algorithms.
   separate `vertex_connectivity.hpp` and `edge_connectivity.hpp` headers add
   global unit-vertex and unit-edge cut queries. The standalone
   `biconnected_components.hpp` header adds vertex-biconnected edge blocks.
+  The standalone `bridges.hpp` header adds an iterative bridge query.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -34,6 +35,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "vertex_connectivity.hpp"
 #include "edge_connectivity.hpp"
 #include "biconnected_components.hpp"
+#include "bridges.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -46,6 +48,7 @@ auto forest = g::minimum_spanning_forest(gr);
 auto vertex_cut = g::vertex_connectivity(gr);
 auto edge_cut = g::edge_connectivity(gr);
 auto blocks = g::biconnected_components(gr);
+auto cut_edges = g::bridges(gr);
 // forest.edges, forest.components, forest.total_weight
 ```
 
@@ -81,6 +84,14 @@ representable. The iterative low-link traversal avoids recursion depth limits.
 Its frame and edge-stack traversal uses O(V+E) time and auxiliary storage
 after edge indexing; sorting edges, adjacency rows, and returned blocks adds
 ordering costs.
+
+`bridges(gr)` returns sorted canonical endpoint pairs for edges whose removal
+increases the connected-component count. It visits disconnected components,
+ignores loops and weights, and has no parallel-edge case in this Graph API.
+Its explicit low-link frames avoid recursive stack depth on long paths.
+Ordered discovery/low-link maps give an adjacency-list bound of
+O((V+E) log V); matrix neighbor scans give O(V² log V) worst-case time.
+Auxiliary traversal storage is O(V+E).
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest

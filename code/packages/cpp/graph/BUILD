@@ -19,3 +19,7 @@ sh tools/run_biconnected_components.sh
 sh tools/public_biconnected_consumer.sh
 sh tools/negative_biconnected_controls.sh
 sh tools/fuzz_biconnected_gcc.sh
+sh tools/run_bridges.sh
+sh tools/public_bridges_consumer.sh
+sh tools/negative_bridges_controls.sh
+sh tools/fuzz_bridges_gcc.sh

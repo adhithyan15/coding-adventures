@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Add standalone iterative `bridges(const Graph&)` returning sorted canonical
+  endpoints whose removal increases the connected-component count.
+
 - Add standalone `biconnected_components(const Graph&)` returning sorted
   vertex-biconnected edge blocks, including bridge and singleton blocks.
 
