@@ -189,6 +189,20 @@ class PublicApiTests(unittest.TestCase):
             [(step, bits.to_bytes(1, "little")) for step, bits in expected],
         )
 
+    def test_encode_into_releases_caller_buffer_after_caught_size_error(self) -> None:
+        run_id, probe_id = b"r" * 16, b"p" * 16
+        ring = neural_probe_trace.ProbeRing(140, 3, run_id, probe_id)
+        expected = reference_encode(140, 3, run_id, probe_id, [])
+        caller_buffer = bytearray(len(expected) + 1)
+
+        with self.assertRaisesRegex(ValueError, "buffer must be writable") as caught:
+            ring.encode_into(caller_buffer)
+
+        # Keep `caught` alive while resizing: its exception retains the traceback.
+        del caller_buffer[-1:]
+        self.assertEqual(ring.encode_into(caller_buffer), len(expected))
+        self.assertEqual(bytes(caller_buffer), expected)
+
 
 class DecodeBudgetCeilingTests(unittest.TestCase):
     def test_reader_ceiling_checks_declared_budget_independent_of_wire_size(
