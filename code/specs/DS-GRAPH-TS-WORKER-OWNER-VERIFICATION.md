@@ -8,8 +8,8 @@ This opt-in Node prototype starts at `origin/main`
 `4f1389a62de92394f2397c25d338b6eafee0d9dc`, and package manifest blob
 `bf720fffe056539bce490e10b5ea40fe78aa80a9`. The separately reviewed
 [DT00H](DT00H-typescript-graph-worker-owner.md) spec-first commit is
-`65b2bd7071edc54d870bfa9bbc5171579502b9b5`. The reviewed byte-exact
-changelog migration is `6bc4680f3719260bbcfd0fb07eb2a23d258aba3e`;
+`4c35925f511992773317faf3d3bb668938d8ad5d`. The reviewed byte-exact
+changelog migration is `b58a7b038955e45ca5ed69b1e73b32fbb1af8bea`;
 the old monolith SHA-256 `720c7b44dbbda315fa01713cac002efa04a616cc1dfeca1c9156e5d9a099cafd`
 renders from seven legacy shards and `_meta.md`. Its compiled scoped/global
 doc-shard checks, strict tool TypeScript compile, and npm pack shard inventory
@@ -68,17 +68,17 @@ not a shared-object lock or browser-worker implementation.
   and `validate-corpus` reported valid 210 cases/328 files with zero
   conformance executions (log SHA-256
   `7f97a48e62c097445530cbd7224f73e7e7a055553ff97fac28a0bcd60db27ca5`).
-- A disposable complete-tree commit
-  `cca87cb4265aae123a22d7c6ee0a8438274c621f` (tree
+- A disposable complete-tree commit on the corrected commit lineage,
+  `c8e2767cb87cc3420ddda299adb631ea360f4e2b` (tree
   `16add8eb945be702e25b03652f55a1c8d0712a21`) held the exact 18 changed
   paths before receipt pinning. Normal validated Go1.26.1 plan with
-  `-diff-base 6bc4680f` (worker feature only) discovered 6,536 packages,
+  `-diff-base b58a7b03` (worker feature only) discovered 6,536 packages,
   marked two affected, passed orphan checks, and selected zero of 33 special
   jobs, including all optional build-tool ports and neural conformance.
   Plan JSON SHA-256
-  `0edb0189b168d48286198d52063705cb7e56222fae1affd5838858ac9bb37ddb`;
+  `49711189ab1af29486427e4e002429387510a878c0c84c43bd0d0c59c9383654`;
   log SHA-256
-  `11abbbd4cf18ed51ea49eba730cd7b1f9116f401a418a0b3d1c38ac39f3f9ee3`.
+  `b53a2b14f0a72e4a9de9ef9b6840cf26ad8fc1d68ddc26e18628db42ea4f6d8b`.
   The combined stack versus main `49375955` discovered 6,536, marked ten
   affected, and selected only `run_human_language_corpus=true` of 33 special
   jobs because the prerequisite changelog migration edits the shared
@@ -86,12 +86,16 @@ not a shared-object lock or browser-worker implementation.
   SHA-256 was
   `b0e551c9760ebe1e29a5d1d5a2ddf7b05d2c6dc4ee94f466620c50b10d8c462a`;
   log SHA-256
-  `49b5595085dbbd1251a5fc9828e941a7db7ce969d470e2aa9f5c70fcd9ea9136`.
+  `acf50f728f58c00dca34390761bd30b4506e568ce3da4734b3b02baeeb7376a4`.
   Both plans report selection only; no selected BUILD or special job was
   executed by `-emit-plan`. Independent source, test, gate, and security
   review passed at staged tree
   `64a60f211f8c2cd68ac9a6a9ae0e8e3bdddff5b8`. CI-S19 history/trigger
   checks, warehouse upload, and remote tree/blob verification are pending.
+  The three unpushed spec, migration, and feature commits were rewritten to
+  use the required `Warehouse-Parent: main@493759559135b6e7918a314e9dc0a46404a3f1ed`
+  trailer. Their exact independently reviewed trees and changed blobs did not
+  change; the feature commit is `29c76cca1e8df4b915dfbdbf41137bb76400c4d9`.
 
 ## Limits and release state
 
