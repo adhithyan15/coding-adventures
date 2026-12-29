@@ -178,6 +178,8 @@ macro_rules! native_entry_test {
         #[test]
         fn $test() {
             let _guard = crate::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            crate::global_roots::reset();
+            let _global_root_reset = crate::global_roots::ResetOnDrop;
             crate::__gc_reset();
             LIVE_HANDLE.store(0, Ordering::SeqCst);
             DEAD_HANDLE.store(0, Ordering::SeqCst);
