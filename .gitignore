@@ -182,6 +182,7 @@ build_output.txt
 /code/packages/rust/board-vm-client/CHANGELOG.md
 /code/packages/rust/gc-core-capi/CHANGELOG.md
 /code/packages/rust/gc-core/CHANGELOG.md
+/code/packages/rust/graph/CHANGELOG.md
 /code/packages/rust/x86-64-gatelevel/CHANGELOG.md
 /code/packages/rust/interpreter-ir/CHANGELOG.md
 /code/packages/rust/iir-to-llvm/CHANGELOG.md

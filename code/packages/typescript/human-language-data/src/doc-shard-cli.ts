@@ -139,6 +139,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // Graph has a compact Unreleased bullet history; give each future
+    // synchronized or sequential change its own changelog entry file.
+    path: "code/packages/rust/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     path: "code/packages/rust/gc-core/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,

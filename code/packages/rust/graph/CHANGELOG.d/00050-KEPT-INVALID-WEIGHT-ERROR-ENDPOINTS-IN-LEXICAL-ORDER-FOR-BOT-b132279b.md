@@ -1,0 +1,1 @@
+- Kept invalid-weight error endpoints in lexical order for both graph representations.
