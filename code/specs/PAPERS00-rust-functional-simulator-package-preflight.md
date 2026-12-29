@@ -38,9 +38,11 @@ For each crate:
    Rust workspace.
 2. Build the locked `.crate` artifact offline in a unique temporary Cargo
    target directory, leaving the caller's environment unchanged. Derive the
-   package name/version from Cargo metadata. Inspect the private archive to
-   verify license, README, changelog, manifest, and source, and enforce empty
-   runtime and build dependency tables, including target-specific tables.
+   package name/version from Cargo metadata decoded as strict UTF-8. The
+   caller's locale does not determine how Cargo output is read. Inspect the
+   private archive to verify the license, README, changelog, manifest, and
+   source, and enforce empty runtime and build dependency tables, including
+   target-specific tables.
 3. Safely unpack the private artifact outside the workspace and build a tiny
    downstream consumer in its own temporary target directory. Reject absolute,
    parent-traversal, drive, backslash, and resolved symlink-escape archive paths.
