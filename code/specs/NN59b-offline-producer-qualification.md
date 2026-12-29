@@ -502,6 +502,23 @@ remain governed by their separate later gates. The installed controller accepts
 the same injected metadata observer used by `actual_controller`; production
 continues to use `ROOT` and the fixed observer.
 
+After that initial metadata pair is validated and before ordinary input
+preflight or the interpreter probe, bind bytes and Git mode for exactly the 14
+fixed context-source files and three fixed test-source files to entries in the
+selected tree. Use the existing bounded reader and per-file 262144-byte and
+aggregate 1048576-byte caps. The installed gate must not enumerate or read the
+three input-role rows; those remain in the legacy source-plus-input binder and
+existing ordinary-input gates. Share the legacy selected-tree row validation,
+read, mode and blob-hash checks, and keep its 20-row behavior and the captured
+plan format unchanged. Inert tests use an explicit fake source reader and the
+existing fake Git observer; production defaults remain the fixed `ROOT`
+observer and bounded reader. The additional source-only synthetic controls
+live in the declaration-only file
+`code/programs/python/scalar-affine-vm-experiment/tests/installed_source_only_preflight_control.py`;
+its filename is outside stock unittest/pytest discovery. Only the explicit
+reviewed AST-scoped runner executes those named controls, with no runtime
+import of the controller test module or of a harness.
+
 Before the inert-capable runtime probe, after the selected revision matches the
 profile and the pre-probe commit/tree gate succeeds, ordinary input preflight
 reads each of the three explicitly selected dataset/config/graph paths exactly
