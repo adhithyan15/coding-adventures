@@ -63,17 +63,20 @@ pub struct ClaimReport {
 /// witnesses, never about an UNSAT answer.
 pub type WitnessHook = dyn for<'x> Fn(&'x dyn Replay) -> Box<dyn Replay + 'x>;
 
-/// Sees, and may alter, the DRAT text of each obligation before the checkers read it. The
-/// command line passes none; a test flips a literal, to see the certificate refused. The
-/// checkers hold the altered text against the same formula, so this too can only ever make a
-/// discharge fail.
-pub type CertificateHook = dyn Fn(&mut String);
+/// Sees, and may alter, the DRAT text of the `refine` obligation's main solve before the
+/// checkers read it. The other solves of a discharge (the invariant rows, `init`, the
+/// controls and the vacuity witnesses) do not pass through it. The command line passes none; a
+/// test flips a literal, to see the certificate refused. The checkers hold the altered text
+/// against the same formula, so this too can only ever make a discharge fail.
+///
+/// The hook may borrow for `'h`, so a test can count into a local without shared ownership.
+pub type CertificateHook<'h> = dyn Fn(&mut String) + 'h;
 
 /// What a test may put between the parts of a discharge.
 #[derive(Clone, Copy, Default)]
 struct Hooks<'h> {
     witness: Option<&'h WitnessHook>,
-    certificate: Option<&'h CertificateHook>,
+    certificate: Option<&'h CertificateHook<'h>>,
 }
 
 /// Parse, check and discharge one claim of the document `bytes`.
@@ -105,12 +108,13 @@ pub fn discharge_document_with(
     discharge_hooked(bytes, claim, limits, hooks)
 }
 
-/// [`discharge_document`] with `hook` given each certificate on its way to the checkers.
+/// [`discharge_document`] with `hook` given the `refine` obligation's certificate on its way
+/// to the checkers ([`CertificateHook`]).
 pub fn discharge_document_handing(
     bytes: &[u8],
     claim: &str,
     limits: &DischargeLimits,
-    hook: &CertificateHook,
+    hook: &CertificateHook<'_>,
 ) -> Result<ClaimReport, Diagnostic> {
     let hooks = Hooks {
         witness: None,

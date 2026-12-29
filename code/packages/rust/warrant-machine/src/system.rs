@@ -239,8 +239,8 @@ pub struct WarrantSystem<'r> {
     broken: Vec<Candidate>,
     /// The second engine (the evaluator).
     replay: &'r dyn Replay,
-    /// A test's hand on each certificate (`None` in every other use).
-    certificate: Option<&'r CertificateHook>,
+    /// A test's hand on the `refine` certificate (`None` in every other use).
+    certificate: Option<&'r CertificateHook<'r>>,
 }
 
 impl<'r> WarrantSystem<'r> {
@@ -288,8 +288,9 @@ impl<'r> WarrantSystem<'r> {
         })
     }
 
-    /// The same system, with `hook` given each DRAT text before it is checked.
-    pub fn handing(mut self, hook: Option<&'r CertificateHook>) -> Self {
+    /// The same system, with `hook` given the `refine` obligation's DRAT text before it is
+    /// checked.
+    pub fn handing(mut self, hook: Option<&'r CertificateHook<'r>>) -> Self {
         self.certificate = hook;
         self
     }

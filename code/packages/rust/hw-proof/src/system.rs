@@ -461,8 +461,8 @@ pub trait TransitionSystem {
         None
     }
 
-    /// The DRAT text of an obligation's UNSAT answer, on its way from the solver to the
-    /// checkers. Every system in use leaves it alone. A test's system alters it, to see end
+    /// The DRAT text of the `refine` obligation's UNSAT answer (its main solve, no other),
+    /// on its way from the solver to the checkers. Every system in use leaves it alone. A test's system alters it, to see end
     /// to end that an altered certificate is refused (`HW04`).
     ///
     /// ```text

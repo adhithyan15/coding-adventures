@@ -22,7 +22,6 @@ mod common;
 use common::*;
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::rc::Rc;
 use warrant_machine::DischargeLimits;
 
 struct Row {
@@ -267,8 +266,8 @@ fn flip_one_literal(drat: &mut String) {
 #[test]
 fn a_certificate_with_one_flipped_literal_is_w0821() {
     let limits = DischargeLimits::default();
-    let seen = Rc::new(Cell::new(0usize));
-    let claim = |hook: &warrant_machine::discharge::CertificateHook| {
+    let seen = Cell::new(0usize);
+    let claim = |hook: &warrant_machine::discharge::CertificateHook<'_>| {
         warrant_machine::discharge::discharge_document_handing(
             TWO_CLOCK.as_bytes(),
             "acc_two_clock",
@@ -277,8 +276,7 @@ fn a_certificate_with_one_flipped_literal_is_w0821() {
         )
     };
     // The control: the same seam, the text left alone, is accepted.
-    let counter = Rc::clone(&seen);
-    assert!(claim(&move |_| counter.set(counter.get() + 1)).is_ok());
+    assert!(claim(&|_| seen.set(seen.get() + 1)).is_ok());
     assert!(seen.get() > 0, "no certificate passed the seam");
     let d = claim(&|drat| {
         let before = drat.clone();
@@ -332,6 +330,129 @@ fn a_raised_steps_limit_reaches_the_driver() {
     limits.machine.max_steps = 9;
     let d = run_with(&doc, "c", &limits).unwrap_err();
     expect(&d, "W0602", &[]);
+}
+
+/// A **true** claim that needs `steps` clocks: a phase-counter adder.
+///
+/// The implementation gathers one input per clock into `part`, adds the whole into `n` on the
+/// last clock, and counts the clocks still owed in `left` (0 between instructions, which is the
+/// boundary). The first input picks how long the instruction is: `m = k` below `steps` means
+/// `k` clocks, anything else means `steps`. The specification adds the sum of those inputs in
+/// one step, and `done k` selects the same `k`, so every clock count from 1 to `steps` is
+/// reachable and none is a boundary before it ends.
+///
+/// ```text
+///   left = 0, input m   --> total = m,          owed = (if m = k < steps then k else steps) - 1
+///   left = j > 0, m     --> total = part + m,   owed = j - 1
+///   owed = 0            --> n + total,  part = 0,      left = 0
+///   owed > 0            --> n,          part = total,  left = owed
+/// ```
+///
+/// Both sides then add `n` to the same left-associated sum, so the miter is small. (Adding into
+/// `n` on every clock is also true, but then the two sides associate the sum differently, and
+/// at 5 clocks that miter is past the default conflict budget.)
+///
+/// The data is 4 bits wide. The unrolled clocks choose their adder through `left`, and at 8
+/// bits and wider the certificate of this miter needs more checker work than the default.
+///
+/// `sabotage` makes the specification forget the last input of the longest instruction, which
+/// is false, and only an unrolling of all `steps` clocks can show it.
+fn phase_adder(steps: u32, sabotage: bool) -> String {
+    let first = (1..steps)
+        .rev()
+        .fold(format!("bits<4>({})", steps - 1), |rest, k| {
+            format!("if e.m == bits<4>({k}) then bits<4>({}) else {rest}", k - 1)
+        });
+    let mut models = String::new();
+    let mut rows = String::new();
+    for k in 1..=steps {
+        let ins: Vec<String> = (1..=k).map(|j| format!("i{j}: E")).collect();
+        let ins = ins.join(", ");
+        let added = if sabotage && k == steps { k - 1 } else { k };
+        let sum: Vec<String> = (1..=added).map(|j| format!("i{j}.m")).collect();
+        let done = if k == steps {
+            "true".to_string()
+        } else {
+            format!("i1.m == bits<4>({k})")
+        };
+        models.push_str(&format!(
+            "  model ext{k}({ins}) -> E = E({})\n",
+            sum.join(" + ")
+        ));
+        models.push_str(&format!("  model done{k}(a: C, {ins}) -> Bool = {done}\n"));
+        rows.push_str(&format!("    ext {k} ext{k}\n    done {k} done{k}\n"));
+    }
+    format!(
+        "warrant p v1 profile machine
+  record C(n: Bits<4>)
+  record P(n: Bits<4>, part: Bits<4>, left: Bits<4>)
+  record E(m: Bits<4>)
+  model owed(s: P, e: E) -> Bits<4> = (
+    if s.left == bits<4>(0) then ({first}) else s.left - bits<4>(1))
+  model total(s: P, e: E) -> Bits<4> = if s.left == bits<4>(0) then e.m else s.part + e.m
+  model tick(s: P, e: E) -> P = (
+    if owed(s, e) == bits<4>(0) then P(s.n + total(s, e), bits<4>(0), bits<4>(0))
+    else P(s.n, total(s, e), owed(s, e)))
+  model start(s: P) -> Bool = s.n == bits<4>(0) and s.part == bits<4>(0) and s.left == bits<4>(0)
+  model add(s: C, e: E) -> C = C(s.n + e.m)
+  model zero(s: C) -> Bool = s.n == bits<4>(0)
+  model between(s: P) -> Bool = s.left == bits<4>(0) and s.part == bits<4>(0)
+  machine A:
+    state P
+    inputs E
+    init start
+    step tick
+  machine B:
+    state C
+    inputs E
+    init zero
+    step add
+  model wire(s: P) -> C = C(s.n)
+{models}  refines c:
+    impl A
+    spec B
+    abs wire
+    boundary between
+    control part
+    control left
+    steps {steps}
+{rows}"
+    )
+}
+
+/// The two halves of a raised `steps`, the checker's and the driver's. The conflict budget of a
+/// solve is raised to its ceiling too: at 8 clocks the default 10,000 is not enough.
+fn raised(machine: bool, hw: bool) -> DischargeLimits {
+    let mut limits = DischargeLimits::default();
+    if machine {
+        limits.machine.max_steps = 8;
+    }
+    if hw {
+        limits.hw.max_refine_k = 8;
+    }
+    limits.hw.max_conflicts = 50_000;
+    limits
+}
+
+/// VER04y 9: above 4 clocks a claim discharges at rung `checked` when both `steps` limits are
+/// raised, its sabotaged twin is refuted, and raising one of the two alone is refused by the
+/// other side.
+#[test]
+fn a_claim_above_four_clocks_needs_both_limits_and_is_then_checked() {
+    let both = raised(true, true);
+    for steps in [5, 8] {
+        let report = run_with(&phase_adder(steps, false), "c", &both)
+            .unwrap_or_else(|d| panic!("steps {steps}: {d}"));
+        assert_eq!(report.rung, hw_proof::Rung::Checked, "steps {steps}");
+        let d = run_with(&phase_adder(steps, true), "c", &both).unwrap_err();
+        expect(&d, "W0818", &["refine"]);
+        // The checker takes it and the driver stops at 4 clocks.
+        let d = run_with(&phase_adder(steps, false), "c", &raised(true, false)).unwrap_err();
+        expect(&d, "W0819", &[]);
+        // The driver would take it and the checker does not.
+        let d = run_with(&phase_adder(steps, false), "c", &raised(false, true)).unwrap_err();
+        expect(&d, "W0816", &["outside 1..=4"]);
+    }
 }
 
 #[test]
