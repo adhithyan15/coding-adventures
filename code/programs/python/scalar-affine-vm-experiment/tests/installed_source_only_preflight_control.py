@@ -269,7 +269,7 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__", artifact_reference=None):
+        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__", artifact_reference=None, site_root_value="__safe_site_root__"):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
@@ -337,7 +337,7 @@ def make_controls(
                     return {
                         "version": "3.13.17", "abi": "cpython-313", "platform": "linux",
                         "path": str(root / "python"), "sha256": "b" * 64,
-                        "purelib": str(root / "site"),
+                        "purelib": str(root / "site") if site_root_value == "__safe_site_root__" else site_root_value,
                     }
 
                 class Case:
@@ -749,6 +749,48 @@ def make_controls(
             self.assertIn("packages[1]", str(observed["error"]))
             self.assertEqual(observed["source_reads"], 17)
             self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_bad_site_root_paths_refuse_and_clean(self):
+            paths = (
+                None,
+                "relative/path",
+                "/a/./b",
+                "/a/../b",
+                "/a//b",
+                "/a\\b",
+                "/" + "x" * 4096,
+                "/" + "é" * 2048,
+            )
+            for site_root in paths:
+                with self.subTest(site_root=site_root):
+                    observed = self._default_plan_invoke(site_root_value=site_root)
+                    self.assertFalse(observed["handed_off"])
+                    self.assertIsInstance(observed["error"], ValueError)
+                    self.assertIn("installed absolute path", str(observed["error"]))
+                    self.assertEqual(observed["source_reads"], 34)
+                    self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+                    self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_exact_4096_byte_site_root_hands_off(self):
+            site_root = "/" + "x" * 4095
+            self.assertEqual(len(site_root.encode("utf-8")), 4096)
+            observed = self._default_plan_invoke(site_root_value=site_root)
+            self.assertTrue(observed["handed_off"])
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["cleanup_calls"], [])
+            self.assertTrue(observed["child_exists"])
+
+        def test_default_plan_path_validation_precedes_external_reference(self):
+            observed = self._default_plan_invoke(
+                site_root_value="relative/path",
+                artifact_reference={"artifact_manifest_sha256": "bad", "qualification_sha256": "d" * 64},
+            )
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("installed absolute path", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
