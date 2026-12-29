@@ -1,0 +1,713 @@
+# BVM22a — Feature slots and images: how step 3's cut is built
+
+**Status:** design, 2026-12-29, for the owner's confirmation of the three
+points under [Owner questions](#owner-questions). Nothing here is
+implemented in the Board VM crates. A proof of concept compiles and is
+tested in `code/fixtures/board-vm/bvm22-image-poc`; step 3.2 below builds the
+real thing and deletes it.
+**Amends:** [BVM22](BVM22-static-capability-tables.md) section 2 ("A board
+advertises only what its HAL runs"), section 5 (how P4, P8 and P11 are met)
+and section 6 (step 3 becomes six steps);
+[BVM25](BVM25-fast-form-for-the-live-interpreter.md), the note on
+precondition 5. The registry, the wire format, the host's `admit` and every
+property of BVM22 stand as written.
+
+## What had to be decided
+
+Step 3 stopped at a green checkpoint (`FeatureRule::UnregisteredBit`,
+`FeatureSet::REGISTERED`) with five findings. Each is settled here.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The Uno R4's abilities are a variant field plus 15 run-time `supports_*` answers, and the firmware crate cannot implement a runtime trait for `UnoR4Board<LocalBackend>` | The variant and the abilities become types in the port. The feature list is not attached to the HAL type at all: it is attached to an **image**, a type of the crate that links the firmware. See [The Uno R4](#the-uno-r4) |
+| 2 | About 33 `BoardHal` implementations, some of them fakes that change abilities at run time | One fake HAL per test-support module, implementing every feature trait; one `features!` line per feature set a test needs. Abilities that change at run time are deleted with the code that handled them. Faults stay run-time values. See [Fakes and fault injection](#fakes-and-fault-injection) |
+| 3 | `now_ms` is needed by the device for run budgets | It stays on the base `BoardHal`. `TimeHal` has `sleep_ms` only |
+| 4 | There is no `PORT_LIMITS` yet | Bit 21 (`background_runs`) stays clear. `features!` has no name for it. When BVM27 lands, `image_features` reads it from the port's constant and nothing else changes |
+| 5 | The session clients live on `claude/board-vm-ruby-python` | Their change is its own step (3.6), after that branch is on `main`. See [Owner questions](#owner-questions) |
+
+## The design in one page
+
+Three things must say the same about a firmware image:
+
+```text
+  the bit in HELLO_ACK      "this board has PWM"
+  the validator's test      "a program may call pwm.write"
+  the dispatch arm          "pwm.write reaches the HAL's code"
+```
+
+BVM22 has a macro write all three. A macro can write them consistently, but
+nothing stops code that does not use the macro from writing them
+inconsistently, and a macro cannot hide what it expands to. BVM22a instead
+writes the fact **once, as a type**, and computes the other two from it.
+
+An **image** has one *slot* per feature. A slot is one of two types:
+
+| Slot type | Has a value | Means |
+| --- | --- | --- |
+| `Present` | exactly one | the image has the feature |
+| `Absent` | none (an `enum` with no variants) | the image does not |
+
+`Present` fits a feature's slot only if the image's HAL implements that
+feature's trait, which the compiler checks. An arm can call a feature's HAL
+method only by handing over a value of the slot type, a *witness*. `Absent`
+has no value. So:
+
+```text
+  slot is Present  <=>  the HAL implements the trait    (the compiler)
+                   <=>  the bit is set                  (image_features)
+                   <=>  the arm reaches the HAL         (the witness)
+```
+
+`features!` stays, as the one-line way to declare an image. It is no longer
+what the guarantee rests on.
+
+## Trait shapes
+
+All of this is in `board-vm-runtime`. The proof of concept has the same
+shapes for four features, compiled; this is the full list.
+
+### The base trait
+
+```rust
+pub trait BoardHal {
+    const PIN_COUNT: u16;
+    /// Required, no default: for two of its fields `false` is permissive.
+    const PORT_FACTS: PortFacts;
+
+    fn now_ms(&self) -> u32;               // run budgets
+    fn fault_stop(&mut self) -> bool;      // the last resort after a failed release
+    fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines;   // one owner per pin
+}
+```
+
+Everything here is used by the device or the runtime for its own work, on
+every board. `capabilities()` and all 45 error-returning defaults are gone.
+
+### One trait per feature, generated from one table
+
+A table macro in the runtime, `hal_features!`, has one entry per feature
+that has HAL code. From each entry it generates the HAL trait, the slot
+trait and its two implementations, the image's slot, the feature's line in
+`image_features`, and the feature's constant in `Witnesses`. Nothing else in
+the runtime lists features.
+
+| Trait | Bit | Call methods | Release methods |
+| --- | ---: | --- | --- |
+| `GpioHal` | 3 | `gpio_open`, `gpio_write`, `gpio_read` | `gpio_close` |
+| `TimeHal` | 4 | `sleep_ms` | |
+| `PwmHal` | 5 | `pwm_write` | `pwm_release` |
+| `AdcHal` | 6 | `adc_read` | |
+| `DacHal` | 7 | `dac_write_u12` | `dac_release` |
+| `I2cHal` | 8 | `i2c_open`, `i2c_write_u8`, `i2c_write`, `i2c_read_u8`, `i2c_read`, `i2c_transfer` | `i2c_close` |
+| `SpiHal` | 9 | `spi_open`, `spi_transfer` | `spi_close` |
+| `UartHal` | 10 | `uart_open`, `uart_write`, `uart_read` | `uart_close` |
+| `CanHal` | 11 | `can_open`, `can_write`, `can_read` | `can_close` |
+| `RtcHal` | 12 | `rtc_now`, `rtc_set` | |
+| `WatchdogHal` | 13 | `watchdog_configure`, `watchdog_kick` | |
+| `StorageHal` | 14 | `storage_write`, `storage_read`, `storage_size` | |
+| `LedMatrixHal` | 15 | `led_matrix_frame` | `led_matrix_release` |
+| `WifiHal` | 16 | `network_wifi_associate`, `_disconnect`, `_status` | |
+| `TcpHal` | 17 | `network_tcp_open`, `_write`, `_read`, `_connected`, `_available` | `network_tcp_close` |
+| `UdpHal` | 18 | `network_udp_open`, `_write`, `_read`, `_write_bytes`, `_read_bytes`, `_available` | `network_udp_close` |
+| `DnsHal` | 19 | `network_dns_resolve`, `network_dns_set_server` | |
+| `StoredProgramsHal` | 1 | `store_program` (the device's `STORE_PROGRAM` handler, not a call) | |
+| `BootloaderHal` | none | `reboot_to_bootloader` (the device's `BOOTLOADER_REBOOT` handler) | |
+
+No method has a default body. `BootloaderHal` has a slot and no bit: it
+replaces `supports_bootloader_reboot()` and its error-returning default, and
+an image without it answers `UnsupportedMessage`, as today.
+
+For one entry the macro generates (shown for PWM):
+
+```rust
+pub trait PwmHal: BoardHal {
+    fn pwm_write(&mut self, pin: u16, duty: u16) -> Result<(), HalError>;
+    fn pwm_release(&mut self, pin: u16) -> Result<(), HalError>;
+}
+
+/// Sealed: `Present` and `Absent` are the only slots.
+pub trait PwmSlot<H: BoardHal>: sealed::Slot {
+    fn pwm_write(self, hal: &mut H, pin: u16, duty: u16) -> Result<(), HalError>;
+    fn pwm_release(self, hal: &mut H, pin: u16) -> Result<(), HalError>;
+}
+
+impl<H: PwmHal> PwmSlot<H> for Present {          // forwards, always inlined
+    fn pwm_write(self, hal: &mut H, pin: u16, duty: u16) -> Result<(), HalError> {
+        hal.pwm_write(pin, duty)
+    }
+    // ...
+}
+
+impl<H: BoardHal> PwmSlot<H> for Absent {         // cannot be called
+    fn pwm_write(self, _: &mut H, _: u16, _: u16) -> Result<(), HalError> {
+        match self {}                             // no value, so no case
+    }
+    // ...
+}
+```
+
+and the two slot types, once:
+
+```rust
+mod sealed {
+    pub trait Slot: Copy { const WITNESS: Option<Self>; }
+}
+pub struct Present(());                           // private field
+pub enum Absent {}
+impl sealed::Slot for Present { const WITNESS: Option<Self> = Some(Present(())); }
+impl sealed::Slot for Absent  { const WITNESS: Option<Self> = None; }
+```
+
+There is no body anywhere that answers "unsupported" for a HAL method.
+
+### The image
+
+```rust
+pub trait Image {
+    type Hal: BoardHal;
+    const LIVE_VM: bool;
+    type Gpio: GpioSlot<Self::Hal>;
+    type Time: TimeSlot<Self::Hal>;
+    type Pwm: PwmSlot<Self::Hal>;
+    // ... one per row of the table above
+}
+
+/// The only place a firmware image's set is made.
+pub const fn image_features<I: Image>() -> FeatureSet { /* from the slots */ }
+
+/// Where the dispatch, the device and the fast loop read witnesses.
+pub struct Witnesses<I>(PhantomData<I>);
+impl<I: Image> Witnesses<I> {
+    pub const PWM: Option<I::Pwm> = /* Some(witness) or None */;
+    // ...
+}
+```
+
+`image_features` is a free function, so an image cannot override it. It can
+set only bits that have a slot or a flag, so a reserved or unregistered bit
+cannot be set at all.
+
+Features with no HAL code:
+
+| Bit | Name | Where it comes from |
+| ---: | --- | --- |
+| 0 | `live_vm` | `Image::LIVE_VM`. A plain flag: it needs nothing of the HAL, and stating it is what puts the upload handlers in the image |
+| 2 | `pipelining` | No name yet: the device has no pipelining handlers. It gets one when it does |
+| 20, 22, 23 | reserved | No slot, no flag, no name |
+| 21 | `background_runs` | No name. Read from the port's `PORT_LIMITS` when BVM27 lands |
+
+The runtime and the device are generic over the image, not the HAL:
+`Runtime<I: Image, MAX_STACK, MAX_HANDLES>` holds an `I::Hal`, and
+`BoardVmDevice<'a, I, MAX_PROGRAM_BYTES, MAX_STACK, MAX_HANDLES>` holds that
+runtime. Neither ever asks for `I::Hal: PwmHal`.
+
+### `features!`
+
+```rust
+features!(pub image WifiLive for UnoR4Board<Wifi, ArduinoBackend>:
+          live_vm, gpio, time, pwm, adc, dac, i2c, spi, uart, led_matrix);
+```
+
+expands to
+
+```rust
+pub struct WifiLive(PhantomData<fn() -> ()>);     // never constructed
+
+impl Image for WifiLive {
+    type Hal = UnoR4Board<Wifi, ArduinoBackend>;
+    const LIVE_VM: bool = true;
+    type Gpio = Present;
+    type Pwm = Present;
+    type Can = Absent;                            // not listed
+    // ... every slot, Present if listed and Absent if not
+}
+
+const _: () = assert_image_rules::<WifiLive>();   // the rules, at the declaration
+```
+
+A name the macro has no slot or flag for (`pin_interrupts`, a misspelling)
+is a compile error at that name. A second form declares one image per choice
+of type parameters:
+`features!(image AnyUnoWithPwm<V, B> for UnoR4Board<V, B> where [V: UnoVariant, B: UnoPwmBackend]: ...)`.
+
+It is a `macro_rules!` macro. No procedural macro and no new dependency.
+
+## Dispatch, release and P4
+
+The runtime keeps its one `match` in `call` and `call_extended`. Every arm
+starts by taking its witness:
+
+```rust
+CAP_PWM_WRITE => {
+    let Some(pwm) = Witnesses::<I>::PWM else {
+        return Err(unsupported(ip));
+    };
+    let duty = self.pop_u16(ip)?;
+    let pin = self.pop_u16(ip)?;
+    self.record_driven(pin, Output::Pwm, ip)?;
+    pwm.pwm_write(&mut self.hal, pin, duty).map_err(|err| hal_error(ip, err))
+}
+```
+
+`Witnesses::<I>::PWM` is a constant of the image, so when the code is
+compiled for one image the test is gone:
+
+| The image | What is compiled for the arm |
+| --- | --- |
+| has the feature | the arm, with no test |
+| lacks the feature | `UnsupportedCapability`, the same code as the default arm, with nothing popped |
+
+This is BVM22's "dispatch by construction" with the compiler doing the
+emitting. The spec's sentence "the macro emits the dispatch arms" is
+replaced: the arms are written once in the runtime, and compiling the
+runtime for an image keeps the listed ones.
+
+**Release arms** take the same witnesses:
+`if let Some(pwm) = Witnesses::<I>::PWM { for each driven pin, pwm.pwm_release(..) }`.
+A record for an absent feature cannot exist, because only that feature's
+call arm sets it, so with no witness there is nothing to release. A listed
+feature always has its release, because the release methods are in the
+feature's trait with no defaults.
+
+**P4** (accept ⇔ bit ⇔ arm) then holds like this:
+
+- *bit ⇒ arm*: the bit is set only if the slot is `Present`, and then the
+  arm's `let ... else` always takes the witness.
+- *arm ⇒ bit*: an arm that calls a HAL method needs a witness, and only a
+  `Present` slot has one.
+- Three arms call no feature method: `time.now_ms` (the clock is on the base
+  trait) and the pure `network.dns_query` and `network.dns_response_ipv4`.
+  They take their witness all the same; nothing but the test forces them to.
+  This is the one place the property rests on the exhaustive test and not on
+  the type checker, and P4's control "an arm emitted for an unlisted
+  feature" is aimed at it.
+- The three `dns.exchange_udp*` arms take the DNS and the UDP witness. The
+  rule `dns` requires `udp` makes the second always present.
+- The validator tests `Runtime::<I, ..>::FEATURES.supports_call(id)`, which
+  is `image_features::<I>()`: the same value.
+
+The test is unchanged from BVM22: all 65,536 ids, for every image in the
+tree and for generated sets. The proof of concept runs it for five images.
+
+## The device
+
+```rust
+impl<'a, I: Image, ..> BoardVmDevice<'a, I, ..> {
+    const RULES: () = assert_image_rules::<I>();
+    pub const fn new(descriptor: DeviceDescriptor<'a>, hal: I::Hal) -> Self {
+        let () = Self::RULES;
+        // ...
+    }
+}
+```
+
+`assert_image_rules` calls `FeatureSet::first_broken_rule` with
+`<I::Hal as BoardHal>::PORT_FACTS`, the port's real facts, and panics at
+build time with the rule's own words. It runs in two places:
+
+| Where | Catches | When |
+| --- | --- | --- |
+| `features!`, at the declaration | an image nothing links yet | `cargo check` |
+| the device type | a generic or hand-written image | `cargo build`, **not** `cargo check` |
+
+The second is evaluated only when the device type is built for a concrete
+image, which `cargo check` never does. A firmware crate's `BUILD` must
+therefore build its image, not only check it. (Measured: with the
+declaration-site assertion removed, `cargo check` passes an image with
+`stored_programs` and no `live_vm`, and `cargo build` refuses it.)
+
+`HELLO_ACK` sends `image_features::<I>().encode()`. `DeviceDescriptor`
+loses `supports_store_program` and `capabilities`. Handlers follow the same
+pattern as arms: `PROGRAM_BEGIN` tests `I::LIVE_VM`; `STORE_PROGRAM` takes
+`Witnesses::<I>::STORED_PROGRAMS` or answers `UnsupportedMessage`.
+
+Validation runs once, at `PROGRAM_END` and `STORE_PROGRAM`, with the
+image's set. `admit_module`, admission before every `RUN`,
+`run_admitted_module_slice` and the runtime's own `validate` calls are
+deleted, as BVM22 lists.
+
+## What is sealed, and by what
+
+BVM22 asks that the trait carrying `FEATURES` be implementable only through
+`features!`. A `macro_rules!` macro cannot deliver that: whatever it expands
+to, including a hidden token type, can be written by hand in the calling
+crate. BVM22a meets the intent without asking anything of the macro.
+
+| What a crate might try | What stops it |
+| --- | --- |
+| Set a bit for a feature the HAL does not implement | `type Pwm = Present` requires `Hal: PwmHal` (E0277) |
+| Supply its own slot type | The slot traits require `sealed::Slot`, a trait in a private module (E0277) |
+| Make a witness | `Present`'s field is private (E0423) |
+| State a different set | The set is not stated. `image_features` computes it, and is not overridable |
+| Set a reserved or unregistered bit | No slot and no flag sets one |
+| Break a rule among bits | `assert_image_rules`, in the device type |
+| Implement a trait the image does not list | Nothing stops it, and nothing comes of it: no arm reaches the code, and the linker drops it (P8) |
+| List a feature whose HAL methods are stubs that fail | Not visible to the compiler. BVM14 port qualification, as in BVM22 |
+
+Each of the first three and the rule row is a compile-fail test in the proof
+of concept, with its error code. Writing `impl Image` by hand, without the
+macro, is allowed and equally safe.
+
+## The Uno R4
+
+Today: `UnoR4Board<B> { variant: UnoR4Variant, backend: B }`, with
+`capabilities()` computed from the variant and the backend's `supports_*` methods (14 for
+features, one for the bootloader reboot), and 43 backend methods defaulting
+to an error.
+
+| Today (run time) | Step 3.1 (types, in `board-vm-uno-r4`) |
+| --- | --- |
+| `variant: UnoR4Variant` field | `UnoR4Board<V, B>` with `V: UnoR4Variant`; marker types `Minima` and `Wifi`, each with its `TargetDescriptor`, pin table and bus list as constants |
+| `backend.supports_pwm()` | `B: UnoR4PwmBackend` |
+| `write_pwm` defaulting to `UnsupportedMode` | no default; a backend without PWM does not implement the trait |
+| `target.supports_wifi_module && supports_network_tcp()` | `impl<B: UnoR4TcpBackend> TcpHal for UnoR4Board<Wifi, B>` only |
+| `led_matrix_frame` on every variant | `LedMatrixHal for UnoR4Board<Wifi, B>` only |
+
+The port implements each feature's HAL trait once, for every backend that
+has that feature's backend trait. It does not say which features an image
+has.
+
+**Where `features!` is invoked, and who owns what:**
+
+| Thing | Owner |
+| --- | --- |
+| `UnoR4Board<V, B>`, the variants, the backend traits, the HAL trait implementations | the port crate, `board-vm-uno-r4` |
+| The backend type (`UnoR4WifiPwmBackend`, …) | the firmware crate |
+| The image (`features!(image WifiLive for UnoR4Board<Wifi, UnoR4WifiPwmBackend>: ...)`) | the crate that links the firmware: `board-vm-uno-r4-firmware`. A test declares its own |
+
+The orphan rule does not apply, because the image is a new type of the
+crate that invokes the macro and `Image` is implemented for *that*. The
+proof of concept's `tests/images.rs` does this from a separate crate, and a
+compile-fail test shows the alternative (`impl Image for UnoBoard<Wifi,
+LocalBackend>`) refused with E0117.
+
+A port may also ship ready-made generic images
+(`features!(image UnoR4WifiFull<B> for UnoR4Board<Wifi, B> where [...]: ...)`)
+for its common cases. The bench image and the full image of one board are
+two images over one HAL type and differ only in their lists, which is
+BVM22's "share a board id and a host table and differ only in their feature
+bits".
+
+`UnoR4Board::into_device` and `uno_r4_device_descriptor_for_capabilities`
+are deleted; the firmware crate builds `BoardVmDevice::<WifiLive, ..>::new`.
+
+**The other ports.** The ESP32, Pico and Arduino HALs keep the index of a
+pin table chosen at construction (Pico or Pico W; Uno R3, Nano, Mega). Their
+feature sets are the same for every table (`gpio`, `time`), so each needs one
+image and no variant types. A family whose members differ in features gets
+marker types as the Uno R4 does.
+
+## Fakes and fault injection
+
+Two things used to vary at run time in a fake. They are now separated.
+
+| What varies | How | When |
+| --- | --- | --- |
+| Which features the image has | a `features!` line | build time, as on a real board |
+| Which HAL call fails, with which error, how often, before or after driving the pin | fields of the fake | run time, as a fault is |
+
+**The pattern.** Each test-support module has **one** fake HAL that
+implements every feature trait, records every call, and fails where told.
+A test that needs a board with a given set declares an image over it:
+
+```rust
+features!(image Blink for FakeHal: live_vm, gpio, time);
+features!(image Full  for FakeHal: live_vm, stored_programs, gpio, time, pwm, /* ... */);
+
+let mut runtime = Runtime::<Blink, 16, 8>::new(FakeHal::failing(Method::GpioWrite, BoardFault, 1));
+```
+
+A new feature set costs one line and no HAL. The alternatives were judged:
+
+| Pattern | Verdict |
+| --- | --- |
+| Const-generic fakes (`FakeHal<const PWM: bool>`) | Rejected: stable Rust cannot choose an associated type from a const parameter without a helper trait per feature, which is an image by another name |
+| A profile type parameter on the fake (`FakeHal<P>`) | Rejected: the profile is the image; putting it on the HAL type brings the orphan rule back for every HAL a test does not own |
+| One fake, one image per set | Chosen |
+
+**Scenarios deleted**, because they cannot happen once abilities are
+constants (BVM22 already lists the code): a HAL whose abilities change
+between upload and run (`device.hal_mut().capabilities = ...` in
+`board-vm-device`'s admission tests); a resumed background run refused by
+validation because the abilities changed under it (`release_p10.rs`); the
+"advertised" list differing from the "supported" set; re-validation in
+`run_admitted_module_slice`. The release-on-discard and release-on-fault
+tests that used those as a trigger keep their assertions with another
+trigger (a fault, `STORE_PROGRAM`, a new `RUN`).
+
+**Fault injection at every layer** still has a place to stand:
+
+| Layer | Fault | Injected by |
+| --- | --- | --- |
+| Backend (below a port's HAL) | each backend call failing; an open that attaches and then errors; a release that fails | the port's recording backend, unchanged |
+| HAL | every method returning each `HalError` at each call; drive then error; a close that fails once, or always | the one fake, unchanged in kind (BVM22's P10 harness) |
+| Runtime | a release that keeps failing; `fault_stop` reporting a pin still driven | the fake's `fault_stop` and close script |
+| Feature set, board side | a set that breaks a rule; a feature without its trait; a reserved name | compile-fail tests (P11). There is no run-time way to make a real device lie about its set, and that is the point |
+| Feature set, on the wire | a board that reports a bit its validator lacks, or fewer bits than it has; `n = 0`, `n = 2`, `n` beyond the payload, trailing bytes; reserved and unregistered bits set; a new `board_nonce` mid-session | a link wrapper between the host and a real device that rewrites the nine bytes of `HELLO_ACK` (step 3.4). A lying board is a fault of bytes, so it is injected on the bytes |
+| Validator against dispatch (P1, P4 controls) | one bit cleared in the validator only; an arm missing for a listed feature; an arm for an unlisted one | `validate` takes the set as an argument, so the harness hands it another image's set than the one whose dispatch it runs. The proof of concept does this |
+| Transport | lost, split, repeated and corrupted frames | the scripted streams, unchanged |
+
+Each injected fault keeps BVM22's three assertions: injected, handled,
+recovered.
+
+## The BVM25 fast loop and the bridge
+
+The fast loop is a second loop over the same `Runtime<I, ..>`, so it reads
+the same witnesses.
+
+- **Dedicated operations** (`gpio.open/write/read/close`, `time.sleep_ms`,
+  `time.now_ms`): each fast arm starts with the same `let Some(gpio) =
+  Witnesses::<I>::GPIO else { /* TRAP */ }`. In an image with GPIO the test
+  is gone and the arm calls `gpio.gpio_write(&mut self.hal, ..)`, which is
+  the HAL's method inlined. In an image without GPIO the arm is `TRAP`; the
+  translator never emits it, because `validate` refused the call.
+- **The bridge** tests `Self::FEATURES.supports_call(id)` and then calls
+  the stack interpreter's `call(id, ip)`. The set is a constant, the id is
+  not, so this is a real run-time test of a mask, as BVM25 asks. The arm it
+  reaches takes its witness as always, so a corrupted image naming an absent
+  call gets `UnsupportedCapability` from the arm even if the bridge's test
+  were removed.
+- **The image key** need not hold the capability set any more: it cannot
+  differ between the upload and the run.
+- **BVM25's note on precondition 5** said "generated from one table closes
+  with BVM22 step 3's generated dispatch". The dispatch is not generated
+  from the signature table by this design. Precondition 5 stays met the way
+  it is met today: the validator reads the table, and `signature_tests`
+  checks every arm against its row. BVM25's note is amended to say so.
+
+## The host side
+
+Three constraints from BVM22, and how the types keep them.
+
+**A host never acts on reserved or unknown bits.** The host asks only
+`set.contains(Feature)` and `set.supports_call(id)`, both about registered
+features with calls, and never calls `first_broken_rule`. A test in step 3.4
+sets each reserved and each unregistered bit in a `HELLO_ACK` and requires
+every `admit` verdict to equal the verdict with the bit clear.
+
+**A relay passes the bytes on.** `HelloAck<'a>` keeps the set as the bytes
+that arrived (`feature_bytes: &'a [u8]`, the count byte and `8·n` bytes,
+length-checked at decode) and offers `features() -> FeatureSet` to read them.
+`encode_hello_ack` writes those bytes back. Decoding and re-encoding is then
+the identity for every `n`, so a bridge, a recorder or
+`board-vm-language-core` cannot drop words above the first by accident.
+
+**Nothing at the client layer knows a specific board.** The layers:
+
+```text
+  application boundary   board-vm-cli, the SDKs' builders: assemble a catalog
+  board-vm-targets       the one crate that depends on every descriptor crate
+  --------------------------------------------------------------------------
+  board-vm-session, board-vm-host, board-vm-client:
+        take  &dyn BoardCatalog  and plain data ( &BoardTable, FeatureSet )
+  --------------------------------------------------------------------------
+  descriptor crates      each exports  const TABLE: BoardTable
+```
+
+`BoardTable` is plain data (pins and modes, buses, limits, `PIN_COUNT`),
+defined once beside the registry. `BoardCatalog` is one method,
+`table(&self, board_id: &str) -> Option<&BoardTable>`. `admit(table,
+features, module, policy)` takes data. A new board, or a chip of our own, is
+supported by implementing the bottom traits (`BoardHal` and the feature
+traits it can run) and exporting one table; no client crate changes.
+
+## Alternatives judged
+
+| Design | P4 | Hot loop | Sealing | Verdict |
+| --- | --- | --- | --- | --- |
+| **The worker's proposal**: `const FEATURES` on a `FeatureHal` trait guarded by a hidden token, forwarders with default bodies overridden for listed features, arms guarded by `H::FEATURES.contains(..)` | By the macro only: the bit and the forwarder override are two statements. A hand-written `FeatureHal` with a bit and no override reaches a default body | The guard folds away (measured, below) | A `#[doc(hidden)] pub` token is nameable; it is a convention, not a seal. The default forwarder bodies are the 45 error defaults again | Close, and it compiles to the same code. Rejected for the two-statements problem and because `features!(UnoR4Board<LocalBackend>: ..)` cannot be invoked outside the port crate |
+| **The macro emits the dispatch** (BVM22's text) | By the macro | Same code | As above | Rejected: the arms use the interpreter's private state (stack, handle table, driven-pin records), so the macro would expand in a port crate and need that state public. It would also have to emit the fast loop's arms. Compiling one `match` per image already does the emitting |
+| **Generic associated constants** (`const HAS<F>`) | — | — | — | Not in stable Rust 1.100.0 |
+| **`Option<&mut dyn Trait>` per feature** | No: the answer is a run-time value and can differ from the bit, call to call | An indirect call on every HAL call unless the compiler devirtualises, which nothing guarantees | None | Rejected |
+| **Associated types defaulting to `Absent`**, with `fn i2c(&mut self) -> Option<&mut Self::I2c>` | Partly: the type is static but the method's answer is not, so `type I2c = Self` with `None` breaks it | A run-time `Option` test per call | Partly | Rejected in this form. (Associated type defaults are also unstable, so the macro must write every slot either way) |
+| **Slots with a constant witness** (this document) | By the type checker, except three arms that the exhaustive test covers | Folded away; compared with a hand-written dispatch | By a private supertrait, a private field and a computed set | Chosen. It is the previous row with the `Option` moved from a method to a constant |
+
+## Evidence
+
+All of it reproduces from `code/fixtures/board-vm/bvm22-image-poc` with no
+board; see [Reproducing](#reproducing). Toolchain 1.100.0; the BVM20 bench
+images' profile (`opt-level = "s"`, LTO, `panic = "abort"`).
+
+### P4 and the seal (the proof of concept's tests)
+
+13 tests and 8 documentation tests pass on the host. Among them: P4 over all
+65,536 ids for five images over one fake; its two controls (a set with one
+bit more reports exactly `pwm.write`, one with a bit fewer exactly the two
+`time` calls); every HAL method failing with every `HalError`, then released
+and recovered; a release that fails and a retry that completes it; and six
+compile-fail cases (E0277 for an unimplemented feature, E0277 for a forged
+slot, E0423 for a forged witness, E0117 for the orphan rule, E0080 for a
+broken rule at the declaration and again at the device, and an unknown
+name).
+
+### P8 on the model: witnessed against hand-written
+
+The proof of concept has the dispatch three ways over one HAL that
+implements GPIO, time, PWM and stored programs: `Runtime<image>` with
+witnesses, and two runtimes written by hand with ordinary trait bounds, one
+with the GPIO and time arms only and one with all three. `p8.sh` links an
+image around each and compares the code.
+
+| Target | Image | Code, witnessed | Code, hand-written | Instructions identical |
+| --- | --- | ---: | ---: | --- |
+| thumbv6m (Pico) | GPIO, time | 922 bytes | 922 bytes | 436 of 440 |
+| thumbv6m | GPIO, time, PWM | 1,174 | 1,174 | 558 of 562 |
+| thumbv7em (Uno R4) | GPIO, time | 998 | 998 | 397 of 401 |
+| thumbv7em | GPIO, time, PWM | 1,264 | 1,264 | 504 of 508 |
+
+The four instructions that differ are, in every row, two compare-and-branch
+pairs that spell one unsigned test two ways (`cmp #8; bhi` against
+`cmp #9; bhs`), at the same addresses with the same targets. The script
+accepts exactly that difference and fails on any other. So the two are not
+byte-identical, and they are the same size and the same instruction count.
+
+The GPIO-and-time image keeps `hw_gpio_*` and `hw_timer_*` and no `hw_pwm_*`
+or `hw_flash_*` function, although its HAL implements PWM and stored
+programs. The full image keeps the PWM functions, which shows the check can
+see them.
+
+On the ESP32's Xtensa LX6 the images cannot be linked here, so the
+compiler's assembly is compared (`p8_xtensa.sh`). Every function is
+identical except `call`: 206 instructions witnessed against 204 hand-written
+(211 against 209 with PWM). The same compare is spelt with an 8 in one and a
+9 in the other, and on this target the spelling with 8 needs the constant 9
+loaded separately for a later, unrelated compare: two `movi.n` instructions.
+No instruction in either tests a feature.
+
+### P8 on the real interpreter: with and without the guard
+
+`p8_real_runtime.sh` copies `board-vm-runtime` (at the commit this document
+is checked in with), and in one copy makes every one of the 54 arms of
+`call` and `call_extended`, and every release arm, begin with a test of a
+constant `H::FEATURES`. That is the shape of a witness (a test of a constant
+of the type, first thing in the arm) on today's single trait; the witness
+form itself needs the trait split and is what the model above compares. A
+generated HAL implements all 62 `BoardHal` methods over opaque `hw_*`
+functions. `Runtime<_, 16, 8>`, thumbv6m:
+
+| Image | Code | Functions | Hardware functions kept |
+| --- | ---: | ---: | --- |
+| Today's runtime | 18,364 bytes | 56 | all 17 a call can reach |
+| Guarded, every feature bit set | 18,360 | 56 | all 17 |
+| Guarded, `live_vm`, `gpio`, `time` | 7,918 | 30 | `hw_clock`, `hw_gpio`, `hw_time` |
+
+Today's runtime against the guarded one with every feature present:
+
+| Function | thumbv6m | Xtensa LX6 (assembly) |
+| --- | --- | --- |
+| Identical functions | 54 of 56 | 50 of 52 |
+| `call` (the GPIO and time dispatch) | identical, 409 instructions | identical, 482 |
+| `_start`, which holds the inlined interpreter loop | identical, 1,621 | identical, 1,674 |
+| `release_all` | 234 both; 4 touched (two compare-and-branch pairs inverted) | 280 both; 1 touched |
+| `call_extended` (every other call) | 3,549 → 3,548; 66 touched | 5,043 → 5,054; 32 touched |
+
+So where the feature is present the guard costs nothing on the path BVM20
+measures (the loop and `call` are the same instructions on both
+architectures), and the cold `call_extended` is laid out slightly
+differently: one instruction shorter on the Pico's core, eleven longer
+(0.2%) on the ESP32's. No instruction tests a feature at run time in any of
+these images.
+
+Where features are absent (`gpio` and `time` only): `call_extended` is five
+instructions that return `UnsupportedCapability`; `call` keeps its 409
+instructions with 2 touched (482 with 6 on Xtensa); 26 functions are gone,
+among them the DNS query encoder and response parser and the three DNS
+exchange functions; and the image is 43% of the size. Today's runtime keeps
+all of that in a board with GPIO and time only.
+
+### What this does not show
+
+- No board ran. These are instruction and byte counts, not cycles. BVM22's
+  step 0 and step 6 measurements, and a BVM20 run, are what say whether a
+  `toggle` lap changed.
+- The real-runtime comparison uses the constant-test form, not witnesses.
+  The claim that witnesses compile the same rests on the model.
+- The Xtensa comparison is of assembly before linking, so it says nothing
+  about what the ESP32's linker removes. Step 3.2's P8 symbol check on the
+  linked bench image does.
+- Identical source can still compile to slightly different code after an
+  unrelated edit, as the 8-or-9 spelling shows. The comparison is evidence
+  that the guard adds no test, not a promise of byte-identical images.
+
+## Step 3, split
+
+BVM22's step 3 is one row. It becomes six pull requests, each green on its
+own. The worker's four (board side, wire, host, clients and the corpus) are
+kept in that order, with the Uno R4's types moved ahead as preparation, the
+host tables moved ahead of the wire (the wire change removes the limits
+`CAPS_REPORT` carried, so the host must already have them), and the corpus
+moved into the wire step (its tests run against the Rust codec).
+
+No step adds a compatibility path. Between 3.2 and 3.4 the device still
+answers `CAPS_QUERY` from the hand-written descriptor tables, which is
+today's wire, unchanged; a test added in 3.2 and deleted in 3.4 requires
+each table still in use to list exactly the calls its image's set supports.
+
+| Step | Content | Deletes | Done when |
+| --- | --- | --- | --- |
+| **3.1** Uno R4 abilities become types | `UnoR4Board<V, B>` with `Minima` and `Wifi`; one backend trait per feature with no defaults; the firmware's two backends and the port's test backends implement the ones they have. `BoardHal` is still today's trait; `capabilities()` is computed from the types | The `variant` field; the 15 `supports_*` methods; the 43 defaulted backend methods | `board-vm-uno-r4`, its firmware crate and the qualification fixtures pass unchanged tests, P12 included; `grep supports_` finds nothing in the backend trait; the three firmware images build for `thumbv7em-none-eabihf` and their `CAPS_REPORT` bytes are unchanged |
+| **3.2** The cut | In `board-vm-runtime`: `hal_features!`, the feature traits, slots, `Image`, `image_features`, `Witnesses`, `features!`, `assert_image_rules`; `Runtime<I, ..>`; every arm and release arm witnessed. In `board-vm-ir`: `validate` takes a `FeatureSet`. In `board-vm-device`: `BoardVmDevice<'a, I, ..>`, the rule assertion, one validation per upload. Every `BoardHal` implementation split into feature traits (ESP32, Pico, Arduino, Uno R4, loopback, the BVM20 bench HAL, the fakes); every firmware crate and test declares its images; one fake per test-support module. P4, P8, P11; P2, P9, P10 run again | `BoardHal::capabilities()`; the HAL's 45 error-returning defaults; `supports_bootloader_reboot`; `admit_module` and admission per `RUN`; the runtime's `validate` calls and `run_admitted_module_slice`; the tests of abilities that change at run time; `UnoR4Board::into_device`; the proof-of-concept fixture | The Board VM crates and fixtures pass; P4 is exhaustive for every image in the tree; the compile-fail tests of P11 pass, one per rule; the P8 symbol check passes on the linked Pico and Uno R4 images and the ESP32 bench image; `p8_real_runtime.sh`'s comparison, re-run with the real witnesses in place of its guard, shows `call` and the interpreter loop unchanged against the step's base on thumbv6m and Xtensa; flash size of each image recorded before and after; every firmware `BUILD` builds, not only checks, its image |
+| **3.3** Host tables and the catalog | `BoardTable` and one `const TABLE` per descriptor crate (pins, modes, buses, limits, `PIN_COUNT`); `BoardCatalog`; `board-vm-targets` builds its registry from those constants; the per-crate test of table against the feature bits of each image | `board-vm-targets`' hand-written capability name lists; `TargetDescriptor.capabilities` | Each port's HAL pin check and its table agree for every `u16` pin and bus (P12's harness, reading the table); `pwm` set needs a PWM pin, and so on for `adc`, `dac` and each bus kind; no crate above `board-vm-targets` names a board crate; the wire is unchanged and every client test passes |
+| **3.4** The wire and `admit` | The set in `HELLO_ACK` (`board-vm-protocol`, with the bytes kept as they arrived); the device sends `image_features`; `board-vm-client` and `board-vm-host` decode it, resolve the table through the catalog and run `admit(table, features, module, policy)` steps 1 and 2 (the subset test, then `validate` with the table's limits); `UnknownBoard`, `NoLiveVm`, `BoardFeatureDisagreement`; re-resolution on a new `board_nonce`; `board-vm-language-core` exposes the set and the table; the loopback board and the CLI follow; the BVM09 corpus regenerated with BVM22's `HELLO_ACK` fixtures; P1; P5 on the wire; BVM22's fault-injection rows for `HELLO_ACK`, through the rewriting link | `CAPS_QUERY` / `CAPS_REPORT` and their codecs; `CapabilityDescriptor`; the 27 descriptor tables and step 3.2's test of them; the `0x70xx` feature ids; `CapabilitySet`; `DeviceDescriptor.capabilities` and `supports_store_program` | Message types `0x03` and `0x04` are answered like any unknown type; a decoded and re-encoded `HELLO_ACK` is byte-identical for every `n`; setting any reserved or unregistered bit changes no `admit` verdict; a board that reports a bit its validator lacks ends the session with `BoardFeatureDisagreement`; the Uno R4 WiFi's full `HELLO_ACK` fits its frame by a build-time assertion; `grep CapabilitySet` finds nothing. The own-codec clients cannot talk to a board from here until step 4, as BVM22 accepts |
+| **3.5** Typed pins | `admit` step 3: the forward analysis classifies every pin- and bus-taking call as Proven, Refused or Unknown against the table; the three policies; `admit(.., Shipping)` before `STORE_PROGRAM`; P3 | Nothing: the analysis `native_c` uses for `gpio.open` is moved to where `admit` can call it, not copied | P3 for each port against its own pin check; the test that feeds `admit` modules exhausting each analysis limit and requires none accepted under `Interactive` or `Shipping`; storing a module accepted only under `InteractiveDynamicPins` is refused with nothing sent |
+| **3.6** Session clients | `board-vm-session`: `ok caps` becomes `board <id> runtime <id> features <names>`, and `call <name>` is refused before assembly when its bit is clear; the AWK, Lua and Elixir clients where they parse that line; the Ruby and Python SDKs decode the new field. Starts once `claude/board-vm-ruby-python` is on `main` | Their `CapsReport` handling | Each client's suite passes against the loopback board and the BVM09 fixtures; no client names a board; BVM04h's text matches |
+
+Step 3.2 is the large one, and it cannot be split further: changing
+`BoardHal`'s shape breaks every implementation at once. It is mechanical
+(move methods into trait blocks, delete defaults, add `features!` lines),
+and 3.1 takes the one non-mechanical port out of it first.
+
+Step 4 (the own-codec clients) and later steps of BVM22 are unchanged.
+
+## Owner questions
+
+Only the choices that are the owner's.
+
+1. **The amendment to BVM22's text.** BVM22 records "`features!` … emits the
+   dispatch arms" and that the trait carrying `FEATURES` is implementable
+   only through the macro. BVM22a keeps `features!` as the way an image is
+   declared, but the guarantee moves to the slot types, the dispatch stays
+   one `match` in the runtime, and writing `impl Image` by hand is allowed
+   because it cannot state anything false. Is that amendment accepted?
+   *Recommended: yes. It is the stronger form of what the text asks, and the
+   macro form cannot be sealed in Rust.*
+2. **Order against `claude/board-vm-ruby-python`.** That branch is 37
+   commits of new packages and touches none of `board-vm-protocol`,
+   `-device`, `-runtime`, `-client` or `-host`, but `board-vm-session` reads
+   `CapsReport`. Either it lands before step 3.4 and step 3.6 follows as
+   written, or step 3.4 lands first and that branch is rebased onto the new
+   client before it merges. *Recommended: land it first; it is additive, and
+   then no client is ever out of the tree while the wire changes.*
+3. **What gates step 3.2 on speed.** The comparison above shows the loop and
+   `call` unchanged instruction for instruction, and `call_extended` moving
+   by one instruction on the Pico and eleven on the ESP32. Is that
+   comparison, repeated on the real change, enough to merge 3.2, with the
+   BVM20 runs left to BVM22's step 6? Or must a `toggle` run on the three
+   boards pass first, which needs the owner's bench? *Recommended: the
+   comparison gates 3.2; a `toggle` run is added to the gate only if `call`
+   or the loop differs.*
+
+Not asked, decided here and easily reversed: `BootloaderHal` gets a slot and
+no feature bit (a host learns a board cannot reboot to its bootloader by
+asking, as today); `PORT_FACTS` sits on the HAL, and `boot_autorun` moves to
+the image when the first autorun image exists.
+
+## Reproducing
+
+From `code/fixtures/board-vm/bvm22-image-poc`, with the toolchains and the
+`thumbv6m-none-eabi` and `thumbv7em-none-eabihf` targets installed:
+
+```sh
+cargo +1.100.0 test --offline --locked     # P4, the seal, fault injection
+./p8.sh                                    # the model on two ARM targets
+./p8_real_runtime.sh /tmp/bvm22a-work      # the real interpreter, thumbv6m
+./p8_xtensa.sh /tmp/bvm22a-work            # both, as Xtensa assembly (bvm-esp)
+```
+
+`p8.sh` exits non-zero if a witnessed image differs from its hand-written
+twin in anything but the one accepted spelling, if the GPIO-and-time image
+keeps a PWM or flash function, or if the full image has lost its PWM
+functions. The other two print their comparisons and judge nothing. The
+real-runtime script edits a copy of the runtime by text replacement and
+asserts that each replacement applied, so it fails on a runtime it no longer
+fits.
