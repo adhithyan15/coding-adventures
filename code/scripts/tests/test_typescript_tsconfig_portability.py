@@ -510,7 +510,9 @@ console.log(prose, nested);
         # with its own rootDir/outDir, so the inherited counts hold.
         # +1: disjoint-set is a compiled shared-config package used by graph.
         # +1: test-bootstrap-cli, the command moved out of test-bootstrap (VER38 9.4).
-        self.assertEqual(summary.total_projects, 551)
+        # +1: monotonic-time-source-contracts is a standalone compiled emitter
+        # with its own compiler lock; its production source adds no Node API.
+        self.assertEqual(summary.total_projects, 552)
         # +1: test-bootstrap-cli, the command moved out of test-bootstrap (VER38 9.4).
         self.assertEqual(summary.shared_projects, 314)
         self.assertEqual(summary.inherited_root_dir, 139)
@@ -564,8 +566,8 @@ console.log(prose, nested);
         # +1: aes-modes is an isolated standalone emitter (`outDir: ./dist`).
         # +1: daw-studio-web is an isolated standalone emitter (`outDir: dist`).
         # +1: capability-ts-generator keeps all emitted source under dist/.
-        self.assertEqual(summary.standalone_emit_projects, 204)
-        self.assertEqual(summary.isolated_standalone_projects, 204)
+        self.assertEqual(summary.standalone_emit_projects, 205)
+        self.assertEqual(summary.isolated_standalone_projects, 205)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -773,7 +775,8 @@ console.log(prose, nested);
         # +1: dom-port (BR04) locks its shared TypeScript compiler.
         # +1: disjoint-set locks its shared TypeScript compiler.
         # +1: test-bootstrap-cli, the command moved out of test-bootstrap (VER38 9.4).
-        self.assertEqual(summary.locked_compilers, 566)
+        # +1: monotonic-time-source-contracts locks its standalone compiler.
+        self.assertEqual(summary.locked_compilers, 567)
 
 
 if __name__ == "__main__":
