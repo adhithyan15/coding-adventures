@@ -130,6 +130,33 @@ defmodule CodingAdventures.BoardVm.SerialNativeTest do
     wait_until(fn -> probe(path) == :ok end)
   end
 
+  # The BEAM calls a resource's destructor from C, when the last process
+  # holding it lets go. It has no one to answer, so what shows the net is that
+  # the VM is still here, the port was released, and the armed panic is gone.
+  test "a panic in a resource's destructor does not take the VM down" do
+    {_peer, path} = PtyPeer.start()
+
+    for {entry, make} <- [
+          {"serial_dtor", fn -> {:ok, _} = open(path) end},
+          {"sim_dtor", fn -> %Sim{} = Sim.new() end}
+        ] do
+      :ok = Native.serial_panic_arm(entry)
+      {_pid, monitor} = spawn_monitor(fn -> make.() end)
+      assert_receive {:DOWN, ^monitor, _, _, :normal}, 5_000
+      # Arming the same entry again answers :ok only once the first is spent.
+      wait_until(fn -> Native.serial_panic_arm(entry) == :ok end)
+      Native.serial_panic_arm("")
+      wait_until(fn -> probe(path) == :ok end)
+    end
+  end
+
+  # The control for the test above: an armed panic that nothing trips is
+  # reported as still pending.
+  test "an untripped probe stays armed" do
+    :ok = Native.serial_panic_arm("nothing_trips_this")
+    assert Native.serial_panic_arm("") == :pending
+  end
+
   defp probe(path) do
     with {:ok, port} <- open(path), do: NativePort.close(port)
   end

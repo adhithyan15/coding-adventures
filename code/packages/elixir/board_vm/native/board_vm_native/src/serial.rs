@@ -171,12 +171,15 @@ pub mod probe {
     #[cfg(feature = "panic-probe")]
     static ARMED: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
 
-    /// Make the next [`trip`] of `entry` panic.
+    /// Make the next [`trip`] of `entry` panic. True if a panic armed before
+    /// was still waiting: how a test learns that a destructor, which answers
+    /// to no one, has tripped its own.
     #[cfg(feature = "panic-probe")]
-    pub fn arm(entry: &[u8]) {
-        *ARMED
+    pub fn arm(entry: &[u8]) -> bool {
+        let mut armed = ARMED
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = entry.to_vec();
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        !std::mem::replace(&mut *armed, entry.to_vec()).is_empty()
     }
 
     #[inline]

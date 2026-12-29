@@ -260,8 +260,8 @@ unsafe fn sim_poison_probe(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<
 /// once.
 #[cfg(feature = "panic-probe")]
 unsafe fn serial_panic_arm(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
-    serial::probe::arm(get_binary(env, argv[0], 32)?);
-    Ok(make_atom(env, "ok"))
+    let pending = serial::probe::arm(get_binary(env, argv[0], 32)?);
+    Ok(make_atom(env, if pending { "pending" } else { "ok" }))
 }
 
 // -- serial-port NIFs ------------------------------------------------------------
@@ -284,15 +284,32 @@ serial_body!(serial_close);
 
 // -- loading ------------------------------------------------------------------------
 
+/// Drop a resource for its destructor, which the BEAM calls from C: a panic
+/// that unwound out of it would take the whole VM down. There is no one to
+/// answer to (the panic hook has printed it). The fields not yet dropped are
+/// dropped while unwinding, so a port is still closed.
+///
+/// `name` is where the tests make the destructor panic.
+unsafe fn drop_netted<T>(obj: *mut c_void, name: &str) {
+    let dropped = catch_unwind(AssertUnwindSafe(|| {
+        // The resource memory holds a `T` written by `wrap_resource`; drop it
+        // in place (the BEAM frees the memory itself).
+        ptr::drop_in_place(obj as *mut T);
+        serial::probe::trip(name);
+    }));
+    if let Err(panic) = dropped {
+        // Forgotten: its own `Drop` could panic too.
+        std::mem::forget(panic);
+    }
+}
+
 unsafe extern "C" fn sim_dtor(_env: ErlNifEnv, obj: *mut c_void) {
-    // The resource memory holds a `SimResource` written by `wrap_resource`;
-    // drop it in place (the BEAM frees the memory itself).
-    ptr::drop_in_place(obj as *mut SimResource);
+    drop_netted::<SimResource>(obj, "sim_dtor");
 }
 
 unsafe extern "C" fn serial_dtor(_env: ErlNifEnv, obj: *mut c_void) {
     // Dropping the resource closes the port, if `serial_close` has not.
-    ptr::drop_in_place(obj as *mut SerialResource);
+    drop_netted::<SerialResource>(obj, "serial_dtor");
 }
 
 unsafe extern "C" fn load(
