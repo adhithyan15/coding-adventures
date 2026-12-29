@@ -5,7 +5,10 @@
 #           file written comes from <out-dir> (arduino-cli copies the
 #           core's boot_app0.bin there), so a caller that has hashed the
 #           build directory has hashed everything that reaches the flash.
-#   uno_r4  bootloader entry over SWD, then arduino-cli upload with no touch;
+#   uno_r4  bootloader entry over SWD, then arduino-cli upload with no touch
+#           of exactly <out-dir>/bvm_bench.ino.bin (--input-file: bossac
+#           writes that file and no other; --input-dir chose the same file
+#           by name, checked with arduino-cli 1.3.1's -v output);
 #           <port> is usb:2341:1002 (the R4 WiFi's ESP32-S3 USB bridge, which
 #           also serves CMSIS-DAP). The very first flash of a board whose
 #           firmware owns the RA4M1's native USB needs RESET held while
@@ -49,7 +52,7 @@ uno_r4)
     ARDUINO_DIRECTORIES_DATA="$data" ARDUINO_DIRECTORIES_DOWNLOADS="$data/../arduino-downloads" \
         ARDUINO_DIRECTORIES_USER="$data/../arduino-user" \
         "${BVM_ARDUINO_CLI:-arduino-cli}" upload -p "$dev" --fqbn arduino:renesas_uno:unor4wifi \
-        --upload-property upload.use_1200bps_touch=false --input-dir "$out" >&2
+        --upload-property upload.use_1200bps_touch=false --input-file "$out/bvm_bench.ino.bin" >&2
     "$host" resolve "$port" 15 >/dev/null
     swd_set_stay_and_reset 0
     trap - EXIT
