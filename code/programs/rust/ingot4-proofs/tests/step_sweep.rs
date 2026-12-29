@@ -5,7 +5,7 @@
 
 use coding_adventures_warrant_grammar::checker::CheckedWarrantModule;
 use coding_adventures_warrant_grammar::parser::WarrantFile;
-use ingot4_proofs::cli::{parse, run_step_mutation, Cmd};
+use ingot4_proofs::cli::{parse, run, run_step_mutation, Cmd};
 use ingot4_proofs::cpu;
 use ingot4_proofs::cpu_spec::TopLayout;
 use ingot4_proofs::step_sweep::{
@@ -298,5 +298,65 @@ fn the_commands_parse_write_compare_and_fail_closed() {
     let broken = || Err("boom".to_string());
     assert_eq!(run_step_mutation(&path, false, broken).0, 1);
     assert_eq!(run_step_mutation(&dir.join("../r"), false, good).0, 2);
+    // A receipt that cannot be written: its parent is a file.
+    assert_eq!(run_step_mutation(&path.join("r"), false, good).0, 2);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The committed receipt is what the whole sweep, run through the command, produces.
+#[test]
+fn the_committed_receipt_is_current() {
+    let (code, out, errors) = run(&Cmd::CheckStepMutation(PathBuf::from(DEFAULT_RECEIPT)));
+    assert_eq!(code, 0, "{errors:?}");
+    assert!(out.iter().any(|l| l.ends_with("is current")), "{out:?}");
+}
+
+/// A miter too small for the unedited `step` is a harness error, not an outcome.
+#[test]
+fn a_miter_that_cannot_hold_the_original_step_is_an_error() {
+    let budget = Budget {
+        ands: 10,
+        ..Budget::default()
+    };
+    assert!(judge_edit(DOCUMENT, edit("isa_halted/0/dual"), &[], budget).is_err());
+}
+
+/// The catalogue on a document of its own: `!=` has a dual, and a model that is not reached
+/// from the root has no edit.
+#[test]
+fn a_small_document_has_exactly_the_edits_of_its_root() {
+    let doc = concat!(
+        "warrant t v1 profile machine\n",
+        "  model same(a: Bits<8>, b: Bits<8>) -> Bool = a != b\n",
+        "  model other(a: Bits<8>) -> Bits<8> = a\n",
+    );
+    let got = edits(doc, "same").expect("catalogue");
+    assert_eq!(got.len(), 1, "{got:?}");
+    let text = apply(doc, &got[0]).expect("applies");
+    assert!(text.contains("a == b"), "{text}");
+}
+
+/// A witness that is not a state of the machine is an error of the harness, never a catch.
+#[test]
+fn a_refuter_given_a_malformed_witness_is_an_error() {
+    let (cut, layout) = netlist();
+    let net = NetlistRefuter { cut, layout };
+    let empty = Witness {
+        state: Vec::new(),
+        b1: 0,
+        b2: 0,
+        test: false,
+        original: Vec::new(),
+        edited: Vec::new(),
+    };
+    both_refuse(&[&ClaimRefuter, &net], &empty);
+}
+
+fn both_refuse(refuters: &[&dyn Refuter], w: &Witness) {
+    warrant_machine::load::with_document(DOCUMENT.as_bytes(), |file, checked| {
+        for r in refuters {
+            assert!(r.refutes(file, checked, w).is_err(), "{}", r.name());
+        }
+    })
+    .expect("the document loads");
 }
