@@ -22,6 +22,7 @@
 #   [ x ]   optional (zero or one)
 #   ( x )   grouping
 #   "lit"   literal match (matches a token whose text value is that string)
+#   &x      lookahead: x must come next, but is not consumed
 
 # ============================================================================
 # Top-Level Structure
@@ -101,7 +102,9 @@ selector_list = complex_selector { COMMA complex_selector } ;
 # The descendant combinator (space) is tricky: since whitespace is skipped
 # by the lexer, two adjacent compound_selectors with no explicit combinator
 # imply a descendant relationship. The grammar handles this by making the
-# combinator optional between compound selectors.
+# combinator optional between compound selectors. It cannot see the space
+# itself, so `.a .b` matches as ONE compound here; the Rust parser splits
+# compounds at source gaps after parsing (specs/16-css-parser.md).
 complex_selector = compound_selector { [ combinator ] compound_selector } ;
 
 # Combinators express relationships between elements:
@@ -208,7 +211,10 @@ block_contents = { block_item } ;
 #     & .child { color: blue; } /* nested rule */
 #     @media print { ... }     /* nested at-rule */
 #   }
-block_item = at_rule | declaration_or_nested ;
+#
+# A lone SEMICOLON is an empty declaration and is allowed anywhere in a block,
+# so `margin: 0;;` and `{ ; }` are not errors.
+block_item = SEMICOLON | at_rule | declaration_or_nested ;
 
 # Disambiguation: both declarations and nested rules start with tokens
 # that look similar (IDENT for property name vs IDENT for type selector).
@@ -228,7 +234,13 @@ declaration_or_nested = declaration | qualified_rule ;
 #
 # The property can be a regular identifier or a custom property (--name).
 
-declaration = property COLON value_list [ priority ] SEMICOLON ;
+#
+# The semicolon separates declarations, so the last one in a block may leave it
+# out: `p { color: red }`. `&RBRACE` is a lookahead: it checks that the block
+# ends here without consuming the brace. Without one of the two, `a: b c: d`
+# would silently parse as something it is not.
+
+declaration = property COLON value_list [ priority ] ( SEMICOLON | &RBRACE ) ;
 
 property = IDENT | CUSTOM_PROPERTY ;
 

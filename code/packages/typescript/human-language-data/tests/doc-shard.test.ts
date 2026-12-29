@@ -164,6 +164,12 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   // One Unreleased section; sharded before the #23619 change.
   "code/packages/rust/html-tree-builder/CHANGELOG.md": 1,
   "code/sites/landing-page/CHANGELOG.md": 5,
+  // CSS pipeline changelogs (#23118): small, but every CSS fix appends to them.
+  "code/packages/ruby/css_lexer/CHANGELOG.md": 1,
+  "code/packages/ruby/css_parser/CHANGELOG.md": 2,
+  "code/packages/rust/css-lexer/CHANGELOG.md": 1,
+  "code/packages/rust/css-parser/CHANGELOG.md": 2,
+  "code/packages/wasm/css-parser/CHANGELOG.md": 1,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
   "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md": 0,
