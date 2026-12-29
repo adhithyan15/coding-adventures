@@ -1170,6 +1170,21 @@ neither the text nor a symlink can leave the tree; it reads only regular files,
 and at most 1 MiB. Discovery confines a BUILD file to the tree it walks and the
 evaluator to the repository. A BUILD file that cannot be read stops the run.
 
+**Identifying a Starlark BUILD file.** After a UTF-8 byte order mark is
+stripped, a BUILD file is Starlark if any top-level (unindented) line is a
+`load(` statement, a `def` statement or a call of a known rule
+(`<language>_library(` or `<language>_binary(`), with or without a space before
+the parenthesis. The first significant line counts even when indented. Anything
+else is a shell BUILD. Before #24229 only the first significant line was looked
+at.
+
+**Declaring targets.** A library rule returns its target; it does not register
+it. A BUILD file declares targets by assigning them, as in
+`_targets = [py_library(...)]`. A Starlark BUILD file that evaluates and
+declares no target (a rule call whose result is dropped, an empty `_targets`,
+helpers only) fails its package with `STARLARK_NO_TARGETS`, in the same way as
+one that does not evaluate. Before #24229 its lines were run as shell.
+
 **No shell fallback.** A BUILD file identified as Starlark is never read as
 shell because it does not evaluate. This changed in #24203: a file that did not
 parse used to be run line by line, with a warning. A file that does not parse

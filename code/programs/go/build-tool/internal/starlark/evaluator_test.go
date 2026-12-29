@@ -78,6 +78,17 @@ go test ./... -v`,
 			content: `rust_binary(name = "foo")`,
 			want:    true,
 		},
+		{name: "byte order mark", content: "\xEF\xBB\xBFload(\"a.star\", \"b\")", want: true},
+		{name: "space before the parenthesis", content: `load ("a.star", "b")`, want: true},
+		{name: "rule call with a space", content: `go_library (name = "x")`, want: true},
+		{name: "docstring then load", content: "\"\"\"Docs.\"\"\"\nload(\"a.star\", \"b\")\n", want: true},
+		{name: "assignment then load", content: "X = 1\r\nload(\"a.star\", \"b\")\r\n", want: true},
+		{name: "assignment then def", content: "X = 1\ndef\tf():\n    pass\n", want: true},
+		{name: "shell line then rule call", content: "echo hi\npy_library(name = \"x\")\n", want: true},
+		{name: "indented first line", content: "  load(\"a.star\", \"b\")\n", want: true},
+		{name: "indented later line", content: "echo hi \\\n    load(x)\n", want: false},
+		{name: "load inside a shell line", content: "echo \"load(x)\"\npython -c 'def f(): pass'\n", want: false},
+		{name: "longer command names", content: "loader(x)\ndefine x\ngo_library_check\n", want: false},
 	}
 
 	for _, tt := range tests {

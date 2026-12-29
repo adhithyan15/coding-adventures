@@ -30,14 +30,15 @@
 //
 // # Detecting Starlark vs shell BUILD files
 //
-// We use a simple heuristic: if the BUILD file's first non-comment,
-// non-blank line starts with "load(" or matches a known rule call pattern
-// (like "py_library("), it's Starlark. Otherwise it's shell.
+// We use a simple heuristic: if any top-level (unindented) line of the BUILD
+// file is a load() statement, a def statement or a call of a known rule (like
+// "py_library("), it's Starlark. Otherwise it's shell.
 package starlark
 
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	interpreter "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-interpreter"
@@ -61,31 +62,39 @@ type BuildResult struct {
 	Targets []Target
 }
 
+// utf8BOM is the byte order mark some Windows editors put at the start of a
+// file. It is not part of the program.
+const utf8BOM = "\xEF\xBB\xBF"
+
+// starlarkLine matches a line that only a Starlark BUILD file holds: a load()
+// or a call of a known rule, with or without a space before the parenthesis,
+// or a def statement.
+var starlarkLine = regexp.MustCompile(`^(?:(?:load|(?:py|go|ruby|ts|rust|elixir|perl|java|kotlin|dotnet)_(?:library|binary))\s*\(|def\s)`)
+
 // IsStarlarkBuild checks whether a BUILD file contains Starlark code
-// (as opposed to shell commands). We look for Starlark-specific patterns
-// in the first few significant lines.
+// (as opposed to shell commands).
 //
 // Starlark indicators:
 //   - load("...") statements
 //   - Known rule function calls: py_library(, go_library(, etc.
 //   - def statements (function definitions)
 //
+// Every top-level line is looked at, not only the first: a docstring or an
+// assignment before the load() must not turn a declaration into a shell
+// script. An indented line counts only when it is the first significant one.
+//
+//	line                              Starlark?
+//	-------------------------------   -----------------------------------
+//	load("x", "y")    (anywhere)      yes
+//	load ("x", "y")                   yes
+//	X = 1 / then load(...)            yes, by the second line
+//	    go_library(   (not first)     no, indented
+//	echo "load(x)"                    no, the line does not start with it
+//
 // If none of these are found, we treat it as a shell BUILD file.
 func IsStarlarkBuild(content string) bool {
-	knownRules := []string{
-		"py_library(", "py_binary(",
-		"go_library(", "go_binary(",
-		"ruby_library(", "ruby_binary(",
-		"ts_library(", "ts_binary(",
-		"rust_library(", "rust_binary(",
-		"elixir_library(", "elixir_binary(",
-		"perl_library(", "perl_binary(",
-		"java_library(", "java_binary(",
-		"kotlin_library(", "kotlin_binary(",
-		"dotnet_library(", "dotnet_binary(",
-	}
-
-	for _, line := range strings.Split(content, "\n") {
+	first := true
+	for _, line := range strings.Split(strings.TrimPrefix(content, utf8BOM), "\n") {
 		trimmed := strings.TrimSpace(line)
 
 		// Skip blank lines and comments.
@@ -93,22 +102,11 @@ func IsStarlarkBuild(content string) bool {
 			continue
 		}
 
-		// Check for Starlark patterns.
-		if strings.HasPrefix(trimmed, "load(") {
+		topLevel := line[0] != ' ' && line[0] != '\t'
+		if (first || topLevel) && starlarkLine.MatchString(trimmed) {
 			return true
 		}
-		if strings.HasPrefix(trimmed, "def ") {
-			return true
-		}
-		for _, rule := range knownRules {
-			if strings.HasPrefix(trimmed, rule) {
-				return true
-			}
-		}
-
-		// If we've seen a non-comment, non-blank line that doesn't match
-		// any Starlark pattern, it's probably shell. Stop checking.
-		break
+		first = false
 	}
 
 	return false
@@ -177,7 +175,8 @@ func evaluateBuildFile(buildFilePath, repoRoot string, buildContext map[string]i
 		return nil, &PanicError{Value: "reading BUILD file: " + err.Error()}
 	}
 
-	source := string(content)
+	// The classifier ignores a byte order mark, so the evaluator must too.
+	source := strings.TrimPrefix(string(content), utf8BOM)
 
 	// Create a file resolver that resolves load() paths relative to repoRoot.
 	// load("code/packages/starlark/library-rules/python_library.star", "py_library")
@@ -223,8 +222,9 @@ func evaluateBuildFile(buildFilePath, repoRoot string, buildContext map[string]i
 func extractTargets(variables map[string]interface{}) ([]Target, error) {
 	rawTargets, ok := variables["_targets"]
 	if !ok {
-		// No _targets variable — the BUILD file didn't declare any targets.
-		// This is valid (e.g., a BUILD file that only defines helper functions).
+		// No _targets variable — the file declared no targets. That is valid
+		// Starlark; the build tool refuses it as a BUILD file
+		// (STARLARK_NO_TARGETS).
 		return nil, nil
 	}
 

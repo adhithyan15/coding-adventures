@@ -447,7 +447,8 @@ func cleanConsumers(ctx context.Context, repoRoot string, git gitexec.Git, o con
 func ownsGitDir(ctx context.Context, git gitexec.Git, root string) bool {
 	own := filepath.Join(root, ".git")
 	info, err := os.Lstat(own)
-	if err != nil {
+	// Only the two forms git writes. A link to a "gitdir:" file is refused.
+	if err != nil || !(info.IsDir() || info.Mode().IsRegular()) {
 		return false
 	}
 	if !info.IsDir() {

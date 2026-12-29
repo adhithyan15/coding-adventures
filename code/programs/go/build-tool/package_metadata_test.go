@@ -447,7 +447,7 @@ func TestPackageLocalBuildFrontPlan(t *testing.T) {
 			setup: func(t *testing.T, root string, packages []discovery.Package) []discovery.Package {
 				// The planner evaluates the file, so what it loads exists.
 				write(t, root, "x.star", "y = 1\n")
-				write(t, root, meta+"BUILD", "load(\"x.star\", \"y\")\n")
+				write(t, root, meta+"BUILD", "load(\"x.star\", \"y\")\n_targets = [{\"rule\": \"rust_library\", \"name\": \"meta\"}]\n")
 				return packages
 			},
 			want: map[string][]string{"linux": closure, "darwin": closure},

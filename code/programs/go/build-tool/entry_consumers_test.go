@@ -179,6 +179,18 @@ func TestCleanConsumersEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused(".git symlink to a directory")
+	if err := os.Remove(ownGit); err != nil {
+		t.Fatal(err)
+	}
+	// Nor a link, inside the root, to a file that names that directory.
+	pointer := filepath.Join(below, "pointer")
+	if err := os.WriteFile(pointer, []byte("gitdir: "+filepath.Join(repo, ".git")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("pointer", ownGit); err != nil {
+		t.Fatal(err)
+	}
+	refused(".git symlink to a gitdir file")
 	for _, top := range []string{repo, base} { // a .git directory, a .git file
 		if !ownsGitDir(context.Background(), newHostGit(repo), top) {
 			t.Errorf("%s is refused", top)

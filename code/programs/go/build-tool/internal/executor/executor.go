@@ -183,17 +183,25 @@ func runPackageBuild(pkg discovery.Package, clippy bool) BuildResult {
 	return runCommands(pkg, commands, start)
 }
 
-// StarlarkEvalFailed is the reason code of a package whose Starlark BUILD did
-// not evaluate.
-const StarlarkEvalFailed = "STARLARK_EVAL_FAILED"
+// The reason codes of a package whose Starlark BUILD gave it nothing to run:
+// it did not evaluate, or it declared no target. discovery.Package.EvalError
+// begins with the code.
+const (
+	StarlarkEvalFailed = "STARLARK_EVAL_FAILED"
+	StarlarkNoTargets  = "STARLARK_NO_TARGETS"
+)
 
 // evalFailedResult is the outcome of such a package: failed, without running
 // anything.
 func evalFailedResult(pkg discovery.Package) BuildResult {
+	code := StarlarkEvalFailed
+	if strings.HasPrefix(pkg.EvalError, StarlarkNoTargets+":") {
+		code = StarlarkNoTargets
+	}
 	return BuildResult{
 		PackageName: pkg.Name,
 		Status:      "failed",
-		ReasonCode:  StarlarkEvalFailed,
+		ReasonCode:  code,
 		Stderr:      pkg.EvalError,
 		ReturnCode:  1,
 	}

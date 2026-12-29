@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 	starlarkeval "github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/starlark"
 )
@@ -21,11 +22,16 @@ type starlarkPanic struct {
 
 // starlarkEvalCode names the failure of a BUILD file that is Starlark and
 // does not evaluate. It appears in logs and in the report's Reason column.
-const starlarkEvalCode = "STARLARK_EVAL_FAILED"
+const starlarkEvalCode = executor.StarlarkEvalFailed
+
+// errNoTargets is why a Starlark BUILD that evaluates and declares nothing
+// fails. The usual cause is a rule call whose result is dropped: a rule
+// returns its target, it does not register it.
+var errNoTargets = errors.New("no target declared; assign the rule calls to _targets, as in _targets = [py_library(...)]")
 
 // starlarkFailure is the one-line, log-safe account of such a BUILD: the code,
 // the file relative to the repository and the first line of the error.
-func starlarkFailure(repoRoot, file string, err error) error {
+func starlarkFailure(code, repoRoot, file string, err error) error {
 	if rel, relErr := filepath.Rel(repoRoot, file); relErr == nil {
 		file = rel
 	}
@@ -34,7 +40,7 @@ func starlarkFailure(repoRoot, file string, err error) error {
 		err = cause
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(err.Error()), "\n")
-	return errors.New(logtext.Inert(starlarkEvalCode + ": " + filepath.ToSlash(file) + ": " + first))
+	return errors.New(logtext.Inert(code + ": " + filepath.ToSlash(file) + ": " + first))
 }
 
 // selectedBuildFile is the BUILD file pkg's content came from. A package
@@ -54,10 +60,11 @@ func selectedBuildFile(pkg discovery.Package) string {
 //	evaluation          the package's commands
 //	-----------------   ------------------------------------------------
 //	targets declared    generated from the first target
-//	no target           the file's lines, run as shell
-//	error               none, and EvalError is set: the package fails if it
-//	                    would run
+//	no target           none, and EvalError is set (STARLARK_NO_TARGETS)
+//	error               none, and EvalError is set (STARLARK_EVAL_FAILED)
 //	panic               returned; the caller stops
+//
+// A package with EvalError fails if it would run.
 //
 // It reports whether commands were generated, and the failure if any.
 func evaluateSelectedBuild(pkg *discovery.Package, repoRoot string, buildContext map[string]interface{}) (bool, error, *starlarkPanic) {
@@ -68,22 +75,17 @@ func evaluateSelectedBuild(pkg *discovery.Package, repoRoot string, buildContext
 	if errors.As(err, &panicked) {
 		return false, nil, &starlarkPanic{pkg.Name, panicked}
 	}
+	code := starlarkEvalCode
+	if err == nil && len(result.Targets) == 0 {
+		code, err = executor.StarlarkNoTargets, errNoTargets
+	}
 	if err != nil {
-		failure := starlarkFailure(repoRoot, file, err)
+		failure := starlarkFailure(code, repoRoot, file, err)
 		// IsStarlark stays true, so no later step re-reads the file as
 		// shell lines.
 		pkg.EvalError = failure.Error()
 		pkg.BuildCommands = nil
 		return false, failure, nil
-	}
-	if len(result.Targets) == 0 {
-		// Evaluated cleanly but declared no targets, so BuildCommands is
-		// still the raw file lines, which the executor runs through the
-		// shell exactly as for a shell BUILD. Drop the Starlark label to
-		// match: keeping it exempts those lines from the shell-shape
-		// checks in the validator.
-		pkg.IsStarlark = false
-		return false, nil, nil
 	}
 	// Use the first target's metadata (most BUILD files have one target).
 	t := result.Targets[0]
@@ -100,8 +102,8 @@ func evaluateSelectedBuild(pkg *discovery.Package, repoRoot string, buildContext
 // evaluate.
 //
 // A file that looks like Starlark is never run as shell because it does not
-// evaluate: a typo would otherwise turn a declaration into a script, which can
-// even pass (issue #24203).
+// evaluate or declares no target: a typo would otherwise turn a declaration
+// into a script, which can even pass (issues #24203, #24229).
 //
 // It returns how many packages took generated commands.
 func evaluateStarlarkBuilds(packages []discovery.Package, repoRoot string, ci bool, failed func(name string, err error)) (int, *starlarkPanic) {
@@ -144,7 +146,7 @@ func evaluatePlatformBuilds(packages []discovery.Package, goos, repoRoot string,
 	return nil
 }
 
-// refuseBrokenBuilds reports every package with a BUILD that did not evaluate
+// refuseBrokenBuilds reports every package with a BUILD that failed evaluation
 // and that the output being written would run, and says whether there was one.
 func refuseBrokenBuilds(packages []discovery.Package, wouldRun func(name string) bool) bool {
 	refused := false

@@ -318,6 +318,10 @@ is covered too. The runner obeys `::command::` at the start of a line and
 - **A Starlark BUILD with a syntax error** fails its package with
   `STARLARK_EVAL_FAILED` and is never run as shell. A run or dry run that
   selects it exits 1, and no plan or export that would run it is written.
+- **A Starlark BUILD that declares no target** fails its package with
+  `STARLARK_NO_TARGETS`, in the same way. Assign the rule calls, as in
+  `_targets = [py_library(...)]`: a rule returns its target and does not
+  register it.
 - **A Starlark runtime or limit error**, or any error in a loaded file, stops
   the run with exit code 2 and an escaped message. BUILD files are given `_ctx`
   (spec 15), and `load()` labels may not leave the repository.
