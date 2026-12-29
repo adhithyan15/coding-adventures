@@ -52,6 +52,14 @@ explains a pattern and runs it once.
 Outside text enters a pattern only through a `parameter`, and is always
 matched literally.
 
+## `trimmed` captures
+
+`capture value: X, trimmed` returns the value without its leading and trailing
+ASCII whitespace; what matches does not change. The ambiguity check still
+compares the raw spans, so `spaces, capture value: rest of line, trimmed` is
+refused: require the value to start at a character that is not whitespace. A
+trimmed capture cannot be compared (`SFX-PRIM-007`).
+
 ## Balanced brackets: `nested`
 
 The job regexes do with recursion, `(?R)`, bounded to a depth you state:
@@ -192,7 +200,7 @@ These parse and are explained, but compiling them returns `SFX-NYI-001`:
 `the same text as`, `nested` with longer delimiters or other content than one
 character set, `the same NAME`, count comparisons, `a run of
 the same character`, `all of`, `except` between things that are not both sets,
-`trimmed`, `ignoring case (Unicode)`, `each line (Unicode line breaks)`,
+`ignoring case (Unicode)`, `each line (Unicode line breaks)`,
 `a line starting with`, and a capture inside `optionally wrapped in`. Front-end
 composition (SAFEX23 §8) is not implemented.
 

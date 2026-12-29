@@ -321,7 +321,10 @@ capture = "capture" , name , ":" , step , [ "," , "trimmed" ] ;
 - Capture names must be unique within a pattern (`SFX-CAP-001`). There are no
   numbered groups.
 - `trimmed` removes leading and trailing `whitespace` from the captured
-  value. It changes what is returned, not what is matched.
+  value. It changes what is returned, not what is matched. `whitespace` is the
+  set of §4.4 (ASCII: U+0009 to U+000D and U+0020), so U+00A0 and U+2028 are
+  kept. Leading whitespace is removed first: a capture that is all whitespace
+  returns the empty text at the raw capture's end.
 - A capture referred to by `the same text as`, `the same NAME`, `the same
   count of` or `at least as many … as` must not carry `trimmed` or any other value-changing modifier
   (`SFX-PRIM-007`). Equality always compares the raw captured text.
@@ -453,6 +456,15 @@ pattern magic_comment (each line)
   cost: linear; at most P × (line length + 1) steps per line, where the
         compiler prints P
   issues: none
+```
+
+**Not yet as written (§15.3).** The implemented check compares captured spans
+before trimming, so it still refuses this pattern. The form that compiles today
+requires the value to start where the spaces end:
+
+```safex
+    spaces
+    optional capture value: (any character except a line break except whitespace, rest of line), trimmed
 ```
 
 ## 6. Meaning
@@ -1102,6 +1114,7 @@ proved**. No claim is live.
   `optionally wrapped in` without captures; parameters.
 - `nested OPEN and CLOSE, at most D deep, containing X` (§4.9) in the VM's
   subset (§15.3), in every scope and with every operation.
+- `, trimmed` captures (§4.8), with the value trimmed after matching.
 - The language's own rules: `SFX-SCOPE-001`, `CAP-001`, `CAP-002`, `SET-001`,
   `BOUND-001`, `PRIM-003` to `PRIM-009`, `PARAM-001` to `PARAM-003`, `OP-001`.
 - The split check of separated lists (§7.5), in `safex-lang`.
@@ -1113,10 +1126,10 @@ proved**. No claim is live.
 
 `the same text as`, `nested` outside the subset of §15.3, `the same NAME`, `count of`,
 `the same count of`, `at least as many`, `a run of the same character`,
-`all of:`, `, except` when either side is not a set, `, trimmed`,
+`all of:`, `, except` when either side is not a set,
 `ignoring case (Unicode)`, `each line (Unicode line breaks)`,
 `a line starting with`, and a capture inside `optionally wrapped in`.
-The `magic_comment` example of §5 uses `trimmed`, so it does not yet compile.
+The `magic_comment` example of §5 is refused as written (§15.3).
 Modules (SAFEX23) are not part of this milestone.
 
 ### 15.3 Where the implementation settles or departs from the text above
@@ -1175,6 +1188,11 @@ Modules (SAFEX23) are not part of this milestone.
   it in `the same text as` is `SFX-PRIM-005`.
 - **Lists and `nested`.** A list whose item or separator holds `nested` is
   refused (`SFX-LIM-007`), although the list itself might split one way.
+- **`trimmed` and the ambiguity check.** §6.2 compares values after trimming.
+  The implementation compares them before: equal raw spans give equal trimmed
+  ones, so nothing ambiguous is accepted, but some unambiguous patterns are
+  refused, among them `magic_comment` of §5 (`SFX-AMBIG-001`). A check that
+  knows the modifier is later work.
 - **`explain`** has one budget per file (patterns compiled, shared
   ambiguity-check steps, diagnostics written). What it skips is marked
   `NOT ANALYSED`, never "none found". The same holds for a pattern that waits
