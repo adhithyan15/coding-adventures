@@ -138,6 +138,15 @@ class TestPanicNet:
         check({"lib.rs", "net.rs", "serial_link.rs", "sim_link.rs"} <= set(_sources()))
         check(_around_the_net(_sources()) == [], _around_the_net(_sources()))
 
+    def test_the_bridge_has_no_c_function_of_its_own(self):
+        # python-bridge only declares CPython's API: no finaliser or callback
+        # of its own that a panic could unwind out of.  Python's side of an
+        # open link is an integer, with no dealloc.
+        bridge = SOURCES.parents[2] / "rust" / "python-bridge" / "src" / "lib.rs"
+        code = re.sub(r"//[^\n]*", "", bridge.read_text(encoding="utf-8"))
+        check("PyModule_Create2" in code, "not the bridge")
+        check(not re.findall(r'extern\s+"[^"]*"\s+fn\s+\w+', code))
+
     def test_the_source_check_sees_a_function_made_outside_the_net(self):
         sources = _sources()
         sources["lib.rs"] += (

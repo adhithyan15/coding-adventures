@@ -68,6 +68,15 @@ struct RubyBoardVmSession {
     inner: BoardVmLanguageSession,
 }
 
+/// The collector drops a session, in `ruby_bridge`'s free function, which
+/// nets it. Nothing here needs dropping today: this is where the tests make
+/// that drop panic, to show the net (the probe is nothing in a release).
+impl Drop for RubyBoardVmSession {
+    fn drop(&mut self) {
+        board_vm_session::shared::probe::trip("Session.drop");
+    }
+}
+
 unsafe fn session_alloc(klass: VALUE) -> VALUE {
     ruby_bridge::wrap_data(
         klass,

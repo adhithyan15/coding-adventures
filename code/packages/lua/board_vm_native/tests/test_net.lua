@@ -122,6 +122,21 @@ describe("the panic net", function()
         assert.are.same({}, around_the_net(code))
     end)
 
+    it("uses a bridge with no C function of its own", function()
+        -- lua-bridge declares Lua's API, and has a macro for a luaopen this
+        -- module does not use. No __gc or other callback that a panic could
+        -- unwind out of; the module makes no userdata.
+        local bridge = read("../../../rust/lua-bridge/src/lib.rs")
+        local found = {}
+        for name in bridge:gmatch('extern%s+"C"%s+fn%s+([%w_]+)') do
+            found[#found + 1] = name
+        end
+        assert.are.same({ "fn_name" }, found)
+        local code = read("../src/lib.rs")
+        assert.is_nil(code:find("lua_module!", 1, true))
+        assert.is_nil(code:find("lua_newuserdata", 1, true))
+    end)
+
     it("sees a function made outside the net", function()
         local rogue = read("../src/lib.rs")
             .. '\nunsafe extern "C" fn lua_rogue() {}\nluaL_Reg { func: Some(lua_rogue) }\n'

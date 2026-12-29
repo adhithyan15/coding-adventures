@@ -22,7 +22,17 @@ use std::sync::{Mutex, PoisonError};
 pub fn contain<T>(message: &str, work: impl FnOnce() -> T) -> Result<T, String> {
     // What `work` borrows is thrown away on failure by the callers, so no
     // broken state is observed afterwards.
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|_| message.to_owned())
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|panic| {
+        forget(panic);
+        message.to_owned()
+    })
+}
+
+/// Let a panic's payload go without dropping it. `panic_any` can carry any
+/// type, and one whose `Drop` panics would do so after the catch, on the way
+/// into C. Leaking a payload per panic is the cheap side of that.
+fn forget(panic: Box<dyn Any + Send>) {
+    std::mem::forget(panic);
 }
 
 /// The longest panic text, in characters before escaping, that an error keeps.
@@ -51,13 +61,14 @@ pub fn enter<T>(name: &str, work: impl FnOnce() -> T) -> Result<T, String> {
         work()
     }))
     .map_err(|panic| {
-        let why = escaped_panic(panic.as_ref());
+        let why = panic_text(panic.as_ref());
+        forget(panic);
         format!("native_panic: {name} panicked: {why}")
     })
 }
 
-/// The text of a panic, safe to put in an error message.
-fn escaped_panic(panic: &(dyn Any + Send)) -> String {
+/// The text of a panic, safe to put in an error message or a log.
+pub fn panic_text(panic: &(dyn Any + Send)) -> String {
     // `panic!` gives one of these two; anything else has no text to show.
     let text = panic
         .downcast_ref::<String>()
@@ -252,6 +263,26 @@ mod tests {
         let outcome = shared.inspect(|_| -> u8 { panic!("the question fails") });
         assert_eq!(outcome, Err("panicked".to_owned()));
         assert_eq!(shared.inspect(|_| 1), Ok(None));
+    }
+
+    /// A panic payload that panics again when it is dropped.
+    struct Bomb;
+
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            panic!("the payload's drop panics");
+        }
+    }
+
+    #[test]
+    fn a_payload_whose_drop_panics_is_never_dropped() {
+        let entered = enter("e", || -> u8 { std::panic::panic_any(Bomb) });
+        assert_eq!(
+            entered,
+            Err("native_panic: e panicked: no message".to_owned())
+        );
+        let contained = contain("contained", || -> u8 { std::panic::panic_any(Bomb) });
+        assert_eq!(contained, Err("contained".to_owned()));
     }
 
     #[test]

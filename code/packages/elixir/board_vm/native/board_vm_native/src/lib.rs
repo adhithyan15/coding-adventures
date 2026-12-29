@@ -85,7 +85,12 @@ unsafe fn guarded(
     match catch_unwind(AssertUnwindSafe(|| body(env, args))) {
         Ok(Ok(term)) => term,
         Ok(Err(Badarg)) => badarg(env),
-        Err(_) => error(env, make_atom(env, "native_panic")),
+        Err(panic) => {
+            // Forgotten, not dropped: a payload's own `Drop` could panic too,
+            // on the way into the BEAM.
+            std::mem::forget(panic);
+            error(env, make_atom(env, "native_panic"))
+        }
     }
 }
 

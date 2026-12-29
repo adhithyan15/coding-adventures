@@ -49,6 +49,10 @@ implemented; the module will not silently fall back to serial for those paths.
 
 ## A native failure is a Lua error
 
+Only PUC Lua (the reference implementation) is supported. LuaJIT raises errors
+by unwinding with foreign exceptions on several platforms, which aborts the
+process when it reaches the `catch_unwind` around each function.
+
 A Rust panic that reached Lua's C API would abort the interpreter. Every
 function of the extension is netted where the function table is built
 (`src/net.rs`), so it raises `native_panic: <function> panicked: ...` instead,

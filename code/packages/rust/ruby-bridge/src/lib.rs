@@ -565,10 +565,25 @@ pub unsafe fn unwrap_data_mut<T>(obj: VALUE) -> &'static mut T {
     &mut *data_ptr
 }
 
-/// Free function called by Ruby's GC.
+/// Free function called by Ruby's GC, for every type [`wrap_data`] wraps.
+///
+/// It drops the value, and a `Drop` is ordinary Rust that may panic. A panic
+/// that unwinds out of this `extern "C"` function aborts the process, at some
+/// collection far from whatever made the object, so it stops here. There is
+/// no one to raise to (and no calling Ruby while it collects): the panic hook
+/// has already printed it, and collection goes on. `Box` frees its memory
+/// even when the drop inside it unwinds.
+///
+/// The payload is forgotten, not dropped: its own `Drop` could panic too,
+/// outside any net.
 unsafe extern "C" fn free_data<T>(ptr: *mut c_void) {
     if !ptr.is_null() {
-        let _ = Box::from_raw(ptr as *mut T);
+        let value = Box::from_raw(ptr as *mut T);
+        if let Err(panic) =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(value)))
+        {
+            std::mem::forget(panic);
+        }
     }
 }
 

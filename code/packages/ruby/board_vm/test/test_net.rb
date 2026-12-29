@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "open3"
+require "rbconfig"
 
 # The panic net: every method the extension defines raises, and none aborts
 # (#24263).
@@ -117,8 +119,64 @@ class TestPanicNet < Minitest::Test
     link.close
   end
 
+  # Run +script+ in a Ruby of its own, with the extension loaded: what would
+  # abort the process must not abort the test run.
+  def in_a_child(script)
+    lib = File.expand_path("../lib", __dir__)
+    preamble = 'require "coding_adventures_board_vm"; native = CodingAdventures::BoardVM::Native; '
+    Open3.capture3(RbConfig.ruby, "-I", lib, "-e", preamble + script)
+  end
+
+  # A finaliser is called by the collector, from C: ruby-bridge's free
+  # function must net it.
+  def test_a_panic_while_a_session_is_collected_does_not_abort
+    out, err, status = in_a_child(<<~RUBY)
+      native.serial_panic_arm("Session.drop")
+      1000.times { native::Session.new }
+      3.times { GC.start }
+      puts "alive"
+    RUBY
+    assert status.success?, "#{status}: #{err}"
+    assert_equal "alive\n", out
+    # The control: a session really was dropped, and its drop panicked.
+    assert_includes err, "panic probe at Session.drop"
+  end
+
+  # An interrupt that arrives while the lock is released is served in place of
+  # whatever the work gave, a panic included: the panic must still be said.
+  def test_a_panic_under_a_pending_interrupt_is_reported
+    skip "no PTY on this platform" if Gem.win_platform?
+    out, err, status = in_a_child(<<~RUBY)
+      require "pty"
+      Interrupted = Class.new(StandardError)
+      _board, line = PTY.open # nothing answers, so opening waits its timeout
+      native.serial_panic_arm("after_without_gvl")
+      caller = Thread.current
+      interrupter = Thread.new { sleep 0.2; caller.raise(Interrupted, "stop") }
+      begin
+        native::SerialLink.new.open(line.path, 115_200, 1_000, "", 0, true)
+      rescue Interrupted
+        puts "interrupted"
+      end
+      interrupter.join
+    RUBY
+    assert status.success?, "#{status}: #{err}"
+    assert_equal "interrupted\n", out
+    assert_includes err, "native_panic while an interrupt was served, not raised: panic probe at after_without_gvl"
+  end
+
+  # ruby-bridge's C functions are entered by Ruby too. It has one.
+  def test_the_bridge_nets_its_finaliser
+    bridge = File.read(File.expand_path("../../../rust/ruby-bridge/src/lib.rs", __dir__), encoding: "UTF-8")
+    code = bridge.gsub(%r{//[^\n]*}, "")
+    assert_equal ["free_data"], code.scan(/extern\s+"C"\s+fn\s+(\w+)/).flatten
+    body = code[/extern "C" fn free_data.*?^}/m]
+    assert_includes body, "catch_unwind"
+    assert_includes body, "mem::forget"
+  end
+
   def sources
-    Dir[File.join(SOURCES, "*.rs")].to_h { |path| [File.basename(path), File.read(path)] }
+    Dir[File.join(SOURCES, "*.rs")].to_h { |path| [File.basename(path), File.read(path, encoding: "UTF-8")] }
   end
 
   # Source that makes a method Ruby can call without net.rs.

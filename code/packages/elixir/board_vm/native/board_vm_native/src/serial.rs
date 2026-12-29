@@ -154,7 +154,11 @@ fn closing_on_panic<R>(
             // while unwinding, so still closed); the first panic is what is
             // reported.
             if let Some(port) = slot.take() {
-                let _ = catch_unwind(AssertUnwindSafe(|| discard_and_close(port)));
+                let closing = catch_unwind(AssertUnwindSafe(|| discard_and_close(port)));
+                if let Err(second) = closing {
+                    // Forgotten: its own `Drop` could panic too.
+                    std::mem::forget(second);
+                }
             }
             resume_unwind(panic)
         }

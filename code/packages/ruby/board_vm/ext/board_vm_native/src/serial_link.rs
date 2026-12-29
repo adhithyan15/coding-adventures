@@ -124,7 +124,9 @@ pub(crate) fn without_gvl<T>(work: impl FnOnce() -> T) -> Result<T, Stop> {
         job.result = job.work.take().map(|work| {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 probe::trip("without_gvl");
-                work()
+                let result = work();
+                probe::trip("after_without_gvl");
+                result
             }))
         });
         std::ptr::null_mut()
@@ -157,10 +159,32 @@ pub(crate) fn without_gvl<T>(work: impl FnOnce() -> T) -> Result<T, Stop> {
             // An interrupt wins: the caller resumes it.
             Some(Ok(result)) if state == 0 => Ok(result),
             Some(Err(panic)) if state == 0 => std::panic::resume_unwind(panic),
+            Some(Err(panic)) => {
+                unraised(panic);
+                Err(Stop::Jump(state))
+            }
             _ => Err(Stop::Jump(state)),
         }
     }
     call(work)
+}
+
+/// A panic that cannot be raised, because an interrupt is being served
+/// instead. It is said on standard error, escaped and cut short, so that it
+/// is not lost in the interrupt. (Raising a Ruby warning here could itself
+/// jump.)
+fn unraised(panic: Box<dyn std::any::Any + Send>) {
+    use std::io::Write;
+
+    let why = contain("", || board_vm_session::shared::panic_text(panic.as_ref()))
+        .unwrap_or_default();
+    // Forgotten: its own `Drop` could panic too.
+    std::mem::forget(panic);
+    // A closed standard error is not a reason to panic again.
+    let _ = writeln!(
+        std::io::stderr(),
+        "board-vm: native_panic while an interrupt was served, not raised: {why}"
+    );
 }
 
 /// The Rust data behind one `Native::SerialLink`.

@@ -15,6 +15,14 @@
 //! `tests/test_net.lua` refuses one made elsewhere, and makes every function
 //! of the table panic.
 //!
+//! ## PUC Lua only
+//!
+//! The reference implementation raises errors with `longjmp`, which passes a
+//! `catch_unwind` by. LuaJIT raises them as foreign exceptions on several
+//! platforms, and Rust's `catch_unwind` aborts the process when one reaches
+//! it: every ordinary error from a body would do that. LuaJIT is not
+//! supported.
+//!
 //! ## Errors the body raises itself
 //!
 //! `lua_error` is a `longjmp`, and a body may use it to leave through the
@@ -42,6 +50,9 @@ pub(crate) unsafe fn run(state: *mut lua_State, name: &str, body: impl FnOnce() 
             // The message is copied onto Lua's stack, and every Rust value
             // here dropped, before the jump below.
             let why = escaped(panic.as_ref());
+            // Forgotten, not dropped: a payload's own `Drop` could panic too,
+            // on the way into Lua.
+            std::mem::forget(panic);
             push_str(state, &format!("native_panic: {name} panicked: {why}"));
             None
         }
