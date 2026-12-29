@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import time
 from pathlib import Path
 
 from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
@@ -56,6 +57,49 @@ def test_process_modules_reached_indirectly_are_never_silent() -> None:
             (os_ + "def f(x: os) -> None:\n    pass", []),
         ]
     )
+
+
+def test_an_importers_result_is_the_module_it_names() -> None:
+    il = "import importlib\n"
+    pbcopy, unresolved = ["clipboard:write"], ["UNRESOLVED"]
+    _check(
+        [
+            (il + "importlib.import_module('os').system('pbcopy')", unresolved),
+            (il + "importlib.import_module('subprocess').run(['pbcopy'])", pbcopy),
+            ("import builtins\nbuiltins.__import__('subprocess').run(['say'])",
+             ["audio:write"]),
+            ("__import__('os').system('x')", unresolved),
+            ("__import__('os.path').system('x')", unresolved),
+            ("sp = __import__('subprocess')\nsp.run(['pbcopy'])", pbcopy),
+            (il + "use(importlib.import_module('subprocess'))", unresolved),
+            (il + "self.sp = importlib.import_module('subprocess')", unresolved),
+            ("import os\nos.__dict__['system']('pbcopy')", unresolved),
+            ("import os\nvars(os)['system']('pbcopy')", unresolved),
+            ("import os\nos.__dict__.get(n)", unresolved),
+            ("vars(__import__('shapes'))[n]", unresolved),
+            (il + "m = importlib.import_module('shapes')\ngetattr(m, n)()",
+             unresolved),
+            ("import serial\ngetattr(serial, n)", ["UNRESOLVED", *_SERIAL]),
+            ("import subprocess\nsubprocess.os.system('x')", unresolved),
+            ("import posix\nposix.system('x')", unresolved),
+            ("from posix import system\nsystem('x')", unresolved),
+            # Lookalikes.
+            ("vars(self)['x']; obj.__dict__; getattr(obj, name)", []),
+            (il + "m = importlib.import_module('json')\nm.dumps(1)", []),
+            (il + "importlib.import_module('os').getcwd()", []),
+            ("posix.system(1)", []),
+        ]
+    )
+
+
+def test_star_imports_of_other_modules_cost_nothing() -> None:
+    count = 3000
+    source = "\n".join(f"from m{i} import *" for i in range(count))
+    source += "\n" + "\n".join(f"name{i}" for i in range(count))
+    started = time.monotonic()
+    assert scan_source(source).device_findings == ()
+    # Quadratic before; the bound is generous for slow hosts.
+    assert time.monotonic() - started < 10
 
 
 def test_every_asyncio_spelling_is_in_the_tables() -> None:
@@ -142,7 +186,7 @@ def test_pyperclip_actions_come_from_the_call() -> None:
             ("import pyperclip as pc\npc.copy('x')", ["clipboard:write"]),
             (imp, _BOTH),
             (imp + "clip = pyperclip\nclip.copy('x')", _BOTH),
-            (imp + "getattr(pyperclip, name)()", _BOTH),
+            (imp + "getattr(pyperclip, name)()", ["UNRESOLVED", *_BOTH]),
             (imp + "pyperclip.set_clipboard('xclip')", _BOTH),
         ]
     )

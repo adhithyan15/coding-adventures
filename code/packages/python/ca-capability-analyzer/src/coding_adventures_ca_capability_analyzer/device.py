@@ -114,6 +114,14 @@ _PROBES = frozenset({"hasattr", "builtins.hasattr"}) | _GETATTR
 _MAX_EVIDENCE = 120
 
 
+def _canonical(name: str) -> str:
+    """``subprocess.os`` and the ``posix`` / ``nt`` modules are ``os``."""
+    if name == "subprocess.os" or name.startswith("subprocess.os."):
+        name = name[len("subprocess.") :]
+    head, dot, rest = name.partition(".")
+    return f"os{dot}{rest}" if head in ("posix", "nt") else name
+
+
 def printable_evidence(text: str) -> str:
     """One printable line of at most 120 characters.
 
@@ -190,6 +198,10 @@ class _DeviceScan:
         self.stars: set[str] = set()
         # Call nodes that are themselves called: ``getattr(os, "system")(..)``.
         self.called: set[int] = set()
+        # Names bound to whatever an importer returned.
+        self.loaded: set[str] = set()
+        # Importer calls whose result is bound, dropped or reached into.
+        self.kept: set[int] = set()
         # pyperclip: the actions established, and where it was first imported.
         self.pyperclip_site: ast.AST | None = None
         self.pyperclip_actions: dict[str, ast.AST] = {}
@@ -211,7 +223,8 @@ class _DeviceScan:
     def resolve(self, node: ast.AST) -> str | None:
         """``a.b.c`` with its head replaced by what it was imported as.
 
-        ``getattr(a, "b")`` with a literal name reads as ``a.b``.
+        ``getattr(a, "b")`` with a literal name reads as ``a.b``, and
+        ``import_module("a")`` as ``a``.
         """
         parts: list[str] = []
         while True:
@@ -230,10 +243,47 @@ class _DeviceScan:
                 node = node.args[0]
                 continue
             break
-        if not isinstance(node, ast.Name):
+        module = self.imported_module(node)
+        if module is not None:
+            parts.append(module)
+        elif not isinstance(node, ast.Name):
             return None
-        parts.append(self.names.get(node.id, node.id))
-        return ".".join(reversed(parts))
+        elif node.id not in self.names:
+            parts.append(node.id)
+            return ".".join(reversed(parts))
+        else:
+            parts.append(self.names[node.id])
+        # Only what is known to be a module has another spelling.
+        return _canonical(".".join(reversed(parts)))
+
+    def imported_module(self, node: ast.AST) -> str | None:
+        """The module a call to an importer returns, when its name is literal."""
+        if not isinstance(node, ast.Call):
+            return None
+        func = node.func
+        if isinstance(func, ast.Name):
+            importer = self.names.get(func.id, func.id).rsplit(".", 1)[-1]
+        else:
+            importer = func.attr if isinstance(func, ast.Attribute) else ""
+        if importer not in _IMPORTERS:
+            return None
+        name = _literal(node.args[0] if node.args else _keyword(node, "name"))
+        # ``__import__("a.b")`` returns ``a`` unless a ``fromlist`` is given.
+        plain = len(node.args) < 4 and _keyword(node, "fromlist") is None
+        if name is not None and importer == "__import__" and plain:
+            return name.split(".", 1)[0]
+        return name
+
+    def sensitive(self, node: ast.AST) -> str | None:
+        """What to call ``node`` if looking inside it could reach a device."""
+        resolved = self.resolve(node) or ""
+        if resolved in _PROCESS_MODULES or resolved.split(".", 1)[0] in DEVICE_MODULES:
+            return resolved
+        if self.imported_module(node) is not None:
+            return resolved
+        if isinstance(node, ast.Name) and node.id in self.loaded:
+            return resolved
+        return None
 
     def module(self, name: str, node: ast.AST) -> None:
         """A module named by an import statement or a literal importer call."""
@@ -255,7 +305,11 @@ class _DeviceScan:
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 for alias in node.names:
                     if alias.name == "*":
-                        self.stars.add(node.module)
+                        # Other modules bind nothing this pass looks for, and
+                        # keeping them would make every bare name cost more.
+                        star = _canonical(node.module)
+                        if star in _PROCESS_MODULES or star in DEVICE_MODULES:
+                            self.stars.add(star)
                         continue
                     full = f"{node.module}.{alias.name}"
                     self.names[alias.asname or alias.name] = full
@@ -263,12 +317,13 @@ class _DeviceScan:
         # ``sink = import_module("x")`` binds ``sink`` to the module.
         for node in self.nodes:
             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-                callee = self.resolve(node.value.func) or ""
-                if callee.rsplit(".", 1)[-1] in _IMPORTERS and node.value.args:
-                    name = _literal(node.value.args[0])
-                    for target in node.targets:
-                        if name and isinstance(target, ast.Name):
-                            self.names[target.id] = name
+                name = self.imported_module(node.value)
+                for target in node.targets:
+                    if name and isinstance(target, ast.Name):
+                        self.names[target.id] = name
+                        self.loaded.add(target.id)
+                if all(isinstance(t, ast.Name) for t in node.targets):
+                    self.kept.add(id(node.value))
         # A bare ``pyperclip.copy`` means nothing unless the module was bound.
         self.has_pyperclip = any(
             name.split(".", 1)[0] == "pyperclip" for name in self.names.values()
@@ -290,14 +345,19 @@ class _DeviceScan:
                 annotations.append(node.returns)
             for annotation in annotations:
                 skipped.update(id(child) for child in ast.walk(annotation))
+            if isinstance(node, (ast.Expr, ast.Attribute)):
+                self.kept.add(id(node.value))
             if isinstance(node, ast.Call):
                 skipped.add(id(node.func))
                 self.called.add(id(node.func))
                 if node.args and self.resolve(node.func) in _PROBES:
                     skipped.add(id(node.args[0]))
+                    self.kept.add(id(node.args[0]))
             elif isinstance(node, ast.Attribute):
                 skipped.add(id(node.value))
         for node in self.nodes:
+            if isinstance(node, ast.Attribute) and node.attr == "__dict__":
+                self.namespace(node, node.value)
             if isinstance(node, ast.Call):
                 self.call(node)
             elif (
@@ -343,11 +403,17 @@ class _DeviceScan:
             and any(self.runs(f"{module}.{node.id}") for module in self.stars)
         )
 
+    def namespace(self, node: ast.AST, module: ast.AST) -> None:
+        """``m.__dict__`` or ``vars(m)``: any member can be taken from it."""
+        name = self.sensitive(module)
+        if name is not None:
+            self.add(node, None, f"the namespace of '{name}' is read")
+
     def getattr_call(self, node: ast.Call) -> None:
-        """``getattr`` on a process module, computed or handed on."""
-        base = self.resolve(node.args[0]) or ""
+        """``getattr`` on a sensitive module, computed or handed on."""
         if _literal(node.args[1]) is None:
-            if base in _PROCESS_MODULES:
+            base = self.sensitive(node.args[0])
+            if base is not None:
                 self.add(node, None, f"getattr on '{base}' with a computed name")
         elif id(node) not in self.called and self.runs(self.resolve(node) or ""):
             self.add(node, None, "a process function is passed around as a value")
@@ -377,6 +443,11 @@ class _DeviceScan:
         if callee in _GETATTR and len(node.args) >= 2:
             self.getattr_call(node)
             attr = _literal(node.args[1]) or attr
+        if callee in ("vars", "builtins.vars") and node.args:
+            self.namespace(node, node.args[0])
+        loose = self.imported_module(node) is not None and id(node) not in self.kept
+        if loose and self.resolve(node) in _PROCESS_MODULES:
+            self.add(node, None, "a process module is passed around as a value")
         if self.starred(node.func):
             self.add(node, None, "a call to a name from a star import")
         if attr in _TK_METHODS:

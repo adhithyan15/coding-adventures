@@ -50,7 +50,10 @@ passed around as a value are **UNRESOLVED**: never a clean pass, and no
 declaration covers them.
 So are a process module (`os`, `subprocess`, `asyncio`, `importlib`, `pty`,
 `shutil`) used as a bare value or given a computed `getattr` name, and names
-taken from a star import of one. Evidence is escaped and capped at 120
+taken from a star import of one. A literal
+`import_module` or `__import__` call reads as the module it names, `posix` and
+`subprocess.os` read as `os`, and `__dict__`, `vars()` or a computed `getattr`
+on a process, device or loaded module is UNRESOLVED. Evidence is escaped and capped at 120
 characters.
 
 Limits: programs started through APIs other than `subprocess`, `os`, `asyncio` and
