@@ -53,6 +53,7 @@ module CodingAdventures
         pico_uf2_mount_roots: nil,
         pico_uf2_upload_options: nil,
         pico_runtime_port: true,
+        windows: Gem.win_platform?,
         pico_runtime_port_wait_ms: DEFAULT_PICO_RUNTIME_PORT_WAIT_MS,
         pico_runtime_port_poll_ms: DEFAULT_PICO_RUNTIME_PORT_POLL_MS,
         bluetooth_backend_plan: nil,
@@ -95,6 +96,7 @@ module CodingAdventures
         @pico_uf2_mount_roots = pico_uf2_mount_roots
         @pico_uf2_upload_options = pico_uf2_upload_options || {}
         @pico_runtime_port = pico_runtime_port
+        @windows = windows
         @pico_runtime_port_wait_ms = pico_runtime_port_wait_ms
         @pico_runtime_port_poll_ms = pico_runtime_port_poll_ms
         @bluetooth_backend_plan = bluetooth_backend_plan
@@ -1035,8 +1037,19 @@ module CodingAdventures
       def flash_uno_r4_wifi!
         result = run_tool(serial_usb_artifact_command(upload: true))
         handoff_port = self.class.parse_new_upload_port(result.output)
-        self.port = handoff_port if handoff_port
+        adopt_uploaded_port(handoff_port) if handoff_port
         result
+      end
+
+      # The uploader's output is text from a tool.  Only a path that discovery
+      # could itself have listed becomes the port that is opened next.
+      def adopt_uploaded_port(path)
+        unless Native.serial_port_path?(path, @windows)
+          raise TransportError,
+            "the upload finished, but the uploader named #{path.inspect}, which is not a serial port"
+        end
+
+        self.port = path
       end
 
       def flash_esp32!

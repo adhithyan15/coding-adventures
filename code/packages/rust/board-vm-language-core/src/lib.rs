@@ -9324,21 +9324,54 @@ fn env_device_paths() -> Vec<String> {
 #[cfg(unix)]
 fn unix_device_paths() -> Vec<String> {
     let mut paths = Vec::new();
-    collect_matching_dir_paths("/dev", &mut paths, |name| {
-        let lower = name.to_ascii_lowercase();
-        lower.starts_with("cu.usbmodem")
-            || lower.starts_with("tty.usbmodem")
-            || lower.starts_with("cu.usbserial")
-            || lower.starts_with("tty.usbserial")
-            || lower.starts_with("cu.wchusbserial")
-            || lower.starts_with("tty.wchusbserial")
-            || lower.starts_with("cu.slab_usbtouart")
-            || lower.starts_with("tty.slab_usbtouart")
-            || lower.starts_with("ttyacm")
-            || lower.starts_with("ttyusb")
-    });
+    collect_matching_dir_paths("/dev", &mut paths, is_unix_serial_device_name);
     collect_matching_dir_paths("/dev/serial/by-id", &mut paths, |_| true);
     paths
+}
+
+/// The `/dev` names the device scan lists.
+fn is_unix_serial_device_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "cu.usbmodem",
+        "tty.usbmodem",
+        "cu.usbserial",
+        "tty.usbserial",
+        "cu.wchusbserial",
+        "tty.wchusbserial",
+        "cu.slab_usbtouart",
+        "tty.slab_usbtouart",
+        "ttyacm",
+        "ttyusb",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+}
+
+/// Whether `path` is a serial port path of the platform: one the device scan
+/// could list (`/dev/<name>` or `/dev/serial/by-id/<entry>`), or on Windows
+/// `COM<n>`.  For paths that arrive as text, such as the port an upload tool
+/// reports.
+pub fn is_serial_port_path(path: &str, windows: bool) -> bool {
+    let plain = |name: &str| {
+        !name.is_empty()
+            && name != "."
+            && name != ".."
+            && !name.contains(['/', '\\'])
+            && !name.chars().any(|c| c.is_control() || c.is_whitespace())
+    };
+    if windows {
+        let lower = path.to_ascii_lowercase();
+        let name = lower.strip_prefix(r"\\.\").unwrap_or(&lower);
+        return name
+            .strip_prefix("com")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    }
+    if let Some(entry) = path.strip_prefix("/dev/serial/by-id/") {
+        return plain(entry);
+    }
+    path.strip_prefix("/dev/")
+        .is_some_and(|name| plain(name) && is_unix_serial_device_name(name))
 }
 
 #[cfg(windows)]
@@ -10019,6 +10052,22 @@ pub fn build_stop_wire_frame(
     let mut raw = [0u8; 16];
     let mut host = session.host_session();
     let written = host.stop_frame(&mut raw)?;
+    let wire_len = encode_wire_frame(&raw[..written.len], wire_out)?;
+    session.update_from_host_session(&host);
+    Ok(BuiltWireFrame {
+        request_id: written.request_id,
+        len: wire_len,
+    })
+}
+
+/// `RESET_VM`: release every runtime resource on the board.
+pub fn build_reset_vm_wire_frame(
+    session: &mut BoardVmLanguageSession,
+    wire_out: &mut [u8],
+) -> Result<BuiltWireFrame, LanguageCoreError> {
+    let mut raw = [0u8; 16];
+    let mut host = session.host_session();
+    let written = host.reset_vm_frame(&mut raw)?;
     let wire_len = encode_wire_frame(&raw[..written.len], wire_out)?;
     session.update_from_host_session(&host);
     Ok(BuiltWireFrame {
@@ -11720,6 +11769,41 @@ mod tests {
     use std::cell::RefCell;
     use std::io::{Read, Write};
     use std::rc::Rc;
+
+    #[test]
+    fn only_a_scannable_path_is_a_serial_port() {
+        for path in [
+            "/dev/cu.usbmodem2201",
+            "/dev/tty.usbserial-CP2102",
+            "/dev/ttyACM0",
+            "/dev/ttyUSB1",
+            "/dev/serial/by-id/usb-Arduino_UNO_R4-if00",
+        ] {
+            assert!(is_serial_port_path(path, false), "{path}");
+            assert!(!is_serial_port_path(path, true), "{path}");
+        }
+        for path in ["COM3", "com12", r"\\.\COM10"] {
+            assert!(is_serial_port_path(path, true), "{path}");
+            assert!(!is_serial_port_path(path, false), "{path}");
+        }
+        for path in [
+            "",
+            "/dev/",
+            "/dev/null",
+            "/dev/elsewhere",
+            "/tmp/cu.usbmodem1",
+            "cu.usbmodem1",
+            "/dev/ttyACM0/../sda",
+            "/dev/serial/by-id/..",
+            "/dev/serial/by-id/a/b",
+            "COM",
+            "COM3x",
+            "company",
+        ] {
+            assert!(!is_serial_port_path(path, false), "{path}");
+            assert!(!is_serial_port_path(path, true), "{path}");
+        }
+    }
 
     #[test]
     fn hello_wire_frame_matches_protocol_golden_vector() {

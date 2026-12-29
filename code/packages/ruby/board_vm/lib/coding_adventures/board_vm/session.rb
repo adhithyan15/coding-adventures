@@ -793,6 +793,13 @@ module CodingAdventures
         dispatch(:stop, native_session.stop_wire, timeout_ms: timeout_ms, allow_timeout: allow_timeout)
       end
 
+      # RESET_VM: release every runtime resource on the board.  Raises
+      # BoardError when the board could not release something; the VM is reset
+      # all the same, and the message says what was left.
+      def reset_vm(timeout_ms: nil)
+        dispatch(:reset_vm, native_session.reset_vm_wire, timeout_ms: timeout_ms)
+      end
+
       def blink(
         program_id: @program_id,
         budget: @instruction_budget,

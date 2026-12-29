@@ -39,7 +39,7 @@ use board_vm_language_core::{
     build_program_end_wire_frame, build_pwm_write_module, build_raw_module, build_rtc_now_module,
     build_rtc_set_module, build_run_background_wire_frame, build_run_wire_frame,
     build_spi_open_module, build_spi_read_module, build_spi_transfer_module,
-    build_spi_write_module, build_stop_wire_frame, build_storage_read_module,
+    build_spi_write_module, build_stop_wire_frame, build_reset_vm_wire_frame, build_storage_read_module,
     build_storage_size_module, build_storage_write_module, build_store_program_wire_frame,
     build_time_now_module, build_time_sleep_ms_module, build_uart_open_module,
     build_uart_read_module, build_uart_write_module, build_watchdog_configure_module,
@@ -47,7 +47,7 @@ use board_vm_language_core::{
     capability_flag_names, capability_protocol_feature, connection_transport_name,
     decode_wire_response, detect_target as core_detect_target,
     discover_bluetooth_devices as core_discover_bluetooth_devices,
-    discover_devices as core_discover_devices, discover_devices_from_paths,
+    discover_devices as core_discover_devices, discover_devices_from_paths, is_serial_port_path,
     discover_pico_bootsel_mounts as core_discover_pico_bootsel_mounts,
     discover_pico_bootsel_mounts_in_roots, esp_upload_options_for_target,
     host_endpoint_transport_name, known_targets, network_protocol_name, onboard_led_kind,
@@ -748,6 +748,14 @@ extern "C" fn session_stop_wire(self_val: VALUE) -> VALUE {
     })
 }
 
+extern "C" fn session_reset_vm_wire(self_val: VALUE) -> VALUE {
+    with_session_mut(self_val, |session| {
+        let mut wire = [0u8; 64];
+        let written = build_reset_vm_wire_frame(&mut session.inner, &mut wire)?;
+        Ok(sent_result(session, &wire, written))
+    })
+}
+
 extern "C" fn session_blink_upload_run_frames(
     argc: c_int,
     argv: *const VALUE,
@@ -892,6 +900,16 @@ extern "C" fn native_pico_uf2_upload_options(_self_val: VALUE, selector_val: VAL
 
 extern "C" fn native_discover_devices(_self_val: VALUE) -> VALUE {
     host_devices_to_rb(&core_discover_devices())
+}
+
+extern "C" fn native_is_serial_port_path(
+    _self_val: VALUE,
+    path_val: VALUE,
+    windows_val: VALUE,
+) -> VALUE {
+    let path = ruby_bridge::str_from_rb(path_val);
+    let windows = windows_val == ruby_bridge::true_value();
+    ruby_bridge::bool_to_rb(path.is_some_and(|path| is_serial_port_path(&path, windows)))
 }
 
 extern "C" fn native_classify_devices(_self_val: VALUE, paths_val: VALUE) -> VALUE {
@@ -2403,6 +2421,12 @@ pub extern "C" fn Init_board_vm_native() {
     );
     ruby_bridge::define_module_function_raw(
         native,
+        "serial_port_path?",
+        native_is_serial_port_path as *const c_void,
+        2,
+    );
+    ruby_bridge::define_module_function_raw(
+        native,
         "classify_devices",
         native_classify_devices as *const c_void,
         1,
@@ -2710,6 +2734,12 @@ pub extern "C" fn Init_board_vm_native() {
         session_class,
         "stop_wire",
         session_stop_wire as *const c_void,
+        0,
+    );
+    ruby_bridge::define_method_raw(
+        session_class,
+        "reset_vm_wire",
+        session_reset_vm_wire as *const c_void,
         0,
     );
     ruby_bridge::define_method_raw(

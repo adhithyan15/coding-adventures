@@ -482,8 +482,10 @@ module CodingAdventures
         device_discovery: device_discovery,
         **options
       )
-      connection.flash! if flash
-      connection.smoke! if smoke
+      close_unless_ready(connection) do
+        connection.flash! if flash
+        connection.smoke! if smoke
+      end
 
       return connection unless block_given?
 
@@ -515,8 +517,18 @@ module CodingAdventures
         baud_rate: DEFAULT_BAUD_RATE,
         timeout_ms: timeout_ms
       )
-      connection.smoke! if smoke
+      close_unless_ready(connection) { connection.smoke! if smoke }
       connection
+    end
+
+    # A connect that raises never hands the connection over, so nobody else
+    # can close it.  Close releases only what the connection owns.
+    def close_unless_ready(connection)
+      ready = false
+      yield
+      ready = true
+    ensure
+      connection.close unless ready
     end
 
     def uno_r4_wifi(**options, &block)

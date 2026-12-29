@@ -308,6 +308,37 @@ module CodingAdventures
         assert_raises(SessionClosedError) { connection.flash! }
       end
 
+      def test_a_connect_whose_smoke_step_is_refused_closes_the_port_it_opened
+        events = []
+        ports = serial_ports(events)
+        refusing = lambda do |**options|
+          board = ports.call(**options)
+          board.define_singleton_method(:transact) do |frame, timeout_ms: nil|
+            error = [3, 0, 0, 0].pack("vvvV") + FakeWire.string("refused")
+            FakeWire.frame(type: 0x13, request_id: 0, payload: error,
+              flags: FakeWire::IS_RESPONSE | FakeWire::IS_ERROR)
+          end
+          board
+        end
+
+        assert_raises(BoardError) do
+          BoardVM.connect(board: :uno_r4_wifi, port: "/dev/fake", serial_transport: refusing, smoke: true)
+        end
+        assert_equal ["open /dev/fake", "close /dev/fake"], events
+      end
+
+      def test_a_connect_to_a_simulated_board_whose_smoke_is_refused_closes_it
+        # The uno-r4-wifi profile cannot answer CAPS_QUERY, so smoke fails.
+        GC.disable
+        before = ObjectSpace.each_object(SimTransport).to_a
+        assert_raises(BoardError) { BoardVM.connect(endpoint: "sim://uno-r4-wifi", smoke: true) }
+        built = ObjectSpace.each_object(SimTransport).to_a - before
+
+        assert_equal [false], built.map(&:open?)
+      ensure
+        GC.enable
+      end
+
       def test_close_leaves_an_injected_transport_open
         closes = []
         board = FakeTransactTransport.new

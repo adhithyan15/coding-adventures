@@ -785,6 +785,7 @@ module CodingAdventures
         connection = BoardVM.uno_r4_wifi(
           port: "/dev/cu.usbmodem1101",
           flash: true,
+          windows: false,
           cargo_workspace: "/repo/code/packages/rust",
           arduino_core: "/arduino/core",
           arm_toolchain_bin: "/opt/arm/bin",
@@ -2884,6 +2885,22 @@ module CodingAdventures
           "--slot", "2",
           "--boot-policy", "run-at-boot"
         ], runner.calls.first[:argv]
+      end
+
+      def test_flash_refuses_an_uploader_port_that_is_not_a_serial_port
+        ["/dev/null", "/tmp/cu.usbmodem1", "COM3"].each do |reported|
+          upload = CommandResult.new(["cargo"], "/repo", "New upload port: #{reported} (serial)\n", "", 0)
+          connection = BoardVM.uno_r4_wifi(
+            port: "/dev/cu.usbmodem1101",
+            cargo_workspace: "/repo",
+            runner: FakeRunner.new([upload]),
+            windows: false
+          )
+
+          error = assert_raises(TransportError) { connection.flash! }
+          assert_includes error.message, reported.inspect
+          assert_equal "/dev/cu.usbmodem1101", connection.port
+        end
       end
 
       def test_parse_new_upload_port_prefers_the_last_reported_port
