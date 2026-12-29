@@ -4,7 +4,6 @@
 //! host-neutral Venture session and chrome reducer to a Direct2D pixel surface
 //! that the package-owned XAML adapter mounts in the generated `HostSurface`.
 
-use browser_bookmarks_file::{default_bookmark_path, FileBookmarkRepository};
 use html_to_layout::mosaic_html_theme;
 use layout_ir::{FontSpec, MeasureResult, TextMeasurer};
 use layout_text_measure_native::NativeMeasurer;
@@ -12,19 +11,16 @@ use std::cell::Cell;
 use text_interfaces::{ShapeOptions, ShapedText, ShapingError, TextShaper};
 use text_native::{NativeMetrics, NativeResolver, NativeShaper};
 use venture_browser_core::{
-    BookmarkRepository, BrowserChromeEvent, BrowserChromeProps, BrowserCommandError,
-    BrowserFetchRequest, BrowserFetchResponse, BrowserHostController, BrowserHostEventOutcome,
-    BrowserLoadError, BrowserNavigation, BrowserNavigationUpdate, BrowserPagePipeline,
-    BrowserResourceFetcher, BrowserScrollCommand, BrowserScrollMetrics, BrowserSession,
-    BrowserSubresourceCompletion, BrowserSubresourceUpdate, ControlKey,
+    BookmarkRepository, BookmarkRepositoryError, BrowserChromeEvent, BrowserChromeProps,
+    BrowserCommandError, BrowserFetchRequest, BrowserFetchResponse, BrowserHostController,
+    BrowserHostEventOutcome, BrowserLoadError, BrowserNavigation, BrowserNavigationUpdate,
+    BrowserPagePipeline, BrowserResourceFetcher, BrowserScrollCommand, BrowserScrollMetrics,
+    BrowserSession, BrowserSubresourceCompletion, BrowserSubresourceUpdate, ControlKey,
     ControlSuggestionPickerAction, HostFileSelection, HttpBrowserFetcher, MemoryBookmarkRepository,
 };
 
 #[cfg(target_os = "windows")]
 use venture_browser_core::browser_bridge_response_json;
-
-#[cfg(any(target_os = "windows", test))]
-use venture_browser_core::BookmarkRepositoryError;
 
 #[cfg(any(target_os = "windows", test))]
 use venture_browser_core::BrowserHostEffect;
@@ -541,6 +537,18 @@ impl BrowserResourceFetcher for OwnedFetcher {
     }
 }
 
+/// Opens the bookmark store of a new host.
+///
+/// Where bookmarks live is a property of the machine, found by reading the
+/// environment and then a file. This library does neither: whoever constructs
+/// a host says how to get the store. The exported C ABI passes the user's
+/// profile file; a test passes a store held in memory.
+///
+/// It is a function rather than a ready-made repository because finding the
+/// store can itself fail, or stall, and that step is reported like the others.
+pub type BookmarkStoreProvider<'a> =
+    &'a dyn Fn() -> Result<Box<dyn BookmarkRepository>, BookmarkRepositoryError>;
+
 /// One browser session shared by generated chrome and the Direct2D surface.
 pub struct WindowsBrowserHost {
     controller: BrowserHostController,
@@ -551,8 +559,15 @@ pub struct WindowsBrowserHost {
 }
 
 impl WindowsBrowserHost {
-    pub fn new(start_url: &str, width: f64, height: f64) -> Result<Self, BrowserCommandError> {
-        Self::open(start_url, width, height, None)
+    /// A host that fetches over HTTP and keeps its bookmarks in the store
+    /// that `bookmark_store` opens.
+    pub fn new(
+        start_url: &str,
+        width: f64,
+        height: f64,
+        bookmark_store: BookmarkStoreProvider<'_>,
+    ) -> Result<Self, BrowserCommandError> {
+        Self::open(start_url, width, height, bookmark_store, None)
     }
 
     /// [`Self::new`], naming each construction step to `report` as it happens.
@@ -560,28 +575,31 @@ impl WindowsBrowserHost {
         start_url: &str,
         width: f64,
         height: f64,
+        bookmark_store: BookmarkStoreProvider<'_>,
         report: &dyn Fn(&str),
     ) -> Result<Self, BrowserCommandError> {
-        Self::open(start_url, width, height, Some(report))
+        Self::open(start_url, width, height, bookmark_store, Some(report))
     }
 
-    /// The host of a real run: the user's bookmark file and the HTTP fetcher.
+    /// The host of a real run: the caller's bookmark store and the HTTP
+    /// fetcher.
     fn open(
         start_url: &str,
         width: f64,
         height: f64,
+        bookmark_store: BookmarkStoreProvider<'_>,
         report: Option<&dyn Fn(&str)>,
     ) -> Result<Self, BrowserCommandError> {
         if let Some(report) = report {
             report("bookmarks-path-resolving");
         }
-        let path = default_bookmark_path()?;
+        let bookmarks = bookmark_store()?;
         Self::build(
             start_url,
             width,
             height,
             Box::new(HttpBrowserFetcher::default()),
-            Box::new(FileBookmarkRepository::new(path)),
+            bookmarks,
             report,
         )
     }
@@ -1075,8 +1093,16 @@ impl WindowsBrowserHost {
 #[cfg(target_os = "windows")]
 mod ffi {
     use super::*;
+    use browser_bookmarks_file::{default_bookmark_path, FileBookmarkRepository};
     use std::ffi::{c_char, CStr, CString};
     use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    /// The user's bookmark file. This is the application boundary, so it is
+    /// here that the environment is read to find the profile.
+    fn platform_bookmark_store() -> Result<Box<dyn BookmarkRepository>, BookmarkRepositoryError> {
+        let path = default_bookmark_path()?;
+        Ok(Box::new(FileBookmarkRepository::new(path)))
+    }
 
     fn string_arg(value: *const c_char) -> Option<String> {
         if value.is_null() {
@@ -1108,12 +1134,14 @@ mod ffi {
         let Some(start_url) = string_arg(start_url) else {
             return std::ptr::null_mut();
         };
-        catch_unwind(|| WindowsBrowserHost::new(&start_url, width, height))
-            .ok()
-            .and_then(Result::ok)
-            .map(Box::new)
-            .map(Box::into_raw)
-            .unwrap_or(std::ptr::null_mut())
+        catch_unwind(|| {
+            WindowsBrowserHost::new(&start_url, width, height, &platform_bookmark_store)
+        })
+        .ok()
+        .and_then(Result::ok)
+        .map(Box::new)
+        .map(Box::into_raw)
+        .unwrap_or(std::ptr::null_mut())
     }
 
     /// `venture_browser_windows_new`, naming each construction step to
@@ -1139,7 +1167,13 @@ mod ffi {
         // requirements on to its caller.
         let report = move |phase: &str| unsafe { call_phase_callback(callback, phase) };
         construct_reporting(string_arg(start_url), &report, |start_url| {
-            WindowsBrowserHost::new_reporting(start_url, width, height, &report)
+            WindowsBrowserHost::new_reporting(
+                start_url,
+                width,
+                height,
+                &platform_bookmark_store,
+                &report,
+            )
         })
         .map(Box::new)
         .map(Box::into_raw)
@@ -1672,17 +1706,32 @@ mod tests {
     /// A start URL that the real fetcher rejects before touching the network.
     const UNFETCHABLE: &str = "ftp://example.test/";
 
-    #[test]
-    fn new_fails_on_a_url_it_cannot_fetch() {
-        assert!(WindowsBrowserHost::new(UNFETCHABLE, 320.0, 180.0).is_err());
+    /// A bookmark store that opens and loads without touching the machine.
+    fn memory_bookmarks() -> Result<Box<dyn BookmarkRepository>, BookmarkRepositoryError> {
+        Ok(Box::new(MemoryBookmarkRepository::default()))
     }
 
-    // Reads (never writes) the platform's bookmark file, as `new` does.
+    #[test]
+    fn new_fails_on_a_url_it_cannot_fetch() {
+        // The store works, so the fetch is the only thing that can fail.
+        let result = WindowsBrowserHost::new(UNFETCHABLE, 320.0, 180.0, &memory_bookmarks);
+
+        assert!(matches!(
+            result,
+            Err(BrowserCommandError::Load(BrowserLoadError::Fetch { .. }))
+        ));
+    }
+
     #[test]
     fn new_reporting_names_the_steps_of_the_real_constructor() {
         let log = Log::default();
-        let result =
-            WindowsBrowserHost::new_reporting(UNFETCHABLE, 320.0, 180.0, &|phase| log.push(phase));
+        let result = WindowsBrowserHost::new_reporting(
+            UNFETCHABLE,
+            320.0,
+            180.0,
+            &memory_bookmarks,
+            &|phase| log.push(phase),
+        );
 
         assert!(result.is_err());
         assert_eq!(
@@ -1697,6 +1746,45 @@ mod tests {
                 "fetch-failed url",
             ]
         );
+    }
+
+    #[test]
+    fn a_failing_bookmark_store_is_reported_by_kind_without_its_path() {
+        let unlocatable = || -> Result<Box<dyn BookmarkRepository>, BookmarkRepositoryError> {
+            Err(BookmarkRepositoryError::Corrupt(
+                "/home/someone/bookmarks.json: bad".to_string(),
+            ))
+        };
+        let unreadable = || -> Result<Box<dyn BookmarkRepository>, BookmarkRepositoryError> {
+            Ok(Box::new(UnreadableBookmarks))
+        };
+        let cases: [(BookmarkStoreProvider<'_>, &[&str]); 2] = [
+            (
+                &unlocatable,
+                &[
+                    "bookmarks-path-resolving",
+                    "new-failed: bookmarks-failed corrupt",
+                ],
+            ),
+            (
+                &unreadable,
+                &[
+                    "bookmarks-path-resolving",
+                    "bookmarks-loading",
+                    "new-failed: bookmarks-failed unavailable",
+                ],
+            ),
+        ];
+        for (store, phases) in cases {
+            let log = Log::default();
+            let report = |phase: &str| log.push(phase);
+            let host = construct_reporting(Some(UNFETCHABLE.to_string()), &report, |url| {
+                WindowsBrowserHost::new_reporting(url, 320.0, 180.0, store, &report)
+            });
+
+            assert!(host.is_none());
+            assert_eq!(log.take(), phases);
+        }
     }
 
     /// What a recording callback was told.
