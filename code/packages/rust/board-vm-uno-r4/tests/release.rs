@@ -38,6 +38,8 @@ enum Touch {
     Close(&'static str, u8),
     /// An SPI transfer with this chip select.
     Transfer(u8),
+    /// An ADC read of this pin.
+    Adc(u8),
 }
 
 /// A backend that offers everything, records every call, and fails every
@@ -124,6 +126,9 @@ impl UnoR4Backend for Recorder {
     fn supports_pwm(&self) -> bool {
         true
     }
+    fn supports_adc(&self) -> bool {
+        true
+    }
     fn supports_dac(&self) -> bool {
         true
     }
@@ -142,6 +147,10 @@ impl UnoR4Backend for Recorder {
     fn write_pwm(&mut self, pin: u8, _duty: u16) -> Result<(), HalError> {
         self.touches.push(Touch::Pwm(pin));
         Ok(())
+    }
+    fn read_adc(&mut self, pin: u8) -> Result<u16, HalError> {
+        self.touches.push(Touch::Adc(pin));
+        Ok(0)
     }
     fn transfer_spi(
         &mut self,
@@ -646,6 +655,20 @@ fn a_pin_has_one_owner_across_gpio_buses_and_outputs() {
     let open =
         |capability: u16, bus: u16| vec![Op::PushU16(bus), Op::CallU16(capability), Op::Drop];
     let pwm = |pin: u16| vec![Op::PushU16(pin), Op::PushU16(9), Op::CallU16(CAP_PWM_WRITE)];
+    let dac = |pin: u16| {
+        vec![
+            Op::PushU16(pin),
+            Op::PushU16(9),
+            Op::CallU16(CAP_DAC_WRITE_U12),
+        ]
+    };
+    let adc = |pin: u16| {
+        vec![
+            Op::PushU16(pin),
+            Op::CallU16(board_vm_ir::CAP_ADC_READ),
+            Op::Drop,
+        ]
+    };
     let chip_select = |pin: u16| {
         vec![
             Op::PushU16(0),
@@ -683,6 +706,9 @@ fn a_pin_has_one_owner_across_gpio_buses_and_outputs() {
             ("pwm 10, chip select 10", pwm(10), chip_select(10)),
             ("gpio 3, pwm 3", gpio(3), pwm(3)),
             ("pwm 3, gpio 3", pwm(3), gpio(3)),
+            ("dac a0, adc a0", dac(14), adc(14)),
+            ("i2c, adc a4", open(CAP_I2C_OPEN, 0), adc(18)),
+            ("gpio a1, adc a1", gpio(15), adc(15)),
         ];
         for (name, first, second) in cases {
             // A chip select's own (free) SPI bus is opened before the
@@ -716,7 +742,16 @@ fn a_pin_has_one_owner_across_gpio_buses_and_outputs() {
             let touches = &runtime.hal().backend().touches;
             let opens = touches
                 .iter()
-                .filter(|t| matches!(t, Touch::Open(..) | Touch::Configure(_) | Touch::Pwm(_)))
+                .filter(|t| {
+                    matches!(
+                        t,
+                        Touch::Open(..)
+                            | Touch::Configure(_)
+                            | Touch::Pwm(_)
+                            | Touch::Dac(_)
+                            | Touch::Adc(_)
+                    )
+                })
                 .count();
             assert_eq!(opens, 1 + own_bus, "wifi {wifi}: {name}: {touches:?}");
             let transfers = touches

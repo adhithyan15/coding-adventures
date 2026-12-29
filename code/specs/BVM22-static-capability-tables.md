@@ -552,7 +552,11 @@ another bus until the SPI bus is closed.
 in the bitmap must leave nothing behind when it returns. `adc.read` is one:
 it analog-enables its pin to sample it, and on the Uno R4 it returns the pin
 to the safe state on every path before it answers (a read whose release
-fails answers an error), so there is nothing to record. The SPI chip select
+fails answers an error), so there is nothing to record. Because it releases
+the pin when it is done, it must not touch a pin another owner holds (A0
+while the DAC drives it, A4/A5 while the header I²C bus is open, a GPIO
+handle's pin): the runtime refuses it there with `ResourceBusy` before the
+HAL is called ("One owner per pin"). It holds nothing afterwards. The SPI chip select
 is recorded by the port and released by the bus's close, above. Wi-Fi
 association is not reachable from a program yet (no call joins a network),
 so it is neither recorded nor released; the call that adds it must add its

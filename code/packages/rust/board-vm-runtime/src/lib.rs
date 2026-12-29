@@ -821,6 +821,10 @@ enum PinUse {
     Dac,
     /// A chip select, recorded until no SPI bus is open.
     ChipSelect,
+    /// An ADC read. It holds nothing afterwards (the port releases the pin
+    /// on every path), but it reconfigures the pin while it samples and
+    /// releases it after, so it may not touch a pin another owner holds.
+    Sample,
 }
 
 impl PinUse {
@@ -1682,6 +1686,10 @@ where
             }
             CAP_ADC_READ => {
                 let pin = self.pop_u16(ip)?;
+                // The port analog-enables the pin and returns it to the safe
+                // state afterwards: under another owner (A0 with the DAC,
+                // A4/A5 with I2C) that release would undrive it.
+                self.claim_pin(pin, PinUse::Sample, ip)?;
                 let sample = self.hal.adc_read(pin).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
@@ -2674,7 +2682,8 @@ where
     /// Only the same output may take a pin again ([`PinUse::shares_with`]).
     /// This scans the handle table, on the capability call paths that take
     /// a pin (the opens, `pwm.write`, `dac.write_u12`, `adc.read`,
-    /// `spi.transfer`), never in the dispatch loop.
+    /// `spi.transfer`), never in the dispatch loop. An ADC read
+    /// ([`PinUse::Sample`]) is refused on any held pin and holds nothing.
     #[inline(never)]
     fn pin_busy(&self, pin: u16, taker: PinUse) -> bool {
         let held_by = |held: PinUse| !taker.shares_with(held);

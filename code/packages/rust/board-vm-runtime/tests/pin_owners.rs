@@ -380,3 +380,47 @@ fn bus_lines_hold_up_to_four_pins() {
 fn a_fifth_bus_line_is_refused() {
     let _ = BusLines::new(&[1, 2, 3, 4, 5]);
 }
+
+/// Security round 2, item 4: an ADC read releases its pin when it is done,
+/// so on a pin another owner holds it would undrive that owner. It is
+/// refused with `ResourceBusy` before the HAL is asked, after every owner;
+/// on a free pin it reads, and it holds nothing afterwards.
+#[test]
+fn an_adc_read_on_a_held_pin_is_refused() {
+    let adc = |pin: u16| vec![Op::PushU16(pin), Op::CallU16(CAP_ADC_READ), Op::Drop];
+    for first in OWNERS {
+        let mut alone = Vm::new(OwnerHal::default());
+        run(&mut alone, &first.ops(PIN, 0), RunEnd::FOREGROUND).unwrap();
+        let first_calls = alone.hal().calls;
+
+        let mut ops = first.ops(PIN, 0);
+        ops.extend(adc(PIN));
+        let mut vm = Vm::new(OwnerHal::default());
+        let error = run(&mut vm, &ops, RunEnd::FOREGROUND).unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::ResourceBusy, "{first:?}");
+        assert_eq!(vm.hal().calls, first_calls, "{first:?}: the ADC was read");
+        assert!(vm.hal().driven.is_empty(), "{first:?}");
+
+        // Another pin reads.
+        let mut ops = first.ops(PIN, 0);
+        ops.extend(adc(40));
+        let mut vm = Vm::new(OwnerHal::default());
+        assert_eq!(
+            run(&mut vm, &ops, RunEnd::FOREGROUND),
+            Ok(RunStatus::Halted),
+            "{first:?}"
+        );
+        assert_eq!(vm.hal().calls, first_calls + 1, "{first:?}");
+    }
+    // A read holds nothing: every owner may take the pin after it.
+    for second in OWNERS {
+        let mut ops = adc(PIN);
+        ops.extend(second.ops(PIN, 0));
+        let mut vm = Vm::new(OwnerHal::default());
+        assert_eq!(
+            run(&mut vm, &ops, RunEnd::FOREGROUND),
+            Ok(RunStatus::Halted),
+            "{second:?}"
+        );
+    }
+}
