@@ -597,6 +597,35 @@ fn attempt(
     Ok(found.map(|found| found.span))
 }
 
+/// For each node, whether a step that consumes comes before it, and after it,
+/// in some sequence around it. One pass over each sequence, parents first, so
+/// the cost is linear in the pattern.
+fn held(pattern: &Pattern, least: &[u64]) -> Vec<(bool, bool)> {
+    let mut out = vec![(false, false); pattern.nodes.len()];
+    // Children come before their parents in the arena.
+    for (index, node) in pattern.nodes.iter().enumerate().rev() {
+        let around = out[index];
+        let inside = children(&node.kind);
+        for child in inside.iter() {
+            out[child.0] = around;
+        }
+        if matches!(node.kind, NodeKind::Seq(_)) {
+            let consumes = |c: &NodeId| least[c.0] > 0;
+            let mut seen = false;
+            for child in inside.iter() {
+                out[child.0].0 |= seen;
+                seen |= consumes(child);
+            }
+            seen = false;
+            for child in inside.iter().rev() {
+                out[child.0].1 |= seen;
+                seen |= consumes(child);
+            }
+        }
+    }
+    out
+}
+
 /// The [`PrefixTrap`]s of a pattern, at most one for each `except`.
 ///
 /// An `except` is left alone if other steps hold it in place: in a search, a
@@ -620,9 +649,9 @@ fn attempt(
 /// not a proof. An `except` inside a repetition is not followed: two rounds can
 /// make up an excluded text without a warning.
 ///
-/// The steps looked at and the nodes copied into trials are counted against one
-/// `max_compile_steps` for the call. Once it is spent, every further `except`
-/// is reported as [`Untried::OutOfBudget`], held in place or not.
+/// The nodes copied into trials are counted against one `max_compile_steps`
+/// for the call. Once it is spent, every further `except` that is not held in
+/// place is reported as [`Untried::OutOfBudget`].
 ///
 /// # Errors
 ///
@@ -643,8 +672,7 @@ pub fn except_prefix_traps(
             parent[child.0] = Some((index, position));
         }
     }
-    let least = least(pattern);
-    let holds = |c: &NodeId| least[c.0] > 0;
+    let held = held(pattern, &least(pattern));
     let is_test = |c: &NodeId| {
         matches!(
             pattern.nodes[c.0].kind,
@@ -652,8 +680,8 @@ pub fn except_prefix_traps(
         )
     };
     let mut out = Vec::new();
-    // Two budgets for all the trials of one call: what is looked at and copied
-    // to build them, and the steps of running them.
+    // Two budgets for all the trials of one call: what is copied to build
+    // them, and the steps of running them.
     let mut built = 0_u64;
     let mut spent = 0_u64;
     for (index, node) in pattern.nodes.iter().enumerate() {
@@ -668,37 +696,41 @@ pub fn except_prefix_traps(
                 returned,
             });
         };
+        let (before, after) = (at_start || held[index].0, held[index].1);
+        if before && after {
+            continue;
+        }
         let listed = words(pattern, excluded.0);
         let first = listed.first().copied().unwrap_or_default();
         if built > limits.max_compile_steps {
             report(Err(Untried::OutOfBudget), first);
             continue;
         }
-        let (mut before, mut after) = (at_start, false);
         // The tests next to the block, nearest first, while nothing else has
         // come between.
         let (mut ahead, mut behind) = (Vec::new(), Vec::new());
         let (mut open_ahead, mut open_behind) = (true, true);
         let mut at = index;
         while let Some((up, position)) = parent[at] {
+            if !open_ahead && !open_behind {
+                break;
+            }
             if let NodeKind::Seq(steps) = &pattern.nodes[up].kind {
+                // Only the tests taken are looked at, and they are charged as
+                // part of the trial that copies them.
                 let (earlier, later) = (&steps[..position], &steps[position + 1..]);
-                built = built.saturating_add(steps.len() as u64);
-                before |= earlier.iter().any(holds);
-                after |= later.iter().any(holds);
                 if open_ahead {
-                    ahead.extend(earlier.iter().rev().take_while(|c| is_test(c)).map(|c| c.0));
-                    open_ahead = earlier.iter().all(is_test);
+                    let count = earlier.iter().rev().take_while(|c| is_test(c)).count();
+                    ahead.extend(earlier.iter().rev().take(count).map(|c| c.0));
+                    open_ahead = count == earlier.len();
                 }
                 if open_behind {
-                    behind.extend(later.iter().take_while(|c| is_test(c)).map(|c| c.0));
-                    open_behind = later.iter().all(is_test);
+                    let count = later.iter().take_while(|c| is_test(c)).count();
+                    behind.extend(later[..count].iter().map(|c| c.0));
+                    open_behind = count == later.len();
                 }
             }
             at = up;
-        }
-        if before && after {
-            continue;
         }
         // Nearest last, as written.
         ahead.reverse();
@@ -718,15 +750,16 @@ pub fn except_prefix_traps(
         let mut kept = vec![index];
         kept.extend(behind.iter().filter(|&&t| judged_inside(pattern, t)));
         let relaxed = (kept.len() < roots.len()).then(|| {
-            // A window before the block that must see some text can also be
-            // passed by a part that starts later in the word.
+            // A part may start later in the word: in a search with nothing
+            // before the block, and past a window there that must see some
+            // text.
             let looks_back = ahead.iter().any(|&t| {
                 matches!(
                     pattern.nodes[t].kind,
                     NodeKind::Context { negated: false, .. }
                 )
             });
-            let extent = if looks_back && !before {
+            let extent = if (looks_back || ahead.is_empty()) && !before {
                 pattern.extent
             } else {
                 Extent::AtStart

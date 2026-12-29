@@ -380,16 +380,19 @@ pattern may find something else: with `optionally "f"` before the block,
 **The limit of the trial.** It has the excluded text and nothing around it, so
 a test that rejects there may pass in a longer text. A trial that finds nothing
 is therefore run again without the tests before the block, and without the
-windows after it that are positive or hold a position test. If that finds a
+windows after it that are positive or hold a position test. In a search with no
+test or consuming step before the block, the second run also looks for a part
+that starts later in the excluded text. If that finds a
 part, the warning carries no span: it says the answer depends on the
 surroundings. The cases tested are "not a word boundary" and a positive window
 before the block, a positive window after it, and a negated window after it
-that holds a word boundary. The warning is a heuristic, and its absence does
+that holds a word boundary, and in a search with nothing before the block, a
+later-starting part followed by a positive window. The warning is a heuristic, and its absence does
 not show that no part of an excluded text can be found.
 
-The steps looked at and the nodes copied for all trials of one call are counted
-against one `max_compile_steps`. When it is spent, each further `except` is
-reported as not analysed.
+The nodes copied for all trials of one call are counted against one
+`max_compile_steps`. When it is spent, each further `except` that is not held
+in place is reported as not analysed.
 
 An `except` inside a repetition is not followed:
 in `whole text`, one or more rounds of `ascii letters, except "foo"` still match

@@ -24,5 +24,6 @@
 - A trial that finds nothing is repeated without the tests before the block and
   without the windows after it that the excluded text alone cannot judge; if
   that finds a part, the answer is `Untried::ContextDependent`.
-- The trials of one call share one `max_compile_steps` budget for the steps
-  looked at and the nodes copied.
+- The trials of one call share one `max_compile_steps` budget for the nodes
+  copied. Blocks held in place cost nothing and are not reported, and what
+  holds them is worked out in one pass.

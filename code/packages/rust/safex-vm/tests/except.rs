@@ -1162,3 +1162,77 @@ fn a_trial_that_does_not_compile_is_reported() {
         Err(Untried::Refused(DiagnosticId::AmbiguityCheckLimit))
     );
 }
+
+// --- Regressions from the third review ------------------------------------
+
+/// With nothing before the block in a search, the second trial searches too:
+/// the part that shows the trap may begin later in the word.
+#[test]
+fn the_second_trial_looks_for_a_later_start() {
+    let listed = pattern(Extent::Search, |ir| {
+        let child = list(ir, &["foo", "oo"]);
+        let excluded = ir.literal("foo");
+        let block = ir.except(child, excluded);
+        let next = ir.literal(";");
+        let test = ir.context(false, false, next);
+        ir.seq(&[block, test])
+    });
+    let bounded = pattern(Extent::Search, |ir| {
+        let block = letters_except(ir, &["foo"]);
+        let boundary = ir.position(PositionKind::WordBoundary);
+        let next = ir.literal(";");
+        let test = ir.context(false, false, next);
+        ir.seq(&[block, boundary, test])
+    });
+    for p in [listed, bounded] {
+        let found = compiled(&p).find("foo;").expect("within budget");
+        assert_eq!(found.map(|m| m.span), Some(1..3), "{p:?}");
+        let found = traps(&p);
+        assert_eq!(found.len(), 1, "{p:?}");
+        assert_eq!(found[0].returned, Err(Untried::ContextDependent), "{p:?}");
+    }
+}
+
+/// A block held in place costs nothing and is never reported, however many
+/// there are: what surrounds each is worked out once for its sequence.
+#[test]
+fn many_held_blocks_are_not_reported() {
+    let p = pattern(Extent::Search, |ir| {
+        let mut steps = vec![ir.literal(";")];
+        for _ in 0..1000 {
+            let child = ir.literal("a");
+            let excluded = ir.literal("q");
+            steps.push(ir.except(child, excluded));
+            steps.push(ir.literal(";"));
+        }
+        ir.seq(&steps)
+    });
+    assert_eq!(traps(&p), []);
+}
+
+/// Many blocks behind many tests would each copy all of them: the budget for
+/// the call stops that, and says so.
+#[test]
+fn many_blocks_behind_many_tests_run_out_of_budget() {
+    let p = pattern(Extent::Search, |ir| {
+        let mut steps: Vec<NodeId> = (0..12_000)
+            .map(|_| ir.position(PositionKind::WordBoundary))
+            .collect();
+        let blocks: Vec<NodeId> = (0..1_300)
+            .map(|i| {
+                let c = char::from_u32(0x100 + i).expect("a scalar");
+                let child = ir.literal(&c.to_string());
+                let excluded = ir.literal("q");
+                ir.except(child, excluded)
+            })
+            .collect();
+        steps.push(ir.choice(&blocks));
+        ir.seq(&steps)
+    });
+    let found = traps(&p);
+    // At most a few dozen blocks fit; the rest are not analysed.
+    assert!(found.len() > 1_250, "{}", found.len());
+    assert!(found
+        .iter()
+        .all(|trap| trap.returned == Err(Untried::OutOfBudget)));
+}
