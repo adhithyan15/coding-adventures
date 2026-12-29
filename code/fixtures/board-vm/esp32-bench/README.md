@@ -396,3 +396,9 @@ difference in RAM and flash to a budget per board. It builds only and touches
 no hardware. It needs the toolchains `build.sh` uses, and fails rather than
 skips a board it cannot measure. `check.sh` runs it. The figures are recorded
 in BVM27 1.4.
+
+The gate also fails on a negative figure, on the fast loop outside its RAM
+section, and on the stack interpreter's RAM code shrinking by more than a port
+names. `python3 stack_depth.py <library.a> <root>` estimates the deepest stack
+below a function in one of the Thumb libraries it leaves in
+`firmware/target/fast-size/`; it is an estimate, not a board measurement.

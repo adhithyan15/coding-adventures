@@ -1244,7 +1244,7 @@ are measured on the boards for changes 1 and 2 (the tables above), and instructi
 
 | # | Change | Instructions saved (ESP32 / Pico / Uno R4) | Cycles saved | RAM | Flash | Removes which run-time work, and what replaces it |
 | ---: | --- | --- | --- | --- | --- | --- |
-| 1 | **The fast form**: translation at upload to pre-decoded words over untagged slots, operand folding, counted runs, calls bound at upload (the *folded* prototype) | 526 / 524 / 468 | 955 / 772 / 912 (measured on the prototype) | see "RAM, all of it static" | estimated 7 to 9 KB in all: loop about 2 KB, type pass, translator and replay 4 to 6 KB, image check and bridge under 1 KB. **Measured in step 5.4: 30 to 38 KB** (see "RAM, all of it static") | Decode (done once at upload); depth, local-index and type checks (proved at upload under BVM22's preconditions); `Result` tests (arms cannot fail); tag traffic; half the dispatches |
+| 1 | **The fast form**: translation at upload to pre-decoded words over untagged slots, operand folding, counted runs, calls bound at upload (the *folded* prototype) | 526 / 524 / 468 | 955 / 772 / 912 (measured on the prototype) | see "RAM, all of it static" | about 25 KB of code, 30 to 35 KB of flash with its read-only data (measured in step 5.4; see "What the code weighs") | Decode (done once at upload); depth, local-index and type checks (proved at upload under BVM22's preconditions); `Result` tests (arms cannot fail); tag traffic; half the dispatches |
 | 2 | **Destination retargeting and `NEZ`/jump fusion** (the *fused* prototype) | a further 52 / 87 / 38 | a further 91 / 122 / 72 (measured on the prototype) | none | under 200 bytes | Three dispatches per counted loop; no check involved |
 | 3 | **Superinstructions from a corpus**: decrement-and-branch, mask-and-compare, and whatever real SDK output repeats | 17 / 29 / 13 per dispatch removed | about 32 / 45 / 26 each (predicted) | none | tens of bytes each | Dispatches only. Chosen from measured programs, not from the two bench loops |
 | 4 | **Pico-specific loop shape**: the Cortex-M0+ has eight easily used registers and the prototype spills the frame pointer and operand fields to the stack on every operation | not measured; the Pico's operation costs 29 against 13 to 17 elsewhere | not predicted | none | none | Nothing; code generation only |
@@ -1293,27 +1293,52 @@ Uno R4.
 
 **Measured in step 5.4** ([BVM27
 1.4](BVM27-live-control.md#14-what-each-board-provides) has the table): run-state
-RAM of 9,772 bytes on the ESP32, 9,628 on the Pico and 3,628 on the Uno R4;
-the workspace is 1,204 bytes on all three. Where this differs from the table
-above:
+RAM of 9,772 bytes on the ESP32 (and 2,837 of instruction RAM), 12,172 on the
+Pico and 3,628 on the Uno R4; the workspace is 1,204 bytes on all three. Where
+this differs from the table above:
 
-- **Code is far larger than estimated**: 30 to 38 KB of flash per port, not 7
-  to 9 KB. The translator, the check, the replay, the loop and the slice
-  handling are each a few kilobytes. It fits every board's flash.
+- The loop takes 3.2 KB of the ESP32's IRAM and 2.5 KB of the Pico's SRAM, not
+  about 2 KB.
 - The frame is 256 bytes on every port; the 128-byte frame proposed for the Uno
   R4 is not implemented, nor is the per-port sizing of the workspace.
-- The fast loop carries no `link_section`, so `hot-path-in-ram` does not place
-  it in RAM yet. It must before 5.5 measures speed on the ESP32 and the Pico.
 - The workspace and `FastForm` constructors are `const`, so a board's statics
   are built at compile time and nothing passes through the stack. Compile-time
   assertions fail any build in which either outgrows its bound (1,300 and 352
   bytes).
 
-The loop figure is an estimate for the full operation set; the prototype's
-20-operation loop is 893, 916 and 852 bytes. The fixed record counts (16
-live targets, 8 late targets, 16 pending jumps, joins at most 4 deep) are
-proposals for the corpus tool to confirm; exceeding one is `TranslatorLimit`,
-never an error.
+### What the code weighs
+
+The first estimate here was 7 to 9 KB of code. On the Uno R4 the code grew by
+25,150 bytes:
+
+| Part | Bytes |
+| --- | ---: |
+| Translator | about 10,070 |
+| The runtime's fast methods (entries, slices, pauses, replay, bridge) | about 6,400 |
+| `fast::walk`, the type pass | 4,438 |
+| `fast::check`, the image check | 3,152 |
+| Small parts | about 1,100 |
+
+The estimate was made from the prototype, before the type pass, the check, the
+replay, pausing and timed slices existed as this document specifies them; each
+is several kilobytes of its own. The review of step 5.4 found no
+monomorphised copies, panic machinery or formatting behind the figure, and no
+obvious cut. Flash is not scarce on any of the three boards.
+
+### The Uno R4: no fast form for now
+
+Decided in step 5.4. Before it is reconsidered:
+
+- The **stack and heap high-water marks** on the board, for both images: paint
+  the stack, and read the top of the heap after a full session.
+- The **translator's deepest stack chain**. A static estimate from the built
+  code (`stack_depth.py` in the bench) is about 1,060 bytes, more than the 1 KB
+  main stack.
+- The Uno's **cycles per instruction, fast against stack**, and the **share of
+  the corpus that fits a 512-word cache**.
+
+The 1,204-byte workspace is used only while translating, so it is the cheapest
+RAM to recover.
 
 BVM27 proposes no arena growth on the Uno R4, which has about 10 KB between
 its static RAM and the end of memory for every stack and the core's heap.
@@ -1435,7 +1460,14 @@ pauses when owed, every waiting call has its test after it, the count is
 exact in the middle of a block); 5.4, per-port sizes, with the
 fast build's run-state RAM recorded in [BVM27
 1.4](BVM27-live-control.md#14-what-each-board-provides); 5.5, bench images and
-measurements on the three boards; 5.6, the feature on in the board crates.
+measurements on the three boards; 5.6, the feature on in the board crates (the
+ESP32's and the Pico's; see "The Uno R4: no fast form for now").
+
+**What 5.5 also measures.** The speed of the **fallback** stack interpreter in
+a `FastLoop1` build, against a build without the feature: adding the fast form
+changes how the interpreter is compiled (step 5.4 saw its loop and `call`
+change size), and a program with no image must not have become slower. The
+stack depth of translation and of a run, on each board.
 
 **What item 5 owes because of W5**, from its review:
 
@@ -1505,7 +1537,9 @@ Each states the proposal the design above is written to.
    core's heap. *Proposed:* take it, with a 512-word cache, only if the
    painted-stack measurement shows at least 4 KB still free at the worst
    point of `PROGRAM_END` and of a run; otherwise the Uno R4 ships without
-   the feature and stays at today's speed.
+   the feature and stays at today's speed. *Step 5.4:* no fast form on the
+   Uno R4 for now; "The Uno R4: no fast form for now" lists what is needed
+   first.
 2. **Cache or arena.** The image could instead live in BVM27's arena beside
    its source, which lets a board with several slots hold several images but
    makes the image size part of what an upload must reserve, and makes "no

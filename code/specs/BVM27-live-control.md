@@ -635,25 +635,36 @@ is over it or cannot be taken.
 | Fast-image cache (lent by the board) | 8,192 | 8,192 | 2,048 |
 | `FastForm`, its 256-byte frame included | 320 | 320 | 320 |
 | Translation and check workspace | 1,204 | 1,204 | 1,204 |
-| Growth of the image's own `.data` and `.bss` (runtime 52, cursor 4; on the Pico, less 144 of interpreter code that moved in RAM) | 56 | -88 | 56 |
-| **Run-state RAM added** | **9,772** | **9,628** | **3,628** |
-| Static RAM, the table above plus that | 58,112 | 46,048 | 27,496 |
-| Flash added (code, literals, read-only data) | 38,505 | 32,433 | 30,053 |
-| Instruction RAM added | -502 | 0 | 0 |
-| Budget: run-state RAM / flash | 9,900 / 42,000 | 9,900 / 35,000 | 3,700 / 33,000 |
+| Growth of the image's own `.data` and `.bss` (runtime 52, cursor 4; on the Pico also the fast loop, placed in SRAM) | 56 | 2,456 | 56 |
+| **Run-state RAM added** | **9,772** | **12,172** | **3,628** |
+| Instruction RAM added (the fast loop in IRAM, less what the interpreter's code shrank) | 2,837 | 0 | 0 |
+| Static data RAM, the table above plus the run state | 58,112 | 48,592 | 27,496 |
+| Flash added (code, literals, read-only data) | 34,761 | 29,959 | 30,053 |
+| Budget: run-state RAM / instruction RAM / flash | 9,900 / 3,072 / 38,500 | 12,300 / 0 / 33,000 | 3,700 / 0 / 33,000 |
 
-**The Uno R4's remaining RAM** with the fast form is 32,768 - 27,496 =
-**5,272** bytes for the 1,024-byte main stack and the core's heap, down from
-8,900. Under the pass line above, the heap high-water it allows falls from
-6,852 to **3,224**, less any guard and any growth of the main stack. Nothing
-has measured that heap yet (W13), so whether the Uno R4 takes the fast form
-stays open (BVM25, owner question 1).
+**The Uno R4 takes no fast form for now** (BVM25, "The Uno R4: no fast form for
+now"). With it, 32,768 - 27,496 = **5,272** bytes would be left for the
+1,024-byte main stack and the core's heap, down from 8,900, and the heap
+high-water the pass line above allows would fall from 6,852 to **3,224**, less
+any guard and any growth of the main stack. Needed first: stack and heap
+high-water marks on the board for both images (paint the stack; read the heap
+top after a full session), the translator's deepest stack chain, the Uno's
+cycles per instruction fast against stack, and the share of the corpus that
+fits a 512-word cache. The 1,204-byte workspace is used only while translating
+and is the cheapest RAM to recover.
 
-Three things these figures do not show. The fast loop is not yet placed in
-RAM where `hot-path-in-ram` places the interpreter's (about 2 KB on the ESP32
-and the Pico, still to be added and measured). The two Arduino images link
-without link-time optimisation, so their flash figures will differ. And stack
-depth during `PROGRAM_END` is a board measurement (BVM25 5.5).
+**What these figures are not.**
+
+- The loop is compiled against the bench's `BenchHal`, not against each port's
+  HAL, so a shipped image's loop will differ.
+- The two Arduino images link without link-time optimisation, so their flash
+  figures will differ too.
+- The translator's stack use is **not measured**. A static estimate from the
+  built Thumb code (`stack_depth.py`; interrupts and the C hooks not counted)
+  gives about 1,060 bytes on the Uno R4 and 1,160 on the Pico for
+  translation, and about 2,650 and 3,070 for a fast slice, against about
+  1,380 and 1,540 for the interpreter's in the same build. BVM25 5.5 measures
+  all of it on the boards.
 
 **What a board too small for two copies does.** It says so, at
 `PROGRAM_BEGIN`, with `ProgramSpaceUnavailable` and the free byte count. It
