@@ -531,12 +531,12 @@ def make_controls(
 
         def test_default_plan_eight_packages_hands_off(self):
             packages = [
-                {"name": None, "version": 7},
-                {"name": 1, "version": None},
-                {"name": "synthetic", "version": False},
-                {"name": [], "version": {}},
-                {"name": {}, "version": []},
-                {"name": False, "version": 0},
+                {"name": None, "version": ""},
+                {"name": 1, "version": "x" * 32},
+                {"name": "synthetic", "version": "v2"},
+                {"name": [], "version": ""},
+                {"name": {}, "version": "x" * 32},
+                {"name": False, "version": "0"},
                 {"name": "", "version": ""},
                 {"name": "arbitrary", "version": "value"},
             ]
@@ -579,6 +579,45 @@ def make_controls(
                 ],
                 1,
             )
+
+        def _assert_package_version_refusal(self, packages_value):
+            observed = self._default_plan_invoke(packages_value=packages_value)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "invalid package version")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_nontext_package_version_refuses_and_cleans(self):
+            self._assert_package_version_refusal([{"name": "synthetic", "version": 7}])
+
+        def test_default_plan_nonascii_package_version_refuses_and_cleans(self):
+            self._assert_package_version_refusal([{"name": "synthetic", "version": "μ"}])
+
+        def test_default_plan_33byte_package_version_refuses_and_cleans(self):
+            self._assert_package_version_refusal([{"name": "synthetic", "version": "x" * 33}])
+
+        def test_default_plan_later_bad_package_version_refuses_and_cleans(self):
+            self._assert_package_version_refusal([
+                {"name": "first", "version": "1.0"},
+                {"name": "second", "version": "x" * 33},
+            ])
+
+        def test_default_plan_package_shape_error_precedes_version_pass(self):
+            observed = self._default_plan_invoke(packages_value=[
+                {"name": "first", "version": 7},
+                {"name": "second"},
+            ])
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("must have exact ordered keys", str(observed["error"]))
+            self.assertIn("packages[1]", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
 
         def test_pure_installed_context_parser_entrypoint(self):
             self.assertIsNotNone(installed_context_parser, "pure parser entrypoint is absent")
