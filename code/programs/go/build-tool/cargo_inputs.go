@@ -8,6 +8,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"path"
 	"path/filepath"
 	"strings"
@@ -18,19 +19,21 @@ import (
 )
 
 // cargoInputTrees is each package's input crate directories, relative to the
-// repository root with forward slashes.
-func cargoInputTrees(inputs map[string]resolver.CargoInputs, repoRoot string) map[string][]string {
+// repository root with forward slashes. A directory outside the repository
+// cannot be hashed or change-detected, so it stops the run rather than being
+// left out.
+func cargoInputTrees(inputs map[string]resolver.CargoInputs, repoRoot string) (map[string][]string, error) {
 	trees := map[string][]string{}
 	for name, input := range inputs {
 		for _, dir := range input.Dirs {
 			relative, err := filepath.Rel(repoRoot, dir)
-			if err != nil || strings.HasPrefix(relative, "..") {
-				continue // a path dependency outside the repository
+			if err != nil || relative == ".." || strings.HasPrefix(filepath.ToSlash(relative), "../") {
+				return nil, errors.New(name + " builds a crate outside the repository: " + dir)
 			}
 			trees[name] = append(trees[name], filepath.ToSlash(relative))
 		}
 	}
-	return trees
+	return trees, nil
 }
 
 // selectCargoInputConsumers marks as changed every package one of whose input
@@ -43,7 +46,11 @@ func selectCargoInputConsumers(changedFiles []string, packages []discovery.Packa
 	if err != nil {
 		return err
 	}
-	for name, trees := range cargoInputTrees(inputs, repoRoot) {
+	byPackage, err := cargoInputTrees(inputs, repoRoot)
+	if err != nil {
+		return err
+	}
+	for name, trees := range byPackage {
 		for _, tree := range trees {
 			for _, file := range changedFiles {
 				if strings.HasPrefix(filepath.ToSlash(file), tree+"/") {

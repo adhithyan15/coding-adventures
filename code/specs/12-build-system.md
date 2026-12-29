@@ -323,11 +323,16 @@ every package whose language is not `rust`:
 * **Fail closed.** The run stops when a cargo command names a crate that does
   not exist, names the workspace with no `-p` (with or without `--workspace`),
   runs where there is no crate, or has a directory or manifest held in a
-  variable other than the ones above.
+  variable other than the ones above. It also stops on a crate outside the
+  repository or reached through a symbolic link, on `cargo --path` or
+  `cargo -C`, on cargo named by a variable (`$CARGO`, `${CARGO:-cargo}`), and
+  on a BUILD file that is a link or larger than 1 MiB.
 
 Inference only adds edges. An inferred crate needs no sibling reference under
 BUILD Validation: cargo compiles it from source. Not inferred, so still to be
-declared: cargo run by a script that BUILD calls.
+declared: cargo run by a script that BUILD calls. Residual: a package whose
+only Rust input is a crate that is no package and has no path dependency on a
+package gets no Rust edge (none exists today).
 
 **A declared name must exist.** In the default plan, a
 `# build-tool: deps=` name that matches no discovered package, in any BUILD

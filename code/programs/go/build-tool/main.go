@@ -2094,7 +2094,10 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 				reportUnresolvedBuildToolDeps(err)
 				return 1
 			}
-			cargoInputDirs = cargoInputTrees(inputs, repoRoot)
+			if cargoInputDirs, err = cargoInputTrees(inputs, repoRoot); err != nil {
+				reportUnresolvedBuildToolDeps(err)
+				return 1
+			}
 		}
 		graph, testTriggers, err = resolver.ResolveWithTestTriggersAgainst(packages, triggerKnown)
 		if err != nil {

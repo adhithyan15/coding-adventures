@@ -32,17 +32,24 @@ package resolver
 //	the workspace with no -p       refused
 //	a directory or manifest held   refused, unless it is the repository root
 //	in a variable                  or the working directory
+//	a crate outside the            refused: it cannot be hashed
+//	repository
+//	a crate reached through a      refused: `a -> .` never stops nesting
+//	symbolic link
 //
 // What it does not see: cargo run by a script that BUILD calls. That still
 // needs the declared line.
 
 import (
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/pkgmeta"
@@ -235,12 +242,12 @@ func buildLines(pkg discovery.Package) ([]string, error) {
 		return lines, nil
 	}
 	for _, front := range pkgmeta.BuildFrontNames {
-		data, err := os.ReadFile(filepath.Join(pkg.Path, front))
-		if os.IsNotExist(err) {
-			continue
-		}
+		data, found, err := readBuildFront(filepath.Join(pkg.Path, front))
 		if err != nil {
-			return nil, err // an *os.PathError: it names the file
+			return nil, err
+		}
+		if !found {
+			continue
 		}
 		for _, line := range strings.Split(string(data), "\n") {
 			if line = strings.TrimSpace(line); line != "" {
@@ -249,6 +256,48 @@ func buildLines(pkg discovery.Package) ([]string, error) {
 		}
 	}
 	return lines, nil
+}
+
+// maxBuildFrontBytes caps a BUILD read. Real ones are a few kilobytes.
+const maxBuildFrontBytes = 1 << 20
+
+// readBuildFront reads one BUILD file. A symbolic link could name anything on
+// the machine, so only a regular file is read, and only up to the cap.
+func readBuildFront(path string) ([]byte, bool, error) {
+	refuse := func(reason string) ([]byte, bool, error) {
+		return nil, false, &os.PathError{Op: "read", Path: path, Err: errors.New(reason)}
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return refuse("is not a regular file")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer file.Close()
+	// As for Cargo.toml: the name could be swapped between Lstat and Open.
+	opened, err := file.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return refuse("changed while it was being opened")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxBuildFrontBytes+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if len(data) > maxBuildFrontBytes {
+		return refuse("is too large")
+	}
+	return data, true, nil
 }
 
 // workspaceOf returns the Rust workspace root that is dir or holds it.
@@ -291,7 +340,10 @@ func (s *cargoScan) workspaceCrates(root string) (map[string]string, error) {
 	if ok {
 		if list := workspaceMembers.FindStringSubmatch(string(data)); list != nil {
 			for _, member := range quotedValue.FindAllStringSubmatch(list[1], -1) {
-				dirs = append(dirs, filepath.Join(root, filepath.FromSlash(member[1]+member[2])))
+				dir := filepath.Join(root, filepath.FromSlash(member[1]+member[2]))
+				if repository := repositoryRootOf(root); repository != "" && within(repository, dir) {
+					dirs = append(dirs, dir)
+				}
 			}
 		}
 	}
@@ -329,6 +381,24 @@ func (s *cargoScan) packageAt(dir string) (string, bool) {
 //
 // It reports false when there is nothing there to build.
 func (s *cargoScan) follow(dir string) (bool, error) {
+	// Both refusals come before anything below dir is read. A refused
+	// directory counts as handled, so it is reported once. With no "code"
+	// directory above the package, the links checked are those below what
+	// the two directories share; the caller of InferCargoInputs still
+	// refuses a directory outside the repository (cargoInputTrees).
+	root := repositoryRootOf(filepath.Clean(s.pkg.Path))
+	boundary := root
+	if boundary == "" {
+		boundary = commonDirectory(filepath.Clean(s.pkg.Path), dir)
+	}
+	link, err := symlinkBelow(boundary, dir)
+	if err != nil {
+		return false, err
+	}
+	if link != "" {
+		s.refuse("a crate reached through a symbolic link: " + filepath.ToSlash(link))
+		return true, nil
+	}
 	if name, ok := s.index.containing(dir); ok {
 		s.found[name] = true
 		return true, nil
@@ -337,6 +407,10 @@ func (s *cargoScan) follow(dir string) (bool, error) {
 		if name != s.pkg.Name {
 			s.found[name] = true
 		}
+		return true, nil
+	}
+	if root != "" && !within(root, dir) {
+		s.refuse("a crate outside the repository: " + filepath.ToSlash(dir))
 		return true, nil
 	}
 	if s.inputs[dir] {
@@ -357,6 +431,47 @@ func (s *cargoScan) follow(dir string) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// within reports whether dir is root or below it, by name.
+func within(root, dir string) bool {
+	relative, err := filepath.Rel(root, dir)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+// commonDirectory is the deepest directory holding both a and b.
+func commonDirectory(a, b string) string {
+	for dir := a; ; dir = filepath.Dir(dir) {
+		if within(dir, b) || dir == filepath.Dir(dir) {
+			return dir
+		}
+	}
+}
+
+// symlinkBelow returns the first component of dir below root that is a
+// symbolic link (or a Windows junction), or "". The components above root are
+// the checkout's own business. Without this a crate holding `a -> .` and
+// `b -> .` is walked as a/b/a/b/... until the system gives up.
+func symlinkBelow(root, dir string) (string, error) {
+	relative, err := filepath.Rel(root, dir)
+	if err != nil || relative == "." {
+		return "", err
+	}
+	current := root
+	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return "", nil // nothing there to follow
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return current, nil
+		}
+	}
+	return "", nil
 }
 
 // ---------------------------------------------------------------------------
@@ -445,8 +560,12 @@ func manifestPathTargets(path string, skipDev bool) ([]string, bool, error) {
 		}
 		for _, match := range cargoPathValue.FindAllStringSubmatch(line, -1) {
 			value := match[1] + match[2]
-			if value != "" && !filepath.IsAbs(value) {
-				targets = append(targets, filepath.Join(filepath.Dir(path), filepath.FromSlash(value)))
+			switch named := filepath.FromSlash(value); {
+			case value == "":
+			case filepath.IsAbs(named):
+				targets = append(targets, filepath.Clean(named))
+			default:
+				targets = append(targets, filepath.Join(filepath.Dir(path), named))
 			}
 		}
 	}
@@ -549,6 +668,15 @@ func (s *cargoScan) simpleCommand(dir *string, pkgDir, command string) error {
 			*dir = resolveShellPath(*dir, pkgDir, strings.Trim(to, `"'()`))
 		}
 	}
+	shown := strings.ReplaceAll(strings.TrimSpace(command), repositoryRootMark, "$REPO_ROOT")
+	// Which program `$CARGO build` runs is the shell's business, so what it
+	// builds cannot be read.
+	for i := 0; i+1 < len(words); i++ {
+		if variableCargo.MatchString(words[i]) && cargoArgument.MatchString(words[i+1]) {
+			s.refuse("cargo named by a variable in `" + shown + "`")
+			return nil
+		}
+	}
 	at := -1
 	for i, word := range words {
 		if base := filepath.Base(word); base == "cargo" || base == "cargo.exe" {
@@ -558,6 +686,14 @@ func (s *cargoScan) simpleCommand(dir *string, pkgDir, command string) error {
 	}
 	if at < 0 || at == len(words)-1 { // `command -v cargo`
 		return nil
+	}
+	// `cargo install --path x` and `cargo -C x build` name the crate in ways
+	// that are not followed here.
+	for i := at + 1; i < len(words) && words[i] != "--"; i++ {
+		if flag, _, _ := strings.Cut(words[i], "="); flag == "--path" || strings.HasPrefix(words[i], "-C") {
+			s.refuse("cargo --path or -C in `" + shown + "`; use --manifest-path")
+			return nil
+		}
 	}
 	manifest := ""
 	var crates []string
@@ -587,15 +723,11 @@ func (s *cargoScan) simpleCommand(dir *string, pkgDir, command string) error {
 	}
 	target := *dir
 	if manifest != "" {
-		target = filepath.Dir(resolveShellPath(*dir, pkgDir, manifest))
+		if target = resolveShellPath(*dir, pkgDir, manifest); target != unresolvedPath {
+			target = filepath.Dir(target)
+		}
 	}
-	shown := strings.ReplaceAll(strings.TrimSpace(command), repositoryRootMark, "$REPO_ROOT")
-	// Only what the line wrote can hold a variable, not the checkout's path.
-	written := target
-	if relative, err := filepath.Rel(repositoryRootOf(pkgDir), target); err == nil {
-		written = relative
-	}
-	if strings.ContainsAny(written, "$%~`\x01") {
+	if target == unresolvedPath {
 		s.refuse("unresolved directory or manifest in `" + shown + "`")
 		return nil
 	}
@@ -636,31 +768,61 @@ func (s *cargoScan) simpleCommand(dir *string, pkgDir, command string) error {
 	return nil
 }
 
+var (
+	// variableCargo is a word that runs a variable holding cargo: `$CARGO`,
+	// `${CARGO:-cargo}`, `%CARGO%`, or any variable defaulting to cargo.
+	variableCargo = regexp.MustCompile(`(?i)^(?:\$\{?CARGO\b.*|%CARGO%|\$\{\w+:?[-=](?:[^}]*/)?cargo(?:\.exe)?\})$`)
+	// cargoArgument is what can follow cargo itself, so that `-n "$CARGO" ]`
+	// is not taken for a build.
+	cargoArgument = regexp.MustCompile(`^(?:\+.*|--?[A-Za-z].*|build|b|test|t|run|r|check|c|clippy|rustc|install|bench|doc|fmt|llvm-cov|tarpaulin|nextest)$`)
+)
+
 // workingDirectorySpellings are the ways a BUILD line names the directory it
 // runs in.
 var workingDirectorySpellings = regexp.MustCompile(`\$\(pwd\)|\$\{PWD\}|\$PWD|%CD%|%~dp0`)
 
+// unresolvedPath stands for a directory that only the shell knows. It is one
+// value, not a path to build on: joining `..` to it must not clean it away.
+const unresolvedPath = "$unresolved"
+
 // resolveShellPath resolves word against dir. A spelling of the working
 // directory means dir itself (the package directory for %~dp0, which names
 // where the script is), and the repository root's mark means that root. A
-// path holding any other variable keeps it, and is refused if cargo uses it.
+// word holding any other variable is unresolvedPath, as is anything relative
+// to it, and cargo using it is refused.
 func resolveShellPath(dir, pkgDir, word string) string {
+	// Look at what the line wrote, before filepath.Clean can drop a
+	// `$CRATE/..` and before the checkout's own path (which may hold a `~`)
+	// is put in.
+	written := workingDirectorySpellings.ReplaceAllLiteralString(word, "")
+	root := repositoryRootOf(pkgDir)
+	if root != "" {
+		written = strings.ReplaceAll(written, repositoryRootMark, "")
+	}
+	if strings.ContainsAny(written, "$%~`\x01") {
+		return unresolvedPath
+	}
+	fromRoot := root != "" && strings.Contains(word, repositoryRootMark)
+	usesDir := false
 	word = workingDirectorySpellings.ReplaceAllStringFunc(word, func(spelling string) string {
 		if spelling == "%~dp0" {
 			return filepath.ToSlash(pkgDir) + "/"
 		}
+		usesDir = true
 		return filepath.ToSlash(dir)
 	})
-	if root := repositoryRootOf(pkgDir); root != "" {
+	if fromRoot {
 		word = strings.ReplaceAll(word, repositoryRootMark, filepath.ToSlash(root))
+	}
+	if usesDir && dir == unresolvedPath {
+		return unresolvedPath
 	}
 	path := filepath.FromSlash(word)
 	if filepath.IsAbs(path) {
 		return filepath.Clean(path)
 	}
-	// A variable names a place of its own, not one below dir.
-	if strings.HasPrefix(word, "$") || strings.HasPrefix(word, "%") || strings.HasPrefix(word, "~") {
-		return path
+	if dir == unresolvedPath {
+		return unresolvedPath
 	}
 	return filepath.Join(dir, path)
 }
@@ -692,12 +854,12 @@ func CheckBuildToolDeps(packages []discovery.Package) error {
 	for _, pkg := range packages {
 		contents := map[string]string{"BUILD": pkg.BuildContent}
 		for _, front := range pkgmeta.BuildFrontNames {
-			data, err := os.ReadFile(filepath.Join(pkg.Path, front))
-			if os.IsNotExist(err) {
-				continue
-			}
+			data, found, err := readBuildFront(filepath.Join(pkg.Path, front))
 			if err != nil {
-				return err // an *os.PathError: it names the file
+				return err
+			}
+			if !found {
+				continue
 			}
 			contents[front] = string(data)
 		}
