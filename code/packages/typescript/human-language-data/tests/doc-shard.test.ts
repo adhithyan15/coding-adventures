@@ -177,6 +177,7 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   // One `## Unreleased` section each when they were sharded.
   "code/packages/rust/board-vm-loopback/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-language-core/CHANGELOG.md": 0,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
