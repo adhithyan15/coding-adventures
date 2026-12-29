@@ -2,8 +2,14 @@
 //!
 //! ```text
 //!   real  width=4 dir=1   29 free bits: SAT only (`checked`)
-//!   twin  width=3 dir=1   23 free bits: also enumerated (`exhaustive`)
+//!   real  width=3 dir=1   23 free bits: also enumerated in the receipt (`exhaustive`)
+//!   twin  width=2 dir=1   17 free bits: enumerated in the receipt and on every mutant
 //! ```
+//!
+//! Why three: the sweep (conform row 5c) wants its twin enumerated on every mutant, within a work
+//! cap of 2^20 (ING05 2.14), and a sequential brick fits that at roughly 17 to 19 free bits.
+//! Width 3 is past it, but its receipt still enumerates the whole domain, so it stays registered
+//! as a second real instance (as `ripple-adder` has more than one).
 //!
 //! The register map and timing are in `hnl-bricks-io::gpio`.  The pins go through the
 //! synchroniser, so the structural lint of `input-sync` is run on `gpio`'s netlists too.
@@ -23,8 +29,8 @@ pub struct Brick;
 /// The brick's name in the kit.
 pub const NAME: &str = "gpio";
 
-/// The real instance and its twin.
-const SETS: [(Params, Role); 2] = [
+/// The two real instances and the twin.
+const SETS: [(Params, Role); 3] = [
     (
         Params {
             width: 4,
@@ -35,6 +41,13 @@ const SETS: [(Params, Role); 2] = [
     (
         Params {
             width: 3,
+            dir: true,
+        },
+        Role::Real,
+    ),
+    (
+        Params {
+            width: 2,
             dir: true,
         },
         Role::Twin,

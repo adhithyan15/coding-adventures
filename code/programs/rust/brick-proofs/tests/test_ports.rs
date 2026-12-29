@@ -27,10 +27,22 @@ fn registration_of_the_three_bricks() {
         assert!(b.invariants().is_empty(), "every state is a legal state");
         assert!(!b.time_dependent());
         let sets = b.sets();
-        assert_eq!(sets.len(), 2, "{}", b.name());
-        assert_eq!(sets[0].role, Role::Real);
-        assert_eq!(sets[1].role, Role::Twin);
-        assert!(sets[1].obligations.contains(&"exhaustive".to_string()));
+        // gpio has a second real set (width 3): its twin must be small enough for the sweep
+        let want = if b.name() == "gpio" {
+            vec![Role::Real, Role::Real, Role::Twin]
+        } else {
+            vec![Role::Real, Role::Twin]
+        };
+        let roles: Vec<Role> = sets.iter().map(|s| s.role).collect();
+        assert_eq!(roles, want, "{}", b.name());
+        // every set after the first is enumerated in its receipt
+        for s in &sets[1..] {
+            assert!(
+                s.obligations.contains(&"exhaustive".to_string()),
+                "{}",
+                s.params
+            );
+        }
         for s in &sets {
             assert!(s.obligations.contains(&"reset".to_string()));
             assert!(s.obligations.contains(&"miter".to_string()));
@@ -75,7 +87,7 @@ fn every_model_sabotage_is_rejected_by_a_counterexample_in_every_set() {
                 Err(kit::refusal("probe finished"))
             });
             assert!(result.is_err());
-            assert_eq!(verdicts.len(), 2, "one step claim per set");
+            assert_eq!(verdicts.len(), b.sets().len(), "one step claim per set");
             for (id, v) in verdicts {
                 let what = &b.sabotages()[i];
                 let err = v.expect_err(&format!("{what} accepted for {id}"));

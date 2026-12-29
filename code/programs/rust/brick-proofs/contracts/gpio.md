@@ -7,8 +7,8 @@ A general-purpose I/O port, in its **module (instance) form**, the module `gpio_
 `input-sync` (IN), inlined, so its claim is monolithic over its own module (v1 has no `contains`
 list).
 
-Registered sets: the real `dir=1;width=4` and the enumerable twin `dir=1;width=3`.  `dir=0` is built
-and simulated by `hnl-bricks-io` but is **not** registered.
+Registered sets: the real `dir=1;width=4` and `dir=1;width=3`, and the enumerable twin
+`dir=1;width=2`.  `dir=0` is built and simulated by `hnl-bricks-io` but is **not** registered.
 
 ## Assumes
 
@@ -59,9 +59,9 @@ netlist (`tested`, `brick-proofs/tests/test_ports_4004.rs`).
 
 ## Evidence
 
-Rows `reset` and `miter` (`checked`, from every state) for both sets; `exhaustive` for the twin only
-(29 free bits for the real instance is past the 24-bit enumeration bound).  The structural lint
-runs inside `prove`.
+Rows `reset` and `miter` (`checked`, from every state) for all three sets; `exhaustive` for
+`width=3` (23 free bits) and the twin `width=2` (17 free bits), not for `width=4` (29 free bits is
+past the 24-bit enumeration bound).  The structural lint runs inside `prove`.
 
 ## Named sabotage
 
@@ -73,4 +73,5 @@ Model sabotage, each rejected in every registered set by a counterexample:
 - `direction-inverted`: 0 means output.
 - `pin-direct`: IN reads the raw pin.
 
-The full single-cell sweep and netlist sabotage belong to slice K4 and are `pending (K4)`.
+Conform row 5c sweeps every registered set for single-cell mutants; the twin is also enumerated on
+every mutant.  The named design sabotage (5d) is `pending`.

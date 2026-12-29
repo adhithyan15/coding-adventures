@@ -33,6 +33,11 @@
 //! disagreement means the *specification* has two spellings that differ: `HW08`, neither
 //! trusted.
 //!
+//! The two forms are both specification: this comparison never reads the netlist. So a caller
+//! that enumerates many netlists against one claim (the mutation sweep) has nothing to learn
+//! from repeating it, and uses [`enumerate_netlist`]: netlist against the concrete form only.
+//! [`enumerate`], which [`crate::prove`] uses, always runs it.
+//!
 //! ## Cost
 //!
 //! `ceil(2^n / 64)` words, each one `step64` (one pass over the AIG) plus one concrete
@@ -138,6 +143,36 @@ pub fn enumerate(
     flip: Option<usize>,
     probe: Option<u64>,
 ) -> Result<EnumResult, Failure> {
+    let native = flip.is_none() && claim.native.is_some();
+    walk(claim, cut, enum_bits, flip, probe, native)
+}
+
+/// Enumerate every pattern of `claim` against `cut`, comparing the netlist with the concrete
+/// specification **only**: no native cross-check, whatever the claim carries (see the module
+/// documentation). The limits are those of [`enumerate`], with the work priced by
+/// `enum_work(cut, false)`.
+///
+/// This is not a substitute for [`enumerate`] on the design a receipt is about: something must
+/// still compare the two forms of the specification once. It is for the netlists that nobody
+/// cites, such as the mutants of a sweep.
+pub fn enumerate_netlist(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    enum_bits: u32,
+) -> Result<EnumResult, Failure> {
+    walk(claim, cut, enum_bits, None, None, false)
+}
+
+/// The walk behind [`enumerate`] and [`enumerate_netlist`]: `native` says whether the native
+/// form is compared too (only ever true for a claim that has one, unflipped).
+fn walk(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    enum_bits: u32,
+    flip: Option<usize>,
+    probe: Option<u64>,
+    native: bool,
+) -> Result<EnumResult, Failure> {
     let (n_i, n_s) = (cut.i.len(), cut.s.len());
     let n = n_i + n_s;
     if enum_bits > MAX_ENUM_BITS || n > enum_bits as usize {
@@ -146,7 +181,7 @@ pub fn enumerate(
             format!("{n} AIG input bits are more than the enumeration limit {enum_bits}"),
         ));
     }
-    let work = enum_work(cut, flip.is_none() && claim.native.is_some());
+    let work = enum_work(cut, native);
     if work > MAX_ENUM_WORK {
         return Err(Failure::finding(
             Code::Hw01,
@@ -184,7 +219,7 @@ pub fn enumerate(
                 probe_failing = Some((fails >> (p % 64)) & 1 == 1);
             }
         }
-        if flip.is_none() && claim.native.is_some() {
+        if native {
             native_cross_check(claim, cut, &map, iw, sw, &e.spec, live, base)?;
         }
     }

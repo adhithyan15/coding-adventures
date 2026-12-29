@@ -36,7 +36,7 @@ over its stated domain only: the 11,664-set grid (totals up to 9) plus the regis
 |---|---|---|---|---|
 | `port-latch` | `readback=1;width=4` | `width=3` | `reset`, `miter`, `exhaustive` | write enable inverted, reset missing, readback returns input |
 | `input-sync` | `width=4` | `width=3` | the same | reset missing, one stage, pin direct |
-| `gpio` | `dir=1;width=4` | `width=3` | the same; no `exhaustive` for the real set (29 free bits) | write enable inverted, reset missing, readback returns pin, direction inverted, pin direct |
+| `gpio` | `dir=1;width=4`, `width=3` | `width=2` | the same; no `exhaustive` for `width=4` (29 free bits) | write enable inverted, reset missing, readback returns pin, direction inverted, pin direct |
 
 `input-sync` and `gpio` also run the structural lint `check_synchronised_input` inside `prove`.
 The `intel4004-simulator` `WRR`/`RDR`/`WMP` replay is a test (`tests/test_ports_4004.rs`), `tested`.

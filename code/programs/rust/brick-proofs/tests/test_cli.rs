@@ -419,7 +419,8 @@ fn index_through_the_command_line() {
 #[test]
 fn current_rows_are_the_registered_modules() {
     let rows = current_rows(&bricks::all()).unwrap();
-    assert_eq!(rows.len(), 28);
+    assert_eq!(rows.len(), 29);
+    assert_eq!(rows.iter().filter(|r| r.name == "gpio").count(), 3);
     assert_eq!(rows.iter().filter(|r| r.name == "ripple-adder").count(), 3);
     assert_eq!(rows.iter().filter(|r| r.name == "vga-timing").count(), 4);
     // two bricks that share module names are refused

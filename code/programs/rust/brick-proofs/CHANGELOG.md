@@ -168,6 +168,15 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - Contracts `ripple-adder.md` and `vga-timing.md`: row 5c runs and gates the sweep; only the named design
   sabotage (5d) is pending. No receipt or lock byte changes.
 
+## 0.1.5 (sweep enumeration of a sequential twin)
+
+- **`gpio` registers `dir=1;width=2` as its twin; `dir=1;width=3` is now a second real set.** The
+  width-3 twin (23 free bits) was past the sweep's 2^20 work cap, so row 5c failed it as
+  `sweep-not-enumerated`; width 2 (17 bits) is enumerated on every mutant. Width 3 keeps its rows,
+  byte for byte, including `exhaustive`. New sets at v1 need no version bump.
+- With `hw-proof`'s netlist-only per-mutant enumeration, more sets fit the cap (the native check
+  is done once, in the receipt's `exhaustive` row).
+
 ## Unreleased (B1a, #21576)
 
 - **Retro-claims, combinational, instance form only**: new bricks `full-adder`, `incrementer`,
