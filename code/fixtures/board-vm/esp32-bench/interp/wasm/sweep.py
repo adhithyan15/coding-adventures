@@ -9,9 +9,17 @@ has no REPL to upload a workload through: each workload is its own image
 ../../flash.sh, then runs `bvm-bench collect` <trials> trials into
 <run-dir>/raw/<mode>-<workload>.txt, the layout analyze.py reads.
 
-Before an image is flashed its SHA-256 must equal the one build_wasm.sh
-recorded in <image-dir>/images.sha256, whose own hash the run records as
-its firmware_sha256; images.sha256 is copied into <run-dir>. <cpu-hz> is the
+Before an image is flashed, every file ../../flash.sh writes to the board
+for it (FLASHED_FILES: on the ESP32 the bootloader, partition table,
+boot_app0 and app; on the Pico the ELF picotool loads; on the Uno R4 the
+binary bossac writes) must be listed in <image-dir>/images.sha256 and match
+its SHA-256 there; a file missing from the list fails the cell. The run
+records the hash of images.sha256 as its firmware_sha256, and the sweep
+refuses to flash anything unless images.sha256 still has that hash
+(firmware.sha256, written by build_wasm.sh); the bytes it checked are
+copied into <run-dir>. A file could still change between its check and the
+flasher reading it: the hashes guard against a stale or rebuilt image
+directory, not against someone racing the sweep. <cpu-hz> is the
 clock the board's BVM20 firmware runs at (240000000, 125000000, 48000000):
 a cell whose boot chunk reports another one fails. On the Uno R4, after a
 cell's trials the board's boot chunk is asked for again, without a reset,
@@ -37,6 +45,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -46,11 +55,18 @@ BOARDS = ("esp32", "pico", "uno_r4")
 RUNTIMES = ("wasm3", "wamr_classic", "wamr_fast")
 # Boards whose facts carry stack high-water marks (see the docstring).
 STACK_BOARDS = ("uno_r4",)
-IMAGE_NAMES = {
-    "esp32": "bvm_bench.ino.bin",
-    "uno_r4": "bvm_bench.ino.bin",
-    "pico": "bvm_bench.bin",
+# Every file flash.sh writes to the board, per board (see flash.sh).
+FLASHED_FILES = {
+    "esp32": (
+        "bvm_bench.ino.bootloader.bin",
+        "bvm_bench.ino.partitions.bin",
+        "boot_app0.bin",
+        "bvm_bench.ino.bin",
+    ),
+    "uno_r4": ("bvm_bench.ino.bin",),
+    "pico": ("bvm_bench.elf",),
 }
+STACK_FIELDS = ("stack_overflow_bytes", "bench_stack_used", "bench_stack_bytes")
 
 
 def _load_common():
@@ -66,13 +82,17 @@ def _load_common():
 common = _load_common()
 
 
-def expected_images(image_dir: Path) -> dict[str, str]:
-    """<workload>/image/<file> -> SHA-256, from images.sha256."""
+def parse_images(text: str) -> dict[str, str]:
+    """<workload>/image/<file> -> SHA-256, from images.sha256's text."""
     images = {}
-    for line in (image_dir / "images.sha256").read_text().splitlines():
+    for line in text.splitlines():
         digest, name = line.split(None, 1)
         images[name.strip()] = digest
     return images
+
+
+def expected_images(image_dir: Path) -> dict[str, str]:
+    return parse_images((image_dir / "images.sha256").read_text())
 
 
 def call(
@@ -89,13 +109,23 @@ def call(
 
 
 def stack_problems(boot: dict[str, str]) -> list[str]:
-    """Why a boot chunk shows a stack that ran out (the Uno R4's fields)."""
+    """Why a boot chunk shows a stack that ran out (the Uno R4's fields).
+
+    The fields are board-sent text: each must be present and plain ASCII
+    digits, or the chunk proves nothing and the cell fails.
+    """
+    values = {}
+    for key in STACK_FIELDS:
+        text = boot.get(key)
+        if text is None or not (text.isascii() and text.isdigit()):
+            return [f"no readable {key} in the board's facts"]
+        values[key] = int(text)
     found = []
-    over = boot.get("stack_overflow_bytes", "0")
-    if over != "0":
+    if values["stack_overflow_bytes"]:
+        over = values["stack_overflow_bytes"]
         found.append(f"the main stack ran {over} bytes past its limit")
-    used, size = boot.get("bench_stack_used"), boot.get("bench_stack_bytes")
-    if used is not None and size is not None and int(used) >= int(size):
+    if values["bench_stack_used"] >= values["bench_stack_bytes"]:
+        used = values["bench_stack_used"]
         found.append(f"the bench stack was used to its end ({used} bytes)")
     return found
 
@@ -115,12 +145,13 @@ def run_cell(
 ) -> tuple[str, str] | None:
     """None on success, else (kind of failure, its full text)."""
     built = image_dir / workload / "image"
-    name = f"{workload}/image/{IMAGE_NAMES[board]}"
-    if name not in images:
-        return "no recorded hash for the image", name
-    digest = hashlib.sha256((image_dir / name).read_bytes()).hexdigest()
-    if digest != images[name]:
-        return "image differs from images.sha256", f"{name}: {digest}"
+    for file in FLASHED_FILES[board]:
+        name = f"{workload}/image/{file}"
+        if name not in images:
+            return "no recorded hash for a flashed file", name
+        digest = hashlib.sha256((image_dir / name).read_bytes()).hexdigest()
+        if digest != images[name]:
+            return "image differs from images.sha256", f"{name}: {digest}"
     flash = [str(BENCH / "flash.sh"), board, str(built), port]
     out = run_dir / "raw" / f"{mode}-{workload}.txt"
     collect = [host, "collect", board, port, mode, workload, str(trials), str(out)]
@@ -166,12 +197,37 @@ def main(
             file=sys.stderr,
         )
         return 2
-    (run_dir / "images.sha256").write_bytes((image_dir / "images.sha256").read_bytes())
+    # One read of the list: the bytes hashed are the bytes copied and used.
+    listing = (image_dir / "images.sha256").read_bytes()
+    (run_dir / "images.sha256").write_bytes(listing)
     (run_dir / "after").mkdir()
-    images = expected_images(image_dir)
+
+    def fail_run(reason: str) -> int:
+        # Nothing was flashed; the record says why, and is finished.
+        meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        meta["status"] = "failed"
+        meta["failures"] = [reason]
+        common.write_meta(run_dir, meta)
+        print(reason, file=sys.stderr)
+        return 1
+
+    if hashlib.sha256(listing).hexdigest() != meta["firmware_sha256"]:
+        return fail_run("images.sha256 does not match firmware.sha256")
+    try:
+        images = parse_images(listing.decode("ascii"))
+    except (ValueError, UnicodeDecodeError) as e:
+        return fail_run(f"images.sha256 is malformed: {e!r}")
     (mode,) = common.modes(runtime)
 
     def cell(workload: str, variant: str) -> tuple[str, str] | None:
+        # A harness error (an unreadable file, odd board text) fails the
+        # cell and the run is still finished, never left "running".
+        try:
+            return guarded_cell(workload)
+        except (OSError, ValueError, UnicodeDecodeError) as e:
+            return "harness error", repr(e)
+
+    def guarded_cell(workload: str) -> tuple[str, str] | None:
         return run_cell(
             host,
             board,

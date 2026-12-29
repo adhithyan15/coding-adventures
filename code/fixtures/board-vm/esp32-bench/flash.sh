@@ -1,7 +1,10 @@
 #!/bin/bash
 # Flash a build.sh output: flash.sh <board> <out-dir> <port>
 #
-#   esp32   esptool over the CP2102, as arduino-cli upload would
+#   esp32   esptool over the CP2102, as arduino-cli upload would. Every
+#           file written comes from <out-dir> (arduino-cli copies the
+#           core's boot_app0.bin there), so a caller that has hashed the
+#           build directory has hashed everything that reaches the flash.
 #   uno_r4  bootloader entry over SWD, then arduino-cli upload with no touch;
 #           <port> is usb:2341:1002 (the R4 WiFi's ESP32-S3 USB bridge, which
 #           also serves CMSIS-DAP). The very first flash of a board whose
@@ -16,7 +19,8 @@ case "$board" in
 esp32)
     tools=$(cd "${BVM_ESP32_TOOLS:?}" && pwd)
     esptool=$(ls -d "$tools"/arduino-data/packages/esp32/tools/esptool_py/*/esptool | head -1)
-    boot_app0=$(ls "$tools"/arduino-data/packages/esp32/hardware/esp32/*/tools/partitions/boot_app0.bin | head -1)
+    boot_app0="$out/boot_app0.bin"
+    [[ -f "$boot_app0" ]] || { echo "$out has no boot_app0.bin" >&2; exit 1; }
     "$esptool" --chip esp32 --port "$port" --baud 921600 --before default-reset --after hard-reset \
         write-flash -z --flash-mode keep --flash-freq keep --flash-size keep \
         0x1000 "$out/bvm_bench.ino.bootloader.bin" \

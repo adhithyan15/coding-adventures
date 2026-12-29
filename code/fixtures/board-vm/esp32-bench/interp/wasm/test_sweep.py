@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import subprocess
 import tempfile
 import unittest
@@ -48,31 +49,41 @@ class FakeRun:
         return subprocess.CompletedProcess(command, 0, "", "")
 
 
+GOOD_AFTER = " stack_overflow_bytes=0 bench_stack_bytes=2048 bench_stack_used=900"
+
+
 class TestSweep(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.images, self.run_dir = root / "images", root / "run"
+        # Every file any board's flash.sh writes, for every workload.
+        files = sorted({f for fs in sweep.FLASHED_FILES.values() for f in fs})
         lines = []
         for wl in ("toggle", "mix", "pulse"):
-            image = self.images / wl / "image" / "bvm_bench.ino.bin"
-            image.parent.mkdir(parents=True)
-            image.write_bytes(wl.encode())
-            digest = hashlib.sha256(wl.encode()).hexdigest()
-            lines.append(f"{digest}  {wl}/image/bvm_bench.ino.bin")
-        (self.images / "images.sha256").write_text("\n".join(lines) + "\n")
+            image = self.images / wl / "image"
+            image.mkdir(parents=True)
+            for f in files:
+                data = f"{wl} {f}".encode()
+                (image / f).write_bytes(data)
+                lines.append(f"{hashlib.sha256(data).hexdigest()}  {wl}/image/{f}")
+        listing = ("\n".join(lines) + "\n").encode()
+        (self.images / "images.sha256").write_bytes(listing)
+        (self.images / "firmware.sha256").write_text(
+            hashlib.sha256(listing).hexdigest() + "\n"
+        )
         (self.run_dir / "raw").mkdir(parents=True)
         (self.run_dir / "after").mkdir()
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def cell(self, run, workload="toggle"):
+    def cell(self, run, workload="toggle", board="uno_r4", hz=48000000):
         return sweep.run_cell(
             "bvm-bench",
-            "uno_r4",
+            board,
             "PORT",
-            48000000,
+            hz,
             5,
             self.images,
             self.run_dir,
@@ -83,9 +94,7 @@ class TestSweep(unittest.TestCase):
         )
 
     def test_a_good_cell_flashes_collects_and_asks_after(self):
-        run = FakeRun(
-            after=" stack_overflow_bytes=0 bench_stack_bytes=2048 bench_stack_used=900"
-        )
+        run = FakeRun(after=GOOD_AFTER)
         self.assertIsNone(self.cell(run))
         verbs = [c[1] if c[1] in ("collect", "info") else "flash" for c in run.commands]
         self.assertEqual(verbs, ["flash", "collect", "info"])
@@ -93,44 +102,86 @@ class TestSweep(unittest.TestCase):
 
     def test_boards_without_stack_marks_are_not_asked_after(self):
         run = FakeRun(hz=240000000)
-        got = sweep.run_cell(
-            "bvm-bench",
-            "esp32",
-            "PORT",
-            240000000,
-            5,
-            self.images,
-            self.run_dir,
-            "wasm3_interp",
-            "toggle",
-            sweep.expected_images(self.images),
-            run,
-        )
-        self.assertIsNone(got)
+        self.assertIsNone(self.cell(run, board="esp32", hz=240000000))
         self.assertEqual([c[1] for c in run.commands[1:]], ["collect"])
 
-    def test_an_image_changed_after_the_build_is_never_flashed(self):
-        (self.images / "mix" / "image" / "bvm_bench.ino.bin").write_bytes(b"other")
-        run = FakeRun()
-        self.assertEqual(self.cell(run, "mix")[0], "image differs from images.sha256")
+    def test_every_flashed_file_is_checked(self):
+        # The Pico's flasher loads the ELF, the ESP32's writes four files:
+        # a change to any of them stops the cell before the flasher runs.
+        cases = [("pico", 125000000, "bvm_bench.elf")] + [
+            ("esp32", 240000000, f) for f in sweep.FLASHED_FILES["esp32"]
+        ]
+        for board, hz, f in cases:
+            with self.subTest(board=board, file=f):
+                path = self.images / "mix" / "image" / f
+                good = path.read_bytes()
+                path.write_bytes(b"other")
+                run = FakeRun(hz=hz)
+                why = self.cell(run, "mix", board, hz)
+                self.assertEqual(why[0], "image differs from images.sha256")
+                self.assertEqual(run.commands, [])
+                path.write_bytes(good)
+
+    def test_a_flashed_file_missing_from_the_list_is_never_flashed(self):
+        listing = self.images / "images.sha256"
+        kept = [x for x in listing.read_text().splitlines() if "bootloader" not in x]
+        listing.write_text("\n".join(kept) + "\n")
+        run = FakeRun(hz=240000000)
+        why = self.cell(run, board="esp32", hz=240000000)
+        self.assertEqual(why[0], "no recorded hash for a flashed file")
         self.assertEqual(run.commands, [])
 
     def test_another_clock_fails_the_cell(self):
         self.assertIn("not 48000000", self.cell(FakeRun(hz=120000000))[0])
 
     def test_a_stack_that_ran_out_fails_the_cell(self):
-        over = self.cell(FakeRun(after=" stack_overflow_bytes=8"))
+        full = " bench_stack_bytes=2048 bench_stack_used="
+        over = self.cell(FakeRun(after=full + "100 stack_overflow_bytes=8"))
         self.assertIn("ran 8 bytes past", over[0])
-        full = self.cell(FakeRun(after=" bench_stack_bytes=2048 bench_stack_used=2048"))
-        self.assertIn("used to its end", full[0])
+        used = self.cell(FakeRun(after=full + "2048 stack_overflow_bytes=0"))
+        self.assertIn("used to its end", used[0])
+
+    def test_missing_or_unreadable_stack_marks_fail_the_cell(self):
+        for after in (
+            "",  # no fields at all
+            " stack_overflow_bytes=0 bench_stack_bytes=2048",  # one missing
+            " stack_overflow_bytes=x1 bench_stack_bytes=2048 bench_stack_used=9",
+            " stack_overflow_bytes=0 bench_stack_bytes=2048 bench_stack_used=\u0663",
+        ):
+            with self.subTest(after=after):
+                why = self.cell(FakeRun(after=after))
+                self.assertIn("no readable", why[0])
 
     def test_a_failed_command_fails_the_cell(self):
         for verb in ("flash.sh", "collect", "info"):
             with self.subTest(verb=verb):
-                self.assertEqual(
-                    self.cell(FakeRun(fail=verb))[0],
-                    f"{verb.removesuffix('.sh')} failed",
-                )
+                why = self.cell(FakeRun(after=GOOD_AFTER, fail=verb))
+                self.assertEqual(why[0], f"{verb.removesuffix('.sh')} failed")
+
+    def run_main(self, run):
+        host = Path(self.tmp.name) / "bvm-bench"
+        host.write_bytes(b"host")
+        run_dir = Path(self.tmp.name) / "main-run"
+        argv = ["sweep.py", "wasm3", "uno_r4", "PORT", "48000000", "2"]
+        argv += [str(self.images), str(run_dir)]
+        code = sweep.main(argv, run, {"BVM_BENCH_HOST": str(host)})
+        return code, json.loads((run_dir / "meta.json").read_text())
+
+    def test_a_list_that_changed_since_the_build_stops_the_run(self):
+        listing = self.images / "images.sha256"
+        listing.write_text(listing.read_text() + "\n")
+        run = FakeRun(after=GOOD_AFTER)
+        code, meta = self.run_main(run)
+        self.assertEqual((code, meta["status"]), (1, "failed"))
+        self.assertEqual(run.commands, [])
+
+    def test_a_harness_error_fails_the_cell_and_finishes_the_run(self):
+        # A file that cannot be read is an error in one cell; the run's
+        # record still ends "failed", never "running".
+        (self.images / "mix" / "image" / "bvm_bench.ino.bin").unlink()
+        code, meta = self.run_main(FakeRun(after=GOOD_AFTER))
+        self.assertEqual((code, meta["status"]), (1, "failed"))
+        self.assertEqual(meta["failures"], ["wasm3_interp mix: harness error"])
 
 
 if __name__ == "__main__":

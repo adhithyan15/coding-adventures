@@ -65,6 +65,15 @@ against the hook's C type before calling it (`gpio_open(65538, 1)` would
 otherwise become pin 2) and turns a refused hook into a trap, so the trial
 is reported as faulted, as the Board VM reports a refused effect.
 
+## Trusted modules only
+
+The host glue (`hosts/*.c`) runs the three modules this harness compiles
+from its own sources, checked by `wasm_module.py`. It is a measurement
+harness, not a sandbox: do not reuse it to run WebAssembly from anyone
+else. wasm3's embedded configuration has no native-stack limit on any of
+the three boards (`d_m3MaxNativeStack 0`), and WAMR's native-stack check on
+ESP-IDF depends on the FreeRTOS trace facility and was not tested here.
+
 ## Runtimes and modes
 
 | Runtime | Mode in the chunks | Boards | Settings |
@@ -119,9 +128,16 @@ python3 ../../compare_interp.py <bvm20-run-dir> <new-run-dir> [<other-bvm21-runs
 ```
 
 The clocks are the BVM20 firmware's: 240000000 (ESP32), 125000000 (Pico),
-48000000 (Uno R4). `<image-dir>/images.sha256` lists each image's SHA-256;
-the sweep flashes an image only if it still matches, and the run records
-the hash of that list as its `firmware_sha256`. On the Uno R4, after each
+48000000 (Uno R4). `<image-dir>/images.sha256` lists the SHA-256 of every
+file `flash.sh` writes for each image (ESP32: bootloader, partition table,
+`boot_app0.bin` and app, all from the build directory; Pico: the ELF; Uno
+R4: the binary). The sweep flashes an image only if every one of them is
+listed and still matches, and only if the list itself still has the hash
+in `firmware.sha256`, which the run records as its `firmware_sha256`.
+The WebAssembly runs of 2026-12-28 were made before this check and
+hashed the app binary only; their NOTE.txt says how each was verified. The runtime's sources are exported from the pinned commit
+with `git archive` (`<out-dir>/runtime-src/`), so nothing else in the
+checkout reaches the build. On the Uno R4, after each
 cell's trials the sweep asks the board for its facts again, without a reset
 (`bvm-bench info`), into `<run-dir>/after/`: they carry the stack
 high-water marks, and a cell whose stack ran out fails. (The ESP32 runs
