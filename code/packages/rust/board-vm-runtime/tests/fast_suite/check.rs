@@ -407,6 +407,42 @@ fn every_counted_word_counts_at_least_one() {
     );
 }
 
+// ---- the depth of a pause ----
+
+#[test]
+fn a_backward_jump_records_a_stack_depth_the_port_holds() {
+    let back = |a| [MOVE, w(op::JMP, a, 1, -2i8 as u8)];
+    breaks(
+        &[],
+        (&back(MAX_STACK as u8), 1),
+        (&back(MAX_STACK as u8 + 1), 1),
+        CheckError::Field,
+    );
+}
+
+#[test]
+fn a_backward_conditional_jump_names_a_stack_position() {
+    for code in [op::JZ, op::JNZ] {
+        let back = |a| [MOVE, w(code, a, 1, -2i8 as u8)];
+        for (good, bad) in [(8, 7), (STACK_END - 1, STACK_END)] {
+            breaks(&[], (&back(good), 1), (&back(bad), 1), CheckError::Slot);
+        }
+    }
+}
+
+#[test]
+fn a_sleep_records_a_stack_depth_the_port_holds() {
+    for code in [op::SLEEP, op::SLEEP_LAST] {
+        let sleep = |c| [w(code, 0, 1, c)];
+        breaks(
+            &[CAP_TIME_SLEEP_MS],
+            (&sleep(MAX_STACK as u8), 1),
+            (&sleep(MAX_STACK as u8 + 1), 1),
+            CheckError::Field,
+        );
+    }
+}
+
 // ---- jumps ----
 
 /// A counting jump of `offset` words at index `at` of `body`.
@@ -800,10 +836,13 @@ fn rules(module: &Module<'_>, capabilities: CapabilitySet, words: &[u32]) -> Opt
                 length = 2;
             }
             op::JMP | op::JZ | op::JNZ => {
+                // A backward jump records the depth a pause there reports.
+                let backward = (c as i8) < 0;
                 if code == op::JMP {
-                    need(a == 0)?;
+                    need(a <= if backward { port.max_stack } else { 0 })?;
                 } else {
                     read(a)?;
+                    need(!backward || (8..stack_end).contains(&a))?;
                 }
                 count = Some(b);
                 jumps.push((at, c as i8));
@@ -839,7 +878,7 @@ fn rules(module: &Module<'_>, capabilities: CapabilitySet, words: &[u32]) -> Opt
             }
             op::SLEEP | op::SLEEP_LAST => {
                 calls(CAP_TIME_SLEEP_MS)?;
-                need(c == 0)?;
+                need(c <= port.max_stack)?;
                 read(a)?;
                 count = Some(b);
                 last_call_seen |= code == op::SLEEP_LAST;

@@ -139,6 +139,14 @@ impl Checker<'_> {
         Ok(())
     }
 
+    /// A recorded stack depth.
+    fn depth(&self, depth: u8) -> Result<(), CheckError> {
+        if depth > self.port.max_stack {
+            return Err(CheckError::Field);
+        }
+        Ok(())
+    }
+
     fn zero(value: u32) -> Result<(), CheckError> {
         if value != 0 {
             return Err(CheckError::Field);
@@ -241,12 +249,23 @@ impl Checker<'_> {
                 self.word(index + 1)?;
                 length = 2;
             }
+            // A backward jump is a check point and records the depth of a
+            // pause (`op::pause_depth`): `JMP` in `a`, a conditional jump
+            // by naming a stack position's slot. The check can bound it, not
+            // prove it; the differential test does that.
             op::JMP => {
-                Self::zero(u32::from(a))?;
+                if (c as i8) < 0 {
+                    self.depth(a)?;
+                } else {
+                    Self::zero(u32::from(a))?;
+                }
                 count = Self::counted(b)?;
             }
             op::JZ | op::JNZ => {
                 self.read(a)?;
+                if (c as i8) < 0 && !(Port::STACK_BASE..self.port.constant_base()).contains(&a) {
+                    return Err(CheckError::Slot);
+                }
                 count = Self::counted(b)?;
             }
             op::GPIO_OPEN => {
@@ -283,7 +302,7 @@ impl Checker<'_> {
             }
             op::SLEEP | op::SLEEP_LAST => {
                 self.calls_capability(CAP_TIME_SLEEP_MS)?;
-                Self::zero(u32::from(c))?;
+                self.depth(c)?;
                 self.read(a)?;
                 count = Self::counted(b)?;
             }

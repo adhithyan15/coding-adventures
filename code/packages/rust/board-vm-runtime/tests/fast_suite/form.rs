@@ -1600,7 +1600,6 @@ fn a_replay_that_fails_ends_the_run_with_a_board_fault() {
     for (at_the_target, end) in [
         (u32::from(op::TRAP), RunEnd::FOREGROUND),
         (op::word(op::HALT, 1, 0, 0), kept),
-        (jump(0xFF), RunEnd::BACKGROUND),
     ] {
         let mut words = vec![u32::from(op::TRAP); 256];
         words[0] = jump(100);
@@ -1609,6 +1608,66 @@ fn a_replay_that_fails_ends_the_run_with_a_board_fault() {
         let error = outcome.unwrap().unwrap_err();
         assert_eq!(error.kind, RuntimeErrorKind::BoardFault, "{end:?}");
         assert_eq!(error.ip, module.code.len());
+    }
+    // A pause replays nothing, so there is nothing to fail: the depth is the
+    // word's own.
+    let mut words = vec![u32::from(op::TRAP); 256];
+    words[0] = jump(100);
+    words[101] = op::word(op::JMP, 3, 1, 0xFF);
+    let (outcome, _) = run_unchecked(&words, &module, RunEnd::BACKGROUND);
+    let report = outcome.unwrap().unwrap();
+    assert_eq!(report.status, RunStatus::BudgetExceeded);
+    assert_eq!(report.stack_depth, 3);
+}
+
+/// Each kind of check point, paused with values left on the stack: the depth
+/// the word records is the one the stack interpreter counts.
+#[test]
+fn a_pause_reports_the_depth_at_every_kind_of_check_point() {
+    let shapes: [(u8, &[Op]); 4] = [
+        (0, &[]),
+        (1, &[Op::PushU8(1), call(CAP_TIME_SLEEP_MS)]),
+        (2, &[call(CAP_WATCHDOG_KICK)]),
+        (3, &[call(CAP_RTC_NOW)]),
+    ];
+    let mut bench = Bench::new();
+    for (shape, body) in shapes {
+        for below in 0..3 {
+            // `below` values stay on the stack under a counted loop, whose
+            // backward jump is conditional, unconditional for shape 0.
+            let bytes = module_of(0, |asm| {
+                for value in 0..below {
+                    asm.op(Op::PushU8(value));
+                }
+                asm.op(Op::PushU16(3));
+                asm.op(Op::LocalSet(5));
+                let top = asm.label();
+                asm.bind(top);
+                for &op in body {
+                    asm.op(op);
+                }
+                if shape == 3 {
+                    asm.op(Op::Drop);
+                }
+                for op in [Op::LocalGet(5), Op::PushU8(1), Op::SubU32, Op::LocalSet(5)] {
+                    asm.op(op);
+                }
+                asm.op(Op::LocalGet(5));
+                asm.op(Op::NezU32);
+                if shape == 0 {
+                    let end = asm.label();
+                    asm.jump_if_false(end);
+                    asm.jump(top);
+                    asm.bind(end);
+                } else {
+                    asm.jump_if_true(top);
+                }
+            });
+            for budget in 1..60 {
+                let ran = bench.compare(&bytes, Plan::sliced(budget, 40));
+                assert_eq!(ran, Ok(true), "shape {shape} below {below} slice {budget}");
+            }
+        }
     }
 }
 

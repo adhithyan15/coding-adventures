@@ -529,19 +529,21 @@ impl Translator<'_, '_> {
                 self.make_all_home(before)?;
                 let n = self.take(1)?;
                 let target = next.wrapping_add_signed(isize::from(offset));
-                self.jump(op::JMP, 0, n, target, from)?;
+                // A backward jump is a check point and records the depth.
+                let depth = if target > from { 0 } else { before as u8 };
+                self.jump(op::JMP, depth, n, target, from)?;
                 return Ok(target);
             }
             Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) => {
                 let top = before - 1;
-                let slot = self.condition(top)?;
+                let target = next.wrapping_add_signed(isize::from(offset));
+                let slot = self.condition(top, target <= from)?;
                 let n = self.take(1)?;
                 let opcode = if matches!(step.op, Op::JumpIfTrueS8(_)) {
                     op::JNZ
                 } else {
                     op::JZ
                 };
-                let target = next.wrapping_add_signed(isize::from(offset));
                 self.jump(opcode, slot, n, target, from)?;
                 return Ok(target);
             }
@@ -581,8 +583,15 @@ impl Translator<'_, '_> {
 
     /// The operand of a conditional jump: flush what stays, then read the
     /// popped value from wherever it is.
-    fn condition(&mut self, top: usize) -> Result<u8, NoImage> {
+    ///
+    /// A backward jump is a check point and its word has no field to spare,
+    /// so its condition is made home first: the slot it names is then
+    /// `STACK_BASE + depth` (see [`op::pause_depth`]).
+    fn condition(&mut self, top: usize, backward: bool) -> Result<u8, NoImage> {
         self.make_all_home(top)?;
+        if backward {
+            self.make_home(top)?;
+        }
         self.source(top)
     }
 
@@ -600,9 +609,9 @@ impl Translator<'_, '_> {
                 };
                 self.ws.walk.arrive(self.module.code)?;
                 self.ws.walk.step(self.module.code)?;
-                let slot = self.condition(top)?;
-                let n = self.take(2)?;
                 let target = after.wrapping_add_signed(isize::from(offset));
+                let slot = self.condition(top, target <= from)?;
+                let n = self.take(2)?;
                 self.jump(opcode, slot, n, target, from)?;
                 return Ok(target);
             }
@@ -719,7 +728,9 @@ impl Translator<'_, '_> {
                 let duration = self.source(at(0))?;
                 let n = self.take(1)?;
                 let opcode = if waits { op::SLEEP } else { op::SLEEP_LAST };
-                self.emit(opcode, duration, n, 0)?;
+                // Either may pause the run in an owed sleep, so both
+                // record the depth.
+                self.emit(opcode, duration, n, depth_after as u8)?;
                 Ok(next)
             }
             CAP_TIME_NOW_MS => {

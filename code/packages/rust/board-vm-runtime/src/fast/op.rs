@@ -20,13 +20,13 @@
 //! | `ADDI`..`LTI`        | dest     | left       | right value  |               |
 //! | `ADDK`..`LTK`        | dest     | left       |              | right value   |
 //! | `NEZ`                | dest     | source     |              |               |
-//! | `JMP`                |          | n          | offset       |               |
-//! | `JZ`, `JNZ`          | slot     | n          | offset       |               |
+//! | `JMP`                | depth*   | n          | offset       |               |
+//! | `JZ`, `JNZ`          | slot*    | n          | offset       |               |
 //! | `GPIO_OPEN`          | dest     | pin        | n            | mode slot     |
 //! | `GPIO_WRITE`         | handle   | level      | n            |               |
 //! | `GPIO_READ`          | dest     | handle     | n            |               |
 //! | `GPIO_CLOSE`         | handle   | local mask | n            | stack mask    |
-//! | `SLEEP`, `SLEEP_LAST`| duration | n          |              |               |
+//! | `SLEEP`, `SLEEP_LAST`| duration | n          | depth        |               |
 //! | `NOW`                | dest     | n          |              |               |
 //! | `BRIDGE`             | dest     | flags      | n            | see below     |
 //! | `HALT`               | n        | depth      |              |               |
@@ -34,6 +34,21 @@
 //!
 //! `n` counts the bytecode instructions the word stands for. A jump offset is
 //! a signed count of words from the word **after** the jump.
+//!
+//! ## The depth of a pause
+//!
+//! A run can pause at a backward jump, a sleep or a bridged call, and its
+//! report states the operand stack's depth. The word that paused it says the
+//! depth, so a pause rebuilds nothing (see [`pause_depth`]):
+//!
+//! ```text
+//!   backward JMP       a = depth                  (a forward JMP has a = 0)
+//!   backward JZ, JNZ   a = the home slot the condition was popped from,
+//!                      which is STACK_BASE + depth
+//!   SLEEP, SLEEP_LAST  c = depth
+//!   BRIDGE             a = the home slot of the first argument; the call's
+//!                      result, if it has one, is one more
+//! ```
 //!
 //! `BRIDGE` is followed by `id | argc << 16`, one word per argument in pop
 //! order, and, when it closes a handle, the local mask and the stack mask.
@@ -88,6 +103,22 @@ pub const TAG_BYTES: u8 = 7;
 
 pub const fn word(op: u8, a: u8, b: u8, c: u8) -> u32 {
     op as u32 | (a as u32) << 8 | (b as u32) << 16 | (c as u32) << 24
+}
+
+/// The operand stack's depth when a run pauses at `word`, a check-point word
+/// of a checked image. Any other word gives 0. It is only ever reported, so
+/// a corrupted word can give a wrong number and nothing worse.
+pub const fn pause_depth(word: u32) -> u8 {
+    let [code, a, b, c] = word.to_le_bytes();
+    match code & OP_MASK as u8 {
+        JMP => a,
+        JZ | JNZ => a.saturating_sub(super::Port::STACK_BASE),
+        SLEEP | SLEEP_LAST => c,
+        BRIDGE => a
+            .saturating_sub(super::Port::STACK_BASE)
+            .saturating_add((b & BRIDGE_HAS_RESULT != 0) as u8),
+        _ => 0,
+    }
 }
 
 /// The two-operand operations. `u32` wrapping arithmetic; comparisons give 0

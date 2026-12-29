@@ -3,16 +3,16 @@ regenerate: cargo run -p board-vm-eject --example bvm25_corpus
 
 == max_stack 32 (64 frame slots) ==
 bench toggle: 42 code bytes, 23 instructions, loop yes
-    fast: 17 words (0.40 per byte, 2 prologue), 2 passes, 1 constants, keepable true
+    fast: 18 words (0.43 per byte, 2 prologue), 2 passes, 1 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench mix: 98 code bytes, 50 instructions, loop yes
-    fast: 41 words (0.42 per byte, 8 prologue), 2 passes, 4 constants, keepable true
+    fast: 42 words (0.43 per byte, 8 prologue), 2 passes, 4 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench pulse: 49 code bytes, 26 instructions, loop yes
-    fast: 20 words (0.41 per byte, 0 prologue), 2 passes, 0 constants, keepable true
+    fast: 21 words (0.43 per byte, 0 prologue), 2 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench edit: 42 code bytes, 23 instructions, loop yes
-    fast: 15 words (0.36 per byte, 0 prologue), 2 passes, 0 constants, keepable true
+    fast: 16 words (0.38 per byte, 0 prologue), 2 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 board-vm-host 27f90a45: 26 code bytes, 14 instructions, loop yes
     fast: 16 words (0.62 per byte, 0 prologue), 1 passes, 0 constants, keepable true
@@ -166,16 +166,16 @@ totals over 77 programs: {"NoLoop": 70, "UsesByteValues": 2, "fast": 5}
 
 == max_stack 16 (32 frame slots) ==
 bench toggle: 42 code bytes, 23 instructions, loop yes
-    fast: 17 words (0.40 per byte, 2 prologue), 2 passes, 1 constants, keepable true
+    fast: 18 words (0.43 per byte, 2 prologue), 2 passes, 1 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench mix: 98 code bytes, 50 instructions, loop yes
-    fast: 41 words (0.42 per byte, 8 prologue), 2 passes, 4 constants, keepable true
+    fast: 42 words (0.43 per byte, 8 prologue), 2 passes, 4 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench pulse: 49 code bytes, 26 instructions, loop yes
-    fast: 20 words (0.41 per byte, 0 prologue), 2 passes, 0 constants, keepable true
+    fast: 21 words (0.43 per byte, 0 prologue), 2 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 bench edit: 42 code bytes, 23 instructions, loop yes
-    fast: 15 words (0.36 per byte, 0 prologue), 2 passes, 0 constants, keepable true
+    fast: 16 words (0.38 per byte, 0 prologue), 2 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
 board-vm-host 27f90a45: 26 code bytes, 14 instructions, loop yes
     fast: 16 words (0.62 per byte, 0 prologue), 1 passes, 0 constants, keepable true

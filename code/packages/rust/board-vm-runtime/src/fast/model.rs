@@ -731,9 +731,9 @@ impl<'a> FastBoard<'a> {
                         Value::Unit,
                     )));
                 }
-                let Some(hit) = replayed(workspace, word) else {
-                    return Ok(Err(release_after(runtime, lost.ip).err().unwrap_or(lost)));
-                };
+                // Nothing is replayed or rebuilt at a pause: the check-point
+                // word says the depth.
+                let depth = op::pause_depth(self.image.words[word & (size - 1)]);
                 self.paused = Some(FastCursor {
                     pc: next_pc,
                     instructions_executed: self.executed,
@@ -744,7 +744,7 @@ impl<'a> FastBoard<'a> {
                     runtime.report(RunStatus::BudgetExceeded, self.executed, Value::Unit);
                 // No tagged stack is built at a pause; only its depth is
                 // reported.
-                report.stack_depth = hit.depth;
+                report.stack_depth = depth;
                 Ok(Ok(report))
             }
             Stop::Halted { word, depth, value } => {
