@@ -10,6 +10,10 @@ python3 ../../../scripts/ct_compare_tfv.py
 # Fail if the checked-in file drifted, rewrite the evidence manifest from a real
 # run, and prove each sabotage mode makes the exhaustive suites report `not ok`.
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check ct-compare
+# CI-S16 at package level (issue #21974): scoped policy run for this
+# package; the generated harness entry is gone, two hand-written
+# panic-probe entries remain tracked.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/ct-compare
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --locked -q -p coding_adventures_ct_compare --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=invert WARRANT_EVIDENCE_FILTER=/exhaustive/ python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding_adventures_ct_compare --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=ignore-last-byte WARRANT_EVIDENCE_FILTER=/exhaustive/ python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding_adventures_ct_compare --test warrant_evidence

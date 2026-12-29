@@ -27,7 +27,7 @@ container. This is what every major application produces when it "saves as JPEG"
 | MIME type | `image/jpeg` |
 | Compression | Lossy (DCT-based) |
 | Colour model | YCbCr (BT.601 coefficients) |
-| Chroma sampling | 4:4:4 (v1); 4:2:0 planned (v2) |
+| Chroma sampling | encode: 4:4:4; decode: 4:4:4, 4:2:2, 4:4:0, 4:2:0 |
 | Quality range | 1 (worst, smallest) to 100 (best, largest) |
 | Alpha channel | Not supported — discarded on encode |
 | Bit depth | 8 bits per component (24-bit colour) |
@@ -54,7 +54,7 @@ and any image that must survive round-tripping without pixel changes.
   and 8 of the encode/decode pipelines below.
 - **CMP04** (`huffman`): the entropy coding step (Steps 6 / 6′) uses Huffman
   coding; the standard JPEG Huffman tables are embedded as constants in this
-  crate (the `huffman-tree` crate is used at encode time to build code tables).
+  crate, which builds its own code tables.
 - **IC00** (`pixel-container`): input and output type for encode/decode.
 
 ---
@@ -586,11 +586,24 @@ if bytes[0..2] != [0xFF, 0xD8]:
 pos = 2
 ```
 
-### Step 2 — Parse APP0
+### Step 2 — Markers, APPn and COM Segments
 
-Find the `FF E0` marker. Validate that the identifier string at offset 2 of the
-segment body equals `"JFIF\0"` (5 bytes). Extract version and density fields
-(informational; not needed for decode). Advance past the segment.
+Markers are found as libjpeg finds them: fill bytes are legal; any other bytes
+before a marker are skipped and reported as corruption. `APPn`, `COM`, `DNL`
+and `DAC` segments are skipped (a length below 2 is tolerated, as libjpeg
+does); `TEM` and `RSTn` carry nothing and are passed over. A second `SOI`, an
+unknown marker, or `EOI` before `SOS` is an error.
+
+Two segments decide the colour space of a three-component file, with the same
+precedence libjpeg uses:
+
+1. an `APP0` starting `"JFIF\0"` (length at least 14) means YCbCr;
+2. otherwise an `APP14` starting `"Adobe"` decides: transform byte 0 means
+   RGB, anything else YCbCr;
+3. otherwise component ids `'R' 'G' 'B'` mean RGB;
+4. otherwise YCbCr.
+
+`APP0` is not required.
 
 ### Step 3 — Parse DQT Segments
 
@@ -609,24 +622,26 @@ in baseline) as the quantization table in zigzag order.
 A JPEG file may have two DQT segments (luma + chroma) or one segment containing
 both tables (distinguished by length). Store both tables indexed by `table_id`.
 
-### Step 4 — Parse SOF0
-
-Find `FF C0`. Extract:
+### Step 4 — Parse SOF0 or SOF1
 
 ```
-precision = byte (must be 8 for baseline)
-height    = big-endian u16
-width     = big-endian u16
-n_components = byte (1 = greyscale, 3 = YCbCr)
+precision    = byte        // must be 8
+height       = u16 BE      // not 0 (the DNL form is not supported)
+width        = u16 BE      // not 0
+n_components = byte        // 1 (grey) or 3
+per component: id, sampling (H<<4 | V), quantisation table id
 ```
 
-For each component:
+The segment length is exactly `6 + 3 * n_components` and there is exactly one
+frame header. `SOF1` (extended sequential, Huffman) is the same coding as
+`SOF0` and is read the same way. Component ids may repeat, as in libjpeg-turbo.
 
-```
-component_id = byte (1, 2, or 3)
-h_v_sampling = byte (high nibble = H, low nibble = V; both must be 1 for 4:4:4)
-quant_table_id = byte (0 = luma table, 1 = chroma table)
-```
+Each `H` and `V` is 1 to 4. With several components, every component's factors
+must divide the largest (`Hmax`, `Vmax`), and an MCU holds at most ten blocks.
+A single component is never interleaved, so its factors are treated as 1x1.
+Common layouts are 4:4:4 (1x1), 4:2:2 (2x1), 4:4:0 (1x2), 4:2:0 (2x2) and
+4:1:1 (4x1), stated as the luma factors over 1x1 chroma. The frame size is
+checked against the limits here (see "Decoder Limits and Hostile Input").
 
 ### Step 5 — Parse DHT Segments
 
@@ -635,48 +650,81 @@ For each `FF C4` marker:
 ```
 class_and_id = byte
 class = class_and_id >> 4   // 0 = DC table, 1 = AC table
-id    = class_and_id & 0xF  // 0 = luma, 1 = chroma
+id    = class_and_id & 0xF  // 0..3; usually 0 = luma, 1 = chroma
 ```
 
 Read 16 bytes of code-length counts, then the code values in order.
 Reconstruct canonical Huffman codes (same algorithm as encoding, Step 6).
-Store four tables: (class=0,id=0), (class=0,id=1), (class=1,id=0), (class=1,id=1).
+Store up to four tables of each class. As in libjpeg, a table is judged only
+when the scan uses it: its code lengths must be a prefix code that leaves the
+all-ones code unused, and a DC symbol must be at most 15.
 
 ### Step 6 — Parse SOS and Decode Entropy Data
 
-The SOS header specifies which Huffman tables each component uses. After the
-SOS header, the entropy-coded segment begins.
+The SOS header must describe one scan of all the frame's components, listed in
+frame order, with a DC and an AC table id for each. **The tables named here are
+the ones used.** Ids 0 and 1 that no DHT defined fall back to the Annex K
+tables, as libjpeg-turbo does for Motion-JPEG frames. `Ss`, `Se`, `Ah`, `Al`
+should be `0, 63, 0, 0`; other values are reported as corruption and ignored.
+Files with several scans are not supported.
 
-**Bit reader**: read from the entropy stream MSB-first. Skip byte-stuffing:
-whenever a `0xFF` byte is read from the stream, discard the following `0x00`
-byte if present.
+The **bit reader** reads MSB first and treats `FF 00` as one data byte `FF`.
 
-For each MCU (Minimum Coded Unit — one 8×8 block per component at 4:4:4):
-
-For each component (Y, then Cb, then Cr):
+An MCU holds `H * V` blocks of each component (left to right, top to bottom),
+and there are `ceil(width / (8 Hmax)) * ceil(height / (8 Vmax))` MCUs.
 
 ```
-// Decode DC coefficient
-category = decode_huffman(dc_table[component])
-diff = read_magnitude(category)     // category bits, MSB-first; negate if sign bit = 0
-DC[component] = DC_prev[component] + diff
-DC_prev[component] = DC[component]
-
-// Decode AC coefficients (positions 1..63)
+// DC
+category = decode_huffman(dc_table)          // 0..15
+DC       = DC_prev + extend(read(category))  // stored as i16, wrapping
+// AC
 i = 1
 while i < 64:
-    symbol = decode_huffman(ac_table[component])  // one byte: (run, cat)
-    run = symbol >> 4
-    cat = symbol & 0xF
-    if symbol == 0x00:   // EOB
-        break            // remaining coefficients are zero
-    if symbol == 0xF0:   // ZRL
-        i += 16          // 16 zeros
-        continue
-    i += run             // skip `run` zero coefficients
-    ac[i] = read_magnitude(cat)
-    i += 1
+    (run, size) = decode_huffman(ac_table)
+    if size != 0:  i += run; ac[min(i, 63)] = extend(read(size)); i += 1
+    elif run == 15: i += 16                  // ZRL
+    else: break                              // EOB
 ```
+
+#### Restart intervals
+
+`DRI` (`FF DD`, payload of exactly 2 bytes) sets the number of MCUs per
+restart interval; 0 turns restarts off. After each interval except the last,
+the decoder discards the padding bits of the current byte, takes the marker
+`RSTn` (`FF D0`..`FF D7`, numbered modulo 8 from 0) and resets all DC
+predictors to 0. A wrong marker is handled by libjpeg's
+`jpeg_resync_to_restart` rules, with `d` the expected number:
+
+| found | action |
+|---|---|
+| `RSTd` | consume it |
+| `RSTd+1`, `RSTd+2` | leave it: markers were lost |
+| `RSTd-1`, `RSTd-2` | skip to the next marker |
+| another `RSTn` | consume it |
+| a code below `C0` | skip to the next marker |
+| any other marker | leave it: the scan is over |
+
+#### Damaged and truncated data
+
+Browsers show damaged JPEGs as libjpeg-turbo decodes them, and this decoder
+does the same. The rule: **what libjpeg only warns about is decoded and
+reported; what libjpeg refuses is an error.**
+
+- When the data ends (end of file or a marker) the bits that follow are zeros.
+  The MCU being read is finished with them; the rest of the restart interval
+  is left undecoded, which shows as mid grey.
+- Bits matching no Huffman code read as symbol 0.
+- The end of the file stands for `EOI`.
+- After the last MCU the decoder reads on to `EOI`: table and application
+  segments are accepted; a second `SOI`, frame header or scan, an unknown
+  marker or a bad or cut-off table is an error. A cut-off `APPn` or `COM`
+  segment is only truncation. Data after `EOI` is ignored.
+- A file that ends before the scan starts is an error.
+
+`decode_jpeg_detailed` reports `JpegWarnings { truncated, corrupt }`:
+`truncated` when data was missing or there was no `EOI`, `corrupt` when
+something had to be skipped or guessed. Both are false for an intact file. The
+other entry points return the same picture without the flags.
 
 ### Step 7 — Dequantization
 
@@ -717,26 +765,46 @@ Add 128 back to each sample (reversing the level shift from encoding Step 2):
 pixel = clamp(idct_output + 128, 0, 255)
 ```
 
-### Step 10 — YCbCr → RGB Conversion
+### Step 10 — Upsampling and Colour Conversion
 
-BT.601 inverse transform:
+Subsampled planes are brought to full size with libjpeg's default "fancy"
+(triangle) filter, in integer arithmetic. `H` and `V` below are the image
+pixels per sample of the plane (`Hmax / h`, `Vmax / v`). With
+`dw = ceil(width / H)` and `dh = ceil(height / V)` the plane's real size, and
+edges repeated:
 
 ```
-R = Y                       + 1.402   · (Cr - 128)
+4:2:2  out[2i]   = (3*in[i] + in[i-1] + 1) >> 2
+       out[2i+1] = (3*in[i] + in[i+1] + 2) >> 2
+4:4:0  top       = (3*near + above + 1) >> 2
+       bottom    = (3*near + below + 2) >> 2
+4:2:0  col[i]    = 3*near[i] + far[i]          // far: the row above or below
+       out[2i]   = (3*col[i] + col[i-1] + 8) >> 4
+       out[2i+1] = (3*col[i] + col[i+1] + 7) >> 4
+```
+
+As in libjpeg, 4:2:2 and 4:2:0 planes with `dw <= 2` are upsampled by plain
+repetition instead. Every other ratio is plain repetition, as in libjpeg.
+
+A grey image copies its one sample to R, G and B; an RGB image is not
+converted.
+
+Then the BT.601 inverse transform, rounded and clamped to [0, 255]:
+
+```
+R = Y                       + 1.402    · (Cr - 128)
 G = Y - 0.344136 · (Cb - 128) - 0.714136 · (Cr - 128)
-B = Y + 1.772   · (Cb - 128)
+B = Y + 1.772    · (Cb - 128)
 ```
 
-All results are clamped to [0, 255] and stored as u8.
+#### Agreement with the reference decoder
 
-**Integer-friendly approximation**:
-
-```
-// Scale factors × 2^16
-R = clamp(Y_s + (91881 * (Cr - 128)) >> 16, 0, 255)
-G = clamp(Y_s - (22554 * (Cb - 128) + 46802 * (Cr - 128)) >> 16, 0, 255)
-B = clamp(Y_s + (116130 * (Cb - 128)) >> 16, 0, 255)
-```
+The IDCT is floating point, so output is not bit-identical to libjpeg's integer
+IDCT. For fixtures produced by `cjpeg` and Pillow, every channel of every pixel
+is within 3 levels of libjpeg-turbo's default decode, and the mean absolute
+difference is below 0.6. That includes damaged files. The exception is data
+corrupt enough to produce coefficients far out of range, where libjpeg-turbo's
+own SIMD and plain builds disagree with each other too.
 
 ### Step 11 — Alpha Insertion and PixelContainer Assembly
 
@@ -761,94 +829,153 @@ Discard padding rows/columns introduced during encoding (crop to the original
 ## Public API
 
 ```rust
-/// Baseline JPEG encoder/decoder.
-///
-/// `quality` controls the compression ratio: 1 (worst quality, smallest file)
-/// to 100 (best quality, largest file). Quality 75 is the industry default.
-/// Quality 95 is suitable for archival purposes. Quality below 50 produces
-/// visible artefacts (blockiness, colour banding).
-pub struct JpegCodec {
-    /// Compression quality, 1–100 inclusive.
-    pub quality: u8,
-}
+pub struct JpegCodec { pub quality: u8 }
 
 impl JpegCodec {
-    /// Create a new codec with the given quality.
-    ///
-    /// # Panics
-    /// Does not panic; returns `Err` from `encode` / `decode` if quality is 0.
-    pub fn new(quality: u8) -> Self {
-        Self { quality }
-    }
+    /// Quality is clamped to 1..=100.
+    pub fn new(quality: u8) -> Self;
+    /// The encoder, with a typed error for images JPEG cannot hold.
+    pub fn try_encode(&self, pixels: &PixelContainer) -> Result<Vec<u8>, JpegError>;
 }
 
 impl ImageCodec for JpegCodec {
-    /// Always returns `"image/jpeg"`.
-    fn mime_type(&self) -> &'static str {
-        "image/jpeg"
-    }
-
-    /// Encode `pixels` as a JPEG byte stream.
-    ///
-    /// Returns `Err` only if `self.quality == 0` (quality must be 1–100).
-    /// The output is a complete, self-contained JFIF file.
+    fn mime_type(&self) -> &'static str;                 // "image/jpeg"
+    /// The trait cannot report errors: an image `try_encode` refuses gives
+    /// an empty byte vector, which no decoder accepts.
     fn encode(&self, pixels: &PixelContainer) -> Vec<u8>;
-
-    /// Decode a JFIF/JPEG byte stream into a `PixelContainer`.
-    ///
-    /// Only baseline JPEG (SOF0) is supported. Returns `Err` with a
-    /// descriptive message on any parse or unsupported-feature error.
+    /// `Err` carries `JpegError`'s display text.
     fn decode(&self, bytes: &[u8]) -> Result<PixelContainer, String>;
 }
 
-/// Encode with quality 75 (widely considered the perceptual-lossless default).
-pub fn encode_jpeg(pixels: &PixelContainer) -> Vec<u8> {
-    JpegCodec::new(75).encode(pixels)
+pub fn encode_jpeg(pixels: &PixelContainer) -> Vec<u8>;  // quality 75
+pub fn decode_jpeg(bytes: &[u8]) -> Result<PixelContainer, String>;
+pub fn decode_jpeg_with_limits(bytes: &[u8], limits: &DecodeLimits)
+    -> Result<PixelContainer, JpegError>;
+/// The same, also saying what damage was decoded around.
+pub fn decode_jpeg_detailed(bytes: &[u8], limits: &DecodeLimits)
+    -> Result<DecodedJpeg, JpegError>;
+
+pub struct DecodedJpeg { pub image: PixelContainer, pub warnings: JpegWarnings }
+pub struct JpegWarnings { pub truncated: bool, pub corrupt: bool }
+pub fn encode_jpeg_inner(width: u32, height: u32, rgba: &[u8], quality: u8)
+    -> Result<Vec<u8>, JpegError>;
+pub fn decode_jpeg_inner(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), JpegError>;
+
+pub struct DecodeLimits {
+    /// Largest `width * height` a frame may declare. Default 4096 * 4096.
+    pub max_pixels: usize,
+    /// Largest file, in bytes. Default 64 MiB.
+    pub max_input_bytes: usize,
 }
 
-/// Decode a JFIF/JPEG byte stream. Quality is not needed for decoding.
-pub fn decode_jpeg(bytes: &[u8]) -> Result<PixelContainer, String> {
-    JpegCodec::new(75).decode(bytes)
-}
-
-/// Library version.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = "0.1.0";
 ```
+
+`decode_jpeg_metered(bytes, limits, meter: &dyn WorkMeter)` is
+`decode_jpeg_detailed` with a meter told how many bytes marker searching
+looked at; it exists so that a test can hold that searching linear (CWE-407).
+Reported, once per search: every search for the next marker (before the scan,
+at restart resync, at the end of the scan and after it) and each run of `FF`
+fill bytes met while reading the scan's bits. Segments skipped by their length
+and bytes read as bits are not reported. The other decode calls pass
+`NoMeter`, which does nothing. A meter that returns cannot change the result.
+A panic in the meter propagates to the caller; the decoder holds no state
+across calls.
+
+The inverse DCT's basis is written out as literals in `src/idct.rs`, so pixel
+values do not depend on the platform's `cos()`.
+
+### Encoder input
+
+`encode_jpeg_inner` and `try_encode` require `1 <= width, height <= 65535`
+(SOF0 holds 16 bits) and exactly `width * height * 4` bytes of RGBA. Alpha is
+ignored. Output is always 4:4:4 baseline.
+
+---
+
+## Decoder Limits and Hostile Input
+
+The decoder is fed bytes from the network, so every number in the file is a
+claim made by a stranger. The rules below hold in debug and release builds:
+for every byte string, decoding returns `Ok` or `Err`. It never panics and
+never asks for memory out of proportion to the limits.
+
+### Input and frame size
+
+1. `data.len() <= max_input_bytes`, checked first.
+2. While SOF0 is parsed: `width != 0`, `height != 0`,
+   `width * height <= max_pixels`, and every buffer size computed with checked
+   arithmetic and no larger than `isize::MAX` bytes.
+Tables are judged before the sample planes are allocated. A short file may
+still claim a large frame, as a truncated download does, and costs what an
+intact frame of that size costs: `max_pixels` is the bound. With the default
+cap the largest buffers are the RGBA output (64 MiB) and three 8-bit sample
+planes (just over 48 MiB).
+
+### Allocation failure and hardening
+
+Every buffer whose size comes from the input (the sample planes, the output,
+the upsampling rows, and the encoder's growing scan and file) is reserved with
+`try_reserve`, after the limit checks. A refusal is `AllocationFailed`; the
+process does not abort. The other allocations are bounded by constants.
+
+The decoder uses fixed-size canonical Huffman tables and a separable 8x8
+inverse DCT of its own (`src/idct.rs`), neither of which allocates per block.
+The encoder's forward transform is `dsp-dct`'s.
+
+The weakness classes that apply, and how each is closed, are declared in
+[`image-codec-jpeg.hardening.json`](image-codec-jpeg.hardening.json).
+
+### Values taken from the file
+
+| Field | Accepted | Otherwise |
+|-------|----------|-----------|
+| SOF precision | 8 | unsupported |
+| SOF component count | 1 or 3 | unsupported |
+| SOF sampling factors | 1 to 4, whole ratios, at most 10 blocks an MCU | error / unsupported |
+| SOF quantisation table id | a table a DQT defined | error (CWE-129) |
+| DQT id | 0 to 3 (values 8- or 16-bit, not judged) | error |
+| DHT class / id | 0 or 1 / 0 to 3 | error |
+| DHT code-length counts, when used | a prefix code leaving all-ones unused | error |
+| DHT DC symbols, when used | 0 to 15 | error (CWE-1335) |
+| SOS table ids | a defined table, or 0 or 1 | error (CWE-129) |
+| SOS components | the frame's, in order | error |
+| DC predictor | wraps, explicitly | (CWE-190) |
+| AC run | clamped to the last coefficient | (CWE-129) |
 
 ---
 
 ## Error Cases
 
-| Condition | Error message |
-|-----------|---------------|
-| First two bytes are not `FF D8` | `"JPEG decode: missing SOI marker"` |
-| A segment extends past end of input | `"JPEG decode: truncated segment FF XX"` (XX = marker byte hex) |
-| SOF marker is not SOF0 (e.g. SOF1/SOF2 = progressive) | `"JPEG decode: only baseline (SOF0) supported"` |
-| Component count is not 1 or 3 | `"JPEG decode: only 1 or 3 components supported"` |
-| Entropy decode references a DQT table not in the file | `"JPEG decode: quantization table N not found"` |
-| Entropy decode references a DHT table not in the file | `"JPEG decode: Huffman table class C id N not found"` |
-| SOF0 declares width or height of 0 | `"JPEG decode: zero width or height"` |
-| `quality == 0` passed to `JpegCodec::new` | `"JPEG encode: quality must be 1–100"` |
+`JpegError` is the typed error. Its variants are the contract; the display text
+is for people and may change.
+
+| Variant | Meaning |
+|---------|---------|
+| `EmptyImage` | encoder: a dimension is 0 |
+| `DimensionTooLarge` | encoder: a dimension exceeds 65535 |
+| `BufferLength` | encoder: the pixel buffer is not `width * height * 4` bytes |
+| `InputTooLarge` | decoder: the file exceeds `max_input_bytes` |
+| `TooManyPixels` | decoder: the frame exceeds `max_pixels` |
+| `SizeOverflow` | decoder: a buffer size is not representable |
+| `AllocationFailed` | either direction: the allocator refused a buffer sized from the input |
+| `Truncated` | decoder: the file ends before its picture data, or in a table after it |
+| `Unsupported` | decoder: a valid JPEG feature outside this crate's scope: progressive, lossless, hierarchical or arithmetic frames, 12-bit samples, component counts other than 1 and 3 (CMYK), fractional sampling or more than 10 blocks an MCU, several scans |
+| `Malformed` | decoder: the bytes break the rules of T.81 |
 
 ---
 
 ## Round-Trip Properties
 
-JPEG is **lossy**. The round-trip guarantee is intentionally weaker than for
-BMP or QOI:
+JPEG is **lossy**. For the encoder's one mode (4:4:4), over random images and
+sizes:
 
-| Quality | Guarantee |
+| Input | Guarantee |
 |---------|-----------|
-| 100 | Every pixel channel is within ±2 of the original (rounding from float DCT) |
-| ≥ 75 | PSNR ≥ 35 dB for natural images (industry "visually lossless" threshold) |
-| Any | YCbCr ↔ RGB conversion is accurate within 1 LSB at quality=100 |
-| Any | `decode(encode(img)).width == img.width` and same for height |
-
-The ±2 error at quality=100 arises from floating-point rounding in the
-DCT + IDCT pair and from the level shift, not from quantization (which is
-nearly lossless at quality=100 since most qtable entries become 1).
-
----
+| any | `decode(encode(img))` has the same width and height, alpha 255 |
+| any image, quality 100 | every channel within ±4 of the original |
+| flat colour, any quality >= 75 | every channel within ±3 |
+| smooth gradient, quality >= 75 | every channel within ±8 |
 
 ## Teaching Notes
 
@@ -899,21 +1026,20 @@ tell of aggressive JPEG compression. It happens because each block is quantized
 independently: the encoder doesn't know that a coefficient in one block should
 "agree" with its neighbour.
 
-### Chroma subsampling (4:2:0, future v2)
+### Chroma subsampling
 
-In v1 we use **4:4:4** sampling: Y, Cb, Cr are all at full resolution. Most
+The encoder writes **4:4:4**: Y, Cb, Cr all at full resolution. Most
 real-world JPEG files use **4:2:0**: Cb and Cr are stored at half horizontal
 and half vertical resolution. Because the eye is less sensitive to colour than
-brightness, this halves chroma data with little visible impact. V2 of this
-crate will add 4:2:0 support.
+brightness, this halves chroma data with little visible impact. The decoder
+reads it (Step 10); the encoder does not write it.
 
 ### Connecting to DSP02 and CMP04
 
 - **DSP02** (DCT spec): Steps 3 and 8 above are a direct application of
   `dct_2d` / `idct_2d` from DSP02's Phase 4 API.
-- **CMP04** (Huffman spec): the `huffman-tree` crate builds the canonical
-  Huffman codes at encode time; the standard table constants embedded in this
-  crate are the code tables from Annex K of T.81.
+- **CMP04** (Huffman spec): the same canonical Huffman construction, with the
+  code tables from Annex K of T.81 embedded in this crate.
 
 ---
 
@@ -921,36 +1047,22 @@ crate will add 4:2:0 support.
 
 ```
 code/packages/rust/image-codec-jpeg/
-├── Cargo.toml        (deps: dsp-dct, huffman-tree, pixel-container,
-│                            paint-instructions)
-├── BUILD
-├── README.md
-├── CHANGELOG.md
-└── src/
-    ├── lib.rs          (JpegCodec, VERSION, encode_jpeg, decode_jpeg,
-    │                    ImageCodec impl)
-    ├── color.rs        (rgb_to_ycbcr, ycbcr_to_rgb — BT.601 forward/inverse)
-    ├── quantize.rs     (LUMA_QTABLE, CHROMA_QTABLE constants; quality_scale;
-    │                    quantize_block, dequantize_block)
-    ├── entropy.rs      (BitWriter, BitReader; zigzag permutation tables;
-    │                    Huffman encode/decode; RLE-AC encode/decode;
-    │                    standard Huffman table constants from Annex K)
-    ├── encoder.rs      (encode_jpeg internals: colour-convert, block-extract,
-    │                    DCT, quantize, entropy-code, assemble JFIF markers)
-    └── decoder.rs      (JFIF marker scanner; SOI/APP0/DQT/SOF0/DHT/SOS parsers;
-                         entropy-decode; IDCT; colour-convert; PixelContainer build)
+├── Cargo.toml   BUILD   README.md   CHANGELOG.d/
+├── src/
+│   ├── lib.rs       (JpegCodec, encode_jpeg, decode_jpeg)
+│   ├── error.rs     (JpegError, fallible buffers)
+│   ├── idct.rs      (8x8 inverse DCT)
+│   ├── limits.rs    (DecodeLimits and the frame-size arithmetic)
+│   ├── color.rs     (BT.601 forward/inverse)
+│   ├── quantize.rs  (Annex K tables, quality scaling)
+│   ├── entropy.rs   (bit I/O, Huffman tables, DC/AC coding)
+│   ├── upsample.rs  (chroma upsampling)
+│   ├── encoder.rs   (RGBA to JFIF)
+│   └── decoder.rs   (marker parsing and scan decoding)
+└── tests/           (reference fixtures, hostile corpus, property and fuzz)
 ```
 
-### Module responsibilities
-
-| Module | Responsibility |
-|--------|---------------|
-| `color.rs` | BT.601 RGB↔YCbCr conversions, integer and float paths |
-| `quantize.rs` | Standard table constants, quality scaling, quantize/dequantize |
-| `entropy.rs` | Bit I/O (MSB-first), zigzag table, Huffman build/encode/decode, RLE-AC |
-| `encoder.rs` | Orchestrates Steps 1–8; writes JFIF markers |
-| `decoder.rs` | Scans marker stream; dispatches to parsers; orchestrates decode Steps 1–11 |
-| `lib.rs` | Public `JpegCodec` struct, `encode_jpeg`, `decode_jpeg`, `ImageCodec` impl |
+Warrant: `code/specs/image-codec-jpeg.warrant`.
 
 ---
 
@@ -958,10 +1070,8 @@ code/packages/rust/image-codec-jpeg/
 
 | Crate | Used for |
 |-------|---------|
-| `dsp-dct` | Forward DCT-II (encode Step 3) and inverse DCT-III (decode Step 8) |
-| `huffman-tree` | Building canonical Huffman code tables from count arrays at encode time |
-| `pixel-container` | `PixelContainer` input/output type and `ImageCodec` trait |
-| `paint-instructions` | `ImageCodec` trait definition |
+| `dsp-dct` | Forward DCT-II (the decoder has its own inverse) |
+| `pixel-container` | `PixelContainer` and the `ImageCodec` trait |
 
 No external (crates.io) libraries. No `unsafe`. No `std::io`; all I/O through
 `&[u8]` slices and `Vec<u8>`.
