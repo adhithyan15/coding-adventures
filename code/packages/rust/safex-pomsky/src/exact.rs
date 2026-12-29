@@ -181,6 +181,13 @@ pub fn parse_exact_literal(
     source: &str,
     options: &ExactLiteralOptions,
 ) -> Result<ExactLiteralSyntax, Diagnostic> {
+    parse_with_storage(source, options, &mut FallibleStorage)
+}
+fn parse_with_storage(
+    source: &str,
+    options: &ExactLiteralOptions,
+    storage: &mut impl CandidateStorage,
+) -> Result<ExactLiteralSyntax, Diagnostic> {
     let l = &options.limits;
     let span = 0..source.len();
     if source.len() > options.source.max_source_bytes.min(crate::MAX_SOURCE_BYTES) {
@@ -255,7 +262,14 @@ pub fn parse_exact_literal(
                     charge(&mut pre, 1, r.clone())?;
                     let b = raw.as_bytes()[index];
                     if index == 0 && b == b'0' {
-                        return Err(limit(r));
+                        // Not a budget refusal. `{0}` is well formed upstream
+                        // but outside this profile; `{02}` is malformed.
+                        let category = if raw.len() == 1 {
+                            Category::UnsupportedSemantics
+                        } else {
+                            Category::Syntax
+                        };
+                        return Err(diag(category, Phase::Parsing, r));
                     }
                     if !b.is_ascii_digit() {
                         return Err(broken());
@@ -265,7 +279,7 @@ pub fn parse_exact_literal(
                         .and_then(|n| n.checked_add((b - b'0') as usize))
                         .ok_or_else(|| limit(r.clone()))?;
                 }
-                if n == 0 || n > l.max_count.min(256) {
+                if n > l.max_count.min(256) {
                     return Err(limit(r));
                 }
                 // Prepay later bounded source/CST digit correlation before parser work.
@@ -404,7 +418,9 @@ pub fn parse_exact_literal(
             return Err(limit(r));
         }
         charge(&mut work, 1, r.clone())?;
-        value.try_reserve(1).map_err(|_| broken())?;
+        storage
+            .decoded(&mut value)
+            .map_err(|_| diag(Category::CoreRefusal, Phase::Decoding, r.clone()))?;
         value.push(byte as char);
     }
     Ok(ExactLiteralSyntax {
@@ -419,11 +435,16 @@ pub fn parse_exact_literal(
 // A private pure ownership boundary, not a public allocator provider or host
 // capability. Tests own refusing collaborators; no global allocator is patched.
 trait CandidateStorage {
+    /// Room for one more decoded byte, asked for only after it is admitted.
+    fn decoded(&mut self, value: &mut String) -> Result<(), ()>;
     fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()>;
     fn text(&mut self, value: &mut String, count: usize) -> Result<(), ()>;
 }
 struct FallibleStorage;
 impl CandidateStorage for FallibleStorage {
+    fn decoded(&mut self, value: &mut String) -> Result<(), ()> {
+        value.try_reserve(1).map_err(|_| ())
+    }
     fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()> {
         value.try_reserve_exact(count).map_err(|_| ())
     }
@@ -446,7 +467,7 @@ fn translate_with_storage(
     storage: &mut impl CandidateStorage,
 ) -> Result<Translation, ExactLiteralCompileError> {
     let syntax =
-        parse_exact_literal(source, options).map_err(ExactLiteralCompileError::Frontend)?;
+        parse_with_storage(source, options, storage).map_err(ExactLiteralCompileError::Frontend)?;
     let l = &options.limits;
     let mut work = l.max_lowering_work.min(256 << 10);
     let result = (|| {
@@ -553,8 +574,17 @@ mod storage_tests {
         texts: usize,
         refuse_nodes: bool,
         refuse_text: bool,
+        decoded: usize,
+        refuse_decoded: bool,
     }
     impl CandidateStorage for OwnedStorage {
+        fn decoded(&mut self, value: &mut String) -> Result<(), ()> {
+            self.decoded += 1;
+            if self.refuse_decoded {
+                return Err(());
+            }
+            value.try_reserve(1).map_err(|_| ())
+        }
         fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()> {
             self.nodes += 1;
             if self.refuse_nodes {
@@ -578,6 +608,8 @@ mod storage_tests {
                 texts: 0,
                 refuse_nodes,
                 refuse_text,
+                decoded: 0,
+                refuse_decoded: false,
             };
             let error =
                 translate_with_storage("'ab'{2}", &ExactLiteralOptions::default(), &mut storage)
@@ -605,6 +637,8 @@ mod storage_tests {
                 texts: 0,
                 refuse_nodes: true,
                 refuse_text: true,
+                decoded: 0,
+                refuse_decoded: false,
             };
             let error = translate_with_storage("'ab'{2}", &options, &mut storage).unwrap_err();
             let ExactLiteralCompileError::Frontend(error) = error else {
@@ -615,5 +649,53 @@ mod storage_tests {
             assert_eq!(error.span, 0..7);
             assert_eq!((storage.nodes, storage.texts), (0, 0));
         }
+    }
+
+    fn owned(refuse_decoded: bool) -> OwnedStorage {
+        OwnedStorage {
+            nodes: 0,
+            texts: 0,
+            refuse_nodes: false,
+            refuse_text: false,
+            decoded: 0,
+            refuse_decoded,
+        }
+    }
+
+    /// Every ledger that guards the decoded body must refuse before the first
+    /// reservation: a check moved after the request shows up as a call.
+    #[test]
+    fn decoded_storage_is_admitted_before_it_is_requested() {
+        let cases: [fn(&mut ExactLiteralOptions); 7] = [
+            |o| o.limits.max_ast_nodes = 1,
+            |o| o.limits.max_ast_storage_bytes = 136,
+            |o| o.limits.max_decoding_work = 0,
+            |o| o.limits.max_decoding_work = 1,
+            |o| o.limits.max_expanded_match_bytes = 1,
+            |o| o.source.max_literal_bytes = 0,
+            |o| o.limits.max_count = 1,
+        ];
+        for tighten in cases {
+            let mut options = ExactLiteralOptions::default();
+            tighten(&mut options);
+            let mut storage = owned(true);
+            let error = parse_with_storage("'ab'{2}", &options, &mut storage).unwrap_err();
+            assert_eq!(error.category, Category::AnalysisLimit, "{options:?}");
+            assert_eq!(storage.decoded, 0, "{options:?}");
+        }
+    }
+
+    #[test]
+    fn refused_decoded_storage_is_a_typed_stage_refusal_without_partial_syntax() {
+        let options = ExactLiteralOptions::default();
+        let mut storage = owned(true);
+        let error = parse_with_storage("'ab'{2}", &options, &mut storage).unwrap_err();
+        assert_eq!(error.category, Category::CoreRefusal);
+        assert_eq!(error.phase, Phase::Decoding);
+        assert_eq!(error.span, 0..4);
+        assert_eq!(storage.decoded, 1);
+        let mut storage = owned(false);
+        let syntax = parse_with_storage("'ab'{2}", &options, &mut storage).unwrap();
+        assert_eq!((syntax.body(), storage.decoded), ("ab", 2));
     }
 }

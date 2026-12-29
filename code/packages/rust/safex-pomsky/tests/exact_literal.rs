@@ -1,4 +1,4 @@
-//! Test-first SPEC36 contract. Not executed while local build admission is held.
+//! SPEC36 contract, written before the implementation was first run.
 use safex_pomsky::{
     compile, compile_choices, compile_exact_literal, parse, parse_exact_literal,
     translate_exact_literal, Category, ChoiceOptions, ExactLiteralCompileError,
@@ -495,4 +495,254 @@ fn exact_grammar_projections_regenerate_byte_identically() {
         compile_parser_grammar(&grammar, "pomsky-exact.grammar"),
         include_str!("../src/_exact_grammar.rs")
     );
+}
+
+fn refusal(source: &str, options: &ExactLiteralOptions) -> safex_pomsky::Diagnostic {
+    let error = parse_exact_literal(source, options).unwrap_err();
+    assert_eq!(error.profile, EXACT_LITERAL_PROFILE);
+    assert!(error.span.start <= error.span.end && error.span.end <= source.len());
+    assert!(source.is_char_boundary(error.span.start) && source.is_char_boundary(error.span.end));
+    assert!(matches!(
+        compile_exact_literal(source, options),
+        Err(ExactLiteralCompileError::Frontend(ref other)) if *other == error
+    ));
+    error
+}
+
+#[test]
+fn counts_outside_the_canonical_range_have_truthful_categories() {
+    let options = ExactLiteralOptions::default();
+    for (source, category) in [
+        ("'a'{0}", Category::UnsupportedSemantics),
+        ("'a'{00}", Category::Syntax),
+        ("'a'{02}", Category::Syntax),
+        ("'a'{03}", Category::Syntax),
+        ("'a'{257}", Category::AnalysisLimit),
+        ("'a'{999}", Category::AnalysisLimit),
+        ("'a'{1000}", Category::AnalysisLimit),
+        ("'a'{0001}", Category::AnalysisLimit),
+        ("'a'{1 0}", Category::NotImplemented),
+        ("'a'{}", Category::NotImplemented),
+        ("'a'{,2}", Category::NotImplemented),
+        ("'a'{ -1 }", Category::NotImplemented),
+    ] {
+        assert_eq!(refusal(source, &options).category, category, "{source:?}");
+    }
+    assert_eq!(
+        parse_exact_literal("'a'{256}", &options).unwrap().count(),
+        256
+    );
+}
+
+/// SAFEX36 section 0 allows SPACE, TAB, CR and LF around every token, so
+/// spacing inside the braces is the same program; other space-like scalars are
+/// not trivia here.
+#[test]
+fn only_the_four_trivia_bytes_may_surround_tokens() {
+    let options = ExactLiteralOptions::default();
+    let spaced = parse_exact_literal("'a' {\t3\r\n} ", &options).unwrap();
+    assert_eq!((spaced.body(), spaced.count()), ("a", 3));
+    assert_eq!(spaced.count_span(), 6..7);
+    for space in ['\u{b}', '\u{c}', '\u{85}', '\u{a0}', '\u{2028}', '\u{feff}'] {
+        for source in [
+            format!("{space}'a'{{3}}"),
+            format!("'a'{space}{{3}}"),
+            format!("'a'{{{space}3}}"),
+            format!("'a'{{3}}{space}"),
+        ] {
+            refusal(&source, &options);
+        }
+    }
+}
+
+#[test]
+fn every_ascii_byte_is_either_a_printable_body_or_refused() {
+    let options = ExactLiteralOptions::default();
+    for byte in 0..=127u8 {
+        let c = char::from(byte);
+        let printable = (32..=126).contains(&byte);
+        let cooked = match c {
+            '"' | '\\' => format!("\"\\{c}\"{{2}}"),
+            _ => format!("\"{c}\"{{2}}"),
+        };
+        for (raw, source) in [(false, cooked), (true, format!("'{c}'{{2}}"))] {
+            // A raw literal cannot hold its own quote: that spells three tokens.
+            if printable && !(raw && c == '\'') {
+                let syntax = parse_exact_literal(&source, &options).unwrap();
+                assert_eq!(syntax.body(), c.to_string(), "{source:?}");
+            } else {
+                refusal(&source, &options);
+            }
+        }
+    }
+    for source in ["''{1}", "\"\"{1}", "'é'{1}", "\"é\"{1}", "'a\u{7f}'{1}"] {
+        assert_eq!(
+            refusal(source, &options).category,
+            Category::UnsupportedSemantics,
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn malformed_source_is_never_reported_as_an_internal_stage_refusal() {
+    let options = ExactLiteralOptions::default();
+    for source in [
+        "",
+        " ",
+        "'a'",
+        "{2}",
+        "'a{2}",
+        "\"a{2}",
+        "'a'{2",
+        "'a'}2{",
+        "'a'2}",
+        "'a' 'b' 'c' 'd' 'e' 'f'",
+        "'a'{2}{2}",
+    ] {
+        let category = refusal(source, &options).category;
+        assert!(
+            matches!(category, Category::Syntax | Category::NotImplemented),
+            "{source:?}: {category:?}"
+        );
+    }
+    // Seven significant tokens exceed the fixed five-token ceiling first; with
+    // five, a second brace is refused by the punctuation nesting ceiling. Both
+    // happen before the parser exists.
+    assert_eq!(
+        refusal("'a'{{2}}", &options).category,
+        Category::NotImplemented
+    );
+    assert_eq!(
+        refusal("'a'{{2", &options).category,
+        Category::AnalysisLimit
+    );
+}
+
+/// The smallest value of one ledger that admits `source`; one less must be an
+/// admission refusal, and the ledger must not be free.
+fn threshold(source: &str, set: fn(&mut ExactLiteralOptions, usize)) -> usize {
+    let at = |value| {
+        let mut options = ExactLiteralOptions::default();
+        set(&mut options, value);
+        compile_exact_literal(source, &options)
+    };
+    let exact = (0..1 << 16)
+        .find(|&value| at(value).is_ok())
+        .expect("ledger never admitted the source");
+    assert!(exact > 0, "ledger is not charged");
+    match at(exact - 1) {
+        Err(ExactLiteralCompileError::Frontend(error)) => {
+            assert_eq!(error.category, Category::AnalysisLimit, "{error:?}")
+        }
+        other => panic!("expected a frontend admission refusal: {other:?}"),
+    }
+    exact
+}
+
+#[test]
+fn every_frontend_stage_has_its_own_exact_boundary() {
+    let source = "'ab'{10}";
+    assert_eq!(threshold(source, |o, n| o.source.max_source_bytes = n), 8);
+    // Five pieces: literal, brace, count, brace, end.
+    assert_eq!(threshold(source, |o, n| o.source.max_pieces = n), 5);
+    assert!(threshold(source, |o, n| o.source.max_descriptor_bytes = n) > 5);
+    assert!(threshold(source, |o, n| o.source.max_coordinate_work = n) >= source.len());
+    // One per piece, then each of two digits once to scan and once prepaid.
+    assert_eq!(threshold(source, |o, n| o.limits.max_preparse_work = n), 9);
+    assert_eq!(threshold(source, |o, n| o.limits.max_count_digits = n), 2);
+    assert_eq!(threshold(source, |o, n| o.limits.max_count = n), 10);
+    assert!(threshold(source, |o, n| o.source.max_parser_depth = n) <= 8);
+    // Root, two edges, two rules, four edges, four tokens.
+    assert_eq!(threshold(source, |o, n| o.limits.max_cst_visits = n), 13);
+    assert_eq!(threshold(source, |o, n| o.limits.max_decoding_work = n), 4);
+    assert_eq!(threshold(source, |o, n| o.source.max_literal_bytes = n), 2);
+    assert_eq!(threshold(source, |o, n| o.limits.max_ast_nodes = n), 2);
+    assert_eq!(
+        threshold(source, |o, n| o.limits.max_ast_storage_bytes = n),
+        138
+    );
+    assert_eq!(
+        threshold(source, |o, n| o.limits.max_expanded_match_bytes = n),
+        20
+    );
+    assert_eq!(threshold(source, |o, n| o.limits.max_lowering_work = n), 10);
+    assert_eq!(threshold(source, |o, n| o.limits.max_ir_nodes = n), 2);
+    assert_eq!(
+        threshold(source, |o, n| o.limits.max_ir_storage_bytes = n),
+        138
+    );
+}
+
+#[test]
+fn raised_limits_cannot_pass_the_hard_ceilings() {
+    let mut options = ExactLiteralOptions::default();
+    options.limits.max_count = usize::MAX;
+    options.limits.max_count_digits = usize::MAX;
+    options.limits.max_expanded_match_bytes = usize::MAX;
+    options.source.max_literal_bytes = usize::MAX;
+    options.source.max_source_bytes = usize::MAX;
+    for source in ["'a'{257}", "'a'{0001}"] {
+        assert_eq!(refusal(source, &options).category, Category::AnalysisLimit);
+    }
+    // 257 bytes repeated 256 times passes the 64 KiB expanded ceiling.
+    let over = format!("'{}'{{256}}", "a".repeat(257));
+    assert_eq!(refusal(&over, &options).category, Category::AnalysisLimit);
+    let at = format!("'{}'{{256}}", "a".repeat(256));
+    assert!(parse_exact_literal(&at, &options).is_ok());
+}
+
+/// Resource refusals and their usage must match a candidate written by hand,
+/// so the frontend adds no hidden discount or cost at execution time.
+#[test]
+fn reported_resource_prefixes_match_independently_authored_ir() {
+    use safex_vm::ir::{AmbiguityPolicy, Ir, MatchPolicy, ScopePolicy};
+    use safex_vm::{Extent, Limits};
+    let mut refused = 0;
+    let mut finished = 0;
+    for (scope, extent) in [
+        (Scope::WholeText, Extent::WholeText),
+        (Scope::AtStart, Extent::AtStart),
+        (Scope::Search, Extent::Search),
+    ] {
+        let mut builder = Ir::new();
+        let literal = builder.literal("ab");
+        let root = builder.repeat(literal, 3, Some(3));
+        let mut pattern = builder.finish(root, extent);
+        pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+        pattern.policies.scope = ScopePolicy::Api;
+        for limit in 0..96 {
+            for decode in [false, true] {
+                let mut vm = Limits::default();
+                if decode {
+                    vm.max_decode_steps = limit;
+                } else {
+                    vm.max_match_steps = limit;
+                }
+                let options = ExactLiteralOptions {
+                    scope,
+                    vm,
+                    ..ExactLiteralOptions::default()
+                };
+                let compiled = compile_exact_literal("'ab'{3}", &options).unwrap();
+                let authored = CheckedPattern::compile(&pattern, vm).unwrap();
+                for text in ["", "ababab", "xxababab", "ababax", "abababab"] {
+                    let found = compiled.checked().find_reported(text);
+                    let expected = authored.find_reported(text);
+                    assert_eq!(found.result, expected.result);
+                    assert_eq!(found.usage, expected.usage);
+                    assert_eq!(found.execution, expected.execution);
+                    let boolean = compiled.checked().is_match_reported(text);
+                    let expected = authored.is_match_reported(text);
+                    assert_eq!(boolean.result, expected.result);
+                    assert_eq!(boolean.usage, expected.usage);
+                    assert_eq!(boolean.execution, expected.execution);
+                    refused += usize::from(found.result.is_err());
+                    finished += usize::from(found.result.is_ok());
+                }
+            }
+        }
+    }
+    assert!(refused > 0 && finished > 0);
 }
