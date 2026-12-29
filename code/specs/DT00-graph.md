@@ -449,6 +449,18 @@ Time: O(V + E). Space: O(V) for the visited set and call stack.
 DFS is the right algorithm for cycle detection, topological sorting, finding connected
 components, and maze solving.
 
+### Lazy BFS and DFS traversal ranges (C++ profile)
+
+The additive C++17 `bfs_range` and `dfs_range` APIs preserve eager BFS/DFS
+order while allowing early stop. Their factories validate the start node and
+copy the complete `Graph` value, including property data. Later source edits
+and source destruction cannot change the captured range. Every `begin()`
+creates independent traversal state; copied cursors retain their prior state.
+Complete iteration visits each reachable node once; a missing start throws
+the eager API's `NodeNotFound` error. The graph copy is eager, so lazy output
+does not imply cheap range construction. Matrix storage alone requires O(V²)
+copy work and space. Concurrent source mutation during capture is unsupported.
+
 ### `is_connected(graph) → bool`
 
 A graph is connected if every node can reach every other node. Check by running BFS
@@ -788,6 +800,9 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
 - Degree: verify degree(node) == number of neighbors.
 - BFS / DFS: use a known graph with a known expected traversal order.
   Test disconnected graphs (unreachable nodes should not appear).
+- C++ lazy BFS/DFS ranges: compare full and prefix output to eager traversal
+  and independent reachability, including loops, disconnected graphs, early
+  stop, copied cursors, repeat iteration, snapshot edits and source lifetime.
 - is_connected: test connected and disconnected graphs, including single-node graph.
 - connected_components: graph with 3 isolated clusters; verify 3 components returned.
 - bridges: return sorted canonical non-loop endpoint pairs whose individual
