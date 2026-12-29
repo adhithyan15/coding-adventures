@@ -75,7 +75,10 @@ is reported as faulted, as the Board VM reports a refused effect.
 
 Each runtime's sources compile at `-O3` (wasm3's own ESP32 and Arduino
 examples, WAMR's release builds) through one-line wrappers, so the bench's
-own files keep the board's flags. The module is loaded and instantiated
+own files keep the board's flags. WAMR runs on a POSIX thread of its own,
+pinned to the bench's core, as WAMR's ESP-IDF example runs it: its ESP-IDF
+platform calls `pthread_self()`, which asserts on the Arduino loop task
+(`hosts/wamr_host.c`). The module is loaded and instantiated
 when the first trial starts, before its first effect: the load is outside
 every number reported, as Board VM's upload is.
 

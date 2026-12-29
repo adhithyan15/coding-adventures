@@ -17,7 +17,24 @@
  *
  * WAMR is set up as its own ESP-IDF example sets it up
  * (product-mini/platforms/esp-idf/main/main.c): the runtime allocates with
- * the platform's os_malloc. The module is loaded and instantiated the first
+ * the platform's os_malloc, and it runs on a POSIX thread. WAMR's ESP-IDF
+ * platform requires that ("only allowed if this is a thread, xTaskCreate is
+ * not enough", espidf_thread.c): it calls pthread_self(), which ESP-IDF
+ * answers only on a thread pthread_create made, and the Arduino loop task
+ * the bench runs on is not one (measured: ESP-IDF's assert in pthread_self
+ * rebooted the board at the first trial). So the first trial starts one
+ * thread, pinned to the caller's core at the caller's priority (the ESP32's
+ * cycle counter is per core), and every trial is handed to it:
+ *
+ *   loop task:  bench_workload ── request ──►  WAMR thread: load (once),
+ *               waits                          run "workload", effects
+ *               ◄────────────── result ──────  are timed here
+ *
+ * Every effect, so every gap the comparison reports, happens on that one
+ * thread; the hand-off is inside a trial's call time but outside its effect
+ * region. The thread's stack is 8 KiB, the Arduino loop task's.
+ *
+ * The module is loaded and instantiated the first
  * time a trial runs, before that trial's first effect (see wasm3_host.c for
  * why that is outside every number the comparison reports). The instance
  * gets a 1 KiB wasm operand stack and no host-managed heap: the workloads
@@ -27,6 +44,7 @@
  * i32 → halted, u32; an exception (a refused effect, an argument out of
  * range, a failed load) → faulted.
  */
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -36,9 +54,16 @@
 #include "wasm_export.h"
 #include "bvm_wasm_module.h" /* bvm_wasm_module[] (writable), bvm_wasm_module_len */
 
+#ifdef ESP_PLATFORM
+#include "esp_pthread.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
+
 #ifndef BVM_WAMR_STACK_BYTES
 #define BVM_WAMR_STACK_BYTES 1024u
 #endif
+#define BVM_WAMR_THREAD_STACK_BYTES 8192u
 
 /* WAMR's platform allocator (core/shared/platform/include/platform_api_vmcore.h). */
 void *os_malloc(unsigned size);
@@ -136,7 +161,8 @@ static int load(void) {
   return exec_env != 0;
 }
 
-bvm_native_result_t bench_workload(void) {
+/* One trial, on the WAMR thread. */
+static bvm_native_result_t run_trial(void) {
   bvm_native_result_t result = {BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u};
   if (load_state == 0) load_state = load() ? 1 : -1;
   if (load_state < 0) return result;
@@ -151,5 +177,60 @@ bvm_native_result_t bench_workload(void) {
     result.value = argv[0];
   }
   result.status = BVM_NATIVE_HALTED;
+  return result;
+}
+
+/* ----- The WAMR thread ------------------------------------------------------- */
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+static uint32_t requested, completed; /* trials asked for and finished */
+static bvm_native_result_t finished;  /* the last finished trial's result */
+static int thread_state;              /* 0 not started, 1 running, -1 failed */
+
+static void *wamr_thread(void *arg) {
+  (void)arg;
+  pthread_mutex_lock(&lock);
+  for (;;) {
+    while (completed == requested) pthread_cond_wait(&changed, &lock);
+    pthread_mutex_unlock(&lock);
+    bvm_native_result_t result = run_trial();
+    pthread_mutex_lock(&lock);
+    finished = result;
+    completed++;
+    pthread_cond_broadcast(&changed);
+  }
+  return 0;
+}
+
+static int start_thread(void) {
+#ifdef ESP_PLATFORM
+  /* Same core (CCOUNT is per core) and priority as the caller. */
+  esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+  cfg.stack_size = BVM_WAMR_THREAD_STACK_BYTES;
+  cfg.prio = (int)uxTaskPriorityGet(NULL);
+  cfg.pin_to_core = xPortGetCoreID();
+  cfg.thread_name = "wamr";
+  if (esp_pthread_set_cfg(&cfg) != ESP_OK) return 0;
+#endif
+  pthread_attr_t attr;
+  pthread_t thread;
+  if (pthread_attr_init(&attr) != 0) return 0;
+  int ok = pthread_attr_setstacksize(&attr, BVM_WAMR_THREAD_STACK_BYTES) == 0 &&
+           pthread_create(&thread, &attr, wamr_thread, 0) == 0;
+  pthread_attr_destroy(&attr);
+  return ok;
+}
+
+bvm_native_result_t bench_workload(void) {
+  bvm_native_result_t result = {BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u};
+  if (thread_state == 0) thread_state = start_thread() ? 1 : -1;
+  if (thread_state < 0) return result;
+  pthread_mutex_lock(&lock);
+  uint32_t mine = ++requested;
+  pthread_cond_broadcast(&changed);
+  while (completed != mine) pthread_cond_wait(&changed, &lock);
+  result = finished;
+  pthread_mutex_unlock(&lock);
   return result;
 }
