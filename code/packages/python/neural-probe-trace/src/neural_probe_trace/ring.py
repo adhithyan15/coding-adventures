@@ -178,6 +178,33 @@ class ProbeRing:
         return self._wire_size
 
 
+def _validate_slots(
+    image: bytes | bytearray,
+    head: int,
+    count: int,
+    capacity: int,
+    width: int,
+    probes: int,
+) -> int | None:
+    """Check canonical slots in chronological order and return the last step."""
+    start = (head - count) % capacity
+    previous: int | None = None
+    for offset in range(capacity):
+        index = (start + offset) % capacity
+        position = _HEADER.size + index * width
+        step = struct.unpack_from("<Q", image, position)[0]
+        bitmap = image[position + 8 : position + width]
+        if offset < count:
+            if previous is not None and step <= previous:
+                raise ValueError("occupied step IDs are not strictly increasing")
+            if probes % 8 and bitmap[-1] >> (probes % 8):
+                raise ValueError("occupied bitmap has nonzero unused bits")
+            previous = step
+        elif step != 0 or any(bitmap):
+            raise ValueError("unoccupied slot is not zero padded")
+    return previous
+
+
 def decode(
     data: bytes | bytearray | memoryview, *, max_budget_bytes: int | None = None
 ) -> ProbeRing:
@@ -195,6 +222,7 @@ def decode(
         view = memoryview(data)
     except TypeError as error:
         raise ValueError("data must be a bytes-like object") from error
+    last_step: int | None = None
     with view:
         if not view.c_contiguous or view.nbytes < _HEADER.size:
             raise ValueError("wire image is truncated or noncontiguous")
@@ -232,6 +260,10 @@ def decode(
                 or (count < capacity and head != count)
             ):
                 raise ValueError("head or count is invalid")
+            # Only exact bytes guarantee the prevalidated slots cannot change
+            # before the copy. Even a read-only view can wrap mutable storage.
+            if type(data) is bytes:
+                last_step = _validate_slots(data, head, count, capacity, width, probes)
             ring = ProbeRing(budget, probes, run, probe_set)
             # A bytearray slice assignment can copy a memoryview before
             # assigning it.
@@ -239,20 +271,7 @@ def decode(
                 target[:] = raw
     ring._head = head
     ring._count = count
-    start = (head - count) % capacity
-    previous: int | None = None
-    for offset in range(capacity):
-        index = (start + offset) % capacity
-        position = ring._slot_offset(index)
-        step = struct.unpack_from("<Q", ring._buffer, position)[0]
-        bitmap = ring._buffer[position + 8 : position + width]
-        if offset < count:
-            if previous is not None and step <= previous:
-                raise ValueError("occupied step IDs are not strictly increasing")
-            if probes % 8 and bitmap[-1] >> (probes % 8):
-                raise ValueError("occupied bitmap has nonzero unused bits")
-            previous = step
-        elif step != 0 or any(bitmap):
-            raise ValueError("unoccupied slot is not zero padded")
-    ring._last_step = previous
+    if type(data) is not bytes:
+        last_step = _validate_slots(ring._buffer, head, count, capacity, width, probes)
+    ring._last_step = last_step
     return ring
