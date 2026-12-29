@@ -42,7 +42,7 @@ code, so it belongs a floor down.
 ### One backend and a policy
 
 ```rust
-pub struct LineBackend<L, P, I2c = Absent, Adc = Absent, Pwm = Absent> { .. }
+pub struct LineBackend<L, P, I2c, Adc, Pwm> { .. }   // the markers are the board crate's
 
 pub trait BoardPolicy {
     // pin table, bus pins, ADC width, PWM channel count, and the rule for
@@ -50,8 +50,8 @@ pub trait BoardPolicy {
 }
 ```
 
-The ESP32 backend is `LineBackend<L, DevKitV1>` and the Pico's is
-`LineBackend<L, PicoPolicy>`. `board-vm-esp32` implements `Esp32Backend` for
+The ESP32 backend is `LineBackend<L, DevKitV1, ..>` and the Pico's is
+`LineBackend<L, PicoPolicy, ..>`. `board-vm-esp32` implements `Esp32Backend` for
 it, and `board-vm-pico` implements `PicoBackend`. The virtual esp32 profile
 later runs the same backend over fake lines.
 
@@ -61,7 +61,8 @@ The last three type parameters are the slot markers, `Present` or `Absent`,
 and **the image writes them**. `Esp32Backend`'s associated slot types are those
 parameters; `Esp32I2cBackend` is implemented only where `L: I2cLine`. So
 `Present` over lines without I²C does not compile, E3's image is
-`LineBackend<EspLines, DevKitV1>`, and a later step changes one argument. The
+`LineBackend<EspLines, DevKitV1, Absent, Absent, Absent>`, and a later step
+changes one argument. The
 **released** image's type is an alias in `board-vm-esp32`,
 `DevKitV1Released<L>`; the image crate uses that alias and no other, and a host
 test compares its `FEATURES` with what `board-vm-targets` says of the board. A
@@ -384,6 +385,25 @@ publication.
 * The compile-fail tests' error codes are checked with a nightly `cargo test
   --doc`; stable rustdoc only checks that they fail.
 * The receive ring, recovery, deadlines and policies are E2.
+
+### As built: E2
+
+* The backend's operations are inherent methods of `LineBackend`, and
+  `board-vm-esp32` writes `Esp32Backend` and the feature traits once for each
+  of the eight combinations of markers. Generic implementations are circular (a
+  `Present` slot needs the feature trait, whose supertrait needs the slot) and
+  do not compile. So the markers have no defaults.
+* GPIO never takes a PWM channel back: the runtime gives a pin one owner.
+* Two bounds the plan did not name: the conversion poll is 1 ms
+  (`ADC_BOUND_US`), and every loop that waits is bounded by a count as well as
+  by the clock, so a stopped clock ends it.
+* A recovery gives the pins back to the peripheral even when it fails, so a
+  line freed later needs nothing more. A NACK runs no recovery.
+* After a lost byte the ring discards what it holds, skips to the next
+  delimiter and delivers it, so the server rejects the broken frame.
+* The DevKit's longest write is 32 until E4 has read the FIFO's size.
+* The `fakes` feature holds the recording lines. The ring as a
+  `DeviceByteStream` over a real UART is E3b's.
 
 ## The Pico, in brief
 

@@ -47,3 +47,10 @@ Host-side validation:
 ```sh
 cargo test -p board-vm-esp32
 ```
+
+## The DevKit V1 over lines
+
+`LineBackend<Lines, DevKitV1, I2c, Adc, Pwm>` (from `board-vm-line-backend`) is
+the backend a real image uses: the image implements the line traits over a chip
+HAL and names the slots it offers. The released image uses `DevKitV1Released`.
+Fill the UART ring (`Esp32RxRing`) from the receive interrupt.

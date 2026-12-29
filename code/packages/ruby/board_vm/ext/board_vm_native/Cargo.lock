@@ -64,6 +64,7 @@ version = "0.1.0"
 dependencies = [
  "board-vm-device",
  "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-runtime",
 ]
 
@@ -89,6 +90,13 @@ dependencies = [
  "board-vm-host",
  "board-vm-protocol",
  "board-vm-targets",
+]
+
+[[package]]
+name = "board-vm-line-backend"
+version = "0.1.0"
+dependencies = [
+ "board-vm-runtime",
 ]
 
 [[package]]

@@ -3,12 +3,12 @@
 use board_vm_device::{
     DeviceByteStream, DeviceStreamEndpoint, DeviceStreamError, DeviceStreamPoll,
 };
-use board_vm_esp32::{devkit_v1_device, Esp32Backend, Esp32Device};
+use board_vm_esp32::{devkit_v1_device, Esp32Backend, Esp32Device, ESP32_WIRE_FRAME_BYTES};
 use board_vm_runtime::BoardHal;
 
 pub const ESP32_DEFAULT_BOARD_NONCE: u32 = 0xE532_0001;
 
-pub type Esp32ServerEndpoint<S> = DeviceStreamEndpoint<S, 1024, 512, 256>;
+pub type Esp32ServerEndpoint<S> = DeviceStreamEndpoint<S, ESP32_WIRE_FRAME_BYTES, 512, 256>;
 
 pub fn devkit_v1_server<B>(backend: B, board_nonce: u32) -> Esp32Device<B>
 where

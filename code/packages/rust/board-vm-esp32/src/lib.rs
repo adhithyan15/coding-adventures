@@ -1,10 +1,14 @@
 #![no_std]
 
 mod backend;
+mod line_board;
 
 pub use backend::{
     Absent, AdcSlot, Esp32AdcBackend, Esp32Backend, Esp32I2cBackend, Esp32PwmBackend, I2cSlot,
     Present, PwmSlot,
+};
+pub use line_board::{
+    DevKitV1, DevKitV1Released, Esp32RxRing, ESP32_RX_BUFFER_BYTES, ESP32_WIRE_FRAME_BYTES,
 };
 
 use board_vm_device::{

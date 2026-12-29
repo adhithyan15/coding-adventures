@@ -10,5 +10,10 @@ board-vm-esp32 = { path = "../board-vm-esp32" }
 board-vm-pico = { path = "../board-vm-pico" }
 board-vm-uno-r4 = { path = "../board-vm-uno-r4" }
 
+[dev-dependencies]
+board-vm-ir = { path = "../board-vm-ir" }
+board-vm-line-backend = { path = "../board-vm-line-backend", features = ["fakes"] }
+board-vm-runtime = { path = "../board-vm-runtime" }
+
 [lib]
 path = "src/lib.rs"

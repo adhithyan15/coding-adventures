@@ -1724,6 +1724,32 @@ pub fn find_target(board_id: &str) -> Option<&'static BoardTargetInfo> {
 mod tests {
     use super::*;
 
+    /// The released ESP32 image's features are what this table says of the
+    /// board: a feature is in both or in neither (BVM28, "One backend and a
+    /// policy"). A step that releases one has to change both.
+    #[test]
+    fn the_esp32_table_shows_what_the_released_image_offers() {
+        use board_vm_ir::Feature;
+        use board_vm_line_backend::fake::FakeLines;
+        type Released =
+            board_vm_esp32::Esp32Board<board_vm_esp32::DevKitV1Released<FakeLines>>;
+        let features = <Released as board_vm_runtime::BoardHal>::FEATURES;
+
+        let esp32 = find_target("esp32-devkit-v1").unwrap();
+        let shows = |prefix: &str| {
+            esp32
+                .capabilities
+                .iter()
+                .any(|capability| capability.starts_with(prefix))
+        };
+        assert_eq!(features.contains(Feature::Gpio), shows("gpio."));
+        assert_eq!(features.contains(Feature::Time), shows("time."));
+        assert_eq!(features.contains(Feature::I2c), shows("i2c."));
+        assert_eq!(features.contains(Feature::I2c), !esp32.i2c_buses.is_empty());
+        assert_eq!(features.contains(Feature::Adc), shows("adc."));
+        assert_eq!(features.contains(Feature::Pwm), shows("pwm."));
+    }
+
     #[test]
     fn registry_lists_current_board_families() {
         assert!(find_target("arduino-uno-r4-wifi").is_some());
