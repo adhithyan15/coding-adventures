@@ -17,6 +17,12 @@ charged to the restart budget once, like any other restart. A supervisor may
 take several ticks to stop a host; the ticks that see it `Stopping` keep the
 `Restarting` mark.
 
+A supervisor may prepare a launch across several ticks. It reports that as
+`SupervisorObservation::preparing` (`Starting`, no process id), and the
+reconciler calls `start` again for as long as the host is wanted, charging
+nothing more to the restart budget. A failure from that call is recorded as a
+failed start. A host no longer wanted is stopped instead.
+
 Each host tick performs at most one supervisor mutation. Transitional state is
 claimed with CAS before that mutation, making concurrent operator edits and
 orchestrator crash recovery converge on subsequent ticks.

@@ -42,6 +42,16 @@ let descriptor = client.query_caps()?;
 client.reset_vm()?;
 ```
 
+A caller can use `descriptor.require_callable(0x0002, 1)` before binding a
+driver that needs version 1 of the GPIO write operation. The lookup requires
+one row for that numeric ID, the bytecode-callable flag, and the exact version.
+It returns a typed refusal if the ID is missing, repeated, of the wrong kind,
+or at another version. Display names and unknown flag bits are ignored. Use
+`query_caps()` for the complete advertised inventory, including duplicates
+and unknown entries. Refresh the report after a connection or firmware change.
+Operation matching establishes advertised support. Device identity, authority,
+and device-side admission are separate checks.
+
 RUN report decoding validates the untrusted return count against the remaining
 encoded payload before allocating and reports reservation failures as client
 errors. Transport response lengths are checked against the supplied buffer.

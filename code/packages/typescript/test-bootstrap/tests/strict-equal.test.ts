@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import { createSecretKey, webcrypto } from "node:crypto";
 import { MIMEType } from "node:util";
 import { expect } from "../dist/matchers.js";
-import { MAX_COMPARE_DEPTH } from "../dist/strict_equal.js";
+import { MAX_COMPARE_DEPTH, MAX_MATCHER_MEMBERS } from "../dist/strict_equal.js";
 
 class Point {
   readonly x: number;
@@ -317,7 +317,7 @@ describe("toStrictEqual is strict", () => {
     gave(() => expect(chain(MAX_COMPARE_DEPTH + 2)).toStrictEqual(chain(MAX_COMPARE_DEPTH + 2)));
     gave(() => expect(chain(MAX_COMPARE_DEPTH + 2)).not.toStrictEqual(chain(MAX_COMPARE_DEPTH + 2)));
     gave(() => expect(new Set([chain(MAX_COMPARE_DEPTH + 2)])).not.toStrictEqual(new Set([chain(MAX_COMPARE_DEPTH + 2)])));
-    const matchers = Array.from({ length: MAX_COMPARE_DEPTH + 1 }, () => expect.any(Number));
+    const matchers = Array.from({ length: MAX_MATCHER_MEMBERS + 1 }, () => expect.any(Number));
     const numbers = matchers.map((_, i) => i);
     gave(() => expect(new Set(numbers)).toStrictEqual(new Set(matchers)));
     // Every member is equal to none of the others: all pairs get tried.
