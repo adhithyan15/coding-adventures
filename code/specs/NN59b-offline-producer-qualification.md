@@ -887,3 +887,17 @@ power-failure, preemption, and hostile-process claims out of scope. Independent
 tests must compare exact returned snapshot bytes and ledger with test-owned
 expected data, retain existing exact/one-over budget controls, and show that
 callback-free behavior is unchanged.
+
+### Installed plan external references before handoff
+
+After the final ordinary-input identity check, matching handoff `(HEAD, tree)`
+pair, and final 17-source match, validate the assembled installed plan's
+`artifact_manifest_sha256` and `qualification_sha256` before returning the
+plan/capture pair. Extract the existing two-reference validation from
+`_installed_commands` into a small helper and call it at the same consumer
+location and after the final selected-source match. Preserve the consumer's
+existing order: validate `artifact_manifest_sha256` first, then
+`qualification_sha256`; each must pass `_hash` and differ from 64 zeroes.
+This checks digest shape and nonzero values only. It does not authenticate the
+referenced artifacts, read them, or add probes. A refusal returns no plan or
+capture and uses the existing owned-case cleanup path exactly once.
