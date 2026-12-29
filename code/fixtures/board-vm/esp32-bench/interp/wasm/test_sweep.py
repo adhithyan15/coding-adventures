@@ -175,6 +175,15 @@ class TestSweep(unittest.TestCase):
         self.assertEqual((code, meta["status"]), (1, "failed"))
         self.assertEqual(run.commands, [])
 
+    def test_an_unreadable_list_fails_the_run(self):
+        # firmware.sha256 is there (the run starts) but images.sha256 is not.
+        (self.images / "images.sha256").unlink()
+        run = FakeRun(after=GOOD_AFTER)
+        code, meta = self.run_main(run)
+        self.assertEqual((code, meta["status"]), (1, "failed"))
+        self.assertIn("cannot read or copy images.sha256", meta["failures"][0])
+        self.assertEqual(run.commands, [])
+
     def test_a_harness_error_fails_the_cell_and_finishes_the_run(self):
         # A file that cannot be read is an error in one cell; the run's
         # record still ends "failed", never "running".

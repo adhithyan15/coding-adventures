@@ -198,9 +198,6 @@ def main(
         )
         return 2
     # One read of the list: the bytes hashed are the bytes copied and used.
-    listing = (image_dir / "images.sha256").read_bytes()
-    (run_dir / "images.sha256").write_bytes(listing)
-    (run_dir / "after").mkdir()
 
     def fail_run(reason: str) -> int:
         # Nothing was flashed; the record says why, and is finished.
@@ -211,6 +208,12 @@ def main(
         print(reason, file=sys.stderr)
         return 1
 
+    try:
+        listing = (image_dir / "images.sha256").read_bytes()
+        (run_dir / "images.sha256").write_bytes(listing)
+        (run_dir / "after").mkdir()
+    except OSError as e:
+        return fail_run(f"cannot read or copy images.sha256: {e!r}")
     if hashlib.sha256(listing).hexdigest() != meta["firmware_sha256"]:
         return fail_run("images.sha256 does not match firmware.sha256")
     try:
