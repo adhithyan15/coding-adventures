@@ -13,15 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use board_vm_ir::*;
 use board_vm_runtime::fast::{op, NoImage};
-use board_vm_runtime::HalError;
 use fast_common::*;
-
-const ERRORS: [HalError; 4] = [
-    HalError::InvalidPin,
-    HalError::UnsupportedMode,
-    HalError::ResourceBusy,
-    HalError::BoardFault,
-];
 
 /// What the corpus of one test exercised.
 #[derive(Default)]
@@ -94,32 +86,9 @@ impl Coverage {
         if !sweep {
             return;
         }
-        // Every instruction budget from 0 to the run's length, ordinary and
-        // background (the two spend the budget differently).
-        for budget in 0..=length.min(400) {
-            self.one(bench, bytes, Plan::budget(budget));
-            self.one(bench, bytes, Plan::sliced(budget, 1));
+        for plan in sweep_plans(length, calls) {
+            self.one(bench, bytes, plan);
         }
-        // Slicing independence: every quantum, to the end.
-        for quantum in 1..=length.min(60) {
-            self.one(bench, bytes, Plan::sliced(quantum, 500));
-        }
-        // Every HAL error at every call index.
-        for at in 0..calls.min(40) {
-            for error in ERRORS {
-                let mut plan = Plan::budget(100_000);
-                plan.fail_at = Some((at, error));
-                self.one(bench, bytes, plan);
-                plan.fail_close = true;
-                self.one(bench, bytes, plan);
-                let mut kept = Plan::kept(100_000);
-                kept.fail_at = Some((at, error));
-                self.one(bench, bytes, kept);
-            }
-        }
-        let mut plan = Plan::budget(100_000);
-        plan.fail_close = true;
-        self.one(bench, bytes, plan);
     }
 
     fn one(&mut self, bench: &mut Bench, bytes: &[u8], plan: Plan) {

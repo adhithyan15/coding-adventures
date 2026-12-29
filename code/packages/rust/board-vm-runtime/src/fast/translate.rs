@@ -723,9 +723,21 @@ impl Translator<'_, '_> {
                 Entry::Bytes { offset, len } => {
                     u32::from(op::TAG_BYTES) | u32::from(offset) << 8 | u32::from(len) << 24
                 }
+                // In code nothing reaches, a value from before it has no
+                // type at all. The word must still say something the image
+                // check accepts, so it takes a type the call accepts. A byte
+                // argument there is the empty string.
+                _ if step.operands[i] == Set::EMPTY && row.operands[i] == board_vm_ir::signature::TypeSet::BYTES => {
+                    u32::from(op::TAG_BYTES)
+                }
                 _ => {
                     let slot = self.source(position)?;
-                    u32::from(step.operands[i].widest()) | u32::from(slot) << 8
+                    let types = if step.operands[i] == Set::EMPTY {
+                        Set::of(row.operands[i])
+                    } else {
+                        step.operands[i]
+                    };
+                    u32::from(types.widest()) | u32::from(slot) << 8
                 }
             };
         }

@@ -511,6 +511,68 @@ pub fn op_codes(words: &[u32]) -> BTreeSet<u8> {
     operations(words).iter().map(|(_, f)| f[0]).collect()
 }
 
+pub const ERRORS: [HalError; 4] = [
+    HalError::InvalidPin,
+    HalError::UnsupportedMode,
+    HalError::ResourceBusy,
+    HalError::BoardFault,
+];
+
+/// Every dimension of verification 1 for a run `length` instructions long
+/// that makes `calls` HAL calls.
+pub fn sweep_plans(length: u32, calls: u32) -> Vec<Plan> {
+    let mut plans = Vec::new();
+    // Every instruction budget from 0 to the run's length, ordinary and
+    // background (the two spend the budget differently).
+    for budget in 0..=length.min(400) {
+        plans.push(Plan::budget(budget));
+        plans.push(Plan::sliced(budget, 1));
+    }
+    // Slicing independence: every quantum, to the end.
+    for quantum in 1..=length.min(60) {
+        plans.push(Plan::sliced(quantum, 500));
+    }
+    // Every HAL error at every call index.
+    for at in 0..calls.min(40) {
+        for error in ERRORS {
+            let mut plan = Plan::budget(100_000);
+            plan.fail_at = Some((at, error));
+            plans.push(plan);
+            plan.fail_close = true;
+            plans.push(plan);
+            let mut kept = Plan::kept(100_000);
+            kept.fail_at = Some((at, error));
+            plans.push(kept);
+        }
+    }
+    let mut plan = Plan::budget(100_000);
+    plan.fail_close = true;
+    plans.push(plan);
+    plans
+}
+
+/// Require an image, and agreement in every dimension. Returns the stack
+/// interpreter's unlimited run.
+pub fn must_agree(bytes: &[u8]) -> Observed {
+    let mut bench = Bench::new();
+    let module = parse(bytes);
+    let full = Plan::budget(100_000);
+    let reference = run_stack(&module, full);
+    let length = reference.reports[0]
+        .map_or(200, |report| report.instructions_executed);
+    let mut plans = vec![full, Plan::kept(100_000)];
+    plans.extend(sweep_plans(length, reference.events.len() as u32));
+    let mut ran = 0;
+    for plan in plans {
+        let fast = bench
+            .compare(bytes, plan)
+            .unwrap_or_else(|reason| panic!("no image ({reason:?}): {bytes:02X?}"));
+        ran += u32::from(fast);
+    }
+    assert!(ran > 0);
+    reference
+}
+
 // ---------------------------------------------------------------------------
 // The generator
 // ---------------------------------------------------------------------------

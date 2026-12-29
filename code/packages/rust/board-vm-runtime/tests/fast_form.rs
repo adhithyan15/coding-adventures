@@ -1,1 +1,1460 @@
-//! placeholder
+//! Directed tests for BVM25's fast form: each "no image" reason, each place
+//! the translator does something clever, the handle rules, slicing, stale
+//! images, and what a corrupted image can and cannot do (verification 1 to 5).
+//!
+//! The random programs are in `fast_differential.rs`.
+
+mod fast_common;
+
+use board_vm_asm::Assembler;
+use board_vm_ir::{Op, *};
+use board_vm_runtime::fast::check::{check, CheckError, CheckWorkspace};
+use board_vm_runtime::fast::model::{FastBoard, FastCursor, Refusal, Slice};
+use board_vm_runtime::fast::{
+    form_of, next_counter, op, ImageInfo, ImageKey, ImageSlot, NoImage, Port, Workspace,
+};
+use board_vm_runtime::{
+    RunEnd, RunStatus, Runtime, RuntimeError, RuntimeErrorKind,
+};
+use fast_common::*;
+
+// ---------------------------------------------------------------------------
+// Small program builders
+// ---------------------------------------------------------------------------
+
+fn ops(asm: &mut Assembler, list: &[Op]) {
+    for &op in list {
+        asm.op(op);
+    }
+}
+
+fn open(asm: &mut Assembler, pin: u8) {
+    ops(asm, &[Op::PushU8(pin), Op::PushU8(1), call(CAP_GPIO_OPEN)]);
+}
+
+/// `for counter in (1..=turns).rev() { body }`, so the program has a loop.
+fn repeat(asm: &mut Assembler, counter: u8, turns: u16, body: impl FnOnce(&mut Assembler)) {
+    ops(asm, &[Op::PushU16(turns), Op::LocalSet(counter)]);
+    let top = asm.label();
+    asm.bind(top);
+    body(asm);
+    ops(
+        asm,
+        &[
+            Op::LocalGet(counter),
+            Op::PushU8(1),
+            Op::SubU32,
+            Op::LocalSet(counter),
+            Op::LocalGet(counter),
+            Op::NezU32,
+        ],
+    );
+    asm.jump_if_true(top);
+}
+
+fn looped(body: impl FnOnce(&mut Assembler)) -> Vec<u8> {
+    module_of(0, |asm| repeat(asm, 5, 2, body))
+}
+
+/// Make an integer observable: `rtc.set` takes any integer.
+fn observe_int(asm: &mut Assembler) {
+    asm.op(call(CAP_RTC_SET));
+}
+
+fn reason(bytes: &[u8]) -> NoImage {
+    Bench::new()
+        .translate(&parse(bytes))
+        .expect_err("expected no image")
+}
+
+fn translated(bytes: &[u8]) -> (ImageInfo, Vec<u32>) {
+    Bench::new().translate(&parse(bytes)).expect("an image")
+}
+
+// ---------------------------------------------------------------------------
+// Every "no image" reason
+// ---------------------------------------------------------------------------
+
+#[test]
+fn straight_line_code_has_no_image() {
+    let bytes = module_of(0, |asm| ops(asm, &[Op::PushU8(1), Op::Drop, Op::Halt]));
+    assert_eq!(reason(&bytes), NoImage::NoLoop);
+}
+
+/// Verification 2's program: a forward conditional jump goes around the store
+/// of local 0, and a later backward jump reaches the code that reads it.
+#[test]
+fn a_local_read_on_a_path_that_skips_its_store_has_no_image() {
+    let bytes = module_of(0, |asm| {
+        let later = asm.label();
+        let head = asm.label();
+        asm.op(Op::PushTrue).jump_if_true(later);
+        ops(asm, &[Op::PushU8(1), Op::LocalSet(0)]);
+        asm.bind(head);
+        ops(asm, &[Op::LocalGet(0), Op::PushU8(1), Op::AddU32, Op::Drop, Op::Halt]);
+        asm.bind(later).jump(head);
+    });
+    assert_eq!(reason(&bytes), NoImage::TypeMismatchPossible);
+    let observed = run_stack(&parse(&bytes), Plan::budget(100));
+    assert!(
+        matches!(
+            observed.reports[0],
+            Err(RuntimeError {
+                kind: RuntimeErrorKind::TypeMismatch,
+                ..
+            })
+        ),
+        "{observed:?}"
+    );
+}
+
+#[test]
+fn a_type_that_can_be_wrong_has_no_image() {
+    let bytes = looped(|asm| ops(asm, &[Op::PushTrue, Op::PushU8(1), Op::AddU32, Op::Drop]));
+    assert_eq!(reason(&bytes), NoImage::TypeMismatchPossible);
+    // A constant argument outside its range.
+    let bytes = looped(|asm| {
+        ops(asm, &[Op::PushU8(2), Op::PushU8(4), call(CAP_GPIO_OPEN), Op::Drop]);
+    });
+    assert_eq!(reason(&bytes), NoImage::TypeMismatchPossible);
+}
+
+/// Two paths that leave different stacks do not join.
+#[test]
+fn a_join_of_different_stacks_has_no_image() {
+    let bytes = looped(|asm| {
+        let other = asm.label();
+        let end = asm.label();
+        asm.op(Op::PushTrue).jump_if_false(other);
+        asm.op(Op::PushU8(1)).jump(end);
+        asm.bind(other).op(Op::PushTrue);
+        asm.bind(end).op(Op::Drop);
+    });
+    assert_eq!(reason(&bytes), NoImage::TypeMismatchPossible);
+}
+
+/// Each block is reached only by a backward jump from the one after it, so
+/// each pass learns of one more.
+#[test]
+fn blocks_found_one_per_pass_exceed_the_pass_limit() {
+    let bytes = module_of(0, |asm| {
+        let blocks: Vec<_> = (0..6).map(|_| asm.label()).collect();
+        let start = asm.label();
+        asm.jump(start);
+        asm.bind(blocks[5]).op(Op::Halt);
+        for i in (0..5).rev() {
+            asm.bind(blocks[i]).jump(blocks[i + 1]);
+        }
+        asm.bind(start).jump(blocks[0]);
+    });
+    assert_eq!(reason(&bytes), NoImage::TypePassLimit);
+}
+
+#[test]
+fn a_local_that_may_be_a_handle_or_not_is_not_exact() {
+    let bytes = looped(|asm| {
+        let other = asm.label();
+        let end = asm.label();
+        asm.op(Op::PushTrue).jump_if_false(other);
+        open(asm, 2);
+        asm.op(Op::LocalSet(0)).jump(end);
+        asm.bind(other);
+        ops(asm, &[Op::PushU8(1), Op::LocalSet(0)]);
+        asm.bind(end);
+        ops(asm, &[Op::LocalGet(0), Op::Drop]);
+    });
+    assert_eq!(reason(&bytes), NoImage::HandleSetNotExact);
+}
+
+fn two_types_in_local_0(asm: &mut Assembler) {
+    let other = asm.label();
+    let end = asm.label();
+    asm.op(Op::PushTrue).jump_if_false(other);
+    ops(asm, &[Op::PushU8(1), Op::LocalSet(0)]);
+    asm.jump(end);
+    asm.bind(other);
+    ops(asm, &[Op::PushU32(70_000), Op::LocalSet(0)]);
+    asm.bind(end);
+}
+
+#[test]
+fn a_return_of_two_possible_types_has_no_image() {
+    let bytes = module_of(0, |asm| {
+        repeat(asm, 5, 2, two_types_in_local_0);
+        ops(asm, &[Op::LocalGet(0), Op::ReturnTop]);
+    });
+    assert_eq!(reason(&bytes), NoImage::ReturnTypeNotSingle);
+}
+
+/// Bytes have no frame slot, so they may only travel to a bridged call: not
+/// into a local, a copy, or across a jump.
+#[test]
+fn bytes_kept_as_a_value_have_no_image() {
+    let push = Op::PushBytes { offset: 0, len: 2 };
+    for list in [
+        &[push, Op::LocalSet(0)][..],
+        &[push, Op::Dup, Op::Drop, Op::Drop],
+        &[push, Op::PushU8(1), Op::Over, Op::Drop, Op::Drop, Op::Drop],
+    ] {
+        let bytes = looped(|asm| ops(asm, list));
+        assert_eq!(reason(&bytes), NoImage::UsesByteValues, "{list:?}");
+    }
+    let bytes = looped(|asm| {
+        let next = asm.label();
+        asm.op(push).jump(next);
+        asm.bind(next).op(Op::Drop);
+    });
+    assert_eq!(reason(&bytes), NoImage::UsesByteValues);
+    // A call that returns bytes.
+    let bytes = looped(|asm| {
+        ops(asm, &[Op::PushU8(0), call(CAP_I2C_OPEN), Op::PushU8(64), Op::PushU8(4)]);
+        ops(asm, &[call(CAP_I2C_READ), Op::Drop]);
+    });
+    assert_eq!(reason(&bytes), NoImage::UsesByteValues);
+    // Dropped or moved without being stored, they cost nothing.
+    must_agree(&looped(|asm| {
+        ops(asm, &[push, Op::PushU8(1), Op::Swap, Op::Drop]);
+        observe_int(asm);
+    }));
+}
+
+#[test]
+fn the_translator_records_have_limits() {
+    // More jumps waiting for one label than there are pending records.
+    let bytes = module_of(0, |asm| {
+        repeat(asm, 5, 2, |asm| {
+            let end = asm.label();
+            for _ in 0..24 {
+                asm.op(Op::PushTrue).jump_if_false(end);
+            }
+            asm.bind(end);
+        });
+    });
+    assert_eq!(reason(&bytes), NoImage::TranslatorLimit);
+    // A deeper stack at a join than a record holds.
+    let bytes = looped(|asm| {
+        let end = asm.label();
+        for i in 0..6 {
+            asm.op(Op::PushU8(i));
+        }
+        asm.op(Op::PushTrue).jump_if_false(end);
+        asm.bind(end);
+        for _ in 0..6 {
+            asm.op(Op::Drop);
+        }
+    });
+    assert_eq!(reason(&bytes), NoImage::TranslatorLimit);
+}
+
+#[test]
+fn a_cache_that_is_too_small_or_misshapen_has_no_image() {
+    let bytes = looped(|asm| {
+        for _ in 0..12 {
+            ops(asm, &[Op::LocalGet(5), Op::PushU8(1), Op::AddU32, Op::Drop]);
+        }
+    });
+    let module = parse(&bytes);
+    for size in [8, 12, 4096] {
+        let mut words = vec![0; size];
+        let mut board = FastBoard::new(&mut words);
+        assert_eq!(
+            board.translate(request(&module), &mut Workspace::new()),
+            Err(NoImage::ImageTooLarge),
+            "{size}"
+        );
+    }
+    // A port the frame cannot hold.
+    let mut words = vec![0; WORDS];
+    let mut board = FastBoard::new(&mut words);
+    let mut wide = request(&module);
+    wide.port = Port::for_max_stack(200, 64);
+    assert_eq!(
+        board.translate(wide, &mut Workspace::new()),
+        Err(NoImage::TranslatorLimit)
+    );
+}
+
+/// A bridged close takes five words and three bytes, so a loop the bytecode
+/// can jump across is too long for an image jump.
+#[test]
+fn a_loop_longer_than_an_image_jump_has_no_image() {
+    let bytes = module_of(0, |asm| {
+        ops(
+            asm,
+            &[
+                Op::PushU8(0),
+                Op::PushU8(1),
+                Op::PushU8(80),
+                call(CAP_NETWORK_TCP_OPEN),
+                Op::LocalSet(6),
+            ],
+        );
+        repeat(asm, 5, 2, |asm| {
+            for _ in 0..27 {
+                ops(asm, &[Op::LocalGet(6), call(CAP_NETWORK_TCP_CLOSE)]);
+            }
+        });
+    });
+    assert_eq!(reason(&bytes), NoImage::JumpTooFar);
+}
+
+#[test]
+fn an_image_the_check_refuses_is_not_installed() {
+    let bytes = looped(|_| {});
+    let module = parse(&bytes);
+    let mut words = vec![0; WORDS];
+    let mut slot = ImageSlot::new(&mut words);
+    let mut workspace = Workspace::new();
+    slot.translate(request(&module), &mut workspace).unwrap();
+    assert!(slot.key().is_some());
+    let result = slot.translate_with(request(&module), &mut workspace, &mut |words| {
+        words[0] = u32::MAX;
+    });
+    assert_eq!(result, Err(NoImage::ImageCheckFailed));
+    assert_eq!(slot.key(), None, "the old image is gone too");
+    assert_eq!(slot.info(), None);
+}
+
+/// `form_of` answers what a commit would answer.
+#[test]
+fn form_of_gives_the_answer_a_translation_gives() {
+    let mut workspace = Box::new(Workspace::new());
+    for seed in 0..500 {
+        let Some(bytes) = generate(seed) else {
+            continue;
+        };
+        let module = parse(&bytes);
+        let mut words = vec![0; WORDS];
+        let mut slot = ImageSlot::new(&mut words);
+        let written = slot.translate(request(&module), &mut workspace);
+        let mut other = vec![0; WORDS];
+        let asked = form_of(&module, caps(), port(), &mut other, &mut workspace);
+        assert_eq!(written, asked, "{seed}");
+    }
+}
+
+/// Code after a `HALT` that nothing jumps to still translates, though values
+/// from before it have no type there. (Found by the byte fuzzer.)
+#[test]
+fn a_bridged_call_in_unreachable_code_still_has_an_image() {
+    let bytes = looped(|asm| {
+        asm.op(Op::PushU8(0));
+        let past = asm.label();
+        asm.op(Op::PushTrue).jump_if_false(past);
+        asm.op(Op::Halt);
+        ops(asm, &[Op::PushU32(9), Op::PushU8(80)]);
+        ops(asm, &[call(CAP_NETWORK_TCP_OPEN), call(CAP_NETWORK_TCP_CLOSE)]);
+        asm.op(Op::PushU8(0));
+        asm.bind(past).op(Op::Drop);
+    });
+    must_agree(&bytes);
+}
+
+// ---------------------------------------------------------------------------
+// Fusion, retargeting, COUNT and the end of an image
+// ---------------------------------------------------------------------------
+
+fn count_of(words: &[u32], code: u8) -> usize {
+    operations(words).iter().filter(|(_, f)| f[0] == code).count()
+}
+
+#[test]
+fn nez_and_its_jump_fuse_and_count_two() {
+    let bytes = looped(|_| {});
+    let (_, words) = translated(&bytes);
+    assert_eq!(count_of(&words, op::NEZ), 0, "{}", listing(&words));
+    assert_eq!(count_of(&words, op::JNZ), 1);
+    must_agree(&bytes);
+    // A jump target between them forbids the fusion.
+    let bytes = looped(|asm| {
+        let middle = asm.label();
+        ops(asm, &[Op::PushTrue, Op::PushTrue]);
+        asm.jump_if_true(middle);
+        ops(asm, &[Op::Drop, Op::PushU8(1), Op::NezU32]);
+        let end = asm.label();
+        asm.bind(middle).jump_if_false(end).bind(end);
+    });
+    let (_, words) = translated(&bytes);
+    assert_eq!(count_of(&words, op::NEZ), 1, "{}", listing(&words));
+    must_agree(&bytes);
+}
+
+#[test]
+fn a_result_goes_straight_to_the_local_that_takes_it() {
+    let bytes = looped(|asm| {
+        ops(asm, &[Op::LocalGet(5), Op::PushU8(3), Op::AddU32, Op::LocalSet(0)]);
+        asm.op(Op::LocalGet(0));
+        observe_int(asm);
+        // The result reads the local it is about to replace.
+        ops(asm, &[Op::LocalGet(0), Op::LocalGet(0), Op::AddU32, Op::LocalSet(0)]);
+        asm.op(Op::LocalGet(0));
+        observe_int(asm);
+    });
+    let (_, words) = translated(&bytes);
+    for (_, [code, a, ..]) in operations(&words) {
+        if (op::BINARY_REG..op::NEZ).contains(&code) {
+            assert!(a < 8, "a result left in a stack home: {}", listing(&words));
+        }
+    }
+    must_agree(&bytes);
+}
+
+/// A call that waits is a check point: its result must be in its home if the
+/// slice ends there, so it is never retargeted.
+#[test]
+fn a_waiting_call_is_not_retargeted() {
+    let bytes = looped(|asm| {
+        ops(asm, &[Op::PushU8(0), Op::PushU32(9), Op::PushU8(80)]);
+        ops(asm, &[call(CAP_NETWORK_TCP_OPEN), Op::LocalSet(6)]);
+        ops(asm, &[Op::LocalGet(6), call(CAP_NETWORK_TCP_READ), Op::LocalSet(0)]);
+        asm.op(Op::LocalGet(0));
+        observe_int(asm);
+        ops(asm, &[Op::LocalGet(6), call(CAP_NETWORK_TCP_CLOSE)]);
+    });
+    let (_, words) = translated(&bytes);
+    for (index, [code, a, ..]) in operations(&words) {
+        if code == op::BRIDGE && words[index + 1] as u16 == CAP_NETWORK_TCP_READ {
+            assert!(a >= 8, "{}", listing(&words));
+        }
+    }
+    must_agree(&bytes);
+}
+
+/// Counts are a byte, so pending instructions flush at 255.
+#[test]
+fn every_instruction_is_counted_around_the_count_limit() {
+    for pad in 245..=265 {
+        for fused in [false, true] {
+            let bytes = module_of(0, |asm| {
+                for _ in 0..pad {
+                    asm.op(Op::Nop);
+                }
+                let next = asm.label();
+                if fused {
+                    ops(asm, &[Op::PushU8(1), Op::NezU32]);
+                    asm.jump_if_true(next);
+                } else {
+                    asm.jump(next);
+                }
+                asm.bind(next);
+                repeat(asm, 5, 2, |_| {});
+            });
+            let observed = run_stack(&parse(&bytes), Plan::budget(100_000));
+            let length = observed.reports[0].unwrap().instructions_executed;
+            assert!(length > pad);
+            let mut bench = Bench::new();
+            for budget in (pad - 3)..=length {
+                assert!(bench.compare(&bytes, Plan::budget(budget)).unwrap());
+                assert!(bench.compare(&bytes, Plan::sliced(budget, 8)).unwrap());
+            }
+        }
+    }
+}
+
+/// A join reached by a jump with instructions still uncounted.
+#[test]
+fn a_join_keeps_the_count_of_the_path_that_falls_into_it() {
+    let bytes = looped(|asm| {
+        let end = asm.label();
+        asm.op(Op::PushTrue).jump_if_false(end);
+        ops(asm, &[Op::Nop, Op::Nop, Op::Nop]);
+        asm.bind(end).op(Op::Nop);
+    });
+    must_agree(&bytes);
+}
+
+#[test]
+fn the_image_ends_with_a_halt_and_traps() {
+    for bytes in [looped(|_| {}), module_of(0, |asm| repeat(asm, 5, 2, |_| {}))] {
+        let (info, words) = translated(&bytes);
+        let used = usize::from(info.words);
+        let [code, count, ..] = words[used - 1].to_le_bytes();
+        assert_eq!((code, count), (op::HALT, 0));
+        assert!(words[used..].iter().all(|&w| w == u32::from(op::TRAP)));
+        must_agree(&bytes);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The picture stack: every shuffle over every pair of entry kinds
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Small,
+    Literal,
+    IntLocal,
+    IntHome,
+    HandleLocal,
+    HandleHome,
+}
+
+const KINDS: [Kind; 6] = [
+    Kind::Small,
+    Kind::Literal,
+    Kind::IntLocal,
+    Kind::IntHome,
+    Kind::HandleLocal,
+    Kind::HandleHome,
+];
+
+impl Kind {
+    fn is_handle(self) -> bool {
+        matches!(self, Kind::HandleLocal | Kind::HandleHome)
+    }
+
+    fn push(self, asm: &mut Assembler, pin: u8) {
+        match self {
+            Kind::Small => ops(asm, &[Op::PushU8(7)]),
+            Kind::Literal => ops(asm, &[Op::PushU32(100_000)]),
+            Kind::IntLocal => ops(asm, &[Op::LocalGet(0)]),
+            Kind::IntHome => ops(asm, &[Op::LocalGet(0), Op::PushU8(3), Op::AddU32]),
+            Kind::HandleLocal => ops(asm, &[Op::LocalGet(6)]),
+            Kind::HandleHome => open(asm, pin),
+        }
+    }
+}
+
+/// Make each value on the stack observable, the top first.
+fn drain(asm: &mut Assembler, stack: &[Kind]) {
+    for kind in stack.iter().rev() {
+        if kind.is_handle() {
+            // A level under the handle: true.
+            ops(asm, &[Op::PushTrue, call(CAP_GPIO_WRITE)]);
+        } else {
+            observe_int(asm);
+        }
+    }
+}
+
+#[test]
+fn shuffles_agree_over_every_pair_of_entry_kinds() {
+    let mut programs = 0;
+    for under in KINDS {
+        for over in KINDS {
+            for shuffle in [Op::Dup, Op::Swap, Op::Over] {
+                for follower in 0..3 {
+                    // One pin can be opened by one entry at a time.
+                    if under == Kind::HandleHome && over == Kind::HandleHome {
+                        continue;
+                    }
+                    let bytes = module_of(0, |asm| {
+                        ops(asm, &[Op::PushU8(41), Op::LocalSet(0)]);
+                        open(asm, 2);
+                        asm.op(Op::LocalSet(6));
+                        open(asm, 8);
+                        asm.op(Op::LocalSet(7));
+                        repeat(asm, 5, 1, |asm| {
+                            under.push(asm, 4);
+                            over.push(asm, 4);
+                            asm.op(shuffle);
+                            let mut stack = vec![under, over];
+                            match shuffle {
+                                Op::Dup => stack.push(over),
+                                Op::Swap => stack.swap(0, 1),
+                                _ => stack.push(under),
+                            }
+                            match follower {
+                                0 => {
+                                    ops(asm, &[Op::LocalGet(6), Op::PushFalse]);
+                                    asm.op(call(CAP_GPIO_WRITE));
+                                }
+                                1 => {
+                                    let next = asm.label();
+                                    asm.op(Op::PushTrue).jump_if_true(next);
+                                    asm.bind(next);
+                                }
+                                _ => {
+                                    // Replace the locals the picture refers to.
+                                    ops(asm, &[Op::PushU32(555_555), Op::LocalSet(0)]);
+                                    ops(asm, &[Op::LocalGet(6), Op::LocalSet(1)]);
+                                    ops(asm, &[Op::LocalGet(7), Op::LocalSet(6)]);
+                                    drain(asm, &stack);
+                                    ops(asm, &[Op::LocalGet(1), Op::LocalSet(6)]);
+                                    stack.clear();
+                                }
+                            }
+                            drain(asm, &stack);
+                        });
+                    });
+                    // The jump follower can exceed what a join record holds,
+                    // and a handle copy and its origin cannot both be on the
+                    // picture past some limits: those have no image.
+                    match Bench::new().translate(&parse(&bytes)) {
+                        Ok(_) => {
+                            must_agree(&bytes);
+                            programs += 1;
+                        }
+                        Err(reason) => panic!("{under:?} {over:?} {shuffle:?} {follower}: {reason:?}"),
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(programs, 35 * 3 * 3);
+}
+
+/// A literal copied, then the original's slot overwritten by the next value.
+#[test]
+fn a_copied_literal_survives_its_slot_being_reused() {
+    let bytes = looped(|asm| {
+        ops(asm, &[Op::PushU32(100_000), Op::Dup, Op::Swap, Op::Drop]);
+        ops(asm, &[Op::LocalGet(5), Op::PushU8(1), Op::AddU32, Op::Swap]);
+        observe_int(asm);
+        observe_int(asm);
+        ops(asm, &[Op::LocalGet(5), Op::PushU8(9), Op::AddU32, Op::PushU32(70_000)]);
+        ops(asm, &[Op::Over, Op::Swap]);
+        observe_int(asm);
+        observe_int(asm);
+        observe_int(asm);
+    });
+    must_agree(&bytes);
+}
+
+// ---------------------------------------------------------------------------
+// Handles
+// ---------------------------------------------------------------------------
+
+fn kind_of(observed: &Observed) -> Option<RuntimeErrorKind> {
+    observed.reports.last()?.err().map(|e| e.kind)
+}
+
+#[test]
+fn a_full_handle_table_is_busy_in_both() {
+    let bytes = looped(|asm| {
+        for pin in 2..7 {
+            open(asm, pin);
+            asm.op(Op::Drop);
+        }
+    });
+    assert_eq!(kind_of(&must_agree(&bytes)), Some(RuntimeErrorKind::ResourceBusy));
+}
+
+#[test]
+fn a_stale_or_wrong_kind_handle_is_not_found_in_both() {
+    // Used after close, from a local.
+    let bytes = looped(|asm| {
+        open(asm, 2);
+        ops(asm, &[Op::LocalSet(6), Op::LocalGet(6), call(CAP_GPIO_CLOSE)]);
+        ops(asm, &[Op::LocalGet(6), Op::PushTrue, call(CAP_GPIO_WRITE)]);
+    });
+    assert_eq!(kind_of(&must_agree(&bytes)), Some(RuntimeErrorKind::HandleNotFound));
+    // A UART handle written as a GPIO one.
+    let bytes = looped(|asm| {
+        ops(asm, &[Op::PushU8(1), call(CAP_UART_OPEN), Op::PushTrue]);
+        asm.op(call(CAP_GPIO_WRITE));
+    });
+    assert_eq!(kind_of(&must_agree(&bytes)), Some(RuntimeErrorKind::HandleNotFound));
+}
+
+/// After 255 reopens of one handle-table entry the generation repeats. A copy
+/// of the first handle must have been tombstoned when it was closed, or it
+/// would now name the newest one. An integer that happens to equal the
+/// handle's encoding (index 0, generation 1 is 256) must be left alone.
+#[test]
+fn closing_tombstones_the_copies_and_nothing_else() {
+    for bridged in [false, true] {
+        for stale_is_local in [false, true] {
+            let bytes = module_of(0, |asm| {
+                let open_one = |asm: &mut Assembler| {
+                    if bridged {
+                        ops(asm, &[Op::PushU8(0), Op::PushU32(9), Op::PushU8(80)]);
+                        asm.op(call(CAP_NETWORK_TCP_OPEN));
+                    } else {
+                        open(asm, 2);
+                    }
+                };
+                let close = call(if bridged {
+                    CAP_NETWORK_TCP_CLOSE
+                } else {
+                    CAP_GPIO_CLOSE
+                });
+                ops(asm, &[Op::PushU16(256), Op::LocalSet(1)]);
+                asm.op(Op::PushU16(256));
+                open_one(asm);
+                asm.op(Op::Dup);
+                if stale_is_local {
+                    asm.op(Op::LocalSet(6));
+                } else {
+                    // Keep the copy under the handle being closed.
+                    asm.op(Op::Dup).op(Op::Swap);
+                }
+                asm.op(close);
+                if !stale_is_local {
+                    asm.op(Op::LocalSet(6));
+                }
+                // The integers equal to the handle are still 256.
+                asm.op(Op::LocalGet(1));
+                observe_int(asm);
+                if stale_is_local {
+                    observe_int(asm);
+                } else {
+                    asm.op(Op::Drop);
+                    observe_int(asm);
+                }
+                repeat(asm, 5, 254, |asm| {
+                    open_one(asm);
+                    asm.op(close);
+                });
+                open_one(asm);
+                asm.op(Op::LocalSet(7));
+                if bridged {
+                    ops(asm, &[Op::LocalGet(6), Op::PushU8(1)]);
+                    asm.op(call(CAP_NETWORK_TCP_WRITE));
+                } else {
+                    ops(asm, &[Op::LocalGet(6), Op::PushTrue]);
+                    asm.op(call(CAP_GPIO_WRITE));
+                }
+            });
+            let observed = run_stack(&parse(&bytes), Plan::budget(100_000));
+            assert_eq!(
+                kind_of(&observed),
+                Some(RuntimeErrorKind::HandleNotFound),
+                "{bridged} {stale_is_local}: {:?}",
+                observed.reports
+            );
+            let mut bench = Bench::new();
+            assert_eq!(bench.compare(&bytes, Plan::budget(100_000)), Ok(true));
+            assert_eq!(bench.compare(&bytes, Plan::sliced(97, 100)), Ok(true));
+        }
+    }
+}
+
+/// The closed handle's stack copy, observed through a kept stack.
+#[test]
+fn a_kept_stack_shows_the_tombstone() {
+    for bridged in [false, true] {
+        let bytes = module_of(0, |asm| {
+            asm.op(Op::PushU16(256));
+            if bridged {
+                ops(asm, &[Op::PushU8(0), Op::PushU32(9), Op::PushU8(80)]);
+                asm.op(call(CAP_NETWORK_TCP_OPEN));
+            } else {
+                open(asm, 2);
+            }
+            asm.op(Op::Dup);
+            asm.op(call(if bridged {
+                CAP_NETWORK_TCP_CLOSE
+            } else {
+                CAP_GPIO_CLOSE
+            }));
+            repeat(asm, 5, 1, |_| {});
+        });
+        let observed = must_agree(&bytes);
+        assert_eq!(observed.reports.len(), 1);
+        let mut bench = Bench::new();
+        assert_eq!(bench.compare(&bytes, Plan::kept(1000)), Ok(true));
+    }
+}
+
+#[test]
+fn a_flagged_module_starts_with_its_handle_and_keeps_what_it_leaves() {
+    for leave in [false, true] {
+        let bytes = module_of(FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, |asm| {
+            ops(asm, &[Op::Dup, Op::PushTrue, call(CAP_GPIO_WRITE)]);
+            repeat(asm, 5, 2, |_| {});
+            if !leave {
+                asm.op(call(CAP_GPIO_CLOSE));
+            }
+        });
+        let observed = must_agree(&bytes);
+        assert_eq!(observed.stack.len(), usize::from(leave), "{observed:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Keeping, refusals, slicing
+// ---------------------------------------------------------------------------
+
+fn vm() -> Vm {
+    Runtime::new(Rec::default())
+}
+
+fn board_with<'a>(words: &'a mut [u32], bytes: &[u8]) -> FastBoard<'a> {
+    let module = parse(bytes);
+    let mut board = FastBoard::new(words);
+    board
+        .translate(request(&module), &mut Workspace::new())
+        .expect("an image");
+    board
+}
+
+#[test]
+fn a_stack_of_unknown_types_cannot_be_kept() {
+    let bytes = module_of(0, |asm| {
+        repeat(asm, 5, 2, two_types_in_local_0);
+        asm.op(Op::LocalGet(0));
+    });
+    let (info, _) = translated(&bytes);
+    assert!(!info.keepable);
+    let module = parse(&bytes);
+    let mut bench = Bench::new();
+    assert_eq!(bench.compare(&bytes, Plan::budget(1000)), Ok(true));
+    assert_eq!(bench.compare(&bytes, Plan::kept(1000)), Ok(false));
+    let mut words = vec![0; WORDS];
+    let mut board = board_with(&mut words, &bytes);
+    let refused = board.run(
+        &mut vm(),
+        &module,
+        &mut Workspace::new(),
+        Slice::instructions(10),
+        RunEnd {
+            background: false,
+            keep: true,
+        },
+    );
+    assert_eq!(refused, Err(Refusal::NotKeepable));
+}
+
+#[test]
+fn runs_that_are_not_the_fast_forms_are_refused() {
+    let bytes = looped(|_| {});
+    let module = parse(&bytes);
+    let mut workspace = Workspace::new();
+    let mut run = |board: &mut FastBoard<'_>, vm: &mut Vm, module: &Module<'_>, limit| {
+        board.run(
+            vm,
+            module,
+            &mut workspace,
+            Slice::instructions(limit),
+            RunEnd::FOREGROUND,
+        )
+    };
+    let mut words = vec![0; WORDS];
+    let mut empty = FastBoard::new(&mut words);
+    assert_eq!(run(&mut empty, &mut vm(), &module, 10), Err(Refusal::NoImage));
+
+    let mut words = vec![0; WORDS];
+    let mut board = board_with(&mut words, &bytes);
+    let widest = u32::MAX - 255 * WORDS as u32;
+    assert!(run(&mut board, &mut vm(), &module, widest).is_ok());
+    assert_eq!(
+        run(&mut board, &mut vm(), &module, widest + 1),
+        Err(Refusal::SliceLimitTooLarge)
+    );
+    // Something already on the operand stack.
+    let mut occupied = vm();
+    let code = [0x12, 1];
+    occupied
+        .run_code_slice(
+            &code,
+            &mut board_vm_runtime::RunCursor::new(),
+            10,
+            RunEnd {
+                background: false,
+                keep: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        run(&mut board, &mut occupied, &module, 10),
+        Err(Refusal::EntryStack)
+    );
+    // A flagged module with no handle to enter with.
+    let flagged = module_of(FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, |asm| {
+        repeat(asm, 5, 2, |_| {});
+    });
+    let mut words = vec![0; WORDS];
+    let mut board = board_with(&mut words, &flagged);
+    assert_eq!(
+        run(&mut board, &mut vm(), &parse(&flagged), 10),
+        Err(Refusal::EntryStack)
+    );
+    // An image made for another board.
+    let mut words = vec![0; WORDS];
+    let mut board = FastBoard::new(&mut words);
+    let mut fewer = request(&module);
+    fewer.capabilities = CapabilitySet::blink_mvp();
+    board.translate(fewer, &mut Workspace::new()).unwrap();
+    assert_eq!(
+        run(&mut board, &mut vm(), &module, 10),
+        Err(Refusal::StaleImage)
+    );
+}
+
+/// The wall-time limit is tested only after a waiting call. Whatever the
+/// clock does, the run does the same things.
+#[test]
+fn slicing_by_clock_does_not_change_what_happens() {
+    let bytes = module_of(0, |asm| {
+        open(asm, 2);
+        asm.op(Op::LocalSet(6));
+        repeat(asm, 5, 9, |asm| {
+            ops(asm, &[Op::LocalGet(6), Op::PushTrue, call(CAP_GPIO_WRITE)]);
+            ops(asm, &[Op::PushU8(5), call(CAP_TIME_SLEEP_MS)]);
+            ops(asm, &[Op::PushU8(1), call(CAP_ADC_READ)]);
+            observe_int(asm);
+        });
+    });
+    let module = parse(&bytes);
+    let reference = run_stack(&module, Plan::budget(100_000));
+    let total = reference.reports[0].unwrap();
+    for step in [1u32, 7, 1000] {
+        for wall in [0u32, 1, 3, 20, u32::MAX] {
+            for limit in [3u32, 17, 100_000] {
+                let mut words = vec![0; WORDS];
+                let mut board = board_with(&mut words, &bytes);
+                let mut vm = vm();
+                let mut workspace = Workspace::new();
+                // A clock that starts just before it wraps.
+                let mut now = u32::MAX - 10;
+                let mut clock = || {
+                    now = now.wrapping_add(step);
+                    now
+                };
+                let mut slices = 0;
+                let report = loop {
+                    let slice = Slice {
+                        limit,
+                        wall: Some((&mut clock, wall)),
+                    };
+                    let outcome = if slices == 0 {
+                        board.run(&mut vm, &module, &mut workspace, slice, RunEnd::BACKGROUND)
+                    } else {
+                        board.resume(&mut vm, &module, &mut workspace, slice, RunEnd::BACKGROUND)
+                    };
+                    let report = outcome.unwrap().unwrap();
+                    slices += 1;
+                    assert!(slices < 1000, "the run stopped advancing");
+                    if report.status == RunStatus::Halted {
+                        break report;
+                    }
+                };
+                assert_eq!(report.instructions_executed, total.instructions_executed);
+                assert_eq!(vm.hal().events, reference.events, "{step} {wall} {limit}");
+                if wall == 0 {
+                    assert!(slices > 9, "the clock never ended a slice");
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Staleness (verification 4)
+// ---------------------------------------------------------------------------
+
+fn paused_board<'a>(words: &'a mut [u32], bytes: &[u8], vm: &mut Vm) -> FastBoard<'a> {
+    let module = parse(bytes);
+    let mut board = board_with(words, bytes);
+    let report = board
+        .run(
+            vm,
+            &module,
+            &mut Workspace::new(),
+            Slice::instructions(8),
+            RunEnd::BACKGROUND,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.status, RunStatus::BudgetExceeded);
+    assert_eq!(report.open_handles, 1);
+    board
+}
+
+fn resume(board: &mut FastBoard<'_>, vm: &mut Vm, bytes: &[u8]) -> Result<(), Refusal> {
+    board
+        .resume(
+            vm,
+            &parse(bytes),
+            &mut Workspace::new(),
+            Slice::instructions(8),
+            RunEnd::BACKGROUND,
+        )
+        .map(|_| ())
+}
+
+#[test]
+fn anything_that_changes_the_cache_or_the_board_ends_the_paused_run() {
+    let bytes = module_of(0, |asm| {
+        open(asm, 2);
+        asm.op(Op::LocalSet(6));
+        repeat(asm, 5, 200, |_| {});
+    });
+    let module = parse(&bytes);
+    type Change = fn(&mut FastBoard<'_>, &Module<'_>);
+    let changes: [(&str, Change); 7] = [
+        ("retranslation", |board, module| {
+            board.translate(request(module), &mut Workspace::new()).unwrap();
+        }),
+        ("a failed translation", |board, module| {
+            let mut other = request(module);
+            other.capabilities = CapabilitySet::empty();
+            assert!(board.translate(other, &mut Workspace::new()).is_err());
+        }),
+        ("commit to the slot", |board, _| board.committed(0)),
+        ("other capabilities", |board, _| {
+            board.capabilities_are(CapabilitySet::blink_mvp());
+        }),
+        ("RESET_VM", |board, _| board.invalidate()),
+        ("another run starting", |board, module| {
+            let mut other: Vm = Runtime::new(Rec::default());
+            let _ = board.run(
+                &mut other,
+                module,
+                &mut Workspace::new(),
+                Slice::instructions(8),
+                RunEnd::FOREGROUND,
+            );
+        }),
+        ("a commit to another slot, then this one", |board, _| {
+            board.committed(1);
+            board.committed(0);
+        }),
+    ];
+    for (name, change) in changes {
+        let mut words = vec![0; WORDS];
+        let mut vm = vm();
+        let mut board = paused_board(&mut words, &bytes, &mut vm);
+        change(&mut board, &module);
+        assert_eq!(
+            resume(&mut board, &mut vm, &bytes),
+            Err(Refusal::CursorInvalidated),
+            "{name}"
+        );
+        assert!(
+            vm.hal().events.iter().any(|e| e.0 == "close"),
+            "{name}: the pin was not released"
+        );
+    }
+    // A commit to another slot leaves the image and the run alone.
+    let mut words = vec![0; WORDS];
+    let mut vm = vm();
+    let mut board = paused_board(&mut words, &bytes, &mut vm);
+    board.image();
+    let cursor = board.paused().unwrap();
+    board.committed(3);
+    board.restore_cursor(cursor);
+    assert_eq!(resume(&mut board, &mut vm, &bytes), Ok(()));
+}
+
+/// The key compares every field.
+#[test]
+fn a_cursor_with_any_other_key_is_refused() {
+    let bytes = module_of(0, |asm| {
+        open(asm, 2);
+        asm.op(Op::LocalSet(6));
+        repeat(asm, 5, 200, |_| {});
+    });
+    type Forge = fn(&mut ImageKey);
+    let forgeries: [Forge; 5] = [
+        |key| key.slot += 1,
+        |key| key.generation += 1,
+        |key| key.capabilities = CapabilitySet::blink_mvp(),
+        |key| key.max_stack += 1,
+        |key| key.epoch = next_counter(key.epoch),
+    ];
+    for forge in forgeries {
+        let mut words = vec![0; WORDS];
+        let mut vm = vm();
+        let mut board = paused_board(&mut words, &bytes, &mut vm);
+        let mut cursor: FastCursor = board.paused().unwrap();
+        forge(&mut cursor.key);
+        board.restore_cursor(cursor);
+        assert_eq!(
+            resume(&mut board, &mut vm, &bytes),
+            Err(Refusal::CursorInvalidated)
+        );
+        assert_eq!(board.paused(), None);
+    }
+}
+
+#[test]
+fn counters_skip_zero_when_they_wrap() {
+    assert_eq!(next_counter(0), 1);
+    assert_eq!(next_counter(7), 8);
+    assert_eq!(next_counter(u32::MAX), 1);
+}
+
+// ---------------------------------------------------------------------------
+// Determinism (verification 5, host)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_same_module_gives_the_same_image_or_reason() {
+    let mut dirty = Box::new(Workspace::new());
+    let mut stale = vec![u32::MAX; WORDS];
+    for seed in 0..800 {
+        let Some(bytes) = generate(seed) else {
+            continue;
+        };
+        let module = parse(&bytes);
+        let fresh = Bench::new().translate(&module);
+        // A used workspace and a cache full of the last image.
+        let mut board = FastBoard::new(&mut stale);
+        let again = board
+            .translate(request(&module), &mut dirty)
+            .map(|info| (info, board.image().words().to_vec()));
+        assert_eq!(fresh, again, "{seed}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Containment (verification 3)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_slice_ends_within_its_limit_and_the_headroom() {
+    let endless = module_of(0, |asm| {
+        let top = asm.label();
+        asm.bind(top);
+        for _ in 0..60 {
+            asm.op(Op::Nop);
+        }
+        asm.jump(top);
+    });
+    for limit in [1, 60, 61, 1000, 100_000] {
+        let mut words = vec![0; WORDS];
+        let mut board = board_with(&mut words, &endless);
+        board.step_bound = Some(u64::from(limit) + 10);
+        let report = board
+            .run(
+                &mut vm(),
+                &parse(&endless),
+                &mut Workspace::new(),
+                Slice::instructions(limit),
+                RunEnd::BACKGROUND,
+            )
+            .expect("it ends")
+            .unwrap();
+        assert_eq!(report.status, RunStatus::BudgetExceeded);
+        let done = report.instructions_executed;
+        assert!(done >= limit && done <= limit + 255 * WORDS as u32, "{done}");
+    }
+}
+
+fn an_info() -> ImageInfo {
+    translated(&looped(|_| {})).0
+}
+
+fn a_key() -> ImageKey {
+    ImageKey {
+        slot: 0,
+        generation: 1,
+        capabilities: caps(),
+        max_stack: MAX_STACK as u8,
+        epoch: 1,
+    }
+}
+
+/// Run words the check never saw. Returns the outcome and the HAL's record.
+fn run_unchecked(
+    words: &[u32],
+    module: &Module<'_>,
+    end: RunEnd,
+) -> (
+    Result<Result<board_vm_runtime::RunReport, RuntimeError>, Refusal>,
+    Vec<Event>,
+) {
+    let mut cache = vec![0; words.len()];
+    let mut board = FastBoard::new(&mut cache);
+    board.load_unchecked(words, a_key(), an_info());
+    board.step_bound = Some(20_000);
+    let mut vm = vm();
+    let mut workspace = Box::new(Workspace::new());
+    let outcome = board.run(
+        &mut vm,
+        module,
+        &mut workspace,
+        Slice::instructions(5_000),
+        end,
+    );
+    let events = std::mem::take(&mut vm.hal_mut().events);
+    (outcome, events)
+}
+
+/// Random words, weighted so that most are operations: nothing panics and
+/// nothing is read or written out of bounds (Rust's own checks would panic).
+#[test]
+fn any_words_at_all_are_memory_safe() {
+    let bytes = looped(|_| {});
+    let module = parse(&bytes);
+    let mut rng = Rng::new(7);
+    let mut outcomes = [0u32; 3];
+    for round in 0..3000 {
+        let size = 8 << (round % 5);
+        let words: Vec<u32> = (0..size)
+            .map(|_| {
+                let word = rng.next() as u32;
+                if rng.chance(85) {
+                    let code = (rng.below(53)) as u32;
+                    // Small fields more often than not.
+                    let small = if rng.chance(50) { 0x0F1F_1F00 } else { u32::MAX };
+                    (word & small & !0xFF) | code
+                } else {
+                    word
+                }
+            })
+            .collect();
+        let end = if round % 2 == 0 {
+            RunEnd::BACKGROUND
+        } else {
+            RunEnd {
+                background: false,
+                keep: true,
+            }
+        };
+        match run_unchecked(&words, &module, end).0 {
+            Err(Refusal::DidNotEnd) => outcomes[0] += 1,
+            Ok(Err(_)) => outcomes[1] += 1,
+            Ok(Ok(_)) => outcomes[2] += 1,
+            Err(refusal) => panic!("{refusal:?}"),
+        }
+    }
+    println!("did not end / fault / report: {outcomes:?}");
+    assert!(outcomes.iter().all(|&n| n > 0), "{outcomes:?}");
+}
+
+/// The wrap guard: a cache full of the largest count, and a cache with no
+/// terminator at all, both end at the last word, which is `TRAP`.
+#[test]
+fn a_cache_with_no_end_stops_at_the_guard() {
+    let bytes = looped(|_| {});
+    let module = parse(&bytes);
+    for fill in [
+        op::word(op::COUNT, 255, 0, 0),
+        op::word(op::BINARY_REG, 0, 1, 2),
+        op::word(op::JMP, 0, 0, 0),
+    ] {
+        let mut words = vec![fill; WORDS];
+        words[WORDS - 1] = u32::from(op::TRAP);
+        let (outcome, events) = run_unchecked(&words, &module, RunEnd::FOREGROUND);
+        assert!(events.is_empty());
+        let error = outcome.expect("it ends").expect_err("at the guard");
+        assert_eq!(error.kind, RuntimeErrorKind::BoardFault);
+        assert_ne!(error.ip, 0);
+    }
+}
+
+/// The capability an event needs, so containment can be judged from outside.
+fn capability_of(event: &str) -> Option<u16> {
+    Some(match event {
+        "open" => CAP_GPIO_OPEN,
+        "write" => CAP_GPIO_WRITE,
+        "read" => CAP_GPIO_READ,
+        "close" => CAP_GPIO_CLOSE,
+        "sleep" => CAP_TIME_SLEEP_MS,
+        "pwm" => CAP_PWM_WRITE,
+        "rtc.set" => CAP_RTC_SET,
+        "tcp.open" => CAP_NETWORK_TCP_OPEN,
+        "tcp.write" => CAP_NETWORK_TCP_WRITE,
+        "tcp.close" => CAP_NETWORK_TCP_CLOSE,
+        _ => return None,
+    })
+}
+
+/// A program using every shape of operation the checker has rules for.
+fn busy_program() -> Vec<u8> {
+    module_of(0, |asm| {
+        ops(asm, &[Op::PushU32(100_000), Op::LocalSet(0)]);
+        open(asm, 2);
+        asm.op(Op::LocalSet(6));
+        repeat(asm, 5, 3, |asm| {
+            ops(asm, &[Op::LocalGet(6), Op::PushTrue, call(CAP_GPIO_WRITE)]);
+            ops(asm, &[Op::LocalGet(6), call(CAP_GPIO_READ), Op::Drop]);
+            ops(asm, &[Op::PushU8(3), call(CAP_TIME_SLEEP_MS)]);
+            ops(asm, &[call(CAP_TIME_NOW_MS), Op::LocalSet(1)]);
+            ops(asm, &[Op::LocalGet(1), Op::PushU32(70_000), Op::Swap]);
+            observe_int(asm);
+            observe_int(asm);
+            ops(asm, &[Op::PushU8(0), Op::LocalGet(0), Op::PushU8(80)]);
+            asm.op(call(CAP_NETWORK_TCP_OPEN));
+            ops(asm, &[Op::Dup, Op::PushU8(1), call(CAP_NETWORK_TCP_WRITE)]);
+            asm.op(call(CAP_NETWORK_TCP_CLOSE));
+        });
+        ops(asm, &[Op::LocalGet(6), call(CAP_GPIO_CLOSE)]);
+        ops(asm, &[Op::LocalGet(1), Op::ReturnTop]);
+    })
+}
+
+fn checked(words: &[u32], bytes: &[u8]) -> Result<(), CheckError> {
+    check(
+        &parse(bytes),
+        caps(),
+        port(),
+        words,
+        &mut CheckWorkspace::new(),
+    )
+}
+
+/// Every single-field change of every word of a real image either breaks a
+/// rule and is refused, or leaves an image that is still contained: it ends,
+/// and calls only what the module calls.
+#[test]
+fn every_single_field_mutation_is_refused_or_contained() {
+    let bytes = busy_program();
+    must_agree(&bytes);
+    let module = parse(&bytes);
+    let (info, words) = translated(&bytes);
+    assert_eq!(checked(&words, &bytes), Ok(()));
+    let mut needed = [0u16; 64];
+    let count = collect_required_capabilities(&module, &mut needed).unwrap();
+    let (mut refused, mut accepted) = (0u32, 0u32);
+    for index in 0..usize::from(info.words) + 2 {
+        for field in 0..4 {
+            let original = words[index].to_le_bytes()[field];
+            for delta in [1u8, 0xFF, 2, 4, 8, 16, 32, 64, 128] {
+                let mut mutant = words.clone();
+                let mut fields = mutant[index].to_le_bytes();
+                fields[field] = original.wrapping_add(delta);
+                mutant[index] = u32::from_le_bytes(fields);
+                if checked(&mutant, &bytes).is_err() {
+                    refused += 1;
+                    continue;
+                }
+                accepted += 1;
+                let (outcome, events) = run_unchecked(&mutant, &module, RunEnd::FOREGROUND);
+                assert_ne!(outcome, Err(Refusal::DidNotEnd), "word {index}");
+                for event in events {
+                    let id = capability_of(event.0);
+                    assert!(
+                        id.is_none_or(|id| needed[..count].contains(&id)),
+                        "word {index} field {field}: {event:?}"
+                    );
+                }
+            }
+        }
+    }
+    println!("refused {refused}, accepted and contained {accepted}");
+    assert!(refused > accepted / 2 && accepted > 0);
+}
+
+/// One mutation per rule, each refused for that rule.
+#[test]
+fn each_rule_of_the_image_check_refuses_its_own_break() {
+    let bytes = busy_program();
+    let (info, words) = translated(&bytes);
+    let at = |code: u8| {
+        operations(&words)
+            .into_iter()
+            .find(|(_, f)| f[0] == code)
+            .unwrap_or_else(|| panic!("no {code} in {}", listing(&words)))
+    };
+    let patch = |index: usize, word: u32| {
+        let mut mutant = words.clone();
+        mutant[index] = word;
+        checked(&mutant, &bytes)
+    };
+    let fields = |f: [u8; 4]| u32::from_le_bytes(f);
+    let used = usize::from(info.words);
+
+    let (mov, [_, _, b, _]) = at(op::MOV);
+    assert_eq!(patch(mov, op::word(53, 0, 0, 0)), Err(CheckError::OpCode));
+    assert_eq!(patch(mov, u32::from(op::TRAP)), Err(CheckError::OpCode));
+    assert_eq!(patch(mov, op::word(op::MOV, 0, b, 1)), Err(CheckError::Field));
+    assert_eq!(patch(mov, op::word(op::MOV, 63, b, 0)), Err(CheckError::Slot));
+    let constant = port().constant_base();
+    assert_eq!(
+        patch(mov, op::word(op::MOV, constant, b, 0)),
+        Err(CheckError::ConstantWrite)
+    );
+    assert_eq!(
+        patch(mov, op::word(op::MOV, port().temporary(), b, 0)),
+        Err(CheckError::Temporary)
+    );
+    let (write, [code, a, b, _]) = at(op::GPIO_WRITE);
+    assert_eq!(
+        patch(write, fields([code, a, b, 0])),
+        Err(CheckError::ZeroCount)
+    );
+    let (jump, [code, a, b, c]) = at(op::JNZ);
+    assert_eq!(
+        patch(jump, fields([code, a, 0, c])),
+        Err(CheckError::ZeroCount)
+    );
+    assert_eq!(
+        patch(jump, fields([code, a, b, 127])),
+        Err(CheckError::JumpTarget)
+    );
+    assert_eq!(
+        patch(jump, fields([code, a, b.wrapping_add(1), c])),
+        Err(CheckError::CountSum)
+    );
+    let (bridge, [code, a, b, c]) = at(op::BRIDGE);
+    assert_eq!(
+        patch(bridge, fields([code, a, b ^ op::BRIDGE_HAS_RESULT, c])),
+        Err(CheckError::Field)
+    );
+    let header = words[bridge + 1];
+    let other = (header & 0xFFFF_0000) | u32::from(CAP_WATCHDOG_KICK);
+    assert_eq!(patch(bridge + 1, other), Err(CheckError::Call));
+    assert_eq!(patch(bridge + 1, header + 0x0001_0000), Err(CheckError::Call));
+    assert_eq!(
+        patch(bridge + 2, u32::from(op::TAG_BYTES)),
+        Err(CheckError::Field)
+    );
+    let (close, _) = at(op::GPIO_CLOSE);
+    assert_eq!(patch(close + 1, 1 << MAX_STACK), Err(CheckError::Slot));
+    let (ret, _) = at(op::RETURN);
+    assert_eq!(patch(ret + 1, 7), Err(CheckError::Field));
+    assert_eq!(
+        patch(used + 3, op::word(op::HALT, 1, 0, 0)),
+        Err(CheckError::Ending)
+    );
+
+    // A shape no cache has, and a capability set that lacks a call.
+    assert_eq!(checked(&words[..100], &bytes), Err(CheckError::Shape));
+    assert_eq!(
+        check(
+            &parse(&bytes),
+            CapabilitySet::blink_mvp(),
+            port(),
+            &words,
+            &mut CheckWorkspace::default(),
+        ),
+        Err(CheckError::Call)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// A raw-byte fuzzer
+// ---------------------------------------------------------------------------
+
+/// Modules nobody wrote on purpose: valid programs with bytes changed, and
+/// plain noise. Whatever `validate` accepts and gets an image must agree.
+#[test]
+fn mutated_and_random_bytecode_agrees() {
+    let mut rng = Rng::new(99);
+    let mut bench = Bench::new();
+    let (mut valid, mut fast) = (0u32, 0u32);
+    let seeds: Vec<Vec<u8>> = (0..400).filter_map(generate).collect();
+    for round in 0..120_000u32 {
+        let bytes = if round % 4 == 0 {
+            let len = 2 + rng.below(20) as usize;
+            let mut code: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
+            // End with a backward jump so it has a loop.
+            code.extend_from_slice(&[0x10, 0x32, (-(len as i8) - 3) as u8]);
+            wrap(MAX_STACK as u8, 0, &code, POOL)
+        } else {
+            let mut bytes = seeds[rng.below(seeds.len() as u64) as usize].clone();
+            for _ in 0..1 + rng.below(3) {
+                let at = 6 + rng.below(bytes.len() as u64 - 8) as usize;
+                bytes[at] = match rng.below(3) {
+                    0 => rng.next() as u8,
+                    1 => bytes[at].wrapping_add(1),
+                    _ => bytes[6 + rng.below(bytes.len() as u64 - 8) as usize],
+                };
+            }
+            bytes
+        };
+        let Some(bytes) = fast_common::checked(bytes) else {
+            continue;
+        };
+        valid += 1;
+        // A mutated loop may never end: a budget keeps both finite.
+        let budget = 1 + rng.below(3000) as u32;
+        let mut plan = Plan::budget(budget);
+        if rng.chance(30) {
+            plan = Plan::sliced(budget % 50 + 1, 20);
+        }
+        if rng.chance(20) {
+            plan.fail_at = Some((rng.below(6) as u32, ERRORS[rng.below(4) as usize]));
+        }
+        match bench.compare(&bytes, plan) {
+            Ok(ran) => fast += u32::from(ran),
+            Err(reason) => assert_ne!(reason, NoImage::ImageCheckFailed, "{bytes:02X?}"),
+        }
+    }
+    println!("valid {valid}, ran fast {fast}");
+    assert!(valid > 2_000 && fast > 500, "valid {valid}, fast {fast}");
+}
