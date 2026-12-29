@@ -99,7 +99,10 @@ call that may have waited returns (BVM03, "Instruction Budget"), and the
 device gives every background slice a budget of 1, so a slice runs from the
 program's cursor to the first backward jump it takes, the first waiting call
 that returns (`time.sleep_ms` in the fixture), or the program's end. A slice
-therefore sleeps at most once, and `STOP` is served between any two sleeps. A background `RUN` runs one such slice immediately,
+therefore sleeps at most once, and `STOP` is served between any two sleeps.
+One call sleeps at most 65.535 seconds, the retrying DNS calls included, and
+otherwise waits only as long as the board's HAL does (BVM03, "The wall-time
+bound"); the virtual board's HAL never blocks. A background `RUN` runs one such slice immediately,
 whatever budget it requests (a requested zero included), and each eligible
 poll schedules at most one more, whatever budget is configured. The
 configured scheduled budget must still be positive and at most 100,000, and

@@ -325,6 +325,22 @@ IPv4 operands, applies the bounded retry/backoff loop to each resolver, falls
 through only after transient primary transport failures, and still returns raw
 DNS response bytes for `network.dns.response_ipv4`.
 
+Both are the only capabilities that loop and sleep inside one call, so both
+are bounded by their arguments before anything is opened ("Instruction
+Budget", "The wall-time bound"). With `exchanges = attempts * resolvers`
+(one resolver, or two with fallback):
+
+| Refused with `InvalidBytecode`, no socket opened, nothing slept, when |
+| --- |
+| `attempts = 0` |
+| `exchanges > 8` (`MAX_DNS_EXCHANGES_PER_CALL`) |
+| `(exchanges - 1) * backoff_ms > 65,535` (`MAX_CALL_SLEEP_MS`) |
+
+The sleeps counted are the most the call could make (one between any two
+exchanges, including the one between the primary and the fallback
+resolver), so the answer depends only on the arguments. For the fallback
+capability the whole call is counted, not each resolver's share.
+
 `HandleToken` is private to the board adapter. The portable VM only sees compact
 `Handle` ids.
 
@@ -641,12 +657,61 @@ reached by the first instruction, so the slice makes at most one waiting
 call in all.
 
 So the time a budget-1 slice takes is at most the time of `L` instructions
-of pure dispatch plus the longest single capability call. The longest
-`time.sleep_ms` is 65.535 seconds (its argument is a `u16`); the other calls
-are bounded by the board's HAL, which owns their timeouts. The runtime
-cannot shorten a single call: a program that sleeps 65 seconds in one call
-keeps the board for 65 seconds, and a host that needs a shorter answer time
-must refuse such programs at admission or bound the sleep in the HAL.
+of pure dispatch plus the longest single capability call. What one call can
+take is the second half of the bound, and it has two parts.
+
+**What the runtime bounds: sleeping.** No capability call sleeps for more
+than 65.535 seconds in total (`MAX_CALL_SLEEP_MS`). `time.sleep_ms` takes a
+`u16`. The two DNS capabilities that retry are the only other calls that
+sleep, and the only calls that loop on arguments from the program; they are
+refused before they start unless their total backoff fits the same 65.535
+seconds and they make at most 8 exchanges (see "Runtime Core"). Before that
+rule one call could ask for 255 attempts 65.535 seconds apart: 4.6 hours,
+9.3 with a fallback resolver, on any network where the resolver does not
+answer.
+
+**What the board bounds: everything else.** Every other capability is
+exactly one call into the board's HAL, with no loop, no sleep and no timeout
+argument from the program. How long that one HAL call may block is the
+board's to decide and to state. The runtime's audit of its own dispatcher:
+
+| Capability | HAL calls per capability call | What the HAL may wait for |
+| --- | --- | --- |
+| `gpio.*`, `time.now_ms` | 1 | nothing: registers (not check points) |
+| `time.sleep_ms` | 1 | the sleep: at most 65.535 s |
+| `pwm.write`, `adc.read`, `dac.write_u12`, `led_matrix.frame` | 1 | a conversion or a register write |
+| `i2c.open`, `spi.open`, `uart.open`, `can.open` | 1 | bus setup |
+| `i2c.write_u8`, `i2c.write`, `i2c.read_u8`, `i2c.read`, `i2c.transfer` | 1, at most 32 bytes each way | the bus: clock stretching, a missing device's timeout |
+| `spi.transfer` | 1, at most 32 bytes each way | the transfer (clocked by the board) |
+| `uart.write`, `uart.read`, `can.write`, `can.read` | 1, one byte | a byte arriving, or room to send one |
+| `rtc.now`, `rtc.set`, `watchdog.configure`, `watchdog.kick` | 1 | a register (the watchdog's `timeout_ms` configures hardware; nothing waits for it) |
+| `storage.write`, `storage.read`, `storage.size` | 1, at most 32 bytes | a flash page erase and write |
+| `network.tcp.open`, `network.udp.open` | 1 | a connect |
+| `network.tcp.write`, `network.tcp.read`, `network.udp.write`, `network.udp.read` | 1, one byte | the socket |
+| `network.udp.write_bytes`, `network.udp.read_bytes` | 1, at most 32 bytes | the socket |
+| `network.tcp.connected`, `network.tcp.available`, `network.udp.available`, `network.wifi.status` | 1 | a status query |
+| `network.tcp.close`, `network.udp.close`, `network.wifi.disconnect` | 1 | a close |
+| `network.wifi.associate` | 1 | joining a network |
+| `network.dns.resolve`, `network.dns.set_server` | 1 | the board's own resolver |
+| `network.dns.query`, `network.dns.response_ipv4` | 0 | nothing: they encode and parse in the runtime |
+| `network.dns.exchange_udp` | 4 (open, write, read, close) | one connect, one read |
+| `network.dns.exchange_udp_retry`, `..._fallback` | at most 32 (8 exchanges of 4) and 7 sleeps | 8 reads, plus at most 65.535 s of backoff |
+
+So, with `T` the longest any single HAL call of a board may block:
+
+```text
+one capability call  <=  65.535 s  +  32 * T
+one budget-1 slice   <=  L instructions of dispatch  +  65.535 s  +  32 * T
+```
+
+`T` is not the runtime's to promise: `BoardHal` has no timeout parameter,
+and a HAL that blocks for ever in a read makes every bound here infinite. A
+board port states its `T` (its longest I2C, UART, socket, connect, Wi-Fi
+join and flash wait); a HAL without one must be given one before the board
+is used where it has to answer its host. The runtime cannot shorten a
+single call: a program that sleeps 65 seconds in one call keeps the board
+for 65 seconds, and a host that needs a shorter answer time must refuse
+such programs at admission or bound the sleep in the HAL.
 
 Consequences a caller can rely on:
 
@@ -915,7 +980,15 @@ The package-level validation record includes these concrete domains:
   capabilities that return at once, written out by number from this
   specification, is compared with the runtime's on every call; a unit test
   compares the two tables over all 65,536 capability ids. A straight line
-  of forty 65.5-second sleeps must yield after each sleep on a budget of 1. A last generator feeds
+  of forty 65.5-second sleeps must yield after each sleep on a budget of 1.
+  The rule that bounds a retrying DNS call is compared with the same rule
+  in 64-bit arithmetic for every argument (256 attempt counts, one and two
+  resolvers, 65,536 backoffs); through the interpreter, on a network where
+  no read succeeds, a call exactly at each cap uses every attempt and sleeps
+  at most 65,535 ms, and a call one over is refused with no board event at
+  all. Negative controls: without the sleep cap, or without the exchange
+  cap, three tests fail; with the fallback call checking each resolver's
+  share instead of the whole call, two fail. A last generator feeds
   random bytes (not valid programs) and requires no panic, the bound, and
   the same stopping points when the run is repeated. These are seeded pseudo-random tests, repeatable from the
   seed; they are not coverage-guided fuzzing.
@@ -1016,9 +1089,9 @@ The package-level validation record includes these concrete domains:
 
   | | default | `meter-in-memory` |
   | --- | --- | --- |
-  | lines executed by at least one test | 4,161 of 4,185 (99.43%) | 4,164 of 4,185 (99.50%) |
-  | of which production code, before the test module | 1,712 of 1,729 (99.02%) | 1,715 of 1,729 (99.19%) |
-  | `llvm-cov`'s summary figure | 3,977 of 4,185 (95.03%) | 3,980 of 4,185 (95.10%) |
+  | lines executed by at least one test | 4,296 of 4,320 (99.44%) | 4,299 of 4,320 (99.51%) |
+  | of which production code, before the test module | 1,728 of 1,744 (99.08%) | 1,731 of 1,744 (99.25%) |
+  | `llvm-cov`'s summary figure | 4,112 of 4,320 (95.19%) | 4,115 of 4,320 (95.25%) |
 
   The summary figure is lower for a reason that has nothing to do with what
   the tests run. `Runtime<H, STACK, HANDLES>` is generic, the tests use 26
