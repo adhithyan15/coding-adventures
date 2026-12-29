@@ -174,6 +174,16 @@ into the image: on the ESP32 (32 KB two-way cache, 32-byte lines) identical
 interpreter code measured 2,485 and 3,052 cycles per `toggle` write in two
 images. The feature is off by default.
 
+**Forced inlining is for release builds only.** The decoder, the value-slot
+and stack helpers and the signature lookups are
+`cfg_attr(not(debug_assertions), inline(always))`. `inline(always)` is obeyed
+even without optimisation, where it copies a function into every caller and
+shares nothing back: on the Uno R4 it grew the debug
+`uno-r4-wifi-uart-server` from 170,584 to 250,724 bytes of flash in one commit,
+past the sketch's 245,760. Release images are byte for byte what they were. A
+new forced inline takes the same condition, and a change to inlining is
+checked with a debug firmware link as well as a release measurement.
+
 The cargo feature `meter-in-memory`, also off by default and also chosen by a
 board crate, changes how the budget meter is compiled and nothing a program
 or a caller can observe. It exists because the same source measured in

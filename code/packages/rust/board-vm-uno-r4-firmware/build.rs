@@ -3,6 +3,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+// `HOST_BINS` is for the test that checks the lists.
+#[allow(dead_code)]
+#[path = "build_support/firmware_bins.rs"]
+mod firmware_bins;
+use firmware_bins::FIRMWARE_BINS;
+
 #[allow(dead_code)]
 mod arduino_usb_link {
     include!("src/arduino_usb_link.rs");
@@ -22,14 +28,6 @@ const UNO_R4_RAM_ORIGIN: u32 = 0x2000_0000;
 const UNO_R4_RAM_BYTES: u32 = 0x8000;
 const ARDUINO_ARM_GCC_VERSION: &str = "7-2017q4";
 const ARDUINO_USB_ARCHIVE: &str = "board_vm_uno_r4_arduino_usb";
-const FIRMWARE_BINS: [&str; 6] = [
-    "uno-r4-vm-blink-smoke",
-    "uno-r4-wifi-raw-blink-probe",
-    "uno-r4-wifi-stream-handshake-probe",
-    "uno-r4-wifi-stream-session-probe",
-    "uno-r4-wifi-uart-server",
-    "uno-r4-wifi-serialusb-server",
-];
 
 fn main() {
     emit_rerun_hints();

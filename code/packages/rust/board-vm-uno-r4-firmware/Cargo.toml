@@ -24,6 +24,13 @@ panic-halt = "0.2"
 [target.'cfg(not(target_arch = "arm"))'.dependencies]
 board-vm-serial = { path = "../board-vm-serial" }
 
+# The LED backend's type, built on the host by its own test only: its
+# `CAPS_REPORT` bytes are pinned from the real type. No test calls a method
+# that reaches a register.
+[target.'cfg(not(target_arch = "arm"))'.dev-dependencies]
+arduino-uno-r4-hal = "0.1.0"
+embedded-hal = "1.0"
+
 [dev-dependencies]
 board-vm-eject = { path = "../board-vm-eject" }
 board-vm-host = { path = "../board-vm-host" }

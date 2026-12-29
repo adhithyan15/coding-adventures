@@ -121,25 +121,25 @@ impl TypeSet {
 }
 
 /// The four GPIO modes are 0 to 3: input, output, pull-up, pull-down.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub const fn gpio_mode_is_valid(mode: u32) -> bool {
     mode <= 3
 }
 
 /// A read may ask for no more than a byte buffer holds. Zero is allowed.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub const fn read_length_fits(len: u32) -> bool {
     len as usize <= MAX_BYTE_BUFFER_LEN
 }
 
 /// A DNS response must be asked for with a length, and one that fits.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub const fn dns_response_length_fits(len: u32) -> bool {
     len != 0 && read_length_fits(len)
 }
 
 /// Whether a board whose pins are numbered below `pin_count` has `pin`.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub const fn pin_exists(pin: u32, pin_count: u16) -> bool {
     pin < pin_count as u32
 }
