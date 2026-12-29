@@ -614,6 +614,8 @@ def _job(job_id: str, raw: object, notes: list[str], inherited: bool) -> Job:
     steps = mapping.get("steps") or []
     if not isinstance(steps, list) or len(steps) > MAX_STEPS:
         raise WorkflowError(f"{job_id}: `steps` must be a list of bounded length")
+    if not steps:
+        notes.append(f"{job_id}: a job without steps is not modelled")
     needs = _strings(mapping.get("needs"), f"{job_id} `needs`")
     if len(needs) > MAX_JOBS:
         raise WorkflowError(f"{job_id}: too many `needs`")
@@ -770,11 +772,11 @@ def _checked_elsewhere(path: tuple) -> bool:
     )
 
 
-def _case_variants(jobs: tuple[Job, ...]) -> list[str]:
-    """Artifact names in one run that differ only in the case of letters.
+def _artifact_name_hazards(jobs: tuple[Job, ...]) -> list[str]:
+    """Artifact names the service might not keep apart as the model does.
 
-    The model keeps them apart; the artifact service may not, so nothing can
-    be said about what such a download receives.
+    Names that differ only in case, and any name outside ASCII: how the
+    service compares a dotless i or a full-width letter is not documented.
     """
     spellings: dict[str, set[str]] = {}
     for job in jobs:
@@ -782,11 +784,12 @@ def _case_variants(jobs: tuple[Job, ...]) -> list[str]:
             if step.kind in ("upload", "download"):
                 name = step.input("name", "artifact")
                 spellings.setdefault(name.casefold(), set()).add(name)
+    every = sorted(name for found in spellings.values() for name in found)
     return [
         f"artifact names differ only in case: {sorted(found)}"
         for found in spellings.values()
         if len(found) > 1
-    ]
+    ] + [f"artifact name {name!a} is not ASCII" for name in every if not name.isascii()]
 
 
 Shapes = Callable[[Mapping, "Workflow"], list[str]]
@@ -804,7 +807,7 @@ def load_workflow(text: str, shapes: Shapes | None = job_shape_problems) -> Work
     try:
         document = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 - safe subclass
         workflow = _build(document)
-        notes = _case_variants(workflow.jobs)
+        notes = _artifact_name_hazards(workflow.jobs)
         if any(character in text for character in _FOREIGN_BREAKS):
             notes.append("a line break that YAML 1.2 does not have")
         strings = list(_scalars(document))

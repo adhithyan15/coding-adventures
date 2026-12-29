@@ -260,7 +260,9 @@ def _loose_actions(raw: Mapping) -> list[str]:
     tags = {BUILD_USES["checkout"][0], BUILD_USES["node"][0]}
     return [
         uses
-        for uses in (str(step["uses"]) for step in raw["steps"] if "uses" in step)
+        for uses in (
+            str(step["uses"]) for step in raw.get("steps") or [] if "uses" in step
+        )
         if uses not in tags and not _COMMIT_PINNED.fullmatch(uses)
     ]
 

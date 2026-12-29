@@ -202,7 +202,9 @@ job needs. Every other job may run what the rest of the model understands,
 with no write permission and its actions pinned as above. That does not show
 it cannot affect the publication: `permissions:` does not govern the runner's
 artifact and cache tokens (see "What a proof still assumes"). Two artifact
-names in one workflow that differ only in case are UNRESOLVED. The workflow has no keys but
+names in one workflow that differ only in case are UNRESOLVED, as is any
+artifact name outside ASCII (how the service compares such names is not
+documented) and any job without steps. The workflow has no keys but
 `name`, `on`, `permissions`, `concurrency` and `jobs`, so no `env`, `defaults`
 or `run-name`.
 

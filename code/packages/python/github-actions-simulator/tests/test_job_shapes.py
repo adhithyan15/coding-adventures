@@ -630,3 +630,29 @@ def test_another_job_may_not_use_a_movable_action(uses):
 )
 def test_another_job_may_use_a_pinned_action_or_the_two_tags(uses):
     assert load_workflow(text_of(side_job({"uses": uses}))).unresolved == ()
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        {"uses": "o/r/.github/workflows/x.yml@" + "a" * 40},
+        {"runs-on": "ubuntu-latest", "steps": None},
+        {"runs-on": "ubuntu-latest", "steps": []},
+        {"runs-on": "ubuntu-latest"},
+    ],
+    ids=["reusable-workflow", "steps-null", "steps-empty", "no-steps"],
+)
+def test_a_job_without_steps_loads_and_is_unresolved(job):
+    text = text_of(lambda d, b, p: d["jobs"].update(other=job))
+    both_ways(text, "a job without steps")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["s\u0131te", "S\u0130TE", "\uff53ite", "\u017fite", "caf\u00e9"],
+    ids=ascii,
+)
+@pytest.mark.parametrize("kind", ["upload", "download"])
+def test_an_artifact_name_outside_ascii_is_unresolved(kind, name):
+    other = {"uses": SHA[kind], "with": {"name": name, "path": "x"}}
+    both_ways(text_of(side_job(other)), "is not ASCII")
