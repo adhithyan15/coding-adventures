@@ -99,7 +99,8 @@ impl SharedSim {
     /// lock is cleared here and only here: the old board is thrown away first.
     pub fn open(&self, endpoint: &str) -> Result<(), String> {
         let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        *slot = None;
+        // Inside the net: dropping a board is board code too.
+        contain_panic(|| *slot = None)?;
         self.0.clear_poison();
         *slot = Some(contain_panic(|| SimSession::open(endpoint))??);
         Ok(())
@@ -113,7 +114,9 @@ impl SharedSim {
         let mut slot = self.0.lock().map_err(|_| CLOSED.to_owned())?;
         let board = slot.as_mut().ok_or_else(|| CLOSED.to_owned())?;
         contain_panic(|| work(board)).unwrap_or_else(|panic| {
-            *slot = None;
+            // Dropping a half-changed board may panic as well; what is
+            // reported is the first panic.
+            let _ = contain_panic(|| *slot = None);
             Err(panic)
         })
     }
