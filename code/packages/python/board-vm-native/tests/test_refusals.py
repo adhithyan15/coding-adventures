@@ -210,6 +210,25 @@ def test_smoke_over_serial_fails_when_the_board_does_not_answer():
     check(ports.boards[0].closed)
 
 
+def test_an_error_with_request_id_0_is_the_answer_and_another_id_is_not():
+    # A board that could not read the request cannot name it.
+    session = Session(transport=AnsweringBoard({0: lambda _id: error(0)}))
+    with raises(BoardError, match="refused"):
+        session.hello()
+    session = Session(transport=AnsweringBoard({0: lambda _id: error(6)}))
+    with raises(ProtocolError, match="is for request 6"):
+        session.hello()
+
+
+def test_the_request_id_wraps_past_zero():
+    # After 65535 comes 1: the id checked is the one in the frame.
+    board = AnsweringBoard()
+    session = Session(transport=board, next_request_id=0xFFFF)
+    session.hello()
+    session.hello()
+    check([parse(wire)[1] for wire in board.frames] == [0xFFFF, 1])
+
+
 class EchoingLine:
     """A shorted TX and RX: every byte sent comes straight back."""
 

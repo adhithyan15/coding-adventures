@@ -1477,6 +1477,7 @@ class Session:
     def _call_native(self, func: Any, *args: Any) -> bytes:
         result = func(self.next_request_id, *args)
         self.next_request_id = int(result["next_request_id"])
+        self._sent_request_id = int(result["request_id"])
         return bytes(result["frame"])
 
     def _dispatch(self, command: str, frame: bytes) -> ProtocolResult:
@@ -1491,8 +1492,8 @@ class Session:
                 "transport= (for a serial port, SerialTransport), or use FrameBuilder "
                 "to build frames"
             )
-        # ``_call_native`` has just moved past this frame's id; ids skip 0.
-        request_id = self.next_request_id - 1 or 0xFFFF
+        # Said by the native call that built ``frame``, just before this.
+        request_id = self._sent_request_id
         response = None
         decoded = None
         try:

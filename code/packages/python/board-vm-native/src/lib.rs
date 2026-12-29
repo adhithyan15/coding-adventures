@@ -30,7 +30,7 @@ use board_vm_language_core::{
     host_endpoint_transport_name, known_targets, network_protocol_name, onboard_led_kind,
     parse_bluetooth_endpoint as core_parse_bluetooth_endpoint, pico_uf2_upload_options_for_target,
     program_format_name, raw_module_len, run_status_name, wireless_transport_name,
-    BoardVmLanguageSession, DecodedLanguageResponse, DecodedLanguageResponseBody,
+    BoardVmLanguageSession, BuiltWireFrame, DecodedLanguageResponse, DecodedLanguageResponseBody,
     LanguageBluetoothBackendOpenPlan, LanguageBluetoothDiscoveredDevice, LanguageBluetoothEndpoint,
     LanguageBluetoothEndpointCandidate, LanguageConnectionOption, LanguageCoreError,
     LanguageDigitalPin, LanguageEspUploadOptions, LanguageHostDevice, LanguageI2cBus,
@@ -68,7 +68,7 @@ unsafe extern "C" fn py_hello_wire(_module: PyObjectPtr, args: PyObjectPtr) -> P
     with_session(next_request_id, |session| {
         let mut wire = vec![0; host_name.len().saturating_add(64).max(128)];
         let written = build_hello_wire_frame(session, &host_name, host_nonce, &mut wire)?;
-        Ok(wire_result(&wire, written.len, session))
+        Ok(wire_result(&wire, written, session))
     })
 }
 
@@ -81,7 +81,7 @@ unsafe extern "C" fn py_caps_query_wire(_module: PyObjectPtr, args: PyObjectPtr)
     with_session(next_request_id, |session| {
         let mut wire = [0u8; 64];
         let written = build_caps_query_wire_frame(session, &mut wire)?;
-        Ok(wire_result(&wire, written.len, session))
+        Ok(wire_result(&wire, written, session))
     })
 }
 
@@ -300,7 +300,7 @@ unsafe extern "C" fn py_program_begin_wire(_module: PyObjectPtr, args: PyObjectP
     with_session(next_request_id, |session| {
         let mut wire = [0u8; 96];
         let written = build_program_begin_wire_frame(session, program_id, &module, &mut wire)?;
-        Ok(wire_result(&wire, written.len, session))
+        Ok(wire_result(&wire, written, session))
     })
 }
 
@@ -326,7 +326,7 @@ unsafe extern "C" fn py_program_chunk_wire(_module: PyObjectPtr, args: PyObjectP
         let mut wire = vec![0; chunk.len().saturating_add(64).max(128)];
         let written =
             build_program_chunk_wire_frame(session, program_id, offset, &chunk, &mut wire)?;
-        Ok(wire_result(&wire, written.len, session))
+        Ok(wire_result(&wire, written, session))
     })
 }
 
@@ -343,7 +343,7 @@ unsafe extern "C" fn py_program_end_wire(_module: PyObjectPtr, args: PyObjectPtr
     with_session(next_request_id, |session| {
         let mut wire = [0u8; 64];
         let written = build_program_end_wire_frame(session, program_id, &mut wire)?;
-        Ok(wire_result(&wire, written.len, session))
+        Ok(wire_result(&wire, written, session))
     })
 }
 
@@ -369,7 +369,7 @@ unsafe extern "C" fn py_store_program_wire(_module: PyObjectPtr, args: PyObjectP
         let mut wire = [0u8; 64];
         let written =
             build_store_program_wire_frame(session, program_id, slot, boot_policy, &mut wire)?;
-        Ok(wire_result(&wire, written.len, session))
+        Ok(wire_result(&wire, written, session))
     })
 }
 
@@ -394,7 +394,7 @@ unsafe extern "C" fn py_run_background_wire(
         let mut wire = [0u8; 96];
         let written =
             build_run_background_wire_frame(session, program_id, instruction_budget, &mut wire)?;
-        Ok(wire_result(&wire, written.len, session))
+        Ok(wire_result(&wire, written, session))
     })
 }
 
@@ -430,7 +430,7 @@ unsafe extern "C" fn py_run_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyO
             time_budget_ms,
             &mut wire,
         )?;
-        Ok(wire_result(&wire, written.len, session))
+        Ok(wire_result(&wire, written, session))
     })
 }
 
@@ -443,7 +443,7 @@ unsafe extern "C" fn py_stop_wire(_module: PyObjectPtr, args: PyObjectPtr) -> Py
     with_session(next_request_id, |session| {
         let mut wire = [0u8; 64];
         let written = build_stop_wire_frame(session, &mut wire)?;
-        Ok(wire_result(&wire, written.len, session))
+        Ok(wire_result(&wire, written, session))
     })
 }
 
@@ -663,9 +663,15 @@ fn with_session(
     }
 }
 
-unsafe fn wire_result(buffer: &[u8], len: usize, session: &BoardVmLanguageSession) -> PyObjectPtr {
+unsafe fn wire_result(
+    buffer: &[u8],
+    written: BuiltWireFrame,
+    session: &BoardVmLanguageSession,
+) -> PyObjectPtr {
     let result = PyDict_New();
-    dict_set(result, "frame", bytes_to_py(&buffer[..len]));
+    dict_set(result, "frame", bytes_to_py(&buffer[..written.len]));
+    // The id the frame carries, which its reply must repeat.
+    dict_set(result, "request_id", usize_to_py(written.request_id as usize));
     dict_set(
         result,
         "next_request_id",
