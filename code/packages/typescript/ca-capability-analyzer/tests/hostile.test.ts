@@ -117,11 +117,7 @@ describe("Hostile Input & Edge Case Hardening", () => {
         manifestPath,
         JSON.stringify({
           package: "test-pkg",
-          capabilities: [
-            "fs:read",
-            { category: { evil: true }, action: "read" },
-            { category: "net", action: "connect" },
-          ],
+          capabilities: ["fs:read", { category: "net", action: "connect" }],
           banned_construct_exceptions: [
             { construct: "CWE-94", language: "ts", justification: "test" },
           ],
@@ -155,7 +151,7 @@ describe("Hostile Input & Edge Case Hardening", () => {
         JSON.stringify({ capabilities: [""] }),
         "utf-8"
       );
-      expect(loadManifest(tmpDir).declaredCapabilities.size).toBe(0);
+      expect(() => loadManifest(tmpDir)).toThrow();
 
       fs.writeFileSync(
         manifestPath,

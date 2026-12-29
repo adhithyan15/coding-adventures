@@ -6,6 +6,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { CapabilityManifest, BannedConstructException } from "./types.js";
 import { CAPABILITY_RULES } from "./rules.js";
+import {
+  WEB_STORAGE_PREFIX,
+  isDeviceCategory,
+  isValidPair,
+  isValidTarget,
+} from "./taxonomy.js";
 
 export const MAX_MANIFEST_BYTES = 1024 * 1024;
 export const MAX_MANIFEST_ITEMS = 4096;
@@ -73,9 +79,10 @@ export function loadManifest(packageDir: string): ParsedManifest {
     }
     // Legacy string array format: ["fs:read", "net:socket"]
     for (const item of json) {
-      if (typeof item === "string") {
-        normalizeAndAddCapability(item, declared);
+      if (typeof item !== "string") {
+        throw new Error("Legacy capability list entries must be strings");
       }
+      addStringCapability(item, declared);
     }
     return {
       manifestPath,
@@ -85,35 +92,20 @@ export function loadManifest(packageDir: string): ParsedManifest {
   }
 
   const record = json as Record<string, unknown>;
-  if (Array.isArray(record.capabilities)) {
+  // Fail closed: one entry outside the taxonomy rejects the whole manifest,
+  // so a declaration is never silently dropped or weakened.
+  if (record.capabilities !== undefined) {
+    if (!Array.isArray(record.capabilities)) {
+      throw new Error("Manifest capabilities must be an array");
+    }
     if (record.capabilities.length > MAX_MANIFEST_ITEMS) {
       throw new Error(`Manifest capabilities list exceeds ${MAX_MANIFEST_ITEMS} entries`);
     }
     for (const cap of record.capabilities) {
       if (typeof cap === "string") {
-        normalizeAndAddCapability(cap, declared);
-      } else if (typeof cap === "object" && cap !== null) {
-        const capObj = cap as Record<string, unknown>;
-        if (typeof capObj.category === "string" && typeof capObj.action === "string") {
-          if (
-            capObj.category.length > MAX_CAP_TOKEN_LEN ||
-            capObj.action.length > MAX_CAP_TOKEN_LEN
-          ) {
-            throw new Error("Capability category/action exceeds maximum token length");
-          }
-          const cat = capObj.category.trim();
-          const act = capObj.action.trim();
-          if (cat.length > 0 && act.length > 0) {
-            const pair = `${cat}:${act}`;
-            declared.add(pair);
-            // Also map to shorthand if applicable
-            for (const [shorthand, rule] of Object.entries(CAPABILITY_RULES)) {
-              if (rule.category === cat && rule.action === act) {
-                declared.add(shorthand);
-              }
-            }
-          }
-        }
+        addStringCapability(cap, declared);
+      } else {
+        addObjectCapability(cap, declared);
       }
     }
   }
@@ -152,25 +144,79 @@ export function loadManifest(packageDir: string): ParsedManifest {
   };
 }
 
-function normalizeAndAddCapability(capStr: string, set: Set<string>): void {
+function addObjectCapability(cap: unknown, set: Set<string>): void {
+  if (typeof cap !== "object" || cap === null || Array.isArray(cap)) {
+    throw new Error("Capability entry must be a string or an object");
+  }
+  const { category, action, target } = cap as Record<string, unknown>;
+  if (typeof category !== "string" || typeof action !== "string") {
+    throw new Error("Capability category and action must be strings");
+  }
+  if (category.length > MAX_CAP_TOKEN_LEN || action.length > MAX_CAP_TOKEN_LEN) {
+    throw new Error("Capability category/action exceeds maximum token length");
+  }
+  const cat = category.trim();
+  const act = action.trim();
+  if (target !== undefined && typeof target !== "string") {
+    throw new Error(`Capability ${cat}:${act} target must be a string`);
+  }
+  addPair(cat, act, target, set);
+}
+
+/**
+ * A string entry is a legacy shorthand (a CAPABILITY_RULES key) or
+ * `category:action[:target]` from the taxonomy. Anything else is rejected.
+ */
+function addStringCapability(capStr: string, set: Set<string>): void {
   if (capStr.length > MAX_CAP_TOKEN_LEN) {
     throw new Error("Capability entry exceeds maximum token length");
   }
   const trimmed = capStr.trim();
-  if (trimmed.length === 0) {
-    return;
-  }
-  set.add(trimmed);
-
-  // If it's a shorthand like "fs:read", add category:action
   if (Object.hasOwn(CAPABILITY_RULES, trimmed)) {
     const rule = CAPABILITY_RULES[trimmed as keyof typeof CAPABILITY_RULES];
-    set.add(`${rule.category}:${rule.action}`);
+    set.add(trimmed);
+    addPair(rule.category, rule.action, undefined, set);
+    return;
   }
+  const [category = "", action = "", ...rest] = trimmed.split(":");
+  const target = rest.length > 0 ? rest.join(":") : undefined;
+  // A targeted string has only ever declared itself, never the whole pair.
+  // Device pairs are the exception: they are covered per pair (Spec 13).
+  const coversPair = target === undefined || isDeviceCategory(category);
+  addPair(category, action, target, coversPair ? set : new Set<string>());
+  set.add(trimmed);
+}
 
-  // If it's "category:action", add any matching shorthand
+/** Validate one declaration and record what it covers. */
+function addPair(
+  category: string,
+  action: string,
+  target: string | undefined,
+  set: Set<string>
+): void {
+  const pair = `${category}:${action}`;
+  if (!isValidPair(category, action)) {
+    throw new Error(`Unknown capability ${JSON.stringify(pair)}`);
+  }
+  const needsTarget = isDeviceCategory(category) && target === undefined;
+  if (
+    needsTarget ||
+    target === "" ||
+    (target !== undefined && !isValidTarget(category, action, target))
+  ) {
+    throw new Error(`Capability ${pair} has an invalid target ${JSON.stringify(target)}`);
+  }
+  // Browser storage is not the filesystem: it declares only its exact triple,
+  // so it can never cover a detected file read or write.
+  if (category === "fs" && target !== undefined && target.startsWith(WEB_STORAGE_PREFIX)) {
+    set.add(`${pair}:${target}`);
+    return;
+  }
+  // A targeted string declares only itself for the other non-device
+  // categories, which the caller adds.
+  set.add(pair);
   for (const [shorthand, rule] of Object.entries(CAPABILITY_RULES)) {
-    if (`${rule.category}:${rule.action}` === trimmed) {
+    if (rule.category === category && rule.action === action) {
       set.add(shorthand);
     }
   }

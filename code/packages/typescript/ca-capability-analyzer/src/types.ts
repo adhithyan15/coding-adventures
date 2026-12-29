@@ -25,7 +25,14 @@ export type CapabilityCategory =
   | "stdout"
   | "rand"
   | "thread"
-  | "ui";
+  | "ui"
+  | "audio"
+  | "clipboard"
+  | "gpu"
+  | "serial"
+  | "bluetooth"
+  | "hid"
+  | "notification";
 
 export type CapabilityAction =
   | "read"

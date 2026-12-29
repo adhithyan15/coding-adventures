@@ -23,6 +23,15 @@ Every package in this monorepo declares its operating system capability requirem
    - **CWE-94 / CWE-78**: Code and OS command injection (`eval`, `new Function`, dynamic `child_process.exec`)
 3. Cross-reference detected capabilities against `required_capabilities.json` in `--strict` mode.
 
+## Manifest loading fails closed
+
+One entry outside the closed Spec 13 taxonomy rejects the whole manifest: an
+unknown category or action, an invalid pair such as `audio:read`, a device or
+`web-storage:` target outside its grammar, or an unrecognised string. Legacy
+string shorthands (`fs:read`, `net:socket`, `process:spawn`, `ffi:unsafe`,
+`time:clock`, `random:entropy`) and `category:action[:target]` strings are
+still accepted. A `web-storage:` declaration never covers a file access.
+
 ## CLI Usage
 
 ```bash
