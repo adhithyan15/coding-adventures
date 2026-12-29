@@ -313,7 +313,7 @@ def make_controls(
                     return good_reader(selected_root, path, limit)
 
                 def context_provider(run_id):
-                    package_rows = ([0]
+                    package_rows = ([{"name": "synthetic-package", "version": "1.0"}]
                                     if packages_value == "__single_package__" else packages_value)
                     document = {
                         "run_id": run_id,
