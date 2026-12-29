@@ -19,10 +19,14 @@ use board_vm_ir::{
     encode_op, Op, CAP_CAN_OPEN, CAP_DAC_WRITE_U12, CAP_I2C_OPEN, CAP_LED_MATRIX_FRAME,
     CAP_PWM_WRITE, CAP_SPI_OPEN, CAP_UART_OPEN,
 };
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Runtime, RuntimeErrorKind};
+use board_vm_runtime::{
+    BoardHal, ByteBuffer, GpioMode, HalError, Level, Runtime, RuntimeErrorKind,
+};
 use board_vm_uno_r4::{
-    UnoR4Backend, UnoR4Board, UNO_R4_CAN_BUSES, UNO_R4_DIGITAL_PINS, UNO_R4_MINIMA_I2C_BUSES,
-    UNO_R4_MINIMA_UART_BUSES, UNO_R4_SPI_BUSES, UNO_R4_WIFI_I2C_BUSES, UNO_R4_WIFI_UART_BUSES,
+    Absent, Present, UnoR4AdcBackend, UnoR4Backend, UnoR4Board, UnoR4CanBackend, UnoR4DacBackend,
+    UnoR4I2cBackend, UnoR4LedMatrixBackend, UnoR4PwmBackend, UnoR4SpiBackend, UnoR4UartBackend,
+    Wifi, UNO_R4_CAN_BUSES, UNO_R4_DIGITAL_PINS, UNO_R4_MINIMA_I2C_BUSES, UNO_R4_MINIMA_UART_BUSES,
+    UNO_R4_SPI_BUSES, UNO_R4_WIFI_I2C_BUSES, UNO_R4_WIFI_UART_BUSES,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +85,23 @@ impl Recorder {
 }
 
 impl UnoR4Backend for Recorder {
+    type LedMatrix = Present;
+    type Pwm = Present;
+    type Adc = Present;
+    type Dac = Present;
+    type I2c = Present;
+    type Spi = Present;
+    type Uart = Present;
+    type Can = Present;
+    type Rtc = Absent;
+    type Watchdog = Absent;
+    type Storage = Absent;
+    type Tcp = Absent;
+    type Udp = Absent;
+    type Wifi = Absent;
+    type Dns = Absent;
+    type Bootloader = Absent;
+
     fn configure_gpio(&mut self, pin: u8, _mode: GpioMode) -> Result<(), HalError> {
         self.touches.push(Touch::Configure(pin));
         if self.fail_opens {
@@ -90,71 +111,113 @@ impl UnoR4Backend for Recorder {
             Ok(())
         }
     }
+
     fn write_gpio(&mut self, _pin: u8, _level: Level) -> Result<(), HalError> {
         Ok(())
     }
+
     fn read_gpio(&mut self, _pin: u8) -> Result<Level, HalError> {
         Ok(Level::Low)
     }
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn now_ms(&self) -> u32 {
-        0
-    }
+
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
         self.release(Touch::ReleaseGpio(pin))
     }
-    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
-        self.release(Touch::ReleasePwm(pin))
+
+    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+        Ok(())
     }
-    fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
-        self.release(Touch::ReleaseDac(pin))
+
+    fn now_ms(&self) -> u32 {
+        0
     }
+}
+
+impl UnoR4LedMatrixBackend for Recorder {
+    fn led_matrix_frame(&mut self, _frame: [u32; 3]) -> Result<(), HalError> {
+        self.touches.push(Touch::Matrix);
+        if self.fail_matrix {
+            Err(HalError::BoardFault)
+        } else {
+            Ok(())
+        }
+    }
+
     fn release_led_matrix(&mut self) -> Result<(), HalError> {
         self.release(Touch::ReleaseMatrix)
     }
-    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
-        self.close("i2c", bus)
-    }
-    fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
-        self.close("spi", bus)
-    }
-    fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
-        self.close("uart", bus)
-    }
-    fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
-        self.close("can", bus)
-    }
-    fn supports_pwm(&self) -> bool {
-        true
-    }
-    fn supports_adc(&self) -> bool {
-        true
-    }
-    fn supports_dac(&self) -> bool {
-        true
-    }
-    fn supports_i2c(&self) -> bool {
-        true
-    }
-    fn supports_spi(&self) -> bool {
-        true
-    }
-    fn supports_uart(&self) -> bool {
-        true
-    }
-    fn supports_can(&self) -> bool {
-        true
-    }
+}
+
+impl UnoR4PwmBackend for Recorder {
     fn write_pwm(&mut self, pin: u8, _duty: u16) -> Result<(), HalError> {
         self.touches.push(Touch::Pwm(pin));
         Ok(())
     }
+
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+        self.release(Touch::ReleasePwm(pin))
+    }
+}
+
+impl UnoR4AdcBackend for Recorder {
     fn read_adc(&mut self, pin: u8) -> Result<u16, HalError> {
         self.touches.push(Touch::Adc(pin));
         Ok(0)
     }
+}
+
+impl UnoR4DacBackend for Recorder {
+    fn write_dac_u12(&mut self, pin: u8, _sample: u16) -> Result<(), HalError> {
+        self.touches.push(Touch::Dac(pin));
+        Ok(())
+    }
+
+    fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
+        self.release(Touch::ReleaseDac(pin))
+    }
+}
+
+impl UnoR4I2cBackend for Recorder {
+    fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        self.open("i2c", bus)
+    }
+
+    fn write_i2c_u8(&mut self, _bus: u8, _address: u16, _byte: u8) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn write_i2c(&mut self, _bus: u8, _address: u16, _bytes: &[u8]) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn read_i2c_u8(&mut self, _bus: u8, _address: u16) -> Result<u8, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn read_i2c(&mut self, _bus: u8, _address: u16, _len: u8) -> Result<ByteBuffer, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn transfer_i2c(
+        &mut self,
+        _bus: u8,
+        _address: u16,
+        _write_bytes: &[u8],
+        _read_len: u8,
+    ) -> Result<ByteBuffer, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("i2c", bus)
+    }
+}
+
+impl UnoR4SpiBackend for Recorder {
+    fn open_spi(&mut self, bus: u8) -> Result<(), HalError> {
+        self.open("spi", bus)
+    }
+
     fn transfer_spi(
         &mut self,
         _bus: u8,
@@ -165,30 +228,63 @@ impl UnoR4Backend for Recorder {
         self.touches.push(Touch::Transfer(cs_pin));
         Ok(board_vm_runtime::ByteBuffer::empty())
     }
-    fn write_dac_u12(&mut self, pin: u8, _sample: u16) -> Result<(), HalError> {
-        self.touches.push(Touch::Dac(pin));
-        Ok(())
+
+    fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("spi", bus)
     }
-    fn led_matrix_frame(&mut self, _frame: [u32; 3]) -> Result<(), HalError> {
-        self.touches.push(Touch::Matrix);
-        if self.fail_matrix {
-            Err(HalError::BoardFault)
-        } else {
-            Ok(())
-        }
-    }
-    fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
-        self.open("i2c", bus)
-    }
-    fn open_spi(&mut self, bus: u8) -> Result<(), HalError> {
-        self.open("spi", bus)
-    }
+}
+
+impl UnoR4UartBackend for Recorder {
     fn open_uart(&mut self, bus: u8) -> Result<(), HalError> {
         self.open("uart", bus)
     }
+
+    fn write_uart(&mut self, _bus: u8, _byte: u8) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn read_uart(&mut self, _bus: u8) -> Result<u8, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("uart", bus)
+    }
+}
+
+impl UnoR4CanBackend for Recorder {
     fn open_can(&mut self, bus: u8) -> Result<(), HalError> {
         self.open("can", bus)
     }
+
+    fn write_can(&mut self, _bus: u8, _byte: u8) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn read_can(&mut self, _bus: u8) -> Result<u8, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("can", bus)
+    }
+}
+
+/// Run `$body` with `$board` bound to the board `wifi` selects. The variant
+/// is a type, so a test that sweeps both boards has one copy of its body for
+/// each.
+macro_rules! on_board {
+    ($wifi:expr, $recorder:expr, $board:ident => $body:block) => {
+        if $wifi {
+            #[allow(unused_mut)]
+            let mut $board = UnoR4Board::wifi($recorder);
+            $body
+        } else {
+            #[allow(unused_mut)]
+            let mut $board = UnoR4Board::minima($recorder);
+            $body
+        }
+    };
 }
 
 #[test]
@@ -228,7 +324,7 @@ fn an_open_that_fails_releases_what_it_attached() {
 /// release it has) and answers `BoardFault`. For the GPIO open and each bus.
 #[test]
 fn an_open_whose_release_fails_stops_everything() {
-    type Open = fn(&mut UnoR4Board<Recorder>) -> Result<u32, HalError>;
+    type Open = fn(&mut UnoR4Board<Wifi, Recorder>) -> Result<u32, HalError>;
     let opens: [(Open, Vec<Touch>); 5] = [
         (
             |b| b.gpio_open(13, GpioMode::Output),
@@ -334,13 +430,10 @@ fn fault_stop_tries_every_release_when_every_release_fails() {
             fail_releases: true,
             ..Recorder::default()
         };
-        let mut board = if wifi {
-            UnoR4Board::wifi(recorder)
-        } else {
-            UnoR4Board::minima(recorder)
-        };
+        on_board!(wifi, recorder, board => {
         assert!(!board.fault_stop(), "a failed release is reported");
         assert_eq!(board.backend().touches, fault_stop_expectation(wifi));
+        });
     }
 }
 
@@ -359,11 +452,7 @@ fn fault_stop_reports_each_single_failed_release() {
                 fail_only: Some(failing),
                 ..Recorder::default()
             };
-            let mut board = if wifi {
-                UnoR4Board::wifi(recorder)
-            } else {
-                UnoR4Board::minima(recorder)
-            };
+            on_board!(wifi, recorder, board => {
             assert!(
                 !board.fault_stop(),
                 "wifi {wifi}: {failing:?} failed but fault_stop answered true"
@@ -373,6 +462,7 @@ fn fault_stop_reports_each_single_failed_release() {
                 expected,
                 "wifi {wifi}: {failing:?}"
             );
+            });
         }
     }
 }
@@ -486,95 +576,179 @@ impl Delegating {
 }
 
 impl UnoR4Backend for Delegating {
+    type LedMatrix = Present;
+    type Pwm = Present;
+    type Adc = Absent;
+    type Dac = Present;
+    type I2c = Present;
+    type Spi = Present;
+    type Uart = Present;
+    type Can = Present;
+    type Rtc = Absent;
+    type Watchdog = Absent;
+    type Storage = Absent;
+    type Tcp = Absent;
+    type Udp = Absent;
+    type Wifi = Absent;
+    type Dns = Absent;
+    type Bootloader = Absent;
+
     fn configure_gpio(&mut self, pin: u8, _mode: GpioMode) -> Result<(), HalError> {
         self.gpio.push(pin);
         Ok(())
     }
+
     fn write_gpio(&mut self, _pin: u8, _level: Level) -> Result<(), HalError> {
         Ok(())
     }
+
     fn read_gpio(&mut self, _pin: u8) -> Result<Level, HalError> {
         Ok(Level::Low)
     }
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn now_ms(&self) -> u32 {
-        0
-    }
+
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
         self.gpio.retain(|&driven| driven != pin);
         Ok(())
     }
-    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
-        self.pwm.retain(|&driven| driven != pin);
+
+    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
         Ok(())
     }
-    fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
-        self.dac.retain(|&driven| driven != pin);
-        Ok(())
+
+    fn now_ms(&self) -> u32 {
+        0
     }
-    fn release_led_matrix(&mut self) -> Result<(), HalError> {
-        self.matrix = false;
-        Ok(())
-    }
-    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
-        self.close("i2c", bus)
-    }
-    fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
-        self.close("spi", bus)
-    }
-    fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
-        self.close("uart", bus)
-    }
-    fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
-        self.close("can", bus)
-    }
-    fn supports_pwm(&self) -> bool {
-        true
-    }
-    fn supports_dac(&self) -> bool {
-        true
-    }
-    fn supports_i2c(&self) -> bool {
-        true
-    }
-    fn supports_spi(&self) -> bool {
-        true
-    }
-    fn supports_uart(&self) -> bool {
-        true
-    }
-    fn supports_can(&self) -> bool {
-        true
-    }
-    fn write_pwm(&mut self, pin: u8, _duty: u16) -> Result<(), HalError> {
-        self.pwm.push(pin);
-        Ok(())
-    }
-    fn write_dac_u12(&mut self, pin: u8, _sample: u16) -> Result<(), HalError> {
-        self.dac.push(pin);
-        Ok(())
-    }
+}
+
+impl UnoR4LedMatrixBackend for Delegating {
     fn led_matrix_frame(&mut self, _frame: [u32; 3]) -> Result<(), HalError> {
         self.matrix = true;
         Ok(())
     }
+
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        self.matrix = false;
+        Ok(())
+    }
+}
+
+impl UnoR4PwmBackend for Delegating {
+    fn write_pwm(&mut self, pin: u8, _duty: u16) -> Result<(), HalError> {
+        self.pwm.push(pin);
+        Ok(())
+    }
+
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+        self.pwm.retain(|&driven| driven != pin);
+        Ok(())
+    }
+}
+
+impl UnoR4DacBackend for Delegating {
+    fn write_dac_u12(&mut self, pin: u8, _sample: u16) -> Result<(), HalError> {
+        self.dac.push(pin);
+        Ok(())
+    }
+
+    fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
+        self.dac.retain(|&driven| driven != pin);
+        Ok(())
+    }
+}
+
+impl UnoR4I2cBackend for Delegating {
     fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
         self.buses.push(("i2c", bus));
         Ok(())
     }
+
+    fn write_i2c_u8(&mut self, _bus: u8, _address: u16, _byte: u8) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn write_i2c(&mut self, _bus: u8, _address: u16, _bytes: &[u8]) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn read_i2c_u8(&mut self, _bus: u8, _address: u16) -> Result<u8, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn read_i2c(&mut self, _bus: u8, _address: u16, _len: u8) -> Result<ByteBuffer, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn transfer_i2c(
+        &mut self,
+        _bus: u8,
+        _address: u16,
+        _write_bytes: &[u8],
+        _read_len: u8,
+    ) -> Result<ByteBuffer, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("i2c", bus)
+    }
+}
+
+impl UnoR4SpiBackend for Delegating {
     fn open_spi(&mut self, bus: u8) -> Result<(), HalError> {
         self.buses.push(("spi", bus));
         Ok(())
     }
+
+    fn transfer_spi(
+        &mut self,
+        _bus: u8,
+        _cs_pin: u8,
+        _write_bytes: &[u8],
+        _read_len: u8,
+    ) -> Result<ByteBuffer, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("spi", bus)
+    }
+}
+
+impl UnoR4UartBackend for Delegating {
     fn open_uart(&mut self, bus: u8) -> Result<(), HalError> {
         self.buses.push(("uart", bus));
         Ok(())
     }
+
+    fn write_uart(&mut self, _bus: u8, _byte: u8) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn read_uart(&mut self, _bus: u8) -> Result<u8, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("uart", bus)
+    }
+}
+
+impl UnoR4CanBackend for Delegating {
     fn open_can(&mut self, bus: u8) -> Result<(), HalError> {
         self.buses.push(("can", bus));
         Ok(())
+    }
+
+    fn write_can(&mut self, _bus: u8, _byte: u8) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn read_can(&mut self, _bus: u8) -> Result<u8, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
+        self.close("can", bus)
     }
 }
 
@@ -632,11 +806,7 @@ fn fault_stop_leaves_nothing_driven_when_each_release_undoes_only_its_own_kind()
 fn bus_lines_come_from_the_descriptor_tables() {
     use board_vm_runtime::{BusKind, BusLines};
     for wifi in [false, true] {
-        let board = if wifi {
-            UnoR4Board::wifi(Recorder::default())
-        } else {
-            UnoR4Board::minima(Recorder::default())
-        };
+        on_board!(wifi, Recorder::default(), board => {
         let i2c: &[_] = if wifi {
             &UNO_R4_WIFI_I2C_BUSES
         } else {
@@ -667,6 +837,7 @@ fn bus_lines_come_from_the_descriptor_tables() {
             assert_eq!(board.bus_lines(kind, 9), BusLines::NONE);
             assert_eq!(board.bus_lines(kind, 0x100), BusLines::NONE);
         }
+        });
     }
 }
 
@@ -754,11 +925,7 @@ fn a_pin_has_one_owner_across_gpio_buses_and_outputs() {
             ops.extend(second);
             ops.push(Op::Halt);
             let recorder = Recorder::default();
-            let board = if wifi {
-                UnoR4Board::wifi(recorder)
-            } else {
-                UnoR4Board::minima(recorder)
-            };
+            on_board!(wifi, recorder, board => {
             let mut runtime: Runtime<_, 16, 8> = Runtime::new(board);
             let code = assemble(&ops);
             let module = board_vm_ir::Module {
@@ -797,6 +964,7 @@ fn a_pin_has_one_owner_across_gpio_buses_and_outputs() {
             let first_transfers = usize::from(name.starts_with("chip select"));
             assert_eq!(transfers, first_transfers, "wifi {wifi}: {name}");
             assert!(!runtime.holds_resources(), "wifi {wifi}: {name}");
+            });
         }
     }
 }

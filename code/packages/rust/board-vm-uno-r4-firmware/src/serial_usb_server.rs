@@ -62,7 +62,7 @@ mod tests {
     use board_vm_host::HostSession;
     use board_vm_protocol::{decode_frame, decode_hello_ack, encode_wire_frame, MessageType};
     use board_vm_runtime::{GpioMode, HalError, Level};
-    use board_vm_uno_r4::{minima_device, UnoR4Backend};
+    use board_vm_uno_r4::{minima_device, Absent, UnoR4Backend};
     use std::vec::Vec;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +114,23 @@ mod tests {
     struct FakeBackend;
 
     impl UnoR4Backend for FakeBackend {
+        type LedMatrix = Absent;
+        type Pwm = Absent;
+        type Adc = Absent;
+        type Dac = Absent;
+        type I2c = Absent;
+        type Spi = Absent;
+        type Uart = Absent;
+        type Can = Absent;
+        type Rtc = Absent;
+        type Watchdog = Absent;
+        type Storage = Absent;
+        type Tcp = Absent;
+        type Udp = Absent;
+        type Wifi = Absent;
+        type Dns = Absent;
+        type Bootloader = Absent;
+
         fn configure_gpio(&mut self, _pin: u8, _mode: GpioMode) -> Result<(), HalError> {
             Ok(())
         }
@@ -126,45 +143,17 @@ mod tests {
             Ok(Level::Low)
         }
 
+        // This fake drives nothing, so every release has nothing to undo.
+        fn release_gpio(&mut self, _pin: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+
         fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
             Ok(())
         }
 
         fn now_ms(&self) -> u32 {
             0
-        }
-
-        // This fake drives nothing, so every release has nothing to undo.
-        fn release_gpio(&mut self, _pin: u8) -> Result<(), HalError> {
-            Ok(())
-        }
-
-        fn release_pwm(&mut self, _pin: u8) -> Result<(), HalError> {
-            Ok(())
-        }
-
-        fn release_dac(&mut self, _pin: u8) -> Result<(), HalError> {
-            Ok(())
-        }
-
-        fn release_led_matrix(&mut self) -> Result<(), HalError> {
-            Ok(())
-        }
-
-        fn close_i2c(&mut self, _bus: u8) -> Result<(), HalError> {
-            Ok(())
-        }
-
-        fn close_spi(&mut self, _bus: u8) -> Result<(), HalError> {
-            Ok(())
-        }
-
-        fn close_uart(&mut self, _bus: u8) -> Result<(), HalError> {
-            Ok(())
-        }
-
-        fn close_can(&mut self, _bus: u8) -> Result<(), HalError> {
-            Ok(())
         }
     }
 

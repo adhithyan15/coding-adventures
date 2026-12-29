@@ -9,7 +9,7 @@ mod firmware {
         encode_wire_frame, Frame, Hello, MessageType, FLAG_IS_RESPONSE, FLAG_RESPONSE_REQUIRED,
     };
     use board_vm_runtime::Level;
-    use board_vm_uno_r4::{UnoR4Board, UnoR4Device};
+    use board_vm_uno_r4::{UnoR4Board, UnoR4Device, Wifi};
     use board_vm_uno_r4_firmware::{
         scripted_probe_stream::ProbeStream, uno_r4_wifi_backend::UnoR4WifiLedBackend,
     };
@@ -44,7 +44,7 @@ mod firmware {
         encode_wire_frame(&raw[..raw_len], out).map_err(|_| ())
     }
 
-    fn run_probe(device: &mut UnoR4Device<UnoR4WifiLedBackend>) -> bool {
+    fn run_probe(device: &mut UnoR4Device<Wifi, UnoR4WifiLedBackend>) -> bool {
         let mut hello_wire = [0u8; 192];
         let Ok(hello_wire_len) = build_hello_wire(&mut hello_wire) else {
             return false;

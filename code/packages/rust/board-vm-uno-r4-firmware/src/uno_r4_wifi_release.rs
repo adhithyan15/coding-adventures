@@ -228,8 +228,8 @@ mod tests {
             assert!(pin < UNO_R4_WIFI_BRIDGE_PIN_COUNT, "release_pin({pin})");
         }
         assert_eq!(bridge.serial1_releases, 1);
-        // The backend has no CAN (`supports_can` is false): its close is a
-        // plain Ok in the backend and never reaches the bridge.
+        // The backend has no CAN (its CAN slot is `Absent`): the board
+        // answers its close itself and it never reaches the bridge.
         assert_eq!(UNO_R4_CAN_BUSES.len(), 1);
     }
 
