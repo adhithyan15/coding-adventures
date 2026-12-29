@@ -2508,6 +2508,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/virtual-memory",
           "code/packages/typescript/vm-core",
           "code/packages/typescript/warrant-compiler",
+          "code/packages/typescript/warrant-syntax",
           "code/packages/typescript/wasm-module-encoder",
           "code/packages/typescript/wasm-simulator",
           "code/packages/typescript/xml-lexer"
