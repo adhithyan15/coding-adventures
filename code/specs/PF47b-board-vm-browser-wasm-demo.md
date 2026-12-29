@@ -812,10 +812,11 @@ sees change:
    count, not against the budget: 365 observer events at the top budget,
    plus the close.
 
-What has to be rewritten: the three checks in `run_blink` and
+What it needed here, now done: the three checks in `run_blink` and
 `valid_run_observer_snapshot`; the independent phase oracle (section 4,
-section 8), which reduces to a count of half-blinks; the literal 1/2/3 boundary
-assertions; section 3's table; and the 15 tests listed below.
+section 8); the literal 1/2/3 boundary assertions; section 3's table; and the
+15 tests of the adapter that had failed since the runtime changed (13 unit
+tests and 2 in `native_behavior.rs`).
 
 What it costs elsewhere: nothing. The runtime, the loopback board and real
 boards all already behave this way, so the page shows what a board does with
@@ -827,8 +828,9 @@ The runtime gains a second way to execute: exactly `n` instructions, checked
 one by one, in a function of its own outside the hot loop. The loopback board
 used by the demo runs through it. What changes for a visitor: **nothing**.
 Every row of the "before" columns stays true, all 1,000 budgets stay
-distinct, the teaching states and the mid-blink stops remain, and the 15
-tests pass unedited.
+distinct, and the teaching states and the mid-blink stops remain. The
+adapter's checks and tests would go back to "executed equals budget", undoing
+the option A edits.
 
 What it costs elsewhere:
 
