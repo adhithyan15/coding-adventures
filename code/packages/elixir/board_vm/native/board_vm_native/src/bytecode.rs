@@ -31,9 +31,10 @@
 use std::collections::HashSet;
 
 use board_vm_asm::{AsmError, Assembler, Label};
+use board_vm_ir::features::{FeatureSet, CALL_FEATURES};
 use board_vm_ir::{
-    called_capability, decode_next, parse_module, stack_effect, validate, CapabilitySet,
-    DecodeError, ModuleError, Op, ValidateError,
+    called_capability, decode_next, parse_module, stack_effect, validate, DecodeError, ModuleError,
+    Op, ValidateError,
 };
 use board_vm_language_core::{build_raw_module, raw_module_len};
 use erl_nif_bridge::{ErlNifEnv, ERL_NIF_TERM};
@@ -51,25 +52,16 @@ pub const MAX_CONST_POOL: usize = u16::MAX as usize;
 /// Most callable ids in a capability list (there are 65,536 possible ids).
 pub const MAX_CALLABLE: usize = 65_536;
 
-/// Every capability family on, for step 1 of validation above.
-const ALL_FAMILIES: CapabilitySet = CapabilitySet {
-    gpio_digital: true,
-    time: true,
-    pwm: true,
-    adc: true,
-    dac: true,
-    i2c: true,
-    spi: true,
-    uart: true,
-    led_matrix: true,
-    can: true,
-    rtc: true,
-    watchdog: true,
-    storage: true,
-    network_tcp: true,
-    network_udp: true,
-    network_wifi: true,
-    network_dns: true,
+/// Every feature some call needs, for step 1 of validation above. Read from
+/// the registry's call table, so a new call cannot be left out.
+const ALL_FAMILIES: FeatureSet = {
+    let mut set = FeatureSet::EMPTY;
+    let mut next = 0;
+    while next < CALL_FEATURES.len() {
+        set = set.with(CALL_FEATURES[next].feature);
+        next += 1;
+    }
+    set
 };
 
 // -- the dictionary -----------------------------------------------------------
@@ -174,7 +166,8 @@ pub unsafe fn op_to_term(env: ErlNifEnv, op: Op) -> ERL_NIF_TERM {
     if let Some((name, _)) = BARE.iter().find(|(_, bare)| *bare == op) {
         return make_atom(env, name);
     }
-    let pair = |name: &str, value: i64| make_tuple(env, &[make_atom(env, name), make_int(env, value)]);
+    let pair =
+        |name: &str, value: i64| make_tuple(env, &[make_atom(env, name), make_int(env, value)]);
     match op {
         Op::PushU8(n) => pair("push_u8", n as i64),
         Op::PushU16(n) => pair("push_u16", n as i64),
@@ -205,7 +198,9 @@ pub unsafe fn op_to_term(env: ErlNifEnv, op: Op) -> ERL_NIF_TERM {
 pub unsafe fn decode_error_term(env: ErlNifEnv, error: DecodeError) -> ERL_NIF_TERM {
     match error {
         DecodeError::UnexpectedEof => make_atom(env, "unexpected_eof"),
-        DecodeError::UnknownOpcode(byte) => tagged(env, "unknown_opcode", make_int(env, byte as i64)),
+        DecodeError::UnknownOpcode(byte) => {
+            tagged(env, "unknown_opcode", make_int(env, byte as i64))
+        }
     }
 }
 
@@ -213,9 +208,13 @@ pub unsafe fn module_error_term(env: ErlNifEnv, error: ModuleError) -> ERL_NIF_T
     match error {
         ModuleError::TooShort => make_atom(env, "too_short"),
         ModuleError::BadMagic => make_atom(env, "bad_magic"),
-        ModuleError::UnsupportedVersion(v) => tagged(env, "unsupported_version", make_int(env, v as i64)),
+        ModuleError::UnsupportedVersion(v) => {
+            tagged(env, "unsupported_version", make_int(env, v as i64))
+        }
         ModuleError::ReservedFlags(f) => tagged(env, "reserved_flags", make_int(env, f as i64)),
-        ModuleError::ReservedHeaderByte(b) => tagged(env, "reserved_header_byte", make_int(env, b as i64)),
+        ModuleError::ReservedHeaderByte(b) => {
+            tagged(env, "reserved_header_byte", make_int(env, b as i64))
+        }
         ModuleError::TruncatedUleb => make_atom(env, "truncated_uleb"),
         ModuleError::LengthOutOfBounds => make_atom(env, "length_out_of_bounds"),
         ModuleError::TrailingBytes => make_atom(env, "trailing_bytes"),
@@ -253,17 +252,22 @@ pub unsafe fn validate_module(
     callable: &HashSet<u16>,
     board_max_stack: u8,
 ) -> Result<(), ERL_NIF_TERM> {
-    let module = parse_module(bytes).map_err(|e| tagged(env, "module", module_error_term(env, e)))?;
+    let module =
+        parse_module(bytes).map_err(|e| tagged(env, "module", module_error_term(env, e)))?;
     validate(&module, ALL_FAMILIES, board_max_stack).map_err(|e| validate_error_term(env, e))?;
     // `validate` decoded every instruction, so this walk cannot fail to
     // decode; it is kept fallible rather than unwrapped all the same.
     let mut ip = 0;
     while ip < module.code.len() {
-        let (op, next) =
-            decode_next(module.code, ip).map_err(|e| tagged(env, "decode", decode_error_term(env, e)))?;
+        let (op, next) = decode_next(module.code, ip)
+            .map_err(|e| tagged(env, "decode", decode_error_term(env, e)))?;
         if let Some(id) = called_capability(op) {
             if !callable.contains(&id) {
-                return Err(tagged(env, "unsupported_capability", make_int(env, id as i64)));
+                return Err(tagged(
+                    env,
+                    "unsupported_capability",
+                    make_int(env, id as i64),
+                ));
             }
         }
         ip = next;
@@ -284,7 +288,12 @@ pub unsafe fn get_callable(env: ErlNifEnv, term: ERL_NIF_TERM) -> TermResult<Has
 /// The term for an assembler error, with label indices (Elixir maps them back
 /// to the caller's names).
 unsafe fn asm_error_term(env: ErlNifEnv, error: AsmError, labels: &[Label]) -> ERL_NIF_TERM {
-    let index = |label: Label| labels.iter().position(|l| *l == label).unwrap_or(usize::MAX);
+    let index = |label: Label| {
+        labels
+            .iter()
+            .position(|l| *l == label)
+            .unwrap_or(usize::MAX)
+    };
     match error {
         AsmError::UnboundLabel(l) => tagged(env, "unbound_label", make_int(env, index(l) as i64)),
         AsmError::LabelRebound(l) => tagged(env, "label_rebound", make_int(env, index(l) as i64)),
@@ -381,10 +390,12 @@ pub unsafe fn validate_nif(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<
     let module = get_binary(env, argv[0], MAX_MODULE_BYTES)?;
     let callable = get_callable(env, argv[1])?;
     let board_max_stack = get_u8(env, argv[2])?;
-    Ok(match validate_module(env, module, &callable, board_max_stack) {
-        Ok(()) => make_atom(env, "ok"),
-        Err(reason) => error(env, reason),
-    })
+    Ok(
+        match validate_module(env, module, &callable, board_max_stack) {
+            Ok(()) => make_atom(env, "ok"),
+            Err(reason) => error(env, reason),
+        },
+    )
 }
 
 /// `decode_module(module)` → `{:ok, %{flags, max_stack, code, const_pool}}`.
@@ -431,5 +442,8 @@ pub unsafe fn stack_effect_nif(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermRes
         Ok(Item::JumpIfTrue(_)) => stack_effect(Op::JumpIfTrueS8(0)),
         Err(_) => return Err(Badarg),
     };
-    Ok(make_tuple(env, &[make_int(env, pops as i64), make_int(env, pushes as i64)]))
+    Ok(make_tuple(
+        env,
+        &[make_int(env, pops as i64), make_int(env, pushes as i64)],
+    ))
 }

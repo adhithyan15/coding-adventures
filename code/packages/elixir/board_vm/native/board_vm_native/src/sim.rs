@@ -50,11 +50,10 @@ use board_vm_device::{
     BoardVmDevice, DeviceByteStream, DeviceDescriptor, DeviceRequestAdmission,
     DeviceStreamAdmissionError, DeviceStreamEndpoint, DeviceStreamPoll,
 };
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::features::FeatureSet;
 use board_vm_protocol::{Frame, RunRequest};
 use board_vm_runtime::{
-    BoardHal, BusKind, BusLines, GpioMode, HalError, Level, RuntimeErrorKind,
-    Value as RuntimeValue,
+    BoardHal, BusKind, BusLines, GpioMode, HalError, Level, RuntimeErrorKind, Value as RuntimeValue,
 };
 use erl_nif_bridge::{ErlNifEnv, ERL_NIF_TERM};
 
@@ -163,10 +162,7 @@ impl BoardHal for SimHal {
     /// The HAL takes any pin number; only PWM and DAC, which it does not
     /// offer, are checked against this, and 256 is the most allowed.
     const PIN_COUNT: u16 = 256;
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
 
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         if self.pins.len() >= MAX_INPUTS {
@@ -318,7 +314,9 @@ impl DeviceRequestAdmission for BudgetCap {
         if run.instruction_budget > self.max_budget {
             Err(run.instruction_budget)
         } else {
-            self.admitted = self.admitted.saturating_add(u64::from(run.instruction_budget));
+            self.admitted = self
+                .admitted
+                .saturating_add(u64::from(run.instruction_budget));
             Ok(())
         }
     }
@@ -372,7 +370,10 @@ impl SimBoard {
         if queued.saturating_add(bytes.len()) > MAX_QUEUED_BYTES {
             return Err("input_overflow");
         }
-        self.endpoint.inner_mut().input.extend(bytes.iter().copied());
+        self.endpoint
+            .inner_mut()
+            .input
+            .extend(bytes.iter().copied());
 
         let mut refused = Vec::new();
         let mut stream_errors = 0u32;
@@ -437,15 +438,27 @@ pub unsafe fn event_term(env: ErlNifEnv, event: &SimEvent) -> ERL_NIF_TERM {
     match *event {
         SimEvent::GpioOpen { pin, mode } => make_tuple(
             env,
-            &[make_atom(env, "gpio_open"), int(pin as i64), make_atom(env, mode_name(mode))],
+            &[
+                make_atom(env, "gpio_open"),
+                int(pin as i64),
+                make_atom(env, mode_name(mode)),
+            ],
         ),
         SimEvent::GpioWrite { pin, high } => make_tuple(
             env,
-            &[make_atom(env, "gpio_write"), int(pin as i64), make_bool(env, high)],
+            &[
+                make_atom(env, "gpio_write"),
+                int(pin as i64),
+                make_bool(env, high),
+            ],
         ),
         SimEvent::GpioRead { pin, high } => make_tuple(
             env,
-            &[make_atom(env, "gpio_read"), int(pin as i64), make_bool(env, high)],
+            &[
+                make_atom(env, "gpio_read"),
+                int(pin as i64),
+                make_bool(env, high),
+            ],
         ),
         SimEvent::GpioClose { pin } => {
             make_tuple(env, &[make_atom(env, "gpio_close"), int(pin as i64)])
@@ -466,7 +479,10 @@ pub unsafe fn outcome_term(env: ErlNifEnv, outcome: &Outcome) -> ERL_NIF_TERM {
         .map(|budget| {
             make_tuple(
                 env,
-                &[make_atom(env, "instruction_budget"), make_int(env, *budget as i64)],
+                &[
+                    make_atom(env, "instruction_budget"),
+                    make_int(env, *budget as i64),
+                ],
             )
         })
         .collect();
@@ -475,7 +491,10 @@ pub unsafe fn outcome_term(env: ErlNifEnv, outcome: &Outcome) -> ERL_NIF_TERM {
         &[
             ("reply", make_binary(env, &outcome.reply)),
             ("events", events_term(env, &outcome.events)),
-            ("events_dropped", make_int(env, outcome.dropped.min(i64::MAX as u64) as i64)),
+            (
+                "events_dropped",
+                make_int(env, outcome.dropped.min(i64::MAX as u64) as i64),
+            ),
             ("refused", make_list_of(env, &refused)),
             ("stream_errors", make_int(env, outcome.stream_errors as i64)),
             ("pending", make_int(env, outcome.pending as i64)),
@@ -506,11 +525,7 @@ pub fn poll_budget_cap(board: &SimBoard) -> u32 {
 }
 
 /// One background slice. `None` when nothing runs in the background.
-pub unsafe fn poll(
-    env: ErlNifEnv,
-    board: &mut SimBoard,
-    budget: u32,
-) -> ERL_NIF_TERM {
+pub unsafe fn poll(env: ErlNifEnv, board: &mut SimBoard, budget: u32) -> ERL_NIF_TERM {
     let result = board.device.poll_background(budget);
     let (events, dropped) = board.device.hal_mut().drain();
     let report = match result {
@@ -521,8 +536,14 @@ pub unsafe fn poll(
                 env,
                 &[
                     ("program_id", make_int(env, report.program_id as i64)),
-                    ("status", make_atom(env, crate::wire::run_status_atom(report.status))),
-                    ("instructions_executed", make_int(env, report.instructions_executed as i64)),
+                    (
+                        "status",
+                        make_atom(env, crate::wire::run_status_atom(report.status)),
+                    ),
+                    (
+                        "instructions_executed",
+                        make_int(env, report.instructions_executed as i64),
+                    ),
                     ("elapsed_ms", make_int(env, report.elapsed_ms as i64)),
                     ("stack_depth", make_int(env, report.stack_depth as i64)),
                     ("open_handles", make_int(env, report.open_handles as i64)),
@@ -537,7 +558,10 @@ pub unsafe fn poll(
         &[
             ("report", report),
             ("events", events_term(env, &events)),
-            ("events_dropped", make_int(env, dropped.min(i64::MAX as u64) as i64)),
+            (
+                "events_dropped",
+                make_int(env, dropped.min(i64::MAX as u64) as i64),
+            ),
         ],
     )
 }
@@ -604,7 +628,10 @@ unsafe fn runtime_returns(env: ErlNifEnv, value: RuntimeValue) -> ERL_NIF_TERM {
         RuntimeValue::I16(n) => one("i16", make_int(env, n as i64)),
         RuntimeValue::Handle(h) => one(
             "handle",
-            make_int(env, (u16::from(h.index) | (u16::from(h.generation) << 8)) as i64),
+            make_int(
+                env,
+                (u16::from(h.index) | (u16::from(h.generation) << 8)) as i64,
+            ),
         ),
         RuntimeValue::Bytes(bytes) => one("bytes", make_binary(env, bytes.as_slice())),
     }
