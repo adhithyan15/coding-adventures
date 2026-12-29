@@ -492,6 +492,43 @@ class TestModuleCheck(unittest.TestCase):
             )
         )
 
+    def test_leb128_must_be_a_u32(self):
+        head = b"\0asm\x01\0\0\0"
+        # Six bytes: a u32 takes at most five.
+        self.assertEqual(
+            wasm_module.problems(head + b"\x01\x80\x80\x80\x80\x80\x00"),
+            ["malformed module: LEB128 number too long"],
+        )
+        # Five bytes whose last carries bits past 32: 0x7_FFFF_FFFF.
+        self.assertEqual(
+            wasm_module.problems(head + b"\x01\xff\xff\xff\xff\x7f"),
+            ["malformed module: LEB128 number above 2^32 - 1"],
+        )
+        # The largest u32 itself still reads (then is too long a size).
+        self.assertEqual(
+            wasm_module.problems(head + b"\x01\xff\xff\xff\xff\x0f"),
+            ["malformed module: truncated"],
+        )
+
+    def test_a_section_must_be_read_to_its_end(self):
+        head = b"\0asm\x01\0\0\0"
+        # A type section of zero types, with one byte more.
+        self.assertEqual(
+            wasm_module.problems(head + b"\x01\x02\x00\x00"),
+            ["malformed module: bytes left over in the type section"],
+        )
+        # An empty global section with a stray byte is refused too.
+        self.assertEqual(
+            wasm_module.problems(head + b"\x06\x02\x00\x00"),
+            ["malformed module: bytes left over in the global section"],
+        )
+
+    def test_an_export_name_may_appear_once(self):
+        entry = b"\x08workload\x00\x00"
+        module = b"\0asm\x01\0\0\0" + b"\x07" + bytes([1 + 2 * len(entry)])
+        module += b"\x02" + entry + entry
+        self.assertIn("export 'workload' appears twice", wasm_module.problems(module))
+
     def test_malformed_input(self):
         self.assertEqual(
             wasm_module.problems(b"\0asm\x01\0\0\0\x01\x05\x01"),

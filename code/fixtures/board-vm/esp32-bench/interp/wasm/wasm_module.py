@@ -81,15 +81,21 @@ class Reader:
         return b
 
     def uleb(self) -> int:
-        result, shift = 0, 0
-        while True:
+        """An unsigned LEB128 u32: at most 5 bytes, at most 2^32 - 1.
+
+        The fifth byte may carry only 4 more bits; a longer encoding, or a
+        value past 32 bits, is not a u32 and the module is refused (a
+        runtime might read it differently from this check).
+        """
+        result = 0
+        for shift in (0, 7, 14, 21, 28):
             b = self.byte()
             result |= (b & 0x7F) << shift
             if not b & 0x80:
+                if result > 0xFFFFFFFF:
+                    raise ValueError("LEB128 number above 2^32 - 1")
                 return result
-            shift += 7
-            if shift > 35:  # a u32 takes at most 5 bytes
-                raise ValueError("LEB128 number too long")
+        raise ValueError("LEB128 number too long")
 
     def take(self, n: int) -> bytes:
         if n < 0 or self.pos + n > len(self.data):
@@ -137,6 +143,9 @@ def _problems(data: bytes) -> list[str]:
         if sid == 0:
             body.name()  # custom sections (names, producers) carry no code
             continue
+        # Each section this check reads must be read to its end: bytes left
+        # over mean the check and a runtime disagree about what it holds.
+        must_end = True
         if sid == 1:
             for _ in range(body.uleb()):
                 if body.byte() != 0x60:
@@ -181,10 +190,17 @@ def _problems(data: bytes) -> list[str]:
         elif sid == 7:
             for _ in range(body.uleb()):
                 name, kind, index = body.name(), body.byte(), body.uleb()
+                if name in exports:
+                    found.append(f"export {name!r} appears twice")
                 exports[name] = (kind, index)
         elif sid in (6, 8, 9, 11) and (sid == 8 or body.uleb()):
             found.append(f"a {SECTION_NAMES[sid]} section")
-        # code (10) and data count (12) are read by the runtimes, not here.
+            must_end = False  # refused already; its entries are not read
+        else:
+            # code (10) and data count (12) are read by the runtimes, not here.
+            must_end = sid in (6, 9, 11)  # an empty one: just its count
+        if must_end and not body.done():
+            raise ValueError(f"bytes left over in the {SECTION_NAMES[sid]} section")
     if memories > 1:
         found.append(f"{memories} memories")
     workload = exports.get("workload")
