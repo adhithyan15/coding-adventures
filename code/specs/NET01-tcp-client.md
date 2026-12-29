@@ -202,11 +202,18 @@ Half-close:
   Client: connection fully closed when both sides are done
 
 Why this matters:
-  HTTP/1.0 uses this pattern. The client sends the request,
-  then signals "I'm done" with a half-close. The server reads
-  the complete request, sends the response, and closes. Without
-  half-close, the server would not know when the request ends.
+  Some protocols delimit a message by the end of the stream. Their
+  client must half-close, or the peer never learns that the
+  message is complete.
 ```
+
+**HTTP/1.x is not one of them, and an HTTP client must not half-close
+after sending its request.** A request is delimited by the blank line that
+ends its headers and, when it has a body, by `Content-Length`. The server
+already knows where it ends. Many servers (async Node, uvicorn, Go handlers
+that watch the request context) read the early FIN as the client going away
+and cancel or drop the response. The client flushes its write buffer and
+reads with the write half still open. See NET05.
 
 ---
 

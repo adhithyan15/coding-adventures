@@ -101,5 +101,21 @@ program, halt, and maximum-step exhaustion.
 - Every order family and both applicable operand lengths have direct tests.
 - Short/long packing, signed branching, serial shifts, multiplication,
   collation, round, I/O, state restoration, and lifecycle faults are covered.
+- The functional decoder is exercised through one public `step` for every
+  possible 17-bit raw order word. The test computes opcode, address, and length
+  from the raw integer independently of the simulator's encoder and requires
+  57,344 unknown-opcode failures, 14,336 invalid-long-form failures, and
+  59,392 accepted traces. Each failing step preserves complete machine state.
+  Each accepted trace must report the input instruction, decoded opcode,
+  ten-bit address, short/long length, and the resulting order tank.
+- For every raw R/L shift order, pulse count is checked from the least
+  significant set bit of the complete order, including the otherwise-unused
+  bit 11. The one-step trace description and resulting one-hot accumulator
+  slices must agree with that independent count.
+- Decode-domain negative controls reject a lost bit 11 in shift counting, a
+  one-pulse offset, an illegal long E, opcode-bit drift, and state mutation on
+  rejection. These checks establish exhaustive decode agreement only for this
+  fixed one-step fixture; full-state lockstep, all-state equivalence, and SAT
+  remain separate proof obligations.
 - Debug and release tests, Clippy with warnings denied, rustdoc with warnings
   denied, the package BUILD recipe, and at least 80% line coverage pass.

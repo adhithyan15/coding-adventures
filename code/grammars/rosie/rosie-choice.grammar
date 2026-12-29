@@ -1,0 +1,7 @@
+# R0d groups each multi-item arm explicitly; never assume regex precedence.
+source = item ;
+item = literal | ascii_class | raw_group ;
+literal = TEXT ;
+ascii_class = CLASS ;
+raw_group = LBRACE item raw_tail RBRACE ;
+raw_tail = SLASH item { SLASH item } | { item } ;

@@ -8,7 +8,7 @@ use state_machine::{EffectfulStateMachine, StateMachineDefinition};
 
 pub use state_machine_tokenizer::{
     Attribute, Diagnostic, DoctypeSeed, PositionedToken, Result, SourcePosition, StartTagSeed,
-    Token, Tokenizer as HtmlLexer, TokenizerError, TokenizerTraceEntry,
+    Token, Tokenizer as HtmlLexer, TokenizerError, TokenizerLimits, TokenizerTraceEntry,
 };
 
 mod generated_html1;

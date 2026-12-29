@@ -13,7 +13,7 @@
 
 #![cfg(any(target_os = "linux", target_os = "macos", windows))]
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -45,15 +45,18 @@ use chief_of_staff_host_runtime::{
 };
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use chief_of_staff_process_supervisor::{
-    ChannelBrokers, HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError,
+    ChannelBrokers, HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError, LaunchGate,
     MonotonicClock, ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError,
-    SessionIdSource,
+    SessionIdSource, ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
 use chief_of_staff_service_registry::{HostName, HostRegistration, PackagePath, RestartPolicy};
 use chief_of_staff_tool_api::PrivilegeTier;
-use storage_core::{InMemoryStorageBackend, StorageBackend};
+use storage_core::{
+    InMemoryStorageBackend, Revision, StorageBackend, StorageError, StorageLease,
+    StorageListOptions, StoragePage, StoragePutInput, StorageRecord, StorageStat,
+};
 
 const HOST: &str = env!("CARGO_BIN_EXE_broker-e2e-host");
 const BROKER: &str = env!("CARGO_BIN_EXE_broker-e2e-broker");
@@ -222,19 +225,39 @@ fn launch_bindings() -> LaunchBindings {
     .unwrap()
 }
 
-/// Resolves the one binding, for the world's agent, until unwired.
+/// Resolves the one binding, for the world's agent, until unwired. A host
+/// may be wired differently: to another agent, or to no channel at all.
 struct Bindings {
     wired: Mutex<bool>,
     agent: AgentId,
+    rewired: Mutex<BTreeMap<String, (AgentId, LaunchBindings)>>,
+}
+
+impl Bindings {
+    fn rewire(&self, host: &str, agent: AgentId, bindings: LaunchBindings) {
+        self.rewired
+            .lock()
+            .unwrap()
+            .insert(host.to_string(), (agent, bindings));
+    }
+
+    fn wiring(&self, registration: &HostRegistration) -> (AgentId, LaunchBindings) {
+        self.rewired
+            .lock()
+            .unwrap()
+            .get(registration.host_name().as_str())
+            .cloned()
+            .unwrap_or_else(|| (self.agent.clone(), launch_bindings()))
+    }
 }
 
 impl HostLaunchBindingProvider for Bindings {
     fn launch_bindings(
         &self,
-        _registration: &HostRegistration,
+        registration: &HostRegistration,
         _runtime: AgentPackageRuntime,
     ) -> Result<LaunchBindings, LaunchBindingProviderError> {
-        Ok(launch_bindings())
+        Ok(self.wiring(registration).1)
     }
 
     fn pipeline_binding(
@@ -244,11 +267,12 @@ impl HostLaunchBindingProvider for Bindings {
         if !*self.wired.lock().unwrap() {
             return Err(LaunchBindingProviderError);
         }
+        let (agent, bindings) = self.wiring(registration);
         Ok(HostPipelineBinding::new(
             pipeline(),
             registration.clone(),
-            self.agent.clone(),
-            launch_bindings(),
+            agent,
+            bindings,
         ))
     }
 }
@@ -339,6 +363,7 @@ impl World {
             bindings: Arc::new(Bindings {
                 wired: Mutex::new(true),
                 agent: originator.clone(),
+                rewired: Mutex::default(),
             }),
             agent: originator,
         }
@@ -413,6 +438,7 @@ impl World {
             bindings,
             Arc::new(coding_adventures_x3dh::generate_identity_keypair()),
             Arc::new(Clock::default()),
+            Arc::new(ThreadPacer),
             Box::new(Sessions(0)),
         )
         .with_channel_brokers(ChannelBrokers::new(
@@ -424,6 +450,23 @@ impl World {
             ready_timeout,
         ))
     }
+}
+
+/// Start a host and keep asking until it is launched or refused. `start` only
+/// hands the package to a preparation thread; the reconciler makes the launch
+/// with later calls, and this stands in for it (issue 22681).
+fn launch(
+    supervisor: &mut ProcessHostSupervisor,
+    registration: &HostRegistration,
+) -> Result<(), ProcessSupervisorError> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    supervisor.start(registration)?;
+    while supervisor.is_preparing(registration.host_name()) {
+        assert!(Instant::now() < deadline, "the package was never prepared");
+        thread::sleep(Duration::from_millis(2));
+        supervisor.start(registration)?;
+    }
+    Ok(())
 }
 
 fn await_phase(
@@ -526,7 +569,7 @@ fn a_host_s_publish_goes_through_its_own_broker() {
         .scratch
         .package(&[("PUBLISH", result.to_str().unwrap())]);
     let mut supervisor = world.supervisor(&SEED);
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let broker = await_broker_id(&supervisor, &registration);
     assert!(alive(broker));
 
@@ -551,7 +594,7 @@ fn a_dead_broker_ends_its_host() {
     let world = World::new();
     let registration = world.scratch.package(&[]);
     let mut supervisor = world.supervisor(&SEED);
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     await_phase(&mut supervisor, &registration, running);
     let broker = supervisor
         .broker_process_id(registration.host_name())
@@ -580,7 +623,7 @@ fn a_host_that_exits_takes_its_broker_with_it() {
     let world = World::new();
     let registration = world.scratch.package(&[("EXIT_AT_ONCE", "1")]);
     let mut supervisor = world.supervisor(&SEED);
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let broker = await_broker_id(&supervisor, &registration);
     await_phase(&mut supervisor, &registration, exited);
     assert!(!alive(broker), "the broker outlived its host");
@@ -656,7 +699,7 @@ fn a_wrong_key_file_ends_the_host_before_it_is_offered_anything() {
         .package(&[("PUBLISH", result.to_str().unwrap())]);
     let mut supervisor = world.supervisor(&[0x32; 32]);
     // `start` does not wait for the broker's `Ready` (issue 22645).
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let started = processes(&mut supervisor, &registration);
     assert_launch_fails(&mut supervisor, &registration, started);
     assert!(!result.exists(), "the host ran without a verified broker");
@@ -683,7 +726,7 @@ fn a_silent_broker_does_not_hold_the_supervisors_lock() {
         thread::spawn(move || {
             let mut supervisor = supervisor.lock().unwrap();
             locked.send(()).unwrap();
-            supervisor.start(&registration).unwrap();
+            launch(&mut supervisor, &registration).unwrap();
         })
     };
     started_locking.recv().unwrap();
@@ -728,7 +771,7 @@ fn a_broker_that_misses_its_deadline_is_a_launch_failure() {
         let mut supervisor =
             world.supervisor_with(SILENT_BROKER, &SEED, bootstrap_timeout, ready_timeout);
         let began = Instant::now();
-        supervisor.start(&registration).unwrap();
+        launch(&mut supervisor, &registration).unwrap();
         let started = processes(&mut supervisor, &registration);
         assert_launch_fails(&mut supervisor, &registration, started);
         assert!(began.elapsed() >= short, "failed before the deadline");
@@ -741,7 +784,7 @@ fn a_broker_that_exits_before_ready_is_a_launch_failure() {
     let registration = world.scratch.package(&[]);
     let timeout = Duration::from_secs(60);
     let mut supervisor = world.supervisor_with(EXITING_BROKER, &SEED, timeout, timeout);
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     // It may have exited already, so the ids are read without a refresh
     // having to succeed first.
     let broker = await_broker_id(&supervisor, &registration);
@@ -765,7 +808,7 @@ fn dropping_the_supervisor_during_broker_bootstrap_leaves_no_process() {
     let registration = world.scratch.package(&[]);
     let timeout = Duration::from_secs(60);
     let mut supervisor = world.supervisor_with(SILENT_BROKER, &SEED, timeout, timeout);
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let (host, broker) = processes(&mut supervisor, &registration);
     let began = Instant::now();
     drop(supervisor);
@@ -797,7 +840,7 @@ fn a_reservation_left_by_a_dead_broker_is_abandoned_at_launch() {
         .scratch
         .package(&[("PUBLISH", result.to_str().unwrap())]);
     let mut supervisor = world.supervisor(&SEED);
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     drive_until(&mut supervisor, &registration, || result.is_file());
     let answered = fs::read_to_string(&result).unwrap();
     // Not stuck behind the old reservation: published, at the next sequence.
@@ -811,7 +854,7 @@ fn a_host_with_no_binding_resolution_is_refused() {
     let registration = world.scratch.package(&[]);
     let mut supervisor = world.supervisor(&SEED);
     assert_eq!(
-        supervisor.start(&registration),
+        launch(&mut supervisor, &registration),
         Err(ProcessSupervisorError::LaunchBindings)
     );
 }
@@ -916,7 +959,7 @@ fn a_slow_broker_hash_does_not_hold_the_supervisors_lock() {
     let starter = {
         let supervisor = Arc::clone(&supervisor);
         let registration = registration.clone();
-        thread::spawn(move || supervisor.lock().unwrap().start(&registration))
+        thread::spawn(move || launch(&mut supervisor.lock().unwrap(), &registration))
     };
     reads.await_read();
     // The hash is stalled now. The daemon's other calls must still get in.
@@ -960,7 +1003,7 @@ fn stopping_during_the_broker_hash_does_not_wait_for_it() {
         timeout,
     );
     reads.arm();
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     reads.await_read();
     let asked = Instant::now();
     supervisor.stop(registration.host_name()).unwrap();
@@ -970,14 +1013,14 @@ fn stopping_during_the_broker_hash_does_not_wait_for_it() {
     );
     assert!(!supervisor.launch_failed(registration.host_name()));
     assert_eq!(
-        supervisor.start(&registration),
+        launch(&mut supervisor, &registration),
         Err(ProcessSupervisorError::BrokerBusy)
     );
 
     reads.release();
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        match supervisor.start(&registration) {
+        match launch(&mut supervisor, &registration) {
             Ok(()) => break,
             Err(error) => assert_eq!(error, ProcessSupervisorError::BrokerBusy),
         }
@@ -1095,7 +1138,7 @@ fn a_binary_swapped_in_after_verification_is_not_what_runs() {
     fs::rename(&other, &path).unwrap();
     let timeout = Duration::from_secs(10);
     let mut supervisor = world.supervisor_running(program, &SEED, timeout, timeout);
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     drive_until(&mut supervisor, &registration, || result.is_file());
     let answered = fs::read_to_string(&result).unwrap();
     assert!(answered.starts_with("Published"), "{answered}");
@@ -1122,7 +1165,7 @@ fn a_binary_modified_in_place_after_verification_is_refused() {
     fs::write(&path, bytes).unwrap();
     let timeout = Duration::from_secs(10);
     let mut supervisor = world.supervisor_running(program, &SEED, timeout, timeout);
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     assert_no_broker_starts(&mut supervisor, &registration);
     assert!(!result.exists(), "the host ran without a verified broker");
 }
@@ -1136,7 +1179,217 @@ fn a_key_directory_open_to_others_starts_no_broker() {
     let registration = world.scratch.package(&[]);
     let mut supervisor = world.supervisor(&SEED);
     fs::set_permissions(&world.scratch.0, fs::Permissions::from_mode(0o755)).unwrap();
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     assert_no_broker_starts(&mut supervisor, &registration);
     fs::set_permissions(&world.scratch.0, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+// ---- reservation abandonment, off the lock (issue 22681) -------------------
+
+/// Storage whose writes stall while armed. Like [`StalledReads`] it gives up
+/// on its own, so a supervisor that writes under its lock fails the assertions
+/// instead of hanging.
+struct StalledWrites {
+    inner: Arc<dyn StorageBackend>,
+    stall: Arc<StalledReads>,
+}
+
+impl StorageBackend for StalledWrites {
+    fn initialize(&self) -> Result<(), StorageError> {
+        self.inner.initialize()
+    }
+
+    fn get(&self, namespace: &str, key: &str) -> Result<Option<StorageRecord>, StorageError> {
+        self.inner.get(namespace, key)
+    }
+
+    fn put(&self, input: StoragePutInput) -> Result<StorageRecord, StorageError> {
+        self.stall.before_read(0).expect("the stall never fails");
+        self.inner.put(input)
+    }
+
+    fn delete(
+        &self,
+        namespace: &str,
+        key: &str,
+        if_revision: Option<&Revision>,
+    ) -> Result<(), StorageError> {
+        self.inner.delete(namespace, key, if_revision)
+    }
+
+    fn list(
+        &self,
+        namespace: &str,
+        options: StorageListOptions,
+    ) -> Result<StoragePage, StorageError> {
+        self.inner.list(namespace, options)
+    }
+
+    fn stat(&self, namespace: &str, key: &str) -> Result<Option<StorageStat>, StorageError> {
+        self.inner.stat(namespace, key)
+    }
+
+    fn acquire_lease(&self, name: &str, ttl_ms: u64) -> Result<Option<StorageLease>, StorageError> {
+        self.inner.acquire_lease(name, ttl_ms)
+    }
+}
+
+/// Abandoning the previous broker's reservations writes storage. However slow
+/// the write, it must not happen under the daemon's control-plane lock, and no
+/// broker may be started before it is done.
+#[test]
+fn a_slow_reservation_abandon_does_not_hold_the_supervisors_lock() {
+    let mut world = World::new();
+    let store_backend = Arc::clone(&world.backend);
+    let store = ChannelStore::new(&*store_backend, channel());
+    store.initialize().unwrap();
+    store
+        .reserve_append(
+            AppendRequest {
+                message_id: uuid_v7(99),
+                timestamp_ns: 1,
+                originator_id: b"weather".to_vec(),
+                key_epoch: KeyEpoch(0),
+                content_type: "text/plain".to_owned(),
+            },
+            b"lost",
+        )
+        .unwrap();
+    let stall = Arc::new(StalledReads::default());
+    world.backend = Arc::new(StalledWrites {
+        inner: Arc::clone(&store_backend),
+        stall: Arc::clone(&stall),
+    });
+    let result = world.scratch.result();
+    let registration = world
+        .scratch
+        .package(&[("PUBLISH", result.to_str().unwrap())]);
+    let timeout = Duration::from_secs(60);
+    let mut supervisor = world.supervisor_with(BROKER, &SEED, timeout, timeout);
+    stall.arm();
+    let began = Instant::now();
+    launch(&mut supervisor, &registration).unwrap();
+    stall.await_read();
+    let observed = supervisor.inspect(&registration).unwrap();
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "the reservation was abandoned under the lock"
+    );
+    assert!(matches!(
+        observed,
+        SupervisorObservation::Instance(instance)
+            if instance.phase() == SupervisorPhase::Starting
+    ));
+    assert_eq!(supervisor.broker_process_id(registration.host_name()), None);
+
+    stall.release();
+    drive_until(&mut supervisor, &registration, || result.is_file());
+    let answered = fs::read_to_string(&result).unwrap();
+    assert!(answered.contains("sequence: 1"), "{answered}");
+}
+
+/// The same registration under another host name.
+fn renamed(registration: &HostRegistration, name: &str) -> HostRegistration {
+    HostRegistration::new(
+        HostName::new(name).unwrap(),
+        registration.package_path().clone(),
+        *registration.package_hash(),
+        registration.restart_policy(),
+    )
+}
+
+/// A thread still launching one agent's broker may yet abandon reservations on
+/// its channels. A rewire that hands such a channel to another agent must wait
+/// for it, or the old thread could give back the new broker's reservation.
+/// The claim also outlives the old host's entry being replaced.
+#[test]
+fn a_channel_is_not_handed_on_while_an_old_launch_can_still_abandon_on_it() {
+    let world = World::new();
+    let registration = world.scratch.package(&[]);
+    let reads = Arc::new(StalledReads::default());
+    let timeout = Duration::from_secs(60);
+    let mut supervisor = world.supervisor_running(
+        gated_program(&world.scratch, Arc::clone(&reads)),
+        &SEED,
+        timeout,
+        timeout,
+    );
+    reads.arm();
+    launch(&mut supervisor, &registration).unwrap();
+    reads.await_read();
+    supervisor.stop(registration.host_name()).unwrap();
+
+    let other = renamed(&registration, "other");
+    world
+        .bindings
+        .rewire("other", fresh_agent(), launch_bindings());
+    assert_eq!(
+        launch(&mut supervisor, &other),
+        Err(ProcessSupervisorError::BrokerBusy)
+    );
+
+    // The first host, rewired to no channel, is relaunched without a broker:
+    // the old broker's thread is still remembered.
+    let none = LaunchBindings::new(vec![], None).unwrap();
+    world.bindings.rewire("weather", world.agent.clone(), none);
+    launch(&mut supervisor, &registration).unwrap();
+    assert_eq!(
+        launch(&mut supervisor, &other),
+        Err(ProcessSupervisorError::BrokerBusy)
+    );
+    reads.release();
+}
+
+/// Refuses the pump of one host, as a thread that cannot be created would.
+/// It first waits until that host's broker thread is inside the stalled read:
+/// torn down any earlier, the thread would see it was cancelled and finish
+/// without doing anything.
+struct NoPumpFor(&'static str, Arc<StalledReads>);
+
+impl LaunchGate for NoPumpFor {
+    fn admit_verification(&self, _registration: &HostRegistration) -> bool {
+        true
+    }
+
+    fn admit_pump(&self, registration: &HostRegistration) -> bool {
+        if registration.host_name().as_str() != self.0 {
+            return true;
+        }
+        self.1.await_read();
+        false
+    }
+}
+
+/// A launch that fails after its broker's thread was started is torn down,
+/// but that thread may still be abandoning reservations: its claim on the
+/// channel outlives the failed launch.
+#[test]
+fn a_launch_that_fails_late_keeps_its_brokers_claim() {
+    let world = World::new();
+    let registration = world.scratch.package(&[]);
+    let reads = Arc::new(StalledReads::default());
+    let timeout = Duration::from_secs(60);
+    let mut supervisor = world
+        .supervisor_running(
+            gated_program(&world.scratch, Arc::clone(&reads)),
+            &SEED,
+            timeout,
+            timeout,
+        )
+        .with_launch_gate(Arc::new(NoPumpFor("weather", Arc::clone(&reads))));
+    reads.arm();
+    assert_eq!(
+        launch(&mut supervisor, &registration),
+        Err(ProcessSupervisorError::ProcessIo)
+    );
+
+    let other = renamed(&registration, "other");
+    world
+        .bindings
+        .rewire("other", fresh_agent(), launch_bindings());
+    assert_eq!(
+        launch(&mut supervisor, &other),
+        Err(ProcessSupervisorError::BrokerBusy)
+    );
+    reads.release();
 }

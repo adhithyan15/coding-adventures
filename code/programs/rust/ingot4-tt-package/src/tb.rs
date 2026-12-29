@@ -5,17 +5,17 @@
 //! reads the result back through the same pins a person would use.
 //!
 //! ```text
-//!        ┌──────────────────────── tb ─────────────────────────────┐
-//!        │  rom[256] ($readmemh G1.hex)                            │
-//!        │     ▲ address                                           │
-//!        │     │            ui_in = rom[uo_out]   (or peek select  │
-//!        │  uo_out ◄────┐  ┌───────────────────────  when peeking) │
-//!        │              │  ▼                                       │
-//!        │           ┌──────────────┐  uio_out[3:0] ACC / R[n]     │
-//!        │  clk ────►│ tt_um_ingot4 │  uio_out[4]   CY             │
-//!        │  rst_n ──►│   (the DUT)  │  uio_out[5]   HALTED         │
-//!        │           └──────────────┘                              │
-//!        └─────────────────────────────────────────────────────────┘
+//!        ┌──────────────────────────────── tb ─────────────────────────────────┐
+//!        │  rom[256] ($readmemh G1.hex)                                        │
+//!        │     ▲ address                                                       │
+//!        │     │            ui_in = rom[uo_out]   (or peek select              │
+//!        │  uo_out ◄────┐  ┌───────────────────────  when peeking)             │
+//!        │              │  ▼                                                   │
+//!        │           ┌──────────────────────────┐  uio_out[3:0] ACC / R[n]     │
+//!        │  clk ────►│ tt_um_adhithyan15_ingot4 │  uio_out[4]   CY             │
+//!        │  rst_n ──►│        (the DUT)         │  uio_out[5]   HALTED         │
+//!        │           └──────────────────────────┘                              │
+//!        └─────────────────────────────────────────────────────────────────────┘
 //! ```
 //!
 //! ## What one program run does
@@ -104,7 +104,7 @@ module tb;
   wire VGND = 1'b0;
 `endif
 
-  tt_um_ingot4 dut (
+  tt_um_adhithyan15_ingot4 dut (
 `ifdef GL_TEST
       .VPWR   (VPWR),
       .VGND   (VGND),

@@ -214,7 +214,7 @@ class PublicationDecisionTests(unittest.TestCase):
                 publication.release_should_create(None, tag, NEWER, [pdf], None)
             )
 
-    def test_workflow_keeps_repo_code_out_of_write_token_job(self) -> None:
+    def test_write_token_job_runs_only_the_pages_publisher(self) -> None:
         workflow = (
             SCRIPTS_DIR.parents[1] / ".github/workflows/human-languages-books.yml"
         ).read_text(encoding="utf-8")
@@ -229,7 +229,34 @@ class PublicationDecisionTests(unittest.TestCase):
         self.assertIn("actions: read", preflight)
         self.assertNotIn("contents: write", preflight_code)
         self.assertIn("contents: write", publish)
-        self.assertNotIn("uses: actions/checkout@", publish)
+        # One checkout, for the Pages publisher alone: only code/scripts, no
+        # credentials, and before the download it would otherwise wipe.
+        self.assertEqual(publish.count("uses: actions/checkout@"), 1)
+        checkout = publish.split("- name: Checkout the Pages publisher", 1)[1]
+        checkout = checkout.split("- name: ", 1)[0]
+        for setting in (
+            "persist-credentials: false",
+            "sparse-checkout: code/scripts\n",
+        ):
+            self.assertIn(setting, checkout)
+        self.assertNotIn("path:", checkout)
+        self.assertLess(
+            publish.index("- name: Checkout the Pages publisher"),
+            publish.index("- name: Download the publication bundle"),
+        )
+        publish_code = "\n".join(
+            line for line in publish.splitlines() if not line.lstrip().startswith("#")
+        )
+        self.assertEqual(
+            re.findall(r"[\w./-]+\.(?:py|sh)\b", publish_code),
+            ["code/scripts/deploy_gh_pages.py"],
+        )
+        # The release is made by the preinstalled gh, create-only: never a
+        # third-party action, and never an overwrite of an existing release.
+        self.assertIn('gh release create "$RELEASE_TAG"', publish)
+        self.assertIn('--target "$COMMIT_SHA"', publish)
+        for overwrite in ("--clobber", "gh release upload", "gh release edit"):
+            self.assertNotIn(overwrite, publish)
         self.assertIn("publication_preflight", publish)
         self.assertLess(
             publish.index("- name: Publish GitHub Release"),

@@ -444,11 +444,28 @@ spends a single `ResolveBudget`:
   cost 15,000 scans (34 s with 1,000 packages on the path). One
   resolver therefore sees one consistent set of packages; a package added
   during its lifetime is seen by the next resolver.
-  - Not closed (INFO, CWE-367): `read_bounded` checks a file's metadata
-    and then opens it, and `verify_inside_package` canonicalises and then
-    opens. A file swapped between the two in a writable package directory
-    could still be read (bounded by the byte cap) or, if swapped to a FIFO,
-    block the open. Static package files are not affected.
+  - A file swapped between its check and its open (CWE-367, #22496):
+    `read_bounded` checks the path with `lstat`, opens it, and checks the
+    open handle again (a regular file within the limit and, on Unix, the
+    same device and inode). Where the platform's `open(2)` flag values are
+    known, the open also passes `O_NOFOLLOW | O_NONBLOCK | O_NOCTTY`, so a
+    swapped-in link fails to open and a swapped-in FIFO cannot block it.
+    std does not name these flags and the crate takes no `libc`
+    dependency, so they are written out in one table, keyed by
+    `target_os` and `target_arch`, that also generates the `cfg` arms:
+    - Linux: x86_64, x86, aarch64, arm, riscv64, powerpc, powerpc64,
+      s390x, loongarch64;
+    - Android: x86_64, x86, aarch64, arm, riscv64;
+    - macOS, iOS, tvOS, watchOS, visionOS.
+
+    A value is listed only if its definition was read; every other target
+    opens with no flags, never with a guess. There a swapped-in FIFO blocks
+    the open (a denial of service); a swapped-in link is still refused on
+    Unix by the device and inode check. A test on any host pins every
+    target's numbers; only the host's own are tried against a kernel.
+  - Not closed (INFO): a *directory* above the file swapped for a link
+    between the check and the open (#22769). Static package files are not
+    affected.
 - **What the required-binding walk may cost (#22372).** The walk visits
   the consumer's layout and, once each, the layout of every component it
   reaches, so its visits are linear in what it has read. The total read

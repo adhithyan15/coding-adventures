@@ -1,5 +1,22 @@
 # VER delivery backlog
 
+## Go minimum spanning forest current-main restack (READY LOCAL)
+
+The additive Go MSF candidate is ready locally on current main at
+`ff3ef3f6f45ea1a7a82081e0f252c8e8a6dfefed`. It preserves the existing
+connected-only MST API, canonicalizes MSF's private edge list for stable ties,
+returns components including isolates, and rejects non-finite selected-edge
+intermediate totals. Go 1.24.12 `vet`, `build`, race tests and coverage passed;
+the bounded oracle covers 729 four-node states in both representations, with
+120 seeded K4 mutations and 300 byte-fuzz executions capped at five nodes. The
+staged external module consumer passed. Independent Luna review: PASS. See the
+[verification receipt](DS-GRAPH-GO-MINIMUM-SPANNING-FOREST-VERIFICATION.md).
+
+Separate follow-up: general `Graph.Edges()` still exposes representation-specific
+endpoint orientation for equal-weight matrix edges when node insertion order
+differs. MSF canonicalizes its own copy; general edge parity remains open.
+No SAT/SMT, hosted CI, push, PR, or publication claim is made.
+
 Implementation queue for VER00 and the Rust VER26 pilot. Reconcile fetched
 `origin/main` and open PRs before selecting each item. Initial audit: main
 `462710b53fc`, bootstrap PR #18807 at `4e608afe3bc9`. Local tests, an open PR
@@ -72,6 +89,8 @@ Each selected group is split into bounded PRs if its implementation requires it.
 
 | Priority / ID | Work | State / prerequisite and acceptance |
 |---|---|---|
+| P1 / VER-TS-GRAPH-RESTACK-LOCAL | Verify the 15-commit TypeScript graph coverage-scope stack against pinned current main, with exact raw-delta replay, durable object connectivity, Node 22/24 build and coverage, scoped coverage, and installed strict NodeNext consumer checks. | **READY LOCAL** at `codex/typescript-graph-scope-node24-current-main@958eccd61546c87d83696519176e8bdb18c8dfcb`; independent durable review passed. Receipt: [TypeScript graph current-main restack](DS-GRAPH-TS-COVERAGE-SCOPE-NODE24-CURRENT-MAIN-RESTACK-VERIFICATION.md). This evidence is bounded and does not establish SAT/global correctness or hosted CI, push, PR, merge, or publication. Reprioritize subsequent TypeScript graph work separately. |
+| P1 / VER-TS-GRAPH-CONDENSATION-PORT | Port iterative SCC and immutable condensation DAG API to hardened current main, with quotient oracle, deep-graph and installed strict NodeNext consumer checks. | PR #23913 from `codex/typescript-directed-graph-condensation-current-main`; exact package and moved test CLI BUILDs pass, with bounded receipt [TypeScript graph condensation current-main port](DS-GRAPH-TS-CONDENSATION-CURRENT-MAIN-PORT-VERIFICATION.md). Hosted checks and merge state are tracked on the PR; this local evidence does not claim publication. |
 | done / VER-P003 | TF01 Rust L0 bootstrap | #18807 merged as 6a09869c279; expected head 4e608afe3bc9 verified on fetched main; all checks acceptable |
 | done / VER-P004 | Rust CT01 corpus through L0 | #18849 merged as 0bee67f3a81; expected head ca72cad1191 verified on fetched main; all 44 checks acceptable |
 | P2 / VER-CI001 | Retain diagnostics for intermittent macOS iPad UI failure | original job125811351687 failed; bounded same-head retry125843044183 and run41602352046 attempt2 passed; root cause and missing UI-state artifacts remain unresolved; no assertions weakened |
