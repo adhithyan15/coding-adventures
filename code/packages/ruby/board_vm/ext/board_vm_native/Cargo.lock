@@ -49,12 +49,12 @@ dependencies = [
  "board-vm-esp-rom",
  "board-vm-host",
  "board-vm-language-core",
- "board-vm-loopback",
  "board-vm-protocol",
  "board-vm-runtime",
  "board-vm-serial",
  "board-vm-targets",
  "board-vm-tcp",
+ "board-vm-virtual",
 ]
 
 [[package]]
@@ -101,6 +101,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-fake-peripherals"
+version = "0.1.0"
+
+[[package]]
 name = "board-vm-host"
 version = "0.1.0"
 dependencies = [
@@ -122,15 +126,6 @@ dependencies = [
  "board-vm-host",
  "board-vm-protocol",
  "board-vm-targets",
-]
-
-[[package]]
-name = "board-vm-loopback"
-version = "0.1.0"
-dependencies = [
- "board-vm-ir",
- "board-vm-protocol",
- "board-vm-runtime",
 ]
 
 [[package]]
@@ -182,11 +177,11 @@ dependencies = [
  "board-vm-cli",
  "board-vm-client",
  "board-vm-ir",
- "board-vm-loopback",
  "board-vm-protocol",
  "board-vm-runtime",
  "board-vm-serial",
  "board-vm-stream",
+ "board-vm-virtual",
 ]
 
 [[package]]
@@ -222,6 +217,20 @@ dependencies = [
  "board-vm-device",
  "board-vm-ir",
  "board-vm-runtime",
+]
+
+[[package]]
+name = "board-vm-virtual"
+version = "0.1.0"
+dependencies = [
+ "board-vm-device",
+ "board-vm-esp32",
+ "board-vm-fake-peripherals",
+ "board-vm-ir",
+ "board-vm-pico",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-uno-r4",
 ]
 
 [[package]]
