@@ -665,11 +665,15 @@ use board_vm_runtime as hal_runtime;
 mod tests {
     use super::*;
     use crate::fake_hal::{FakeHal, HalModel};
-    use board_vm_device::{BoardVmDevice, DeviceDescriptor};
+    use board_vm_device::{BoardVmDevice, DeviceDescriptor, ERROR_BOARD_FAULT};
+    use board_vm_host::{write_module, ModuleSpec};
+    use board_vm_ir::{Feature, FeatureSet, CAP_NETWORK_TCP_OPEN};
 
     use board_vm_loopback::{FakeEvent, LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_RUNTIME_ID};
-    use board_vm_protocol::{RunStatus, CAP_PROGRAM_RAM_EXEC, NO_BYTECODE_OFFSET};
-    use board_vm_runtime::{GpioMode, HalError, Level};
+    use board_vm_protocol::{
+        RunStatus, CAP_PROGRAM_RAM_EXEC, NO_BYTECODE_OFFSET, RUN_FLAG_KEEP_HANDLES_AFTER_RUN,
+    };
+    use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
     use std::collections::VecDeque;
 
     const RESET_REQUEST_ID_1: [u8; 8] = [1, 1, 0x0B, 1, 0, 0, 0xCE, 0xC8];
@@ -778,20 +782,50 @@ mod tests {
         }
     }
 
-    type ResetDevice = BoardVmDevice<'static, ResetHal, 256, 8, 8>;
+    /// A board with sockets, whose TCP close never succeeds. A pin can be
+    /// undriven by the fault-stop hook whatever its close said; a socket
+    /// cannot, so the device has to tell the host it gave one up.
+    type StuckSocketHal = FakeHal<StuckSocketModel>;
 
-    struct DeviceTransport {
-        device: ResetDevice,
+    #[derive(Default)]
+    struct StuckSocketModel {
+        close_attempts: usize,
+    }
+
+    impl HalModel for StuckSocketModel {
+        const FEATURES: FeatureSet = FeatureSet::blink_mvp().with(Feature::Tcp);
+        fn network_tcp_open(
+            &mut self,
+            _interface: u16,
+            _remote_ipv4: u32,
+            _remote_port: u16,
+        ) -> Result<u32, HalError> {
+            Ok(1)
+        }
+        fn network_tcp_close(&mut self, _token: u32) -> Result<(), HalError> {
+            self.close_attempts += 1;
+            Err(HalError::BoardFault)
+        }
+    }
+
+    struct DeviceTransport<H: BoardHal = ResetHal> {
+        device: BoardVmDevice<'static, H, 256, 8, 8>,
         payload: [u8; 256],
         requests: Vec<Vec<u8>>,
     }
 
     impl DeviceTransport {
         fn new(fail_first_close: bool) -> Self {
+            Self::with_hal(ResetHal::new(fail_first_close))
+        }
+    }
+
+    impl<H: BoardHal> DeviceTransport<H> {
+        fn with_hal(hal: H) -> Self {
             Self {
                 device: BoardVmDevice::new(
                     DeviceDescriptor::blink_mvp("reset-client-test", 0x1234),
-                    ResetHal::new(fail_first_close),
+                    hal,
                 ),
                 payload: [0; 256],
                 requests: Vec::new(),
@@ -799,7 +833,7 @@ mod tests {
         }
     }
 
-    impl RawFrameTransport for DeviceTransport {
+    impl<H: BoardHal> RawFrameTransport for DeviceTransport<H> {
         fn exchange_raw_frame(
             &mut self,
             request: &[u8],
@@ -1364,6 +1398,72 @@ mod tests {
                 6,
                 &[],
             )
+        );
+    }
+
+    /// The one way `RESET_VM` can still answer with a cleanup error, end to
+    /// end: a socket the device cannot close is abandoned, and reported once.
+    /// The host's RESET rule is that any error answer is surfaced to the
+    /// caller, who may send `RESET_VM` again; it goes out under the next
+    /// request id, and nothing is retried behind the caller's back.
+    #[test]
+    fn reset_vm_surfaces_an_abandoned_socket_and_a_retry_succeeds() {
+        let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(
+            DeviceTransport::with_hal(StuckSocketHal::from_model(StuckSocketModel::default())),
+        );
+        // network.tcp.open(interface 0, 127.0.0.1, port 80), then halt.
+        let code = [
+            0x13,
+            0x00,
+            0x00,
+            0x14,
+            0x01,
+            0x00,
+            0x00,
+            0x7f,
+            0x13,
+            0x50,
+            0x00,
+            0x40,
+            CAP_NETWORK_TCP_OPEN as u8,
+            0x00,
+        ];
+        let mut module = [0; 64];
+        let length = write_module(ModuleSpec::new(0, 3, &code), &mut module).unwrap();
+        client.upload_program(7, &module[..length]).unwrap();
+        let run = client
+            .run(7, RUN_FLAG_KEEP_HANDLES_AFTER_RUN, 32, 0)
+            .unwrap();
+        assert_eq!(run.open_handles, 1);
+
+        let error = client.reset_vm().unwrap_err();
+        let ClientError::Board(error) = error else {
+            panic!("the cleanup error must stay a typed board error: {error:?}");
+        };
+        assert_eq!(error.code, ERROR_BOARD_FAULT);
+        assert_eq!(error.request_id, 5);
+        assert_eq!(error.bytecode_offset, NO_BYTECODE_OFFSET);
+        assert_eq!(error.message, "reset; abandoned tcp sockets");
+        // The error is not a refusal: the VM was reset all the same.
+        assert!(!client.transport().device.runtime().holds_resources());
+        assert_eq!(client.transport().requests.len(), 5, "no automatic retry");
+
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert!(!client.transport().device.runtime().holds_resources());
+        // The abandoned socket was forgotten, so its close is not tried again.
+        assert_eq!(
+            client.transport().device.hal().close_attempts,
+            1,
+            "one failed close, none after it was abandoned"
+        );
+        assert_eq!(
+            client.transport().requests[4..],
+            [5, 6].map(|request_id| reference_raw_frame(
+                board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                MessageType::RESET_VM.0,
+                request_id,
+                &[],
+            ))
         );
     }
 
