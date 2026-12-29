@@ -70,6 +70,33 @@ class OrderedModel {
     return labels?.map((neighbor) => [neighbor, this.adjacency.get(label)!.get(neighbor)!]);
   }
 
+  /** Independent traversal over the structural adjacency model. Stable sort
+   * preserves each representation's neighbor order for collation ties. */
+  traverse(start: string, repr: GraphRepr, kind: "bfs" | "dfs"): string[] | undefined {
+    if (!this.nodes.has(start)) return undefined;
+    const result: string[] = [];
+    const visited = new Set<string>();
+    const frontier = [start];
+    if (kind === "bfs") visited.add(start);
+    while (frontier.length > 0) {
+      const node = kind === "bfs" ? frontier.shift()! : frontier.pop()!;
+      if (kind === "dfs") {
+        if (visited.has(node)) continue;
+        visited.add(node);
+      }
+      result.push(node);
+      const next = this.neighbors(node, repr)!.sort((a, b) => a.localeCompare(b));
+      if (kind === "dfs") next.reverse();
+      for (const neighbor of next) {
+        if (!visited.has(neighbor)) {
+          if (kind === "bfs") visited.add(neighbor);
+          frontier.push(neighbor);
+        }
+      }
+    }
+    return result;
+  }
+
   removeEdge(left: string, right: string): number | undefined {
     if (!this.hasEdge(left, right)) return undefined;
     if (this.edges.get(left)?.delete(right) !== true) this.edges.get(right)?.delete(left);
@@ -264,6 +291,14 @@ async function replay(owner: WorkerGraph, model: OrderedModel, repr: GraphRepr, 
     }
   }
   assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
+  for (const start of [labels[bytes[0] % labels.length], labels[bytes[bytes.length - 1] % labels.length]]) {
+    for (const kind of ["bfs", "dfs"] as const) {
+      const expected = model.traverse(start, repr, kind);
+      const actual = owner[kind](start);
+      if (expected === undefined) await assert.rejects(actual, /Node not found/);
+      else assert.deepEqual(await actual, expected);
+    }
+  }
 }
 
 test("independent model rejects skipped deletion and fabricated query values", () => {
@@ -346,6 +381,48 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
       } finally {
         await owner.close();
       }
+    }
+  });
+
+  test(`WorkerGraph ${repr}: all 64 three-node edge-presence states`, async () => {
+    const pairs = [["A", "A"], ["A", "B"], ["A", "C"], ["B", "B"], ["B", "C"], ["C", "C"]] as const;
+    for (let mask = 0; mask < 64; mask++) {
+      const owner = new WorkerGraph(repr);
+      const model = new OrderedModel();
+      try {
+        for (const label of ["A", "B", "C"]) {
+          assert.equal(await owner.addNode(label), model.addNode(label));
+        }
+        for (let edge = 0; edge < pairs.length; edge++) {
+          if ((mask & (1 << edge)) === 0) continue;
+          const [left, right] = pairs[edge];
+          const weight = edge % 2 === 0 ? 0 : 2;
+          assert.equal(await owner.addEdge(left, right, weight), model.addEdge(left, right, weight));
+        }
+        for (const start of ["A", "B", "C"]) {
+          assert.deepEqual(await owner.bfs(start), model.traverse(start, repr, "bfs"));
+          assert.deepEqual(await owner.dfs(start), model.traverse(start, repr, "dfs"));
+        }
+        assert.equal((await owner.snapshot()).revision, model.revision);
+      } finally {
+        await owner.close();
+      }
+    }
+  });
+
+  test(`WorkerGraph ${repr}: independent model preserves collation ties`, async () => {
+    const owner = new WorkerGraph(repr);
+    const model = new OrderedModel();
+    try {
+      for (const label of ["root", "é", "e\u0301"]) {
+        assert.equal(await owner.addNode(label), model.addNode(label));
+      }
+      assert.equal(await owner.addEdge("root", "e\u0301", 0), model.addEdge("root", "e\u0301", 0));
+      assert.equal(await owner.addEdge("root", "é", 1), model.addEdge("root", "é", 1));
+      assert.deepEqual(await owner.bfs("root"), model.traverse("root", repr, "bfs"));
+      assert.deepEqual(await owner.dfs("root"), model.traverse("root", repr, "dfs"));
+    } finally {
+      await owner.close();
     }
   });
 

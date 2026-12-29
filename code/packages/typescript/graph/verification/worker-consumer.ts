@@ -19,6 +19,8 @@ try {
   assert.deepEqual(await owner.neighbors("A"), ["B"]);
   assert.deepEqual(await owner.neighborsWeighted("A"), [["B", 0]]);
   assert.equal(await owner.degree("A"), 1);
+  assert.deepEqual(await owner.bfs("A"), ["A", "B"]);
+  assert.deepEqual(await owner.dfs("A"), ["A", "B"]);
   assert.equal(await owner.setGraphProperty("site", "external"), 3);
   assert.deepEqual(await owner.graphProperties(), { site: "external" });
   assert.equal(await owner.setNodeProperty("A", "kind", "origin"), 4);
@@ -43,6 +45,8 @@ try {
   assert.deepEqual(await owner.neighbors("A"), []);
   assert.deepEqual(await owner.neighborsWeighted("B"), []);
   assert.equal(await owner.degree("A"), 0);
+  assert.deepEqual(await owner.bfs("A"), ["A"]);
+  assert.deepEqual(await owner.dfs("B"), ["B"]);
   assert.equal(await owner.hasEdge("A", "B"), false);
   await assert.rejects(owner.edgeWeight("A", "B"), /Edge not found/);
   assert.equal(await owner.removeNode("A"), 12);
@@ -58,6 +62,10 @@ try {
     void owner.setGraphProperty("bad", { mutable: true });
     // @ts-expect-error object labels cannot cross adjacency-read boundary
     void owner.neighbors({ id: "A" });
+    // @ts-expect-error object labels cannot cross traversal boundary
+    void owner.bfs({ id: "A" });
+    // @ts-expect-error object labels cannot cross traversal boundary
+    void owner.dfs({ id: "A" });
   }
   console.log("strict packed WorkerGraph consumer PASS");
 } finally {

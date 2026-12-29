@@ -5,8 +5,8 @@ import { GraphRepr } from "../src/graph.js";
 import { WorkerGraph } from "../src/worker-graph.js";
 import type { WorkerGraphSnapshot } from "../src/worker-graph-wire.js";
 
-type Kind = "remove" | "add" | "read" | "snapshot";
-type Outcome = number | Array<[string, number]> | WorkerGraphSnapshot;
+type Kind = "remove" | "add" | "read" | "traverse" | "snapshot";
+type Outcome = number | string[] | Array<[string, number]> | WorkerGraphSnapshot;
 interface Call { kind: Kind; invocation: number; response: number; outcome: Outcome }
 
 function permutations<T>(items: readonly T[]): T[][] {
@@ -35,6 +35,9 @@ function admits(records: readonly Call[], repr: GraphRepr): boolean {
         if (ab) expected.push(["B", 0]);
         if (ac) expected.push(["C", 2]);
         if (!isDeepStrictEqual(call.outcome, expected)) return false;
+      } else if (call.kind === "traverse") {
+        const expected = ["A", ...(ab ? ["B"] : []), ...(ac ? ["C"] : [])];
+        if (!isDeepStrictEqual(call.outcome, expected)) return false;
       } else {
         const edges: WorkerGraphSnapshot["edges"] = [];
         if (ab) edges.push({ left: "A", right: "B", weight: 0, properties: { weight: 0 } });
@@ -52,8 +55,8 @@ function admits(records: readonly Call[], repr: GraphRepr): boolean {
 }
 
 for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
-  test(`WorkerGraph ${repr}: 32 mixed adjacency write/read/snapshot histories`, async () => {
-    const kinds: readonly Kind[] = ["remove", "add", "read", "snapshot"];
+  test(`WorkerGraph ${repr}: 32 mixed adjacency/traversal write/read/snapshot histories`, async () => {
+    const kinds: readonly Kind[] = ["remove", "add", "read", "traverse", "snapshot"];
     for (let seed = 0; seed < 32; seed++) {
       const owner = new WorkerGraph(repr);
       const records: Call[] = [];
@@ -61,12 +64,13 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
       try {
         assert.equal(await owner.addEdge("A", "B", 0), 1);
         assert.equal(await owner.addNode("C"), 2);
-        const rotated = [...kinds.slice(seed % 4), ...kinds.slice(0, seed % 4)];
+        const rotated = [...kinds.slice(seed % 5), ...kinds.slice(0, seed % 5)];
         await Promise.all(rotated.map((kind) => {
           const invocation = ++clock;
           const pending = kind === "remove" ? owner.removeEdge("A", "B")
             : kind === "add" ? owner.addEdge("A", "C", 2)
             : kind === "read" ? owner.neighborsWeighted("A")
+            : kind === "traverse" ? owner.bfs("A")
             : owner.snapshot();
           return pending.then((outcome) => { records.push({ kind, invocation, response: ++clock, outcome }); });
         }));
@@ -74,6 +78,9 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
         const badRevision = records.map((record) => record.kind === "remove"
           ? { ...record, outcome: 99 } : record);
         assert.equal(admits(badRevision, repr), false);
+        const wrongTraversal = records.map((record) => record.kind === "traverse"
+          ? { ...record, outcome: ["A", "C", "B"] } : record);
+        assert.equal(admits(wrongTraversal, repr), false);
       } finally {
         await owner.close();
       }
@@ -93,14 +100,22 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
       const readInvocation = ++clock;
       const afterRemove = await owner.neighborsWeighted("A");
       records.push({ kind: "read", invocation: readInvocation, response: ++clock, outcome: afterRemove });
+      const traversalInvocation = ++clock;
+      const traversal = await owner.bfs("A");
+      records.push({ kind: "traverse", invocation: traversalInvocation, response: ++clock, outcome: traversal });
       const snapshotInvocation = ++clock;
       const snapshot = await owner.snapshot();
       records.push({ kind: "snapshot", invocation: snapshotInvocation, response: ++clock, outcome: snapshot });
       assert.deepEqual(afterRemove, []);
+      assert.deepEqual(traversal, ["A"]);
       assert.equal(admits(records, repr), true);
       const stale = records.map((record) => record.kind === "read"
         ? { ...record, outcome: [["B", 0]] as Array<[string, number]> } : record);
       assert.equal(admits(stale, repr), false);
+      const staleTraversal = records.map((record) => record.kind === "traverse"
+        ? { ...record, outcome: ["A", "B"] } : record);
+      assert.equal(admits(staleTraversal, repr), false);
+      assert.deepEqual(await owner.dfs("A"), ["A"]);
     } finally {
       await owner.close();
     }

@@ -1,0 +1,1 @@
+- Add opt-in WorkerGraph BFS and DFS reads as one worker request each, preserving ordinary sorted-neighbor traversal order, detached results, and unchanged revision. Verify both representations with an independent ordered adjacency model, replayed histories, collation-tie cases, mixed real-time checks, and a strict packed consumer.

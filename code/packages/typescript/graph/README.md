@@ -66,6 +66,8 @@ try {
   console.log(await owner.neighbors("London")); // ["Paris"]
   console.log(await owner.neighborsWeighted("London")); // [["Paris", 0]]
   console.log(await owner.degree("London")); // 1
+  console.log(await owner.bfs("London")); // ["London", "Paris"]
+  console.log(await owner.dfs("London")); // ["London", "Paris"]
   await owner.setGraphProperty("region", "Europe");
   await owner.setNodeProperty("London", "kind", "capital");
   await owner.setEdgeProperty("Paris", "London", "weight", 2);
@@ -102,6 +104,11 @@ label/weight entry pairs) and do not advance revision. Their order follows the
 selected representation: list insertion order or matrix node registration
 order. Zero-weight edges remain present and a self-loop counts once. See
 [`DT00K`](../../../specs/DT00K-typescript-graph-worker-neighbor-reads.md).
+`bfs` and `dfs` each run as one read request in the worker and return detached
+string arrays without advancing revision. They match the ordinary graph
+algorithms' sorted-neighbor order for each representation. Distinct labels
+that collate equally retain the representation's neighbor iteration order.
+See [`DT00L`](../../../specs/DT00L-typescript-graph-worker-traversal-reads.md).
 Queued requests complete before orderly close. Rejected inputs do not reach
 the worker. The protocol and its limits are specified in
 [`DT00H`](../../../specs/DT00H-typescript-graph-worker-owner.md).

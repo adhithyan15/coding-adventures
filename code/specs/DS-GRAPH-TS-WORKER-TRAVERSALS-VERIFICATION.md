@@ -1,0 +1,23 @@
+# TypeScript WorkerGraph traversal reads — bounded local verification
+
+## Source and scope
+
+This item stacks on independently verified `warehouse/typescript-graph-worker-neighbor-reads-stack@6a7d68aa03eb0a31bc769f3449f50657af1e5925` and reviewed spec-first [DT00L](DT00L-typescript-graph-worker-traversal-reads.md) commit `63325343a4a4699b87c450354c9261f2b50e80a9`. Fresh `origin/main` was `493759559135b6e7918a314e9dc0a46404a3f1ed`, with no scoped worker-source overlap. Parent proxy/runner/wire blobs were `c867a45e`/`4a801a3d`/`1c0326a4`; ordinary algorithms and Graph remain `fb5c62b2`/`810da224`. Only the opt-in worker subpath gains asynchronous BFS/DFS reads.
+
+## Executed local evidence
+
+- Node `v24.22.3` graph `bash -e BUILD` passed 194/194 tests; source-mapped coverage was 97.93% lines / 95.50% branches / 99.07% functions. BUILD log SHA-256: `01a47a16e099c7262dfd1a5b103056139cd4b12c9a179fbbd735c1ff40ed49c3`. The same log records strict packed NodeNext graph plus disjoint-set consumer PASS and clean `npm ls --all`. Graph and disjoint-set `0.1.0` tar SHA-256 values were `6077ba7dffe4f605996d6c5d64565d89b3cda1adf0c317239c38cce93e052608` and `c9f5a7ac02a701c3d384959ae79276897abd34eefbd105a77dff9a7416f982ff`. The earlier preliminary graph tar preceded README/changelog package-content edits and is not final evidence. Installed declarations reject object-label traversal calls; proxy and runner reject boxed labels. This is local tarball closure, not publication.
+- Both representations passed all 64 three-node undirected edge-presence states including self-loops. Independent ordered adjacency-map BFS/DFS expectations include zero-weight edges. Existing 64 fixed-seed ×32-action and 256 checked-in 64-byte replay histories per representation now check both traversals after each history. Corpus SHA-256: `b800358676d82af1d53584d912dc710f4ffc570428c2091480ce2fa9bfc75a92`. The model stores list edge-insertion and matrix node-registration order separately; stable locale sorting preserves collation ties. Direct tests compare each representation to unchanged ordinary algorithms and exercise distinct `é`/`e\u0301` labels. Caller edits to returned arrays do not alter later reads, and traversal does not advance revision.
+- Each representation passed 32 five-call mixed remove/add/weighted-read/BFS/snapshot histories against finite serial orders with response-before-invocation constraints. The checker rejects an in-domain wrong BFS order and an actual staggered post-delete stale BFS. DFS is checked in the finite model, seeded/replay histories, and direct tests. Logical calls originate on one proxy thread; the owner is a distinct Node worker.
+
+## Repository and review gates
+
+The rank-120 graph changelog shard passed scoped and global compiled `doc-shard-cli --check`. `sync-boundary --check` passed (log SHA-256 `7f18a34b5c9d08e960c83ae7549337658462b4f76bb466d8da2390c37988a734`). `validate-corpus` passed 210 cases/328 files with zero conformance runs (log SHA-256 `7f97a48e62c097445530cbd7224f73e7e7a055553ff97fac28a0bcd60db27ca5`).
+
+Normal validated Go1.26.1 plans ran on disposable full-tree commit `9922794cb3f641a227530bfbe359d93f4959b216` at tree `8d030f93b8e0eaed35958ec9eefb614f73a963ae`, byte-identical to the eleven staged scoped paths before this receipt-only plan pin. Feature-only `-diff-base 63325343` discovered 6,536 packages/2 affected, passed orphan validation, and selected zero of 33 special jobs including optional build-tool and neural conformance (plan JSON SHA-256 `137cda86b81068ec5c2cc32d5e2979c137133f3beaf27bcc66b7bfd51c24be97`; log `f48a822e142ab74413ec6ab1d651987b96b685e6dfa308be7b3d4fb3eb126661`). Combined versus main `49375955` discovered 6,536/10 affected and selected only `human-language-corpus=true` among 33 special jobs because the parent stack changes shared `doc-shard-cli` source; optional build-tool lanes stayed false (plan JSON SHA-256 `b0e551c9760ebe1e29a5d1d5a2ddf7b05d2c6dc4ee94f466620c50b10d8c462a`; log `f9b4d4bbd4060cc526a5bd8b38f2900ec36479bd3a0b64984aad226b9c757405`). Plans report selection, not executed BUILDs or hosted CI.
+
+Independent source, model, gate, and changed-content security review passed at exact staged tree `a2c395daf5bd9b2e283ab8f2e89074c2b4392628`. CI-S19 exact-history/trigger gates, warehouse upload, and remote blob/tree verification remain pending.
+
+## Limits
+
+Bounded serial-order SAT is feasible; no solver was run. Finite histories do not prove all schedules, liveness, fairness, or cache behavior. Message passing does not make a shared `Graph<T>` thread safe. No native Windows BUILD, hosted CI, PR, merge, or public publication is claimed. Stable object-label IDs and browser workers remain separate.

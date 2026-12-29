@@ -35,7 +35,7 @@ export type WorkerGraphRequest =
   | { id: number; kind: "hasNode"; label: string }
   | { id: number; kind: "hasEdge"; left: string; right: string }
   | { id: number; kind: "edgeWeight"; left: string; right: string }
-  | { id: number; kind: "neighbors" | "neighborsWeighted" | "degree"; label: string }
+  | { id: number; kind: "neighbors" | "neighborsWeighted" | "degree" | "bfs" | "dfs"; label: string }
   | { id: number; kind: "graphProperties" }
   | { id: number; kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
   | { id: number; kind: "removeGraphProperty"; key: string }

@@ -24,7 +24,7 @@ type State = "open" | "closing" | "closed" | "failed";
 type CallRequest =
   | { kind: "addNode"; label: string; properties: GraphPropertyBag }
   | { kind: "addEdge"; left: string; right: string; weight: number; properties: GraphPropertyBag }
-  | { kind: "removeNode" | "hasNode" | "neighbors" | "neighborsWeighted" | "degree"; label: string }
+  | { kind: "removeNode" | "hasNode" | "neighbors" | "neighborsWeighted" | "degree" | "bfs" | "dfs"; label: string }
   | { kind: "removeEdge" | "hasEdge" | "edgeWeight"; left: string; right: string }
   | { kind: "graphProperties" }
   | { kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
@@ -153,6 +153,24 @@ export class WorkerGraph {
     try {
       assertLabel(label);
       return this.request({ kind: "degree", label }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  bfs(start: string): Promise<string[]> {
+    try {
+      assertLabel(start);
+      return this.request({ kind: "bfs", label: start }) as Promise<string[]>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  dfs(start: string): Promise<string[]> {
+    try {
+      assertLabel(start);
+      return this.request({ kind: "dfs", label: start }) as Promise<string[]>;
     } catch (error) {
       return Promise.reject(error);
     }

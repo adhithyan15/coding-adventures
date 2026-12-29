@@ -1,6 +1,7 @@
 /** The sole mutable Graph lives here, on a dedicated Node worker thread. */
 import { parentPort, workerData } from "node:worker_threads";
 import { Graph, type GraphPropertyBag } from "./graph.js";
+import { bfs, dfs } from "./algorithms.js";
 import {
   assertLabel,
   assertPropertyKey,
@@ -115,6 +116,14 @@ port.on("message", (raw: unknown) => {
       case "degree":
         assertLabel(request.label);
         value = graph.degree(request.label);
+        break;
+      case "bfs":
+        assertLabel(request.label);
+        value = bfs(graph, request.label);
+        break;
+      case "dfs":
+        assertLabel(request.label);
+        value = dfs(graph, request.label);
         break;
       case "graphProperties":
         value = graph.graphProperties();
