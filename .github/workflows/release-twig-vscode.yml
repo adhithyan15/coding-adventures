@@ -209,10 +209,12 @@ jobs:
 
       - name: Stage + tarball binaries
         working-directory: code/packages/rust/target/release
+        env:
+          LABEL: ${{ matrix.label }}
         run: |
-          mkdir -p staging/twig-${{ matrix.label }}
-          cp twig-lsp-server twig-dap twig-vm twig-spec-dump staging/twig-${{ matrix.label }}/
-          (cd staging && tar czf twig-${{ matrix.label }}.tar.gz twig-${{ matrix.label }})
+          mkdir -p "staging/twig-$LABEL"
+          cp twig-lsp-server twig-dap twig-vm twig-spec-dump "staging/twig-$LABEL/"
+          (cd staging && tar czf "twig-$LABEL.tar.gz" "twig-$LABEL")
 
       - name: Upload binaries as workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

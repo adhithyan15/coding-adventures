@@ -570,6 +570,32 @@ describe("buildTextMateGrammar", () => {
     expect(keywordPattern.match).toMatch(/a\\\.b/);
     expect(keywordPattern.match).toMatch(/c\\\+d/);
   });
+
+  // The emitted constructs (\b, lookahead, classes) mean the same in
+  // JavaScript and in Oniguruma, so the pattern can be run here.
+  const keywordsIn = (line: string): string[] => {
+    const grammar = JSON.parse(
+      buildTextMateGrammar(fullOpts({ keywords: ["let", "if", "let*"] }))!,
+    );
+    const { match } = grammar.patterns.find(
+      (p: { name?: string }) => p.name === "keyword.control.twig",
+    );
+    return line.match(new RegExp(match, "g")) ?? [];
+  };
+
+  it("matches let* whole, before any delimiter", () => {
+    for (const after of [" ", "\t", "(", ")", "[", "]", "{", "}", '"', "'", ";", ""]) {
+      expect(keywordsIn(`(let*${after}`)).toEqual(["let*"]);
+    }
+  });
+
+  it("still matches let", () => {
+    expect(keywordsIn("(let ((x 1)) (if x x))")).toEqual(["let", "if"]);
+  });
+
+  it("does not match a keyword at the start of a longer word", () => {
+    expect(keywordsIn("(letx iffy outlet)")).toEqual([]);
+  });
 });
 
 // ----------------------------------------------------------------------

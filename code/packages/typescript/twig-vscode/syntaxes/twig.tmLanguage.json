@@ -24,7 +24,7 @@
     },
     {
       "name": "keyword.control.twig",
-      "match": "\\b(define|lambda|let|if|begin|quote|nil|module|export|import|typed|type|record|union|match|let\\*)\\b"
+      "match": "\\b(define\\b|lambda\\b|module\\b|export\\b|import\\b|record\\b|begin\\b|quote\\b|typed\\b|union\\b|match\\b|type\\b|let\\*(?=[\\s()\\[\\]{}\"';]|$)|let\\b|nil\\b|if\\b)"
     }
   ]
 }

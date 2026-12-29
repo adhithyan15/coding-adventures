@@ -673,6 +673,45 @@ export function buildLanguageConfiguration(opts: GeneratorOptions): string {
 // =========================================================================
 
 /**
+ * What may follow a keyword that ends in punctuation: whitespace, a bracket,
+ * a quote, a comment marker, or the end of the line.
+ */
+const AFTER_PUNCTUATION_KEYWORD = `(?=[\\s()\\[\\]{}"';]|$)`;
+
+/**
+ * One regex matching any of `keywords`, without matching fragments inside
+ * identifiers.
+ *
+ * Two things matter here, and `let` / `let*` show both:
+ *
+ *   1. Order.  A regex alternation takes the first branch that succeeds, not
+ *      the longest, so `let|let\*` would stop after `let`.  Longer keywords
+ *      therefore come first.
+ *
+ *   2. Terminator.  `\b` is a boundary between a word character
+ *      (`[A-Za-z0-9_]`) and a non-word one.  After the `*` of `let*` comes a
+ *      space, and both are non-word, so there is no boundary to match.  Such
+ *      keywords end with a lookahead for a delimiter instead:
+ *
+ *        keyword   terminator      `(let* (`    `(letx `
+ *        let       \b              -            no match
+ *        let*      (?=delimiter)   matches      no match
+ *
+ * The alternatives are literals with no repetition, so matching cannot
+ * backtrack catastrophically.
+ */
+function keywordPattern(keywords: string[]): string {
+  const alternatives = [...keywords]
+    .sort((a, b) => b.length - a.length)
+    .map(
+      (keyword) =>
+        escapeRegex(keyword) +
+        (/\w$/.test(keyword) ? "\\b" : AFTER_PUNCTUATION_KEYWORD),
+    );
+  return `\\b(${alternatives.join("|")})`;
+}
+
+/**
  * Emit a *minimal* TextMate grammar derived from the keywords list.
  * This is intentionally limited — covering keywords, comments, and
  * strings, no semantic concepts.  Languages that want better
@@ -717,12 +756,10 @@ export function buildTextMateGrammar(opts: GeneratorOptions): string | null {
     match: "\\b-?\\d+(\\.\\d+)?\\b",
   });
 
-  // Keywords — the regex alternation must be wrapped in word boundaries
-  // so we don't match keyword fragments inside identifiers.
-  const escapedKeywords = opts.keywords.map(escapeRegex).join("|");
+  // Keywords.
   patterns.push({
     name: `keyword.control.${id}`,
-    match: `\\b(${escapedKeywords})\\b`,
+    match: keywordPattern(opts.keywords),
   });
 
   const grammar: Record<string, unknown> = {
