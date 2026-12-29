@@ -88,10 +88,10 @@ func collectSourceInputsChecked(pkg discovery.Package, declaredMode bool) ([]str
 		return nil, fmt.Errorf("repository package identity is invalid")
 	}
 	language, ok := languageSourceInputRegistryByName[sourceLanguage]
-	if !ok {
+	if !ok && sourceLanguage != wholeDirectoryProfile {
 		return nil, fmt.Errorf("unsupported source language")
 	}
-	if packageRoot != "" {
+	if packageRoot != "" && sourceLanguage != wholeDirectoryProfile {
 		parts := strings.Split(packageRoot, "/")
 		languageRoot := len(parts) >= 4 && parts[0] == "code" &&
 			(parts[1] == "packages" || parts[1] == "programs") && parts[2] == sourceLanguage
@@ -108,7 +108,7 @@ func collectSourceInputsChecked(pkg discovery.Package, declaredMode bool) ([]str
 		if err != nil {
 			return err
 		}
-		if matchesSourceInput(
+		if sourceLanguage == wholeDirectoryProfile || matchesSourceInput(
 			language,
 			packageRoot,
 			relativePath,
@@ -134,6 +134,9 @@ func collectSourceInputsChecked(pkg discovery.Package, declaredMode bool) ([]str
 // source-input contract without changing their legacy unknown/* graph identity.
 // Arbitrary unknown packages remain unsupported and fail before traversal.
 func sourceInputProfile(pkg discovery.Package) (string, string, error) {
+	if root, found, err := wholeDirectoryRoot(pkg); err != nil || found {
+		return wholeDirectoryProfile, root, err
+	}
 	if pkg.Language == "unknown" {
 		packageRoot, found, err := repositoryRelativeSiteRoot(pkg.Path)
 		if err != nil {
@@ -305,6 +308,10 @@ func sortPortablePaths(files []string, root string) error {
 }
 
 func repositoryRelativePackagePath(pkg discovery.Package) (string, error) {
+	// A fixture package's "unknown/<name>" identity does not say where it is.
+	if root, found, err := wholeDirectoryRoot(pkg); err != nil || found {
+		return root, err
+	}
 	if candidate, found, err := canonicalRepositoryPackagePath(pkg.Path); err != nil || found {
 		return candidate, err
 	}

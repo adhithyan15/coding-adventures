@@ -325,6 +325,22 @@ front of any package, stops the run. It was previously dropped, so renaming a
 package removed its edges without an error. The directive is one line. The
 closed-language plan keeps excluding such packages instead.
 
+### Packages hashed whole (Go tool)
+
+A package's cache hash normally covers the files its language's row of the
+source-input registry selects. Two kinds of package have no row, so the Go tool
+hashes every file in their directory, which can only rebuild too often:
+
+* `awk`, a language the Go tool discovers under `code/packages/awk` and
+  `code/programs/awk`. It is not a CI toolchain (a change to such a package
+  asks for Rust, which its BUILD uses) and it is not in the neutral registry.
+* fixture packages: an `unknown` package below `code/fixtures/`, such as
+  checked test data with a BUILD that validates it.
+
+Build-output directories and symbolic links are still skipped. Every other
+unclassified package is still refused with `HASH_PACKAGE_FAILED`. `-emit-plan`
+does not hash, so only a run that builds or `-dry-run`s shows such a refusal.
+
 ## BUILD Validation
 
 `--validate-build-files` must reject source that the discovery graph would

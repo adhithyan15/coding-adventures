@@ -2404,7 +2404,9 @@ var allToolchains = discovery.CanonicalToolchains()
 
 func toolchainForPackageLanguage(language string) string {
 	switch language {
-	case "wasm", "mosaic", "adj":
+	case "wasm", "mosaic", "adj", "awk":
+		// "awk" is not a toolchain CI installs: every runner has an awk, and
+		// an AWK package's BUILD builds the Rust program it drives.
 		// A WASM wrapper is a Cargo crate, and a Mosaic package or app is
 		// tested by a Cargo smoke harness (its BUILD is `cargo test`), so
 		// both need the Rust toolchain. "mosaic" is not a toolchain at all:

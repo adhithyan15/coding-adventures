@@ -95,6 +95,9 @@ var knownLanguages = map[string]bool{
 	"c": true, "cpp": true, "ocaml": true,
 	"wasm": true, "mosaic": true, "twig": true, "starlark": true,
 	"dotnet": true,
+	// AWK packages (#24274 follow-up): no manifest of their own, so the
+	// hasher takes every file (internal/hasher/whole_directory.go).
+	"awk": true,
 	// ADJ rulebook packages (code/specs/ADJ-PACKAGES.md): data only, nested
 	// two or more directories below packages/adj.
 	"adj": true,

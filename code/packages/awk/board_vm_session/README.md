@@ -134,8 +134,8 @@ There was no AWK package before this one. It follows the repository's
 `code/packages/<language>/<package>` shape with `src/`, `tests/`, `examples/`
 and `experiments/`.
 
-The build tool does not yet list `awk` as a language. It discovers this package
-as `unknown/board_vm_session` and runs its `BUILD`. It reads no AWK metadata:
+The build tool discovers this package as `awk/board_vm_session`, runs its
+`BUILD` and hashes every file here. It reads no AWK metadata:
 the only dependency it can infer is Rust code that `BUILD` builds with cargo
 (`BUILD` also declares that one). Anything else this package comes to run needs
 a `# build-tool: deps=` line.
