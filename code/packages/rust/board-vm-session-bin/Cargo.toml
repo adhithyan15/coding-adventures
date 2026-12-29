@@ -1,0 +1,22 @@
+[package]
+name = "board-vm-session-bin"
+version = "0.1.0"
+edition = "2021"
+description = "The board-vm-session program: arguments, standard streams and opening hardware around the board-vm-session library"
+
+[dependencies]
+board-vm-cli = { path = "../board-vm-cli" }
+board-vm-client = { path = "../board-vm-client" }
+board-vm-serial = { path = "../board-vm-serial" }
+board-vm-session = { path = "../board-vm-session" }
+
+[dev-dependencies]
+board-vm-loopback = { path = "../board-vm-loopback" }
+board-vm-stream = { path = "../board-vm-stream" }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "board-vm-session"
+path = "src/session_main.rs"

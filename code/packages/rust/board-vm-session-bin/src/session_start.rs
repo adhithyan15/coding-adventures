@@ -1,8 +1,9 @@
 //! `board-vm-session`: command-line arguments, and choosing what to connect to.
 //!
 //! The session itself is the `board-vm-session` library. This is the program
-//! around it, here because opening hardware is this package's job and a
-//! library the SDKs link must not carry the command line's dependencies.
+//! around it. Hardware is opened by `board-vm-cli`, so the program lives
+//! above that package: a library the SDKs link must not carry the command
+//! line's dependencies.
 
 use std::io::{BufRead, Write};
 
@@ -19,7 +20,7 @@ use board_vm_session::session::start;
 use board_vm_session::sim_link::{is_sim_endpoint, SimLink};
 use board_vm_session::transport::{Hardware, SimBoard};
 
-use crate::{open_hardware_stream, ByteStream, HardwareStream, ReplOptions};
+use board_vm_cli::{open_hardware_stream, ByteStream, HardwareStream, ReplOptions};
 
 /// The serial transport's own default, so both front ends behave alike.
 const DEFAULT_TIMEOUT_MS: u64 = 1_000;

@@ -14,36 +14,6 @@
       "action": "write",
       "target": "serial device paths such as /dev/tty*, /dev/cu*, and COM*",
       "justification": "The smoke command writes Board VM request bytes to a user-selected serial device."
-    },
-    {
-      "category": "env",
-      "action": "read",
-      "target": "*",
-      "justification": "board-vm-session only: reads its command-line arguments (--endpoint, --port, --board, --baud, --timeout-ms, --console-prefix)."
-    },
-    {
-      "category": "time",
-      "action": "read",
-      "target": "*",
-      "justification": "board-vm-session passes a monotonic clock and wall-clock-seeded HELLO nonces to board-vm-serial when it starts a link."
-    },
-    {
-      "category": "stdin",
-      "action": "read",
-      "target": "*",
-      "justification": "board-vm-session only: one request per line, each capped at 8192 bytes."
-    },
-    {
-      "category": "stdout",
-      "action": "write",
-      "target": "*",
-      "justification": "board-vm-session only: one response line per request on stdout, and usage or pipe errors on stderr (schema v1 has no stderr category)."
-    },
-    {
-      "category": "proc",
-      "action": "exec",
-      "target": "*",
-      "justification": "The analyzer's category for std::process::ExitCode: board-vm-session only returns an exit status. It starts no process."
     }
   ],
   "justification": "This host CLI is an explicit hardware smoke-test boundary. It opens user-selected serial ports and delegates protocol framing/session logic to Board VM crates."

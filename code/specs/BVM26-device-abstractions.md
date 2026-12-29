@@ -1610,15 +1610,14 @@ virtual board.
   link time, and `board-vm repl` turns it once every 500 ms of waiting. The
   run goes on until it halts or is stopped; the request's budget does not end
   it. Events are on the reply of the exchange in which they happened.
-- Whether a loop advances runs is the profile's
-  (`Profile::advances_background_runs`). `uno-r4-wifi` stands for the
+- Whether a loop advances runs is one switch,
+  `Options::polls_between_frames`, on by default. `uno-r4-wifi` stands for the
   **SerialUSB server**, which polls whenever no frame is waiting and is the
   server whose capabilities the profile has; the Serial1 UART server never
   polls and has no profile. `esp32`, `pico` and `pico-w` have no server to
   stand for and advance too, although their firmware helpers do not poll yet
   (#24182): on this point they are kinder than any board today. **BVM28 E6**
-  gives the ESP32 a real server; the `esp32` profile then mirrors that server,
-  and `advances_background_runs` follows it.
+  gives the ESP32 a real server, and the `esp32` default then mirrors it.
 - **BVM28 E1** (`claude/bvm-esp32-backend`) adds three associated slot types
   to `Esp32Backend`. The virtual `Backend` implements that trait, so whichever
   of the two branches merges second must add them.

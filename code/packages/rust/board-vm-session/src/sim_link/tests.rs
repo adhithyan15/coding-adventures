@@ -117,9 +117,8 @@ fn a_background_run_is_answered_after_one_slice_and_goes_on_until_stopped() {
 }
 
 #[test]
-fn a_tick_is_one_slice_and_every_profile_has_a_loop() {
-    for (name, profile) in Profile::ALL {
-        assert!(profile.advances_background_runs(), "{name}");
+fn a_tick_is_one_slice_on_every_profile() {
+    for (name, _) in Profile::ALL {
         let mut client = uploaded(&format!("sim://{name}"));
         let (_, log) = printed(&mut client, |c| c.transport_mut().tick());
         assert_eq!(log, "", "no run yet");

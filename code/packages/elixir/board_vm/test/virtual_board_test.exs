@@ -154,7 +154,7 @@ defmodule CodingAdventures.BoardVm.VirtualBoardTest do
   # #24258: the fake link gives the board's loop the time a request takes to
   # cross, so a background run moves between requests as it does on `sim://`.
   describe "a background run over Transport.Fake" do
-    # The schedule `board-vm-cli`'s sim:// link is held to as well.
+    # The schedule `board-vm-session`'s sim:// link is held to as well.
     @schedule Path.expand(
                 "../../../../fixtures/board-vm/sim-background-blink.txt",
                 __DIR__

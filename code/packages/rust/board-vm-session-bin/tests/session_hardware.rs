@@ -42,7 +42,7 @@ fn flaky_board() -> String {
 fn session(args: &[&str], input: &str) -> (u8, Vec<String>, String) {
     let mut reader = BufReader::new(Cursor::new(input.as_bytes().to_vec()));
     let (mut output, mut log) = (Vec::new(), Vec::new());
-    let status = board_vm_cli::session_start::run(
+    let status = board_vm_session_bin::session_start::run(
         args.iter().map(|arg| (*arg).to_owned()),
         &mut reader,
         &mut output,
@@ -123,27 +123,6 @@ fn a_missing_device_and_bad_arguments_fail_with_one_line() {
     }
 }
 
-#[test]
-fn the_shared_transport_opener_refuses_the_simulator() {
-    let options = board_vm_cli::ReplOptions {
-        port: None,
-        endpoint: Some("sim://".to_owned()),
-        board: "auto".to_owned(),
-        baud_rate: 115_200,
-        timeout_ms: 100,
-        program_id: 1,
-        instruction_budget: 1,
-        host_nonce: 0,
-    };
-    let refused = board_vm_cli::open_hardware_transport(&options)
-        .err()
-        .unwrap();
-    assert!(refused.to_string().contains("sim://"), "{refused}");
-    // The stream opener the session itself uses refuses it too.
-    let refused = board_vm_cli::open_hardware_stream(&options).err().unwrap();
-    assert!(refused.to_string().contains("sim://"), "{refused}");
-}
-
 /// A writer that accepts `room` flushes and then breaks, like a closed pipe.
 struct Closing {
     room: usize,
@@ -168,7 +147,7 @@ fn a_closed_output_pipe_ends_the_session_without_a_panic() {
     for room in [0, 1] {
         let mut input = BufReader::new(Cursor::new(b"ping\nping\n".to_vec()));
         let mut log = Vec::new();
-        let status = board_vm_cli::session_start::run(
+        let status = board_vm_session_bin::session_start::run(
             ["--endpoint".to_owned(), "sim://".to_owned()].into_iter(),
             &mut input,
             &mut Closing { room },

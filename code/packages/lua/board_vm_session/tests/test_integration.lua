@@ -60,7 +60,7 @@ describe("a real session", function()
                 error("no file at " .. required)
             end)
         else
-            pending("build it: cargo build -p board-vm-session")
+            pending("build it: cargo build -p board-vm-session-bin")
         end
         return
     end
