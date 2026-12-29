@@ -38,7 +38,21 @@ fn main() {
 
 
 def run(args: list[str], cwd: Path, quiet: bool = False) -> str:
-    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True)
+    # cargo prints UTF-8 everywhere. Without an explicit encoding, text mode
+    # decodes with the locale's code page, which on a Windows runner is cp1252:
+    # a workspace member's name or description containing, say, "ā" (bytes
+    # C4 81) then fails to decode, because 0x81 has no cp1252 character, and
+    # the reader thread dies, leaving stdout as None. So decode as UTF-8, and
+    # fail loudly (errors="strict") on anything that is not.
+    result = subprocess.run(
+        args,
+        cwd=cwd,
+        check=False,
+        text=True,
+        encoding="utf-8",
+        errors="strict",
+        capture_output=True,
+    )
     if not quiet or result.returncode:
         if result.stdout:
             print(result.stdout, end="")
