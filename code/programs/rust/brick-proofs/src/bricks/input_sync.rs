@@ -35,8 +35,9 @@ const SETS: [(Params, Role); 2] = [
 
 /// Why the `/miter` rows say `collapsed constant-fold`.  The function is `q = rst ? 0 : s2` and
 /// `(s1', s2') = rst ? (0, 0) : (pin_in, s1)`: multiplexers and wires, which any faithful model
-/// writes with the very nodes the netlist has.  The evidence is elsewhere (`exhaustive`, the
-/// model sabotages, the sweep).
+/// writes with the very nodes the netlist has.  The evidence is elsewhere (the `exhaustive` row,
+/// the model sabotages, the sweep for flop and reset edits, and the wiring sabotages of conform
+/// row 6c).
 pub const COLLAPSE_REASON: &str = "wiring and registers only (q = rst ? 0 : s2, next = rst ? 0 : {s1, pin}): any faithful model hashes to the netlist's own AIG nodes";
 
 /// The canonical keys.

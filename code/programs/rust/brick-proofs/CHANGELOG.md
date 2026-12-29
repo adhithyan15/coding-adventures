@@ -239,3 +239,18 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - Row 6b no longer counts a `/miter` row as SAT evidence unless it says `collapsed no`.
 - Tests: the sweep test wants a score line for every catalogue name of each set's netlist; the
   no-collapse test covers every brick that declares none, not only combinational ones.
+
+### B1a: collapsed-miter exception, review round 2
+
+- Wiring sabotages now include each flop's reset and set pin (sources: the constants and input
+  bits). Before, a cell-less netlist could have computed logic through an asynchronous reset pin
+  wired to a data input without a rewiring being tried there.
+- Only a functional (step or comb) claim's counterexample rejects a wiring sabotage; a `reset`
+  claim's does not.
+- A declaring set with no claim id or no module digest fails instead of being skipped or matched
+  `None` to `None`.
+- A declaring brick's Evidence section must carry the backticked `` `trivial-miter` ``; any mention
+  still fails an undeclared one.
+- Row 6b counts no row as SAT evidence unless it says `collapsed no`, whatever its id.
+- `conform::wiring_sabotages` is an iterator; `conform::check_wiring_sabotages` returns the count or
+  the reason; `conform::row6c_wiring` is public for tests.

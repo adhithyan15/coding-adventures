@@ -617,6 +617,10 @@ struct Wrap<B: BrickProof> {
     not_implemented: bool,
     /// What `collapsed_miter_reason` answers, instead of the inner brick's own answer.
     collapsed: Option<&'static str>,
+    /// What `version` answers, instead of the inner brick's own.
+    version: Option<u32>,
+    /// What `build` answers for every set, instead of the inner brick's netlist.
+    net: Option<hnl_flat::FlatNetlist>,
 }
 
 impl<B: BrickProof> Wrap<B> {
@@ -626,6 +630,8 @@ impl<B: BrickProof> Wrap<B> {
             extra_sabotage: None,
             not_implemented: false,
             collapsed: None,
+            version: None,
+            net: None,
         }
     }
 }
@@ -647,7 +653,7 @@ impl<B: BrickProof> BrickProof for Wrap<B> {
         self.inner.name()
     }
     fn version(&self) -> u32 {
-        self.inner.version()
+        self.version.unwrap_or_else(|| self.inner.version())
     }
     fn kind(&self) -> hw_proof::BrickKind {
         self.inner.kind()
@@ -656,7 +662,10 @@ impl<B: BrickProof> BrickProof for Wrap<B> {
         self.inner.sets()
     }
     fn build(&self, p: &str) -> Result<hnl_flat::FlatNetlist, String> {
-        self.inner.build(p)
+        match &self.net {
+            Some(net) => Ok(net.clone()),
+            None => self.inner.build(p),
+        }
     }
     fn hostile(&self) -> Vec<String> {
         self.inner.hostile()
@@ -2160,7 +2169,7 @@ fn row_5c_the_one_real_set_of_a_parameterless_brick_must_be_enumerated_in_the_sw
 use brick_proofs::bricks::{input_sync, mux_tree};
 use brick_proofs::conform::{
     check_collapsed_label, check_collapsed_miters, check_wiring_sabotages, row6b_pattern,
-    wiring_sabotages, Report, SweepSummary,
+    row6c_wiring, wiring_sabotages, Report, SweepSummary,
 };
 
 /// Conform `w` in the real program directory, registered in place of the brick it wraps.
@@ -2365,6 +2374,12 @@ fn row_6c_the_contract_label_and_the_declaration_go_together() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].detail().contains("must say `trivial-miter`"));
     assert!(check_collapsed_label(&silent, &ctx).is_empty());
+    // an unquoted remark admits no declaration, and still counts against a silent brick
+    write("## Evidence\n\nthis is not a trivial-miter\n");
+    let found = check_collapsed_label(&declaring, &ctx);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].detail().contains("must say `trivial-miter`"));
+    assert_eq!(check_collapsed_label(&silent, &ctx).len(), 1);
     write("## Evidence\n\nthe miter is `trivial-miter`\n\n## Named sabotage\n\nx\n");
     assert!(check_collapsed_label(&declaring, &ctx).is_empty());
     let found = check_collapsed_label(&silent, &ctx);
@@ -2376,7 +2391,7 @@ fn row_6c_the_contract_label_and_the_declaration_go_together() {
 fn row_6c_the_wiring_sabotages_must_each_get_a_counterexample() {
     let brick = input_sync::Brick;
     let net = brick.build("width=3").unwrap();
-    let mutants = wiring_sabotages(&net);
+    let mutants: Vec<_> = wiring_sabotages(&net).collect();
     // the two bugs of row 5d's kind are in the list: a skipped stage and two swapped bits
     let q0 = u32::try_from(net.first_flop_id()).unwrap();
     assert!(mutants.iter().any(|(_, m)| m.outputs[0].bits[0] == q0));
@@ -2397,20 +2412,22 @@ fn row_6c_the_wiring_sabotages_must_each_get_a_counterexample() {
         };
         let step = of(&prefix);
         assert_eq!(step.len(), 1);
-        assert!(check_wiring_sabotages("width=3", &net, &step).is_empty());
-        // the reset row reads no model and cannot see a rewired `D`: that is a failure
+        assert_eq!(
+            check_wiring_sabotages("width=3", &net, &step),
+            Ok(mutants.len())
+        );
+        // the reset row reads no model and is not asked: on its own it rejects nothing
         let reset = of(&format!("{prefix}/reset"));
         assert_eq!(reset.len(), 1);
-        let found = check_wiring_sabotages("width=3", &net, &reset);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].name(), "miter-collapsed");
-        assert!(found[0]
-            .detail()
-            .contains("wiring sabotages are not rejected"));
-        // and so is having no claim at all
-        let found = check_wiring_sabotages("width=3", &net, &[]);
-        let all = format!("{0} of {0} wiring", mutants.len());
-        assert!(found[0].detail().contains(&all), "{found:?}");
+        let all = format!(
+            "{0} of {0} wiring sabotages are not rejected",
+            mutants.len()
+        );
+        for claims in [&reset[..], &[]] {
+            let found = check_wiring_sabotages("width=3", &net, claims).unwrap_err();
+            assert_eq!(found.name(), "miter-collapsed");
+            assert!(found.detail().contains(&all), "{found:?}");
+        }
         seen += 1;
         Err(kit::refusal("done"))
     });
@@ -2436,6 +2453,210 @@ fn row_6b_a_collapsed_miter_is_not_sat_evidence() {
     assert!(
         found.iter().any(|f| f.name() == "pattern-failed"
             && f.detail().contains("no functional step row checked by SAT")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn row_6c_reset_pins_are_rewired_and_the_step_claim_rejects_each() {
+    let brick = input_sync::Brick;
+    for (params, total) in [("width=3", 183), ("width=4", 314)] {
+        let net = brick.build(params).unwrap();
+        let q0 = u32::try_from(net.first_flop_id()).unwrap();
+        let clk = net.flops[0].clk;
+        let mutants: Vec<_> = wiring_sabotages(&net).collect();
+        // no sabotage puts a flop `Q` or the clock on a reset pin, or makes an HNLF refusal
+        for (name, m) in &mutants {
+            assert!(hnl_flat::write(m).is_ok(), "{name}");
+            assert!(m
+                .flops
+                .iter()
+                .all(|f| f.r.is_some_and(|r| r < q0 && r != clk)));
+        }
+        // every reset pin gets the constants and every data input bit
+        let pin0 = u32::try_from(2 + net.input_bits() - u64::from(net.inputs[2].width)).unwrap();
+        for k in 0..net.flops.len() {
+            for id in [0, 1].into_iter().chain(pin0..q0) {
+                let name = format!("flop {k} R rewired to id {id}");
+                let (_, m) = mutants.iter().find(|(n, _)| *n == name).expect(&name);
+                assert_eq!(m.flops[k].r, Some(id));
+            }
+        }
+        assert_eq!(mutants.len(), total, "{params}");
+    }
+    let r = row6c_wiring(&brick);
+    assert!(r.0.is_empty(), "{:?}", r.0);
+    assert_eq!(r.1.len(), 2);
+}
+
+/// `rst = 0 or pin_in = 0`.  Under it a step claim cannot see a first-stage reset pin tied low:
+/// the pin that stage samples during reset is 0 anyway, and its `Q` feeds only a flop in reset.
+struct QuietReset;
+
+impl hw_proof::Pred for QuietReset {
+    fn eval<D: hw_proof::BvDomain>(&self, d: &mut D, io: &hw_proof::SpecIo<D::V>) -> D::V {
+        let zero = d.constant(3, 0);
+        let quiet = d.eq(&io.inputs[2], &zero);
+        let running = d.not(&io.inputs[1]);
+        d.or(&running, &quiet)
+    }
+}
+
+/// `input-sync`'s width-3 set with a step claim narrowed by [`QuietReset`], beside its full `reset`
+/// claim: between them every wiring sabotage is rejected, and the step claim alone misses some.
+struct NarrowStep;
+
+impl BrickProof for NarrowStep {
+    fn time_dependent(&self) -> bool {
+        false
+    }
+    fn no_size_parameter(&self) -> bool {
+        false
+    }
+    fn collapsed_miter_reason(&self, _params: &str) -> Option<&'static str> {
+        Some("wiring only")
+    }
+    fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
+        None
+    }
+    fn name(&self) -> &str {
+        input_sync::NAME
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn kind(&self) -> hw_proof::BrickKind {
+        hw_proof::BrickKind::Seq
+    }
+    fn sets(&self) -> Vec<kit::SetInfo> {
+        input_sync::Brick
+            .sets()
+            .into_iter()
+            .filter(|s| s.params == "width=3")
+            .collect()
+    }
+    fn build(&self, p: &str) -> Result<hnl_flat::FlatNetlist, String> {
+        input_sync::Brick.build(p)
+    }
+    fn hostile(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn model_files(&self) -> Vec<(String, String)> {
+        input_sync::Brick.model_files()
+    }
+    fn sabotages(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn prove(
+        &self,
+        _sabotage: Option<usize>,
+        engine: &mut kit::Engine<'_>,
+    ) -> Result<String, Failure> {
+        use brick_models::models::input_sync::{Fault, Params, SyncModel, SyncRst};
+        let net = self.build("width=3").map_err(kit::refusal)?;
+        let id = kit::claim_id(self, "width=3").map_err(|e| kit::refusal(e.to_string()))?;
+        let model = SyncModel::wrong(Params { width: 3 }, Fault::None);
+        let rst = SyncRst;
+        let init = vec![false; net.flops.len()];
+        let step =
+            hw_proof::Claim::step(&id, "", &model).with_env("gate/t/quiet-reset", &QuietReset);
+        let reset = hw_proof::Claim::reset(&format!("{id}/reset"), "", &rst, &init);
+        let jobs = [
+            Job {
+                claim: step,
+                net: &net,
+            },
+            Job {
+                claim: reset,
+                net: &net,
+            },
+        ];
+        let receipt = engine(&jobs);
+        drop(jobs);
+        receipt
+    }
+}
+
+#[test]
+fn row_6c_a_sabotage_only_the_reset_claim_catches_is_a_failure() {
+    let net = NarrowStep.build("width=3").unwrap();
+    // the premise: the reset claim does reject what the narrowed step claim lets through
+    let mut tied = net.clone();
+    tied.flops[0].r = Some(0);
+    let mut seen = 0;
+    let _ = NarrowStep.prove(None, &mut |jobs: &[Job<'_>]| {
+        let limits = kit::limits();
+        hw_proof::prove(&jobs[0].claim, &net, &limits).unwrap();
+        assert!(hw_proof::prove(&jobs[0].claim, &tied, &limits).is_ok());
+        assert!(matches!(
+            hw_proof::prove(&jobs[1].claim, &tied, &limits),
+            Err(Failure::Counterexample(_))
+        ));
+        seen += 1;
+        Err(kit::refusal("done"))
+    });
+    assert_eq!(seen, 1);
+    let (found, notes) = row6c_wiring(&NarrowStep);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].detail().contains("flop 0 R rewired to id 0"),
+        "{found:?}"
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
+fn row_6c_a_declaring_set_is_never_silently_dropped() {
+    let declaring = || Wrap {
+        collapsed: Some("wiring only"),
+        ..Wrap::new(input_sync::Brick)
+    };
+    // version 0 has no claim id
+    let (found, notes) = row6c_wiring(&Wrap {
+        version: Some(0),
+        ..declaring()
+    });
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|f| f.detail().contains("has no claim id")));
+    assert!(notes.is_empty());
+    // a netlist HNLF cannot write has no digest, so no claim is matched to it by `None == None`
+    let mut net = input_sync::Brick.build("width=3").unwrap();
+    net.flops[0].d = u32::MAX;
+    let (found, notes) = row6c_wiring(&Wrap {
+        net: Some(net),
+        ..declaring()
+    });
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|f| f.detail().contains("has no digest")));
+    assert!(notes.is_empty());
+}
+
+#[test]
+fn row_6b_a_collapsed_row_is_not_sat_evidence_whatever_its_id() {
+    let brick = brick_proofs::bricks::vga_timing::Brick;
+    let text = kit::receipt(&brick, None).unwrap();
+    let claims = verify_claims(&parse_receipt(&text).unwrap()).unwrap();
+    let mut altered = claims.clone();
+    let renamed = |id: &str| id.replace("/miter", "/other");
+    let mut changed = 0;
+    for c in &mut altered {
+        for id in &mut c.line.requires {
+            *id = renamed(id);
+        }
+        for row in &mut c.rows {
+            row.id = renamed(&row.id);
+            if row.id.ends_with("/other") && row.text.contains("collapsed no") {
+                row.text = row.text.replace("collapsed no", "collapsed constant-fold");
+                changed += 1;
+            }
+        }
+    }
+    assert!(changed > 0);
+    let found = row6b_pattern(&brick, &altered).0;
+    assert!(
+        found
+            .iter()
+            .any(|f| f.detail().contains("no functional step row checked by SAT")),
         "{found:?}"
     );
 }

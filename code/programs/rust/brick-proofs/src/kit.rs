@@ -180,7 +180,8 @@ pub trait BrickProof {
     /// held to more: every registered set (real ones too) needs an `exhaustive` row enumerated
     /// over the full domain with the native cross-check, and a sweep enumerated in full with no
     /// survivor and no equivalent mutant; every declaring set must reject every wiring sabotage
-    /// ([`crate::conform::wiring_sabotages`]); and the `## Evidence` section of the contract must
+    /// ([`crate::conform::wiring_sabotages`], reset and set pins included) through a functional
+    /// claim; and the `## Evidence` section of the contract must
     /// say `trivial-miter` (and must not say it otherwise).
     ///
     /// **The sweep says nothing about wiring here.**  Its catalogue edits cells, flops and the

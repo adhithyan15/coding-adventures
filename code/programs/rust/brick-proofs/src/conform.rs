@@ -1355,6 +1355,10 @@ pub struct SweepSummary {
 /// `contracts/<name>.md` says `trivial-miter` **exactly** when some registered set declares a
 /// collapsed miter.  A declaration the contract does not admit, and a label no declaration backs
 /// (which row 6c would not have held to anything), both fail.
+///
+/// The two directions read differently, each to fail closed.  A declaration is admitted only by
+/// the backticked token `` `trivial-miter` `` (so a passing remark such as "not a trivial-miter"
+/// does not admit it); an undeclared brick fails on any mention, backticked or not.
 pub fn check_collapsed_label(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     let declares = b
         .sets()
@@ -1364,17 +1368,18 @@ pub fn check_collapsed_label(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     // A missing or unreadable contract labels nothing; row 3 reports the file itself.
     let text = io::read_text(&path).unwrap_or_default();
     let mut in_evidence = false;
-    let mut labelled = false;
+    let (mut labelled, mut mentioned) = (false, false);
     for l in text.lines() {
         if let Some(h) = l.strip_prefix("## ") {
             in_evidence = h.trim() == "Evidence";
         } else if in_evidence {
-            labelled |= l.contains("trivial-miter");
+            labelled |= l.contains("`trivial-miter`");
+            mentioned |= l.contains("trivial-miter");
         }
     }
-    match (declares, labelled) {
+    match (declares, if declares { labelled } else { mentioned }) {
         (true, false) => vec![Reason::MiterCollapsed(format!(
-            "the brick declares a collapsed miter, so the `## Evidence` section of {} must say `trivial-miter`, and does not",
+            "the brick declares a collapsed miter, so the `## Evidence` section of {} must say `trivial-miter` (backticked), and does not",
             io::show(&path)
         ))],
         (false, true) => vec![Reason::MiterCollapsed(format!(
@@ -1385,77 +1390,127 @@ pub fn check_collapsed_label(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     }
 }
 
+/// One connection of a flat netlist that a wiring sabotage may rewire.
+#[derive(Clone, Copy)]
+enum Sink {
+    /// Flop `k`'s `D`.
+    D(usize),
+    /// Flop `k`'s reset pin.
+    R(usize),
+    /// Flop `k`'s set pin.
+    S(usize),
+    /// Bit `k` of output port `j`.
+    Out(usize, usize),
+}
+
+/// What one wiring sabotage writes: a new id for one sink, and for a swap for a second one.
+type Edit = ((Sink, u32), Option<(Sink, u32)>);
+
 /// Every **single-connection rewiring** and every **pairwise swap** of a netlist's wiring (public
 /// for tests): the row-5d wiring sabotages, made by `conform` itself so that a brick cannot choose
 /// weak ones.
 ///
-/// The sinks are each flop's `D` and each output bit; the sources are the two constants, every
-/// input bit and every flop `Q`, but never a clock id.  So a stage skipped, a pin wired straight
-/// through and two swapped bits are all in the list.  Flop reset and set pins are not sinks here
-/// (the sweep's reset edits are about them).  Cell inputs are not sinks either: row 6c asks this
-/// only of a netlist with no cell.
-pub fn wiring_sabotages(net: &FlatNetlist) -> Vec<(String, FlatNetlist)> {
-    // `None` is flop `k`'s `D`; `Some(j)` is bit `k` of output port `j`.
-    let mut sinks: Vec<(Option<usize>, usize)> = (0..net.flops.len()).map(|k| (None, k)).collect();
+/// ```text
+///   sink                      sources
+///   flop D, output bit        0, 1, every input bit, every flop Q
+///   flop reset and set pins   0, 1, every input bit
+/// ```
+///
+/// A clock id is never a source.  So a stage skipped, a pin wired straight through, two swapped
+/// bits and a data input wired to an asynchronous reset are all in the list.  A flop `Q` is never
+/// put on a reset or set pin, by a rewiring or by a swap: HNLF refuses that netlist
+/// (`ResetNotStateIndependent`), so it could give no verdict.  Cell inputs are not sinks: row 6c
+/// asks this only of a netlist with no cell.
+///
+/// The netlists are made one at a time, as the iterator is read.
+pub fn wiring_sabotages(net: &FlatNetlist) -> impl Iterator<Item = (String, FlatNetlist)> + '_ {
+    // each sink with the id it reads now
+    let mut sinks: Vec<(Sink, u32)> = net
+        .flops
+        .iter()
+        .enumerate()
+        .map(|(k, f)| (Sink::D(k), f.d))
+        .collect();
     for (j, port) in net.outputs.iter().enumerate() {
-        sinks.extend((0..port.bits.len()).map(|k| (Some(j), k)));
+        sinks.extend(
+            port.bits
+                .iter()
+                .enumerate()
+                .map(|(k, &id)| (Sink::Out(j, k), id)),
+        );
     }
-    let read = |n: &FlatNetlist, s: (Option<usize>, usize)| match s.0 {
-        None => n.flops[s.1].d,
-        Some(j) => n.outputs[j].bits[s.1],
-    };
-    let write = |n: &mut FlatNetlist, s: (Option<usize>, usize), id: u32| match s.0 {
-        None => n.flops[s.1].d = id,
-        Some(j) => n.outputs[j].bits[s.1] = id,
-    };
-    let name = |s: (Option<usize>, usize)| match s.0 {
-        None => format!("flop {} D", s.1),
-        Some(j) => format!("{}[{}]", net.outputs[j].name, s.1),
+    for (k, f) in net.flops.iter().enumerate() {
+        sinks.extend(f.r.map(|id| (Sink::R(k), id)));
+        sinks.extend(f.s.map(|id| (Sink::S(k), id)));
+    }
+    let name = move |s: Sink| match s {
+        Sink::D(k) => format!("flop {k} D"),
+        Sink::R(k) => format!("flop {k} R"),
+        Sink::S(k) => format!("flop {k} S"),
+        Sink::Out(j, k) => format!("{}[{k}]", net.outputs[j].name),
     };
     let clocks: BTreeSet<u32> = net.flops.iter().map(|f| f.clk).collect();
-    let end = u32::try_from(net.first_cell_id()).unwrap_or(u32::MAX);
-    let mut out = Vec::new();
-    for &s in &sinks {
-        for id in (0..end).filter(|id| !clocks.contains(id) && *id != read(net, s)) {
-            let mut m = net.clone();
-            write(&mut m, s, id);
-            out.push((format!("{} rewired to id {id}", name(s)), m));
-        }
+    let as_id = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+    let (flops_from, cells_from) = (as_id(net.first_flop_id()), as_id(net.first_cell_id()));
+    let end_of = move |s: Sink| match s {
+        Sink::R(_) | Sink::S(_) => flops_from,
+        Sink::D(_) | Sink::Out(..) => cells_from,
+    };
+    let mut edits: Vec<Edit> = Vec::new();
+    for &(s, now) in &sinks {
+        let ids = (0..end_of(s)).filter(|id| !clocks.contains(id) && *id != now);
+        edits.extend(ids.map(|id| ((s, id), None)));
     }
-    for (i, &a) in sinks.iter().enumerate() {
-        for &c in &sinks[i + 1..] {
-            let (x, y) = (read(net, a), read(net, c));
-            if x != y {
-                let mut m = net.clone();
-                write(&mut m, a, y);
-                write(&mut m, c, x);
-                out.push((format!("{} swapped with {}", name(a), name(c)), m));
+    for (i, &(a, x)) in sinks.iter().enumerate() {
+        for &(c, y) in &sinks[i + 1..] {
+            if x != y && y < end_of(a) && x < end_of(c) {
+                edits.push(((a, y), Some((c, x))));
             }
         }
     }
-    out
+    let write = |n: &mut FlatNetlist, (s, id): (Sink, u32)| match s {
+        Sink::D(k) => n.flops[k].d = id,
+        Sink::R(k) => n.flops[k].r = Some(id),
+        Sink::S(k) => n.flops[k].s = Some(id),
+        Sink::Out(j, k) => n.outputs[j].bits[k] = id,
+    };
+    edits.into_iter().map(move |(first, second)| {
+        let mut m = net.clone();
+        write(&mut m, first);
+        let what = match second {
+            None => format!("{} rewired to id {}", name(first.0), first.1),
+            Some(other) => {
+                write(&mut m, other);
+                format!("{} swapped with {}", name(first.0), name(other.0))
+            }
+        };
+        (what, m)
+    })
 }
 
 /// Row 6c, the wiring sabotages of one parameter set against its claims (public so a test can
 /// hand it claims that are too weak).  Every one of [`wiring_sabotages`] must get a
-/// **counterexample** from at least one claim: `Ok` from all of them is a survivor, and a refusal
-/// or a budget is no verdict.  Both fail, as does a netlist with nothing to rewire.
+/// **counterexample** from at least one **functional** claim (kind step or comb), and `Ok` says
+/// how many there were.  A `reset` claim among `claims` is not asked: it reads no model, so its
+/// rejection says nothing about the function.  `Ok` from every functional claim is a survivor,
+/// and a refusal or a budget is no verdict.  Both fail, as does a netlist with nothing to rewire.
 pub fn check_wiring_sabotages(
     params: &str,
     net: &FlatNetlist,
     claims: &[&hw_proof::Claim<'_>],
-) -> Vec<Reason> {
-    let mutants = wiring_sabotages(net);
-    if mutants.is_empty() {
-        return vec![Reason::MiterCollapsed(format!(
-            "{params}: no wiring sabotage could be made, so none was rejected"
-        ))];
-    }
+) -> Result<usize, Reason> {
+    let functional: Vec<&hw_proof::Claim<'_>> = claims
+        .iter()
+        .copied()
+        .filter(|c| matches!(c.kind(), hw_proof::Kind::Step | hw_proof::Kind::Comb))
+        .collect();
+    let mut made = 0;
     let mut bad = Vec::new();
-    for (name, m) in &mutants {
-        let mut why = "every claim accepts it".to_string();
-        let rejected = claims.iter().any(|c| {
-            match hw_proof::prove(c, m, &kit::limits()) {
+    for (name, m) in wiring_sabotages(net) {
+        made += 1;
+        let mut why = "every functional claim accepts it".to_string();
+        let rejected = functional.iter().any(|c| {
+            match hw_proof::prove(c, &m, &kit::limits()) {
                 Err(hw_proof::Failure::Counterexample(_)) => return true,
                 Err(other) => why = format!("no verdict: {other}"),
                 Ok(_) => {}
@@ -1466,41 +1521,58 @@ pub fn check_wiring_sabotages(
             bad.push(format!("{name} ({why})"));
         }
     }
-    if bad.is_empty() {
-        return Vec::new();
+    if made == 0 {
+        return Err(Reason::MiterCollapsed(format!(
+            "{params}: no wiring sabotage could be made, so none was rejected"
+        )));
     }
-    vec![Reason::MiterCollapsed(format!(
-        "{params}: {} of {} wiring sabotages are not rejected: {}{}",
+    if bad.is_empty() {
+        return Ok(made);
+    }
+    Err(Reason::MiterCollapsed(format!(
+        "{params}: {} of {made} wiring sabotages are not rejected: {}{}",
         bad.len(),
-        mutants.len(),
         bad[..bad.len().min(3)].join("; "),
         if bad.len() > 3 { "; ..." } else { "" }
-    ))]
+    )))
 }
 
 /// Row 6c, [`check_wiring_sabotages`] over every declaring set, with the claims the brick's own
-/// `prove` hands the engine.  A declaring set whose netlist has a cell is already refused by
-/// [`check_collapsed_miters`] and is not sabotaged.
-fn row6c_wiring(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
-    let wanted: Vec<(String, String, FlatNetlist)> = b
-        .sets()
-        .iter()
-        .filter(|s| b.collapsed_miter_reason(&s.params).is_some())
-        .filter_map(|s| {
-            let net = b.build(&s.params).ok().filter(|n| n.cells.is_empty())?;
-            let id = kit::claim_id(b, &s.params).ok()?;
-            Some((s.params.clone(), id, net))
-        })
-        .collect();
+/// `prove` hands the engine about the netlist `build` returns (public so a test can hand it a
+/// brick whose claims are too weak).  Returns the failures and the report notes.  A declaring set
+/// whose netlist has a cell is already refused by [`check_collapsed_miters`] and is not
+/// sabotaged; one whose claim id or module digest cannot be computed fails here.
+pub fn row6c_wiring(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
     let mut found = Vec::new();
     let mut notes = Vec::new();
+    let mut wanted: Vec<(String, String, String, FlatNetlist)> = Vec::new();
+    for s in b.sets() {
+        if b.collapsed_miter_reason(&s.params).is_none() {
+            continue;
+        }
+        // a set that does not build is reported by `check_collapsed_miters`
+        let Some(net) = b.build(&s.params).ok().filter(|n| n.cells.is_empty()) else {
+            continue;
+        };
+        match (kit::claim_id(b, &s.params), kit::module_digest(&net)) {
+            (Ok(id), Ok(digest)) => wanted.push((s.params.clone(), id, digest, net)),
+            (Err(e), _) => found.push(Reason::MiterCollapsed(format!(
+                "{}: the wiring sabotages did not run: the set has no claim id: {e}",
+                s.params
+            ))),
+            (_, Err(e)) => found.push(Reason::MiterCollapsed(format!(
+                "{}: the wiring sabotages did not run: the set's netlist has no digest: {e}",
+                s.params
+            ))),
+        }
+    }
     if wanted.is_empty() {
         return (found, notes);
     }
     let mut called = false;
     let _ = b.prove(None, &mut |jobs: &[hw_proof::Job<'_>]| {
         called = true;
-        for (params, prefix, net) in &wanted {
+        for (params, prefix, digest, net) in &wanted {
             let claims: Vec<&hw_proof::Claim<'_>> = jobs
                 .iter()
                 .filter(|j| {
@@ -1510,17 +1582,15 @@ fn row6c_wiring(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
                             .strip_prefix(prefix.as_str())
                             .is_some_and(|r| r.starts_with('/'))
                 })
-                .filter(|j| kit::module_digest(j.net).ok() == kit::module_digest(net).ok())
+                .filter(|j| kit::module_digest(j.net).is_ok_and(|d| d == *digest))
                 .map(|j| &j.claim)
                 .collect();
-            let bad = check_wiring_sabotages(params, net, &claims);
-            if bad.is_empty() {
-                notes.push(format!(
-                    "{params}: {} wiring sabotages (single rewirings and swaps), each rejected with a counterexample",
-                    wiring_sabotages(net).len()
-                ));
+            match check_wiring_sabotages(params, net, &claims) {
+                Ok(n) => notes.push(format!(
+                    "{params}: {n} wiring sabotages (single rewirings and swaps), each rejected with a counterexample"
+                )),
+                Err(why) => found.push(why),
             }
-            found.extend(bad);
         }
         Err(kit::refusal("wiring sabotage probe finished"))
     });
@@ -1991,19 +2061,17 @@ pub fn row6b_pattern(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> (Vec<Reaso
             .filter(|c| c.line.params == s.params)
             .flat_map(|c| c.rows.iter().filter(|r| c.line.requires.contains(&r.id)))
             .collect();
-        // A `/miter` row the encoder folded to a constant (VER18 6.6) is `trivial-miter`: it
-        // is no SAT evidence, whatever its method says.
-        let independent = |id: &str, text: &str| {
-            !id.ends_with("/miter") || word_after(text, "collapsed") == Some("no")
-        };
+        // A row the encoder folded to a constant (VER18 6.6) is `trivial-miter`: it is no SAT
+        // evidence, whatever its method or id says.  Only `collapsed no` counts.
+        let independent = |text: &str| word_after(text, "collapsed") == Some("no");
         let sat = rows.iter().any(|r| {
             r.method == "sat-drat"
-                && independent(&r.id, &r.text)
+                && independent(&r.text)
                 && (word_after(&r.text, "kind") == Some("step-equiv") || r.id.ends_with("/miter"))
         });
         let sat_all = rows.iter().any(|r| {
             r.method == "sat-drat"
-                && independent(&r.id, &r.text)
+                && independent(&r.text)
                 && word_after(&r.text, "kind") == Some("block")
                 && word_after(&r.text, "inv") == Some("-")
                 && word_after(&r.text, "env") == Some("-")

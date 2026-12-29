@@ -46,8 +46,9 @@ required of every brick, `None` elsewhere) and `conform` row 6c holds the declar
 an undeclared or stale collapse is `miter-collapsed`. A declaring set must have no combinational
 cell, every set needs an `exhaustive` row checked against the native function and a sweep enumerated
 in full with no survivor and no equivalent mutant, every wiring sabotage (single rewirings and
-swaps, made by `conform`) must be rejected, and the contract's Evidence section says `trivial-miter`
-exactly then. With no cell the sweep is flop and reset edits only and says nothing about wiring.
+swaps, reset and set pins included, made by `conform`) must be rejected by a functional claim, and
+the contract's Evidence section says `trivial-miter` exactly then. With no cell the sweep is flop
+and reset edits only and says nothing about wiring.
 
 ## Commands
 
