@@ -1511,6 +1511,11 @@ by BVM22's table and not by today's accident.
   firmware's ADC poll is bounded.
 - A restart during a request loses its reply.
 
+BT owes two things to that constant. The firmware's C bridge must take the
+same number (passed through, or asserted equal). And if BT recovers by
+resetting the board rather than failing the call, the constant needs a second
+shape: a program sees those two differently.
+
 ### One timebase
 
 The virtual board takes the same injected clock as the host scheduler: a host
