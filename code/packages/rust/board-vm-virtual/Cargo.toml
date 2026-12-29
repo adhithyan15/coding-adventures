@@ -1,0 +1,22 @@
+[package]
+name = "board-vm-virtual"
+version = "0.1.0"
+edition = "2021"
+description = "The virtual Board VM board: the firmware's dispatcher, interpreter and HAL adapters over fake peripherals"
+
+[dependencies]
+board-vm-device = { path = "../board-vm-device" }
+board-vm-esp32 = { path = "../board-vm-esp32" }
+board-vm-fake-peripherals = { path = "../board-vm-fake-peripherals" }
+board-vm-ir = { path = "../board-vm-ir" }
+board-vm-pico = { path = "../board-vm-pico" }
+board-vm-protocol = { path = "../board-vm-protocol" }
+board-vm-runtime = { path = "../board-vm-runtime" }
+board-vm-uno-r4 = { path = "../board-vm-uno-r4" }
+
+[dev-dependencies]
+board-vm-drivers = { path = "../board-vm-drivers" }
+board-vm-host = { path = "../board-vm-host" }
+
+[lib]
+path = "src/lib.rs"

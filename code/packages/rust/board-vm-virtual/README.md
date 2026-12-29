@@ -1,0 +1,60 @@
+# board-vm-virtual
+
+The virtual Board VM board: run programs with no hardware. Spec: BVM26
+section 6 ("Fakes and the virtual board").
+
+## Where it sits
+
+```text
+host bytes -> DeviceStreamEndpoint -> BoardVmDevice -> Runtime
+           -> UnoR4Board / Esp32Board / PicoBoard -> Backend (here)
+           -> FakeBus (board-vm-fake-peripherals)
+```
+
+Everything above `Backend` is the code a board runs, with the buffer sizes the
+firmware uses. Scenario files and `sim://` (BVM26 F2b and F2c) and the Elixir
+simulator (F2d) are built on it.
+
+## Usage
+
+```rust
+use board_vm_virtual::{Profile, SharedClock, VirtualBoard};
+
+let clock = SharedClock::default();
+let mut board = VirtualBoard::new(Profile::Esp32, clock.clone(), Default::default());
+board.set_input(4, true).unwrap();
+
+// Bytes exactly as they would go down a serial port: COBS frames.
+let outcome = board.exchange(&[]).unwrap();
+assert!(outcome.reply.is_empty());
+assert!(outcome.events.is_empty());
+```
+
+`board.bus()` is the fake hardware: attach parts, connect buttons and analog
+sources, set fault plans, and look at what a pin is doing.
+`board.restart()` is the reset button.
+
+## It is no kinder than a board
+
+| Behaviour | Where it comes from |
+| --- | --- |
+| a module over 248 bytes is refused | the 256-byte reply buffer |
+| `uno-r4-wifi` does GPIO on D13 only, reads it as low, and refuses the Qwiic bus | `board_vm_uno_r4::wifi_firmware`, which the firmware calls |
+| `uno-r4-wifi` answers `CAPS_QUERY` with a board fault | its capability list does not fit the reply buffer |
+| a failed I2C call is `invalid program` (`unsupported_mode`) | the firmware's `Wire` mapping |
+| a stuck bus: no reply ever again, outputs left as they are | `Wire` has no timeout |
+| a restart loses the program and releases every pin | RAM |
+| no DAC, SPI, UART, LED matrix or storage | they have no fake |
+
+## Limits
+
+One call serves at most 32 frames and `max_budget` instructions, at most 1 MiB
+waits, and at most `max_events` events are kept. A board serves **one**
+client: do not put it behind a server.
+
+## What it cannot tell you
+
+- The ESP32 and Pico have no hardware backend in this repository, so their
+  profiles check only the HAL adapters' pin tables.
+- Timing is virtual: instructions take no time, only sleeps and bus
+  transfers do.

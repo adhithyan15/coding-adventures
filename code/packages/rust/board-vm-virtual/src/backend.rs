@@ -1,0 +1,394 @@
+//! The bottom layer: what a firmware does with registers, done to a
+//! [`FakeBus`](board_vm_fake_peripherals::FakeBus).
+//!
+//! One type serves the three ports' backend traits. The Uno R4 WiFi's first
+//! asks [`wifi_firmware`] what that firmware admits; the ESP32 and Pico have
+//! no hardware backend to copy, so theirs only do what their HAL adapters
+//! have already checked.
+//!
+//! ## When the board is not there
+//!
+//! | What happened | From then on |
+//! | --- | --- |
+//! | a bus or pin never answered (`NoResponse`) | the board is **hung** inside the driver: nothing it does reaches the hardware, releases included, and it sends no reply |
+//! | the board restarted during a call | the rest of that call touches nothing; the board layer builds a fresh device |
+//!
+//! Every operation asks [`Backend::alive`] first, so both rules hold even
+//! while the interpreter is still unwinding.
+
+use board_vm_fake_peripherals::{
+    BusConfig, BusError, FakeBus, Level as BusLevel, PeripheralBus, PinDrive, Pull, ReleaseReason,
+    Timebase, PINS,
+};
+use board_vm_ir::MAX_BYTE_BUFFER_LEN;
+use board_vm_runtime::{ByteBuffer, GpioMode, HalError, Level};
+use board_vm_uno_r4::{wifi_firmware, UnoR4Backend};
+
+use crate::{Bus, SharedClock};
+
+/// One thing a program did to a GPIO pin, or a sleep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    GpioOpen { pin: u16, mode: GpioMode },
+    GpioWrite { pin: u16, high: bool },
+    GpioRead { pin: u16, high: bool },
+    GpioClose { pin: u16 },
+    SleepMs(u16),
+}
+
+pub(crate) struct World {
+    pub(crate) bus: Bus,
+    pub(crate) clock: SharedClock,
+    /// `bus.boots()` when the running device was built.
+    pub(crate) epoch: u32,
+    pub(crate) hung: bool,
+    /// The mode of each pin open as GPIO.
+    pub(crate) modes: [Option<GpioMode>; PINS],
+    pub(crate) events: Vec<Event>,
+    pub(crate) max_events: usize,
+    pub(crate) dropped: u64,
+}
+
+/// The firmware's register layer, over fake hardware.
+pub struct Backend {
+    /// Boxed: the bus is large, and a restart moves it to a new device.
+    pub(crate) world: Box<World>,
+}
+
+impl Backend {
+    pub(crate) fn new(clock: SharedClock, config: BusConfig, max_events: usize) -> Self {
+        let mut bus = FakeBus::with_clock(clock.clone(), config);
+        let epoch = bus.boots();
+        Self {
+            world: Box::new(World {
+                bus,
+                clock,
+                epoch,
+                hung: false,
+                modes: [None; PINS],
+                events: Vec::new(),
+                max_events,
+                dropped: 0,
+            }),
+        }
+    }
+
+    /// The hardware, for wiring parts to and for looking at.
+    pub fn bus(&mut self) -> &mut Bus {
+        &mut self.world.bus
+    }
+
+    /// May the board still act?
+    fn alive(&mut self) -> Result<(), HalError> {
+        let world = &mut *self.world;
+        if world.hung || world.bus.boots() != world.epoch {
+            Err(HalError::BoardFault)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn record(&mut self, event: Event) {
+        let world = &mut *self.world;
+        if world.events.len() < world.max_events {
+            world.events.push(event);
+        } else {
+            world.dropped = world.dropped.saturating_add(1);
+        }
+    }
+
+    /// The result of a bus or pin operation as the program sees it. Silence
+    /// hangs the board; any other failure is what a failed `Wire` call is.
+    fn answered<T>(&mut self, result: Result<T, BusError>) -> Result<T, HalError> {
+        result.or_else(|error| {
+            if error == BusError::NoResponse {
+                self.world.hung = true;
+            }
+            wifi_firmware::wire_result(false)?;
+            Err(HalError::UnsupportedMode)
+        })
+    }
+
+    fn open_pin(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
+        self.alive()?;
+        let slot = self
+            .world
+            .modes
+            .get_mut(usize::from(pin))
+            .ok_or(HalError::InvalidPin)?;
+        *slot = Some(mode);
+        self.record(Event::GpioOpen {
+            pin: pin.into(),
+            mode,
+        });
+        Ok(())
+    }
+
+    fn drive_pin(&mut self, pin: u8, level: Level) -> Result<(), HalError> {
+        self.alive()?;
+        let high = level == Level::High;
+        let to = if high { BusLevel::High } else { BusLevel::Low };
+        let result = self.world.bus.gpio_write(pin.into(), to);
+        self.answered(result)?;
+        self.record(Event::GpioWrite {
+            pin: pin.into(),
+            high,
+        });
+        Ok(())
+    }
+
+    fn sample_pin(&mut self, pin: u8) -> Result<Level, HalError> {
+        self.alive()?;
+        let pull = match self.world.modes.get(usize::from(pin)).copied().flatten() {
+            Some(GpioMode::InputPullup) => Pull::Up,
+            Some(GpioMode::InputPulldown) => Pull::Down,
+            _ => Pull::None,
+        };
+        let result = self.world.bus.gpio_read(pin.into(), pull);
+        let level = self.answered(result)?;
+        Ok(match level {
+            BusLevel::High => Level::High,
+            BusLevel::Low => Level::Low,
+        })
+    }
+
+    fn read_event(&mut self, pin: u8, level: Level) -> Level {
+        self.record(Event::GpioRead {
+            pin: pin.into(),
+            high: level == Level::High,
+        });
+        level
+    }
+
+    /// Stop driving `pin`, if anything is.
+    fn let_go(&mut self, pin: u8) -> Result<(), HalError> {
+        self.alive()?;
+        if self.world.bus.drive(pin.into()) != PinDrive::Undriven {
+            let result = self.world.bus.release(pin.into(), ReleaseReason::Close);
+            self.answered(result)?;
+        }
+        Ok(())
+    }
+
+    /// Release a GPIO pin. A pin not open as GPIO is left alone, as the
+    /// fault-stop hook asks for every pin there is.
+    fn close_pin(&mut self, pin: u8) -> Result<(), HalError> {
+        self.alive()?;
+        let open = self
+            .world
+            .modes
+            .get_mut(usize::from(pin))
+            .and_then(Option::take);
+        if open.is_some() {
+            self.let_go(pin)?;
+            self.record(Event::GpioClose { pin: pin.into() });
+        }
+        Ok(())
+    }
+
+    fn sleep(&mut self, duration_ms: u16) -> Result<(), HalError> {
+        self.alive()?;
+        self.world.clock.elapse_us(u64::from(duration_ms) * 1000);
+        self.record(Event::SleepMs(duration_ms));
+        Ok(())
+    }
+
+    /// Milliseconds since the board started, wrapping as a firmware's do.
+    fn since_boot_ms(&self) -> u32 {
+        let since = self.world.clock.now_us() - self.world.bus.boot_us();
+        (since / 1000) as u32
+    }
+
+    fn transfer(
+        &mut self,
+        bus: u8,
+        address: u16,
+        write: &[u8],
+        read_len: u8,
+    ) -> Result<ByteBuffer, HalError> {
+        self.alive()?;
+        let address = u8::try_from(address).map_err(|_| HalError::UnsupportedMode)?;
+        let mut bytes = [0; MAX_BYTE_BUFFER_LEN];
+        let into = bytes
+            .get_mut(..usize::from(read_len))
+            .ok_or(HalError::UnsupportedMode)?;
+        let result = match (write.is_empty(), into.is_empty()) {
+            (_, true) => self.world.bus.i2c_write(bus, address, write),
+            (true, false) => self.world.bus.i2c_read(bus, address, into),
+            (false, false) => self.world.bus.i2c_write_read(bus, address, write, into),
+        };
+        self.answered(result)?;
+        ByteBuffer::from_slice(into).map_err(|_| HalError::UnsupportedMode)
+    }
+}
+
+/// The Uno R4 WiFi: what `UnoR4WifiPwmBackend` admits, less what has no fake
+/// (DAC, SPI, UART, the LED matrix).
+impl UnoR4Backend for Backend {
+    fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
+        wifi_firmware::gpio_configure(pin, mode)?;
+        self.open_pin(pin, mode)
+    }
+
+    fn write_gpio(&mut self, pin: u8, level: Level) -> Result<(), HalError> {
+        wifi_firmware::gpio_write(pin)?;
+        self.drive_pin(pin, level)
+    }
+
+    fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError> {
+        self.alive()?;
+        let level = wifi_firmware::gpio_read(pin, || self.sample_pin(pin))?;
+        Ok(self.read_event(pin, level))
+    }
+
+    fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
+        self.sleep(duration_ms)
+    }
+
+    fn now_ms(&self) -> u32 {
+        self.since_boot_ms()
+    }
+
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        self.close_pin(pin)
+    }
+
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+        self.alive()?;
+        match self.world.bus.drive(pin.into()) {
+            PinDrive::Pwm(_) => self.let_go(pin),
+            _ => Ok(()),
+        }
+    }
+
+    fn release_dac(&mut self, _pin: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn close_i2c(&mut self, _bus: u8) -> Result<(), HalError> {
+        self.alive()
+    }
+
+    fn close_spi(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn close_uart(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn close_can(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn supports_pwm(&self) -> bool {
+        true
+    }
+
+    fn supports_adc(&self) -> bool {
+        true
+    }
+
+    fn supports_i2c(&self) -> bool {
+        true
+    }
+
+    fn supports_led_matrix(&self) -> bool {
+        false
+    }
+
+    fn write_pwm(&mut self, pin: u8, duty: u16) -> Result<(), HalError> {
+        self.alive()?;
+        let result = self.world.bus.pwm_write(pin.into(), duty);
+        self.answered(result)
+    }
+
+    fn read_adc(&mut self, pin: u8) -> Result<u16, HalError> {
+        self.alive()?;
+        let result = self.world.bus.adc_sample(pin.into());
+        let sample = self.answered(result)?;
+        // The firmware's bridge releases the pin after each conversion.
+        self.let_go(pin)?;
+        Ok(sample)
+    }
+
+    fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        self.alive()?;
+        wifi_firmware::i2c_open(bus)
+    }
+
+    fn write_i2c_u8(&mut self, bus: u8, address: u16, byte: u8) -> Result<(), HalError> {
+        self.transfer(bus, address, &[byte], 0).map(drop)
+    }
+
+    fn write_i2c(&mut self, bus: u8, address: u16, bytes: &[u8]) -> Result<(), HalError> {
+        self.transfer(bus, address, bytes, 0).map(drop)
+    }
+
+    fn read_i2c_u8(&mut self, bus: u8, address: u16) -> Result<u8, HalError> {
+        let bytes = self.transfer(bus, address, &[], 1)?;
+        bytes
+            .as_slice()
+            .first()
+            .copied()
+            .ok_or(HalError::UnsupportedMode)
+    }
+
+    fn read_i2c(&mut self, bus: u8, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
+        // The bridge asks the part for nothing when nothing is wanted.
+        if len == 0 {
+            self.alive()?;
+            return ByteBuffer::from_slice(&[]).map_err(|_| HalError::UnsupportedMode);
+        }
+        self.transfer(bus, address, &[], len)
+    }
+
+    fn transfer_i2c(
+        &mut self,
+        bus: u8,
+        address: u16,
+        write_bytes: &[u8],
+        read_len: u8,
+    ) -> Result<ByteBuffer, HalError> {
+        self.transfer(bus, address, write_bytes, read_len)
+    }
+}
+
+/// The ESP32 and Pico adapters check the pin and the mode themselves.
+macro_rules! gpio_port {
+    ($port:path) => {
+        impl $port for Backend {
+            fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
+                self.open_pin(pin, mode)
+            }
+
+            fn write_gpio(&mut self, pin: u8, level: Level) -> Result<(), HalError> {
+                self.drive_pin(pin, level)
+            }
+
+            fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError> {
+                let level = self.sample_pin(pin)?;
+                Ok(self.read_event(pin, level))
+            }
+
+            fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
+                self.sleep(duration_ms)
+            }
+
+            fn now_ms(&self) -> u32 {
+                self.since_boot_ms()
+            }
+
+            fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+                self.close_pin(pin)
+            }
+        }
+    };
+}
+
+gpio_port!(board_vm_esp32::Esp32Backend);
+gpio_port!(board_vm_pico::PicoBackend);
