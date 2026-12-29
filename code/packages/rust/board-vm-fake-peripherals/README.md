@@ -1,0 +1,87 @@
+# board-vm-fake-peripherals
+
+Fake sensors, buttons, LEDs and analog inputs, so that drivers and every Board
+VM client language can be tested **without hardware**. `no_std`, no heap, no
+host access. Spec: BVM24 ("Fakes first") and BVM26 §6.
+
+## Where it sits
+
+```text
+board-vm-virtual (BVM26 F2)  ->  FakeBus  ->  parts + fault plans
+```
+
+It depends on nothing. An adapter for each board port's HAL lives with that
+port; no firmware image links this crate.
+
+## Parts
+
+| Part | What it models |
+| --- | --- |
+| `Bme280` | chip id 0x60, reset values, calibration block, forced/normal/sleep modes, maximum measurement time, shadowed burst reads, register/data-pair writes, soft reset |
+| `Lsm6dsox` | `WHO_AM_I` 0x6C, data rates, full scales, block data update (torn reads without it), auto-increment, data-ready bits, software reset |
+| `ScriptedPart` | a register map with reset values, or an exact "expect / reply" script |
+| `Button` | scripted or seeded presses, contact bounce, floats without a pull |
+| `Led` | watches a pin: on, off, dimmed or undriven, with history |
+| `AnalogSource` | constant, ramp, seeded noise, replay |
+
+## Usage
+
+```rust
+use board_vm_fake_peripherals::*;
+
+let clock = VirtualClock::new();
+let mut bus = FakeBus::new(&clock, BusConfig::default());
+
+// A warming room, and a sensor that NACKs the third read of its data.
+let room = Environment {
+    temperature_centi_c: Signal::ramp(2000, 3000, 60_000_000),
+    ..Environment::default()
+};
+let faults = FaultPlan::new().with(FaultRule::once(
+    Selector::Register(0xF7),
+    2,
+    FaultKind::AddressNack,
+));
+bus.attach(1, 0x76, Part::Bme280(Bme280::new(room)), faults)?;
+
+bus.i2c_write(1, 0x76, &[0xF2, 0x01])?;
+bus.i2c_write(1, 0x76, &[0xF4, 0x25])?; // forced measurement
+clock.elapse_us(10_000);
+let mut raw = [0; 8];
+bus.i2c_write_read(1, 0x76, &[0xF7], &mut raw)?;
+```
+
+## Faults
+
+A `FaultPlan` belongs to one part or pin. A rule picks transactions by
+`Selector` (any, or a first register), starts at the `from`th match (counted
+from 0) and lasts `Times(n)` or `Forever`. Transactions attempted while the
+part is unplugged or the bus is stuck are not counted.
+
+A stuck bus returns `BusError::NoResponse`. That is not a timeout: a virtual
+board must send **no reply**, as a board without a bus timeout would.
+
+## Known answers and their sources
+
+| What | Source |
+| --- | --- |
+| BME280 temperature and pressure compensation: UT 519888, UP 415148 give t_fine 128422, 25.08 °C, 100653 Pa | Bosch BMP280 data sheet BST-BMP280-DS001-26 rev 1.26, section 3.12 (same formulas). The figure swaps the UT/UP register addresses |
+| BME280 registers, reset states, write protocol, timing | BST-BME280-DS001-23 rev 1.23 |
+| LSM6DSOX registers, defaults, sensitivities, data rates | ST DS12814 rev 4 |
+
+**No known answer for humidity:** the BME280 data sheet has no worked example.
+Humidity is checked by decoding the fake's integer-inverted raw values with
+the data sheet's floating-point formula, which catches a transcription error
+in either but not an error in the data sheet. The `h1`–`h6` calibration values
+are invented for the fake. No value here has been compared with hardware yet
+(BVM26 H1).
+
+## Testing
+
+```bash
+cargo test -p board-vm-fake-peripherals
+cargo llvm-cov -p board-vm-fake-peripherals --summary-only
+```
+
+`proptest` is not in the workspace lock file, so the property tests draw their
+cases from the crate's own seeded `noise` function.
