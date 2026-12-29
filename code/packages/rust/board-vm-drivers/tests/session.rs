@@ -556,3 +556,37 @@ fn a_panicking_link_still_gets_its_timeout_back() {
     assert!(unwound.is_err());
     assert_eq!(timeout.get(), 5_000);
 }
+
+/// After any error the slot's contents are no longer trusted.
+#[test]
+fn the_module_is_uploaded_again_after_an_error() {
+    for code in [0x0101, 0x0006, 0x0400] {
+        let (mut session, _) = ready();
+        let device = scratch(&mut session);
+        session.transact(&device, &id_read()).unwrap();
+        session.transact(&device, &id_read()).unwrap();
+        let uploads = session.link_mut().counts.uploads;
+        let failure = LinkFailure::Board { code, offset: None };
+        session.link_mut().fail.push_back((Call::Run, failure));
+        session.transact(&device, &id_read()).unwrap_err();
+        session.transact(&device, &id_read()).unwrap();
+        assert_eq!(session.link_mut().counts.uploads, uploads + 1, "{code:#x}");
+    }
+}
+
+/// A user's own read is checked too, not only the built-in drivers'.
+#[test]
+fn a_users_read_of_the_wrong_length_is_malformed() {
+    for len in [1, 3] {
+        let (mut session, _) = ready();
+        let device = scratch(&mut session);
+        let value = Value::Bytes(Bytes::new(&vec![7; len]).unwrap());
+        session
+            .link_mut()
+            .rewrite
+            .push_back(Box::new(move |reply| RunReply { value, ..reply }));
+        let error = session.transact(&device, &id_read()).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::MalformedReading, "{len}");
+        assert_eq!(error.raw, Some(vec![7; len]));
+    }
+}
