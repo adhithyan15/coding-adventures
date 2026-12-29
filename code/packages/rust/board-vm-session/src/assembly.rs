@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use board_vm_asm::{AsmError, Assembler, Label};
+use board_vm_ir::features::{FeatureSet, CALL_FEATURES};
 use board_vm_ir::*;
 
 use crate::response::{clip, Failure};
@@ -82,25 +83,19 @@ pub const CAPABILITY_NAMES: &[(&str, u16)] = &[
 /// Structural validation accepts every capability and the largest stack. What
 /// a particular board offers is the board's decision, made when it receives
 /// the module.
-const ANY_BOARD: CapabilitySet = CapabilitySet {
-    gpio_digital: true,
-    time: true,
-    pwm: true,
-    adc: true,
-    dac: true,
-    i2c: true,
-    spi: true,
-    uart: true,
-    led_matrix: true,
-    can: true,
-    rtc: true,
-    watchdog: true,
-    storage: true,
-    network_tcp: true,
-    network_udp: true,
-    network_wifi: true,
-    network_dns: true,
-};
+const ANY_BOARD: FeatureSet = every_call_feature();
+
+/// Every feature some call needs, read from the registry's call table, so a
+/// new call cannot be left out.
+const fn every_call_feature() -> FeatureSet {
+    let mut set = FeatureSet::EMPTY;
+    let mut next = 0;
+    while next < CALL_FEATURES.len() {
+        set = set.with(CALL_FEATURES[next].feature);
+        next += 1;
+    }
+    set
+}
 
 fn fail(kind: &'static str, message: impl Into<String>) -> Failure {
     Failure::new("upload", kind, message)
@@ -307,6 +302,17 @@ fn plain_op(word: &str, name: &str, operand: Option<&str>) -> Result<Op, Failure
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Control: build `ANY_BOARD` from the blink set alone.
+    #[test]
+    fn structural_validation_admits_every_call() {
+        for call in CALL_FEATURES {
+            assert!(ANY_BOARD.supports_call(call.id), "{}", call.name);
+        }
+        for (name, id) in CAPABILITY_NAMES {
+            assert!(ANY_BOARD.supports_call(*id), "{name}");
+        }
+    }
 
     fn words(text: &str) -> Result<Vec<u8>, Failure> {
         assemble(&text.split_whitespace().collect::<Vec<_>>())
