@@ -2472,9 +2472,10 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
             source_binding = _inert_source_binding(profile.source_revision)
             provider_rows = []
             if scenario == "limit_edge":
+                base["padding"] = ""
                 longest_context = {**base, "run_id": "checkpoint-137"}
                 longest_raw = json.dumps(longest_context, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
-                base["source_files"][0]["path"] += "x" * (4096 - len(longest_raw.encode("utf-8")))
+                base["padding"] = "x" * (4096 - len(longest_raw.encode("utf-8")))
 
             class InertOwnedCase:
                 def __init__(self):
@@ -2531,7 +2532,7 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
                 return raw
 
             def source_identities(_context, _paths, _origins):
-                return ([{"path": "synthetic-controller-source.py", "sha256": "e" * 64}], [])
+                return _context["source_files"], []
 
             try:
                 result = installed_controller(
