@@ -8615,7 +8615,9 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_aes",
  "coding_adventures_ct_compare",
+ "coding_adventures_zeroize",
  "ieee802154-core",
+ "ieee802154-security",
 ]
 
 [[package]]
