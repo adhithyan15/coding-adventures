@@ -674,14 +674,8 @@ def _git_blob_id(raw, object_id_length):
     return digest.hexdigest()
 
 
-def _bind_current_sources(root, revision, git_observer=None):
-    if not cli_tests.HAS_POSIX_PINNED_FILESYSTEM:
-        raise UnsupportedControllerBinding("source binding requires pinned no-follow directory reads")
-    if type(revision) is not str or len(revision) not in {40, 64} or any(c not in "0123456789abcdef" for c in revision):
-        raise SourceBindingError("source binding requires one full lowercase commit ID")
-    root_identity = _root_identity(root)
-    deadline = time.monotonic() + 8.0
-    observer = git_observer if git_observer is not None else _GitSourceObserver(root, deadline)
+def _validate_current_revision_tree(revision, observer):
+    """Require the observer's canonical current HEAD/tree to match revision."""
     initial = observer.current_commit_tree()
     if (
         type(initial) is not tuple
@@ -695,6 +689,18 @@ def _bind_current_sources(root, revision, git_observer=None):
         raise SourceBindingError("source binding Git observer returned an invalid commit/tree pair")
     if initial[0] != revision:
         raise SourceBindingError("source binding revision does not match current HEAD")
+    return initial
+
+
+def _bind_current_sources(root, revision, git_observer=None):
+    if not cli_tests.HAS_POSIX_PINNED_FILESYSTEM:
+        raise UnsupportedControllerBinding("source binding requires pinned no-follow directory reads")
+    if type(revision) is not str or len(revision) not in {40, 64} or any(c not in "0123456789abcdef" for c in revision):
+        raise SourceBindingError("source binding requires one full lowercase commit ID")
+    root_identity = _root_identity(root)
+    deadline = time.monotonic() + 8.0
+    observer = git_observer if git_observer is not None else _GitSourceObserver(root, deadline)
+    initial = _validate_current_revision_tree(revision, observer)
     roles = _source_roles()
     paths = tuple(row[2] for row in roles)
     if len(paths) != 20 or len(set(paths)) != 20:
@@ -1575,6 +1581,8 @@ def installed_controller(
         revision = os.environ.get("NN59_LOCAL_SOURCE_REVISION")
     if type(revision) is not str or not revision or profile.source_revision != revision:
         raise ValueError("installed profile source revision differs from runner revision")
+    git_metadata_observer = _GitSourceObserver(ROOT, time.monotonic() + 8.0) if git_observer is None else git_observer
+    _validate_current_revision_tree(revision, git_metadata_observer)
     input_snapshot = installed_input_snapshot(profile)
     probe = _probe_selected_interpreter if probe_observer is None else probe_observer
     runtime = probe(profile.executable, profile.cwd)
