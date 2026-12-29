@@ -35,11 +35,11 @@
       "scan": {"type": "object", "required": ["name", "make", "first_address", "last_address", "refused_when_actuator_claimed"], "additionalProperties": false, "properties": {
         "name": {"const": "scan"}, "make": {"$ref": "#/$defs/text"}, "first_address": {"const": 8}, "last_address": {"const": 119},
         "refused_when_actuator_claimed": {"const": "config"}}}}},
-    "reading": {"type": "object", "required": ["fields", "methods", "integer_bits", "accessor_name", "accessors", "time_range", "bad_clock", "floor_division", "non_integer_for_integer"], "additionalProperties": false, "properties": {
+    "reading": {"type": "object", "required": ["fields", "methods", "integer_bits", "accessor_name", "accessors", "time_range", "bad_clock", "floor_division", "lua_needs", "non_integer_for_integer"], "additionalProperties": false, "properties": {
       "fields": {"$ref": "#/$defs/fields"}, "methods": {"$ref": "#/$defs/callables"},
       "integer_bits": {"const": 32}, "accessor_name": {"$ref": "#/$defs/text"}, "open": {"$ref": "#/$defs/oq"},
       "time_range": {"const": {"min": 0, "max": 9007199254740991}}, "bad_clock": {"const": "config"},
-      "floor_division": {"$ref": "#/$defs/spellings"}, "non_integer_for_integer": {"const": "config"},
+      "floor_division": {"$ref": "#/$defs/spellings"}, "lua_needs": {"const": "5.3"}, "non_integer_for_integer": {"const": "config"},
       "accessors": {"type": "array", "items": {"type": "object", "required": ["name", "channel", "unit"], "additionalProperties": false,
         "properties": {"name": {"$ref": "#/$defs/name"}, "channel": {"$ref": "#/$defs/name"}, "unit": {"$ref": "#/$defs/unit"}}}}}},
     "kinds": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name", "channels"], "additionalProperties": false,

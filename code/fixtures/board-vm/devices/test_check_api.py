@@ -273,6 +273,30 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
         number_exhausted="config")),
     ("spec", "a schedule that cannot say it ran out of numbers", lambda d: pick(
         d["system"]["methods"], "schedule")["raises"].remove("schedule_exhausted")),
+    ("spec", "forever spelled another way in Ruby", lambda d: pick(
+        d["schedule"]["forever_spelling"], "ruby", "language").update(
+            text="count: Float::INFINITY")),
+    ("spec", "a floor division that truncates", lambda d: pick(
+        d["reading"]["floor_division"], "elixir", "language").update(
+            text="div(a, b)")),
+    ("schema", "a Lua too old to floor-divide", lambda d: d["reading"].update(
+        lua_needs="5.1")),
+    ("spec", "an on duty computed another way", lambda d: d["actuator"]["pwm"].update(
+        on_duty="round(brightness_permille × 65535 / 1000)")),
+    ("spec", "an active-low duty that is not inverted", lambda d: d["actuator"][
+        "pwm"].update(active_low="duty")),
+    ("spec", "a Reading without its raw bytes", lambda d: drop(
+        d["reading"]["fields"], "raw")),
+    ("spec", "a Reading method the spec does not have", lambda d: d["reading"][
+        "methods"].append({**d["reading"]["methods"][0], "name": "decimal"})),
+    ("spec", "bme280 no longer a Thermometer", lambda d: pick(
+        d["devices"], "bme280").update(kinds=[])),
+    ("spec", "the die temperature passed off as a Thermometer", lambda d: pick(
+        d["devices"], "lsm6dsox")["kinds"].append("Thermometer")),
+    ("spec", "the LED given a kind", lambda d: pick(
+        d["devices"], "led")["kinds"].append("Switch")),
+    ("schema", "safe on allowed with a power load", lambda d: d["actuator"][
+        "safe"].update(on_requires_load="power")),
     ("schema", "a retried error that does not exist",
      lambda d: d["system"]["retry"]["retried"].append("oops")),
     ("I12", "an error field promised but not listed",
@@ -681,6 +705,29 @@ class FailsClosed(unittest.TestCase):
         found = check_api.check(API, SCHEMA, SPEC, BVM04H, "")
         self.assertEqual(found, ["protocol: cannot find the error codes in BVM01"])
 
+    def test_a_protocol_spec_missing_one_table(self) -> None:
+        for header, said in (
+            ("| Type | Name | Direction | Payload |", "the message types"),
+            ("| Value | Name | Meaning |", "the run statuses"),
+        ):
+            with self.subTest(header):
+                self.assertIn(header, BVM01)
+                edited = BVM01.replace(header, "| moved |")
+                found = check_api.check(API, SCHEMA, SPEC, BVM04H, edited)
+                self.assertEqual(found, [f"protocol: cannot find {said} in BVM01"])
+
+    def test_a_new_request_or_run_status_fails_until_it_is_mapped(self) -> None:
+        for row in (
+            "| `0x0B` | `RESET_VM` | host -> board | empty |",
+            "| `0x04` | `faulted` | Program halted with an error |",
+        ):
+            with self.subTest(row):
+                self.assertIn(row, BVM01)
+                added = row.replace("RESET_VM", "ERASE").replace("faulted", "melted")
+                edited = BVM01.replace(row, row + "\n" + added)
+                found = check_api.check(API, SCHEMA, SPEC, BVM04H, edited)
+                self.assertTrue(found and found[0].startswith("protocol:"), found)
+
     def test_a_new_session_kind_or_board_code_fails_until_it_is_mapped(self) -> None:
         more = BVM04H.replace("| `usage` |", "| `usage`, `unplugged` |")
         found = check_api.check(API, SCHEMA, SPEC, more, BVM01)
@@ -688,6 +735,47 @@ class FailsClosed(unittest.TestCase):
         more = BVM01.replace("| `0x0400` |", "| `0x0500` | `Melted` |\n| `0x0400` |")
         found = check_api.check(API, SCHEMA, SPEC, BVM04H, more)
         self.assertEqual(found, ["protocol: board code 0x0500 (Melted) is not mapped"])
+
+    def test_a_reworded_spec_is_noticed(self) -> None:
+        # The comparisons with prose must fail when the prose changes, in
+        # either direction: these edit the spec, not the fixture.
+        for old, new in (
+            (
+                "`malformed_reading` and `reading_out_of_range` (open question 19)",
+                "`malformed_reading`, `reading_out_of_range` and `link` (open question 19)",
+            ),
+            (
+                "`board_unsafe`, `link`, `internal`. They are not repeated",
+                "`board_unsafe`, `link`. They are not repeated",
+            ),
+            (
+                "`bme280` is a `Thermometer`, `lsm6dsox` an `Accelerometer`",
+                "`bme280` is a `Thermometer`, `lsm6dsox` a `Thermometer`",
+            ),
+            ('allowed **only with `load="indicator"`**', "allowed with any load"),
+            ("| Lua | `a // b` |", "| Lua | `math.floor(a / b)` |"),
+            ("Ruby `count: :forever`,", "Ruby `count: nil`,"),
+            (
+                "duty `floor(brightness_permille × 65535 / 1000)`",
+                "duty `brightness_permille × 65`",
+            ),
+            ("Both use\nthe session verb `output_state`", "Both use\nthe verb `state`"),
+            (
+                "| `internal` | `RESET_VM`, once, best effort | `closed` |",
+                "| `internal` | `nothing` | `closed` |",
+            ),
+            ("**Lua 5.3 or later**", "**Lua 5.1 or later**"),
+            (
+                "| `raw` | the bytes the board returned",
+                "| `bytes` | the bytes the board returned",
+            ),
+        ):
+            with self.subTest(old=old):
+                edited = SPEC.replace(old, new)
+                self.assertNotEqual(edited, SPEC, "the spec no longer has this text")
+                found = check_api.check(API, SCHEMA, edited, BVM04H, BVM01)
+                self.assertTrue(any(p.startswith("spec:") for p in found), found)
+                self.assertFalse(any("could not run" in p for p in found), found)
 
     def test_a_table_that_appears_twice(self) -> None:
         # The second copy could say anything; reading only the first is a skip.

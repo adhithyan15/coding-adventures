@@ -1271,6 +1271,88 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         if sentence not in flat:
             problems.append(f"spec: no longer says {sentence!r}")
 
+    # Strings that are decisions.  Each is compared with the spec's own
+    # words, so a reworded fixture or a reworded spec is noticed.
+    compare(
+        "floor division",
+        texts(doc["reading"]["floor_division"]),
+        spelled("| Language | Floor division |"),
+    )
+    if f"**Lua {doc['reading']['lua_needs']} or later**" not in flat:
+        problems.append("spec: the Lua version the floor division needs disagrees")
+
+    # The forever row: ``Python `count="forever"`, Ruby `count: :forever`, ...``.
+    rows = [r for r in table(spec, "| | Rule |") or [] if r[0] == "forever"]
+    wanted = {
+        f"{language.lower()} {text}"
+        for row in rows
+        for language, text in re.findall(r"(\w+) `([^`]+)`", row[1])
+    }
+    compare("forever spelling", texts(doc["schedule"]["forever_spelling"]), wanted)
+
+    def between(start: str, end: str) -> set[str] | None:
+        """The backticked words between two phrases of the spec's prose."""
+        found = re.search(re.escape(start) + "(.*?)" + re.escape(end), flat)
+        return set(_ticked(found.group(1))) if found else None
+
+    compare(
+        "retried kind",
+        set(retry["retried"]),
+        between("second read can cure is retried:", "(open question 19)"),
+    )
+    compare(
+        "exchange kind",
+        set(doc["errors"]["exchange_raises"]),
+        between("raise any of the exchange set:", "They are not repeated"),
+    )
+
+    # ``bme280`` is a ``Thermometer``, ``lsm6dsox`` an ``Accelerometer``, ...
+    sentence = re.search(r"(`\w+` is a `\w+`,.*?)\. \*\*", flat)
+    wanted = sentence and {
+        f"{device} {kind}"
+        for device, kind in re.findall(
+            r"`(\w+)` (?:is )?an? `(\w+)`", sentence.group(1)
+        )
+    }
+    found = {f"{d['name']} {kind}" for d in doc["devices"] for kind in d["kinds"]}
+    compare("device kind", found, wanted)
+    for device, kind in re.findall(r"\*\*`(\w+)` is not a `(\w+)`\*\*", spec):
+        if f"{device} {kind}" in found:
+            problems.append(f"spec: {device} must not be a {kind}")
+
+    # The indicator-only rule for a safe state of "on".
+    safe = doc["actuator"]["safe"]
+    for sentence in (
+        f'allowed **only with `load="{safe["on_requires_load"]}"`**',
+        f'With `load="power"` it is `{safe["on_with_power"]}`',
+    ):
+        if sentence not in flat:
+            problems.append(f"spec: no longer says {sentence!r}")
+
+    # The PWM table: the duty for on, for off, and for an active-low pin.
+    pwm = doc["actuator"]["pwm"]
+    cells = {r[0]: _ticked(r[2])[:1] for r in table(spec, "| | GPIO handle |") or []}
+    found = {
+        f"on {pwm['on_duty']}",
+        f"off {pwm['off_duty']}",
+        f"active low {pwm['active_low']}",
+    }
+    wanted = cells and {
+        f"on {' '.join(cells.get('`set(true)`', []))}",
+        f"off {' '.join(cells.get('`set(false)`', []))}",
+        f"""active low {" ".join(cells.get('`active="low"`', []))}""",
+    }
+    compare("PWM duty", found, wanted)
+
+    # What a Reading carries: its fields (``raw`` among them) and methods.
+    rows = table(spec, "| On a Reading | Gives |")
+    # The last row is the sugar (``<channel><suffix>``), which I15 holds.
+    names = [name for r in rows or [] if "<" not in r[0] for name in _ticked(r[0])]
+    wanted = {name for name in names if re.fullmatch(r"\w+", name)}
+    compare("reading field", {f["name"] for f in doc["reading"]["fields"]}, wanted)
+    wanted = {name.split("(")[0] for name in names if name.endswith("(channel)")}
+    compare("reading method", {m["name"] for m in doc["reading"]["methods"]}, wanted)
+
     rows = table(spec, "| Latch before direction covers | How |")
     wanted = rows and {_ticked(r[0])[0] for r in rows}
     compare("latch rule", set(doc["actuator"]["latch_before_direction_covers"]), wanted)

@@ -283,7 +283,7 @@ handle. So every LED has one shape:
 | --- | --- | --- |
 | `set(true)` | the active level | duty `floor(brightness_permille × 65535 / 1000)` |
 | `set(false)` | the inactive level | duty `0` |
-| `active="low"` | levels swapped | duty sent is `65535 −` the duty above |
+| `active="low"` | levels swapped | the duty sent is `65535 − duty`, with the duty above |
 | `state` value, `last_commanded` | boolean | boolean |
 | `safe` | `off` or `on` | `off` (duty for off) or `on` (the declared brightness) |
 
@@ -537,12 +537,20 @@ than its last) is `config`. `age_ms` is a difference of two of them.
 
 **Floor division.** Every division in this spec rounds toward minus infinity.
 That is not what every language's `/` does, so each package uses one named
-helper and nothing else: Python `//`; Ruby `Integer#div`; Elixir
-`Integer.floor_div/2` (not `div/2`, which truncates); Lua `//`, which is why
-the Lua package needs **Lua 5.3 or later**; AWK a `bvm_floor_div(a, b)`
-function, because `int()` truncates. The shared operator vectors must include
-negative sums that do not divide evenly (−7 over 2 is −4), or a truncating
-implementation would pass.
+helper and nothing else:
+
+| Language | Floor division |
+| --- | --- |
+| Python | `a // b` |
+| Ruby | `a.div(b)` |
+| Elixir | `Integer.floor_div(a, b)` |
+| Lua | `a // b` |
+| AWK | `bvm_floor_div(a, b)` |
+
+Elixir's `div/2` truncates, so it is not the helper. Lua's `//` is why the
+Lua package needs **Lua 5.3 or later**. AWK needs a function because `int()`
+truncates. The shared operator vectors must include negative sums that do not
+divide evenly (−7 over 2 is −4), or a truncating implementation would pass.
 
 | On a Reading | Gives |
 | --- | --- |

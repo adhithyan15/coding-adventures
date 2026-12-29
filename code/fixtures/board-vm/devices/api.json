@@ -160,9 +160,10 @@
       {"language": "python", "text": "a // b"},
       {"language": "ruby", "text": "a.div(b)"},
       {"language": "elixir", "text": "Integer.floor_div(a, b)"},
-      {"language": "lua", "text": "a // b (Lua 5.3 or later)"},
+      {"language": "lua", "text": "a // b"},
       {"language": "awk", "text": "bvm_floor_div(a, b)"}
     ],
+    "lua_needs": "5.3",
     "non_integer_for_integer": "config"
   },
   "kinds": [
@@ -328,9 +329,9 @@
       "option": "brightness_permille",
       "on_gpio_handle": "config",
       "max_duty": 65535,
-      "on_duty": "floor(brightness_permille * 65535 / 1000)",
+      "on_duty": "floor(brightness_permille × 65535 / 1000)",
       "off_duty": 0,
-      "active_low": "65535 minus the duty",
+      "active_low": "65535 − duty",
       "close_writes": "off",
       "frequency_option": false,
       "host_set_duty": false,
