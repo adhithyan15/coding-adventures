@@ -940,3 +940,15 @@ name, text fields, and lowercase SHA-256 syntax remain the complete contract;
 all-zero SHA-256 text remains accepted. This adds no authenticity claim,
 digest-to-runtime correspondence, file reads, normalization, or execution. A
 refusal returns no plan/capture through the existing owned-case cleanup.
+
+### Installed plan command-argument bounds before handoff
+
+Reuse the exact existing installed command argument bound for every already
+constructed command row before plan/capture handoff: `argv` is a list with 1 to
+32 entries; every entry is exact nonempty text at most 4096 UTF-8 bytes. Extract
+this existing predicate into `_installed_argv(argv)` and keep its current
+consumer call at the same point. After the installed handoff's existing path,
+reference, input, and tool checks, apply the same helper to each constructed
+command row's `argv`. This does not require argv equality, command identity,
+row serialization limits, or any additional command rule. Preserve raw argv
+and the existing cleanup behavior on refusal.
