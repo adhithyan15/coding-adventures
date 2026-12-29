@@ -529,10 +529,12 @@ For inert controls, the existing injected case factory is accompanied by
 minimal explicit context and source-identity provider seams. Production defaults
 retain the existing context construction and source reads. Controls use only
 ordinary invented named temporary files and fake owned cases; they do not enter
-case setup or execute the selected interpreter. Cover a valid before/after
-match, stale final bytes and a final bounded-read failure, proving that no plan
-or capture escapes on failure and owned cleanup runs once. Do not use runtime
-monkey patching.
+production installed CLI case setup or execute the selected interpreter. The
+fake owned case setup only creates a fresh child under the already owned
+TemporaryDirectory so refused handoff cleanup can prove that child is gone.
+Cover a valid before/after match, stale final bytes and a final bounded-read
+failure, proving that no plan or capture escapes on failure and owned cleanup
+runs once. Do not use runtime monkey patching.
 
 The test controller must derive the runtime record from the selected executable.
 The controller host must be Linux; an unsupported host refuses before creating
