@@ -133,3 +133,28 @@ fn companion_ledger_pins_sources_grammars_and_independent_expected_values() {
         }
     }
 }
+
+#[test]
+fn cpu_atom_grammar_and_generated_projections_are_independently_regenerated() {
+    let tokens = parse_token_grammar(include_str!(
+        "../../../../grammars/pomsky/pomsky-cpu.tokens"
+    ))
+    .unwrap();
+    let grammar = parse_parser_grammar(include_str!(
+        "../../../../grammars/pomsky/pomsky-cpu.grammar"
+    ))
+    .unwrap();
+    assert!(validate_token_grammar(&tokens).is_empty());
+    assert!(validate_parser_grammar(&grammar, None).is_empty());
+    assert!(cross_validate(&tokens, &grammar)
+        .iter()
+        .all(|issue| issue.contains("Warning") && issue.contains("OTHER")));
+    assert_eq!(
+        compile_token_grammar(&tokens, "pomsky-cpu.tokens").trim_end(),
+        include_str!("../src/_cpu_tokens.rs").trim_end()
+    );
+    assert_eq!(
+        compile_parser_grammar(&grammar, "pomsky-cpu.grammar").trim_end(),
+        include_str!("../src/_cpu_grammar.rs").trim_end()
+    );
+}

@@ -4,5 +4,8 @@ version = "0.1.0"
 edition = "2021"
 description = "Manchester Baby (SSEM) functional simulator"
 license = "MIT"
+repository = "https://github.com/adhithyan15/coding-adventures"
+homepage = "https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/manchester-baby-simulator"
+readme = "README.md"
 
 [dependencies]
