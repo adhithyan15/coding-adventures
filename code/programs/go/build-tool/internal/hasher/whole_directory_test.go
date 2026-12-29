@@ -76,7 +76,9 @@ func TestWholeDirectoryPackagesRefuseSymlinks(t *testing.T) {
 	if _, err := HashPackage(pkg); err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range []string{"elsewhere", "elsewhere/data"} {
+	// The package itself is a self-link, `linked -> .`: a walk that followed
+	// it would never end.
+	for _, target := range []string{"elsewhere", "elsewhere/data", "code/fixtures/area/demo"} {
 		link := filepath.Join(pkg.Path, "linked")
 		if err := os.Symlink(filepath.Join(root, filepath.FromSlash(target)), link); err != nil {
 			t.Fatal(err)
