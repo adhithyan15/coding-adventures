@@ -8,8 +8,8 @@
 
 use safex_vm::ir::{AmbiguityPolicy, LineFamily, MatchPolicy, PositionKind};
 use safex_vm::{
-    except_prefix_traps, modelled_step_bound, CheckedPattern, Extent, Ir, Limits, NodeId, NodeKind,
-    Pattern, PrefixTrap, Untried,
+    except_prefix_traps, modelled_step_bound, CheckedPattern, DiagnosticId, Extent, Ir, Limits,
+    NodeId, NodeKind, Pattern, PrefixTrap, Untried,
 };
 use std::collections::BTreeSet;
 
@@ -1005,4 +1005,160 @@ fn the_class_ranges_of_a_block_are_priced() {
         ..Limits::default()
     };
     assert_eq!(id_with(&p, steps), "SFX-LIM-004");
+}
+
+// --- Regressions from the second review -----------------------------------
+
+/// The trial has only the excluded text. A test that rejects there may pass
+/// after other text, so the trial is repeated without it and a difference is
+/// reported.
+#[test]
+fn a_test_before_the_block_does_not_hide_a_trap() {
+    // `x`, then a test, then the block.
+    let after_x = |extent, window: bool| {
+        pattern(extent, |ir| {
+            let x = ir.literal("x");
+            let test = if window {
+                let x = ir.literal("x");
+                ir.context(true, false, x)
+            } else {
+                ir.position(PositionKind::NotWordBoundary)
+            };
+            let block = letters_except(ir, &["foo"]);
+            ir.seq(&[x, test, block])
+        })
+    };
+    let window_only = pattern(Extent::Search, |ir| {
+        let x = ir.literal("x");
+        let test = ir.context(true, false, x);
+        let block = letters_except(ir, &["foo"]);
+        ir.seq(&[test, block])
+    });
+    for (p, expected) in [
+        (after_x(Extent::Search, false), 0..3),
+        (after_x(Extent::Search, true), 0..3),
+        (window_only, 1..3),
+    ] {
+        let found = compiled(&p).find("xfoo").expect("within budget");
+        assert_eq!(found.map(|m| m.span), Some(expected), "{p:?}");
+        let found = traps(&p);
+        assert_eq!(found.len(), 1, "{p:?}");
+        assert_eq!(found[0].returned, Err(Untried::ContextDependent), "{p:?}");
+    }
+}
+
+/// The same after the block, for a window that looks past the excluded text,
+/// and for one that looks back beyond its start.
+#[test]
+fn a_window_that_looks_outside_the_word_does_not_hide_a_trap() {
+    // A positive window after the block.
+    let followed = pattern(Extent::AtStart, |ir| {
+        let block = letters_except(ir, &["foo"]);
+        let next = ir.literal("o;");
+        let test = ir.context(false, false, next);
+        ir.seq(&[block, test])
+    });
+    // A negated one with a position test, which the end of the trial passes.
+    let not_followed = pattern(Extent::AtStart, |ir| {
+        let block = letters_except(ir, &["fo"]);
+        let o = ir.literal("o");
+        let end = ir.position(PositionKind::WordBoundary);
+        let next = ir.seq(&[o, end]);
+        let test = ir.context(false, true, next);
+        ir.seq(&[block, test])
+    });
+    // The part found starts inside the word, and the window before it reaches
+    // further back than the word does.
+    let later = pattern(Extent::Search, |ir| {
+        let text = ir.literal("xf");
+        let before = ir.context(true, false, text);
+        let block = letters_except(ir, &["foo"]);
+        let letter = ir.set(LOWER);
+        let after = ir.context(false, true, letter);
+        ir.seq(&[before, block, after])
+    });
+    for (p, text, expected) in [
+        (followed, "foo;", 0..2),
+        (not_followed, "fo1", 0..1),
+        (later, "xfoo", 2..4),
+    ] {
+        let found = compiled(&p).find(text).expect("within budget");
+        assert_eq!(found.map(|m| m.span), Some(expected), "{p:?}");
+        let found = traps(&p);
+        assert_eq!(found.len(), 1, "{p:?}");
+        assert_eq!(found[0].returned, Err(Untried::ContextDependent), "{p:?}");
+    }
+}
+
+/// The trial is a copy with its own numbering: a window's child moves when a
+/// node before it is left out.
+#[test]
+fn a_window_in_a_trial_is_renumbered() {
+    let p = pattern(Extent::AtStart, |ir| {
+        // Consumes, so it is not part of the trial.
+        let first = ir.literal("zzz");
+        let block = letters_except(ir, &["foo"]);
+        let next = ir.literal("x");
+        let test = ir.context(false, true, next);
+        ir.seq(&[first, block, test])
+    });
+    let found = traps(&p);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].returned, Ok(0..2));
+}
+
+/// The trials of one call share one budget for what they copy.
+#[test]
+fn trials_share_one_budget() {
+    let p = pattern(Extent::Search, |ir| {
+        let mut steps: Vec<NodeId> = (0..200)
+            .map(|_| ir.position(PositionKind::WordBoundary))
+            .collect();
+        let blocks: Vec<NodeId> = ('a'..='t')
+            .map(|c| {
+                let child = ir.literal(&c.to_string());
+                let excluded = ir.literal("q");
+                ir.except(child, excluded)
+            })
+            .collect();
+        steps.push(ir.choice(&blocks));
+        ir.seq(&steps)
+    });
+    // No block can find a part of `q`, and with room that is shown.
+    assert_eq!(traps(&p), []);
+    let limits = Limits {
+        max_compile_steps: 2_000,
+        ..Limits::default()
+    };
+    let found = except_prefix_traps(&p, limits).expect("compiles");
+    assert!(!found.is_empty() && found.len() < 20, "{}", found.len());
+    assert!(found
+        .iter()
+        .all(|trap| trap.returned == Err(Untried::OutOfBudget)));
+}
+
+/// The block alone can cost more to check than the whole pattern, which stops
+/// at a step that can never match. The trial is then refused, and says so.
+#[test]
+fn a_trial_that_does_not_compile_is_reported() {
+    let p = pattern(Extent::AtStart, |ir| {
+        let a = ir.literal("a");
+        let same = ir.literal("a");
+        let never = ir.except(a, same);
+        let set = ir.set(LOWER);
+        let child = ir.repeat(set, 1, Some(40));
+        let excluded = ir.literal(&"q".repeat(30));
+        let block = ir.except(child, excluded);
+        ir.seq(&[never, block])
+    });
+    let limits = Limits {
+        max_ambiguity_check_steps: 4_000,
+        ..Limits::default()
+    };
+    let found = except_prefix_traps(&p, limits).expect("the whole compiles");
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].returned,
+        Err(Untried::Refused(DiagnosticId::AmbiguityCheckLimit))
+    );
 }

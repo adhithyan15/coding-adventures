@@ -21,3 +21,8 @@
 - The warning's trial includes the position tests and windows next to the
   block. `PrefixTrap::returned` is a `Result` whose error, `Untried`, says why
   a block was not tried.
+- A trial that finds nothing is repeated without the tests before the block and
+  without the windows after it that the excluded text alone cannot judge; if
+  that finds a part, the answer is `Untried::ContextDependent`.
+- The trials of one call share one `max_compile_steps` budget for the steps
+  looked at and the nodes copied.

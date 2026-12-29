@@ -288,9 +288,12 @@ assert_eq!(traps[0].returned, Ok(0..1));
 ```
 
 `except` removes spans, not places. Put windows or steps around it to exclude
-whole words; `except_prefix_traps` reports (`SFX-PRIM-010-W`) each block that
-a search can walk around, with the text that does it. The example is for the
-block and the tests next to it, not necessarily for the whole pattern. A
+whole words; `except_prefix_traps` reports (`SFX-PRIM-010-W`) blocks that
+a search can walk around. Where it has a span, the example is for the block and
+the tests next to it, not necessarily for the whole pattern; where those tests
+depend on text the trial does not have, or a budget or compile stops the trial,
+`returned` is an `Untried` instead. It is a heuristic: no warning is not a
+proof. A
 repeated block is not followed: in `whole text`, `"foo"` still matches one or
 more rounds of `ascii letters, except "foo"`, as two rounds. No compile reports
 the warning; only this function does.

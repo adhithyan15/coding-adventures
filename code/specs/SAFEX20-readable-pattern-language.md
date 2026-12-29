@@ -371,11 +371,27 @@ tests and windows written next to it; it shows that text and the part found. A
 step holds if it cannot match the empty text. In a search the block needs one
 before it and one after it (a step after it alone still lets the start move:
 `"oo;"` is found in `"foo;"`); at the start of the text, one after it. The
-tests next to the block are judged by the VM: a whole-word guard finds nothing,
-and "not a word boundary" after the block still finds a part. The example is
-for that trial only. The whole pattern may find something else: with
-`optionally "f"` before the block, `"foo"` warns with `"fo"` and the whole
-pattern finds all of `"foo"`. An `except` inside a repetition is not followed:
+tests next to the block are judged by the VM: a whole-word guard of negated
+windows finds nothing, and "not a word boundary" after the block still finds a
+part. A span found this way is an example for that trial only. The whole
+pattern may find something else: with `optionally "f"` before the block,
+`"foo"` warns with `"fo"` and the whole pattern finds all of `"foo"`.
+
+**The limit of the trial.** It has the excluded text and nothing around it, so
+a test that rejects there may pass in a longer text. A trial that finds nothing
+is therefore run again without the tests before the block, and without the
+windows after it that are positive or hold a position test. If that finds a
+part, the warning carries no span: it says the answer depends on the
+surroundings. The cases tested are "not a word boundary" and a positive window
+before the block, a positive window after it, and a negated window after it
+that holds a word boundary. The warning is a heuristic, and its absence does
+not show that no part of an excluded text can be found.
+
+The steps looked at and the nodes copied for all trials of one call are counted
+against one `max_compile_steps`. When it is spent, each further `except` is
+reported as not analysed.
+
+An `except` inside a repetition is not followed:
 in `whole text`, one or more rounds of `ascii letters, except "foo"` still match
 `"foo"`, as two rounds, with no warning.
 

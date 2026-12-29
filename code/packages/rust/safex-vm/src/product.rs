@@ -519,15 +519,19 @@ pub struct PrefixTrap {
     /// What the block **with only the position tests and windows next to it**
     /// returns for that text: a part of it, as byte offsets. The whole pattern
     /// may return something else, or nothing, because its other steps are not
-    /// tried. `Err` if it was not analysed.
+    /// tried. `Err` says why there is no span to give.
     pub returned: Result<Range<usize>, Untried>,
 }
 
-/// Why an `except` was not tried on an excluded text.
+/// Why a warning has no span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Untried {
     /// A budget ran out.
     OutOfBudget,
+    /// The tests beside the block look at text the trial does not have (what
+    /// precedes the excluded text, or what follows it), and without them a
+    /// part of it is found.
+    ContextDependent,
     /// The block and its tests do not compile under these limits.
     Refused(DiagnosticId),
 }
@@ -557,6 +561,42 @@ fn least(pattern: &Pattern) -> Vec<u64> {
     out
 }
 
+/// Whether a window after a block can be judged on the excluded text alone:
+/// only a negated one with no position test in it. Without the text outside,
+/// such a window passes at least as often as it really would.
+fn judged_inside(pattern: &Pattern, test: usize) -> bool {
+    let NodeKind::Context { negated, child, .. } = pattern.nodes[test].kind else {
+        return true;
+    };
+    let mut stack = vec![child];
+    while let Some(at) = stack.pop() {
+        let kind = &pattern.nodes[at.0].kind;
+        if matches!(kind, NodeKind::Position(_)) {
+            return false;
+        }
+        stack.extend_from_slice(&children(kind));
+    }
+    negated
+}
+
+/// What one trial finds in one excluded text.
+fn attempt(
+    trial: &Result<CheckedPattern, CompileError>,
+    word: &str,
+    limits: &Limits,
+    spent: &mut u64,
+) -> Result<Option<Range<usize>>, Untried> {
+    let checked = trial.as_ref().map_err(|e| Untried::Refused(e.id))?;
+    if *spent > limits.max_iteration_steps {
+        return Err(Untried::OutOfBudget);
+    }
+    let (found, usage) = checked
+        .find_with_usage(word)
+        .map_err(|_| Untried::OutOfBudget)?;
+    *spent = spent.saturating_add(usage.steps);
+    Ok(found.map(|found| found.span))
+}
+
 /// The [`PrefixTrap`]s of a pattern, at most one for each `except`.
 ///
 /// An `except` is left alone if other steps hold it in place: in a search, a
@@ -568,10 +608,21 @@ fn least(pattern: &Pattern) -> Vec<u64> {
 /// the position tests and windows written next to it, which the VM judges: a
 /// pair of negated windows that make it a whole word finds nothing, and "not a
 /// word boundary" after it still finds a part. If a step before it consumes,
-/// the trial starts at the start of the text. So every warning comes with an
-/// example that the VM produced, for that trial and not necessarily for the
-/// whole pattern. An `except` inside a repetition is not followed: two rounds
-/// can make up an excluded text without a warning.
+/// the trial starts at the start of the text. A span the VM finds that way is
+/// an example for that trial, not necessarily for the whole pattern.
+///
+/// The trial has no text around the excluded one, so a test that rejects in it
+/// may pass in a longer text. When the trial finds nothing, it is run again
+/// without the tests before the block and without those windows after it that
+/// cannot be judged on the text alone (positive ones, and any holding a
+/// position test). If that finds a part, the block is reported as
+/// [`Untried::ContextDependent`]. This is a heuristic warning: its silence is
+/// not a proof. An `except` inside a repetition is not followed: two rounds can
+/// make up an excluded text without a warning.
+///
+/// The steps looked at and the nodes copied into trials are counted against one
+/// `max_compile_steps` for the call. Once it is spent, every further `except`
+/// is reported as [`Untried::OutOfBudget`], held in place or not.
 ///
 /// # Errors
 ///
@@ -601,12 +652,28 @@ pub fn except_prefix_traps(
         )
     };
     let mut out = Vec::new();
-    // One budget for all the trials of one call.
+    // Two budgets for all the trials of one call: what is looked at and copied
+    // to build them, and the steps of running them.
+    let mut built = 0_u64;
     let mut spent = 0_u64;
     for (index, node) in pattern.nodes.iter().enumerate() {
         let NodeKind::Except { excluded, .. } = node.kind else {
             continue;
         };
+        let mut report = |returned, word: &str| {
+            out.push(PrefixTrap {
+                path: path_to(&parent, index),
+                span: node.span,
+                excluded: word.to_owned(),
+                returned,
+            });
+        };
+        let listed = words(pattern, excluded.0);
+        let first = listed.first().copied().unwrap_or_default();
+        if built > limits.max_compile_steps {
+            report(Err(Untried::OutOfBudget), first);
+            continue;
+        }
         let (mut before, mut after) = (at_start, false);
         // The tests next to the block, nearest first, while nothing else has
         // come between.
@@ -616,6 +683,7 @@ pub fn except_prefix_traps(
         while let Some((up, position)) = parent[at] {
             if let NodeKind::Seq(steps) = &pattern.nodes[up].kind {
                 let (earlier, later) = (&steps[..position], &steps[position + 1..]);
+                built = built.saturating_add(steps.len() as u64);
                 before |= earlier.iter().any(holds);
                 after |= later.iter().any(holds);
                 if open_ahead {
@@ -632,10 +700,11 @@ pub fn except_prefix_traps(
         if before && after {
             continue;
         }
-        let mut roots = ahead;
-        roots.reverse();
+        // Nearest last, as written.
+        ahead.reverse();
+        let mut roots = ahead.clone();
         roots.push(index);
-        roots.extend(behind);
+        roots.extend_from_slice(&behind);
         // A step before that consumes fixes where the block can start.
         let extent = if before {
             Extent::AtStart
@@ -643,28 +712,50 @@ pub fn except_prefix_traps(
             pattern.extent
         };
         let (alone, _) = subtree(pattern, &roots, extent);
-        let alone = CheckedPattern::compile(&alone, limits);
-        for word in words(pattern, excluded.0) {
-            let returned = match &alone {
-                Err(error) => Err(Untried::Refused(error.id)),
-                Ok(_) if spent > limits.max_iteration_steps => Err(Untried::OutOfBudget),
-                Ok(checked) => match checked.find_with_usage(word) {
-                    Ok((found, usage)) => {
-                        spent = spent.saturating_add(usage.steps);
-                        match found {
-                            Some(found) => Ok(found.span),
-                            None => continue,
-                        }
-                    }
-                    Err(_) => Err(Untried::OutOfBudget),
-                },
-            };
-            out.push(PrefixTrap {
-                path: path_to(&parent, index),
-                span: node.span,
-                excluded: word.to_owned(),
-                returned,
+        built = built.saturating_add(alone.nodes.len() as u64);
+
+        // The second trial, if it would differ from the first.
+        let mut kept = vec![index];
+        kept.extend(behind.iter().filter(|&&t| judged_inside(pattern, t)));
+        let relaxed = (kept.len() < roots.len()).then(|| {
+            // A window before the block that must see some text can also be
+            // passed by a part that starts later in the word.
+            let looks_back = ahead.iter().any(|&t| {
+                matches!(
+                    pattern.nodes[t].kind,
+                    NodeKind::Context { negated: false, .. }
+                )
             });
+            let extent = if looks_back && !before {
+                pattern.extent
+            } else {
+                Extent::AtStart
+            };
+            subtree(pattern, &kept, extent).0
+        });
+        if let Some(relaxed) = &relaxed {
+            built = built.saturating_add(relaxed.nodes.len() as u64);
+        }
+        if built > limits.max_compile_steps {
+            report(Err(Untried::OutOfBudget), first);
+            continue;
+        }
+        let alone = CheckedPattern::compile(&alone, limits);
+        let relaxed = relaxed.map(|p| CheckedPattern::compile(&p, limits));
+        for word in listed {
+            let returned = match attempt(&alone, word, &limits, &mut spent) {
+                Ok(Some(span)) => Ok(span),
+                Err(why) => Err(why),
+                Ok(None) => {
+                    let Some(relaxed) = &relaxed else { continue };
+                    match attempt(relaxed, word, &limits, &mut spent) {
+                        Ok(Some(_)) => Err(Untried::ContextDependent),
+                        Err(why) => Err(why),
+                        Ok(None) => continue,
+                    }
+                }
+            };
+            report(returned, word);
             break;
         }
     }
