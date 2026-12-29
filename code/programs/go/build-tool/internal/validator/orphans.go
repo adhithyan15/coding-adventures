@@ -74,6 +74,7 @@ package validator
 
 import (
 	"fmt"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -507,7 +508,7 @@ func emptyBuildIn(dir string) (string, error) {
 // hasRunnableLine reports whether a BUILD file contains at least one line that
 // is neither blank nor a comment — mirroring how discovery reads it.
 func hasRunnableLine(path string) (bool, error) {
-	data, err := os.ReadFile(path)
+	data, err := discovery.ReadBuildFile(path)
 	if err != nil {
 		return false, fmt.Errorf("reading %s: %w", path, err)
 	}

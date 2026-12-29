@@ -37,6 +37,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -170,7 +171,11 @@ func expandAffectedSetWithPrereqs(
 }
 
 func packagesForPlatform(packages []discovery.Package, goos string) []discovery.Package {
-	platformPackages, _ := overlayPlatformBuildFiles(packages, goos, false)
+	platformPackages, err := overlayPlatformBuildFiles(packages, goos, false)
+	if err != nil {
+		// Discovery, or the plan loader, has refused such a file already.
+		panic(err.Error())
+	}
 	return platformPackages
 }
 
@@ -237,11 +242,11 @@ func prShardForPlatform(bp *plan.BuildPlan, goos string, index int) (plan.ShardE
 	return shard, nil
 }
 
-// overlayPlatformBuildFiles is packagesForPlatform with an opt-in strict mode:
-// when strict, an unreadable platform BUILD file is returned as an error
-// instead of silently keeping the default BuildContent (the closed-language
-// plan must not select a package from content it could not read).  Non-strict
-// behaviour is exactly the historical one.
+// overlayPlatformBuildFiles is packagesForPlatform with its error. A BUILD
+// file that is refused (discovery.ReadBuildFile) is always one; strict also
+// refuses a file that vanished since it was selected, because the
+// closed-language plan must not select a package from content it could not
+// read.
 func overlayPlatformBuildFiles(packages []discovery.Package, goos string, strict bool) ([]discovery.Package, error) {
 	platformPackages := make([]discovery.Package, len(packages))
 	copy(platformPackages, packages)
@@ -255,9 +260,9 @@ func overlayPlatformBuildFiles(packages []discovery.Package, goos string, strict
 		if buildFile == "" {
 			continue
 		}
-		data, err := os.ReadFile(buildFile)
+		data, err := discovery.ReadBuildFile(buildFile)
 		if err != nil {
-			if strict {
+			if strict || !errors.Is(err, fs.ErrNotExist) {
 				return nil, fmt.Errorf("reading %s BUILD file %s: %w", goos, buildFile, err)
 			}
 			continue
@@ -267,7 +272,7 @@ func overlayPlatformBuildFiles(packages []discovery.Package, goos string, strict
 			map[string]string{filepath.Base(buildFile): pkg.BuildContent},
 			goos,
 		)
-		if commands := discovery.ReadLines(buildFile); len(commands) > 0 {
+		if commands := discovery.CommandLines(pkg.BuildContent); len(commands) > 0 {
 			pkg.BuildCommands = commands
 		}
 	}
@@ -1870,25 +1875,32 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 				// Starlark evaluation, not from reading the BUILD file as shell.
 				// Reading a Starlark BUILD file as shell lines would produce
 				// load("...") as a command, which shells cannot execute.
+				// The plan did not come from discovery, so every front
+				// is checked here, before anything reads one.
+				if err := discovery.CheckBuildFiles(packages[i].Path); err != nil {
+					reportUnresolvedBuildToolDeps(err)
+					return 1
+				}
 				if !packages[i].IsStarlark {
 					platformBuild := discovery.GetBuildFileForPlatform(packages[i].Path, runtime.GOOS)
 					if platformBuild != "" {
-						platformCmds := discovery.ReadLines(platformBuild)
-						if len(platformCmds) > 0 {
-							packages[i].BuildCommands = platformCmds
-						}
-
 						// The plan JSON schema never serializes raw BUILD file
 						// content (only parsed commands), so BuildContent is
 						// otherwise left at its zero value for every plan-loaded
 						// package — silently disabling any validator check that
 						// reads raw content (e.g. the "# build-tool: deps=..."
-						// declared-dependency comment, which readLines strips as
+						// declared-dependency comment, which CommandLines strips as
 						// a comment before commands are even extracted). Re-read
 						// the platform file's raw bytes here so plan-file mode
 						// behaves identically to the normal discovery walk.
-						if data, err := os.ReadFile(platformBuild); err == nil {
-							packages[i].BuildContent = string(data)
+						data, err := discovery.ReadBuildFile(platformBuild)
+						if err != nil {
+							reportUnresolvedBuildToolDeps(err)
+							return 1
+						}
+						packages[i].BuildContent = string(data)
+						if commands := discovery.CommandLines(string(data)); len(commands) > 0 {
+							packages[i].BuildCommands = commands
 						}
 					}
 				}

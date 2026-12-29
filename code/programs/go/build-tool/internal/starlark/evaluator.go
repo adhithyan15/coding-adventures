@@ -37,6 +37,7 @@ package starlark
 
 import (
 	"fmt"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,7 +146,7 @@ func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string) (built *BuildResu
 		}
 	}()
 
-	content, err := os.ReadFile(buildFilePath)
+	content, err := discovery.ReadBuildFile(buildFilePath)
 	if err != nil {
 		return nil, fmt.Errorf("reading BUILD file: %w", err)
 	}

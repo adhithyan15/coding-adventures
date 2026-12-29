@@ -24,7 +24,9 @@ package validator
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -46,7 +48,11 @@ func ValidateBuildFrontInvocations(git gitexec.Git, repoRoot string, packages []
 	for _, pkg := range packages {
 		entry := pkgmeta.PackageFronts{Name: pkg.Name, Dir: filepath.Base(pkg.Path), Fronts: map[string]string{}}
 		for _, name := range pkgmeta.BuildFrontNames {
-			if data, err := os.ReadFile(filepath.Join(pkg.Path, name)); err == nil {
+			data, err := discovery.ReadBuildFile(filepath.Join(pkg.Path, name))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			if err == nil {
 				entry.Fronts[name] = string(data)
 			}
 		}

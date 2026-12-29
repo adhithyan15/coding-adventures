@@ -45,7 +45,11 @@ package validator
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/pkgmeta"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -243,7 +247,10 @@ func ValidateNoExecutedMetadata(git gitexec.Git, repoRoot string) error {
 		if name == "" || !metadataExecCandidate(name) {
 			continue
 		}
-		data, readErr := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(name)))
+		data, readErr := readMetadataCandidate(filepath.Join(repoRoot, filepath.FromSlash(name)))
+		if errors.As(readErr, new(*os.PathError)) && !errors.Is(readErr, fs.ErrNotExist) && pkgmeta.IsBuildFront(path.Base(name)) {
+			return readErr
+		}
 		if readErr != nil {
 			continue // deleted in the working tree, or not a regular file
 		}
@@ -261,6 +268,15 @@ func ValidateNoExecutedMetadata(git gitexec.Git, repoRoot string) error {
 			"(code/specs/12-build-system.md, \"Package-local metadata\"); move the code elsewhere.",
 		strings.Join(findings, "\n  - "),
 	)
+}
+
+// readMetadataCandidate reads a tracked file, a BUILD front under the BUILD
+// reading rules.
+func readMetadataCandidate(file string) ([]byte, error) {
+	if pkgmeta.IsBuildFront(filepath.Base(file)) {
+		return discovery.ReadBuildFile(file)
+	}
+	return os.ReadFile(file)
 }
 
 // metadataExecCandidate reports whether a tracked file is of a kind the

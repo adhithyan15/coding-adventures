@@ -1262,7 +1262,8 @@ func luaBuildFiles(pkgPath string) []string {
 }
 
 func readBuildLines(path string) []string {
-	data, err := os.ReadFile(path)
+	// Discovery and the plan loader refuse a BUILD file this would not read.
+	data, err := discovery.ReadBuildFile(path)
 	if err != nil {
 		return nil
 	}

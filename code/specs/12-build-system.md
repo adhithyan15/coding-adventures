@@ -325,8 +325,7 @@ every package whose language is not `rust`:
   runs where there is no crate, or has a directory or manifest held in a
   variable other than the ones above. It also stops on a crate outside the
   repository or reached through a symbolic link, on `cargo --path` or
-  `cargo -C`, on cargo named by a variable (`$CARGO`, `${CARGO:-cargo}`), and
-  on a BUILD file that is a link or larger than 1 MiB.
+  `cargo -C`, and on cargo named by a variable (`$CARGO`, `${CARGO:-cargo}`).
 
 Inference only adds edges. An inferred crate needs no sibling reference under
 BUILD Validation: cargo compiles it from source. Not inferred, so still to be
@@ -338,6 +337,10 @@ a cargo subcommand, with `-p`, `--package` or `--manifest-path`. Any other
 wrapper (a script, an alias, `cargo-zigbuild` run directly), or a variable
 building the current directory with no such flag (other than `$CARGO`), is not
 seen.
+
+**BUILD files are read as untrusted input.** The Go tool reads only a regular
+file of at most 1 MiB. A BUILD front of a discovered package that is a link, a
+pipe, a device or larger stops the run, naming the file.
 
 **A declared name must exist.** In the default plan, a
 `# build-tool: deps=` name that matches no discovered package, in any BUILD

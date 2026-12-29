@@ -40,7 +40,9 @@
 package discovery
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -157,13 +159,22 @@ var skipDirs = map[string]bool{
 // on Unix) and fixes Windows without editing the 20+ BUILD files that carry
 // this leftover convention.
 func readLines(filepath string) []string {
-	data, err := os.ReadFile(filepath)
-	if err != nil {
+	data, err := ReadBuildFile(filepath)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
+	if err != nil {
+		// Discovery has refused such a file before anything gets here.
+		panic(err.Error())
+	}
+	return CommandLines(string(data))
+}
 
+// CommandLines is the commands of a BUILD file's content, as readLines
+// describes them.
+func CommandLines(content string) []string {
 	var lines []string
-	for _, line := range strings.Split(string(data), "\n") {
+	for _, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed != "" && !strings.HasPrefix(trimmed, "#") && !isPosixSetFlagsPreamble(trimmed) {
 			lines = append(lines, trimmed)
@@ -458,10 +469,20 @@ func buildFileCandidatesForPlatform(goos string) []string {
 	}
 }
 
-// fileExists reports whether the named file exists and is not a directory.
+// fileExists reports whether the name is taken by something other than a
+// directory or a link to one. A dangling link, a pipe or a link to a device
+// counts, so that the package is found and its BUILD refused by name rather
+// than the package disappearing.
 func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
+	info, err := os.Lstat(path)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Stat(path)
+		return err != nil || !target.IsDir()
+	}
+	return true
 }
 
 // walkDirs recursively descends into subdirectories, collecting packages that
@@ -473,32 +494,34 @@ func fileExists(path string) bool {
 // The recursion stops at BUILD files: once we find a package, we don't
 // look inside it for sub-packages. This keeps the model simple — a
 // package is a leaf in the directory tree.
-func walkDirs(directory string, packages *[]Package) {
-	walkDirsForPlatform(directory, runtime.GOOS, packages)
+func walkDirs(directory string, packages *[]Package) error {
+	return walkDirsForPlatform(directory, runtime.GOOS, packages)
 }
 
 // walkDirsForPlatform is walkDirs as seen from the named OS: a directory is a
 // package when GetBuildFileForPlatform(directory, goos) finds a file.
-func walkDirsForPlatform(directory, goos string, packages *[]Package) {
+func walkDirsForPlatform(directory, goos string, packages *[]Package) error {
 	// Check if this directory's name is in the skip list.
 	dirName := filepath.Base(directory)
 	if skipDirs[dirName] {
-		return
+		return nil
 	}
 
 	buildFile := GetBuildFileForPlatform(directory, goos)
 
 	if buildFile != "" {
 		// This directory is a package. Read the BUILD commands and register it.
-		commands := readLines(buildFile)
+		if err := CheckBuildFiles(directory); err != nil {
+			return err
+		}
+		data, err := ReadBuildFile(buildFile)
+		if err != nil {
+			return err
+		}
+		rawContent := string(data) // raw, for Starlark detection
+		commands := CommandLines(rawContent)
 		language := inferLanguage(directory)
 		name := inferPackageName(directory, language)
-
-		// Read raw BUILD content for Starlark detection.
-		rawContent := ""
-		if data, err := os.ReadFile(buildFile); err == nil {
-			rawContent = string(data)
-		}
 
 		*packages = append(*packages, Package{
 			Name:            name,
@@ -508,21 +531,24 @@ func walkDirsForPlatform(directory, goos string, packages *[]Package) {
 			BuildContent:    rawContent,
 			ExtraToolchains: parseExtraToolchains(rawContent),
 		})
-		return
+		return nil
 	}
 
 	// Not a package — list all subdirectories and recurse into each one.
 	entries, err := os.ReadDir(directory)
 	if err != nil {
-		return
+		return nil
 	}
 
 	for _, entry := range entries {
 		if entry.IsDir() {
 			subdirPath := filepath.Join(directory, entry.Name())
-			walkDirsForPlatform(subdirPath, goos, packages)
+			if err := walkDirsForPlatform(subdirPath, goos, packages); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 // DiscoverPackages recursively walks the directory tree starting from root,
@@ -533,7 +559,9 @@ func walkDirsForPlatform(directory, goos string, packages *[]Package) {
 // parameter should typically be the "code/" directory inside the repo.
 func DiscoverPackages(root string) ([]Package, error) {
 	var packages []Package
-	walkDirs(root, &packages)
+	if err := walkDirs(root, &packages); err != nil {
+		return nil, err
+	}
 	return finishDiscovery(root, packages)
 }
 
@@ -554,7 +582,9 @@ func DiscoverPackagesAllPlatforms(root string) ([]Package, error) {
 	var packages []Package
 	for _, goos := range order {
 		var found []Package
-		walkDirsForPlatform(root, goos, &found)
+		if err := walkDirsForPlatform(root, goos, &found); err != nil {
+			return nil, err
+		}
 		for _, pkg := range found {
 			if !seen[pkg.Path] {
 				seen[pkg.Path] = true

@@ -149,7 +149,10 @@ func buildKilnLegacyGraph(packages []discovery.Package, repoRoot string) (*kilnL
 	}
 
 	for _, goos := range kilnGraphPlatforms {
-		platformPackages := kilnPackagesForPlatform(packages, goos)
+		platformPackages, err := kilnPackagesForPlatform(packages, goos)
+		if err != nil {
+			return nil, err
+		}
 		graph, triggers, err := resolver.ResolveWithTestTriggersAgainst(platformPackages, platformPackages)
 		if err != nil {
 			return nil, fmt.Errorf("resolving %s graph: %w", goos, err)
@@ -253,7 +256,7 @@ func marshalKilnLegacyGraph(graph *kilnLegacyGraph) ([]byte, error) {
 // Starlark-generated, but when the OS selects a different file (say a shell
 // BUILD_windows beside a Starlark BUILD) that file's directives, toolchains
 // and commands are what that OS runs, so they are read from it.
-func kilnPackagesForPlatform(packages []discovery.Package, goos string) []discovery.Package {
+func kilnPackagesForPlatform(packages []discovery.Package, goos string) ([]discovery.Package, error) {
 	out := packagesForPlatform(packages, goos)
 	for i := range out {
 		pkg := &out[i]
@@ -264,9 +267,9 @@ func kilnPackagesForPlatform(packages []discovery.Package, goos string) []discov
 		if buildFile == "" {
 			continue
 		}
-		data, err := os.ReadFile(buildFile)
+		data, err := discovery.ReadBuildFile(buildFile)
 		if err != nil {
-			continue
+			return nil, err
 		}
 		content := string(data)
 		pkg.ExtraToolchains = discovery.ExtraToolchainsForSnapshot(
@@ -278,11 +281,11 @@ func kilnPackagesForPlatform(packages []discovery.Package, goos string) []discov
 		pkg.IsStarlark = false
 		pkg.DeclaredSrcs, pkg.DeclaredDeps = nil, nil
 		pkg.BuildContent = content
-		if commands := discovery.ReadLines(buildFile); len(commands) > 0 {
+		if commands := discovery.CommandLines(content); len(commands) > 0 {
 			pkg.BuildCommands = commands
 		}
 	}
-	return out
+	return out, nil
 }
 
 // missingExternalConsumers names every {package, language} a selector relation
