@@ -600,7 +600,8 @@ branch tip, the branch must have no open PR, and the declared dependencies must
 have merged into `main`. Check the recorded `Warehouse-Parent` and its Git
 history for tips of other queued or open branches, including older reviewed
 tips. If it carries a squashed parent, the
-parent's squash must be in the child's history. Check the merge against current
+parent's merged PR must contain the recorded parent commit. Its squash must be
+in both current `main` and the child's history. Check the merge against current
 `main`. Requests with shared unpublished history or Git conflicts with a
 coordinator PR already in CI, or another candidate in the plan, wait for that
 work. This checks declared dependencies and Git merge behavior. Authors still
@@ -611,8 +612,11 @@ A PR waiting for CI results can coexist with independently eligible releases
 when it has no queued checks. A caller can put a verified repair first with
 `--main-fix BRANCH@SHA`. The planner must confirm a CI failure for the current
 `main` commit and apply the same head, dependency, conflict and capacity checks
-to the repair. A read failure leaves the gate closed. The planner performs no
-GitHub writes and runs no branch code.
+to the repair. Before returning a release, read the current slot, owner queue,
+open PR heads, and capacity again. Immediately before opening the PR, the
+coordinator must recheck the current slot, gate, main SHA and reviewed branch
+head. A read failure leaves the gate closed. The planner performs no GitHub
+writes and runs no branch code.
 
 ### Before enqueueing
 

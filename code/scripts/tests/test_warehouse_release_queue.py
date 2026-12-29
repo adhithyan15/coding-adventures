@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -37,6 +37,20 @@ def request(number, branch, head, *, who="Alice", after="none", when=STAMP, revi
 
 
 class Parsing(unittest.TestCase):
+    def test_review_verdict_must_be_bound_to_the_full_requested_sha(self):
+        stale = "2" * 40
+        for verdict, passed in (
+            (f"SECURITY REVIEW PASSED at {SHA} — no vulnerabilities found.", True),
+            (f"SECURITY REVIEW PASSED at this head ({SHA})", True),
+            (f"SECURITY REVIEW PASSED at {stale} (next head {SHA})", False),
+            (f"SECURITY REVIEW PASSED at {SHA[:12]}", False),
+            ("SECURITY REVIEW PASSED at this heading", False),
+            (f"Old verdict: SECURITY REVIEW PASSED at {SHA}", False),
+        ):
+            with self.subTest(verdict=verdict):
+                entry = queue.read_queue([request(1, "work/alpha", SHA, review=verdict)], NOW)
+                self.assertEqual(entry.requests["work/alpha"].reviewed(), passed)
+
     def test_owner_replacement_and_withdrawal(self):
         revised = "2" * 40
         later = "2026-12-29T19:09:05Z"
@@ -148,8 +162,9 @@ class LivePlan(unittest.TestCase):
         if endpoint == "pulls":
             branch = data["head"][0].split(":", 1)[1]
             return json.dumps(self.histories.get(branch, []))
-        if endpoint == "git/ref/heads/main":
-            return json.dumps({"object": {"sha": self.git("rev-parse", "main").strip()}})
+        if endpoint.startswith("git/ref/heads/"):
+            branch = endpoint.removeprefix("git/ref/heads/")
+            return json.dumps({"object": {"sha": self.git("rev-parse", branch).strip()}})
         if endpoint == "actions/runs":
             if "head_sha" in data:
                 return json.dumps({"workflow_runs": self.main_ci})
@@ -170,10 +185,10 @@ class LivePlan(unittest.TestCase):
             "isCrossRepository": False, "statusCheckRollup": [{"status": status}],
         })
 
-    def merge_record(self, branch, squash):
+    def merge_record(self, branch, squash, head=None):
         self.histories[branch] = [{
-            "state": "closed", "merged_at": STAMP, "merge_commit_sha": squash,
-            "head": {"sha": SHA}, "base": {"ref": "main"},
+            "number": 33, "state": "closed", "merged_at": STAMP, "merge_commit_sha": squash,
+            "head": {"sha": head or self.git("rev-parse", branch).strip()}, "base": {"ref": "main"},
         }]
 
     def test_open_count_then_age_preserves_fairness(self):
@@ -237,7 +252,7 @@ class LivePlan(unittest.TestCase):
         child = self.git("rev-parse", "HEAD").strip()
         self.git("switch", "-q", "main")
         self.comments.append(request(1, "work/child", child))
-        self.assertEqual(self.ready()["blocked"][0]["reason"], "waiting for warehouse parent work/parent to merge")
+        self.assertEqual(self.ready()["blocked"][0]["reason"], "waiting for warehouse parent work/parent to merge at the recorded revision")
 
         self.git("merge", "--squash", "work/parent")
         self.git("commit", "-qm", "squashed predecessor")
@@ -249,6 +264,13 @@ class LivePlan(unittest.TestCase):
         restacked = self.git("rev-parse", "HEAD").strip()
         self.git("switch", "-q", "main")
         self.comments.append(request(2, "work/child", restacked))
+        squash = self.git("rev-parse", "main").strip()
+        self.merge_record("work/parent", squash, head=self.base)
+        self.assertIn("recorded revision", self.ready()["blocked"][0]["reason"])
+        wrong_squash = self.branch("work/other-history", {"elsewhere": "other"})
+        self.merge_record("work/parent", wrong_squash)
+        self.assertIn("recorded revision", self.ready()["blocked"][0]["reason"])
+        self.merge_record("work/parent", squash)
         self.assertEqual(self.ready()["next"]["head"], restacked)
 
     def test_invalid_and_unknown_trailer_records_only_block_their_request(self):
@@ -387,14 +409,32 @@ class LivePlan(unittest.TestCase):
         full_page = json.dumps([{}] * 100)
         with self.assertRaisesRegex(queue.QueueError, "every page"):
             queue.Reader(lambda _: full_page).comments()
-        with self.assertRaisesRegex(queue.QueueError, "invalid main SHA"):
-            queue.Reader(lambda _: '{"object":{"sha":"bad"}}').github_main()
+        with self.assertRaisesRegex(queue.QueueError, "invalid SHA for main"):
+            queue.Reader(lambda _: '{"object":{"sha":"bad"}}').github_head("main")
+        pull = {"merged_at": STAMP, "base": {"ref": "main"}, "merge_commit_sha": None}
         with self.assertRaisesRegex(queue.QueueError, "no verified squash SHA"):
-            queue.merged_sha([{"merged_at": STAMP, "base": {"ref": "main"}, "merge_commit_sha": None}])
-        self.assertIsNone(queue.merged_sha([{"merged_at": STAMP, "base": {"ref": "work/parent"}}]))
+            queue.merged_dependency([pull], self.reader, self.base)
+        pull["merge_commit_sha"] = self.base
+        pull["head"] = {"sha": "not a SHA"}
+        with self.assertRaisesRegex(queue.QueueError, "no verified head SHA"):
+            queue.merged_dependency([pull], self.reader, self.base, {SHA})
+        pull["base"] = {"ref": "work/parent"}
+        self.assertIsNone(queue.merged_dependency([pull], self.reader, self.base))
+        missing = []
+
+        def fetch_recorded(command):
+            if command[1] == "rev-parse":
+                raise subprocess.CalledProcessError(1, command)
+            missing.append(command)
+            return ""
+
+        queue.Reader(fetch_recorded).merged_head(33, SHA)
+        self.assertEqual(missing[0][-2:], ["origin", "refs/pull/33/head"])
+        self.assertEqual(missing[1][-1], f"{SHA}^{{commit}}")
 
     def test_unexpected_git_result_cannot_look_like_a_conflict(self):
         def run(command):
+            self.assertEqual(command[1:4], ["-c", "merge.renormalize=false", "merge-tree"])
             raise subprocess.CalledProcessError(128, command)
 
         with self.assertRaises(subprocess.CalledProcessError):
@@ -430,6 +470,54 @@ class LivePlan(unittest.TestCase):
 
         moved_witness("main", "main moved")
         moved_witness("work/candidate", "selected head moved")
+
+    def test_recheck_observes_a_new_slot_changed_pr_and_capacity(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        tracked = self.branch("work/tracked", {"tracked": "active"})
+        self.comments.extend([
+            request(1, "work/candidate", head),
+            comment(2, "coordinator-note v1\n\nUpdate-push slot granted for #42."),
+        ])
+        self.open_pr(42, "work/tracked", tracked)
+
+        def race(change):
+            def run(command):
+                if command[-1] == "repos/adhithyan15/coding-adventures/git/ref/heads/work/candidate":
+                    change()
+                return self.run_command(command)
+
+            return queue.plan(queue.Reader(run), NOW)
+
+        def slot_claimed():
+            self.comments.append(comment(3, "coordinator-note v1\n\nUpdate-push slot granted for #43.",
+                                         when="2026-12-29T20:15:00Z"))
+
+        with self.assertRaisesRegex(queue.QueueError, "queue or open PRs changed"):
+            race(slot_claimed)
+        self.comments.pop()
+        with self.assertRaisesRegex(queue.QueueError, "queue or open PRs changed"):
+            race(lambda: self.open_pr(44, "work/candidate", head))
+        self.pulls.pop()
+        result = race(lambda: self.pulls[0]["statusCheckRollup"][0].update(status="QUEUED"))
+        self.assertIsNone(result["next"])
+        self.assertIn("#42", result["gate"]["reasons"][0])
+        self.pulls[0]["statusCheckRollup"][0]["status"] = "COMPLETED"
+        with self.assertRaisesRegex(queue.QueueError, "running checks changed"):
+            race(lambda: self.pulls[0]["statusCheckRollup"][0].update(status="IN_PROGRESS"))
+        with self.assertRaisesRegex(queue.QueueError, "release hour changed"):
+            self.ready(clock=lambda: NOW + timedelta(hours=1))
+
+    def test_rechecks_canonical_candidate_ref(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+
+        def wrong_fork(command):
+            if command[-1].endswith("git/ref/heads/work/candidate"):
+                return json.dumps({"object": {"sha": SHA}})
+            return self.run_command(command)
+
+        with self.assertRaisesRegex(queue.QueueError, "selected head moved"):
+            queue.plan(queue.Reader(wrong_fork), NOW)
 
     def test_legacy_owner_can_be_recorded_without_guessing(self):
         released = self.branch("work/released", {"released": "L"})

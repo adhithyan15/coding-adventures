@@ -17,6 +17,11 @@ from urllib.parse import urlencode
 REPOSITORY = "adhithyan15/coding-adventures"
 ISSUE = 23732
 SHA = re.compile(r"[0-9a-f]{40}")
+REVIEW = re.compile(
+    r"SECURITY REVIEW PASSED at (?:([0-9a-f]{40})|this head \(([0-9a-f]{40})\))"
+    r"(?:[.,; (—–-][^\r\n]*)?",
+    re.IGNORECASE,
+)
 REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9./_-]*")
 RELEASE = re.compile(r"(?im)^(?:- )?Released:\s+`?([A-Za-z0-9./_-]+)`?\s+is now #(\d+)")
 UPDATE_SLOT = re.compile(
@@ -41,10 +46,8 @@ class Request:
     title: str
 
     def reviewed(self) -> bool:
-        review = self.review.lower()
-        stated = re.findall(r"\b[0-9a-f]{10,40}\b", review)
-        covers_head = "at this head" in review or any(self.head.startswith(sha) for sha in stated)
-        return "security review passed" in review and covers_head
+        verdict = REVIEW.fullmatch(self.review.strip())
+        return verdict is not None and (verdict[1] or verdict[2]).lower() == self.head
 
 
 @dataclass
@@ -199,11 +202,19 @@ class Reader:
             refs[ref.removeprefix("refs/heads/")] = sha
         return refs
 
-    def github_main(self) -> str:
-        sha = self.api("git/ref/heads/main")["object"]["sha"]
+    def github_head(self, branch: str) -> str:
+        sha = self.api(f"git/ref/heads/{branch}")["object"]["sha"]
         if not SHA.fullmatch(sha):
-            raise QueueError("GitHub returned an invalid main SHA")
+            raise QueueError(f"GitHub returned an invalid SHA for {branch}")
         return sha
+
+    def merged_head(self, number: int, head: str) -> None:
+        if not self.git_test("rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"):
+            self.run([
+                "git", "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
+                "origin", f"refs/pull/{number}/head",
+            ])
+            self.run(["git", "cat-file", "-e", f"{head}^{{commit}}"])
 
     def objects(self, refs: dict[str, str], branches: Sequence[str]) -> None:
         self.run([
@@ -223,7 +234,7 @@ class Reader:
         return True
 
     def mergeable(self, left: str, right: str) -> bool:
-        return self.git_test("merge-tree", "--write-tree", left, right)
+        return self.git_test("-c", "merge.renormalize=false", "merge-tree", "--write-tree", left, right)
 
     def ancestor(self, left: str, right: str) -> bool:
         return self.git_test("merge-base", "--is-ancestor", left, right)
@@ -267,34 +278,76 @@ class Reader:
         return bool(marked) or any(self.ancestor(row.split()[1], head) for row in notes.splitlines())
 
 
-def merged_sha(history: list[dict]) -> str | None:
+def merged_dependency(
+    history: list[dict], reader: Reader, main: str, recorded: set[str] | None = None,
+) -> str | None:
     for pull in history:
-        if pull["merged_at"] and pull["base"]["ref"] == "main":
-            sha = pull["merge_commit_sha"]
-            if not SHA.fullmatch(sha or ""):
-                raise QueueError("a merged dependency has no verified squash SHA")
-            return sha
+        if not pull["merged_at"] or pull["base"]["ref"] != "main":
+            continue
+        squash = pull["merge_commit_sha"]
+        if not SHA.fullmatch(squash or ""):
+            raise QueueError("a merged dependency has no verified squash SHA")
+        if not reader.git_test("rev-parse", "--verify", "--quiet", f"{squash}^{{commit}}") or not reader.ancestor(
+            squash, main
+        ):
+            continue
+        if recorded is not None:
+            head = pull["head"]["sha"]
+            if not SHA.fullmatch(head or ""):
+                raise QueueError("a merged dependency has no verified head SHA")
+            reader.merged_head(int(pull["number"]), head)
+            if not all(reader.ancestor(sha, head) for sha in recorded):
+                continue
+        return squash
     return None
+
+
+def capacity(reader: Reader, now: datetime, queue: Queue, pulls: list[dict]) -> dict:
+    queued, running = reader.run_count("queued", now), reader.run_count("in_progress", now)
+    tracked = set(queue.releases.values()) | queue.update_slots
+    waiting = sorted(p["number"] for p in pulls if p["number"] in tracked and check_waiting(p))
+    return {
+        "queued": queued, "running": running,
+        "reasons": gate_reasons(queued, running, len(pulls), waiting, queue.slot_used),
+    }
+
+
+def active_heads(pulls: list[dict], tracked: set[int]) -> dict[str, str]:
+    return {
+        p["headRefName"]: p["headRefOid"] for p in pulls
+        if p["number"] in tracked and not p.get("isDraft")
+        and (p.get("autoMergeRequest") or any(
+            (check.get("status") or check.get("state")) == "IN_PROGRESS" for check in p["statusCheckRollup"]
+        ))
+    }
+
+
+def pull_heads(pulls: list[dict]) -> dict:
+    return {
+        p["number"]: (p["headRefName"], p["headRefOid"], p["isCrossRepository"], p.get("isDraft"),
+                      bool(p.get("autoMergeRequest")))
+        for p in pulls
+    }
 
 
 def plan(
     reader: Reader, now: datetime, priority: str = "", limit: int = 3,
     owners: dict[int, str] | None = None, *, preview: bool = False,
+    clock: Callable[[], datetime] | None = None,
 ) -> dict:
     """Return a ranked set that can proceed in parallel without Git conflicts."""
     queue = read_queue(reader.comments(), now)
     pulls = reader.open_pulls()
     refs = reader.refs()
     main = refs.get("main")
-    if main is None or main != reader.github_main():
+    if main is None or main != reader.github_head("main"):
         raise QueueError("could not verify main")
     released_numbers = set(queue.releases.values())
     tracked_numbers = released_numbers | queue.update_slots
     tracked = [p for p in pulls if p["number"] in tracked_numbers]
-    queued, running = reader.run_count("queued", now), reader.run_count("in_progress", now)
-    waiting = sorted(p["number"] for p in tracked if check_waiting(p))
-    reasons = gate_reasons(queued, running, len(pulls), waiting, queue.slot_used)
-    open_branches = {p["headRefName"] for p in pulls if not p["isCrossRepository"]}
+    gate = capacity(reader, now, queue, pulls)
+    same_repo = [p for p in pulls if not p["isCrossRepository"]]
+    open_branches = {p["headRefName"] for p in same_repo}
     open_counts = Counter()
     for pull in tracked:
         branch, number = pull["headRefName"], pull["number"]
@@ -318,23 +371,24 @@ def plan(
         f"{r.branch}@{r.head}" != priority, open_counts[r.requester], first[r.requester], r.first, r.comment,
     ))
     ready, blocked = [], []
-    if reasons and not preview:
+    if gate["reasons"] and not preview:
         return {
             "main": main, "next": None, "eligible": [], "blocked": [],
             "waiting_requests": len(eligible), "unexamined": len(eligible),
-            "gate": {"queued": queued, "running": running, "reasons": reasons},
+            "gate": gate,
         }
 
-    active = {
-        p["headRefName"]: p["headRefOid"] for p in tracked if not p.get("isDraft")
-        and (p.get("autoMergeRequest") or any(
-            (check.get("status") or check.get("state")) == "IN_PROGRESS" for check in p["statusCheckRollup"]
-        ))
-    }
+    initial_active = active_heads(pulls, tracked_numbers)
+    active = initial_active.copy()
     if any(refs.get(branch) != head for branch, head in active.items()):
         raise QueueError("a tracked PR head changed during the read")
     reader.objects(refs, ["main", *active])
     histories: dict[str, list[dict]] = {}
+    known = queue.previous_heads.copy()
+    for pull in same_repo:
+        branch, head = pull["headRefName"], pull["headRefOid"]
+        if valid_branch(branch) and SHA.fullmatch(head):
+            known[branch] = known.get(branch, set()) | {head}
 
     def history(branch: str) -> list[dict]:
         if branch not in histories:
@@ -342,7 +396,7 @@ def plan(
         return histories[branch]
 
     for request in eligible:
-        why = preflight(request, refs, main, queue.previous_heads, active, reader, history)
+        why = preflight(request, refs, main, known, active, reader, history)
         if why:
             blocked.append({"branch": request.branch, "reason": why})
             continue
@@ -354,15 +408,30 @@ def plan(
         active[request.branch] = request.head
         if len(ready) == limit:
             break
-    if reader.refs("main").get("main") != main or reader.github_main() != main:
+    if reader.refs("main").get("main") != main or reader.github_head("main") != main:
         raise QueueError("main moved during planning")
     for item in ready:
-        if reader.refs(item["branch"]).get(item["branch"]) != item["head"]:
+        branch, head = item["branch"], item["head"]
+        if reader.refs(branch).get(branch) != head or reader.github_head(branch) != head:
             raise QueueError("a selected head moved during planning")
+    if ready and not gate["reasons"]:
+        current_time = clock() if clock else now
+        if current_time.replace(minute=0, second=0, microsecond=0) != now.replace(minute=0, second=0, microsecond=0):
+            raise QueueError("the release hour changed during planning")
+        fresh_queue = read_queue(reader.comments(), current_time)
+        fresh_pulls = reader.open_pulls()
+        if fresh_queue != queue or pull_heads(fresh_pulls) != pull_heads(pulls):
+            raise QueueError("the queue or open PRs changed during planning")
+        gate = capacity(reader, current_time, fresh_queue, fresh_pulls)
+        if not gate["reasons"] and active_heads(fresh_pulls, tracked_numbers) != initial_active:
+            raise QueueError("the PRs with running checks changed during planning")
+        if reader.github_head("main") != main:
+            raise QueueError("main moved during planning")
     return {
-        "main": main, "next": ready[0] if ready and not reasons else None, "eligible": ready, "blocked": blocked,
+        "main": main, "next": ready[0] if ready and not gate["reasons"] else None,
+        "eligible": ready, "blocked": blocked,
         "waiting_requests": len(eligible), "unexamined": len(eligible) - len(ready) - len(blocked),
-        "gate": {"queued": queued, "running": running, "reasons": reasons},
+        "gate": gate,
     }
 
 
@@ -382,7 +451,7 @@ def preflight(
     ):
         return "branch or head already has a PR"
     for branch in request.after:
-        if merged_sha(history(branch)) is None:
+        if merged_dependency(history(branch), reader, main) is None:
             return f"waiting for {branch} to merge"
     reader.objects(refs, [request.branch])
     commits = reader.read_commits(main, request.head)
@@ -401,15 +470,16 @@ def preflight(
         ):
             return f"recorded warehouse parent {branch} is outside the reviewed history"
         if branch != "main":
-            merged = merged_sha(history(branch))
+            merged = merged_dependency(history(branch), reader, main, {sha})
             if merged is None:
-                return f"waiting for warehouse parent {branch} to merge"
+                return f"waiting for warehouse parent {branch} to merge at the recorded revision"
             if not reader.ancestor(merged, request.head):
                 return f"restack onto the squash of {branch}"
     for branch, heads in sorted(known.items()):
-        if branch == request.branch or not commits.intersection(heads):
+        inherited = commits.intersection(heads)
+        if branch == request.branch or not inherited:
             continue
-        merged = merged_sha(history(branch))
+        merged = merged_dependency(history(branch), reader, main, inherited)
         if merged is None:
             return f"contains unmerged history from {branch}"
         if not reader.ancestor(merged, request.head):
@@ -467,7 +537,10 @@ def main(
         reader = Reader(run)
         if reader.git_test("config", "--get-regexp", r"^merge\..*\.driver$"):
             raise QueueError("external Git merge drivers are configured")
-        document = plan(reader, now or datetime.now(UTC), args.main_fix, args.limit, args.owner, preview=args.preview)
+        def clock() -> datetime:
+            return now or datetime.now(UTC)
+
+        document = plan(reader, clock(), args.main_fix, args.limit, args.owner, preview=args.preview, clock=clock)
     except (QueueError, OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
         reason = str(error) if isinstance(error, QueueError) else type(error).__name__
         print(json.dumps({"next": None, "gate": {"reasons": [reason]}}))
