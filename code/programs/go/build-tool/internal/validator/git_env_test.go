@@ -97,9 +97,11 @@ func redirects(t *testing.T, root string) map[string][]string {
 func validators(packages []discovery.Package) map[string]func(gitexec.Git, string) error {
 	return map[string]func(gitexec.Git, string) error{
 		"ValidateNoTrackedNodeModules": ValidateNoTrackedNodeModules,
-		"ValidateNoExecutedMetadata":   ValidateNoExecutedMetadata,
+		"ValidateNoExecutedMetadata": func(git gitexec.Git, root string) error {
+			return ValidateNoExecutedMetadata(git, root, DiskFiles(root))
+		},
 		"ValidateBuildFrontInvocations": func(git gitexec.Git, root string) error {
-			return ValidateBuildFrontInvocations(git, root, packages)
+			return ValidateBuildFrontInvocations(git, root, DiskFiles(root), packages)
 		},
 	}
 }

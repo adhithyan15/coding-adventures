@@ -24,8 +24,8 @@ package validator
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -41,12 +41,19 @@ import (
 //
 // git is the program and environment the composer resolved (issue #22197),
 // so the build tool's own environment cannot redirect the index it reads.
-func ValidateBuildFrontInvocations(git gitexec.Git, repoRoot string, packages []discovery.Package) error {
+//
+// files reads the working tree; a BUILD front or script it refuses is
+// reported, because a file that was not scanned has not passed the scan.
+func ValidateBuildFrontInvocations(git gitexec.Git, repoRoot string, files RepoFiles, packages []discovery.Package) error {
+	front := newReader(repoRoot, files)
 	fronts := make([]pkgmeta.PackageFronts, 0, len(packages))
 	for _, pkg := range packages {
 		entry := pkgmeta.PackageFronts{Name: pkg.Name, Dir: filepath.Base(pkg.Path), Fronts: map[string]string{}}
 		for _, name := range pkgmeta.BuildFrontNames {
-			if data, err := pkg.ReadBuildFile(filepath.Join(pkg.Path, name)); err == nil {
+			path := filepath.Join(pkg.Path, name)
+			if data, err := pkg.ReadBuildFile(path); err != nil {
+				front.record(path, err)
+			} else {
 				entry.Fronts[name] = string(data)
 			}
 		}
@@ -70,23 +77,24 @@ func ValidateBuildFrontInvocations(git gitexec.Git, repoRoot string, packages []
 		if name == "" || !buildFrontScriptCandidate(name) {
 			continue
 		}
-		data, readErr := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(name)))
-		if readErr != nil {
+		data, ok := front.read(filepath.Join(repoRoot, filepath.FromSlash(name)), maxMetadataFileBytes)
+		if !ok {
 			continue
 		}
 		findings = append(findings, scriptFrontInvocations(name, string(data))...)
 	}
+	unreadErr := unreadFiles("BUILD-front invocation", front.problems())
 	if len(findings) == 0 {
-		return nil
+		return unreadErr
 	}
 	sort.Strings(findings)
-	return fmt.Errorf(
+	return errors.Join(unreadErr, fmt.Errorf(
 		"BUILD-front invocation validation failed: these lines run a BUILD front without naming the package directory, or run one from a script:\n  - %s\n"+
 			"Edits to a Rust package's own BUILD front do not rebuild its dependents, so selection must see who runs it "+
 			"(code/specs/12-build-system.md, \"BUILD fronts\"); run the other package's BUILD from a BUILD line that names its "+
 			"directory, e.g. `(cd ../<pkg> && sh BUILD)`.",
 		strings.Join(findings, "\n  - "),
-	)
+	))
 }
 
 // buildFrontScriptCandidate reports whether a tracked file is a script kind

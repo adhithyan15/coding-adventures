@@ -2231,13 +2231,15 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		buildErr := validator.ValidateBuildFilesAgainst(packages, knownPackages, graph)
 		orphanErr := validator.ValidateNoOrphanCrates(repoRoot)
 		packageRootErr := validator.ValidateNoOrphanPackageRoots(repoRoot)
+		// The working-tree scans read this checkout and nothing outside it.
+		repoFiles := validator.DiskFiles(repoRoot)
 		artifactErr := validator.ValidateNoTrackedNodeModules(hostGit, repoRoot)
 		// Package-local metadata is selected without its dependents, so it
 		// must never be executed (internal/validator/metadata_exec.go).
-		metadataErr := validator.ValidateNoExecutedMetadata(hostGit, repoRoot)
+		metadataErr := validator.ValidateNoExecutedMetadata(hostGit, repoRoot, repoFiles)
 		// A BUILD front edited in place is package-local only if selection
 		// can see who runs it (internal/validator/build_front_invocations.go).
-		frontErr := validator.ValidateBuildFrontInvocations(hostGit, repoRoot, knownPackages)
+		frontErr := validator.ValidateBuildFrontInvocations(hostGit, repoRoot, repoFiles, knownPackages)
 		// BUILD files that run the shared negative-control checker must
 		// declare Python (internal/validator/negctl_python.go). Package-local
 		// BUILD edits never select this program's own tests, so the rule is

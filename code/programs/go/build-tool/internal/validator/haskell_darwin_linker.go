@@ -104,7 +104,7 @@ func HaskellLineSelectsDarwinCLT(line string) bool {
 
 // validateHaskellDarwinLinker rejects a Haskell package whose Darwin BUILD
 // has a line that could launch GHC without selecting the CLT linker.
-func validateHaskellDarwinLinker(packages []discovery.Package) []string {
+func validateHaskellDarwinLinker(r *reader, packages []discovery.Package) []string {
 	var problems []string
 	for _, pkg := range packages {
 		if pkg.IsStarlark || pkg.Language != "haskell" {
@@ -114,7 +114,7 @@ func validateHaskellDarwinLinker(packages []discovery.Package) []string {
 		if darwinBuild == "" {
 			continue
 		}
-		for _, line := range readBuildLines(darwinBuild) {
+		for _, line := range readBuildLines(r, darwinBuild) {
 			if haskellLineIsExempt(line) || HaskellLineSelectsDarwinCLT(line) {
 				continue
 			}

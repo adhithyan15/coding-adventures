@@ -466,6 +466,9 @@ only the exact recursive build fronts `BUILD`, `BUILD_windows`, `BUILD_mac`,
 `BUILD.bak` are known in-package paths but do not select the package unless a
 declared source glob matches.
 
+The validation checks read only regular files that resolve inside the
+repository, up to a size cap, and fail on any file they refuse.
+
 `-validate-build-files` also fails closed when Git tracks any `node_modules`
 path. Dependency directories are machine-local build products; committing one
 can hide an absolute symlink that works only in its author's checkout.

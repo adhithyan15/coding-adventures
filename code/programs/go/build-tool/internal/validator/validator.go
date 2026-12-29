@@ -27,7 +27,6 @@ import (
 	"strings"
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/buildfile"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 )
@@ -84,6 +83,12 @@ func ValidateBuildFiles(packages []discovery.Package, graph *directedgraph.Graph
 //	known    = every package on this platform   → names and paths resolve
 //	packages = the packages this run builds     → the ones that are checked
 func ValidateBuildFilesAgainst(packages, known []discovery.Package, graph *directedgraph.Graph) error {
+	root := validationRoot(known)
+	return validateBuildFiles(newReader(root, DiskFiles(root)), packages, known, graph)
+}
+
+// validateBuildFiles is ValidateBuildFilesAgainst with its reads injected.
+func validateBuildFiles(r *reader, packages, known []discovery.Package, graph *directedgraph.Graph) error {
 	if graph == nil {
 		return nil
 	}
@@ -96,7 +101,7 @@ func ValidateBuildFilesAgainst(packages, known []discovery.Package, graph *direc
 			pythonKnownNames["coding-adventures-"+strings.ToLower(filepath.Base(pkg.Path))] = pkg.Name
 		}
 	}
-	perlKnownNames := buildPerlKnownNames(known)
+	perlKnownNames := buildPerlKnownNames(r, known)
 
 	var problems []string
 	for _, pkg := range packages {
@@ -126,7 +131,7 @@ func ValidateBuildFilesAgainst(packages, known []discovery.Package, graph *direc
 				declaredClosure[prerequisite] = true
 			}
 		}
-		allowedDirectRefs := allowedDirectRefsFromMetadata(pkg, pythonKnownNames, perlKnownNames, graph)
+		allowedDirectRefs := allowedDirectRefsFromMetadata(r, pkg, pythonKnownNames, perlKnownNames, graph)
 		for dep := range declaredDeps {
 			if allowedDirectRefs == nil {
 				allowedDirectRefs = make(map[string]bool)
@@ -172,17 +177,20 @@ func ValidateBuildFilesAgainst(packages, known []discovery.Package, graph *direc
 		problems = append(problems, fmt.Sprintf("%s (%s): %s", pkg.Name, buildFileLabel(pkg.Path), strings.Join(parts, "; ")))
 	}
 
-	if ciProblem := validateCIFullBuildToolchains(packages); ciProblem != "" {
+	if ciProblem := validateCIFullBuildToolchains(r, packages); ciProblem != "" {
 		problems = append(problems, ciProblem)
 	}
 	problems = append(problems, validateNoSilentlyTruncatedCommands(packages)...)
-	problems = append(problems, validateWindowsEnvAssignments(packages)...)
+	problems = append(problems, validateWindowsEnvAssignments(r, packages)...)
 	problems = append(problems, validateWindowsBuildLines(packages)...)
 	problems = append(problems, validateWindowsPOSIXSyntax(packages)...)
-	problems = append(problems, validateLuaIsolatedBuildFiles(packages)...)
-	problems = append(problems, validatePerlBuildFiles(packages)...)
-	problems = append(problems, validateRustWorkspaceMembers(packages)...)
-	problems = append(problems, validateHaskellDarwinLinker(packages)...)
+	problems = append(problems, validateLuaIsolatedBuildFiles(r, packages)...)
+	problems = append(problems, validatePerlBuildFiles(r, packages)...)
+	problems = append(problems, validateRustWorkspaceMembers(r, packages)...)
+	problems = append(problems, validateHaskellDarwinLinker(r, packages)...)
+
+	// A file that could not be read has not passed any check.
+	problems = append(problems, r.problems()...)
 
 	if len(problems) == 0 {
 		return nil
@@ -321,6 +329,7 @@ func transitivePredecessors(graph *directedgraph.Graph, node string) map[string]
 }
 
 func allowedDirectRefsFromMetadata(
+	r *reader,
 	pkg discovery.Package,
 	pythonKnownNames map[string]string,
 	perlKnownNames map[string]string,
@@ -328,9 +337,9 @@ func allowedDirectRefsFromMetadata(
 ) map[string]bool {
 	switch pkg.Language {
 	case "python":
-		return parsePythonOptionalDeps(pkg, pythonKnownNames)
+		return parsePythonOptionalDeps(r, pkg, pythonKnownNames)
 	case "perl":
-		direct := parsePerlTestDeps(pkg, perlKnownNames)
+		direct := parsePerlTestDeps(r, pkg, perlKnownNames)
 		if len(direct) == 0 {
 			return nil
 		}
@@ -351,7 +360,7 @@ var perlDeclaredNameRe = regexp.MustCompile(`(?m)\bNAME\s*=>\s*['"]([^'"]+)['"]`
 var perlTestBlockRe = regexp.MustCompile(`(?i)\bon\s*['"]test['"]\s*=>\s*sub\s*\{`)
 var perlRequiresRe = regexp.MustCompile(`(?i)\brequires\s*['"]([^'"]+)['"]`)
 
-func buildPerlKnownNames(packages []discovery.Package) map[string]string {
+func buildPerlKnownNames(r *reader, packages []discovery.Package) map[string]string {
 	known := make(map[string]string)
 	for _, pkg := range packages {
 		if pkg.Language != "perl" {
@@ -362,8 +371,8 @@ func buildPerlKnownNames(packages []discovery.Package) map[string]string {
 		known["coding-adventures-"+strings.ToLower(base)] = pkg.Name
 		known["coding_adventures_"+strings.ReplaceAll(strings.ToLower(base), "-", "_")] = pkg.Name
 
-		makefile, err := os.ReadFile(filepath.Join(pkg.Path, "Makefile.PL"))
-		if err != nil {
+		makefile, ok := r.read(filepath.Join(pkg.Path, "Makefile.PL"), maxMetadataFileBytes)
+		if !ok {
 			continue
 		}
 		if match := perlDeclaredNameRe.FindSubmatch(makefile); len(match) == 2 {
@@ -373,9 +382,9 @@ func buildPerlKnownNames(packages []discovery.Package) map[string]string {
 	return known
 }
 
-func parsePerlTestDeps(pkg discovery.Package, knownNames map[string]string) map[string]bool {
-	data, err := os.ReadFile(filepath.Join(pkg.Path, "cpanfile"))
-	if err != nil {
+func parsePerlTestDeps(r *reader, pkg discovery.Package, knownNames map[string]string) map[string]bool {
+	data, ok := r.read(filepath.Join(pkg.Path, "cpanfile"), maxMetadataFileBytes)
+	if !ok {
 		return nil
 	}
 
@@ -423,10 +432,10 @@ func isIntentionalSkipBuild(pkg discovery.Package) bool {
 	return true
 }
 
-func parsePythonOptionalDeps(pkg discovery.Package, knownNames map[string]string) map[string]bool {
+func parsePythonOptionalDeps(r *reader, pkg discovery.Package, knownNames map[string]string) map[string]bool {
 	pyproject := filepath.Join(pkg.Path, "pyproject.toml")
-	data, err := os.ReadFile(pyproject)
-	if err != nil {
+	data, ok := r.read(pyproject, maxMetadataFileBytes)
+	if !ok {
 		return nil
 	}
 
@@ -491,15 +500,15 @@ func extractMetadataDeps(line string, knownNames map[string]string, re *regexp.R
 	return found
 }
 
-func validateCIFullBuildToolchains(packages []discovery.Package) string {
+func validateCIFullBuildToolchains(r *reader, packages []discovery.Package) string {
 	repoRoot := inferRepoRoot(packages)
 	if repoRoot == "" {
 		return ""
 	}
 
 	ciPath := filepath.Join(repoRoot, ".github", "workflows", "ci.yml")
-	data, err := os.ReadFile(ciPath)
-	if err != nil {
+	data, ok := r.read(ciPath, maxWorkflowBytes)
+	if !ok {
 		return ""
 	}
 
@@ -663,7 +672,7 @@ var commandPositionAssignment = regexp.MustCompile(`(?:^|[(;&|]\s*)([A-Za-z_][A-
 // chose its syntax deliberately. Before this check, journal-mosaic-app,
 // spice-mosaic-app and three board-vm-uno-r4 crates each failed on Windows
 // only when something rebuilt them there, long after the line was written.
-func validateWindowsEnvAssignments(packages []discovery.Package) []string {
+func validateWindowsEnvAssignments(r *reader, packages []discovery.Package) []string {
 	var problems []string
 	for _, pkg := range packages {
 		if pkg.IsStarlark {
@@ -673,7 +682,7 @@ func validateWindowsEnvAssignments(packages []discovery.Package) []string {
 		if windowsBuild == "" || filepath.Base(windowsBuild) != "BUILD" {
 			continue
 		}
-		for _, line := range readBuildLines(windowsBuild) {
+		for _, line := range readBuildLines(r, windowsBuild) {
 			rewritten := executor.RewriteInlineEnvPrefixForWindows(line)
 			match := commandPositionAssignment.FindStringSubmatch(rewritten)
 			if match == nil {
@@ -773,7 +782,8 @@ func readWindowsBuildFile(path string) ([]byte, string) {
 	if info.Size() > maxWindowsBuildFileBytes {
 		return nil, fmt.Sprintf("is %d bytes, over the %d-byte limit for a BUILD file", info.Size(), maxWindowsBuildFileBytes)
 	}
-	data, err := os.ReadFile(path)
+	// Bounded, and refused if the file was swapped after the look above.
+	data, _, err := readStableRegularFile(path, maxWindowsBuildFileBytes)
 	if err != nil {
 		return nil, fmt.Sprintf("cannot read: %v", err)
 	}
@@ -927,7 +937,7 @@ func truncateForMessage(command string) string {
 	return command[:limit] + "…"
 }
 
-func validateLuaIsolatedBuildFiles(packages []discovery.Package) []string {
+func validateLuaIsolatedBuildFiles(r *reader, packages []discovery.Package) []string {
 	var problems []string
 	localLuaRocks := make(map[string]string)
 	for _, pkg := range packages {
@@ -944,7 +954,7 @@ func validateLuaIsolatedBuildFiles(packages []discovery.Package) []string {
 		selfRock := "coding-adventures-" + strings.ReplaceAll(filepath.Base(pkg.Path), "_", "-")
 		buildLines := make(map[string][]string)
 		for _, buildPath := range luaBuildFiles(pkg.Path) {
-			lines := readBuildLines(buildPath)
+			lines := readBuildLines(r, buildPath)
 			buildLines[filepath.Base(buildPath)] = lines
 			if len(lines) == 0 {
 				continue
@@ -977,7 +987,7 @@ func validateLuaIsolatedBuildFiles(packages []discovery.Package) []string {
 			}
 
 			if selfLuaInstallDisablesDeps(lines, selfRock) {
-				missingLocalDeps := missingLuaLocalDepsForSelfManagedBuild(pkg.Path, selfRock, lines, localLuaRocks)
+				missingLocalDeps := missingLuaLocalDepsForSelfManagedBuild(r, pkg.Path, selfRock, lines, localLuaRocks)
 				if len(missingLocalDeps) > 0 {
 					problems = append(problems, fmt.Sprintf(
 						"%s: Lua BUILD self-install disables dependency resolution but does not bootstrap local rockspec dependencies: %s",
@@ -1009,7 +1019,7 @@ func validateLuaIsolatedBuildFiles(packages []discovery.Package) []string {
 	return problems
 }
 
-func validatePerlBuildFiles(packages []discovery.Package) []string {
+func validatePerlBuildFiles(r *reader, packages []discovery.Package) []string {
 	var problems []string
 	for _, pkg := range packages {
 		if pkg.Language != "perl" {
@@ -1017,7 +1027,7 @@ func validatePerlBuildFiles(packages []discovery.Package) []string {
 		}
 
 		for _, buildPath := range luaBuildFiles(pkg.Path) {
-			lines := readBuildLines(buildPath)
+			lines := readBuildLines(r, buildPath)
 			for _, line := range lines {
 				if strings.Contains(line, "cpanm") &&
 					strings.Contains(line, "Test2::V0") &&
@@ -1049,7 +1059,7 @@ func validatePerlBuildFiles(packages []discovery.Package) []string {
 //
 // Checking this at -validate-build-files time means the CI detect job catches
 // the gap before any Rust toolchain is even installed.
-func validateRustWorkspaceMembers(packages []discovery.Package) []string {
+func validateRustWorkspaceMembers(r *reader, packages []discovery.Package) []string {
 	// Group Rust packages by the directory that contains their shared Cargo.toml
 	// workspace. For example, packages under code/packages/rust/ share the
 	// workspace at code/packages/rust/Cargo.toml, while standalone programs
@@ -1077,8 +1087,8 @@ func validateRustWorkspaceMembers(packages []discovery.Package) []string {
 			continue
 		}
 		cargoPath := filepath.Join(parentDir, "Cargo.toml")
-		data, err := os.ReadFile(cargoPath)
-		if err != nil || !strings.Contains(string(data), "[workspace]") {
+		data, ok := r.read(cargoPath, maxMetadataFileBytes)
+		if !ok || !strings.Contains(string(data), "[workspace]") {
 			// No workspace Cargo.toml in parent (or not a workspace) — standalone.
 			groups[parentDir] = &workspaceGroup{cargoPath: cargoPath}
 			continue
@@ -1226,9 +1236,11 @@ func luaBuildFiles(pkgPath string) []string {
 	return files
 }
 
-func readBuildLines(path string) []string {
-	data, err := buildfile.ReadPath(filepath.Dir(path), path)
-	if err != nil {
+// readBuildLines reads through symlinks that stay in the repository, as
+// discovery does: a BUILD linked to a sibling package is run, so it is linted.
+func readBuildLines(r *reader, path string) []string {
+	data, ok := r.read(path, maxMetadataFileBytes)
+	if !ok {
 		return nil
 	}
 
@@ -1381,8 +1393,8 @@ func luaLineDisablesDeps(line string) bool {
 		strings.Contains(line, "--no-manifest")
 }
 
-func missingLuaLocalDepsForSelfManagedBuild(pkgPath, selfRock string, lines []string, localLuaRocks map[string]string) []string {
-	deps := luaLocalRepoDeps(pkgPath, selfRock, localLuaRocks)
+func missingLuaLocalDepsForSelfManagedBuild(r *reader, pkgPath, selfRock string, lines []string, localLuaRocks map[string]string) []string {
+	deps := luaLocalRepoDeps(r, pkgPath, selfRock, localLuaRocks)
 	if len(deps) == 0 {
 		return nil
 	}
@@ -1401,14 +1413,14 @@ func missingLuaLocalDepsForSelfManagedBuild(pkgPath, selfRock string, lines []st
 	return missing
 }
 
-func luaLocalRepoDeps(pkgPath, selfRock string, localLuaRocks map[string]string) []string {
+func luaLocalRepoDeps(r *reader, pkgPath, selfRock string, localLuaRocks map[string]string) []string {
 	rockspecPath := luaPackageRockspecPath(pkgPath, selfRock)
 	if rockspecPath == "" {
 		return nil
 	}
 
-	data, err := os.ReadFile(rockspecPath)
-	if err != nil {
+	data, ok := r.read(rockspecPath, maxMetadataFileBytes)
+	if !ok {
 		return nil
 	}
 

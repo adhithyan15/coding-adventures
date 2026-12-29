@@ -45,10 +45,9 @@ package validator
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -229,7 +228,10 @@ func MetadataExecutionReferences(name, text string) []string {
 //
 // git is the program and environment the composer resolved (issue #22197),
 // so the build tool's own environment cannot redirect the index it reads.
-func ValidateNoExecutedMetadata(git gitexec.Git, repoRoot string) error {
+//
+// files reads the working tree. A tracked file it refuses (a link out of the
+// repository, a device, a loop, an oversized file) is a finding of its own.
+func ValidateNoExecutedMetadata(git gitexec.Git, repoRoot string, files RepoFiles) error {
 	cmd := git.Command(repoRoot, "ls-files", "-z", "--", "code")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -237,30 +239,39 @@ func ValidateNoExecutedMetadata(git gitexec.Git, repoRoot string) error {
 	if err != nil {
 		return fmt.Errorf("listing tracked files for metadata-execution validation: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	var findings []string
+	var findings, unread []string
 	for _, record := range bytes.Split(output, []byte{0}) {
 		name := string(record)
 		if name == "" || !metadataExecCandidate(name) {
 			continue
 		}
-		data, readErr := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(name)))
+		limit := maxMetadataFileBytes
+		if strings.HasSuffix(name, ".rs") {
+			limit = maxRustSourceBytes
+		}
+		data, readErr := files.ReadFile(name, limit)
+		if absent(readErr) {
+			continue // deleted in the working tree
+		}
 		if readErr != nil {
-			continue // deleted in the working tree, or not a regular file
+			unread = append(unread, name+": "+readErr.Error())
+			continue
 		}
 		for _, reference := range MetadataExecutionReferences(name, string(data)) {
 			findings = append(findings, fmt.Sprintf("%s: executes %q", name, reference))
 		}
 	}
+	unreadErr := unreadFiles("package-local metadata", unread)
 	if len(findings) == 0 {
-		return nil
+		return unreadErr
 	}
 	sort.Strings(findings)
-	return fmt.Errorf(
+	return errors.Join(unreadErr, fmt.Errorf(
 		"package-local metadata validation failed: these files use a CHANGELOG.d/, evidence/ or manifest path as code:\n  - %s\n"+
 			"Diff selection does not propagate changes to those locations to dependents "+
 			"(code/specs/12-build-system.md, \"Package-local metadata\"); move the code elsewhere.",
 		strings.Join(findings, "\n  - "),
-	)
+	))
 }
 
 // metadataExecCandidate reports whether a tracked file is of a kind the

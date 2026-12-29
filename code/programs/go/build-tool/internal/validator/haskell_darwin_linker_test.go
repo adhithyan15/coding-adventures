@@ -42,7 +42,7 @@ func TestHaskellDarwinLinkerAcceptsBothShapes(t *testing.T) {
 	for name, build := range cases {
 		t.Run(name, func(t *testing.T) {
 			pkg := haskellPackage(t, "haskell", map[string]string{"BUILD": build})
-			if problems := validateHaskellDarwinLinker([]discovery.Package{pkg}); len(problems) != 0 {
+			if problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg}); len(problems) != 0 {
 				t.Fatalf("expected no problems, got %v", problems)
 			}
 		})
@@ -66,7 +66,7 @@ func TestHaskellDarwinLinkerRejectsMissingSelection(t *testing.T) {
 	for name, build := range cases {
 		t.Run(name, func(t *testing.T) {
 			pkg := haskellPackage(t, "haskell", map[string]string{"BUILD": build})
-			problems := validateHaskellDarwinLinker([]discovery.Package{pkg})
+			problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg})
 			if len(problems) != 1 {
 				t.Fatalf("expected one problem, got %v", problems)
 			}
@@ -83,7 +83,7 @@ func TestHaskellDarwinLinkerRejectsMissingSelection(t *testing.T) {
 // to select; the orphan-package-root gate owns "a BUILD must be runnable".
 func TestHaskellDarwinLinkerIgnoresCommentOnlyBuild(t *testing.T) {
 	pkg := haskellPackage(t, "haskell", map[string]string{"BUILD": "# nothing to run\n"})
-	if problems := validateHaskellDarwinLinker([]discovery.Package{pkg}); len(problems) != 0 {
+	if problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg}); len(problems) != 0 {
 		t.Fatalf("expected no problems, got %v", problems)
 	}
 }
@@ -96,7 +96,7 @@ func TestHaskellDarwinLinkerReadsTheDarwinResolvedFile(t *testing.T) {
 			"BUILD":     "cabal test\n",
 			"BUILD_mac": haskellPrefixFront + "\n",
 		})
-		if problems := validateHaskellDarwinLinker([]discovery.Package{pkg}); len(problems) != 0 {
+		if problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg}); len(problems) != 0 {
 			t.Fatalf("expected no problems, got %v", problems)
 		}
 	})
@@ -105,7 +105,7 @@ func TestHaskellDarwinLinkerReadsTheDarwinResolvedFile(t *testing.T) {
 			"BUILD":               haskellPrefixFront + "\n",
 			"BUILD_mac_and_linux": "cabal test\n",
 		})
-		problems := validateHaskellDarwinLinker([]discovery.Package{pkg})
+		problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg})
 		if len(problems) != 1 || !strings.Contains(problems[0], "BUILD_mac_and_linux") {
 			t.Fatalf("expected one BUILD_mac_and_linux problem, got %v", problems)
 		}
@@ -115,13 +115,13 @@ func TestHaskellDarwinLinkerReadsTheDarwinResolvedFile(t *testing.T) {
 			"BUILD":         haskellPrefixFront + "\n",
 			"BUILD_windows": "cabal test\n",
 		})
-		if problems := validateHaskellDarwinLinker([]discovery.Package{pkg}); len(problems) != 0 {
+		if problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg}); len(problems) != 0 {
 			t.Fatalf("expected no problems, got %v", problems)
 		}
 	})
 	t.Run("Windows-only package has no Darwin front", func(t *testing.T) {
 		pkg := haskellPackage(t, "haskell", map[string]string{"BUILD_windows": "cabal test\n"})
-		if problems := validateHaskellDarwinLinker([]discovery.Package{pkg}); len(problems) != 0 {
+		if problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg}); len(problems) != 0 {
 			t.Fatalf("expected no problems, got %v", problems)
 		}
 	})
@@ -131,7 +131,7 @@ func TestHaskellDarwinLinkerIgnoresOtherLanguagesAndStarlark(t *testing.T) {
 	for _, lang := range []string{"rust", "python", "ocaml", "unknown"} {
 		t.Run(lang, func(t *testing.T) {
 			pkg := haskellPackage(t, lang, map[string]string{"BUILD": "cabal test\n"})
-			if problems := validateHaskellDarwinLinker([]discovery.Package{pkg}); len(problems) != 0 {
+			if problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg}); len(problems) != 0 {
 				t.Fatalf("expected no problems, got %v", problems)
 			}
 		})
@@ -139,7 +139,7 @@ func TestHaskellDarwinLinkerIgnoresOtherLanguagesAndStarlark(t *testing.T) {
 	t.Run("starlark", func(t *testing.T) {
 		pkg := haskellPackage(t, "haskell", map[string]string{"BUILD": "haskell_library(name = \"pkg\")\n"})
 		pkg.IsStarlark = true
-		if problems := validateHaskellDarwinLinker([]discovery.Package{pkg}); len(problems) != 0 {
+		if problems := validateHaskellDarwinLinker(readerFor(pkg), []discovery.Package{pkg}); len(problems) != 0 {
 			t.Fatalf("expected no problems, got %v", problems)
 		}
 	})
@@ -156,4 +156,10 @@ func TestValidateBuildFilesReportsHaskellDarwinLinker(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), HaskellDarwinLinkerLesson) {
 		t.Fatalf("expected the Haskell Darwin linker problem, got %v", err)
 	}
+}
+
+// readerFor reads from disk, confined as ValidateBuildFiles confines it.
+func readerFor(pkg discovery.Package) *reader {
+	root := validationRoot([]discovery.Package{pkg})
+	return newReader(root, DiskFiles(root))
 }

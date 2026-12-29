@@ -757,6 +757,16 @@ reader described below is a separately registered exception: it reads
 metadata from a different package without making that package's ordinary
 dependents inherit the files.
 
+**Validator file reads.** A pull request chooses what is at every path the
+`-validate-build-files` checks open, so the Go validator reads files only as
+regular files that resolve inside the repository root (a symlink that stays
+inside is followed; an absolute or escaping one is refused), and only up to a
+cap: 1 MiB for BUILD files, scripts and manifests, 16 MiB for `.rs`, 4 MiB for
+`.github/workflows/ci.yml`. Nothing is truncated. A refusal is a validation
+failure naming the file; only a file that is absent from the working tree is
+skipped. The orphan package-root inputs keep their stricter rule (no links at
+all). Discovery reads BUILD files the same way and stops the run on a refusal.
+
 A further `-validate-build-files` check guards a toolchain declaration rather
 than metadata (`internal/validator/negctl_python.go`): every `BUILD*` file
 directly in a package directory discovered for any platform
