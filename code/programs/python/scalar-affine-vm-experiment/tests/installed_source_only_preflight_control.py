@@ -184,13 +184,31 @@ def make_controls(
                     }).decode("utf-8")
 
                 def source_identity_provider(context, selected, origins):
-                    rows = source_rows if source_rows is not None else [
-                        {"path": "synthetic-source.py", "sha256": "e" * 64}
-                    ]
-                    selected_origins = origin_rows if origin_rows is not None else [
-                        {"test_id": test, "path": "synthetic-source.py", "sha256": "e" * 64}
-                        for test, _path in origins
-                    ]
+                    if source_rows is not None:
+                        rows = source_rows
+                    elif mismatch in ("origin-test-id", "origin-role-path"):
+                        paths = [path for _test, path in origins]
+                        if mismatch == "origin-role-path":
+                            paths[0] = "synthetic-extra.py"
+                        rows = [
+                            {"path": path, "sha256": "e" * 64}
+                            for path in sorted(set(paths))
+                        ]
+                    else:
+                        rows = [{"path": "synthetic-source.py", "sha256": "e" * 64}]
+                    if origin_rows is not None:
+                        selected_origins = origin_rows
+                    elif mismatch in ("origin-test-id", "origin-role-path"):
+                        selected_origins = [
+                            {"test_id": test, "path": path, "sha256": "e" * 64}
+                            for test, path in origins
+                        ]
+                        if mismatch == "origin-test-id":
+                            selected_origins[0]["test_id"] = "wrong-synthetic-test"
+                        else:
+                            selected_origins[0]["path"] = "synthetic-extra.py"
+                    else:
+                        selected_origins = []
                     return rows, selected_origins
 
                 def probe(_executable, _cwd):
@@ -324,6 +342,26 @@ def make_controls(
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
             self.assertIn("planned test origin sources", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_full_origin_wrong_test_id_refuses_before_handoff(self):
+            observed = self._late_invoke("origin-test-id")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("planned test origin roles", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_full_origin_wrong_role_path_refuses_before_handoff(self):
+            observed = self._late_invoke("origin-role-path")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("planned test origin roles", str(observed["error"]))
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["probe_calls"], 1)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
