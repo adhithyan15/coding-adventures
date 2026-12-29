@@ -773,6 +773,43 @@ fn every_value_fault_row_is_raised_with_its_operands_popped() {
     assert_eq!(rows, 108);
 }
 
+/// A range fault is raised for exactly the values its predicate refuses.
+#[test]
+fn every_range_fault_is_raised_exactly_outside_its_predicate() {
+    let mut ranges = 0;
+    for row in CALLS {
+        for fault in row.faults {
+            let Some(operand) = fault.operand else {
+                continue;
+            };
+            ranges += 1;
+            let wide = row.operands[usize::from(operand)].contains(TypeSet::U16);
+            let last = if wide { 300 } else { 255 };
+            for value in 0..=last {
+                let arg = if wide {
+                    Arg::U16(value)
+                } else {
+                    Arg::U8(value as u8)
+                };
+                let case = Case {
+                    args: vec![(usize::from(operand), arg)],
+                    ..Case::default()
+                };
+                let built = build(row, &case);
+                let (outcome, _) = run(&built.program, None);
+                let raised = outcome.err().map(|error| error.kind);
+                let admitted = fault
+                    .cause
+                    .admits(value.into(), TableHal::PIN_COUNT)
+                    .unwrap();
+                let expected = (!admitted).then(|| error_kind(row, fault.cause, None));
+                assert_eq!(raised, expected, "{} value {value}", row.name);
+            }
+        }
+    }
+    assert_eq!(ranges, 11);
+}
+
 /// Where two faults apply at once, the one listed first is raised.
 #[test]
 fn value_faults_are_tested_in_the_order_the_rows_list_them() {

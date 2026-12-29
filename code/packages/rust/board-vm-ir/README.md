@@ -34,6 +34,9 @@ assert_eq!(open.operands.len(), 2); // mode on top, then the pin
 // A mode above 3 faults with only the mode popped.
 assert_eq!(open.faults[0].cause, FaultCause::GpioModeOutOfRange);
 assert_eq!(open.faults[0].popped, 1);
+// A range fault names its operand and can be tested on a constant.
+assert_eq!(open.faults[0].operand, Some(0));
+assert_eq!(open.faults[0].cause.admits(4, 64), Some(false));
 ```
 
 ## Source-bound capability evidence

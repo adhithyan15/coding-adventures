@@ -45,6 +45,23 @@
 //!   them in the order the interpreter tests them, with how many operands are
 //!   popped when each is raised ([`Fault`]).
 //!
+//! One exception to "in the order they are tested": the DNS rows list
+//! `HostnameMalformed` before `QueryTooLong`, but the encoder walks the
+//! hostname once, label by label, and reports whichever problem it meets
+//! first. `aaaaaaaaaaaaaaaaaaaa..b` is too long before it is malformed. The
+//! two differ in error kind, and both leave the same operands popped.
+//!
+//! ## Value ranges
+//!
+//! Some value faults are a test of one operand's number: a GPIO mode, a read
+//! length, a pin. For those the fault names the operand ([`Fault::operand`])
+//! and [`FaultCause::admits`] is the test, built from the `const fn`
+//! predicates below. The interpreter calls the same predicates, so a type
+//! pass or translator that folds a constant does not write the rule again.
+//! The one range over two operands, `WaitUnbounded`, is
+//! [`dns_call_wait_is_bounded`]: operand 1 is the attempts, operand 0 the
+//! backoff, and the capability gives the resolver count.
+//!
 //! Stack underflow and overflow are not listed: `validate` proves a module
 //! free of both. Instructions other than `CALL` have no value faults in a
 //! validated module.
@@ -101,6 +118,30 @@ impl TypeSet {
             .map(|bit| TypeSet(1 << bit))
             .filter(move |&one| self.contains(one))
     }
+}
+
+/// The four GPIO modes are 0 to 3: input, output, pull-up, pull-down.
+#[inline(always)]
+pub const fn gpio_mode_is_valid(mode: u32) -> bool {
+    mode <= 3
+}
+
+/// A read may ask for no more than a byte buffer holds. Zero is allowed.
+#[inline(always)]
+pub const fn read_length_fits(len: u32) -> bool {
+    len as usize <= MAX_BYTE_BUFFER_LEN
+}
+
+/// A DNS response must be asked for with a length, and one that fits.
+#[inline(always)]
+pub const fn dns_response_length_fits(len: u32) -> bool {
+    len != 0 && read_length_fits(len)
+}
+
+/// Whether a board whose pins are numbered below `pin_count` has `pin`.
+#[inline(always)]
+pub const fn pin_exists(pin: u32, pin_count: u16) -> bool {
+    pin < pin_count as u32
 }
 
 /// The kind of resource a handle names. A call that takes a handle accepts
@@ -176,6 +217,26 @@ impl FaultCause {
             Self::Hal => FaultKind::Hal,
         }
     }
+
+    /// For a cause that is a range of one operand: whether `value` is inside
+    /// it, on a board with `pin_count` pins. `None` for every other cause,
+    /// which no operand value alone decides.
+    pub const fn admits(self, value: u32, pin_count: u16) -> Option<bool> {
+        match self {
+            Self::GpioModeOutOfRange => Some(gpio_mode_is_valid(value)),
+            Self::LengthAboveBuffer => Some(read_length_fits(value)),
+            Self::ResponseLengthOutOfRange => Some(dns_response_length_fits(value)),
+            Self::PinOutOfRange => Some(pin_exists(value, pin_count)),
+            Self::ResourceUnavailable
+            | Self::PinOwned
+            | Self::HandleNotLive
+            | Self::HostnameMalformed
+            | Self::QueryTooLong
+            | Self::ResponseRejected
+            | Self::WaitUnbounded
+            | Self::Hal => None,
+        }
+    }
 }
 
 /// One value-dependent fault of a call.
@@ -184,11 +245,26 @@ pub struct Fault {
     pub cause: FaultCause,
     /// How many operands are off the stack when it is raised.
     pub popped: u8,
+    /// For a range fault, which operand (pop order) holds the number
+    /// [`FaultCause::admits`] tests.
+    pub operand: Option<u8>,
 }
 
 impl Fault {
     pub const fn new(cause: FaultCause, popped: u8) -> Self {
-        Self { cause, popped }
+        Self {
+            cause,
+            popped,
+            operand: None,
+        }
+    }
+
+    /// The same fault, decided by operand `operand`.
+    pub const fn on(self, operand: u8) -> Self {
+        Self {
+            operand: Some(operand),
+            ..self
+        }
     }
 }
 
@@ -227,6 +303,7 @@ pub struct CallSignature {
 ///       pops:    [BOOL, HANDLE],   accepted sets, top of stack first
 ///       pushes:  None,             what success leaves
 ///       faults:  [HandleNotLive => 2, Hal => 2],   cause => operands popped
+///                (a range fault names its operand: `LengthAboveBuffer(0) => 1`)
 ///       handle:  Some(..Gpio),     the kind the handle operand must be
 ///       closes:  false,            closes that handle
 ///       at_once: true,             never waits
@@ -243,7 +320,7 @@ macro_rules! calls {
         $id:ident => $name:literal {
             pops: [$($pop:ident),*],
             pushes: $push:expr,
-            faults: [$($cause:ident => $popped:literal),*$(,)?],
+            faults: [$($cause:ident $(($operand:literal))? => $popped:literal),*$(,)?],
             handle: $handle:expr,
             closes: $closes:literal,
             at_once: $at_once:literal,
@@ -256,7 +333,7 @@ macro_rules! calls {
                 name: $name,
                 operands: &[$(TypeSet::$pop),*],
                 result: $push,
-                faults: &[$(Fault::new(FaultCause::$cause, $popped)),*],
+                faults: &[$(Fault::new(FaultCause::$cause, $popped)$(.on($operand))?),*],
                 handle: $handle,
                 closes_handle: $closes,
                 returns_at_once: $at_once,
@@ -273,7 +350,7 @@ macro_rules! calls {
                             name: $name,
                             operands: &[$(TypeSet::$pop),*],
                             result: $push,
-                            faults: &[$(Fault::new(FaultCause::$cause, $popped)),*],
+                            faults: &[$(Fault::new(FaultCause::$cause, $popped)$(.on($operand))?),*],
                             handle: $handle,
                             closes_handle: $closes,
                             returns_at_once: $at_once,
@@ -309,7 +386,7 @@ calls! {
     CAP_GPIO_OPEN => "gpio.open" {
         pops: [U8, SHORT],
         pushes: Some(CallResult::Handle(HandleKind::Gpio)),
-        faults: [GpioModeOutOfRange => 1, ResourceUnavailable => 2, Hal => 2],
+        faults: [GpioModeOutOfRange(0) => 1, ResourceUnavailable => 2, Hal => 2],
         handle: None,
         closes: false,
         at_once: true,
@@ -358,7 +435,7 @@ calls! {
     CAP_PWM_WRITE => "pwm.write" {
         pops: [SHORT, SHORT],
         pushes: None,
-        faults: [PinOutOfRange => 2, PinOwned => 2, Hal => 2],
+        faults: [PinOutOfRange(1) => 2, PinOwned => 2, Hal => 2],
         handle: None,
         closes: false,
         at_once: false,
@@ -375,7 +452,7 @@ calls! {
     CAP_DAC_WRITE_U12 => "dac.write_u12" {
         pops: [SHORT, SHORT],
         pushes: None,
-        faults: [PinOutOfRange => 2, PinOwned => 2, Hal => 2],
+        faults: [PinOutOfRange(1) => 2, PinOwned => 2, Hal => 2],
         handle: None,
         closes: false,
         at_once: false,
@@ -417,7 +494,7 @@ calls! {
     CAP_I2C_READ => "i2c.read" {
         pops: [U8, SHORT, HANDLE],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
-        faults: [LengthAboveBuffer => 1, HandleNotLive => 3, Hal => 3],
+        faults: [LengthAboveBuffer(0) => 1, HandleNotLive => 3, Hal => 3],
         handle: Some(HandleKind::I2c),
         closes: false,
         at_once: false,
@@ -425,7 +502,7 @@ calls! {
     CAP_I2C_TRANSFER => "i2c.transfer" {
         pops: [U8, BYTES, SHORT, HANDLE],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
-        faults: [LengthAboveBuffer => 1, HandleNotLive => 4, Hal => 4],
+        faults: [LengthAboveBuffer(0) => 1, HandleNotLive => 4, Hal => 4],
         handle: Some(HandleKind::I2c),
         closes: false,
         at_once: false,
@@ -442,7 +519,7 @@ calls! {
     CAP_SPI_TRANSFER => "spi.transfer" {
         pops: [U8, BYTES, SHORT, HANDLE],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
-        faults: [LengthAboveBuffer => 1, HandleNotLive => 4, PinOwned => 4, Hal => 4],
+        faults: [LengthAboveBuffer(0) => 1, HandleNotLive => 4, PinOwned => 4, Hal => 4],
         handle: Some(HandleKind::Spi),
         closes: false,
         at_once: false,
@@ -546,7 +623,7 @@ calls! {
     CAP_STORAGE_READ => "storage.read" {
         pops: [U8, SHORT, SHORT],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
-        faults: [LengthAboveBuffer => 1, Hal => 3],
+        faults: [LengthAboveBuffer(0) => 1, Hal => 3],
         handle: None,
         closes: false,
         at_once: false,
@@ -660,7 +737,7 @@ calls! {
     CAP_NETWORK_UDP_READ_BYTES => "network.udp.read_bytes" {
         pops: [U8, HANDLE],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
-        faults: [LengthAboveBuffer => 1, HandleNotLive => 2, Hal => 2],
+        faults: [LengthAboveBuffer(0) => 1, HandleNotLive => 2, Hal => 2],
         handle: Some(HandleKind::NetworkUdp),
         closes: false,
         at_once: false,
@@ -706,6 +783,8 @@ calls! {
         closes: false,
         at_once: false,
     }
+    // HostnameMalformed against QueryTooLong: whichever the encoder meets
+    // first in the hostname (module doc, "Two kinds of fault").
     CAP_NETWORK_DNS_QUERY => "network.dns.query" {
         pops: [BYTES, SHORT],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
@@ -723,11 +802,13 @@ calls! {
         at_once: false,
     }
     // Pops the response length, hostname, transaction id, resolver, interface.
+    // HostnameMalformed against QueryTooLong: whichever the encoder meets
+    // first in the hostname (module doc, "Two kinds of fault").
     CAP_NETWORK_DNS_EXCHANGE_UDP => "network.dns.exchange_udp" {
         pops: [U8, BYTES, SHORT, INT, SHORT],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
         faults: [
-            ResponseLengthOutOfRange => 5,
+            ResponseLengthOutOfRange(0) => 5,
             HostnameMalformed => 5,
             QueryTooLong => 5,
             Hal => 5,
@@ -737,12 +818,14 @@ calls! {
         at_once: false,
     }
     // Pops the backoff and attempts, then `exchange_udp`'s five.
+    // HostnameMalformed against QueryTooLong: whichever the encoder meets
+    // first in the hostname (module doc, "Two kinds of fault").
     CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY => "network.dns.exchange_udp_retry" {
         pops: [SHORT, U8, U8, BYTES, SHORT, INT, SHORT],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
         faults: [
             WaitUnbounded => 7,
-            ResponseLengthOutOfRange => 7,
+            ResponseLengthOutOfRange(2) => 7,
             HostnameMalformed => 7,
             QueryTooLong => 7,
             Hal => 7,
@@ -752,12 +835,14 @@ calls! {
         at_once: false,
     }
     // As `exchange_udp_retry`, with a fallback resolver popped before the primary.
+    // HostnameMalformed against QueryTooLong: whichever the encoder meets
+    // first in the hostname (module doc, "Two kinds of fault").
     CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK => "network.dns.exchange_udp_fallback" {
         pops: [SHORT, U8, U8, BYTES, SHORT, INT, INT, SHORT],
         pushes: Some(CallResult::Value(TypeSet::BYTES)),
         faults: [
             WaitUnbounded => 8,
-            ResponseLengthOutOfRange => 8,
+            ResponseLengthOutOfRange(2) => 8,
             HostnameMalformed => 8,
             QueryTooLong => 8,
             Hal => 8,
@@ -1013,7 +1098,13 @@ mod tests {
             (C::Hal, K::Hal),
         ] {
             assert_eq!(cause.kind(), kind, "{cause:?}");
-            assert_eq!(Fault::new(cause, 2), Fault { cause, popped: 2 });
+            let plain = Fault {
+                cause,
+                popped: 2,
+                operand: None,
+            };
+            assert_eq!(Fault::new(cause, 2), plain);
+            assert_eq!(Fault::new(cause, 2).on(1).operand, Some(1));
         }
         let either = TypeSet::BOOL.union(TypeSet::I16);
         assert_eq!(
@@ -1022,12 +1113,38 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_ranges_end_where_they_say() {
+        for (cause, last_in, first_out) in [
+            (FaultCause::GpioModeOutOfRange, 3, 4),
+            (FaultCause::LengthAboveBuffer, 32, 33),
+            (FaultCause::ResponseLengthOutOfRange, 32, 33),
+            (FaultCause::PinOutOfRange, 63, 64),
+        ] {
+            assert_eq!(cause.admits(last_in, 64), Some(true), "{cause:?}");
+            assert_eq!(cause.admits(first_out, 64), Some(false), "{cause:?}");
+        }
+        assert_eq!(
+            FaultCause::ResponseLengthOutOfRange.admits(0, 0),
+            Some(false)
+        );
+        assert_eq!(FaultCause::LengthAboveBuffer.admits(0, 0), Some(true));
+        assert_eq!(FaultCause::Hal.admits(0, 0), None);
+    }
+
     /// Internal consistency of every row, whatever the interpreter does.
     #[test]
     fn every_row_is_consistent() {
         for row in CALLS {
-            let takes_handle = row.operands.contains(&TypeSet::HANDLE);
-            assert_eq!(row.handle.is_some(), takes_handle, "{}", row.name);
+            // One handle operand exactly when the row names a kind: a close
+            // and the handle test have no way to say which of two.
+            let handles = row
+                .operands
+                .iter()
+                .filter(|&&set| set == TypeSet::HANDLE)
+                .count();
+            assert_eq!(handles, usize::from(row.handle.is_some()), "{}", row.name);
+            let takes_handle = handles == 1;
             assert_eq!(
                 row.faults
                     .iter()
@@ -1045,6 +1162,17 @@ mod tests {
                     row.name
                 );
                 assert!(fault.popped >= before, "{}: test order", row.name);
+                // Exactly the range causes name an operand, and it is one of
+                // those popped by then.
+                assert_eq!(
+                    fault.operand.is_some(),
+                    fault.cause.admits(0, 0).is_some(),
+                    "{}: {fault:?}",
+                    row.name
+                );
+                if let Some(operand) = fault.operand {
+                    assert!(operand < fault.popped, "{}: {fault:?}", row.name);
+                }
                 before = fault.popped;
             }
         }
