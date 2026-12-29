@@ -42,6 +42,10 @@ detected from `benchmark_banned_shingles.txt` (sampled hashes of 8-word windows;
 stored). It also flags HLE-style item IDs (24-hex ObjectIds, or 10-hex prefixes in an item context) in those directories; any 24-hex string is flagged inside those directories, and elsewhere only on a line that also has an item word (answer, gold, question, hle, humanity, benchmark, item_id, exam), since nonces and Xcode object IDs are legitimately 24 hex; legitimate hex fixtures are exempted only by exact path in `code/scripts/benchmark_guard_allowlist.txt` (`path :: reason`; in-file markers are never honoured). The `item_hash` values we publish are unsalted hashes of IDs: a pseudonym that pairs rows, not a secret. To ban another dataset, run `benchmark_content_guard.py --generate items.json`
 (`[{"id": ..., "text": ...}]`) and append the output.
 
+The metadata job runs the complete repository scan once through the portfolio
+checks registry. The unit suite checks scanner behavior against synthetic inputs
+and verifies that the registry still includes the full scan.
+
 ## History
 
 Removed content remains in git history. Rewriting history is a separate owner decision.
