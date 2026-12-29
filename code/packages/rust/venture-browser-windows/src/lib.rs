@@ -86,7 +86,8 @@ where
 //
 // | value                 | what is reported                              |
 // |-----------------------|-----------------------------------------------|
-// | start page URL        | no user name, password, query or fragment     |
+// | start page URL        | no user name, password, query or fragment;    |
+// |                       | the scheme alone if it has an `@`             |
 // | `data:` and the like  | the scheme alone                              |
 // | subresource URLs      | nothing; the page chose them                  |
 // | errors                | a kind, never the error's own text            |
@@ -96,8 +97,11 @@ const REPORTED_TEXT_LIMIT: usize = 200;
 
 /// The start page URL with everything that may be private removed.
 ///
-/// Only `http` and `https` URLs keep more than their scheme. When it is not
-/// clear where the host name ends, the scheme alone is reported.
+/// Only `http` and `https` URLs keep more than their scheme, and only when they
+/// contain no `@` at all. An `@` ends a user name and password, but one that was
+/// not percent-encoded can hold `/`, `\`, `?` or `#`, so that the secret reads
+/// as a host and the real host as a path. Rather than guess, the scheme alone
+/// is reported. It is also reported when a colon does not introduce a port.
 fn redacted_url(url: &str) -> String {
     let url: String = url.chars().filter(|c| !c.is_control()).collect();
     let Some((scheme, rest)) = url.trim().split_once(':') else {
@@ -121,18 +125,11 @@ fn redacted_url(url: &str) -> String {
     let Some(rest) = rest.strip_prefix("//") else {
         return scheme_only;
     };
-    let (authority, path) = rest.split_at(rest.find(['/', '\\']).unwrap_or(rest.len()));
-    // `user:pa?ss@host`: an `@` after a `?` or `#` leaves the host unclear.
-    let mark = authority.find(['?', '#']).unwrap_or(authority.len());
-    if authority[mark..].contains('@') {
+    if rest.contains('@') {
         return scheme_only;
     }
-    // Drop `user:password@`, then anything from the query or fragment on.
-    let host_and_after = authority.rsplit('@').next().unwrap_or_default();
-    let mark = host_and_after
-        .find(['?', '#'])
-        .unwrap_or(host_and_after.len());
-    let host = &host_and_after[..mark];
+    // The host ends at the path, query or fragment, whichever comes first.
+    let (host, path) = rest.split_at(rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len()));
     // A colon after the host must introduce a port number. If it does not,
     // this is more likely a password than a host.
     let after_address = host.rsplit(']').next().unwrap_or_default();
@@ -142,11 +139,7 @@ fn redacted_url(url: &str) -> String {
     if !has_plain_port {
         return scheme_only;
     }
-    let path = if mark < host_and_after.len() {
-        ""
-    } else {
-        path.split(['?', '#']).next().unwrap_or_default()
-    };
+    let path = path.split(['?', '#']).next().unwrap_or_default();
     format!("{scheme}://{host}{path}")
         .chars()
         .take(REPORTED_TEXT_LIMIT)
@@ -1950,8 +1943,15 @@ mod tests {
     #[test]
     fn the_reported_url_has_no_credentials_query_or_fragment() {
         for (url, reported) in [
-            ("http://user:pass@host.test/a", "http://host.test/a"),
-            ("https://user@host.test", "https://host.test"),
+            // Any `@`, wherever it is, leaves only the scheme.
+            ("http://user:pass@host.test/a", "http:"),
+            ("https://user@host.test", "https:"),
+            ("http://user:12/34@host.test/", "http:"),
+            ("http://user:1234\\@host/", "http:"),
+            ("http://token/more@host.test/", "http:"),
+            ("http://host.test/a?mail=a@b.test", "http:"),
+            // A host that is followed by something other than a port number.
+            ("http://user:pass/a", "http:"),
             ("http://host.test/a?token=1", "http://host.test/a"),
             ("http://host.test/a#part", "http://host.test/a"),
             ("http://host.test?token=1", "http://host.test"),
@@ -1959,7 +1959,7 @@ mod tests {
             ("HTTP://host.test:8080/a", "http://host.test:8080/a"),
             ("http://[::1]:80/a", "http://[::1]:80/a"),
             ("http://[::1]/a", "http://[::1]/a"),
-            // Unclear where the host starts or ends: keep the scheme alone.
+            // Unclear where the host starts or ends.
             ("http://user:pa?ss@host.test/", "http:"),
             ("http://user:pa/ss@host.test/", "http:"),
             ("http:user:pass@host.test", "http:"),
