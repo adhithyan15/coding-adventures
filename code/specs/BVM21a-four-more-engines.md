@@ -1011,7 +1011,8 @@ the text above, or says something the text left open:
   build, which only the harness test runs, uploads can
   crash the interpreter (an unlocked input buffer filled from a second
   thread, confirmed with sanitizers); the test counts crashes and restarts
-  per cell.
+  per cell. Why a board restarted during an upload (panic, watchdog or
+  brownout) is not recorded yet: issue #24270.
 * **Call-region figures** are printed by `compare_interp.py`, with their
   count.
 * **Variant modes** (`_iram`, `jerry` `_o2`) are not yet in the sweep's
