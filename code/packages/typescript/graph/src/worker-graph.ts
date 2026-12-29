@@ -19,7 +19,7 @@ import {
 
 export type { WorkerGraphSnapshot } from "./worker-graph-wire.js";
 
-type Pending = { resolve(value: number | boolean | string[] | string[][] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot): void; reject(reason: Error): void };
+type Pending = { resolve(value: number | boolean | string[] | string[][] | Array<[string, number]> | Array<[string, string, number]> | GraphPropertyBag | WorkerGraphSnapshot): void; reject(reason: Error): void };
 type State = "open" | "closing" | "closed" | "failed";
 type CallRequest =
   | { kind: "addNode"; label: string; properties: GraphPropertyBag }
@@ -28,6 +28,7 @@ type CallRequest =
   | { kind: "removeEdge" | "hasEdge" | "edgeWeight"; left: string; right: string }
   | { kind: "graphProperties" }
   | { kind: "isConnected" | "connectedComponents" | "hasCycle" }
+  | { kind: "minimumSpanningTree" }
   | { kind: "shortestPath"; start: string; end: string }
   | { kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
   | { kind: "removeGraphProperty"; key: string }
@@ -188,6 +189,10 @@ export class WorkerGraph {
 
   hasCycle(): Promise<boolean> {
     return this.request({ kind: "hasCycle" }) as Promise<boolean>;
+  }
+
+  minimumSpanningTree(): Promise<Array<[string, string, number]>> {
+    return this.request({ kind: "minimumSpanningTree" }) as Promise<Array<[string, string, number]>>;
   }
 
   shortestPath(start: string, end: string): Promise<string[]> {

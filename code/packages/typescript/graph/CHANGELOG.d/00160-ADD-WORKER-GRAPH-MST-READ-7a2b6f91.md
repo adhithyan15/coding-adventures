@@ -1,0 +1,1 @@
+- Add opt-in WorkerGraph `minimumSpanningTree()` as one atomic worker read with ordinary Kruskal ordering and detached tuples. Verify finite independent subset minimums, edgeless/disconnected outcomes, replayed and mixed histories, and a strict packed consumer.

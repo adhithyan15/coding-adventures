@@ -130,6 +130,13 @@ including representation-specific tie order and zero-weight edges. Finite
 edge weights whose every path sum overflows reject with an `Error` preserving
 the ordinary overflow message. See
 [`DT00O`](../../../specs/DT00O-typescript-graph-worker-shortest-path-read.md).
+`minimumSpanningTree()` runs as one worker read request and returns detached
+ordered `[left, right, weight]` tuples without advancing revision. It follows
+the ordinary Kruskal algorithm's per-representation edge order. Empty or
+edgeless graphs return `[]`; an edge-present disconnected graph rejects with
+the ordinary error message. Self-loops are never selected, and zero-weight
+edges are valid. See
+[`DT00P`](../../../specs/DT00P-typescript-graph-worker-mst-read.md).
 Queued requests complete before orderly close. Rejected inputs do not reach
 the worker. The protocol and its limits are specified in
 [`DT00H`](../../../specs/DT00H-typescript-graph-worker-owner.md).

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { GraphRepr, type GraphPropertyBag, type GraphPropertyValue } from "../src/graph.js";
 import { Graph } from "../src/graph.js";
 import { shortestPath as ordinaryShortestPath } from "../src/algorithms.js";
+import { minimumSpanningTree as ordinaryMinimumSpanningTree } from "../src/algorithms.js";
 import { WorkerGraph } from "../src/worker-graph.js";
 import type { WorkerGraphSnapshot } from "../src/worker-graph-wire.js";
 
@@ -170,6 +171,75 @@ class OrderedModel {
       cost += weight;
     }
     return cost;
+  }
+
+  /** Independent finite subset oracle over the structural edge map. */
+  minimumTreeCost(): "edgeless" | "disconnected" | number {
+    const labels = [...this.nodes.keys()];
+    const edges: Array<[string, string, number]> = [];
+    for (const [left, neighbors] of this.edges) {
+      for (const [right, edge] of neighbors) edges.push([left, right, edge.weight]);
+    }
+    if (edges.length === 0) return "edgeless";
+    if (labels.length <= 1) return 0;
+    let best = Number.POSITIVE_INFINITY;
+    const chosen: Array<[string, string, number]> = [];
+    const evaluate = (): void => {
+      const parent = new Map(labels.map((label) => [label, label]));
+      const root = (label: string): string => {
+        let current = label;
+        while (parent.get(current) !== current) current = parent.get(current)!;
+        return current;
+      };
+      let total = 0;
+      for (const [left, right, weight] of chosen) {
+        const a = root(left);
+        const b = root(right);
+        if (a === b) return;
+        parent.set(a, b);
+        total += weight;
+      }
+      if (new Set(labels.map(root)).size === 1 && total < best) best = total;
+    };
+    const select = (next: number): void => {
+      if (chosen.length === labels.length - 1) {
+        evaluate();
+        return;
+      }
+      if (chosen.length + edges.length - next < labels.length - 1) return;
+      for (let index = next; index < edges.length; index++) {
+        chosen.push(edges[index]);
+        select(index + 1);
+        chosen.pop();
+      }
+    };
+    select(0);
+    return Number.isFinite(best) ? best : "disconnected";
+  }
+
+  acceptsTree(outcome: ReadonlyArray<readonly [string, string, number]> | "disconnected"): boolean {
+    const expected = this.minimumTreeCost();
+    if (expected === "disconnected") return outcome === "disconnected";
+    if (outcome === "disconnected") return false;
+    if (expected === "edgeless") return outcome.length === 0;
+    const labels = [...this.nodes.keys()];
+    if (outcome.length !== Math.max(0, labels.length - 1)) return false;
+    const parent = new Map(labels.map((label) => [label, label]));
+    const root = (label: string): string => {
+      let current = label;
+      while (parent.get(current) !== current) current = parent.get(current)!;
+      return current;
+    };
+    let total = 0;
+    for (const [left, right, weight] of outcome) {
+      if (this.adjacency.get(left)?.get(right) !== weight) return false;
+      const a = root(left);
+      const b = root(right);
+      if (a === b) return false;
+      parent.set(a, b);
+      total += weight;
+    }
+    return new Set(labels.map(root)).size === 1 && total === expected;
   }
 
   removeEdge(left: string, right: string): number | undefined {
@@ -379,6 +449,12 @@ async function replay(owner: WorkerGraph, model: OrderedModel, repr: GraphRepr, 
   assert.deepEqual(await owner.connectedComponents(), model.components(repr));
   assert.equal(await owner.isConnected(), model.isConnected(repr));
   assert.equal(await owner.hasCycle(), model.hasCycle());
+  if (model.minimumTreeCost() === "disconnected") {
+    await assert.rejects(owner.minimumSpanningTree(), /minimumSpanningTree: graph is not connected/);
+    assert.equal(model.acceptsTree("disconnected"), true);
+  } else {
+    assert.equal(model.acceptsTree(await owner.minimumSpanningTree()), true);
+  }
   const start = labels[bytes[0] % labels.length];
   const end = labels[bytes[bytes.length - 1] % labels.length];
   const path = await owner.shortestPath(start, end);
@@ -420,6 +496,22 @@ test("independent simple-path model separates missing, disconnected, overflow, a
   assert.equal(acceptsPathOutcome(model, "A", "C", ["A", "C"]), true);
   assert.equal(acceptsPathOutcome(model, "A", "C", ["A", "B", "C"]), false); // wrong cost
   assert.equal(acceptsPathOutcome(model, "A", "C", "overflow"), false);
+});
+
+test("independent spanning-tree oracle rejects edgeless, disconnected, and wrong-total mutants", () => {
+  const model = new OrderedModel();
+  model.addNode("A");
+  model.addNode("B");
+  assert.equal(model.acceptsTree([]), true);
+  assert.equal(model.acceptsTree("disconnected"), false); // edgeless is not the edge-present error
+  model.addEdge("A", "A", 0);
+  assert.equal(model.acceptsTree("disconnected"), true);
+  assert.equal(model.acceptsTree([]), false); // edge-present isolate is disconnected
+  model.addEdge("A", "B", 1);
+  assert.equal(model.acceptsTree([["A", "B", 1]]), true);
+  assert.equal(model.acceptsTree([["A", "B", 2]]), false); // fabricated wrong weight
+  model.addEdge("A", "B", 2);
+  assert.equal(model.acceptsTree([["A", "B", 1]]), false); // stale post-write tree
 });
 
 for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
@@ -518,6 +610,11 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
         assert.deepEqual(await owner.connectedComponents(), model.components(repr));
         assert.equal(await owner.isConnected(), model.isConnected(repr));
         assert.equal(await owner.hasCycle(), model.hasCycle());
+        if (model.minimumTreeCost() === "disconnected") {
+          await assert.rejects(owner.minimumSpanningTree(), /minimumSpanningTree: graph is not connected/);
+        } else {
+          assert.equal(model.acceptsTree(await owner.minimumSpanningTree()), true);
+        }
       } finally {
         await owner.close();
       }
@@ -548,6 +645,14 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
           const actual = await owner.shortestPath(start, end);
           assert.equal(acceptsPathOutcome(model, start, end, actual), true);
           assert.deepEqual(actual, ordinaryShortestPath(ordinary, start, end));
+        }
+        if (model.minimumTreeCost() === "disconnected") {
+          assert.throws(() => ordinaryMinimumSpanningTree(ordinary), /minimumSpanningTree: graph is not connected/);
+          await assert.rejects(owner.minimumSpanningTree(), /minimumSpanningTree: graph is not connected/);
+        } else {
+          const actual = await owner.minimumSpanningTree();
+          assert.equal(model.acceptsTree(actual), true);
+          assert.deepEqual(actual, [...ordinaryMinimumSpanningTree(ordinary)]);
         }
         assert.equal((await owner.snapshot()).revision, model.revision);
       } finally {

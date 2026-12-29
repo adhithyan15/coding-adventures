@@ -24,6 +24,7 @@ try {
   assert.equal(await owner.isConnected(), true);
   assert.deepEqual(await owner.connectedComponents(), [["A", "B"]]);
   assert.equal(await owner.hasCycle(), false);
+  assert.deepEqual(await owner.minimumSpanningTree(), [["A", "B", 0]]);
   assert.deepEqual(await owner.shortestPath("A", "B"), ["A", "B"]);
   assert.deepEqual(await owner.shortestPath("A", "missing"), []);
   assert.equal(await owner.setGraphProperty("site", "external"), 3);
@@ -61,6 +62,7 @@ try {
   assert.equal(await owner.isConnected(), true);
   assert.deepEqual(await owner.connectedComponents(), [["B"]]);
   assert.equal(await owner.hasCycle(), false);
+  assert.deepEqual(await owner.minimumSpanningTree(), []);
   assert.deepEqual(await owner.shortestPath("A", "B"), []);
   assert.equal(await owner.addEdge("B", "B", 0), 13);
   assert.equal(await owner.hasCycle(), true);

@@ -31,6 +31,7 @@ export type WorkerGraphRequest =
     }
   | { id: number; kind: "snapshot" }
   | { id: number; kind: "isConnected" | "connectedComponents" | "hasCycle" }
+  | { id: number; kind: "minimumSpanningTree" }
   | { id: number; kind: "shortestPath"; start: string; end: string }
   | { id: number; kind: "removeNode"; label: string }
   | { id: number; kind: "removeEdge"; left: string; right: string }
@@ -50,7 +51,7 @@ export type WorkerGraphRequest =
   | { id: 0; kind: "close" };
 
 export type WorkerGraphReply =
-  | { id: number; ok: true; value: number | boolean | string[] | string[][] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot | null }
+  | { id: number; ok: true; value: number | boolean | string[] | string[][] | Array<[string, number]> | Array<[string, string, number]> | GraphPropertyBag | WorkerGraphSnapshot | null }
   | { id: number; ok: false; error: string };
 
 export function assertRepr(value: unknown): asserts value is GraphRepr {
