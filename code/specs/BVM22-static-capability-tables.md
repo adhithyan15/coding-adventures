@@ -233,9 +233,14 @@ default bodies. A port invokes one macro on its concrete HAL type:
 `features!(UnoR4Hal: live_vm, gpio, time)`. For each name it lists, the macro
 
 - sets the bit in `UnoR4Hal::FEATURES`;
-- emits the dispatch arms for that feature's calls, calling that trait's
-  methods on the concrete type, so the trait must be implemented or the
-  image does not compile;
+- emits the dispatch arms for that feature's calls, and the release arms
+  `release_all` uses for it (`pwm_release`, `dac_release`,
+  `led_matrix_release`, `gpio_close`, `i2c_close`, `spi_close`, `uart_close`,
+  `can_close`), calling that trait's methods on the concrete type, so the
+  trait must be implemented or the image does not compile. Every other use
+  the runtime makes of a feature trait is generated the same way, from the
+  same list. A listed feature always gets its release arm; there are no
+  default or no-op release methods;
 - for `live_vm`, `stored_programs` and `pipelining`, requires the device
   type's upload, slot and pipelining handlers.
 
@@ -243,18 +248,19 @@ The macro knows only the names of features that have a HAL trait; naming
 any other (today `pin_interrupts`) does not compile.
 
 The runtime is generic over the macro's output, not over the feature traits:
-it calls the generated `dispatch`, and never needs `H: I2cHal`. A port
+it calls the generated `dispatch` and release arms, and never needs
+`H: I2cHal`. A port
 therefore gains nothing by implementing a trait it does not list: no arm
 calls it, and the symbol check (P8) finds no code for it. What the compiler
 cannot see is a listed trait whose methods are stubs that always fail. Port
 qualification catches that (BVM14): for every set bit, each of the feature's
 operations must succeed on a pin or bus the board's pin table allows.
 
-`FeatureSet` has no public constructor; firmware gets one only from the
-macro. As a second check, the device and runtime types assert the rules
-among bits of section 1 in a constant evaluated when they are instantiated
-for a HAL, so an image whose set breaks a rule does not build however the
-set was made.
+`FeatureSet`'s only constructor is hidden from the documentation and exists
+for the macro and the host codec. The real guard is the device and runtime
+types: they assert the rules among bits of section 1 in a constant evaluated
+when they are instantiated for a HAL, so an image whose set breaks a rule
+does not build however the set was made.
 
 This replaces today's `BoardHal::capabilities()` and the 45 error-returning
 default methods BVM14 inventories. It is the compile-time form of the rule
@@ -527,7 +533,7 @@ name lists are deleted.
 
 | Contents | Used by |
 | --- | --- |
-| Pins: number, header label, notes, accepted GPIO modes, ADC, PWM, DAC, touch, interrupt, reserved, boot-strap; `PIN_COUNT` | Host admission and typed pins. The firmware compiles in the modes, the reserved flags and `PIN_COUNT` for the HAL's own check and the release bitmap; labels and notes are referenced only by the host |
+| Pins: number, header label, notes, accepted GPIO modes, ADC, PWM, DAC, touch, interrupt, reserved, boot-strap; `PIN_COUNT` | Host admission and typed pins. The firmware compiles in the GPIO modes, the ADC, PWM and DAC flags, the reserved flags, the bus list and `PIN_COUNT` for the HAL's own check and the release bitmap; labels and notes are referenced only by the host |
 | Buses: controllers and the pins each can route to; parameter ranges (PWM frequency, ADC resolution, DAC width, bus speeds) | Host admission; BVM18's resource plan |
 | Limits: `max_program_bytes`, `max_stack_values`, `max_handles` | Host admission. The firmware's device type asserts at compile time that its size parameters equal them |
 | Whether the board has a live image at all | The host offers eject only, for a board id without one |
@@ -674,13 +680,15 @@ unused).
 
 | Form | Check at eject time | Bound to the board by |
 | --- | --- | --- |
-| Native C (`native_c`) | `admit(table, features, module, Shipping)`, with the feature set the native backend implements for that board, then `native_c`'s own admission (BVM20) | Every call it emits has its bit set. The generated C records the board id and the board-facts hash it was admitted against, and `_Static_assert`s them against the values the port's build provides from the same descriptor crate |
+| Native C (`native_c`) | `admit(table, features, module, Shipping)`, with the feature set the native backend implements for that board, then `native_c`'s own admission (BVM20) | Every call it emits has its bit set. The generated C records the board-facts hash it was admitted against as integer constants, and `_Static_assert`s them equal to integer constants the port's build generates from the same descriptor crate at build time, never checked in |
 | Embedded VM | `admit(table, features, module, Shipping)` with the image's `FEATURES` | The artifact records the board id, the board-facts hash, the bits the module needs, and the module's length and SHA-256. The firmware build asserts that the board id and the board-facts hash equal its own, that those bits are in its `FEATURES`, and that the embedded bytes have that length and hash |
 | Stored on device | Host: `admit(.., Shipping)` before `STORE_PROGRAM` (section 3). Board: its upload validation, as for any upload | Every load from a slot, at boot or by `RUN_STORED`, autorun or not, validates the slot's bytes against the current `FEATURES` before the first instruction, since the firmware may have been replaced since they were stored. A slot that fails is not run and is reported, not erased |
 
-The board-facts hash is SHA-256 over the board's pin table, bus list and
+The board-facts hash is SHA-256 over the board id, pin table, bus list and
 limits in a fixed encoding, computed by one function in the descriptor crate
-for the host and the firmware build alike. It binds a proof of constant pins
+for the host and the firmware build alike. C compares it as four 64-bit
+integer constants; since it covers the board id, C needs no string
+comparison. It binds a proof of constant pins
 to the board it was made for: an artifact admitted for another board, or for
 an older pin table of the same board, does not build.
 
@@ -758,12 +766,13 @@ Each control is its own case and must make the named test fail.
 | --- | --- |
 | P1 | The host's subset check removed; one bit cleared in the board's validator only |
 | P2 | The validator's bit test removed; the entry-depth check removed, so a run starts on a stack left by the previous one |
-| P4 | One bit cleared in the validator only; the validator's bit test removed; a dispatch guard removed |
+| P4 | One bit cleared in the validator only; the validator's bit test removed; an arm missing for a listed feature; an arm emitted for an unlisted one |
+| P3 | `admit` accepting a constant pin the table forbids |
 | P5 | The host treating an unknown bit as a feature; refusing a set with `n > 1`; treating a short set's missing bits as present |
 | P7 | A call id mapped to no bit, or to two; a registry bit renamed or reused |
-| P8 | A dispatch guard removed |
+| P8 | An arm emitted for an unlisted feature |
 | P9 | A chunk accepted after `PROGRAM_END`; `program_len` kept across `PROGRAM_BEGIN`; validation skipped when a slot is loaded at boot, and by `RUN_STORED` |
-| P10 | Release skipped on a fault, on the embedded path only, on the boot path only, on a foreground `BudgetExceeded`, on a halt without keep, and when a paused background run is dropped by a new foreground `RUN` or by `STORE_PROGRAM`; release performed on a halt with keep; `pwm.write` or `dac.write_u12` recorded only after the HAL succeeds, or not recorded; a pin beyond the bitmap passed to the HAL; `led_matrix.frame` not flagged; `led_matrix_release` skipped; `release_all` stopping at the first failed close; `gpio_close` left as a no-op; a bus close that frees the slot without calling the HAL, for each of I²C, SPI, UART and CAN |
+| P10 | A release arm not generated for a listed feature; release skipped on a fault, on the embedded path only, on the boot path only, on a foreground `BudgetExceeded`, on a halt without keep, and when a paused background run is dropped by a new foreground `RUN` or by `STORE_PROGRAM`; release performed on a halt with keep; `pwm.write` or `dac.write_u12` recorded only after the HAL succeeds, or not recorded; a pin beyond the bitmap passed to the HAL; `led_matrix.frame` not flagged; `led_matrix_release` skipped; `release_all` stopping at the first failed close; `gpio_close` left as a no-op; a bus close that frees the slot without calling the HAL, for each of I²C, SPI, UART and CAN |
 | P11 | A bit set in `features!` without its HAL trait; `pin_interrupts` named; `stored_programs` without `live_vm`; `dns` without `udp`; `watchdog` with `stored_programs` without `WATCHDOG_LATCH`; each rule removed from the device type's assertion while violated by a hand-made set |
 | P12 | A port's pin or bus check removed, for each pin- or bus-taking call; the reserved flag ignored |
 | Port contract and qualification | An adapter open that attaches and then errors without detaching; the fault-stop hook undriving a reserved pin, or a transport pin on a live image |
