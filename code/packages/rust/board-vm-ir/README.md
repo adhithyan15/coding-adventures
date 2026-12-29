@@ -18,6 +18,33 @@ without allocation. Host frontends and eject tooling can use it to attach a
 module's capability requirements to target-independent artifacts before a
 board-specific backend validates or compiles them.
 
+## Features: what a board has
+
+The `features` module is the registry of
+[BVM22](../../../specs/BVM22-static-capability-tables.md): one bit per board
+feature, meaning the same on every board. A board sends its set in 9 bytes,
+and a program is admitted only if every bit its calls need is in it.
+
+```rust
+use board_vm_ir::features::{call_feature, Feature, FeatureSet};
+use board_vm_ir::{CAP_GPIO_WRITE, CAP_I2C_OPEN};
+
+// A live VM, GPIO and time, as it arrives from a board.
+let set = FeatureSet::decode(&[0x01, 0x19, 0, 0, 0, 0, 0, 0, 0])?;
+assert!(set.contains(Feature::Gpio));
+assert!(set.supports_call(CAP_GPIO_WRITE));
+assert_eq!(call_feature(CAP_I2C_OPEN), Some(Feature::I2c));
+assert!(!set.supports_call(CAP_I2C_OPEN)); // this board has no I2C
+# Ok::<(), board_vm_ir::features::FeatureSetError>(())
+```
+
+The registry is append-only. To add a feature or a call, change the registry
+or `call_feature`, the table in BVM22 and, for a feature,
+`tests/feature_registry.snapshot`; `tests/features.rs` fails until they agree.
+
+The validator and the protocol do not use this module yet (BVM22 migration
+step 3).
+
 ## Source-bound capability evidence
 
 `code/specs/board-vm-ir.warrant` binds the public
