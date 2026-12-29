@@ -114,6 +114,27 @@ fn ok<T>(what: &str, r: Result<T, board_vm_client::ClientError>) -> Fallible<T> 
     r.map_err(|e| format!("{what}: {e:?}").into())
 }
 
+/// RUN, then take the trace chunk the live loop sends after it: every RUN
+/// reads the clock through the traced hook, so a RUN never leaves the trace
+/// empty. Unread, those chunks would pile up and fail a later exchange.
+fn run(
+    client: &mut Client<'_>,
+    log: &mut String,
+    flags: u8,
+    budget: u32,
+) -> Fallible<board_vm_client::RunReportInfo> {
+    let report = ok("run", client.run(1, flags, budget, 0))?;
+    chunk(client.transport_mut(), log, "#BVMTRACE")?;
+    Ok(report)
+}
+
+/// STOP a background run. It reads the clock too, so a trace follows.
+fn stop(client: &mut Client<'_>, log: &mut String) -> Fallible<()> {
+    ok("stop", client.stop())?;
+    chunk(client.transport_mut(), log, "#BVMTRACE")?;
+    Ok(())
+}
+
 /// The next text chunk starting with `prefix`; others are logged and passed
 /// over, and a restart of the board ends the measurement.
 fn chunk(link: &mut Link<'_>, log: &mut String, prefix: &str) -> Fallible<String> {
@@ -245,21 +266,20 @@ pub fn measure(
     match part {
         "stack" => {
             ok("upload", client.upload_program(1, &sized(LARGEST_MODULE)?))?;
-            ok("run", client.run(1, 0, 100_000, 0))?;
+            run(&mut client, &mut log, 0, 100_000)?;
             ok("upload", client.upload_program(1, &asm(pin_loop())?))?;
-            ok("run", client.run(1, 0, 10_000, 0))?;
-            chunk(client.transport_mut(), &mut log, "#BVMTRACE")?;
+            run(&mut client, &mut log, 0, 10_000)?;
             ok("upload", client.upload_program(1, &asm(spin(0))?))?;
-            ok("bg", client.run(1, RUN_FLAG_BACKGROUND_RUN, 1, 0))?;
+            run(&mut client, &mut log, RUN_FLAG_BACKGROUND_RUN, 1)?;
             ok("ping", client.ping())?;
-            ok("stop", client.stop())?;
+            stop(&mut client, &mut log)?;
             boot_line(client.transport_mut(), &mut log)?;
         }
         "turn" => {
             for len in [0, LARGEST_MODULE] {
                 let module = if len == 0 { asm(spin(0))? } else { sized(len)? };
                 ok("upload", client.upload_program(1, &module))?;
-                ok("bg", client.run(1, RUN_FLAG_BACKGROUND_RUN, 1, 0))?;
+                run(&mut client, &mut log, RUN_FLAG_BACKGROUND_RUN, 1)?;
                 writeln!(log, "#HOSTW0 turn module_len={}", module.len())?;
                 board_timer(
                     client.transport_mut(),
@@ -268,7 +288,7 @@ pub fn measure(
                     1000,
                     Duration::from_secs(60),
                 )?;
-                ok("stop", client.stop())?;
+                stop(&mut client, &mut log)?;
             }
         }
         "clock" | "tick" => {
@@ -350,10 +370,7 @@ pub fn measure(
                 // Size the budget for a run of about one second.
                 let mut budget = 50_000u32;
                 for _ in 0..3 {
-                    let report = ok("run", client.run(1, 0, budget, 0))?;
-                    if name == "pin" {
-                        chunk(client.transport_mut(), &mut log, "#BVMTRACE")?;
-                    }
+                    let report = run(&mut client, &mut log, 0, budget)?;
                     let ms = report.elapsed_ms.max(1) as u64;
                     budget =
                         (report.instructions_executed as u64 * 1000 / ms).min(20_000_000) as u32;
@@ -362,9 +379,8 @@ pub fn measure(
                     let start = clock.now();
                     let report = ok("run", client.run(1, 0, budget, 0))?;
                     let host_us = (clock.now() - start).as_micros();
-                    if name == "pin" {
-                        chunk(client.transport_mut(), &mut log, "#BVMTRACE")?;
-                    }
+                    // Outside the timing: the trace follows the report.
+                    chunk(client.transport_mut(), &mut log, "#BVMTRACE")?;
                     writeln!(
                         log,
                         "#HOSTW0 ips program={name} trial={trial} budget={budget} insns={} \
