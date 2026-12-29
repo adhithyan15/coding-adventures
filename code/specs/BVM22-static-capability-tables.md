@@ -1022,8 +1022,10 @@ the pin policy.
 BVM09 gains `HELLO_ACK` fixtures every client must decode as stated: `n = 1`;
 `n = 2` with bits above 63 set (accepted, extra bits unused); `n = 0`
 (accepted, live session refused); `n` larger than the bytes that follow, and
-bytes after `max_frame_payload` (both refused); bits 21–63 set (accepted,
-unused).
+bytes after `max_frame_payload` (both refused); bits 24–63, which are not
+registered, set (accepted, unused); and the reserved bits 20, 22 and 23 set
+(accepted: no call needs them, so they admit nothing; refusing them is a
+firmware build rule, never a client's).
 
 ## 4. Eject, embedded and stored modules
 
