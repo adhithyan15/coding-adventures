@@ -236,7 +236,8 @@ default bodies. A port invokes one macro on its concrete HAL type:
 - emits the dispatch arms for that feature's calls, and the release arms
   `release_all` uses for it (`pwm_release`, `dac_release`,
   `led_matrix_release`, `gpio_close`, `i2c_close`, `spi_close`, `uart_close`,
-  `can_close`), calling that trait's methods on the concrete type, so the
+  `can_close`, `network_tcp_close`, `network_udp_close`, the last also for a
+  pending DNS socket), calling that trait's methods on the concrete type, so the
   trait must be implemented or the image does not compile. Every other use
   the runtime makes of a feature trait is generated the same way, from the
   same list. A listed feature always gets its release arm; there are no
@@ -685,8 +686,12 @@ unused).
 | Stored on device | Host: `admit(.., Shipping)` before `STORE_PROGRAM` (section 3). Board: its upload validation, as for any upload | Every load from a slot, at boot or by `RUN_STORED`, autorun or not, validates the slot's bytes against the current `FEATURES` before the first instruction, since the firmware may have been replaced since they were stored. A slot that fails is not run and is reported, not erased |
 
 The board-facts hash is SHA-256 over the board id, pin table, bus list and
-limits in a fixed encoding, computed by one function in the descriptor crate
-for the host and the firmware build alike. C compares it as four 64-bit
+limits, computed by one function in the descriptor crate for the host and
+the firmware build alike. The encoding is unambiguous: it starts with a
+format-version byte, the board id and every list are length-prefixed, and
+every field has a fixed width and order. A unit test moves one byte across
+the boundary between the board id and the pin table and requires a
+different encoding. C compares it as four 64-bit
 integer constants; since it covers the board id, C needs no string
 comparison. It binds a proof of constant pins
 to the board it was made for: an artifact admitted for another board, or for
