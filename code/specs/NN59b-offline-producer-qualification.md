@@ -595,6 +595,8 @@ The opening selected-source gate already computes a SHA-256 for each of its 17 b
 
 An inert default-identity control uses the existing `real_source_identities` path with a fake `ROOT` that only exposes three ordinary synthetic test paths. On the old rule those direct reads return controlled stale bytes while both bounded selected-source passes remain stable, producing stale test-source and test-origin digests in an otherwise handed-off plan. The corrected rule uses the already verified bound digests, yields both arrays from the selected source bytes, and makes no extra fake `ROOT.read_bytes()` calls.
 
+Before the default `real_source_identities` projection adds test rows, require `selected_context.get("source_files")` to equal the sorted list of exactly 14 `{path, sha256}` rows derived from `CONTEXT_SOURCE_PATHS` and the opening bound digest map. A wrong digest, path, order, count, duplicate, missing row, or malformed shape refuses plan assembly under the existing owned-case cleanup exactly once. This guard applies to the default projection; the explicit injected `source_identity_provider` seam remains available to unrelated inert controls. It adds no source reads or roles and leaves context and raw command payload behavior unchanged.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
