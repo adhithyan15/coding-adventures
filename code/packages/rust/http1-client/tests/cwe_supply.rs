@@ -45,6 +45,8 @@
 //! `CARGO_MANIFEST_DIR` is `D:\a\...\http1-client`, which holds no `/` at all:
 //! treated as one `/`-separated part, the first `..` removes the whole of it
 //! and the walk goes looking for `http-core` under the current directory.
+//! That one directory is also respelled with `/` (`slashed`), so that a
+//! control can walk the Windows spelling on any host.
 //!
 //! Run with `--nocapture`, as `BUILD` does, the controls print panic messages.
 //! Those are the refusals they ask for; the `test ... ok` line is the result.
@@ -271,6 +273,27 @@ fn shipped(manifest: &str) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
+/// A directory the host named, respelled with `/`, which every host's `Path`
+/// splits at.
+///
+/// Cargo writes `CARGO_MANIFEST_DIR` the host's way. On Windows that is
+/// `D:\a\repo\http1-client`. A Windows `Path` reads it as it stands, but any
+/// other host's `Path` takes it for one long name, so a test of the Windows
+/// case there would prove nothing. Windows accepts `/` in such a path, so
+/// respelling it loses nothing. The separator is handed in rather than looked
+/// up, so that the Windows case is tested on every host.
+///
+/// Only the host's own directory is respelled. A `path =` from a manifest is
+/// not: a backslash there is reported (see `closure`).
+fn slashed(directory: &str, separator: char) -> PathBuf {
+    PathBuf::from(directory.replace(separator, "/"))
+}
+
+/// The directory of this crate, where the walk of the real manifests starts.
+fn root() -> PathBuf {
+    slashed(env!("CARGO_MANIFEST_DIR"), std::path::MAIN_SEPARATOR)
+}
+
 /// `base` followed by the `path =` of a manifest, with `.` and `..` resolved.
 /// An absolute `path` replaces `base`, as it does for Cargo. `path` is one
 /// `plain` has accepted: `closure` reports the rest.
@@ -389,8 +412,7 @@ fn names(seen: &BTreeSet<PathBuf>) -> Vec<&str> {
 
 #[test]
 fn cwe_1104_no_dependency_in_the_shipped_closure_comes_from_a_registry() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let found = closure(root, &|file| std::fs::read_to_string(file));
+    let found = closure(&root(), &|file| std::fs::read_to_string(file));
     assert_eq!(found.foreign, []);
     assert_eq!(
         names(&found.seen),
@@ -402,6 +424,22 @@ fn cwe_1104_no_dependency_in_the_shipped_closure_comes_from_a_registry() {
             "url-parser"
         ]
     );
+}
+
+/// A Windows directory keeps its parents when a manifest climbs out of it.
+#[test]
+fn cwe_1104_control_a_windows_directory_is_climbed_one_part_at_a_time() {
+    let windows = r"D:\a\repo\top";
+    assert_eq!(
+        join(&slashed(windows, '\\'), "../low"),
+        Path::new("D:/a/repo/low")
+    );
+    // Control: unrespelled, a host that splits at `/` only loses the whole
+    // directory to the one `..`. A Windows `Path` splits at `\` as well, so
+    // there is nothing to lose there and this half is not asked of it.
+    if !cfg!(windows) {
+        assert_eq!(join(Path::new(windows), "../low"), Path::new("low"));
+    }
 }
 
 /// Every table form that ships, two crates below the one asked about.
@@ -485,9 +523,9 @@ fn cwe_1104_control_brackets_in_strings_and_comments_hide_nothing() {
 #[test]
 fn cwe_1104_crlf_manifests_read_like_lf_ones() {
     let crlf = |text: &str| text.replace("\r\n", "\n").replace('\n', "\r\n");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let lf = closure(root, &|file| std::fs::read_to_string(file));
-    let cr = closure(root, &|file| {
+    let root = root();
+    let lf = closure(&root, &|file| std::fs::read_to_string(file));
+    let cr = closure(&root, &|file| {
         std::fs::read_to_string(file).map(|t| crlf(&t))
     });
     assert_eq!((cr.seen, cr.foreign), (lf.seen, lf.foreign));
