@@ -15,6 +15,9 @@ variant.
 What this cannot check is the ESP32 port (pins, cycle counter, UART) and
 memory-mapped flash; only a board does. Nothing here is a measurement.
 
+The flashed controls of ../controls.py are run the same way, each in place of
+mix, and must be refused under the real interpreter and binding.
+
 Not collected by `unittest` discovery on purpose: it needs a built binary.
 """
 
@@ -49,8 +52,9 @@ def main(argv: list[str]) -> int:
     analyze = _load("analyze", BENCH / "analyze.py")
     sweep = _load("espruino_sweep", HERE / "sweep.py")
     common = sweep.common
-    with tempfile.TemporaryDirectory() as d:
-        root = Path(d)
+
+    def collect(root: Path, workloads: Path) -> bool:
+        """Upload and collect all nine cells into `root`."""
         for wl in common.WORKLOADS:
             for variant in common.INTERPRETERS["espruino"][1]:
                 (root / f"{variant}-{wl}.boot.js").write_text(
@@ -60,14 +64,38 @@ def main(argv: list[str]) -> int:
             os.environ,
             BVM_ESPRUINO_LINUX=str(binary),
             BVM_ESPRUINO_CASES=str(root),
-            BVM_ESPRUINO_WORKLOADS=str(HERE / "workloads"),
+            BVM_ESPRUINO_WORKLOADS=str(workloads),
         )
         command = ["cargo", "test", "--offline", "--locked", "--manifest-path"]
         command += [str(BENCH / "host" / "Cargo.toml"), "real_espruino"]
         command += ["--", "--ignored", "--nocapture"]
-        if subprocess.run(command, env=env, check=False).returncode:
+        return not subprocess.run(command, env=env, check=False).returncode
+
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        if not collect(root, HERE / "workloads"):
             return 1
         problems = []
+        for name in common.controls.REQUIRED["espruino"]:
+            case = root / f"control-{name}"
+            workloads = case / "workloads"
+            workloads.mkdir(parents=True)
+            for wl in common.WORKLOADS:
+                source = (HERE / "workloads" / f"{wl}.js").read_text()
+                if wl == common.controls.CONTROL_WORKLOAD:
+                    source = common.controls.source_control("espruino", name, source)
+                (workloads / f"{wl}.js").write_text(source)
+            if not collect(case, workloads):
+                return 1
+            # The sweep runs a control as the first variant, which calls
+            # workload(); "flash" calls it too. The "ram" variant calls
+            # workload_ram(), which a control does not edit.
+            for mode in ("espruino_source", "espruino_flash"):
+                log = case / f"{mode}-{common.controls.CONTROL_WORKLOAD}.txt"
+                _, _, trials, _ = analyze.parse_collect(log)
+                why = common.controls.judge(name, trials, TRIALS)
+                problems += [f"{mode}: {p}" for p in why]
+                print(f"{mode} control {name}: {'NOT ' if why else ''}refused")
         for wl in common.WORKLOADS:
             for mode in common.modes("espruino"):
                 log = root / f"{mode}-{wl}.txt"

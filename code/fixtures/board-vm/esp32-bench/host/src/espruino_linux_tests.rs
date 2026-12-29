@@ -7,6 +7,9 @@
 //! The "serial port" is the process's stdin and stdout. The board resetting
 //! (`#R`, `E.reboot()`) ends the process, and the next open starts it again
 //! in the same directory, where its Storage file persists, as flash does.
+//! The process takes a moment to exit, so the port remembers that a reset was
+//! sent and the next open waits for it: otherwise it could write to a board
+//! that is on its way down ("Broken pipe", seen on a busy machine).
 
 use std::cell::RefCell;
 use std::fs;
@@ -16,7 +19,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::bench::{self, Target};
 use crate::espruino::{put_files, BOOT_FILE};
@@ -27,6 +30,8 @@ struct Board {
     child: Child,
     stdin: ChildStdin,
     out: Receiver<Vec<u8>>,
+    /// A reset command has been written since the process started.
+    resetting: bool,
 }
 
 impl Drop for Board {
@@ -54,7 +59,12 @@ fn start(binary: &Path, dir: &Path) -> io::Result<Board> {
             }
         }
     });
-    Ok(Board { child, stdin, out })
+    Ok(Board {
+        child,
+        stdin,
+        out,
+        resetting: false,
+    })
 }
 
 #[derive(Clone)]
@@ -68,7 +78,15 @@ impl SerialPorts for Process {
     fn open(&self, _: &str, _: LineSettings) -> io::Result<Box<dyn ByteLink>> {
         let mut board = self.board.borrow_mut();
         let running = match board.as_mut() {
-            Some(b) => b.child.try_wait()?.is_none(),
+            Some(b) => {
+                // A board told to reset is given time to exit; one that does
+                // not is killed and replaced when `b` is dropped below.
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while b.resetting && b.child.try_wait()?.is_none() && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                !b.resetting && b.child.try_wait()?.is_none()
+            }
             None => false,
         };
         if !running {
@@ -97,7 +115,10 @@ impl ByteLink for Process {
     }
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
         let mut board = self.board.borrow_mut();
-        board.as_mut().expect("opened").stdin.write_all(bytes)
+        let board = board.as_mut().expect("opened");
+        let has = |word: &[u8]| bytes.windows(word.len()).any(|w| w == word);
+        board.resetting |= has(b"E.reboot()") || has(b"#R\n");
+        board.stdin.write_all(bytes)
     }
     fn flush(&mut self) -> io::Result<()> {
         let mut board = self.board.borrow_mut();
