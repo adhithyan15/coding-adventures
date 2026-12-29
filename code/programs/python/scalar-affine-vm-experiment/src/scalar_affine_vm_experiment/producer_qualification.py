@@ -550,6 +550,24 @@ def _installed_command_identity_bound(row):
     _need(len(compact_bytes(row)) <= 8192, "installed command identity cap")
 
 
+def _installed_run_root(binding):
+    return binding["log_root"] + "/runs"
+
+
+def _installed_run_root_bindings(rows, root):
+    for index in range(4):
+        argv = rows[index]["argv"]
+        position = 7 if index == 1 else 6
+        _need(len(argv) > position and argv[position] == root, "installed command run-root binding")
+    infer = rows[4]["argv"]
+    _need(
+        len(infer) > 8
+        and infer[6] == root + "/full-run"
+        and infer[8] == root + "/full-run/inference-input.json",
+        "installed command run-root binding",
+    )
+
+
 def _installed_handoff(plan):
     binding = plan["installed"]
     _installed_paths(binding)
@@ -561,6 +579,7 @@ def _installed_handoff(plan):
     for row in plan["commands"]:
         _installed_command_identity_bound(row)
     _output_byte_bound(compact_bytes(plan), 65536)
+    _installed_run_root_bindings(plan["commands"], _installed_run_root(binding))
 
 
 def _installed_commands(plan, context):
@@ -575,7 +594,7 @@ def _installed_commands(plan, context):
     flags = ["--dataset-file", paths["dataset.jsonl"], "--config-file", paths["run-config.json"], "--graph-file", paths["graph.json"]]
     rows = plan["commands"]
     _need(type(rows) is list and len(rows) == 5, "installed primary count")
-    root = binding["log_root"] + "/runs"
+    root = _installed_run_root(binding)
     for index, (row, command_id, purpose) in enumerate(zip(rows, OUTPUT_IDS, INSTALLED_PURPOSES, strict=True)):
         _record(row, INSTALLED_ID_KEYS)
         _need(row["command_id"] == command_id and row["test_id"] == TESTS[0] and row["purpose"] == purpose, "installed stable purpose")
