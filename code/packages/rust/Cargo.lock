@@ -8041,11 +8041,12 @@ dependencies = [
 
 [[package]]
 name = "hnl-bricks-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
 ]
 
