@@ -121,7 +121,7 @@ offer, so they are two tables under one `board_id`.
 | Part | Contents | On the board | In the digest |
 | --- | --- | --- | --- |
 | Bit array | Calls, features, execution, buses, pins × modes, pin flags | Yes | Yes |
-| Numbers | `layout_version`, `table_version`, `max_program_bytes`, `max_stack_values`, `max_handles`, `max_frame_payload`, `ram_budget_bytes`, `wide_calls`, and parameter ranges (PWM frequency, ADC resolution, DAC width, bus speeds) | Only those the firmware uses | Yes |
+| Numbers | `layout_version`, `table_version`, `max_program_bytes`, `max_stack_values`, `max_handles`, `max_frame_payload`, `ram_budget_bytes`, `wide_calls`, the port's watchdog flag (it can tell a watchdog reset from another and keep a latch across reset), and parameter ranges (PWM frequency, ADC resolution, DAC width, bus speeds) | Only those the firmware uses | Yes |
 | Host-only data | `board_id`, `runtime_id`, pin labels and notes, bus routes (which pins each controller can use) | `board_id` and `runtime_id` only, for `HELLO_ACK` | Yes |
 
 Each part is a separate constant, so firmware does not link what it never
@@ -432,7 +432,9 @@ validator's guarantee is false until it is fixed.
 **Rule.** A new run (one that does not resume the board's own cursor) starts
 only if the operand stack's depth equals the module's validated entry depth.
 Otherwise the board refuses the `RUN` with `InvalidProgram` before executing
-anything and changes no state. The host recovers with `RESET_VM` or the reset
+anything. A refused `RUN` changes no state, with one exception: if it
+discarded a paused background run, that run was released first (see the
+release table) and stays released. The host recovers with `RESET_VM` or the reset
 flag. The board does not clear the stack on its own: that would silently drop
 the handle a flagged module was written to receive.
 
@@ -519,7 +521,7 @@ program ends" and extends it to what has no handle.
 | Any run-time fault, on any run path | Everything, inside the runtime, before the error is returned; the run's cursor is discarded. Keep does not apply |
 | `STOP`, `RESET_VM`, `PROGRAM_BEGIN`, a reset-flagged `RUN` | Everything, as today, now complete |
 | A foreground run ends with `BudgetExceeded` | Everything. The run is over: its cursor is gone and it cannot be resumed, so nothing owns its outputs. Keep does not apply |
-| A paused background run is discarded for any reason other than its own resume (a new foreground `RUN`, `STORE_PROGRAM`, anything that drops its cursor) | Everything, before the new run or the store proceeds. Keep does not apply |
+| A paused background run is discarded for any reason other than its own resume (a new foreground `RUN`, `STORE_PROGRAM`, anything that drops its cursor) | Everything, before the new run's entry-depth check or the store proceeds. Keep does not apply. If the release fails, the `RUN` or `STORE_PROGRAM` is refused with `BoardFault` |
 | A background slice ends with `BudgetExceeded` | Nothing. That is a pause; the next slice resumes it with its handles, driven pins and stack. `STOP` or `RESET_VM` releases them |
 | `Halted` or a returned value, without keep | Everything. This is the only case on an embedded image or a boot autorun without the module flag, where no host can send `STOP` |
 | `Halted` or a returned value, with keep | Nothing. Open handles, the operand stack, PWM and DAC outputs and the LED matrix all stay as the program left them, and all stay recorded, so the next fault, `STOP`, `RESET_VM` or halt without keep releases them |
@@ -542,10 +544,12 @@ that is what needs action first. The board then refuses `RUN` until
 
 **When a release fails with no host to retry** (an embedded image, or a boot
 autorun), the image calls its port's fault-stop hook. The hook writes chip
-registers to undrive every pin a program could use, that is every pin not
-marked `reserved`, and leaves `reserved` pins and the transport's pins alone.
+registers to undrive every pin a program could drive: every pin row not
+marked `reserved`, and every other pin a call can drive without a pin row,
+which today means the LED matrix's pins (the Uno R4's rows are 0–19 and do
+not include them). It leaves `reserved` pins and the transport's pins alone.
 It cannot fail and returns nothing; BVM14 port qualification checks what it
-leaves. What follows depends on the image:
+leaves, matrix pins included. What follows depends on the image:
 
 | Image | After the hook |
 | --- | --- |
@@ -554,11 +558,16 @@ leaves. What follows depends on the image:
 
 **The watchdog.** A program may arm it, and some chips cannot disarm it.
 
-- A halted image, and a live image with no program running, keeps servicing
-  an armed watchdog, with its pins undriven, so the halt holds.
+- An image with no program running keeps servicing an armed watchdog. That
+  holds for a live image that is idle, whatever a halt with keep left open
+  or driven, and for a halted embedded image.
+- Pins are undriven only in two of those cases: the halted embedded image
+  and a live image in the release-pending state. An idle live image keeps
+  what keep kept.
 - Boot does not autorun a stored program after a watchdog reset, nor after a
-  release failure. The release failure is latched in storage that survives
-  reset. Either condition holds until a host clears it with `RESET_VM`.
+  release failure. Both conditions are latched in storage that survives every
+  kind of reset, so a later power or pin reset does not autorun either. Only
+  a `RESET_VM` that completes the release clears them.
 - A port that cannot tell a watchdog reset from another, or cannot keep the
   latch, must not set the call bit for `watchdog.configure` together with the
   `program.store` feature bit. The table consistency check enforces it from a
@@ -754,7 +763,7 @@ is checked against the call bits.
 | # | Property | Method |
 | --- | --- | --- |
 | P1 | For every table and every module: host `admit` accepts ⇒ the board's upload validation accepts | Property test over generated tables and modules, against the real device with a fake HAL; plus every registry table |
-| P2 | Over any sequence of uploads and runs of validated modules (with and without the reset flag, after a halt that left values, after a fault, after a budget pause and resume, with and without the persistent-handles flag): every run the board starts never returns `UnsupportedCapability`, `StackOverflow` or `StackUnderflow`, and every run it does not start is refused with `InvalidProgram` and changes nothing | Stateful property test over generated sequences; exhaustive for bounded code lengths and sequence lengths |
+| P2 | Over any sequence of uploads and runs of validated modules (with and without the reset flag, after a halt that left values, after a fault, after a budget pause and resume, with and without the persistent-handles flag): every run the board starts never returns `UnsupportedCapability`, `StackOverflow` or `StackUnderflow`, and every run it does not start is refused with `InvalidProgram` and changes nothing, except that a paused background run it discarded stays released | Stateful property test over generated sequences; exhaustive for bounded code lengths and sequence lengths |
 | P3 | Under `Interactive` and `Shipping`, an accepted module never gets `InvalidPin` or `UnsupportedMode` from the HAL | Property test with a HAL that tests the same array |
 | P4 | For every `u16` id: the validator accepts the call ⇔ the dispatch reaches a non-default arm ⇔ the call bit is set or the id is in `wide_calls` | Exhaustive: 65,536 ids for every registry table |
 | P5 | For every pin `0..=65535` and every mode: `pin_allows` returns exactly what the table's source rows say, with the right one of `InvalidPin` and `UnsupportedMode`; likewise every bus kind and index | Exhaustive for every registry table, against an oracle written from the row definitions without the shared function |
