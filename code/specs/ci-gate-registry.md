@@ -107,6 +107,14 @@ in the repo (`build-plan.json`, `.build-cache.json`, the conformance corpus).
   supports `**` for "zero or more complete path segments".
 - Both lists may be empty individually, but a gate with neither can never fire
   and is rejected at load time.
+- Package clauses normally match the prerequisite-closed `affected_packages`
+  set used by BUILD scheduling. The optional typed
+  `"package_match_scope": "impact"` matches changed packages, their downstream
+  dependents and test-trigger dependents, plus direct repository-input and
+  package-local consumers, before build-only prerequisites are added. Only the
+  Linux/Windows OS suites and Forme release gate opt in. Path clauses and
+  force/self-change fail-open behavior are unchanged; an unavailable impact
+  set selects all gates. See [VER-CI-DOCS-SUITE-SELECTOR](VER-CI-DOCS-SUITE-SELECTOR.md).
 
 ## Why every gate needs BOTH lists
 

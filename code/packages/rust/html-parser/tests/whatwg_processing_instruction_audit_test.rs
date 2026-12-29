@@ -1,7 +1,7 @@
 mod common;
 
-use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use common::is_expected_failure;
+use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -59,10 +59,7 @@ struct ProcessingInstructionAuditCase {
 fn whatwg_processing_instruction_audit_fixture_parses() {
     let suite = load_suite();
 
-    assert_eq!(
-        suite.format,
-        "whatwg-html-processing-instruction-audit/v1"
-    );
+    assert_eq!(suite.format, "whatwg-html-processing-instruction-audit/v1");
     assert_eq!(suite.source_fixture, "html5lib-tree-construction-smoke.dat");
     assert!(!suite.description.is_empty());
     assert_eq!(suite.case_count, suite.cases.len());

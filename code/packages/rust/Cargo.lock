@@ -1241,6 +1241,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-qualification-lab"
+version = "0.1.0"
+dependencies = [
+ "board-vm-bluetooth",
+ "board-vm-client",
+ "board-vm-device",
+ "board-vm-esp32",
+ "board-vm-esp32-firmware",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-serial",
+]
+
+[[package]]
 name = "board-vm-runtime"
 version = "0.1.0"
 dependencies = [
@@ -11113,6 +11130,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-warrant-gate"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_grammar",
+ "mosaic-package-manifest",
+ "moslayout-compiler",
+ "mosmodel-compiler",
+ "mosstyle-compiler",
+]
+
+[[package]]
 name = "mosfet-models"
 version = "0.1.0"
 dependencies = [
@@ -17161,9 +17191,11 @@ dependencies = [
  "browser-bookmarks-file",
  "html-to-layout",
  "html-to-paint",
+ "layout-ir",
  "layout-text-measure-native",
  "mosaic-package-artifact-builder",
  "paint-vm-direct2d",
+ "text-interfaces",
  "text-native",
  "venture-browser-core",
  "venture-browser-visual-fixtures",
