@@ -10,6 +10,11 @@
     which describes every package, writes no export;
   - a plan that carries it unselected records `eval_error`, so a worker forced
     to run it fails it too.
+- The Starlark file evaluated is now the one identified. A broken `BUILD_linux`
+  beside a `BUILD` with no commands used to run as shell, because `BUILD` was
+  evaluated instead. A platform file laid over another (a plan worker's
+  `BUILD_windows`, the planner's per-platform views, the Kiln export) is
+  classified and evaluated the same way.
 - `-consumer-baseline-root` is refused unless git's directory there is the one
   the root's own `.git` names. An empty `.git` directory in a subdirectory used
   to pass, and git then answered from the checkout above.

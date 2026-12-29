@@ -293,6 +293,7 @@ func overlayPlatformBuildFiles(packages []discovery.Package, goos string, strict
 			continue
 		}
 		pkg.BuildContent = string(data)
+		pkg.BuildFile = buildFile
 		pkg.ExtraToolchains = discovery.ExtraToolchainsForSnapshot(
 			map[string]string{filepath.Base(buildFile): pkg.BuildContent},
 			goos,
@@ -1975,10 +1976,11 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					BuildCommands: pe.BuildCommands,
 					Language:      pe.Language,
 					IsStarlark:    pe.IsStarlark,
-					EvalError:     pe.EvalError,
-					DeclaredSrcs:  pe.DeclaredSrcs,
-					DeclaredDeps:  pe.DeclaredDeps,
-					Root:          repoRoot,
+					// The plan is a file: escape its text again on the way in.
+					EvalError:    logtext.Inert(pe.EvalError),
+					DeclaredSrcs: pe.DeclaredSrcs,
+					DeclaredDeps: pe.DeclaredDeps,
+					Root:         repoRoot,
 				}
 
 				// Re-read the platform-appropriate BUILD file for this package.
@@ -2019,6 +2021,11 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 				}
 			}
 			packages = packagesForPlatform(packages, runtime.GOOS)
+			// The plan's commands came from the planner's files. This
+			// runner's own file may be Starlark.
+			if panicked := evaluatePlatformBuilds(packages, runtime.GOOS, repoRoot, os.Getenv("CI") != ""); panicked != nil {
+				return reportStarlarkPanic(panicked)
+			}
 			cachePackages = append([]discovery.Package(nil), packages...)
 			// Before the shard and language filters narrow the list: BUILD
 			// validation resolves names against every package (X-7).
@@ -2165,8 +2172,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		if panicked != nil {
 			// A runtime or limit error stops the run, without its raw
 			// message.
-			fmt.Fprintf(os.Stderr, "Error: Starlark eval panicked for %s: %s\n", logtext.Inert(panicked.name), logtext.Inert(panicked.err.Value))
-			return 2
+			return reportStarlarkPanic(panicked)
 		}
 		if starlarkCount > 0 {
 			fmt.Printf("Evaluated %d Starlark BUILD files\n", starlarkCount)
@@ -2820,6 +2826,9 @@ func emitBuildPlanAgainst(
 	for name := range affectedSet {
 		runs[name] = affectedSet[name]
 	}
+	// Packages whose BUILD for one platform does not evaluate and would run
+	// there.
+	var brokenElsewhere []discovery.Package
 	for _, goos := range planPlatforms {
 		// Selection (changed roots, repository-input consumers, affected
 		// closure) always sees the whole platform package set, exactly as
@@ -2827,6 +2836,9 @@ func emitBuildPlanAgainst(
 		// consumer left out of the plan cannot make a selector report a
 		// "missing" package.
 		platformPackages := packagesForPlatform(allPackages, goos)
+		if panicked := evaluatePlatformBuilds(platformPackages, goos, repoRoot, os.Getenv("CI") != ""); panicked != nil {
+			return reportStarlarkPanic(panicked)
+		}
 		platformKnown := known
 		if platformKnown == nil {
 			platformKnown = platformPackages
@@ -2869,6 +2881,13 @@ func emitBuildPlanAgainst(
 		for name, affected := range platformAffected {
 			runs[name] = runs[name] || affected
 		}
+		for _, pkg := range platformPackages {
+			// A package broken on the planner's own files is refused below.
+			if pkg.EvalError != "" && (selectedNames == nil || selectedNames[pkg.Name]) &&
+				(force || platformAffected == nil || platformAffected[pkg.Name]) && !hasEvalError(packages, pkg.Name) {
+				brokenElsewhere = append(brokenElsewhere, pkg)
+			}
+		}
 		platformEdges := graphEdges(platformGraph)
 		languagePackages := platformPackages
 		if selectedNames != nil {
@@ -2904,7 +2923,8 @@ func emitBuildPlanAgainst(
 	}
 
 	// A plan that would run a BUILD that does not evaluate is not written.
-	if refuseBrokenBuilds(packages, func(name string) bool { return runsEverything || runs[name] }) {
+	refused := refuseBrokenBuilds(packages, func(name string) bool { return runsEverything || runs[name] })
+	if refuseBrokenBuilds(brokenElsewhere, func(string) bool { return true }) || refused {
 		return 1
 	}
 

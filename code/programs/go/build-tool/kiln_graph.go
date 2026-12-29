@@ -151,6 +151,14 @@ func buildKilnLegacyGraph(packages []discovery.Package, repoRoot string) (*kilnL
 
 	for _, goos := range kilnGraphPlatforms {
 		platformPackages := kilnPackagesForPlatform(packages, goos)
+		if panicked := evaluatePlatformBuilds(platformPackages, goos, repoRoot, os.Getenv("CI") != ""); panicked != nil {
+			return nil, errors.New("evaluating " + goos + " BUILD of " + panicked.name + ": " + panicked.err.Value)
+		}
+		for _, pkg := range platformPackages {
+			if pkg.EvalError != "" {
+				return nil, errors.New(goos + " BUILD of " + pkg.Name + ": " + pkg.EvalError)
+			}
+		}
 		graph, triggers, err := resolver.ResolveWithTestTriggersAgainst(repoRoot, validator.DiskFiles(repoRoot), platformPackages, platformPackages)
 		if err != nil {
 			return nil, fmt.Errorf("resolving %s graph: %w", goos, err)
@@ -272,12 +280,15 @@ func kilnPackagesForPlatform(packages []discovery.Package, goos string) []discov
 		content := string(data)
 		pkg.ExtraToolchains = discovery.ExtraToolchainsForSnapshot(
 			map[string]string{filepath.Base(buildFile): content}, goos)
-		if filepath.Base(buildFile) == "BUILD" {
-			continue // the Starlark file itself: keep its evaluated targets
+		if buildFile == selectedBuildFile(*pkg) {
+			continue // the evaluated file itself: keep its targets
 		}
-		// A different (shell) file wins on this OS.
+		// A different file wins on this OS. It starts as shell; the caller
+		// classifies it (evaluatePlatformBuilds).
 		pkg.IsStarlark = false
+		pkg.EvalError = ""
 		pkg.DeclaredSrcs, pkg.DeclaredDeps = nil, nil
+		pkg.BuildFile = buildFile
 		pkg.BuildContent = content
 		if commands := discovery.ParseLines(data); len(commands) > 0 {
 			pkg.BuildCommands = commands

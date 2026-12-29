@@ -445,6 +445,8 @@ func TestPackageLocalBuildFrontPlan(t *testing.T) {
 			changed:  []string{meta + "BUILD"},
 			statuses: additive(meta + "BUILD"),
 			setup: func(t *testing.T, root string, packages []discovery.Package) []discovery.Package {
+				// The planner evaluates the file, so what it loads exists.
+				write(t, root, "x.star", "y = 1\n")
 				write(t, root, meta+"BUILD", "load(\"x.star\", \"y\")\n")
 				return packages
 			},

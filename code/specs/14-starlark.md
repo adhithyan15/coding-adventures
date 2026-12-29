@@ -1179,6 +1179,12 @@ and no plan or export that would run it is written. Valid Starlark whose
 `_targets` is not a list of dicts, and any runtime, limit or loaded-file error,
 stops the run.
 
+The file evaluated is the file that was identified: the platform's selected
+BUILD file (`BUILD_linux`, `BUILD_windows` and so on), not `BUILD` beside it.
+The same holds wherever a platform file supplies or replaces commands: a plan
+worker re-reading its own platform's file, the planner's per-platform views and
+the Kiln export.
+
 **Resource limits** (CWE-674, CWE-834). Source size, token count, syntax and
 value nesting depth, call depth, execution steps (loop turns, calls, jumps and
 element visits), total allocation and number of loaded modules are bounded.

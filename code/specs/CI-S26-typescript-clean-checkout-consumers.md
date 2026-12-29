@@ -91,7 +91,10 @@ A failure is retried once, from a fresh clean.
 With `-consumer-baseline-root DIR`, a consumer that fails twice is run the same
 way (clean, providers, BUILD, one retry) in a second checkout. The directory
 must be the top level of a worktree, must not be the checkout under test and
-must be at the merge base. A consumer
+must be at the merge base. Top level means that the git directory git uses
+there is the one the directory's own `.git` names, either a `.git` directory or
+a `.git` file holding `gitdir: <path>` (#24203). An empty `.git` directory is
+refused, and so is a `.git` that is a symlink to a directory. A consumer
 that fails in both is pre-existing. One that fails at head only, or that the
 base does not have, is new. Without a baseline every failure is new.
 

@@ -174,6 +174,11 @@ func TestCleanConsumersEndToEnd(t *testing.T) {
 	if err := os.Remove(ownGit); err != nil {
 		t.Fatal(err)
 	}
+	// Even a link to the very git directory git would use.
+	if err := os.Symlink(filepath.Join(repo, ".git"), ownGit); err != nil {
+		t.Fatal(err)
+	}
+	refused(".git symlink to a directory")
 	for _, top := range []string{repo, base} { // a .git directory, a .git file
 		if !ownsGitDir(context.Background(), newHostGit(repo), top) {
 			t.Errorf("%s is refused", top)

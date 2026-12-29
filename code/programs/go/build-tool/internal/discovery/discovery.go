@@ -64,6 +64,7 @@ type Package struct {
 	BuildCommands   []string // Lines from the BUILD file (commands to execute)
 	Language        string   // Canonical package/program bucket, or "unknown"
 	BuildContent    string   // Raw BUILD file content (used for Starlark detection)
+	BuildFile       string   // The file BuildContent was read from; Starlark evaluation reads this one
 	IsStarlark      bool     // Whether this BUILD file is Starlark (vs shell)
 	EvalError       string   // Why the Starlark BUILD did not evaluate; a package with one never runs
 	DeclaredSrcs    []string // Explicit source files from Starlark srcs field
@@ -544,6 +545,7 @@ func walkDirsForPlatform(root, directory, goos string, packages *[]Package) erro
 			BuildCommands:   commands,
 			Language:        language,
 			BuildContent:    rawContent,
+			BuildFile:       buildFile,
 			ExtraToolchains: parseExtraToolchains(rawContent),
 			Root:            root,
 		})

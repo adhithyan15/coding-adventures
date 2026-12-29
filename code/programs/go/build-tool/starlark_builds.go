@@ -25,8 +25,7 @@ const starlarkEvalCode = "STARLARK_EVAL_FAILED"
 
 // starlarkFailure is the one-line, log-safe account of such a BUILD: the code,
 // the file relative to the repository and the first line of the error.
-func starlarkFailure(repoRoot, pkgPath string, err error) error {
-	file := filepath.Join(pkgPath, "BUILD")
+func starlarkFailure(repoRoot, file string, err error) error {
 	if rel, relErr := filepath.Rel(repoRoot, file); relErr == nil {
 		file = rel
 	}
@@ -38,18 +37,67 @@ func starlarkFailure(repoRoot, pkgPath string, err error) error {
 	return errors.New(logtext.Inert(starlarkEvalCode + ": " + filepath.ToSlash(file) + ": " + first))
 }
 
-// evaluateStarlarkBuilds replaces the raw lines of every Starlark BUILD file
-// with the commands its rule generates. It is the one place this happens, so
-// that a normal build and the clean-checkout consumer check (CI-S26) cannot
-// run the same package differently.
+// selectedBuildFile is the BUILD file pkg's content came from. A package
+// built by hand, not by discovery, has only the generic one.
+func selectedBuildFile(pkg discovery.Package) string {
+	if pkg.BuildFile != "" {
+		return pkg.BuildFile
+	}
+	return filepath.Join(pkg.Path, "BUILD")
+}
+
+// evaluateSelectedBuild gives a package whose selected BUILD file is Starlark
+// the commands of its rule, or fails it closed. The file that was classified
+// is the file evaluated: evaluating another one (BUILD beside a BUILD_linux)
+// would leave the classified file's own lines to run as shell.
 //
 //	evaluation          the package's commands
 //	-----------------   ------------------------------------------------
 //	targets declared    generated from the first target
 //	no target           the file's lines, run as shell
 //	error               none, and EvalError is set: the package fails if it
-//	                    would run. failed hears about it
-//	panic               the walk stops and the panic is returned
+//	                    would run
+//	panic               returned; the caller stops
+//
+// It reports whether commands were generated, and the failure if any.
+func evaluateSelectedBuild(pkg *discovery.Package, repoRoot string, buildContext map[string]interface{}) (bool, error, *starlarkPanic) {
+	file := selectedBuildFile(*pkg)
+	pkg.IsStarlark = true
+	result, err := starlarkeval.EvaluateBuildFile(file, pkg.Path, repoRoot, buildContext)
+	var panicked *starlarkeval.PanicError
+	if errors.As(err, &panicked) {
+		return false, nil, &starlarkPanic{pkg.Name, panicked}
+	}
+	if err != nil {
+		failure := starlarkFailure(repoRoot, file, err)
+		// IsStarlark stays true, so no later step re-reads the file as
+		// shell lines.
+		pkg.EvalError = failure.Error()
+		pkg.BuildCommands = nil
+		return false, failure, nil
+	}
+	if len(result.Targets) == 0 {
+		// Evaluated cleanly but declared no targets, so BuildCommands is
+		// still the raw file lines, which the executor runs through the
+		// shell exactly as for a shell BUILD. Drop the Starlark label to
+		// match: keeping it exempts those lines from the shell-shape
+		// checks in the validator.
+		pkg.IsStarlark = false
+		return false, nil, nil
+	}
+	// Use the first target's metadata (most BUILD files have one target).
+	t := result.Targets[0]
+	pkg.DeclaredSrcs = t.Srcs
+	pkg.DeclaredDeps = t.Deps
+	pkg.BuildCommands = starlarkeval.GenerateCommands(t)
+	return true, nil, nil
+}
+
+// evaluateStarlarkBuilds replaces the raw lines of every Starlark BUILD file
+// that discovery selected with the commands its rule generates, so that a
+// normal build and the clean-checkout consumer check (CI-S26) cannot run the
+// same package differently. failed hears about each BUILD that does not
+// evaluate.
 //
 // A file that looks like Starlark is never run as shell because it does not
 // evaluate: a typo would otherwise turn a declaration into a script, which can
@@ -64,44 +112,36 @@ func evaluateStarlarkBuilds(packages []discovery.Package, repoRoot string, ci bo
 		if !starlarkeval.IsStarlarkBuild(pkg.BuildContent) {
 			continue
 		}
-		pkg.IsStarlark = true
-		result, err := starlarkeval.EvaluateBuildFile(
-			filepath.Join(pkg.Path, "BUILD"),
-			pkg.Path,
-			repoRoot,
-			buildContext,
-		)
-		var panicked *starlarkeval.PanicError
-		if errors.As(err, &panicked) {
-			return count, &starlarkPanic{pkg.Name, panicked}
+		generated, failure, panicked := evaluateSelectedBuild(pkg, repoRoot, buildContext)
+		if panicked != nil {
+			return count, panicked
 		}
-		if err != nil {
-			failure := starlarkFailure(repoRoot, pkg.Path, err)
-			// IsStarlark stays true, so no later step re-reads the file
-			// as shell lines.
-			pkg.EvalError = failure.Error()
-			pkg.BuildCommands = nil
+		if failure != nil {
 			failed(pkg.Name, failure)
-			continue
 		}
-
-		if len(result.Targets) > 0 {
-			// Use the first target's metadata (most BUILD files have one target).
-			t := result.Targets[0]
-			pkg.DeclaredSrcs = t.Srcs
-			pkg.DeclaredDeps = t.Deps
-			pkg.BuildCommands = starlarkeval.GenerateCommands(t)
+		if generated {
 			count++
-		} else {
-			// Evaluated cleanly but declared no targets, so BuildCommands is
-			// still the raw file lines — which the executor runs through the
-			// shell exactly as for a shell BUILD. Drop the Starlark label to
-			// match: keeping it exempts those lines from the shell-shape
-			// checks in the validator.
-			pkg.IsStarlark = false
 		}
 	}
 	return count, nil
+}
+
+// evaluatePlatformBuilds is the same step for a view that a platform's BUILD
+// files were laid over (packagesForPlatform). There the file that supplies the
+// commands may be one discovery never classified, such as a BUILD_windows
+// beside a shell BUILD. Packages already marked Starlark keep their result.
+func evaluatePlatformBuilds(packages []discovery.Package, goos, repoRoot string, ci bool) *starlarkPanic {
+	buildContext := starlarkeval.BuildContext(goos, runtime.GOARCH, runtime.NumCPU(), ci, repoRoot)
+	for i := range packages {
+		pkg := &packages[i]
+		if pkg.IsStarlark || !starlarkeval.IsStarlarkBuild(pkg.BuildContent) {
+			continue
+		}
+		if _, _, panicked := evaluateSelectedBuild(pkg, repoRoot, buildContext); panicked != nil {
+			return panicked
+		}
+	}
+	return nil
 }
 
 // refuseBrokenBuilds reports every package with a BUILD that did not evaluate
@@ -116,4 +156,22 @@ func refuseBrokenBuilds(packages []discovery.Package, wouldRun func(name string)
 		}
 	}
 	return refused
+}
+
+// hasEvalError says whether the named package is already broken in packages.
+func hasEvalError(packages []discovery.Package, name string) bool {
+	for _, pkg := range packages {
+		if pkg.Name == name {
+			return pkg.EvalError != ""
+		}
+	}
+	return false
+}
+
+// reportStarlarkPanic reports an evaluation that must stop the run, escaping
+// its message, and returns the exit status.
+func reportStarlarkPanic(panicked *starlarkPanic) int {
+	io.WriteString(os.Stderr, "Error: Starlark eval panicked for "+
+		logtext.Inert(panicked.name)+": "+logtext.Inert(panicked.err.Value)+"\n")
+	return 2
 }
