@@ -15,6 +15,7 @@ import test_device  # noqa: E402
 import test_frozen_tables  # noqa: E402
 import test_hostile_inputs  # noqa: E402
 import test_pbt  # noqa: E402
+import test_repository_manifests  # noqa: E402
 import test_scanner_capabilities  # noqa: E402
 import test_self_and_bootstrap_analysis  # noqa: E402
 import test_taxonomy  # noqa: E402
@@ -31,6 +32,7 @@ def main() -> int:
     test_frozen_tables.register_tests(suite)
     test_hostile_inputs.register_tests(suite)
     test_pbt.register_tests(suite)
+    test_repository_manifests.register_tests(suite)
     test_scanner_capabilities.register_tests(suite)
     test_self_and_bootstrap_analysis.register_tests(suite)
     test_taxonomy.register_tests(suite)
