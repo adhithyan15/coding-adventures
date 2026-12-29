@@ -1,0 +1,8 @@
+{
+  "findings": {},
+  "capabilities": [
+    "env:read:*",
+    "fs:write:*"
+  ],
+  "exceptions": []
+}
