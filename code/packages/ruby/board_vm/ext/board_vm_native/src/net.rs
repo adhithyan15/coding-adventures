@@ -40,7 +40,12 @@ pub(crate) fn run(label: &str, body: impl FnOnce() -> VALUE) -> VALUE {
     }
 }
 
-pub(crate) fn define_module_function(module: VALUE, name: &str, function: *const c_void, argc: i32) {
+pub(crate) fn define_module_function(
+    module: VALUE,
+    name: &str,
+    function: *const c_void,
+    argc: i32,
+) {
     ruby_bridge::define_module_function_raw(module, name, function, argc);
 }
 
