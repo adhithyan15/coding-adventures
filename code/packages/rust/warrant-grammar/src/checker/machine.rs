@@ -1232,8 +1232,9 @@ impl<'a> Checker<'a> {
 
         let impl_bits: u32 = imp.state_layout.iter().map(|l| l.width).sum();
         let spec_bits: u32 = spc.state_layout.iter().map(|l| l.width).sum();
-        // VER04y 14 "a spec bit with no source".  Not reachable from source text today, and so
-        // not directly tested: the signature check has already forced `abs`'s result type to be
+        // VER04y 14 "a spec bit with no source".  Not reachable from source text today (source
+        // text gets W0301 from the constructor's arity first), and so tested on this function
+        // with a hand-built specification machine: the signature check has already forced `abs`'s result type to be
         // the specification state type, every wiring form (`.field`, `extract`, `concat`,
         // `bit`, record and tuple construction) is width-preserving under the typechecker, and
         // a literal, an operator or a call is refused as a non-wiring form before this point.
@@ -1808,5 +1809,39 @@ mod tests {
             }
         }
         assert!(first_ok.is_some(), "the claim checks within 4000 units");
+    }
+
+    /// VER04y 14 "a spec bit with no source": `abs` is handed a specification state one bit
+    /// wider than what it builds, which no checked source can do, and the completeness guard
+    /// refuses it.
+    #[test]
+    fn a_hand_built_specification_bit_with_no_source_is_w0816() {
+        let src = "warrant t v1 profile machine\n  record C(n: Bits<4>)\n  record E(en: Bool)\n  model step(s: C, e: E) -> C = s\n  model init(s: C) -> Bool = true\n  model wire(s: C) -> C = C(s.n)\n  machine A:\n    state C\n    inputs E\n    init init\n    step step\n";
+        let doc = SourceDocument::admit(src.as_bytes(), SourceLimits::default()).unwrap();
+        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
+        let file = parse_hardware_document(&layout, &doc, ParserLimits::default()).unwrap();
+        let module = Checker::new_hardware(&file, CheckerLimits::default())
+            .check()
+            .unwrap();
+        let imp = module.machines["A"].clone();
+        let mut spc = imp.clone();
+        let mut extra = spc.state_layout[0].clone();
+        extra.offset = 4;
+        extra.width = 1;
+        spc.state_layout.push(extra);
+
+        let mut c = Checker::new_hardware(&file, CheckerLimits::default());
+        c.catalog_declarations().unwrap();
+        c.resolve_type_aliases().unwrap();
+        c.resolve_adts().unwrap();
+        let abs = &module.models["wire"];
+        assert!(c
+            .analyze_abs(abs, (0, 0), &imp, &imp, &[false])
+            .is_ok_and(|map| map == [0, 1, 2, 3]));
+        let e = c
+            .analyze_abs(abs, (0, 0), &imp, &spc, &[false])
+            .unwrap_err();
+        assert_eq!(e.code, DiagnosticCode::W0816);
+        assert!(e.to_string().contains("a spec bit has no source"), "{e}");
     }
 }

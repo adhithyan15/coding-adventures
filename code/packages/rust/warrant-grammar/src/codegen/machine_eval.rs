@@ -63,8 +63,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::*;
-use crate::checker::{check_hardware, CheckedMachine, Type};
-use crate::checker::{CheckerError, DiagnosticCode as CheckCode};
+use crate::checker::{check_hardware_with_machine_limits, CheckedMachine, CheckerLimits, Type};
+use crate::checker::{CheckerError, DiagnosticCode as CheckCode, MachineLimits};
 
 /// The checked machines of a document, by name.
 pub(super) type Machines = BTreeMap<String, CheckedMachine>;
@@ -183,6 +183,15 @@ impl<'a> Evaluator<'a> {
         Ok(())
     }
 
+    /// The same evaluator, checking a `machine` document under `limits` (VER04y 9) in place
+    /// of the defaults. A caller that checked the document under raised limits (`steps` 5 to
+    /// 8) gives the evaluator the same ones.
+    pub fn with_machine_limits(mut self, limits: MachineLimits) -> Self {
+        self.machine_limits = limits;
+        self.machines = None;
+        self
+    }
+
     /// The document's machines, from the checker, computed at most once.
     fn checked_machines(&mut self) -> Result<&Machines, CodegenError> {
         let Some(file) = self.machine_doc else {
@@ -191,8 +200,9 @@ impl<'a> Evaluator<'a> {
                 (0, 0),
             ));
         };
+        let limits = self.machine_limits;
         let verdict = self.machines.get_or_insert_with(|| {
-            check_hardware(file)
+            check_hardware_with_machine_limits(file, CheckerLimits::default(), limits)
                 .map(|module| Arc::new(module.machines))
                 .map_err(not_checked)
         });

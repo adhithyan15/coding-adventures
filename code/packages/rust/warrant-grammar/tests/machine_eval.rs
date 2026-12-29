@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 
+use coding_adventures_warrant_grammar::checker::MachineLimits;
 use coding_adventures_warrant_grammar::codegen::{
     run_hardware_examples, CodegenError, CodegenErrorKind, CodegenLimits, DiagnosticCode,
     EvalValue, Evaluator,
@@ -668,5 +669,38 @@ fn a_hand_built_machine_document_without_its_models_is_refused() {
             matches!(e.kind, CodegenErrorKind::MachineNotChecked(_)),
             "{e}"
         );
+    });
+}
+
+/// VER04y 9: a document checked under raised limits is run under the same ones. `steps 8` is
+/// above the default of 4, so the plain evaluator refuses the whole document.
+#[test]
+fn a_raised_machine_limit_reaches_the_evaluator() {
+    let mut src = String::from(
+        "warrant p v1 profile machine\n  record C(n: Bits<4>)\n  record E(m: Bits<4>)\n  model step(s: C, e: E) -> C = s\n  model init(s: C) -> Bool = true\n  model wire(s: C) -> C = C(s.n)\n  machine A:\n    state C\n    inputs E\n    init init\n    step step\n  machine B:\n    state C\n    inputs E\n    init init\n    step step\n",
+    );
+    let mut rows = String::new();
+    for k in 1..=8 {
+        let ins: Vec<String> = (1..=k).map(|j| format!("i{j}: E")).collect();
+        let ins = ins.join(", ");
+        src.push_str(&format!("  model ext{k}({ins}) -> E = i{k}\n"));
+        src.push_str(&format!("  model done{k}(a: C, {ins}) -> Bool = true\n"));
+        rows.push_str(&format!("    ext {k} ext{k}\n    done {k} done{k}\n"));
+    }
+    src.push_str("  refines c:\n    impl A\n    spec B\n    abs wire\n    steps 8\n");
+    src.push_str(&rows);
+    let state = rec("C", vec![bits(4, 3)]);
+    with_file(&src, |file| {
+        let mut plain = Evaluator::new_hardware(file, limits());
+        let e = plain.run_machine("A", &state, &[]).unwrap_err();
+        assert!(message(&e).contains("outside 1..=4"), "{e:?}");
+        let raised = MachineLimits {
+            max_steps: 8,
+            ..MachineLimits::default()
+        };
+        let mut ev = Evaluator::new_hardware(file, limits()).with_machine_limits(raised);
+        let trace = vec![rec("E", vec![bits(4, 1)]); 2];
+        let out = ev.run_machine("A", &state, &trace).expect("admitted");
+        assert_eq!(out, vec![state.clone(), state.clone()]);
     });
 }

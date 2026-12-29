@@ -825,6 +825,8 @@ pub struct Evaluator<'a> {
     /// VER04y 4: the checker's verdict on the document, computed at most once, on
     /// the first call that needs it.  `Arc` keeps the evaluator `Send`.
     machines: Option<Result<Arc<machine_eval::Machines>, CodegenError>>,
+    /// The leaf-bit and `steps` limits that check is made under (VER04y 9).
+    machine_limits: crate::checker::MachineLimits,
     /// The gated profile (`hardware` or `machine`) of the document, whichever entry built the evaluator
     /// (including `new_hardware`).  Nothing in the profile contributes evidence
     /// (VER04w 10), so [`extract_example_case`] refuses when this is set.
@@ -895,6 +897,7 @@ impl<'a> Evaluator<'a> {
                 .any(is_machine_declaration)
                 .then_some(file),
             machines: None,
+            machine_limits: crate::checker::MachineLimits::default(),
             hardware: file.profile.is_hardware_family().then_some(file.profile),
         }
     }
@@ -4495,6 +4498,7 @@ mod read_copy_guard_tests {
             misplaced: None,
             machine_doc: None,
             machines: None,
+            machine_limits: crate::checker::MachineLimits::default(),
             hardware: None,
         };
         let span = (0, 0);
