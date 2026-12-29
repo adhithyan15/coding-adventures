@@ -1,0 +1,1 @@
+Require the admitted installed full-run context to carry the existing `NN59-context-v1` format discriminator before source identity providers run. Missing, non-text, or mismatched values fail under the existing owned-case cleanup; admitted command contexts retain the value.

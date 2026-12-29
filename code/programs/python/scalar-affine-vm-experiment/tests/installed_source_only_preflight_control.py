@@ -177,6 +177,7 @@ def make_controls(
                         "run_id": run_id,
                         "source_revision": profile.source_revision,
                         "runtime": profile.runtime,
+                        "format": "NN59-context-v1",
                         "source_files": [],
                     }).decode("utf-8")
 
@@ -266,7 +267,7 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__"):
+        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1"):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
@@ -314,9 +315,12 @@ def make_controls(
                         "run_id": run_id,
                         "source_revision": profile.source_revision,
                         "source_files": context_rows,
+                        "format": format_value,
                     }
                     if runtime_value != "missing":
                         document["runtime"] = profile.runtime if runtime_value == "__profile_runtime__" else runtime_value
+                    if format_value == "__missing__":
+                        del document["format"]
                     return compact_bytes(document).decode("utf-8")
 
                 def probe(_executable, _cwd):
@@ -433,6 +437,36 @@ def make_controls(
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
             self.assertEqual(str(observed["error"]), "installed full-run context runtime mismatch")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_wrong_format_refuses_and_cleans(self):
+            observed = self._default_plan_invoke(format_value="NN59-context-v2")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "installed full-run context format mismatch")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_missing_format_refuses_and_cleans(self):
+            observed = self._default_plan_invoke(format_value="__missing__")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "installed full-run context format mismatch")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_nontext_format_refuses_and_cleans(self):
+            observed = self._default_plan_invoke(format_value=31317)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "installed full-run context format mismatch")
             self.assertEqual(observed["source_reads"], 17)
             self.assertEqual(observed["root_reads"], [])
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
