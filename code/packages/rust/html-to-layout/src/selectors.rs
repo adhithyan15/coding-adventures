@@ -378,17 +378,11 @@ impl Selector {
             let found = if descendant {
                 (0..limit)
                     .rev()
-                    .find(|at| {
-                        ancestor(*at)
-                            .is_some_and(|node| compound.matches(node, None, work))
-                    })
+                    .find(|at| ancestor(*at).is_some_and(|node| compound.matches(node, None, work)))
             } else {
-                limit
-                    .checked_sub(1)
-                    .filter(|at| {
-                        ancestor(*at)
-                            .is_some_and(|node| compound.matches(node, None, work))
-                    })
+                limit.checked_sub(1).filter(|at| {
+                    ancestor(*at).is_some_and(|node| compound.matches(node, None, work))
+                })
             };
             match found {
                 Some(at) => {
@@ -509,7 +503,11 @@ impl CompoundSelector {
         if self.ids.iter().any(|id| node.id.as_ref() != Some(id)) {
             return false;
         }
-        if self.classes.iter().any(|class| !node.classes.contains(class)) {
+        if self
+            .classes
+            .iter()
+            .any(|class| !node.classes.contains(class))
+        {
             return false;
         }
         if self
