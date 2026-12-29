@@ -45,7 +45,8 @@ open at the failure.
 The differential test also runs each case on BVM25's fast-form host model
 (`board-vm-runtime`, feature `fast-model`) and requires the same trace as the
 interpreter and the C. `cargo run -p board-vm-eject --example bvm25_corpus`
-reports which known programs get a fast image and why the others do not; the
-last report is
+reports which known programs get a fast image and why the others do not. The
+report is checked in, names each program by a hash of its bytes, and
+`tests/bvm25_corpus.rs` fails when it is stale; it is
 [`bvm25-corpus.txt`](../../../fixtures/board-vm/bvm25-corpus.txt).
 

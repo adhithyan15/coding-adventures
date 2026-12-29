@@ -14,126 +14,155 @@ bench pulse: 49 code bytes, 26 instructions, loop yes
 bench edit: 42 code bytes, 23 instructions, loop yes
     fast: 15 words (0.36 per byte, 0 prologue), 2 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
-board-vm-host line 4261: 26 code bytes, 14 instructions, loop yes
+board-vm-host 27f90a45: 26 code bytes, 14 instructions, loop yes
     fast: 16 words (0.62 per byte, 0 prologue), 1 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 1; jumps that did not fit: none
-board-vm-host line 4266: 13 code bytes, 8 instructions, loop no
+board-vm-host 4c731da0: 13 code bytes, 8 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4270: 12 code bytes, 7 instructions, loop no
+board-vm-host db35937f: 12 code bytes, 7 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4274: 8 code bytes, 5 instructions, loop no
+board-vm-host ccbbb5cd: 8 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4278: 4 code bytes, 3 instructions, loop no
+board-vm-host 2db50a75: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4281: 4 code bytes, 3 instructions, loop no
+board-vm-host f9a046b6: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4284: 2 code bytes, 1 instructions, loop no
+board-vm-host 85d0bf4d: 2 code bytes, 1 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4287: 3 code bytes, 2 instructions, loop no
+board-vm-host 3391008f: 3 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4290: 5 code bytes, 2 instructions, loop no
+board-vm-host 77043b37: 5 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4293: 8 code bytes, 4 instructions, loop no
+board-vm-host ec522b50: 8 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4297: 5 code bytes, 3 instructions, loop no
+board-vm-host a185b9b9: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4300: 8 code bytes, 4 instructions, loop no
+board-vm-host de7d774f: 8 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4304: 6 code bytes, 4 instructions, loop no
+board-vm-host 7cb32f8f: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4308: 6 code bytes, 4 instructions, loop no
+board-vm-host 5af8b8e5: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4312: 6 code bytes, 4 instructions, loop no
+board-vm-host 3c3f1e67: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4316: 5 code bytes, 3 instructions, loop no
+board-vm-host 6e9dcc53: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4319: 4 code bytes, 3 instructions, loop no
+board-vm-host e17e077b: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4322: 6 code bytes, 4 instructions, loop no
+board-vm-host 98cb753d: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4326: 5 code bytes, 3 instructions, loop no
+board-vm-host 2a67474d: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4329: 4 code bytes, 3 instructions, loop no
+board-vm-host ff9922e5: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4332: 14 code bytes, 6 instructions, loop no
+board-vm-host 84151101: 14 code bytes, 6 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4336: 5 code bytes, 3 instructions, loop no
+board-vm-host 3478a02c: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4339: 4 code bytes, 3 instructions, loop no
+board-vm-host 910288e0: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4342: 4 code bytes, 3 instructions, loop no
+board-vm-host ace05cbe: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4345: 4 code bytes, 3 instructions, loop no
+board-vm-host 725edc47: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4348: 2 code bytes, 1 instructions, loop no
+board-vm-host b0590bdc: 2 code bytes, 1 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4351: 14 code bytes, 6 instructions, loop no
+board-vm-host 10426e07: 14 code bytes, 6 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4355: 5 code bytes, 3 instructions, loop no
+board-vm-host 9c6eb688: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4358: 4 code bytes, 3 instructions, loop no
+board-vm-host ec3a44f4: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4361: 7 code bytes, 3 instructions, loop no
+board-vm-host 22d2d46d: 7 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4365: 6 code bytes, 4 instructions, loop no
+board-vm-host 050caa1b: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4369: 4 code bytes, 3 instructions, loop no
+board-vm-host ebc71009: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4372: 2 code bytes, 1 instructions, loop no
+board-vm-host 4725c100: 2 code bytes, 1 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4375: 13 code bytes, 5 instructions, loop no
+board-vm-host a5fb3206: 13 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4380: 4 code bytes, 2 instructions, loop no
+board-vm-host f1df9d12: 4 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4383: 5 code bytes, 3 instructions, loop no
+board-vm-host e2422150: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4386: 9 code bytes, 4 instructions, loop no
+board-vm-host 7d00ba32: 9 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4390: 9 code bytes, 3 instructions, loop no
+board-vm-host c2ad40b1: 9 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4394: 10 code bytes, 4 instructions, loop no
+board-vm-host f964d82d: 10 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4398: 10 code bytes, 4 instructions, loop no
+board-vm-host e114eeb6: 10 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4404: 19 code bytes, 7 instructions, loop no
+board-vm-host 29a229b3: 19 code bytes, 7 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4409: 24 code bytes, 9 instructions, loop no
+board-vm-host 7ef66dd2: 24 code bytes, 9 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4414: 29 code bytes, 10 instructions, loop no
+board-vm-host 3f46db03: 29 code bytes, 10 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4420: 3 code bytes, 2 instructions, loop no
+board-vm-host d5e5e978: 3 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4423: 7 code bytes, 2 instructions, loop no
+board-vm-host dae94794: 7 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4427: 7 code bytes, 2 instructions, loop no
+board-vm-host 9348efe5: 7 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4431: 2 code bytes, 1 instructions, loop no
+board-vm-host 16995952: 2 code bytes, 1 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4434: 11 code bytes, 4 instructions, loop no
+board-vm-host d0aa0ae0: 11 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4438: 10 code bytes, 5 instructions, loop no
+board-vm-host 394b7113: 10 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4442: 5 code bytes, 3 instructions, loop no
+board-vm-host 0b2ed677: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4445: 13 code bytes, 6 instructions, loop no
+board-vm-host 38ae82f3: 13 code bytes, 6 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4449: 8 code bytes, 4 instructions, loop no
+board-vm-host e5aa4b32: 8 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4453: 7 code bytes, 4 instructions, loop no
+board-vm-host 67383264: 7 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4457: 10 code bytes, 4 instructions, loop no
+board-vm-host 91827032: 10 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4461: 9 code bytes, 5 instructions, loop no
+board-vm-host 3b52dffe: 9 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4465: 13 code bytes, 6 instructions, loop no
+board-vm-host fe043aa6: 13 code bytes, 6 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4469: 18 code bytes, 5 instructions, loop no
+board-vm-host 94e2cd4d: 18 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-client line 9: 26 code bytes, 14 instructions, loop yes
-    fast: 16 words (0.62 per byte, 0 prologue), 1 passes, 0 constants, keepable true
-    high water: live targets 1, late targets 0, pending jumps 0, join depth 1; jumps that did not fit: none
+d1-driver 3fa30c4f: 19 code bytes, 9 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver cc997a62: 79 code bytes, 41 instructions, loop yes
+    stack interpreter: UsesByteValues
+d1-driver 17f63856: 19 code bytes, 9 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 51704562: 26 code bytes, 11 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver f5bd2646: 79 code bytes, 41 instructions, loop yes
+    stack interpreter: UsesByteValues
+d1-driver 6f0cda42: 19 code bytes, 9 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 67ec4654: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 362c3334: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 2ad8016e: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver ebe92f6e: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver c18c38f8: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 68ba9800: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver c6c80dd8: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 7048b0a0: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver e4c21894: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver c4b62c34: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
 
-totals over 62 programs: {"NoLoop": 56, "fast": 6}
+totals over 77 programs: {"NoLoop": 70, "UsesByteValues": 2, "fast": 5}
 
 == max_stack 16 (32 frame slots) ==
 bench toggle: 42 code bytes, 23 instructions, loop yes
@@ -148,123 +177,152 @@ bench pulse: 49 code bytes, 26 instructions, loop yes
 bench edit: 42 code bytes, 23 instructions, loop yes
     fast: 15 words (0.36 per byte, 0 prologue), 2 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 0; jumps that did not fit: none
-board-vm-host line 4261: 26 code bytes, 14 instructions, loop yes
+board-vm-host 27f90a45: 26 code bytes, 14 instructions, loop yes
     fast: 16 words (0.62 per byte, 0 prologue), 1 passes, 0 constants, keepable true
     high water: live targets 1, late targets 0, pending jumps 0, join depth 1; jumps that did not fit: none
-board-vm-host line 4266: 13 code bytes, 8 instructions, loop no
+board-vm-host 4c731da0: 13 code bytes, 8 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4270: 12 code bytes, 7 instructions, loop no
+board-vm-host db35937f: 12 code bytes, 7 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4274: 8 code bytes, 5 instructions, loop no
+board-vm-host ccbbb5cd: 8 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4278: 4 code bytes, 3 instructions, loop no
+board-vm-host 2db50a75: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4281: 4 code bytes, 3 instructions, loop no
+board-vm-host f9a046b6: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4284: 2 code bytes, 1 instructions, loop no
+board-vm-host 85d0bf4d: 2 code bytes, 1 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4287: 3 code bytes, 2 instructions, loop no
+board-vm-host 3391008f: 3 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4290: 5 code bytes, 2 instructions, loop no
+board-vm-host 77043b37: 5 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4293: 8 code bytes, 4 instructions, loop no
+board-vm-host ec522b50: 8 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4297: 5 code bytes, 3 instructions, loop no
+board-vm-host a185b9b9: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4300: 8 code bytes, 4 instructions, loop no
+board-vm-host de7d774f: 8 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4304: 6 code bytes, 4 instructions, loop no
+board-vm-host 7cb32f8f: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4308: 6 code bytes, 4 instructions, loop no
+board-vm-host 5af8b8e5: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4312: 6 code bytes, 4 instructions, loop no
+board-vm-host 3c3f1e67: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4316: 5 code bytes, 3 instructions, loop no
+board-vm-host 6e9dcc53: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4319: 4 code bytes, 3 instructions, loop no
+board-vm-host e17e077b: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4322: 6 code bytes, 4 instructions, loop no
+board-vm-host 98cb753d: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4326: 5 code bytes, 3 instructions, loop no
+board-vm-host 2a67474d: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4329: 4 code bytes, 3 instructions, loop no
+board-vm-host ff9922e5: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4332: 14 code bytes, 6 instructions, loop no
+board-vm-host 84151101: 14 code bytes, 6 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4336: 5 code bytes, 3 instructions, loop no
+board-vm-host 3478a02c: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4339: 4 code bytes, 3 instructions, loop no
+board-vm-host 910288e0: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4342: 4 code bytes, 3 instructions, loop no
+board-vm-host ace05cbe: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4345: 4 code bytes, 3 instructions, loop no
+board-vm-host 725edc47: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4348: 2 code bytes, 1 instructions, loop no
+board-vm-host b0590bdc: 2 code bytes, 1 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4351: 14 code bytes, 6 instructions, loop no
+board-vm-host 10426e07: 14 code bytes, 6 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4355: 5 code bytes, 3 instructions, loop no
+board-vm-host 9c6eb688: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4358: 4 code bytes, 3 instructions, loop no
+board-vm-host ec3a44f4: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4361: 7 code bytes, 3 instructions, loop no
+board-vm-host 22d2d46d: 7 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4365: 6 code bytes, 4 instructions, loop no
+board-vm-host 050caa1b: 6 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4369: 4 code bytes, 3 instructions, loop no
+board-vm-host ebc71009: 4 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4372: 2 code bytes, 1 instructions, loop no
+board-vm-host 4725c100: 2 code bytes, 1 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4375: 13 code bytes, 5 instructions, loop no
+board-vm-host a5fb3206: 13 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4380: 4 code bytes, 2 instructions, loop no
+board-vm-host f1df9d12: 4 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4383: 5 code bytes, 3 instructions, loop no
+board-vm-host e2422150: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4386: 9 code bytes, 4 instructions, loop no
+board-vm-host 7d00ba32: 9 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4390: 9 code bytes, 3 instructions, loop no
+board-vm-host c2ad40b1: 9 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4394: 10 code bytes, 4 instructions, loop no
+board-vm-host f964d82d: 10 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4398: 10 code bytes, 4 instructions, loop no
+board-vm-host e114eeb6: 10 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4404: 19 code bytes, 7 instructions, loop no
+board-vm-host 29a229b3: 19 code bytes, 7 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4409: 24 code bytes, 9 instructions, loop no
+board-vm-host 7ef66dd2: 24 code bytes, 9 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4414: 29 code bytes, 10 instructions, loop no
+board-vm-host 3f46db03: 29 code bytes, 10 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4420: 3 code bytes, 2 instructions, loop no
+board-vm-host d5e5e978: 3 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4423: 7 code bytes, 2 instructions, loop no
+board-vm-host dae94794: 7 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4427: 7 code bytes, 2 instructions, loop no
+board-vm-host 9348efe5: 7 code bytes, 2 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4431: 2 code bytes, 1 instructions, loop no
+board-vm-host 16995952: 2 code bytes, 1 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4434: 11 code bytes, 4 instructions, loop no
+board-vm-host d0aa0ae0: 11 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4438: 10 code bytes, 5 instructions, loop no
+board-vm-host 394b7113: 10 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4442: 5 code bytes, 3 instructions, loop no
+board-vm-host 0b2ed677: 5 code bytes, 3 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4445: 13 code bytes, 6 instructions, loop no
+board-vm-host 38ae82f3: 13 code bytes, 6 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4449: 8 code bytes, 4 instructions, loop no
+board-vm-host e5aa4b32: 8 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4453: 7 code bytes, 4 instructions, loop no
+board-vm-host 67383264: 7 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4457: 10 code bytes, 4 instructions, loop no
+board-vm-host 91827032: 10 code bytes, 4 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4461: 9 code bytes, 5 instructions, loop no
+board-vm-host 3b52dffe: 9 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4465: 13 code bytes, 6 instructions, loop no
+board-vm-host fe043aa6: 13 code bytes, 6 instructions, loop no
     stack interpreter: NoLoop
-board-vm-host line 4469: 18 code bytes, 5 instructions, loop no
+board-vm-host 94e2cd4d: 18 code bytes, 5 instructions, loop no
     stack interpreter: NoLoop
-board-vm-client line 9: 26 code bytes, 14 instructions, loop yes
-    fast: 16 words (0.62 per byte, 0 prologue), 1 passes, 0 constants, keepable true
-    high water: live targets 1, late targets 0, pending jumps 0, join depth 1; jumps that did not fit: none
+d1-driver 3fa30c4f: 19 code bytes, 9 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver cc997a62: 79 code bytes, 41 instructions, loop yes
+    stack interpreter: UsesByteValues
+d1-driver 17f63856: 19 code bytes, 9 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 51704562: 26 code bytes, 11 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver f5bd2646: 79 code bytes, 41 instructions, loop yes
+    stack interpreter: UsesByteValues
+d1-driver 6f0cda42: 19 code bytes, 9 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 67ec4654: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 362c3334: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 2ad8016e: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver ebe92f6e: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver c18c38f8: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 68ba9800: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver c6c80dd8: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver 7048b0a0: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver e4c21894: 54 code bytes, 23 instructions, loop no
+    stack interpreter: NoLoop
+d1-driver c4b62c34: 85 code bytes, 45 instructions, loop no
+    stack interpreter: NoLoop
 
-totals over 62 programs: {"NoLoop": 56, "fast": 6}
+totals over 77 programs: {"NoLoop": 70, "UsesByteValues": 2, "fast": 5}
