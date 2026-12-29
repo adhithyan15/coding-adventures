@@ -196,8 +196,9 @@ it.
 
 **An actuator declares its load class** when it is constructed:
 `load="indicator"` (nothing is harmed if it stays on) or `load="power"` (a
-motor, heater, valve, relay or lock). Only the `led` driver has a default,
-`indicator`; every other actuator must be given one. A `power` load is refused
+motor, heater, valve, relay or lock). **No actuator has a default, `led`
+included**: an LED pin can drive a relay, so an omitted `load` is `config`,
+for a device and for a rule's output alike. A `power` load is refused
 as `config` unless the board advertises a link-loss release, a further BVM22
 feature bit (`link_loss_release`) that no board has today. The class is the
 user's statement: the library cannot tell an LED from a relay, so do not
@@ -473,7 +474,7 @@ def run(board, clock):
                 print("tipped")
 
     rule = mirror(Button(board.pin(2).input(pull="up"), active="low"),
-                  Led(board.pin(13).output(), active="high", safe="off"))
+                  Led(board.pin(13).output(), active="high", safe="off", load="indicator"))
     board.deploy(rule.loop(pause_ms=10, times=1000), mode="foreground")
 ```
 
@@ -498,7 +499,7 @@ def run(board, clock)
   end
 
   rule = Devices.mirror(Devices::Button.new(board.pin(2).input(pull: :up), active: :low),
-                        Devices::Led.new(board.pin(13).output, active: :high, safe: :off))
+                        Devices::Led.new(board.pin(13).output, active: :high, safe: :off, load: :indicator))
   board.deploy(rule.loop(pause_ms: 10, times: 1000), mode: :foreground)
 end
 ```
@@ -534,7 +535,7 @@ def run(board, clock) do
 
   rule =
     Rule.mirror({Button, pin: Board.input(board, 2, pull: :up), active: :low},
-                {Led, pin: Board.output(board, 13), active: :high, safe: :off})
+                {Led, pin: Board.output(board, 13), active: :high, safe: :off, load: :indicator})
 
   Board.deploy(board, Rule.loop(rule, pause_ms: 10, times: 1000), mode: :foreground)
 end
@@ -580,7 +581,7 @@ local function run(board, clock)
 
   local rule = devices.mirror(
     devices.button(board:pin(2):input({ pull = "up" }), { active = "low" }),
-    devices.led(board:pin(13):output(), { active = "high", safe = "off" }))
+    devices.led(board:pin(13):output(), { active = "high", safe = "off", load = "indicator" }))
   board:deploy(rule:loop({ pause_ms = 10, times = 1000 }), { mode = "foreground" })
 end
 ```
@@ -605,7 +606,7 @@ BEGIN {
             print "tipped"
     }
     bvm_system_close()
-    bvm_check(bvm_deploy("mirror button=2 pull=up active=low led=13 led_active=high led_safe=off pause_ms=10 times=1000", "foreground"))
+    bvm_check(bvm_deploy("mirror button=2 pull=up active=low led=13 led_active=high led_safe=off led_load=indicator pause_ms=10 times=1000", "foreground"))
     exit 0                              # run END without reading any input
 }
 END { bvm_system_close(); bvm_close() }
@@ -627,7 +628,8 @@ def run(board, clock):
         s.add("env", Bme280(i2c.device(0x76)))
         s.add("imu", Lsm6dsox(i2c.device(0x6A), accel_range_g=2,
                               gyro_range_dps=250, rate_hz=104))
-        led = s.add("led", Led(board.pin(13).output(), active="high", safe="off"))
+        led = s.add("led", Led(board.pin(13).output(), active="high", safe="off",
+                               load="indicator"))
         mean = moving_average("temperature", 4)
         warm = threshold("temperature", above_c=30.0, below_c=29.5)
         for tick in s.every(period_ms=1000, names=["env", "imu"], count=60):
@@ -644,10 +646,10 @@ device and the `set`:
 
 | Language | Add | Set |
 | --- | --- | --- |
-| Ruby | `led = s.add(:led, Devices::Led.new(board.pin(13).output, active: :high, safe: :off))` | `led.set(on)` |
-| Elixir | `DeviceSystem.add(s, :led, {Led, pin: Board.output(board, 13), active: :high, safe: :off})` | `DeviceSystem.set(s, :led, on)` |
-| Lua | `local led = s:add("led", devices.led(board:pin(13):output(), { active = "high", safe = "off" }))` | `led:set(on)` |
-| AWK | `bvm_device("led", "led", "pin=13 active=high safe=off")` | `bvm_set("led", on)` |
+| Ruby | `led = s.add(:led, Devices::Led.new(board.pin(13).output, active: :high, safe: :off, load: :indicator))` | `led.set(on)` |
+| Elixir | `DeviceSystem.add(s, :led, {Led, pin: Board.output(board, 13), active: :high, safe: :off, load: :indicator})` | `DeviceSystem.set(s, :led, on)` |
+| Lua | `local led = s:add("led", devices.led(board:pin(13):output(), { active = "high", safe = "off", load = "indicator" }))` | `led:set(on)` |
+| AWK | `bvm_device("led", "led", "pin=13 active=high safe=off load=indicator")` | `bvm_set("led", on)` |
 
 ## 3. Where work runs
 
@@ -662,7 +664,8 @@ No call moves work from one to the other. A rule is data, not a closure:
 
 ```python
 rule = when(Analog(board.pin("A0").analog(), reference_mv=5000)) \
-    .above_raw(40_000).set(Led(board.pin(13).output(), active="high", safe="off"))
+    .above_raw(40_000).set(Led(board.pin(13).output(), active="high", safe="off",
+                              load="indicator"))
 board.deploy(rule.loop(pause_ms=10, times=1000), mode="foreground")
 ```
 
@@ -753,7 +756,10 @@ Assembly errors only the library's builder can cause (`unknown_op`,
   released or **fault-stopped**: undriven (high impedance), except the
   transport pins, which stay as the link needs them (BVM22 also leaves
   reserved pins, and the Pico W's wireless pins, alone). Actuators are
-  `not_driven` and the session continues. Abandoning a socket means the board
+  `not_driven` and the session continues. **Fault-stop does
+  not make an output safe.** High impedance is an "undriven" result, not a safe
+  state: what the wire then does depends on the circuit. Power loads are refused
+  today, so this applies only to indicators. Abandoning a socket means the board
   forgets it without closing it: a remote peer may be left with an open
   connection until it times out, and no pin is driven. The board reports
   abandoned sockets as an error answer, which the next point treats as a
@@ -863,8 +869,9 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | Bus 7, address 0x80, reserved pin, A4 as analog with I²C bus 0 claimed, one handle claimed twice | `config`; nothing sent |
 | Sensor read or rule while an actuator is open, no `held_resources` | `unsupported_board` ("outputs are not held"); nothing sent |
 | `scan()` while an actuator is claimed | `config`; nothing sent |
-| `load="power"` on a board with no link-loss release; a non-LED actuator with no `load` | `config`; nothing sent |
-| `i2c` on an unclaimed name; `raw on` or `asm` without raw authority | `config`; nothing sent |
+| `load="power"` on a board with no link-loss release | `config`; nothing sent |
+| `led` (device or rule output) with no `load` | `config`, naming `indicator` and `power`; nothing sent |
+| `i2c` on an unclaimed name; `raw on` or `asm` without raw authority; raw authority on a network or shared endpoint | `config`; nothing sent |
 | A module over the upload cap; `background` or `stored` | `rule_too_large`; `unsupported_board`; nothing sent |
 | `read` before `open`, after `close` | `closed` |
 | Sensor on an ESP32 | `unsupported_board` naming `i2c`; nothing sent |
@@ -925,6 +932,10 @@ use their own transports.
   explicit board-level grant: the session program is opened with raw authority
   by whoever starts it, and the session then says `raw on`. The host refuses
   `raw on` in a session opened without it, and refuses `asm` before `raw on`.
+  Raw authority is refused outright on any network or shared endpoint: TCP
+  (localhost included), a virtual board served to more than one client, and the
+  like. `raw on` is an explicit choice made again in each session, and it is
+  recorded in the session log.
   This changes today's BVM04h `asm`, so DOC1 covers it.
 - Every module the session builds, raw or not, passes the same shared `admit`
   and upload cap before it is sent. **These check the module, not its target:**
@@ -975,7 +986,7 @@ rewrites the same clients and deletes what they would otherwise have used.
 | --- | --- | --- | --- |
 | BT | Bounded I²C bus timeout or watchdog recovery in the Uno R4 firmware (**V1 gate**, not D6) | BVM22 1 | On a board with SDA or SCL held low, the board answers or resets within a stated bound, releases its outputs, and serves again |
 | H0 | Chip-id read on the Uno R4 by `upload .. hex` | BT; board; a sensor for the positive case | The id, or the missing-device error, recorded as evidence |
-| K1 | API contract fixture, including `schedule` and the tick | — | Fixture and its schema checked in |
+| K1 | API contract fixture, including `schedule`, the tick, the actuator state shape and `load` (required on every actuator, `led` included; no default) | — | Fixture and its schema checked in |
 | F1 | Fake peripherals: `FakeBus`, parts, scripted part, `FaultPlan`, three-state outputs and release record | — | Register-level tests; seeds repeat; each fault fires and clears; each release is recorded |
 | D1 | Drivers: transaction builder, grants, BVM18 resource plan, upload cap, `bme280`, `lsm6dsox` (parallel with F1) | K1, BVM22 2 | Known answers pass; sensor failures typed; every module's size asserted within the cap |
 | D2a | `button`, `led` (actuator modules run with keep) | D1 | Unit and fault tests; size asserted |
@@ -984,7 +995,7 @@ rewrites the same clients and deletes what they would otherwise have used.
 | F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 merged, including its security round (both change the Uno firmware crates) | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; a 249-byte module fails as on a board |
 | I1 | Integration: drivers and rules against the virtual board; `admit` wired in | F2, D1, D2c | D1's transcripts and each V1 rule run end to end; an actuator stays on after its module halts |
 | DOC1 | Update BVM04h, BVM04, BVM18, BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache; no text yet, being written as BVM27-live-control on branch `claude/board-vm-live-control`) | — | Specs agree before code |
-| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name and `asm` without raw authority are refused |
+| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, and raw authority on a TCP or shared endpoint are refused; `raw on` is logged |
 | PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | S1 | Session device, system and deploy verbs | F3, I1 | Each verb and error kind over the line protocol; end of input drives safe states and closes |
