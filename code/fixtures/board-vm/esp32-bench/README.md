@@ -94,6 +94,26 @@ a line of board facts. Adding a board means writing those and nothing else.
 The ESP32 pilot run used 1,000 toggles; the trace of 1,000 did not fit
 beside the live VM in the Uno R4's 32 KB, so every board now uses 500.
 
+## What a trial times
+
+A trial's cycle count runs from just before the workload starts to just
+after it returns, in every mode. In **embedded** mode that is the VM's run of
+the compiled-in module through its own entry (its flags and constant pool),
+with validation done once at boot. The **release** that BVM22 requires after
+a run is outside it: the run ends its halt keeping what the program left, and
+the bench core releases it (`bench_embedded_release`) after the clock has
+stopped, so the embedded number counts interpretation only, as the native
+and hand-written numbers do. A run that faults or exhausts its budget still
+releases inside the run (BVM22's table gives keep no say there); no
+workload does either. If that release fails the image stops every pin and
+runs nothing more.
+
+Every mode's workload closes the pins it opened, and since BVM22 the close
+hook (`bvm_hook_gpio_close`, shared by all three boards) returns the pin to
+an undriven input. That costs each mode the same one call per close, so it
+moves every mode's absolute numbers by the same small amount and no ratio.
+Runs recorded before this change did not include it.
+
 ## Wire format
 
 Everything the board sends is a chunk ending in one 0x00 byte: either a

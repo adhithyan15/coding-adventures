@@ -142,12 +142,13 @@ extern "C" {
 /// the pin. Re-checking would add work to the measured toggle path, which
 /// BVM20's numbers would then have to be re-measured for.
 ///
-/// Release (BVM22): the runtime now closes every handle a run leaves open
-/// when the run ends (a fault, a foreground budget stop, a halt), through
+/// Release (BVM22): the runtime closes every handle a run leaves open when
+/// the run ends (a fault, a foreground budget stop, a halt), through
 /// `gpio_close`. The bench workloads close their own pins, so a well-behaved
 /// run adds no close; one that faults adds the closes of what it held. The
-/// bench core's close hook records the close and has no electrical effect
-/// (bench_core.c), which is the bench's own policy, unchanged here.
+/// bench core's close hook returns the pin to an undriven input on every
+/// board port (bench_core.c), and the fault-stop hook closes both bench
+/// pins.
 struct BenchHal;
 
 /// The pins the bench policy lets a program use, released by the fault-stop
@@ -280,8 +281,8 @@ fn encode_value(value: Value) -> (u8, u32) {
 #[cfg(feature = "embedded")]
 mod embedded {
     use super::*;
-    use board_vm_ir::{parse_module, validate, Module};
-    use board_vm_runtime::{RunStatus, Runtime, RuntimeErrorKind};
+    use board_vm_ir::{parse_module, validate, Module, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES};
+    use board_vm_runtime::{RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind};
 
     static MODULE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embedded-module.bvm"));
 
@@ -289,6 +290,9 @@ mod embedded {
     // WiFi's main stack is 1 KB, too small for boot-time temporaries.
     static mut RUNTIME: Runtime<BenchHal, MAX_STACK, MAX_HANDLES> = Runtime::new(BenchHal);
     static mut PARSED: Option<Module<'static>> = None;
+    /// What the module was validated against at init, so a run need not
+    /// validate again (`run_admitted_module_slice`).
+    static mut ADMITTED: CapabilitySet = CapabilitySet::empty();
     /// Set once a release has failed: the fault-stop hook has run, and the
     /// image halts, starting no further run (BVM22, "When release fails",
     /// the embedded row).
@@ -304,15 +308,35 @@ mod embedded {
         let Ok(module) = parse_module(bytes) else {
             return -1;
         };
-        if validate(&module, CapabilitySet::blink_mvp(), MAX_STACK as u8).is_err() {
+        // A module that requests persistent handles needs a handle an
+        // earlier run left, and every trial starts released: it could never
+        // start, so it is refused here, once.
+        if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
+            return -1;
+        }
+        let runtime_ptr = &raw const RUNTIME;
+        let admitted = (*runtime_ptr).hal().capabilities();
+        if validate(&module, admitted, MAX_STACK as u8).is_err() {
             return -1;
         }
         PARSED = Some(module);
+        ADMITTED = admitted;
         bytes.len() as i32
     }
 
-    /// Run the module once from the start. Validation happened at init, so
-    /// this measures interpretation only.
+    /// How a trial's run ends: a halt keeps what the program left, so that
+    /// [`bench_embedded_release`] releases it after the clock stops. A
+    /// fault or a budget stop still releases inside the run (BVM22's table;
+    /// keep does not apply to them).
+    const TRIAL_END: RunEnd = RunEnd {
+        background: false,
+        keep: true,
+    };
+
+    /// Run the module once from the start, through the module's own entry
+    /// (its flags and constant pool, not just its code). Validation
+    /// happened at init and the release comes after, so this measures
+    /// interpretation only.
     #[no_mangle]
     pub unsafe extern "C" fn bench_embedded_run(budget: u32, out: *mut BenchResult) {
         // Raw pointers: references to a `static mut` are refused by the
@@ -329,7 +353,15 @@ mod embedded {
             return;
         }
         let runtime = &mut *runtime_ptr;
-        let result = match runtime.run_code(module.code, budget) {
+        let admitted_ptr = &raw const ADMITTED;
+        let admitted = *admitted_ptr;
+        let result = match runtime.run_admitted_module_slice(
+            &module,
+            admitted,
+            &mut RunCursor::new(),
+            budget,
+            TRIAL_END,
+        ) {
             Ok(report) => {
                 let (kind, value) = encode_value(report.return_value);
                 let status = match report.status {
@@ -364,6 +396,20 @@ mod embedded {
             }
         };
         *out = result;
+    }
+
+    /// Release what the last trial's halt kept (handles, the stack), after
+    /// the C core has stopped the clock. If the release fails there is no
+    /// host to retry it: stop the board and run nothing more.
+    #[no_mangle]
+    pub unsafe extern "C" fn bench_embedded_release() {
+        let runtime_ptr = &raw mut RUNTIME;
+        let halted_ptr = &raw mut HALTED;
+        let runtime = &mut *runtime_ptr;
+        if runtime.release_all().is_err() {
+            runtime.hal_mut().fault_stop();
+            *halted_ptr = true;
+        }
     }
 }
 

@@ -137,7 +137,10 @@ int32_t bvm_hook_gpio_close(uint16_t pin) {
     record(EV_REFUSED, pin, 0, t);
     return -1;
   }
-  /* Releasing ownership has no electrical effect on the bench. */
+  /* Closing returns the pin to the safe state (BVM22): mode 0, an input
+   * with no pull, undriven, on every board port. It was once a record
+   * only, which left pin 2 driving its last level after a close. */
+  port_pin_mode((uint8_t)pin, 0);
   record(EV_CLOSE, pin, 0, t);
   return 0;
 }
@@ -466,6 +469,7 @@ typedef struct {
 #if BVM_BENCH_MODE == BVM_MODE_EMBEDDED
 extern int32_t bench_embedded_init(void);
 extern void bench_embedded_run(uint32_t budget, bench_result_t *out);
+extern void bench_embedded_release(void);
 /* An instruction budget far above any workload; native code has none. */
 #define VM_BUDGET 10000000u
 #else
@@ -493,6 +497,12 @@ static void run_trials(uint32_t n) {
     r.value = native.value;
 #endif
     uint32_t t1 = port_cycles();
+#if BVM_BENCH_MODE == BVM_MODE_EMBEDDED
+    /* What a halt left (the VM keeps it for exactly this call) is released
+     * after the clock stops, so the timed region holds interpretation
+     * only, as the native modes' does. See README, "What a trial times". */
+    bench_embedded_release();
+#endif
     emit_trial(trial, r.status, r.kind, r.value, r.instructions, t1 - t0);
     port_delay_ms(20);
   }

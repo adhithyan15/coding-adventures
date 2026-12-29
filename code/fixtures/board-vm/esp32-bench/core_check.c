@@ -29,9 +29,14 @@ static uint32_t cycles, millis, pin_reads;
 uint32_t port_cycles(void) { return cycles += 7u; }
 uint32_t port_cpu_hz(void) { return 1000000u; }
 
+/* The last mode each pin was put in, as a digit ('-' for never): the one
+ * piece of electrical state test_core.py checks, through port_info. Mode 1
+ * is the only driven one; a close must leave mode 0. */
+static char pin_mode_of[256];
 int port_pin_mode(uint8_t pin, uint8_t mode) {
-  (void)pin;
-  return mode > 3 ? -1 : 0;
+  if (mode > 3) return -1;
+  pin_mode_of[pin] = (char)('0' + mode);
+  return 0;
 }
 void port_pin_write(uint8_t pin, uint8_t level) {
   (void)pin;
@@ -55,7 +60,9 @@ void port_bootloader(void) { fputs("<bootloader>", stdout); }
 void port_panic(void) { abort(); }
 
 size_t port_info(char *buf, size_t cap) {
-  static const char info[] = " fake=1";
+  char info[] = " fake=1 pin2=- pin4=-";
+  if (pin_mode_of[2]) info[13] = pin_mode_of[2];
+  if (pin_mode_of[4]) info[20] = pin_mode_of[4];
   size_t n = sizeof info - 1;
   if (n > cap) n = cap;
   memcpy(buf, info, n);
