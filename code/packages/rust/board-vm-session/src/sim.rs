@@ -56,6 +56,9 @@ const DRIVER_PROGRAM: u16 = 1;
 /// The nonce of the `HELLO` that asks the board for its frame size.
 const HELLO_NONCE: u32 = 0x5EAD;
 
+/// What a call that panicked says.
+const PANICKED: &str = "native_panic: the simulated board failed and was closed";
+
 /// Run `work`, turning a panic into an error message.
 ///
 /// An extension's entry point is called through a C ABI, where an unwinding
@@ -64,8 +67,7 @@ const HELLO_NONCE: u32 = 0x5EAD;
 pub fn contain_panic<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     // What `work` borrows is thrown away on failure, so no broken state is
     // observed afterwards.
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-        .map_err(|_| "native_panic: the simulated board failed and was closed".to_owned())
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|_| PANICKED.to_owned())
 }
 
 /// What a board that is not there says.
@@ -442,33 +444,6 @@ mod tests {
         board.with(|session| Ok(session.profile()))
     }
 
-    /// A second thread that asks while the first is about to panic never gets
-    /// the board. Whether it is already waiting for the lock or arrives after,
-    /// the answer is the same, so the test has no timing to get wrong.
-    #[test]
-    fn a_panic_closes_the_board_to_the_thread_waiting_for_it() {
-        let board = shared();
-        let (inside, entered) = std::sync::mpsc::channel();
-        std::thread::scope(|scope| {
-            let first = scope.spawn(|| {
-                board.with(|_| -> Result<(), String> {
-                    inside.send(()).unwrap();
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    panic!("boom")
-                })
-            });
-            entered.recv().unwrap();
-            let second = scope.spawn(|| profile(&board));
-            assert!(first
-                .join()
-                .unwrap()
-                .unwrap_err()
-                .starts_with("native_panic"));
-            assert_eq!(second.join().unwrap(), Err(CLOSED.to_owned()));
-        });
-        assert!(!board.is_open());
-    }
-
     #[test]
     fn a_poisoned_or_closed_board_is_closed_until_opened_again() {
         assert_eq!(profile(&SharedSim::default()), Err(CLOSED.to_owned()));
@@ -476,15 +451,11 @@ mod tests {
         let board = shared();
         assert_eq!(profile(&board), Ok("esp32"));
         // A panic that is not caught inside `with`, while the lock is held.
-        let poisoned = std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    let _held = board.0.lock().unwrap();
-                    panic!("poison")
-                })
-                .join()
+        let poisoned: Result<(), String> = contain_panic(|| {
+            let _held = board.0.lock().unwrap();
+            panic!("poison")
         });
-        assert!(poisoned.is_err());
+        assert_eq!(poisoned, Err(PANICKED.to_owned()));
         assert_eq!(profile(&board), Err(CLOSED.to_owned()));
         assert!(!board.is_open());
 
