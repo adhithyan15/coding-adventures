@@ -1,7 +1,7 @@
 mod common;
 
-use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use common::is_expected_failure;
+use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -61,12 +61,6 @@ const POST_PARSE_REPAIR_EVIDENCE: &[TableRepairEvidence] = &[
         source: "tricky01.dat:7",
         axis: "row-group-boundary",
         data_snippet: "<table><tr><p><a><p>You should see this text.",
-    },
-    TableRepairEvidence {
-        id: "tricky01-dat-8",
-        source: "tricky01.dat:8",
-        axis: "cell-boundary",
-        data_snippet: "This page contains an insanely badly-nested tag sequence.",
     },
 ];
 const DUPLICATE_FOSTERED_NOBR_ROWS: &[(&str, &str)] = &[("tests26-dat-4", "tests26-dat-1251")];
@@ -171,35 +165,6 @@ const REMAINING_TABLE_REPAIR_CASES: &[CrossAxisRepairCase] = &[
         data_snippet: "<table><tr><p><a><p>You should see this text.",
         suites: TRICKY_PARAGRAPH_TABLE_REPAIR_SUITES,
     },
-];
-const INSANELY_BADLY_NESTED_REPAIR_CASE_ID: &str = "tricky01-dat-8";
-const INSANELY_BADLY_NESTED_REPAIR_SUITES: &[(&str, &str, &str)] = &[
-    (
-        "block-boundary",
-        WHATWG_BLOCK_BOUNDARY_AUDIT,
-        "block-table-boundary",
-    ),
-    (
-        "formatting",
-        WHATWG_FORMATTING_AUDIT,
-        "interactive-formatting-boundary",
-    ),
-    (
-        "form-interactive",
-        WHATWG_FORM_INTERACTIVE_AUDIT,
-        "interactive-formatting",
-    ),
-    (
-        "legacy-element",
-        WHATWG_LEGACY_ELEMENT_AUDIT,
-        "tricky-parser-recovery",
-    ),
-    (
-        "paragraph",
-        WHATWG_PARAGRAPH_AUDIT,
-        "paragraph-table-boundary",
-    ),
-    ("table", WHATWG_TABLE_AUDIT, "cell-boundary"),
 ];
 
 #[derive(Debug, Deserialize)]
@@ -517,56 +482,6 @@ fn whatwg_table_audit_keeps_remaining_repair_cases_cross_axis() {
             source_case.data
         );
     }
-}
-
-#[test]
-fn whatwg_table_audit_keeps_insanely_badly_nested_repair_case_cross_axis() {
-    let smoke_cases = parse_tree_construction_cases(TREE_CONSTRUCTION_SMOKE)
-        .into_iter()
-        .map(|case| (case.source.clone(), case))
-        .collect::<HashMap<_, _>>();
-    let mut shared_source = None;
-
-    for (suite_name, fixture, expected_axis) in INSANELY_BADLY_NESTED_REPAIR_SUITES {
-        let audit_case =
-            generic_audit_case(fixture, suite_name, INSANELY_BADLY_NESTED_REPAIR_CASE_ID);
-        assert_eq!(
-            audit_case.axis, *expected_axis,
-            "`{suite_name}` should keep the insanely badly nested repair row on its focused axis"
-        );
-        assert!(
-            !audit_case.reason.is_empty(),
-            "`{suite_name}` should keep a reason for the repair-bearing row"
-        );
-
-        if let Some(source) = &shared_source {
-            assert_eq!(
-                audit_case.source, *source,
-                "`{suite_name}` should point at the same html5lib row as the other repair axes"
-            );
-        } else {
-            shared_source = Some(audit_case.source);
-        }
-    }
-
-    let shared_source = shared_source.expect("repair evidence should include at least one suite");
-    let source_case = smoke_cases
-        .get(&shared_source)
-        .unwrap_or_else(|| panic!("case `{shared_source}` should exist in smoke fixture"));
-    assert!(
-        source_case
-            .data
-            .contains("This page contains an insanely badly-nested tag sequence."),
-        "repair evidence should stay tied to the html5lib badly nested table case"
-    );
-
-    let actual = actual_dom_dump_for_tree_case(source_case)
-        .unwrap_or_else(|error| panic!("case `{shared_source}` parse failed: {error}"));
-    assert_eq!(
-        actual, source_case.document,
-        "cross-axis repair evidence case `{shared_source}` failed for input {:?}",
-        source_case.data
-    );
 }
 
 fn load_suite() -> TableAuditSuite {

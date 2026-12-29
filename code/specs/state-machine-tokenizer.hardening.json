@@ -3,7 +3,7 @@
   "package": "rust/state-machine-tokenizer",
   "kinds": ["decoder"],
   "limits_type": "TokenizerLimits",
-  "limits_note": "max_input_bytes 64 MiB, the body limit of http1-client, so whatever the client accepts as UTF-8 is accepted; a body that grows when transcoded to UTF-8 can exceed it and the caller must then raise the limit. max_diagnostics 4096, far more than is read by anyone and about 1 MiB when full; uncapped diagnostics cost 142 to 287 heap bytes per input byte. The limits bound heap, they do not make it small: queued tokens cost up to about 350 bytes per input byte, so a caller of untrusted input drains as it goes or lowers max_input_bytes. No output, nesting or step budget: a start tag's attributes are bounded by the input limit only.",
+  "limits_note": "max_input_bytes 64 MiB, the body limit of http1-client, so whatever the client accepts as UTF-8 is accepted; once a chunk is refused every later one is too, until reset; a body that grows when transcoded to UTF-8 can exceed it and the caller must then raise the limit. max_diagnostics 4096, far more than is read by anyone and about 1 MiB when full; uncapped diagnostics cost 142 to 287 heap bytes per input byte. The limits bound heap, they do not make it small: queued tokens cost up to about 350 bytes per input byte, so a caller of untrusted input drains as it goes or lowers max_input_bytes. No output, nesting or step budget: a start tag's attributes are bounded by the input limit only.",
   "api_shape": "streaming",
   "aggregate_budget": "caller",
   "cwe": [

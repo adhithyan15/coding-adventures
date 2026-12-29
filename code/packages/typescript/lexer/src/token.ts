@@ -124,3 +124,6 @@ export const TOKEN_PRECEDED_BY_NEWLINE = 1;
  * keyword-vs-identifier decision to the language-specific parser.
  */
 export const TOKEN_CONTEXT_KEYWORD = 2;
+
+/** Trivia was consumed between this token and the previous emitted token (F11). */
+export const TOKEN_PRECEDED_BY_SPACE = 4;

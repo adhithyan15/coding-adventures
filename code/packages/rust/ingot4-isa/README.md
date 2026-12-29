@@ -156,6 +156,16 @@ The model is **Rust, not Warrant**. VER18 section 9.2 **proposes** two ids for t
   the oracles vote on.** `TEST = 1`, undefined bytes, the halted hold, wrap at `W < 12`, target
   truncation, the clock count and the fetch addresses rest on PF46 plus the netlist check, not on
   the oracles.
+  **Independent evidence (assurance slice A7 part 1, #22230), also `tested`:** `ingot4-isa-conformance`
+  checks the model, both oracles and the netlist against expected values worked out by hand from
+  the PF46 text (conformance vectors under `code/specs/data/ingot4/isa-vectors/` and spec-derived
+  property sweeps). Votes on the 183 vectors: model 183, `intel4004-simulator` 125,
+  `intel4004-gatelevel` 125, netlist (`TopCpu`) 181; the netlist is excluded only from the two
+  `sp = 3` vectors (unreachable from reset), the 4004 oracles from TEST = 1, halted starts, bytes
+  they implement or reject (or implement unobservably), and the W = 8 vectors they pass only through the PF46d 10.1 mask.
+  The property sweeps grade the model and both oracles inside their domain; the netlist is
+  graded on the halted hold, clock counts, fetch addresses and whole-program traces. It is more
+  tests, not a proof.
 
 The catalogue (`code/assumptions/`) is not edited here: the owner signs ids.
 

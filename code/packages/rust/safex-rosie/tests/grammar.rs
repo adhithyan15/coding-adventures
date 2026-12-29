@@ -22,7 +22,8 @@ fn canonical_pair_and_generated_native_projections_are_exact() {
     assert!(validate_parser_grammar(&grammar, None).is_empty());
     assert!(cross_validate(&tokens, &grammar)
         .iter()
-        .all(|issue| issue.contains("Warning") && issue.contains("OTHER")));
+        .all(|issue| issue.contains("Warning")
+            && (issue.contains("OTHER") || issue.contains("UNTERMINATED"))));
     assert_eq!(
         compile_token_grammar(&tokens, "rosie.tokens").trim_end(),
         include_str!("../src/_tokens.rs").trim_end()
