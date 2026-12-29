@@ -55,8 +55,9 @@ use erl_nif_bridge::{
     ERL_NIF_TERM,
 };
 
+use board_vm_virtual::VirtualBoard;
 use serial::SerialResource;
-use sim::{SimBoard, SimResource};
+use sim::SimResource;
 use terms::*;
 
 /// The resource type for virtual boards, opened once in `load`.
@@ -112,6 +113,8 @@ nif!(nif_sim_new, 1, sim_new);
 nif!(nif_sim_exchange, 2, sim_exchange);
 nif!(nif_sim_poll, 2, sim_poll);
 nif!(nif_sim_set_input, 3, sim_set_input);
+nif!(nif_sim_hung, 1, sim_hung);
+nif!(nif_sim_restart, 1, sim_restart);
 nif!(nif_serial_open, 2, serial_open);
 nif!(nif_serial_clear_input, 1, serial_clear_input);
 nif!(nif_serial_write, 3, serial_write);
@@ -143,7 +146,7 @@ unsafe fn sim_arg<'a>(env: ErlNifEnv, term: ERL_NIF_TERM) -> TermResult<&'a SimR
 unsafe fn with_board(
     env: ErlNifEnv,
     resource: &SimResource,
-    f: impl FnOnce(&mut SimBoard) -> ERL_NIF_TERM,
+    f: impl FnOnce(&mut VirtualBoard) -> ERL_NIF_TERM,
 ) -> ERL_NIF_TERM {
     match resource.lock() {
         Ok(mut board) => f(&mut board),
@@ -152,21 +155,26 @@ unsafe fn with_board(
 }
 
 unsafe fn sim_new(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
-    let (budget, max_events, nonce) = sim::read_options(env, argv[0])?;
+    let board = match sim::build(env, argv[0])? {
+        Ok(board) => board,
+        Err(reason) => return Ok(error(env, reason)),
+    };
     let rtype = sim_type();
     if rtype.is_null() {
         return Ok(error(env, make_atom(env, "not_loaded")));
     }
-    let board: SimResource = Mutex::new(SimBoard::new(budget, max_events, nonce));
+    let board: SimResource = Mutex::new(board);
     Ok(ok(env, wrap_resource(env, rtype, board)))
 }
 
 unsafe fn sim_exchange(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
     let resource = sim_arg(env, argv[0])?;
     let bytes = get_binary(env, argv[1], sim::exchange_limit())?;
-    Ok(with_board(env, resource, |board| match board.exchange(bytes) {
-        Ok(outcome) => ok(env, sim::outcome_term(env, &outcome)),
-        Err(reason) => error(env, make_atom(env, reason)),
+    Ok(with_board(env, resource, |board| {
+        match board.exchange(bytes) {
+            Ok(outcome) => ok(env, sim::outcome_term(env, &outcome)),
+            Err(reason) => error(env, sim::refusal(env, reason, 0)),
+        }
     }))
 }
 
@@ -174,16 +182,10 @@ unsafe fn sim_poll(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_
     let resource = sim_arg(env, argv[0])?;
     let budget = get_u32(env, argv[1])?;
     Ok(with_board(env, resource, |board| {
-        if budget > sim::poll_budget_cap(board) {
-            return error(
-                env,
-                make_tuple(
-                    env,
-                    &[make_atom(env, "instruction_budget"), make_int(env, budget as i64)],
-                ),
-            );
+        match sim::poll(env, board, budget) {
+            Ok(slice) => ok(env, slice),
+            Err(reason) => error(env, sim::refusal(env, reason, budget)),
         }
-        ok(env, sim::poll(env, board, budget))
     }))
 }
 
@@ -194,13 +196,28 @@ unsafe fn sim_set_input(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL
     Ok(with_board(env, resource, |board| {
         match board.set_input(pin, high) {
             Ok(()) => make_atom(env, "ok"),
-            Err(_) => error(env, make_atom(env, "too_many_inputs")),
+            Err(reason) => error(env, sim::set_input_error(env, reason)),
         }
     }))
 }
 
-/// A deliberate panic, exported so the tests can prove the safety net holds:
-/// calling it must return `{:error, :native_panic}` and leave the BEAM up.
+/// Has a stuck bus hung the board? It then answers nothing until restarted.
+unsafe fn sim_hung(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    let resource = sim_arg(env, argv[0])?;
+    Ok(with_board(env, resource, |board| {
+        ok(env, make_bool(env, board.is_hung()))
+    }))
+}
+
+/// The board's reset button: see `VirtualBoard::restart`.
+unsafe fn sim_restart(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    let resource = sim_arg(env, argv[0])?;
+    Ok(with_board(env, resource, |board| {
+        board.restart();
+        make_atom(env, "ok")
+    }))
+}
+
 unsafe fn panic_probe(_env: ErlNifEnv, _argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
     panic!("panic_probe: a deliberate panic to test catch_unwind")
 }
@@ -297,7 +314,7 @@ macro_rules! func {
 
 /// `ErlNifFunc` holds raw pointers, so a static array of them needs a
 /// wrapper that promises it is never mutated.
-struct Funcs([ErlNifFunc; 18]);
+struct Funcs([ErlNifFunc; 20]);
 unsafe impl Sync for Funcs {}
 
 static FUNCS: Funcs = Funcs([
@@ -313,10 +330,12 @@ static FUNCS: Funcs = Funcs([
     // security review round 2), past the ~1 ms normal-scheduler guideline.
     func!("decode_response", 1, nif_decode_response, DIRTY),
     func!("encode_frame", 4, nif_encode_frame, 0),
-    func!("sim_new", 1, nif_sim_new, 0),
+    func!("sim_new", 1, nif_sim_new, DIRTY),
     func!("sim_exchange", 2, nif_sim_exchange, DIRTY),
     func!("sim_poll", 2, nif_sim_poll, DIRTY),
     func!("sim_set_input", 3, nif_sim_set_input, DIRTY),
+    func!("sim_hung", 1, nif_sim_hung, DIRTY),
+    func!("sim_restart", 1, nif_sim_restart, DIRTY),
     // Dirty I/O: each blocks in a system call, or waits for one that does.
     func!("serial_open", 2, nif_serial_open, DIRTY_IO),
     func!("serial_clear_input", 1, nif_serial_clear_input, DIRTY_IO),
@@ -335,7 +354,7 @@ static ENTRY: EntryHolder = EntryHolder(ErlNifEntry {
     major: ERL_NIF_MAJOR_VERSION,
     minor: ERL_NIF_MINOR_VERSION,
     name: c"Elixir.CodingAdventures.BoardVm.Native".as_ptr(),
-    num_of_funcs: 18,
+    num_of_funcs: 20,
     funcs: FUNCS.0.as_ptr(),
     load: Some(load),
     reload: None,

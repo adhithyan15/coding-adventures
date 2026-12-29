@@ -55,15 +55,15 @@ defmodule CodingAdventures.BoardVm.SimTest do
       sim = Sim.new(board_nonce: 0xABCD)
 
       {{:ok, ack}, _, s} = talk(sim, Session.new(), {:hello, "t", 7}, :hello_ack)
-      assert ack.board_name == "beam-sim"
-      assert ack.runtime_name == "board-vm-device"
+      assert ack.board_name == "esp32-devkit-v1"
+      assert ack.runtime_name == "board-vm-esp32"
       assert ack.host_nonce == 7
       assert ack.board_nonce == 0xABCD
       assert ack.max_frame_payload == 256
 
       {{:ok, caps}, _, _} = talk(sim, s, :caps_query, :caps_report)
       assert caps.max_stack_values == 32
-      assert caps.max_program_bytes == 4096
+      assert caps.max_program_bytes == 8192
       callable = for c <- caps.capabilities, c.bytecode_callable, do: c.id
       assert Enum.sort(callable) == [0x01, 0x02, 0x03, 0x04, 0x10, 0x11]
     end
@@ -137,14 +137,16 @@ defmodule CodingAdventures.BoardVm.SimTest do
 
     test "a background run that faults reports the fault at the next poll" do
       # Admitted (the stack depth agrees on every path) but adds a boolean
-      # to a number: a fault only running finds. The one-instruction first
-      # slice leaves the fault for poll/2.
-      {:ok, module} = Asm.assemble([{:push_u8, 1}, :push_true, :add_u32, :halt], max_stack: 2)
+      # to a number: a fault only running finds. The first slice stops at
+      # the loop's jump back, which leaves the fault for poll/2.
+      {:ok, module} =
+        Asm.assemble(after_one_lap([{:push_u8, 1}, :push_true, :add_u32, :halt]), max_stack: 2)
+
       sim = Sim.new()
       s = upload(sim, module)
       {{:ok, %{status: :running}}, _, _} = talk(sim, s, {:run, 1, 0x05, 1, 0}, :run_report)
       # The runtime's own fault kind and the offset of the ADD.
-      assert poll_until_done(sim) == {:error, {:runtime, :type_mismatch, 3}}
+      assert poll_until_done(sim) == {:error, {:runtime, :type_mismatch, 13}}
     end
 
     test "a program whose stack depth differs between paths is refused before it runs" do
@@ -180,18 +182,17 @@ defmodule CodingAdventures.BoardVm.SimTest do
 
     test "foreground and background runs agree on returns and fault offsets" do
       for {items, expected} <- @agree do
-        {:ok, module} = Asm.assemble(items, max_stack: 32, const_pool: "ab", flags: 0x01)
+        {:ok, module} =
+          Asm.assemble(after_one_lap(items), max_stack: 32, const_pool: "ab", flags: 0x01)
+
         fore = BoardVm.simulate(module, budget: 1_000)
 
         sim = Sim.new()
         s = upload(sim, module)
-        # A one-instruction first slice, so every longer program's result
-        # comes through poll (a lone HALT is done within it).
-        back =
-          case talk(sim, s, {:run, 1, 0x05, 1, 0}, :run_report) do
-            {{:ok, %{status: :running}}, _, _} -> poll_until_done(sim)
-            {{:ok, %{status: st, returns: r}}, _, _} -> {:ok, %{status: st, returns: r}}
-          end
+        # The first slice stops at the loop's jump back, so every program's
+        # result comes through poll.
+        {{:ok, %{status: :running}}, _, _} = talk(sim, s, {:run, 1, 0x05, 1, 0}, :run_report)
+        back = poll_until_done(sim)
 
         case expected do
           {:returns, returns} ->
@@ -213,25 +214,33 @@ defmodule CodingAdventures.BoardVm.SimTest do
       assert {:ok, %{report: :idle}} = Sim.poll(sim, 10)
     end
 
-    test "inputs: a pin reads what the host set, and a pulled-up pin reads high" do
-      read = fn mode ->
-        {:ok, module} =
-          Asm.assemble(
-            [{:push_u8, 4}, {:push_u8, mode}, {:call_u8, 0x01}, {:call_u8, 0x03}, :return_top],
-            max_stack: 2
-          )
+    test "inputs: a pin reads what the host set, and a pull holds it otherwise" do
+      read = fn mode -> read_pin_4(mode) end
 
-        module
-      end
-
-      # Mode 0 input, mode 2 input with pull-up.
-      assert BoardVm.simulate(read.(0)).returns == [bool: false]
+      # Mode 0 input, 2 pull-up, 3 pull-down.
       assert BoardVm.simulate(read.(2)).returns == [bool: true]
+      assert BoardVm.simulate(read.(3)).returns == [bool: false]
       assert BoardVm.simulate(read.(0), inputs: %{4 => true}).returns == [bool: true]
+      assert BoardVm.simulate(read.(0), inputs: %{4 => false}).returns == [bool: false]
       assert BoardVm.simulate(read.(2), inputs: %{4 => false}).returns == [bool: false]
 
       assert BoardVm.simulate(read.(0), inputs: %{4 => true}).events |> Enum.at(1) ==
                {:gpio_read, 4, true}
+    end
+
+    test "an input nothing drives and nothing pulls reads as noise" do
+      sim = Sim.new()
+      s = upload(sim, read_pin_4(0))
+
+      levels =
+        for _ <- 1..64 do
+          {{:ok, %{returns: [bool: level]}}, _, _} =
+            talk(sim, s, {:run, 1, 0x01, 100, 0}, :run_report)
+
+          level
+        end
+
+      assert Enum.sort(Enum.uniq(levels)) == [false, true]
     end
   end
 
@@ -314,10 +323,11 @@ defmodule CodingAdventures.BoardVm.SimTest do
       assert last_ok.pending <= 1_048_576
     end
 
-    test "inputs are bounded" do
+    test "inputs are bounded by the fake hardware's pins" do
       sim = Sim.new()
-      for pin <- 0..4095, do: :ok = Sim.set_input(sim, pin, true)
-      assert Sim.set_input(sim, 4096, true) == {:error, :too_many_inputs}
+      for pin <- 0..47, do: :ok = Sim.set_input(sim, pin, true)
+      assert Sim.set_input(sim, 48, true) == {:error, :no_such_pin}
+      assert Sim.set_input(sim, 0xFFFF, true) == {:error, :no_such_pin}
       # Changing a pin already set is always allowed.
       assert Sim.set_input(sim, 7, false) == :ok
     end
@@ -359,11 +369,13 @@ defmodule CodingAdventures.BoardVm.SimTest do
     test "the budget limits a run" do
       run = BoardVm.simulate(Workloads.toggle(), budget: 100)
       assert run.status == :budget_exceeded
-      assert run.executed == 100
+      # The budget is looked at when the loop jumps back, not at every
+      # instruction, as on a board.
+      assert run.executed == 104
     end
 
     test "Sim.run reports what the board refused, and a zero budget runs nothing" do
-      {:ok, big} = Asm.assemble(List.duplicate(:nop, 5_000) ++ [:halt], max_stack: 1)
+      {:ok, big} = Asm.assemble(List.duplicate(:nop, 9_000) ++ [:halt], max_stack: 1)
       assert {:error, {:board, %{message: "payload too large"}}} = Sim.run(big)
 
       assert {:ok, %{status: :budget_exceeded, instructions_executed: 0}} =
@@ -377,15 +389,15 @@ defmodule CodingAdventures.BoardVm.SimTest do
       error = assert_raise ArgumentError, fn -> BoardVm.simulate(big) end
       assert byte_size(Exception.message(error)) < 200
 
-      inputs = Map.new(0..4_096, &{&1, true})
+      inputs = Map.new(0..48, &{&1, true})
 
-      assert_raise ArgumentError, ~r/too_many_inputs/, fn ->
+      assert_raise ArgumentError, ~r/input 48: :no_such_pin/, fn ->
         BoardVm.simulate(Workloads.pulse(), inputs: inputs)
       end
 
-      # Past the virtual board's 4,096 program bytes: the board refuses it
+      # Past the virtual board's 8,192 program bytes: the board refuses it
       # (PROGRAM_BEGIN), which simulate reports as an ArgumentError.
-      {:ok, long} = Asm.assemble(List.duplicate(:nop, 5_000) ++ [:halt], max_stack: 1)
+      {:ok, long} = Asm.assemble(List.duplicate(:nop, 9_000) ++ [:halt], max_stack: 1)
       assert_raise ArgumentError, ~r/would load/, fn -> BoardVm.simulate(long) end
 
       # Option shapes: ArgumentError, not FunctionClauseError or a protocol error.
@@ -406,7 +418,7 @@ defmodule CodingAdventures.BoardVm.SimTest do
 
     test "modules the board would not load raise" do
       assert_raise ArgumentError, ~r/would load/, fn -> BoardVm.simulate("nope") end
-      too_big = <<"BVM1", 1, 0, 1, 0, 0x81, 0x20>> <> :binary.copy(<<1>>, 4097) <> <<0>>
+      too_big = <<"BVM1", 1, 0, 1, 0, 0x81, 0x40>> <> :binary.copy(<<1>>, 8193) <> <<0>>
       assert_raise ArgumentError, ~r/would load/, fn -> BoardVm.simulate(too_big) end
       {:ok, bad} = Asm.assemble([:halt], max_stack: 1)
       # A stack bound the board cannot give.
@@ -440,6 +452,25 @@ defmodule CodingAdventures.BoardVm.SimTest do
                  {5, 0, 9}
                ]
     end
+  end
+
+  # `items` behind a loop that goes round once: a background run's first
+  # slice stops at the jump back, so what `items` do is left for poll/2. The
+  # loop is ten bytes of code.
+  defp after_one_lap(items) do
+    [{:push_u8, 2}, {:label, :lap}, {:push_u8, 1}, :sub_u32, :dup, :nez_u32] ++
+      [{:jump_if_true, :lap}, :drop] ++ items
+  end
+
+  # Read pin 4, opened with GPIO `mode`, and return the level.
+  defp read_pin_4(mode) do
+    {:ok, module} =
+      Asm.assemble(
+        [{:push_u8, 4}, {:push_u8, mode}, {:call_u8, 0x01}, {:call_u8, 0x03}, :return_top],
+        max_stack: 2
+      )
+
+    module
   end
 
   defp split(bytes), do: :binary.split(bytes, <<0>>, [:global, :trim_all])

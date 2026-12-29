@@ -50,7 +50,9 @@ defmodule CodingAdventures.BoardVm do
     `:faulted`, else `nil`.
 
   Options: `:budget` (default 1,000,000 instructions) and `:inputs`
-  (`%{pin => high?}`, the levels a `gpio_read` sees; default low).
+  (`%{pin => high?}`, the levels a `gpio_read` sees). The board is the
+  default `:esp32` profile; a pin nobody holds reads as its pull says, and
+  as noise with no pull.
 
       iex> run = CodingAdventures.BoardVm.simulate(CodingAdventures.BoardVm.Workloads.pulse())
       iex> Enum.take(run.events, 3)

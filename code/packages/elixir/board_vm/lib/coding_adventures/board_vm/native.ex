@@ -93,6 +93,12 @@ defmodule CodingAdventures.BoardVm.Native do
   @doc "Set the level a virtual board's `gpio_read` reports for a pin."
   def sim_set_input(_sim, _pin, _high), do: :erlang.nif_error(:not_loaded)
 
+  @doc "Has a virtual board hung on a stuck bus?"
+  def sim_hung(_sim), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Press a virtual board's reset button."
+  def sim_restart(_sim), do: :erlang.nif_error(:not_loaded)
+
   @doc """
   Open a serial port: 8N1, no flow control, DTR asserted. Dirty I/O, like
   every `serial_*` function. Programs use `Transport.Serial`, not these.

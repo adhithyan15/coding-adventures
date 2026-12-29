@@ -84,9 +84,9 @@ board process crashes. Its supervisor then reconnects and handshakes again,
 the way an OTP developer expects. The failure policy is described below.
 
 The same calls work against the virtual board, which is how the tests run.
-The virtual board is the Rust firmware's own dispatcher (`board-vm-device`)
-and interpreter (`board-vm-runtime`) on a HAL that records pin activity
-instead of touching pins:
+The virtual board is the Rust crate `board-vm-virtual`: the firmware's own
+dispatcher, interpreter and HAL adapter over fake peripherals, which records
+what a program did to the pins:
 
 <!-- readme-test -->
 ```elixir
@@ -98,6 +98,43 @@ alias CodingAdventures.BoardVm.Transport.Fake
 
 {:ok, %{status: :halted, returns: [u32: 991_168_396]}} = Board.load_and_run(board, Workloads.mix())
 ```
+
+## Which virtual board, and faults
+
+`Sim.new/1` is the `:esp32` profile unless told otherwise. `:uno_r4_wifi`,
+`:pico` and `:pico_w` are the others, and `:scenario` describes one as text,
+with parts wired to it and faults to inject:
+
+<!-- readme-test -->
+```elixir
+alias CodingAdventures.BoardVm.Sim
+
+sim =
+  Sim.new(scenario: """
+  board uno-r4-wifi
+  i2c 0 0x76 bme280
+  fault i2c 0 0x76 stuck
+  """)
+
+# The bus sticks when a program first uses it, and the board hangs: no reply,
+# Sim.hung?/1 true, until Sim.restart/1.
+false = Sim.hung?(sim)
+
+# What no program on the board could reach is refused when it is loaded.
+message =
+  try do
+    Sim.new(scenario: "board esp32\ni2c 0 0x76 bme280")
+  rescue
+    error in ArgumentError -> error.message
+  end
+
+"scenario line 2: " <> _ = message
+```
+
+Only `:uno_r4_wifi` mirrors a firmware, limits included: GPIO output on D13
+only, the header I²C bus, and no answer to `CAPS_QUERY` (so a `Board` cannot
+start on it yet). The others are **unqualified**: GPIO and time only, and
+nothing run on them is evidence about a board.
 
 ## A board on a USB cable
 
@@ -335,7 +372,7 @@ limit without knowing the payload layout.
 
 ### The NIF's three promises
 
-`CodingAdventures.BoardVm.Native` has 18 functions. Each one keeps these:
+`CodingAdventures.BoardVm.Native` has 20 functions. Each one keeps these:
 
 1. **Bad input is an `ArgumentError`, never a crash.** Every argument is
    type- and range-checked before Rust sees it, and every input is bounded:
@@ -375,16 +412,16 @@ through a tunnel you trust.
 These are the places where going native forced a design change that shows
 from Elixir:
 
-1. **The virtual board is `board-vm-device`, not `board-vm-loopback`.** The
+1. **The virtual board is `board-vm-virtual`, not `board-vm-loopback`.** The
    loopback's RUN_REPORT always says `return_count: 0`, and it keeps only
-   128 events per exchange. The device is what boards ship.
+   128 events per exchange. The virtual board runs what boards ship.
 2. **`ping/1` has no nonce.** The shared Rust host builds only the empty
    PING, and this SDK sends only frames Rust builds. The request id already
    ties the PONG to the PING. Passing `nonce:` is `{:error,
    {:unknown_option, :nonce}}`.
-3. **The virtual board's limits are fixed at compile time:** 4,096 program
-   bytes, 32 stack values, 8 handles, GPIO and time only. `board-vm-device`
-   takes them as const generics.
+3. **The virtual board's sizes are its profile's.** `:esp32` holds 8,192
+   program bytes, 32 stack values and 16 handles; its reply buffer is 256
+   bytes, so one upload chunk carries at most 248 bytes of module.
 4. **Reply admission stays in Elixir.** Rust has the admission rules only
    inside `board-vm-client`'s blocking exchange, which owns the transport.
    A `Board` owns its transport, so it applies the rules itself, to fields
@@ -412,9 +449,9 @@ from Elixir:
 13. **A RUN above the virtual board's budget cap is refused without a
     reply**, as the device's admission does. The exchange result lists it
     under `refused`.
-14. **Pull-up pins read high on the virtual board** unless an input sets
-    them. With that change, the BVM20 workloads reproduce the Rust VM
-    traces exactly.
+14. **A pin nobody holds reads as its pull says**, and as noise with no
+    pull. With that, the BVM20 workloads reproduce the Rust VM traces
+    exactly.
 
 Two findings about the Rust side came out of the property tests:
 
@@ -446,7 +483,7 @@ Two findings about the Rust side came out of the property tests:
                        └─ Transport.Fake (virtual board + fault plan, for tests)
                                 │
                                 ▼
-  Sim: a virtual board. NIF → board-vm-device + board-vm-runtime, recording HAL
+  Sim: a virtual board. NIF → board-vm-virtual (firmware code over fakes)
 ```
 
 ## From Erlang
@@ -498,17 +535,16 @@ cp target/release/libboard_vm_native.dylib ../../priv/board_vm_native.so   # .so
 cd ../.. && mix deps.get && mix test --cover
 ```
 
-`BUILD` and `BUILD_windows` do the same. The suite has 335 tests and 7
+`BUILD` and `BUILD_windows` do the same. The suite has 352 tests and 7
 doctests. It needs `python3` on Unix, to make a pseudo-terminal.
 
 - **Coverage.** The Elixir library is at 97.4% of its lines. `Native` is
   left out because its function bodies are stubs that the NIF replaces when
   the module loads, so no test can run them. To cover the Rust behind it,
   the NIF crate is built with `-C instrument-coverage` and the same suite
-  runs against it. The crate's own lines (1,386, in `src/`) are 94.7%
-  covered. What is missed is mostly exhaustive error-mapping arms that no
-  entry point can reach: errors from encoders given buffers that are always
-  large enough, and the load-failure path.
+  runs against it. It was last measured
+  before `sim.rs` became a wrapper over `board-vm-virtual`, which has its own
+  tests in Rust.
 - **Shared corpus.** All of BVM09 runs through Rust: 59 wire vectors from
   `frames.tsv` through `decode_response` and `encode_frame`, 10 reply
   admission rows, and the PING session's nine endpoint rows against the
@@ -557,8 +593,11 @@ panic probes are NIF functions of their own.
 
 - **Serial is tested without hardware.** The package tests use a scripted
   port and a pseudo-terminal, never a device.
-- **The virtual board is fixed in size and offers GPIO and time only.**
-  Its limits are const generics in `board-vm-device`.
+- **The default virtual board is unqualified.** `:esp32` offers GPIO and
+  time only and mirrors no firmware. It stays the default until the Uno R4
+  WiFi firmware answers `CAPS_QUERY` or `Board` stops sending it.
+- **A background run advances only on `Sim.poll/2`,** also behind the fake
+  link, where a board's loop would advance it on its own.
 - **No TCP board server in Rust yet.** BVMS-63c is spec-only. This package
   tests `Transport.Tcp` against its own loopback virtual board instead.
 - **Network capabilities are not in the DSL.** `0x3A`–`0x50` have stack
@@ -569,6 +608,6 @@ panic probes are NIF functions of their own.
 It is a sibling of the Rust, TypeScript, Ruby, Java and C# Board VM packages,
 and shares their fixtures. Its native extension depends on
 `../../rust/erl-nif-bridge` and the Board VM crates in `../../rust`
-(`board-vm-asm`, `-device`, `-host`, `-ir`, `-language-core`, `-protocol`,
-`-runtime`). It adds no Hex dependency; its only test dependency is
+(`board-vm-asm`, `-host`, `-ir`, `-language-core`, `-protocol`, `-runtime`,
+`-serial`, `-virtual`). It adds no Hex dependency; its only test dependency is
 `../test_bootstrap`.

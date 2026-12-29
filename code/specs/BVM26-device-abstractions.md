@@ -1516,6 +1516,22 @@ same number (passed through, or asserted equal). And if BT recovers by
 resetting the board rather than failing the call, the constant needs a second
 shape: a program sees those two differently.
 
+**As built (F2d).** The Elixir NIF holds `board-vm-virtual`; its own recording
+HAL is gone.
+
+- `Sim.new` takes `:profile` or `:scenario`, using the crate's `Profile` and
+  `VirtualBoard::from_scenario`; there is no second list of names and no
+  second parser. `Sim.hung?/1` and `Sim.restart/1` expose the stuck-bus hang
+  and the reset button.
+- A background run advances only on `Sim.poll/2`, unlike `sim://`, which gives
+  it slices on its own: the BEAM host owns the clock of a board it holds.
+  `Transport.Fake` does not tick either.
+- Changed meanings in the Elixir tests: a floating input reads as noise; a
+  run that ends releases open pins; the board is the ESP32's in name and size.
+- **The 249-byte row** is about one upload chunk: its echo does not fit the
+  256-byte reply. A longer module sent in chunks that fit is accepted up to
+  the profile's program size, as the Elixir SDK sends it.
+
 ### One timebase
 
 The virtual board takes the same injected clock as the host scheduler: a host

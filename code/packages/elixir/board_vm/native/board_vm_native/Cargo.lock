@@ -75,6 +75,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-fake-peripherals"
+version = "0.1.0"
+
+[[package]]
 name = "board-vm-host"
 version = "0.1.0"
 dependencies = [
@@ -104,12 +108,14 @@ version = "0.1.0"
 dependencies = [
  "board-vm-asm",
  "board-vm-device",
+ "board-vm-fake-peripherals",
  "board-vm-host",
  "board-vm-ir",
  "board-vm-language-core",
  "board-vm-protocol",
  "board-vm-runtime",
  "board-vm-serial",
+ "board-vm-virtual",
  "erl-nif-bridge",
  "libc",
  "serialport",
@@ -171,6 +177,20 @@ dependencies = [
  "board-vm-device",
  "board-vm-ir",
  "board-vm-runtime",
+]
+
+[[package]]
+name = "board-vm-virtual"
+version = "0.1.0"
+dependencies = [
+ "board-vm-device",
+ "board-vm-esp32",
+ "board-vm-fake-peripherals",
+ "board-vm-ir",
+ "board-vm-pico",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-uno-r4",
 ]
 
 [[package]]
