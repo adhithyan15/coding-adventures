@@ -1097,3 +1097,56 @@ def test_replay_artifact_parses_outer_envelope_once():
     assert replayed.residuals_c == (0.0, 0.0, 0.0)
     assert replayed.temperatures_c == (19.5, 19.5, 19.5)
     assert outer_reads == 1
+
+
+def test_replay_artifact_reuses_validated_step_256_document():
+    document = _owned_envelope()
+    for step, bias in ((128, -0.25), (256, 0.5)):
+        slot = document["checkpoints"][step // 128]
+        checkpoint = slot["checkpoint"]
+        checkpoint["layers"][1]["biases"][0] = bias
+        slot["sha256"] = _independent_checkpoint_digest(checkpoint)
+    data, digest = _owned_envelope_wire(document)
+    reads = []
+    read_artifact_code = read_artifact.__code__
+
+    def profile(frame, event, arg):
+        if event == "call" and frame.f_code is read_artifact_code:
+            reads.append(frame.f_locals.get("data") is data)
+
+    previous_profile = sys.getprofile()
+    try:
+        sys.setprofile(profile)
+        replayed = replay_artifact(data, expected_sha256=digest)
+    finally:
+        sys.setprofile(previous_profile)
+
+    assert replayed.keys == tuple(
+        ("owned-synthetic-development-0", 48, offset) for offset in range(3)
+    )
+    assert replayed.residuals_c == (0.5, 0.5, 0.5)
+    assert replayed.temperatures_c == (20.0, 20.0, 20.0)
+    assert reads == [True]
+
+
+@pytest.mark.parametrize("slot_index", (0, 1, 2))
+def test_replay_artifact_checks_every_checkpoint_digest(slot_index):
+    document = _owned_envelope()
+    document["checkpoints"][slot_index]["sha256"] = "0" * 64
+    data, digest = _owned_envelope_wire(document)
+
+    with pytest.raises(ValueError, match="checkpoint digest"):
+        replay_artifact(data, expected_sha256=digest)
+
+
+@pytest.mark.parametrize("slot_index", (0, 1, 2))
+def test_replay_artifact_checks_every_checkpoint_semantics(slot_index):
+    document = _owned_envelope()
+    slot = document["checkpoints"][slot_index]
+    checkpoint = slot["checkpoint"]
+    checkpoint["layers"][0]["activation"] = "relu"
+    slot["sha256"] = _independent_checkpoint_digest(checkpoint)
+    data, digest = _owned_envelope_wire(document)
+
+    with pytest.raises(ValueError, match="checkpoint layer shape or activation"):
+        replay_artifact(data, expected_sha256=digest)
