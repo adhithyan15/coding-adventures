@@ -772,6 +772,15 @@ manifests keep their stricter rule: only regular files are looked at, so links
 are not followed. A refused CI gate registry or shard weights file is an error;
 a refused build cache is reported and ignored, which rebuilds everything.
 
+**Writing the build cache and the build plan.** A committed link may also sit
+at a name the tool writes. Both files are therefore written through the same
+repository boundary (`internal/buildfile`, `Write`): a new file with a random
+name opened with `O_EXCL`, then renamed over the destination, so no existing
+link is ever written through. A destination that is a link or not a regular file
+is refused by name and left alone. For the cache that is a warning and the save
+is skipped; for the build plan, which later jobs need, it is an error. The Kiln
+exports already worked this way.
+
 **Validator file reads.** A pull request chooses what is at every path the
 `-validate-build-files` checks open, so the Go validator reads files only as
 regular files that resolve inside the repository root (a symlink that stays

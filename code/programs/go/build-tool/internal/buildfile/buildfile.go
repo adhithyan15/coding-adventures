@@ -1,5 +1,5 @@
 // Package buildfile reads the files that describe a build: BUILD files and the
-// files they load().
+// files they load(). It also writes the tool's own files (write.go).
 //
 // A pull request author controls what is at these paths, and the build tool
 // reads them before anything has reviewed them. So one reader is shared by

@@ -375,7 +375,7 @@ func TestValidatePRShardPlanRejectsAffectedPackageWithoutItsPrerequisite(t *test
 func TestOrdinaryPlanSerializationOmitsPRShardFields(t *testing.T) {
 	bp, _ := adaptivePRPlan(1, 1)
 	path := filepath.Join(t.TempDir(), "plan.json")
-	if err := Write(bp, path); err != nil {
+	if err := Write(bp, path, writeBounded); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)

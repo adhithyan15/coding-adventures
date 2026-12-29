@@ -24,16 +24,15 @@
 //
 // # Atomic writes
 //
-// To prevent corruption if the process is interrupted mid-write, we write
-// to a temporary file first, then atomically rename it. On POSIX systems,
-// os.Rename is atomic within the same filesystem.
+// To prevent corruption if the process is interrupted mid-write, the writer
+// Save is given writes a new temporary file and then atomically renames it
+// over the old one (internal/buildfile, Write).
 package cache
 
 import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
 	"sort"
 	"sync"
 	"time"
@@ -97,13 +96,12 @@ func (c *BuildCache) Load(path string, read func(path string, maxBytes int) ([]b
 	return nil
 }
 
-// Save writes cache entries to a JSON file with atomic write.
+// Save writes cache entries to a JSON file.
 //
-// The atomicity guarantee: we write to path + ".tmp" first, then rename.
-// If the process crashes during the write, the original cache file is
-// untouched. If it crashes during the rename, the temporary file may
-// be left behind, but no data is lost.
-func (c *BuildCache) Save(path string) error {
+// write is the only access to the file. It must replace the file atomically
+// (a crash leaves the old cache or the new one, never half of one) and must
+// not follow a link: a pull request chooses what is in the checkout.
+func (c *BuildCache) Save(path string, write func(path string, data []byte) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -125,12 +123,7 @@ func (c *BuildCache) Save(path string) error {
 	}
 	data = append(data, '\n')
 
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
-		return err
-	}
-
-	return os.Rename(tmpPath, path)
+	return write(path, data)
 }
 
 // NeedsBuild determines if a package needs rebuilding. A package needs

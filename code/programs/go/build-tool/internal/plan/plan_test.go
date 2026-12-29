@@ -43,7 +43,7 @@ func TestRoundTrip(t *testing.T) {
 	path := filepath.Join(dir, "plan.json")
 
 	// Write
-	if err := Write(bp, path); err != nil {
+	if err := Write(bp, path, writeBounded); err != nil {
 		t.Fatalf("Write failed: %v", err)
 	}
 
@@ -146,7 +146,7 @@ func TestNilVsEmptyAffectedPackages(t *testing.T) {
 	}
 
 	path := filepath.Join(dir, "nil.json")
-	if err := Write(bp, path); err != nil {
+	if err := Write(bp, path, writeBounded); err != nil {
 		t.Fatalf("Write nil: %v", err)
 	}
 
@@ -166,7 +166,7 @@ func TestNilVsEmptyAffectedPackages(t *testing.T) {
 	// Empty affected packages (nothing changed).
 	bp.AffectedPackages = []string{}
 	path = filepath.Join(dir, "empty.json")
-	if err := Write(bp, path); err != nil {
+	if err := Write(bp, path, writeBounded); err != nil {
 		t.Fatalf("Write empty: %v", err)
 	}
 
@@ -198,7 +198,7 @@ func TestWriteNormalizesRequiredCollectionsWithoutChangingAffectedSemantics(t *t
 		},
 	}
 
-	if err := Write(bp, path); err != nil {
+	if err := Write(bp, path, writeBounded); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)

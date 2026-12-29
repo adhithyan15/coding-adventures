@@ -11,3 +11,8 @@ import (
 func readBounded(path string, maxBytes int) ([]byte, error) {
 	return buildfile.Read(filepath.Dir(path), filepath.Base(path), maxBytes)
 }
+
+// writeBounded is the writer the command hands to the file savers.
+func writeBounded(path string, data []byte) error {
+	return buildfile.Write(filepath.Dir(path), filepath.Base(path), data, 0o644)
+}

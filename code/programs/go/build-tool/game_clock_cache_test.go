@@ -117,7 +117,7 @@ func runGameClockCacheProbe(t *testing.T, root string, pkg discovery.Package, gr
 	if !ok {
 		t.Fatalf("executor omitted game-clock result: %#v", results)
 	}
-	if err := buildCache.Save(cachePath); err != nil {
+	if err := buildCache.Save(cachePath, writeBounded); err != nil {
 		t.Fatal(err)
 	}
 	return result.Status, packageHash

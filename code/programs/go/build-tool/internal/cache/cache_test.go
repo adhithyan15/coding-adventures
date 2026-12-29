@@ -52,7 +52,7 @@ func TestSaveAndLoad(t *testing.T) {
 	c.Record("python/pkg-a", "hash-a", "deps-a", "success")
 	c.Record("python/pkg-b", "hash-b", "deps-b", "failed")
 
-	if err := c.Save(path); err != nil {
+	if err := c.Save(path, writeBounded); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,7 +78,7 @@ func TestSaveAtomicity(t *testing.T) {
 
 	c := New()
 	c.Record("python/pkg-a", "h1", "d1", "success")
-	if err := c.Save(path); err != nil {
+	if err := c.Save(path, writeBounded); err != nil {
 		t.Fatal(err)
 	}
 

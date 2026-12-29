@@ -792,7 +792,7 @@ func writeIncrementalHashPlan(t *testing.T, root string, affected []string, forc
 		LanguagesNeeded: map[string]bool{},
 	}
 	path := filepath.Join(root, "build-plan.json")
-	if err := plan.Write(buildPlan, path); err != nil {
+	if err := plan.Write(buildPlan, path, writeBounded); err != nil {
 		t.Fatal(err)
 	}
 	return path

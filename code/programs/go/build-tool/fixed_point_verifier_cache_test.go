@@ -40,7 +40,7 @@ func runFixedPointReaderCacheProbe(t *testing.T, root, name string) (string, str
 	if !ok {
 		t.Fatalf("executor omitted %s reader result: %#v", name, results)
 	}
-	if err := buildCache.Save(cachePath); err != nil {
+	if err := buildCache.Save(cachePath, writeBounded); err != nil {
 		t.Fatal(err)
 	}
 	return result.Status, packageHash

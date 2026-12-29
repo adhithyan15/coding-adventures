@@ -519,7 +519,7 @@ func runFixedPointCacheProbe(t *testing.T, root string, pkg discovery.Package, g
 	if !ok {
 		t.Fatalf("executor omitted fixed-point result: %#v", results)
 	}
-	if err := buildCache.Save(cachePath); err != nil {
+	if err := buildCache.Save(cachePath, writeBounded); err != nil {
 		t.Fatal(err)
 	}
 	return result.Status, packageHash

@@ -177,7 +177,10 @@ type PackageEntry struct {
 
 // Write serializes a build plan to a JSON file at the given path.
 // It always stamps SchemaVersion to CurrentSchemaVersion.
-func Write(bp *BuildPlan, path string) error {
+//
+// write is the only access to the file, and must replace it atomically without
+// following a link.
+func Write(bp *BuildPlan, path string, write func(path string, data []byte) error) error {
 	bp.SchemaVersion = CurrentSchemaVersion
 	if bp.Packages == nil {
 		bp.Packages = []PackageEntry{}
@@ -205,17 +208,9 @@ func Write(bp *BuildPlan, path string) error {
 		return fmt.Errorf("marshal build plan: %w", err)
 	}
 
-	// Atomic write: write to temp file, then rename.
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return fmt.Errorf("write build plan: %w", err)
+	if err := write(path, data); err != nil {
+		return fmt.Errorf("write build plan %s: %w", path, err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		// Cleanup temp file on rename failure.
-		os.Remove(tmp)
-		return fmt.Errorf("rename build plan: %w", err)
-	}
-
 	return nil
 }
 

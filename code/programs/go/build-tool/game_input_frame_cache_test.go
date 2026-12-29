@@ -299,7 +299,7 @@ func runGameInputFrameCacheProbe(
 	if !ok {
 		t.Fatalf("executor omitted consumer result: %#v", results)
 	}
-	if err := buildCache.Save(cachePath); err != nil {
+	if err := buildCache.Save(cachePath, writeBounded); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("fallback cache probe: affectedSet=nil force=false execution-filter=typescript command=%q package_hash=%s deps_hash=%s status=%s",

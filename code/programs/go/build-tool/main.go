@@ -37,6 +37,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -1604,20 +1605,35 @@ func checkoutReader(repoRoot string) repositoryReader {
 	}
 }
 
-// boundedFiles reads the files the tool's own flags name: the build cache, the
-// CI gate registry and the shard weights. Their usual homes are in the
-// checkout, where a pull request chooses what is there, so a path inside the
-// repository is read with the repository as its boundary. A path the operator
-// puts elsewhere is bounded by its own directory. Either way only a regular
-// file of at most maxBytes is read.
+// The files the tool's own flags name (the build cache, the CI gate registry,
+// the shard weights, the build plan) usually live in the checkout, where a
+// pull request chooses what is there, so a path inside the repository is used
+// with the repository as its boundary. A path the operator puts elsewhere is
+// bounded by its own directory.
+func boundaryOf(repoRoot, path string) (root, name string) {
+	if absolute, err := filepath.Abs(path); err == nil {
+		path = absolute
+	}
+	if name, err := filepath.Rel(repoRoot, path); err == nil && filepath.IsLocal(name) {
+		return repoRoot, name
+	}
+	return filepath.Dir(path), filepath.Base(path)
+}
+
+// boundedFiles reads only a regular file of at most maxBytes.
 func boundedFiles(repoRoot string) func(path string, maxBytes int) ([]byte, error) {
 	return func(path string, maxBytes int) ([]byte, error) {
-		root := repoRoot
-		name, err := filepath.Rel(root, path)
-		if err != nil || !filepath.IsLocal(name) {
-			root, name = filepath.Dir(path), filepath.Base(path)
-		}
+		root, name := boundaryOf(repoRoot, path)
 		return buildfile.Read(root, name, maxBytes)
+	}
+}
+
+// replacedFiles replaces a file without following a link (buildfile.Write). A
+// file that was not there gets perm.
+func replacedFiles(repoRoot string, perm fs.FileMode) func(path string, data []byte) error {
+	return func(path string, data []byte) error {
+		root, name := boundaryOf(repoRoot, path)
+		return buildfile.Write(root, name, data, perm)
 	}
 }
 
@@ -2403,8 +2419,8 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 	// Step 10: Save cache (secondary record, not primary mechanism).
 	if !*dryRun {
-		if err := buildCache.Save(cachePath); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not save cache: %v\n", err)
+		if err := buildCache.Save(cachePath, replacedFiles(repoRoot, 0o600)); err != nil {
+			os.Stderr.WriteString("Warning: could not save cache " + logtext.Inert(cachePath+": "+err.Error()) + "\n")
 		}
 	}
 
@@ -2885,7 +2901,7 @@ func emitBuildPlanAgainst(
 		bp.CIJobs = gateVerdicts
 	}
 
-	if err := plan.Write(bp, outputPath); err != nil {
+	if err := plan.Write(bp, outputPath, replacedFiles(repoRoot, 0o644)); err != nil {
 		fmt.Fprintf(os.Stderr, "Error writing build plan: %v\n", logtext.Inert(err.Error()))
 		return 1
 	}
