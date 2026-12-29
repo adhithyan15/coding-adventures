@@ -125,8 +125,18 @@ case "$board" in
         image="$out/firmware.uf2"
         flags=$(python3 -I "$bench/interp/opt_flags.py" "$build/compile_commands.json" \
             interpreter=py/vm.c bench=bench_core.c)
-        grep -q 'boot2_w25q080\.S' "$build/compile_commands.json" \
-            || { echo "the build did not use boot2_w25q080" >&2; exit 1; }
+        # The stock choice is compile_time_choice.S, which includes the stage
+        # the board header names: hold the build to both, with no override of
+        # the divider on any command line. The boot line is read back too.
+        header="$mpy/lib/pico-sdk/src/boards/include/boards/pico.h"
+        if ! grep -qx 'PICO_DEFAULT_BOOT_STAGE2:STRING=compile_time_choice' "$build/CMakeCache.txt" \
+            || ! grep -qx '#define PICO_BOOT_STAGE2_CHOOSE_W25Q080 1' "$header" \
+            || ! grep -qx '#define PICO_FLASH_SPI_CLKDIV 2' "$header" \
+            || grep -qE 'PICO_FLASH_SPI_CLKDIV|PICO_BOOT_STAGE2_CHOOSE' "$build/compile_commands.json"
+        then
+            echo "the build did not use the stock W25Q080 second stage at clk_sys / 2" >&2
+            exit 1
+        fi
         idf_version=none flash_hz=62500000 flash_mode=quad
         boot2_lines=$'flash_clkdiv=2\nflash_boot2=w25q080'
         ;;
