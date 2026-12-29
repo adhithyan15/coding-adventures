@@ -70,6 +70,28 @@ GPIO_MODES = {
 }
 
 
+class BoardError(RuntimeError):
+    """The board answered a request with an error instead of doing it.
+
+    ``command`` is the step that was refused, ``code`` and ``board_message``
+    are the board's own error number and words, and ``result`` is the whole
+    reply.
+    """
+
+    def __init__(self, result: ProtocolResult) -> None:
+        payload = result.payload or {}
+        self.result = result
+        self.command = result.command
+        self.code: int | None = payload.get("code")
+        self.board_message: str | None = payload.get("message")
+        detail = " ".join(
+            str(part) for part in (self.code, self.board_message) if part is not None
+        )
+        super().__init__(
+            f"Board VM board rejected {result.command}: {detail or 'an error reply'}"
+        )
+
+
 class FrameLimitConfigurationError(ValueError):
     """Raised when a host-local BVM frame payload limit is invalid."""
 
@@ -538,6 +560,13 @@ class ProtocolResult:
         return self.decoded_response.get("payload")
 
     @property
+    def refused(self) -> bool:
+        """Did the board answer with an error?  ``False`` when no reply was read."""
+        if self.decoded_response is None:
+            return False
+        return bool(self.decoded_response.get("error")) or self.kind == "error"
+
+    @property
     def board_descriptor(self) -> BoardDescriptor | None:
         if self.kind != "caps_report" or self.payload is None:
             return None
@@ -547,6 +576,17 @@ class ProtocolResult:
 @dataclass(frozen=True)
 class SessionResult:
     results: list[ProtocolResult]
+
+    def raise_for_errors(self) -> SessionResult:
+        """Raise :class:`BoardError` for the first step the board refused.
+
+        Returns ``self``, so it can end a call.  A step with no reply read (a
+        write-only transport) is not judged.
+        """
+        for result in self.results:
+            if result.refused:
+                raise BoardError(result)
+        return self
 
     @property
     def frames(self) -> list[bytes]:
@@ -869,6 +909,12 @@ class Session:
         host_nonce: int = DEFAULT_HOST_NONCE,
         query_caps: bool = True,
     ) -> SessionResult:
+        """Send ``HELLO`` and ``CAPS_QUERY`` and return the replies, unjudged.
+
+        A refusal is one of the results, not an exception.  To make this a
+        test that can fail, end it with ``.raise_for_errors()``, as
+        ``connect(smoke=True)`` does.
+        """
         results = [self.hello(host_name=host_name, host_nonce=host_nonce)]
         if query_caps:
             results.append(self.capabilities())
@@ -1776,6 +1822,7 @@ class Connection:
         host_nonce: int = DEFAULT_HOST_NONCE,
         query_caps: bool = True,
     ) -> SessionResult:
+        """:meth:`Session.smoke` over this connection: replies, unjudged."""
         return self.session().smoke(
             host_name=host_name,
             host_nonce=host_nonce,
@@ -2633,7 +2680,7 @@ def connect(
     if flash:
         connection.flash()
     if smoke:
-        connection.smoke()
+        _require_smoke(connection, owns_transport=transport is None)
     return connection
 
 
@@ -2667,8 +2714,23 @@ def _connect_sim(
         max_frame_payload=max_frame_payload,
     )
     if smoke:
-        connection.smoke()
+        _require_smoke(connection, owns_transport=True)
     return connection
+
+
+def _require_smoke(connection: Connection, *, owns_transport: bool) -> None:
+    """``connect(smoke=True)``: fail if the board refuses any step.
+
+    The connection is not handed out on failure, so a transport ``connect``
+    opened itself is closed here; one the caller passed in is left alone.
+    """
+    try:
+        connection.smoke().raise_for_errors()
+    except BaseException:
+        close = getattr(connection.transport, "close", None)
+        if owns_transport and close is not None:
+            close()
+        raise
 
 
 def _resolve_connection_option(
@@ -2803,6 +2865,7 @@ __all__ = [
     "BluetoothTransport",
     "BoardDescriptor",
     "BoardDevice",
+    "BoardError",
     "BoardTarget",
     "Capability",
     "Connection",

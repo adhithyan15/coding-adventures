@@ -22,6 +22,7 @@ from coding_adventures_test_bootstrap import (
 
 import board_vm_native as board_vm_native_module
 from board_vm_native import (
+    BoardError,
     BluetoothTransport,
     BoardDescriptor,
     BoardDevice,
@@ -207,6 +208,58 @@ class _ResponseTransport:
         if not self.responses:
             return None
         return self.responses.pop(0)
+
+
+def _error_wire(code, message, *, request_id):
+    payload = struct.pack("<HHHI", code, request_id, 0, 0)
+    payload += _uleb128(len(message)) + message
+    return _wire_frame(0x13, payload, request_id=request_id)
+
+
+class _ClosingResponseTransport(_ResponseTransport):
+    closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def test_connect_smoke_fails_when_the_board_refuses_a_step():
+    for responses, step in (
+        ([_hello_ack_wire(256), _error_wire(7, b"no caps", request_id=2)], "capabilities"),
+        ([_error_wire(7, b"no caps", request_id=1)], "hello"),
+    ):
+        board = _ClosingResponseTransport(*responses)
+        try:
+            connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
+        except BoardError as error:
+            assert error.command == step
+            assert (error.code, error.board_message) == (7, "no caps")
+            assert str(error) == f"Board VM board rejected {step}: 7 no caps"
+            assert error.result.refused
+        else:
+            raise AssertionError(f"a refused {step} passed the smoke test")
+        # The caller's transport is the caller's to close.
+        assert not board.closed
+
+
+def test_smoke_hands_refusals_back_and_raise_for_errors_judges_them():
+    session = Session(
+        transport=_ResponseTransport(
+            _hello_ack_wire(256), _error_wire(7, b"no caps", request_id=2)
+        )
+    )
+    result = session.smoke()
+    assert [r.refused for r in result.results] == [False, True]
+    try:
+        result.raise_for_errors()
+    except BoardError as error:
+        assert error.command == "capabilities"
+    else:
+        raise AssertionError("expected a BoardError")
+
+    # A write-only transport reads no reply, so there is nothing to judge.
+    silent = Session(transport=FakeWriteTransport()).smoke()
+    assert silent.raise_for_errors() is silent
 
 
 class _ScriptSocket:

@@ -49,13 +49,23 @@ class TestSimSmoke:
         assert [r.kind for r in result.results] == ["hello_ack", "caps_report"]
 
     def test_the_uno_profile_mirrors_a_firmware_and_refuses_as_it_does(self):
-        connection = _connect("sim://uno-r4-wifi", smoke=True)
+        # Issue #24245: the capability reply does not fit this firmware's
+        # frame, so the smoke test fails.  This flips when that is fixed.
+        try:
+            _connect("sim://uno-r4-wifi", smoke=True)
+        except sdk.BoardError as error:
+            assert error.command == "capabilities"
+            assert error.code is not None
+            assert str(error).startswith(
+                f"Board VM board rejected capabilities: {error.code} "
+            ), str(error)
+            assert error.board_message in str(error)
+        else:
+            raise AssertionError("a refused smoke test passed")
+        connection = _connect("sim://uno-r4-wifi")
         assert connection.board_id == "arduino-uno-r4-wifi"
         assert "mirrors a firmware" in connection.transport.label
-        # Issue #24245: the reply does not fit this firmware's frame.  This SDK
-        # hands a board's refusal back as a result, so ``smoke=True`` returns
-        # here as it does on the hardware path; the same query it makes shows
-        # the refusal.  It flips when the issue is fixed.
+        # smoke() itself hands the refusal back.
         kinds = [result.kind for result in connection.smoke().results]
         assert kinds == ["hello_ack", "error"]
 
