@@ -2984,8 +2984,8 @@ pub enum DecodedOperand {
     /// | 0x01 | struct.new_default  | ✓        | —         | —     |
     /// | 0x02 | struct.get          | ✓        | ✓         | —     |
     /// | 0x03 | struct.get_s        | ✓        | ✓         | —     |
-    /// | 0x04 | struct.set          | ✓        | ✓         | —     |
-    /// | 0x05 | struct.get_u        | ✓        | ✓         | —     |
+    /// | 0x04 | struct.get_u        | ✓        | ✓         | —     |
+    /// | 0x05 | struct.set          | ✓        | ✓         | —     |
     /// | 0x06 | array.new           | ✓        | —         | —     |
     /// | 0x07 | array.new_default   | ✓        | —         | —     |
     /// | 0x08 | array.new_fixed     | ✓        | —         | ✓ (count) |
@@ -3165,8 +3165,8 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
         //   0x01 struct.new_default  <type_idx>                    (W33 fourth slice)
         //   0x02 struct.get          <type_idx> <field_idx>
         //   0x03 struct.get_s        <type_idx> <field_idx>        (W33 fourth slice)
-        //   0x04 struct.set          <type_idx> <field_idx>
-        //   0x05 struct.get_u        <type_idx> <field_idx>        (W33 fourth slice; NOT the real spec's own 0x05=set)
+        //   0x04 struct.get_u        <type_idx> <field_idx>        (W33 fourth slice)
+        //   0x05 struct.set          <type_idx> <field_idx>
         //   0x06 array.new           <type_idx>                    (W33 fourth slice)
         //   0x07 array.new_default   <type_idx>                    (W33 fourth slice)
         //   0x08 array.new_fixed     <type_idx> <extra=count>      (W33 fourth slice)
@@ -3185,11 +3185,11 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
         //   0x1D i31.get_s     (none)
         //   0x1E i31.get_u     (none, W20)
         //
-        // See `wasm-wast-parser::encode_gc_struct_array_instr`'s own doc
-        // comment for why this repo's OWN sub-opcode numbering deliberately
-        // deviates from the real GC spec's for struct.set/struct.get_u
-        // specifically (preserving this engine's pre-existing, already-
-        // shipped struct.set = 0x04 byte-for-byte).
+        // Every sub-opcode above is the GC proposal's own binary number.
+        // `struct.get_u` is 0x04 and `struct.set` is 0x05. This engine once
+        // had those two swapped, in agreement with this repo's encoders, so
+        // every in-repo round trip passed while V8 rejected the output (see
+        // `code/specs/W33-wasm-gc-recursive-type-subtyping.md`).
         if opcode_byte == 0xFB {
             let sub = if offset < code.len() {
                 let s = code[offset];
@@ -6740,7 +6740,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
     //     (last field on top), allocate a `GcStruct` on the heap, push a
     //     `Ref(Some(handle))` (L3b-3a-3b).
     //   - `struct.get` (0x02): pop a non-null struct ref, push `fields[field_idx]`.
-    //   - `struct.set` (0x04): pop the new value then a non-null struct ref,
+    //   - `struct.set` (0x05): pop the new value then a non-null struct ref,
     //     write `fields[field_idx]`.
     //
     // Every failure mode (unknown type/field index, null deref, missing arity,
@@ -6839,7 +6839,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // "Packed field instructions" module (e.g. `set_get_packed_g0_1`
             // writes `257` to an `i8` field, expects both `get_s`/`get_u`
             // to read back `1`).
-            0x02 | 0x03 | 0x05 => {
+            0x02..=0x04 => {
                 let handle = pop_struct_ref(vm, "struct.get")?;
                 let obj = ctx.gc_heap.get(handle as usize).and_then(|slot| slot.as_ref()).ok_or_else(|| {
                     VMError::GenericError(format!("struct.get: dangling handle {handle}"))
@@ -6867,7 +6867,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // None-slot clean-trap reasoning as struct.get above. No
             // truncation needed at write time -- see struct.get's own doc
             // comment on this arm above.
-            0x04 => {
+            0x05 => {
                 // Stack order: ... ref, value (value on top).
                 // W35 slice 2 (security review): see struct.new's (0x00)
                 // identical comment -- `gc_heap` persists across calls,
@@ -17052,7 +17052,7 @@ mod tests {
             code: vec![
                 0xFB, 0x00, 0x00, // struct.new 0
                 0xFB, 0x02, 0x00, 0x01, // struct.get 0 1
-                0xFB, 0x04, 0x00, 0x01, // struct.set 0 1
+                0xFB, 0x05, 0x00, 0x01, // struct.set 0 1
                 0x0B, // end
             ],
         };
@@ -17068,7 +17068,7 @@ mod tests {
         ));
         assert!(matches!(
             instrs[2].operand,
-            DecodedOperand::Gc { sub: 0x04, type_idx: 0, field_idx: 1, .. }
+            DecodedOperand::Gc { sub: 0x05, type_idx: 0, field_idx: 1, .. }
         ));
         assert_eq!(instrs[3].opcode, 0x0B);
     }
@@ -17137,7 +17137,7 @@ mod tests {
             0x21, 0x00, // local.set 0 (the ref)
             0x20, 0x00, // local.get 0
             0x41, 0x2A, 0xFB, 0x1C, // box 42
-            0xFB, 0x04, 0x00, 0x00, // struct.set 0 0  (car := 42)
+            0xFB, 0x05, 0x00, 0x00, // struct.set 0 0  (car := 42)
             0x20, 0x00, // local.get 0
             0xFB, 0x02, 0x00, 0x00, // struct.get 0 0  (car)
             0xFB, 0x1D, // i31.get_s
@@ -18130,7 +18130,7 @@ mod tests {
         let get_u_code = vec![
             0x41, 254, 0x01, // i32.const 254
             0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x05, 0x00, 0x00, // struct.get_u 0 0
+            0xFB, 0x04, 0x00, 0x00, // struct.get_u 0 0
             0x0B,
         ];
         let storage = vec![vec![StorageType::I8]];
@@ -18154,7 +18154,7 @@ mod tests {
         let get_u_code = vec![
             0x41, 0xFF, 0xFF, 0x03, // i32.const 65535
             0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x05, 0x00, 0x00, // struct.get_u 0 0
+            0xFB, 0x04, 0x00, 0x00, // struct.get_u 0 0
             0x0B,
         ];
         let storage = vec![vec![StorageType::I16]];

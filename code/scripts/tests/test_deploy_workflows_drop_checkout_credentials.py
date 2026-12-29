@@ -8,16 +8,17 @@ or `npm ci` of hundreds of packages, Vite, Rust build scripts. Any of it can
 read `.git/config`.
 
 None of them needs the stored token. Every one publishes through
-`peaceiris/actions-gh-pages` with the token passed explicitly as
-`github_token`, which clones `gh-pages` into its own directory, and no step
-fetches or pushes with the checkout's git. So the checkout drops it:
+`code/scripts/deploy_gh_pages.py`, which is given the token in `GH_TOKEN` and
+clones `gh-pages` into its own directory. So the checkout drops it, and the
+job that does hold the token runs no build:
 
-    checkout (persist-credentials: false)  ->  build (no token on disk)
-                                           ->  peaceiris (github_token: input)
+    build job   (contents: read)   checkout -> build -> upload artifact
+    deploy job  (contents: write)  checkout script -> download -> publish
 
-This test fails when a workflow that publishes through peaceiris has a
-checkout that keeps its credentials, so a new deploy workflow copied from an
-old template cannot quietly reintroduce the exposure.
+This test fails when a workflow that publishes to Pages has a checkout that
+keeps its credentials, or runs the publisher in a job that also runs a build
+tool, so a new deploy workflow copied from an old template cannot quietly
+reintroduce the exposure.
 """
 
 from __future__ import annotations
@@ -26,9 +27,12 @@ import re
 import unittest
 from pathlib import Path
 
-
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
-PUBLISHER = re.compile(r"peaceiris/actions-gh-pages@", re.IGNORECASE)
+# The shared script, or the inline `git push` a scaffolded workflow carries.
+# Any mention outside a comment counts, however the command line is wrapped.
+PUBLISHER = re.compile(r"deploy_gh_pages\.py|HEAD:(?:refs/heads/)?gh-pages")
+# What must never share a job with the publisher.
+BUILD_TOOLS = re.compile(r"\b(npm|npx|yarn|pnpm|cargo|pip|bundle exec|make)\b")
 
 
 # Any spelling GitHub accepts: quoted or not, extra spaces, any letter case
@@ -44,6 +48,23 @@ WITH_DROPS_CREDENTIALS = re.compile(
 
 def workflow_files() -> list[Path]:
     return sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
+
+
+def job_blocks(text: str) -> list[str]:
+    """The text of each job: everything from one two-space key to the next."""
+    jobs = text.split("\njobs:\n", 1)[1]
+    return re.split(r"(?m)^(?=  [A-Za-z0-9_-]+:\s*$)", jobs)
+
+
+def code_of(text: str) -> str:
+    """``text`` without its whole-line comments."""
+    return "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+
+
+def publishes(text: str) -> bool:
+    return PUBLISHER.search(code_of(text)) is not None
 
 
 def checkout_steps(text: str):
@@ -73,6 +94,28 @@ def checkout_steps(text: str):
         yield number + 1, "\n".join(block)
 
 
+def kept_credentials(text: str) -> list[int]:
+    """Lines of checkouts that leave the token in ``.git/config``."""
+    return [
+        line
+        for line, step in checkout_steps(text)
+        if not WITH_DROPS_CREDENTIALS.search(step)
+    ]
+
+
+def unsafe_publisher_jobs(text: str) -> list[str]:
+    """Publishing jobs that lack the write permission block or run a build."""
+    return [
+        job.split(":", 1)[0].strip()
+        for job in job_blocks(text)
+        if publishes(job)
+        and (
+            not re.search(r"(?m)^      contents: write$", code_of(job))
+            or BUILD_TOOLS.search(code_of(job))
+        )
+    ]
+
+
 class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
     def test_publishing_workflows_exist(self) -> None:
         # Guards the test itself: if the publisher were renamed, every check
@@ -80,23 +123,57 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         publishing = [
             path
             for path in workflow_files()
-            if PUBLISHER.search(path.read_text(encoding="utf-8"))
+            if publishes(path.read_text(encoding="utf-8"))
         ]
         self.assertGreaterEqual(len(publishing), 10)
 
     def test_checkouts_in_publishing_workflows_drop_credentials(self) -> None:
-        for path in sorted(workflow_files()):
+        for path in workflow_files():
             text = path.read_text(encoding="utf-8")
-            if not PUBLISHER.search(text):
-                continue
-            for line, step in checkout_steps(text):
-                with self.subTest(workflow=path.name, line=line):
-                    self.assertRegex(
-                        step,
-                        WITH_DROPS_CREDENTIALS,
-                        f"{path.name}:{line} checks out with the write token "
-                        "left in .git/config; add `persist-credentials: false`",
+            if publishes(text):
+                with self.subTest(workflow=path.name):
+                    self.assertEqual(
+                        kept_credentials(text),
+                        [],
+                        "add `persist-credentials: false` to these checkouts",
                     )
+
+    def test_publisher_jobs_run_no_build(self) -> None:
+        for path in workflow_files():
+            text = path.read_text(encoding="utf-8")
+            if publishes(text):
+                with self.subTest(workflow=path.name):
+                    self.assertEqual(unsafe_publisher_jobs(text), [])
+
+    def test_every_way_of_writing_the_command_is_caught(self) -> None:
+        script = "python3 -I code/scripts/deploy_gh_pages.py"
+        forms = {
+            "one line": f"      - run: {script} --publish-dir site\n",
+            "backslash": (
+                "      - run: |\n"
+                f"          {script} \\\n"
+                "            --publish-dir site\n"
+            ),
+        }
+        for name, command in forms.items():
+            text = (
+                "on: push\n"
+                "jobs:\n"
+                "  deploy:\n"
+                "    permissions:\n"
+                "      contents: write\n"
+                "    steps:\n"
+                "      - uses: actions/checkout@v7\n"
+                "      - run: npm ci\n"
+                f"{command}"
+            )
+            with self.subTest(form=name):
+                self.assertTrue(publishes(text))
+                self.assertEqual(kept_credentials(text), [7])
+                self.assertEqual(unsafe_publisher_jobs(text), ["deploy"])
+
+    def test_a_comment_alone_does_not_publish(self) -> None:
+        self.assertFalse(publishes("# see code/scripts/deploy_gh_pages.py\n"))
 
     def test_step_reader_sees_both_step_shapes(self) -> None:
         text = (
