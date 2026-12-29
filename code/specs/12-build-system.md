@@ -295,6 +295,36 @@ quoted or dotted key, or a non-string value, in `[package]` or
 packages (libraries or apps) claiming one name are errors that stop the plan.
 A leading UTF-8 byte-order mark is stripped, as TOML allows. The resolver builds a directed graph where an edge from A to B means "B depends on A" (A must build before B).
 
+### Edges into Rust from other languages (Go tool)
+
+A package of another language may build Rust code from source: a native
+extension, a NIF, or a client that drives a Rust binary. Its own ecosystem's
+metadata cannot name a crate. `# build-tool: deps=rust/<crate>` declares such
+an edge, and a missing one is silent: the package is neither rebuilt nor
+retested when the crate changes. The Go tool therefore also infers it, for
+every package whose language is not `rust`:
+
+* **Manifest rule.** Every `path = "..."` of every `Cargo.toml` the package
+  owns (nested ones included; build-output directories and other packages'
+  directories excluded) that lands in a `rust` package is an edge. The root
+  manifest's `dev-dependencies` are not edges, since they are already test
+  triggers; a nested manifest's are, since nothing else reads them.
+* **Command rule.** Every `cargo` command of the selected BUILD front that
+  names a Rust crate is an edge: through `--manifest-path`, or the directory
+  the command runs in after `cd`; and, when that manifest is a workspace's,
+  each `-p`/`--package`. Words after `--` are not read.
+
+Inference only adds edges. An inferred crate needs no sibling reference under
+BUILD Validation: cargo compiles it from source. Not inferred, so still to be
+declared: cargo run by a script that BUILD calls, a path built from a variable
+other than the working directory, and `--workspace` without `-p`.
+
+**A declared name must exist.** In the default plan, a
+`# build-tool: deps=` name that matches no discovered package, in any BUILD
+front of any package, stops the run. It was previously dropped, so renaming a
+package removed its edges without an error. The directive is one line. The
+closed-language plan keeps excluding such packages instead.
+
 ## BUILD Validation
 
 `--validate-build-files` must reject source that the discovery graph would
