@@ -23,7 +23,12 @@ REVIEW = re.compile(
     re.IGNORECASE,
 )
 REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9./_-]*")
-RELEASE = re.compile(r"(?im)^(?:- )?Released:\s+`?([A-Za-z0-9./_-]+)`?\s+is now #(\d+)")
+RELEASE = re.compile(
+    r"(?im)^(?:- )?Released:\s+`?([A-Za-z0-9./_-]+)`?\s+is now "
+    r"(?P<target>#(?P<plain_number>\d+)|"
+    r"\[#(?P<label_number>\d+)\]"
+    r"\(https://github\.com/adhithyan15/coding-adventures/pull/(?P<link_number>\d+)\))"
+)
 UPDATE_SLOT = re.compile(
     r"(?im)^(?:- )?(?:Update-push slot granted|Used the .*? update-push slot)[^\n]*?#(\d+)"
 )
@@ -103,9 +108,16 @@ def read_queue(comments: list[dict], now: datetime) -> Queue:
         body = row["body"].replace("\r\n", "\n")
         kind, _, rest = body.partition("\n")
         if kind.startswith("coordinator-note"):
-            releases = RELEASE.findall(body)
+            releases = []
+            for match in RELEASE.finditer(body):
+                label_number = match["label_number"]
+                link_number = match["link_number"]
+                if label_number is not None and label_number != link_number:
+                    continue
+                number = match["plain_number"] or link_number
+                releases.append((match[1], int(number)))
             slots = {int(number) for number in UPDATE_SLOT.findall(body)}
-            queue.releases.update((branch, int(number)) for branch, number in releases)
+            queue.releases.update(releases)
             queue.update_slots.update(slots)
             created_at = datetime.fromisoformat(row["created_at"])
             queue.slot_used |= release_tick(created_at) == current_tick and bool(releases or slots)

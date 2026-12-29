@@ -132,6 +132,53 @@ class Parsing(unittest.TestCase):
         self.assertEqual(data.update_slots, {39})
         self.assertTrue(data.slot_used)
 
+    def test_markdown_pull_receipt_and_plain_receipts_are_tracked(self):
+        state = queue.read_queue([
+            comment(
+                1,
+                "coordinator-note v1\n\n"
+                "Released: `claude/cos-epoch-abandon-at-go-22754-1798237056` is now "
+                "[#24311](https://github.com/adhithyan15/coding-adventures/pull/24311) "
+                "for Chief of Staff",
+                when="2026-12-29T20:01:00Z",
+            ),
+            comment(
+                2,
+                "coordinator-note v1\n\nReleased: `work/plain` is now #24312",
+                when="2026-12-29T20:01:00Z",
+            ),
+        ], NOW)
+
+        self.assertEqual(
+            state.releases,
+            {
+                "claude/cos-epoch-abandon-at-go-22754-1798237056": 24311,
+                "work/plain": 24312,
+            },
+        )
+        self.assertTrue(state.slot_used)
+
+    def test_invalid_markdown_pull_receipts_are_ignored(self):
+        state = queue.read_queue([
+            comment(
+                1,
+                "coordinator-note v1\n\n"
+                "Released: work/mismatch is now "
+                "[#24311](https://github.com/adhithyan15/coding-adventures/pull/24312)",
+                when="2026-12-29T20:01:00Z",
+            ),
+            comment(
+                2,
+                "coordinator-note v1\n\n"
+                "Released: work/other-repo is now "
+                "[#24313](https://github.com/elsewhere/project/pull/24313)",
+                when="2026-12-29T20:01:00Z",
+            ),
+        ], NOW)
+
+        self.assertEqual(state.releases, {})
+        self.assertFalse(state.slot_used)
+
     def test_gate_has_all_four_capacity_limits_and_slot(self):
         self.assertEqual(queue.gate_reasons(49, 1, 49, [], False), [])
         reasons = queue.gate_reasons(50, 0, 50, [4], True)
