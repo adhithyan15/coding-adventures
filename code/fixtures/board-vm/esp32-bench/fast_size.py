@@ -218,9 +218,9 @@ def misplaced(port: Port, symbol_table: str) -> list[str]:
     ]
 
 
-def run(command: list[str], env: dict[str, str] | None = None) -> str:
+def run(command: list[str], env: dict[str, str] | None = None, cwd: Path | None = None) -> str:
     try:
-        done = subprocess.run(command, capture_output=True, text=True, env=env)
+        done = subprocess.run(command, capture_output=True, text=True, env=env, cwd=cwd)
     except OSError as error:
         raise Unmeasured(f"{command[0]}: {error}") from error
     if done.returncode != 0:
@@ -236,18 +236,49 @@ def llvm_size() -> str:
     return str(found[0])
 
 
-def build(port: Port, feature: str, target_dir: Path) -> Path:
-    # A caller's flags would change the machine code being weighed.
-    env = {
+# What a caller may have set that changes the machine code being weighed, or
+# the compiler that makes it.
+CALLER_SETTINGS = re.compile(
+    r"^(RUSTFLAGS|RUSTC|RUSTC_WRAPPER|RUSTC_WORKSPACE_WRAPPER"
+    r"|CARGO_ENCODED_RUSTFLAGS|CARGO_BUILD_.*|CARGO_PROFILE_.*"
+    r"|CARGO_TARGET_.*|CARGO_UNSTABLE_.*)$"
+)
+
+# Set, not merely cleared: an environment variable outranks a config file, so
+# these also undo a ``config.toml`` in CARGO_HOME, which no working directory
+# keeps cargo from reading. They restate firmware/Cargo.toml's release profile.
+FIXED_SETTINGS = {
+    "CARGO_ENCODED_RUSTFLAGS": "",
+    "RUSTC_WRAPPER": "",
+    "RUSTC_WORKSPACE_WRAPPER": "",
+    "CARGO_PROFILE_RELEASE_OPT_LEVEL": "s",
+    "CARGO_PROFILE_RELEASE_LTO": "true",
+    "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "1",
+    "CARGO_PROFILE_RELEASE_PANIC": "abort",
+    "CARGO_PROFILE_RELEASE_DEBUG": "false",
+    "CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS": "false",
+    "CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS": "false",
+    "CARGO_PROFILE_RELEASE_INCREMENTAL": "false",
+}
+
+
+def build_environment(environ: dict[str, str]) -> dict[str, str]:
+    """The environment a measured build runs in."""
+    kept = {
         name: value
-        for name, value in os.environ.items()
-        if name not in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS")
+        for name, value in environ.items()
+        if not CALLER_SETTINGS.match(name)
     }
+    return kept | FIXED_SETTINGS
+
+
+def build(port: Port, feature: str, target_dir: Path, runner=None) -> Path:
+    env = build_environment(dict(os.environ))
     directory = target_dir / f"{port.name}-{feature}"
     env["CARGO_TARGET_DIR"] = str(directory)
     library = directory / port.target / "release" / LIBRARY
     library.unlink(missing_ok=True)
-    run(
+    (runner or run)(
         [
             "cargo", f"+{port.toolchain}", "rustc", "--locked", "--offline", "--release",
             "--manifest-path", str(HERE / "firmware" / "Cargo.toml"),
@@ -255,6 +286,8 @@ def build(port: Port, feature: str, target_dir: Path) -> Path:
             "--features", f"live,board-{port.name},{feature}",
         ],
         env=env,
+        # Cargo reads .cargo/config from the working directory upwards.
+        cwd=HERE / "firmware",
     )
     if not library.is_file():
         raise Unmeasured(f"the build made no {library}")

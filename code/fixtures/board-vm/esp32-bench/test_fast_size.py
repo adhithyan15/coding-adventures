@@ -3,7 +3,9 @@
 
 import contextlib
 import io
+import tempfile
 import unittest
+from pathlib import Path
 
 from fast_size import (
     BOTH,
@@ -13,6 +15,8 @@ from fast_size import (
     Sections,
     Unmeasured,
     added,
+    build,
+    build_environment,
     main,
     misplaced,
     over_budget,
@@ -125,6 +129,46 @@ class Placement(unittest.TestCase):
         # A section symbol of the right name is not a function.
         table = "00000000 l    d  .data.board_vm_fast_run\t00000000 .data.x12execute_fast\n"
         self.assertEqual(len(misplaced(pico, table)), 1)
+
+
+INJECTED = (
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_BUILD_RUSTFLAGS",
+    "CARGO_BUILD_RUSTC_WRAPPER",
+    "CARGO_TARGET_THUMBV6M_NONE_EABI_RUSTFLAGS",
+    "CARGO_TARGET_XTENSA_ESP32_NONE_ELF_RUSTFLAGS",
+    "CARGO_PROFILE_RELEASE_OPT_LEVEL",
+    "CARGO_PROFILE_RELEASE_STRIP",
+    "CARGO_UNSTABLE_BUILD_STD",
+    "RUSTC",
+    "RUSTC_WRAPPER",
+    "RUSTC_WORKSPACE_WRAPPER",
+)
+
+
+class Environment(unittest.TestCase):
+    def test_nothing_the_caller_sets_reaches_the_build(self):
+        clean = {"PATH": "/bin", "HOME": "/home/x"}
+        injected = clean | dict.fromkeys(INJECTED, "-Copt-level=0")
+        self.assertEqual(build_environment(injected), build_environment(clean))
+        self.assertEqual(build_environment(clean)["PATH"], "/bin")
+
+    def test_the_build_runs_in_the_firmware_workspace_with_that_environment(self):
+        calls = []
+
+        def runner(command, env, cwd):
+            calls.append((command, env, cwd))
+            library = Path(env["CARGO_TARGET_DIR"], PORTS[1].target, "release")
+            library.mkdir(parents=True)
+            (library / "libboard_vm_esp32_bench_firmware.a").touch()
+
+        with tempfile.TemporaryDirectory() as directory:
+            build(PORTS[1], "size-probe", Path(directory), runner=runner)
+        (_, env, cwd), = calls
+        self.assertEqual(cwd.name, "firmware")
+        self.assertEqual(env["CARGO_PROFILE_RELEASE_OPT_LEVEL"], "s")
+        self.assertEqual(env["CARGO_ENCODED_RUSTFLAGS"], "")
 
 
 class ExitStatus(unittest.TestCase):
