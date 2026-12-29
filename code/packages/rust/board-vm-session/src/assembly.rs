@@ -307,10 +307,10 @@ mod tests {
     #[test]
     fn structural_validation_admits_every_call() {
         for call in CALL_FEATURES {
-            assert!(ANY_BOARD.supports_call(call.id), "{}", call.name);
+            assert!(ANY_BOARD.runs_call(call.id), "{}", call.name);
         }
         for (name, id) in CAPABILITY_NAMES {
-            assert!(ANY_BOARD.supports_call(*id), "{name}");
+            assert!(ANY_BOARD.runs_call(*id), "{name}");
         }
     }
 

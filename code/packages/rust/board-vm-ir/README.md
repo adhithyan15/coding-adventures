@@ -80,8 +80,8 @@ The registry is append-only. To add a feature or a call, change the registry
 or the `call_table!` entries, the table in BVM22 and, for a feature,
 `tests/feature_registry.snapshot`; `tests/features.rs` fails until they agree.
 
-The validator and the protocol do not use this module yet (BVM22 migration
-step 3).
+`validate` takes a `FeatureSet` and refuses a call the set does not run
+(`runs_call`). The protocol does not use this module yet.
 
 ## The signature table
 
