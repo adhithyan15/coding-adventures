@@ -29,26 +29,51 @@
 //!
 //! Programs are drawn from a fixed menu of steps that open or drive every
 //! resource kind, in seeded random orders, ending in a halt, a loop (to
-//! reach the budget) or a fault the VM itself detects. A failure message
-//! carries the seed and the case.
+//! reach the budget) or a fault the VM itself detects. The menu covers
+//! several GPIO pins (2, 7 and 8, across a byte of the bitmap), PWM and DAC
+//! outputs on either side of a byte boundary (15 and 16) and both on one pin
+//! (20), every bus, TCP and UDP sockets, and a DNS exchange (whose socket
+//! is the runtime's own, not a handle). A failure message carries the seed
+//! and the case.
+//!
+//! Besides each `HalError`, the HAL injects one more failure: an open whose
+//! own undoing fails too. By the failing-open contract the port then runs
+//! its fault-stop hook and answers `BoardFault`; the tokens it handed out
+//! are stopped, and closing one is `Ok` (releasing what is no longer driven
+//! is `Ok`, BVM22's release contract).
+//!
+//! Each case also checks the run's cursor and offsets: a fault or a
+//! foreground budget stop discards the cursor, a background pause keeps
+//! it, and a `CleanupFailed` reports the offset where the run stopped.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_vm_ir::{encode_op, CapabilitySet, Op, *};
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus, Runtime,
-    RuntimeError, RuntimeErrorKind,
+    BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus,
+    Runtime, RuntimeError, RuntimeErrorKind,
 };
 
-const ERRORS: [HalError; 4] = [
-    HalError::InvalidPin,
-    HalError::UnsupportedMode,
-    HalError::ResourceBusy,
-    HalError::BoardFault,
+/// What the injected call does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Failure {
+    /// The call answers this error (an output it drives is on first).
+    Error(HalError),
+    /// An open whose undoing fails as well: the port runs its fault-stop
+    /// hook and answers `BoardFault`. On any other call, `BoardFault`.
+    OpenAndUndo,
+}
+
+const FAILURES: [Failure; 5] = [
+    Failure::Error(HalError::InvalidPin),
+    Failure::Error(HalError::UnsupportedMode),
+    Failure::Error(HalError::ResourceBusy),
+    Failure::Error(HalError::BoardFault),
+    Failure::OpenAndUndo,
 ];
 
 /// The electrical state of one pin that is not in the safe state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Pin {
     Gpio,
     Pwm,
@@ -63,20 +88,40 @@ enum Bus {
     Can,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Socket {
+    Tcp,
+    Udp,
+    /// A UDP socket to port 53: the DNS exchange's own.
+    Dns,
+}
+
 /// A board whose every pin and controller state is observable.
 #[derive(Default)]
 struct PinHal {
-    /// Pins not in the safe state.
-    pins: BTreeMap<u16, Pin>,
+    /// (pin, how it is driven) for every pin output not in the safe state.
+    /// One pin can carry a PWM and a DAC output at once.
+    pins: BTreeSet<(u16, Pin)>,
     /// GPIO token -> pin.
     gpio: BTreeMap<u32, u16>,
     /// Bus token -> the controller it attached.
     buses: BTreeMap<u32, Bus>,
+    /// Socket token -> what it is.
+    sockets: BTreeMap<u32, Socket>,
+    /// Tokens whose pins or controller the port's own fault-stop hook
+    /// undrove: closing one is `Ok` and touches nothing.
+    stopped: BTreeSet<u32>,
     matrix: bool,
     next_token: u32,
     /// Every call, counted from 0; the call with index `fail_at` fails.
     calls: u32,
-    fail_at: Option<(u32, HalError)>,
+    fail_at: Option<(u32, Failure)>,
+    /// A failing `pwm.write`, `dac.write_u12` or `led_matrix.frame` fails
+    /// before it drives anything (default: after).
+    fail_before_drive: bool,
+    /// A release of something not driven answers `BoardFault`: a HAL that
+    /// breaks BVM22's release contract, for the control test only.
+    strict_release: bool,
     /// Release and close calls made (program closes included).
     releases: u32,
     /// Calls the HAL could not attribute to anything it handed out.
@@ -86,13 +131,46 @@ struct PinHal {
 }
 
 impl PinHal {
-    fn enter(&mut self) -> Result<(), HalError> {
+    /// The injected failure, if this call is the failing one.
+    fn failure(&mut self) -> Option<Failure> {
         let index = self.calls;
         self.calls += 1;
         match self.fail_at {
-            Some((at, error)) if at == index => Err(error),
-            _ => Ok(()),
+            Some((at, failure)) if at == index => Some(failure),
+            _ => None,
         }
+    }
+
+    fn enter(&mut self) -> Result<(), HalError> {
+        match self.failure() {
+            None => Ok(()),
+            Some(Failure::Error(error)) => Err(error),
+            Some(Failure::OpenAndUndo) => Err(HalError::BoardFault),
+        }
+    }
+
+    /// Enter an open. An `OpenAndUndo` failure is the double failure of
+    /// the failing-open contract: the port's fault-stop hook runs.
+    fn enter_open(&mut self) -> Result<(), HalError> {
+        match self.failure() {
+            None => Ok(()),
+            Some(Failure::Error(error)) => Err(error),
+            Some(Failure::OpenAndUndo) => {
+                self.stop_everything();
+                Err(HalError::BoardFault)
+            }
+        }
+    }
+
+    /// The port's own fault-stop hook: every pin and controller undriven,
+    /// every token it handed out for them stopped. Sockets are not pins.
+    fn stop_everything(&mut self) {
+        self.pins.clear();
+        self.stopped.extend(self.gpio.keys().copied());
+        self.stopped.extend(self.buses.keys().copied());
+        self.gpio.clear();
+        self.buses.clear();
+        self.matrix = false;
     }
 
     fn token(&mut self) -> u32 {
@@ -101,7 +179,7 @@ impl PinHal {
     }
 
     fn open_bus(&mut self, bus: Bus) -> Result<u32, HalError> {
-        self.enter()?;
+        self.enter_open()?;
         let token = self.token();
         self.buses.insert(token, bus);
         Ok(token)
@@ -118,6 +196,9 @@ impl PinHal {
     fn close_bus(&mut self, token: u32, bus: Bus) -> Result<(), HalError> {
         self.releases += 1;
         self.enter()?;
+        if self.stopped.remove(&token) {
+            return Ok(());
+        }
         if self.buses.remove(&token) != Some(bus) {
             self.misuse.insert(token);
         }
@@ -125,30 +206,74 @@ impl PinHal {
     }
 
     /// Drive `pin` as `state`, then report the injected error if this call
-    /// is the failing one: the output is on either way.
+    /// is the failing one: the output is on either way, unless the HAL
+    /// fails before driving.
     fn drive(&mut self, pin: u16, state: Pin) -> Result<(), HalError> {
-        self.pins.insert(pin, state);
-        self.enter()
+        if !self.fail_before_drive {
+            self.pins.insert((pin, state));
+        }
+        self.enter()?;
+        self.pins.insert((pin, state));
+        Ok(())
     }
 
+    /// Release one output. Releasing one that is not driven is `Ok`
+    /// (BVM22's release contract), unless the HAL is the strict control.
     fn release_pin(&mut self, pin: u16, state: Pin) -> Result<(), HalError> {
         self.releases += 1;
         self.enter()?;
-        if self.pins.get(&pin) == Some(&state) {
-            self.pins.remove(&pin);
+        if !self.pins.remove(&(pin, state)) && self.strict_release {
+            return Err(HalError::BoardFault);
         }
         Ok(())
     }
 
-    /// How many resources are still out: GPIO handles, bus handles, PWM
-    /// and DAC pins, and the matrix.
+    fn open_socket(&mut self, socket: Socket) -> Result<u32, HalError> {
+        self.enter()?;
+        let token = self.token();
+        self.sockets.insert(token, socket);
+        Ok(token)
+    }
+
+    fn use_socket(&mut self, token: u32) -> Result<(), HalError> {
+        self.enter()?;
+        if !self.sockets.contains_key(&token) {
+            self.misuse.insert(token);
+        }
+        Ok(())
+    }
+
+    fn close_socket(&mut self, token: u32) -> Result<(), HalError> {
+        // The DNS exchange closes its own socket inside the call, as part
+        // of the program: that close is not a release.
+        if self.sockets.get(&token) != Some(&Socket::Dns) {
+            self.releases += 1;
+        }
+        self.enter()?;
+        if self.sockets.remove(&token).is_none() {
+            self.misuse.insert(token);
+        }
+        Ok(())
+    }
+
+    /// How many resources are still out: GPIO handles, bus handles,
+    /// sockets, PWM and DAC outputs, and the matrix.
     fn outstanding(&self) -> usize {
-        let outputs = self.pins.values().filter(|pin| **pin != Pin::Gpio).count();
-        self.gpio.len() + self.buses.len() + outputs + usize::from(self.matrix)
+        let outputs = self
+            .pins
+            .iter()
+            .filter(|(_, pin)| *pin != Pin::Gpio)
+            .count();
+        self.gpio.len() + self.buses.len() + self.sockets.len() + outputs + usize::from(self.matrix)
     }
 
     fn is_safe(&self) -> bool {
-        self.pins.is_empty() && self.gpio.is_empty() && self.buses.is_empty() && !self.matrix
+        self.pins.is_empty()
+            && self.gpio.is_empty()
+            && self.buses.is_empty()
+            && self.sockets.is_empty()
+            && self.stopped.is_empty()
+            && !self.matrix
     }
 }
 
@@ -167,14 +292,18 @@ impl BoardHal for PinHal {
             .with_spi()
             .with_uart()
             .with_can()
+            .with_network_tcp()
+            .with_network_udp()
+            .with_network_dns()
     }
 
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
-        // A port's failing open attaches nothing (its own contract test).
-        self.enter()?;
+        // A port's failing open attaches nothing (its own contract test),
+        // or, if its undoing failed too, has run its fault-stop hook.
+        self.enter_open()?;
         let token = self.token();
         self.gpio.insert(token, pin);
-        self.pins.insert(pin, Pin::Gpio);
+        self.pins.insert((pin, Pin::Gpio));
         Ok(token)
     }
     fn gpio_write(&mut self, token: u32, _level: Level) -> Result<(), HalError> {
@@ -191,9 +320,12 @@ impl BoardHal for PinHal {
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         self.releases += 1;
         self.enter()?;
+        if self.stopped.remove(&token) {
+            return Ok(());
+        }
         match self.gpio.remove(&token) {
             Some(pin) => {
-                self.pins.remove(&pin);
+                self.pins.remove(&(pin, Pin::Gpio));
             }
             None => {
                 self.misuse.insert(token);
@@ -215,8 +347,12 @@ impl BoardHal for PinHal {
         self.drive(pin, Pin::Dac)
     }
     fn led_matrix_frame(&mut self, _frame: [u32; 3]) -> Result<(), HalError> {
+        if !self.fail_before_drive {
+            self.matrix = true;
+        }
+        self.enter()?;
         self.matrix = true;
-        self.enter()
+        Ok(())
     }
     fn i2c_open(&mut self, _bus: u16) -> Result<u32, HalError> {
         self.open_bus(Bus::I2c)
@@ -250,6 +386,9 @@ impl BoardHal for PinHal {
     fn led_matrix_release(&mut self) -> Result<(), HalError> {
         self.releases += 1;
         self.enter()?;
+        if !self.matrix && self.strict_release {
+            return Err(HalError::BoardFault);
+        }
         self.matrix = false;
         Ok(())
     }
@@ -265,6 +404,32 @@ impl BoardHal for PinHal {
     fn can_close(&mut self, token: u32) -> Result<(), HalError> {
         self.close_bus(token, Bus::Can)
     }
+
+    fn network_tcp_open(&mut self, _interface: u16, _ip: u32, _port: u16) -> Result<u32, HalError> {
+        self.open_socket(Socket::Tcp)
+    }
+    fn network_tcp_write(&mut self, token: u32, _byte: u8) -> Result<(), HalError> {
+        self.use_socket(token)
+    }
+    fn network_tcp_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.close_socket(token)
+    }
+    fn network_udp_open(&mut self, _interface: u16, _ip: u32, port: u16) -> Result<u32, HalError> {
+        self.open_socket(if port == 53 { Socket::Dns } else { Socket::Udp })
+    }
+    fn network_udp_write(&mut self, token: u32, _byte: u8) -> Result<(), HalError> {
+        self.use_socket(token)
+    }
+    fn network_udp_write_bytes(&mut self, token: u32, _bytes: &[u8]) -> Result<(), HalError> {
+        self.use_socket(token)
+    }
+    fn network_udp_read_bytes(&mut self, token: u32, len: u8) -> Result<ByteBuffer, HalError> {
+        self.use_socket(token)?;
+        Ok(ByteBuffer::from_slice(&vec![0; usize::from(len)]).expect("fits"))
+    }
+    fn network_udp_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.close_socket(token)
+    }
     /// The runtime never calls the hook itself: only an image with no host
     /// does, after a failed release (tested with each port).
     fn fault_stop(&mut self) {
@@ -272,7 +437,8 @@ impl BoardHal for PinHal {
     }
 }
 
-type Vm = Runtime<PinHal, 16, 8>;
+/// Twelve handle slots: the full menu holds ten at once.
+type Vm = Runtime<PinHal, 16, 12>;
 
 fn assemble(ops: &[Op]) -> Vec<u8> {
     let mut code = Vec::new();
@@ -288,32 +454,88 @@ fn call(id: u16) -> Op {
     Op::CallU16(id)
 }
 
+/// Run `code` with the generated programs' constant pool, admitted for the
+/// HAL's own feature set (validation is the validator's business; these
+/// programs include one the VM itself must catch).
+fn run(
+    vm: &mut Vm,
+    code: &[u8],
+    cursor: &mut RunCursor,
+    budget: u32,
+    end: RunEnd,
+) -> Result<RunReport, RuntimeError> {
+    let module = Module {
+        flags: 0,
+        max_stack: 16,
+        code,
+        const_pool: POOL,
+    };
+    let admitted = vm.hal().capabilities();
+    vm.run_admitted_module_slice(&module, admitted, cursor, budget, end)
+}
+
+/// Where a run of `code` stops with nothing injected: the offset of the
+/// halt, of the budget stop or of the fault. The program's path does not
+/// depend on how it is asked to end, so a background run with keep, which
+/// keeps its cursor, shows it.
+fn stop_offset(code: &[u8], budget: u32) -> usize {
+    let mut vm = Vm::new(PinHal::default());
+    let mut cursor = RunCursor::new();
+    let keep_all = RunEnd {
+        background: true,
+        keep: true,
+    };
+    match run(&mut vm, code, &mut cursor, budget, keep_all) {
+        Ok(_) => cursor.ip,
+        Err(error) => error.ip,
+    }
+}
+
 /// One step of a generated program. Each leaves the stack as it found it;
 /// a handle goes into its own local, so the steps combine in any order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Gpio,
+    /// GPIO 7 and 8, either side of a byte of the bitmap.
+    GpioPair,
     Pwm,
     Dac,
+    /// PWM on 15 and DAC on 16, either side of a byte boundary.
+    OutputsAcrossBytes,
+    /// PWM and DAC on one pin (20): both bits set, both released.
+    PwmAndDacOnOnePin,
     Matrix,
     I2c,
     Spi,
     Uart,
     Can,
+    Tcp,
+    Udp,
+    /// A DNS exchange: its UDP socket is the runtime's, not a handle.
+    Dns,
     Sleep,
 }
 
-const STEPS: [Step; 9] = [
+const STEPS: [Step; 15] = [
     Step::Gpio,
+    Step::GpioPair,
     Step::Pwm,
     Step::Dac,
+    Step::OutputsAcrossBytes,
+    Step::PwmAndDacOnOnePin,
     Step::Matrix,
     Step::I2c,
     Step::Spi,
     Step::Uart,
     Step::Can,
+    Step::Tcp,
+    Step::Udp,
+    Step::Dns,
     Step::Sleep,
 ];
+
+/// The constant pool every generated program runs with: the DNS hostname.
+const POOL: &[u8] = b"example.com";
 
 /// How a generated program ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -336,8 +558,36 @@ fn step_ops(step: Step) -> Vec<Op> {
             call(CAP_GPIO_WRITE),
             Op::LocalSet(0),
         ],
+        Step::GpioPair => vec![
+            Op::PushU16(7),
+            Op::PushU8(1),
+            call(CAP_GPIO_OPEN),
+            Op::LocalSet(7),
+            // The second handle is dropped from the stack: the program has
+            // no way left to close it, and the release must still find it.
+            Op::PushU16(8),
+            Op::PushU8(0),
+            call(CAP_GPIO_OPEN),
+            Op::Drop,
+        ],
         Step::Pwm => vec![Op::PushU16(3), Op::PushU16(512), call(CAP_PWM_WRITE)],
         Step::Dac => vec![Op::PushU16(4), Op::PushU16(2048), call(CAP_DAC_WRITE_U12)],
+        Step::OutputsAcrossBytes => vec![
+            Op::PushU16(15),
+            Op::PushU16(100),
+            call(CAP_PWM_WRITE),
+            Op::PushU16(16),
+            Op::PushU16(200),
+            call(CAP_DAC_WRITE_U12),
+        ],
+        Step::PwmAndDacOnOnePin => vec![
+            Op::PushU16(20),
+            Op::PushU16(300),
+            call(CAP_PWM_WRITE),
+            Op::PushU16(20),
+            Op::PushU16(400),
+            call(CAP_DAC_WRITE_U12),
+        ],
         Step::Matrix => vec![
             Op::PushU32(1),
             Op::PushU32(2),
@@ -369,6 +619,38 @@ fn step_ops(step: Step) -> Vec<Op> {
             Op::PushU8(5),
             call(CAP_CAN_WRITE),
             Op::LocalSet(4),
+        ],
+        Step::Tcp => vec![
+            Op::PushU16(0),
+            Op::PushU32(0x0A00_0001),
+            Op::PushU16(80),
+            call(CAP_NETWORK_TCP_OPEN),
+            Op::Dup,
+            Op::PushU8(1),
+            call(CAP_NETWORK_TCP_WRITE),
+            Op::LocalSet(5),
+        ],
+        Step::Udp => vec![
+            Op::PushU16(0),
+            Op::PushU32(0x0A00_0002),
+            Op::PushU16(9),
+            call(CAP_NETWORK_UDP_OPEN),
+            Op::Dup,
+            Op::PushU8(2),
+            call(CAP_NETWORK_UDP_WRITE),
+            Op::LocalSet(6),
+        ],
+        Step::Dns => vec![
+            Op::PushU16(0),
+            Op::PushU32(0x0A00_0035),
+            Op::PushU16(0x1234),
+            Op::PushBytes {
+                offset: 0,
+                len: POOL.len() as u8,
+            },
+            Op::PushU8(16),
+            call(CAP_NETWORK_DNS_EXCHANGE_UDP),
+            Op::Drop,
         ],
         Step::Sleep => vec![Op::PushU16(1), call(CAP_TIME_SLEEP_MS)],
     }
@@ -450,7 +732,22 @@ fn assert_released(vm: &Vm, ctx: &str) {
 /// and check a valid module runs.
 fn check(vm: &mut Vm, code: &[u8], budget: u32, end: RunEnd, ctx: &str) {
     let releases_before = vm.hal().releases;
-    let result = vm.run_code_slice(code, &mut RunCursor::new(), budget, end);
+    let mut cursor = RunCursor::new();
+    let result = run(vm, code, &mut cursor, budget, end);
+    // The cursor: a run that is over (a fault, a foreground budget stop)
+    // cannot be resumed; a background pause can.
+    match &result {
+        Err(error) if error.kind != RuntimeErrorKind::CleanupFailed => {
+            assert_eq!(cursor, RunCursor::new(), "{ctx}: a fault kept its cursor")
+        }
+        Ok(report) if report.status == RunStatus::BudgetExceeded => assert_eq!(
+            cursor == RunCursor::new(),
+            !end.background,
+            "{ctx}: a budget stop's cursor (background {})",
+            end.background
+        ),
+        _ => {}
+    }
     assert!(
         vm.hal().misuse.is_empty(),
         "{ctx}: misuse {:?}",
@@ -464,6 +761,13 @@ fn check(vm: &mut Vm, code: &[u8], budget: u32, end: RunEnd, ctx: &str) {
         })
     );
     if failed_release {
+        // The release failed after the program stopped, so the error
+        // carries the offset where it stopped, not 0.
+        assert_eq!(
+            result.as_ref().unwrap_err().ip,
+            stop_offset(code, budget),
+            "{ctx}: CleanupFailed's offset"
+        );
         // The resource whose release failed stays recorded and nothing
         // runs until a retry completes the release. Every other resource
         // was released in the same pass: one injected failure leaves
@@ -517,11 +821,16 @@ fn check(vm: &mut Vm, code: &[u8], budget: u32, end: RunEnd, ctx: &str) {
 
 /// Every injected error at every call of `code`, for every ending.
 fn sweep(code: &[u8], label: &str) -> usize {
+    sweep_on(code, label, PinHal::default)
+}
+
+/// [`sweep`] on boards made by `board`.
+fn sweep_on(code: &[u8], label: &str, board: fn() -> PinHal) -> usize {
     let mut cases = 0;
     for end in ENDS {
         for budget in [3, 10_000] {
             // How many calls the fault-free run and its release make.
-            let mut vm = Vm::new(PinHal::default());
+            let mut vm = Vm::new(board());
             check(
                 &mut vm,
                 code,
@@ -531,11 +840,11 @@ fn sweep(code: &[u8], label: &str) -> usize {
             );
             let calls = vm.hal().calls;
             for at in 0..calls {
-                for error in ERRORS {
-                    let ctx = format!("{label} {end:?} budget {budget} call {at} {error:?}");
+                for failure in FAILURES {
+                    let ctx = format!("{label} {end:?} budget {budget} call {at} {failure:?}");
                     let mut vm = Vm::new(PinHal {
-                        fail_at: Some((at, error)),
-                        ..PinHal::default()
+                        fail_at: Some((at, failure)),
+                        ..board()
                     });
                     check(&mut vm, code, budget, end, &ctx);
                     cases += 1;
@@ -574,6 +883,69 @@ fn generated_programs_are_released_by_every_ending() {
     assert!(cases > 1_000, "{cases} cases");
 }
 
+/// BVM22's release contract: releasing something never driven is `Ok`.
+/// The runtime records an output *before* the call that drives it, so a
+/// write that fails before driving anything leaves a recorded output that
+/// was never on; its release must succeed and the board must not stay
+/// release-pending. Every case of the full program, on a board whose
+/// failing writes fail first.
+#[test]
+fn a_write_that_fails_before_it_drives_is_released_with_ok() {
+    fn board() -> PinHal {
+        PinHal {
+            fail_before_drive: true,
+            ..PinHal::default()
+        }
+    }
+    for tail in [Tail::Halt, Tail::Spin, Tail::TypeFault] {
+        let code = program(&STEPS, tail);
+        assert!(sweep_on(&code, &format!("fail before drive {tail:?}"), board) > 0);
+    }
+}
+
+/// The control for the contract above: a HAL that answers an error for
+/// releasing what it never drove holds the board release-pending for good.
+/// No retry can complete the release, and every run is refused. This is
+/// what the contract rules out, not something the runtime can repair.
+#[test]
+fn a_hal_that_refuses_to_release_what_it_never_drove_locks_the_board() {
+    let mut vm = Vm::new(PinHal {
+        fail_before_drive: true,
+        strict_release: true,
+        fail_at: Some((0, Failure::Error(HalError::BoardFault))),
+        ..PinHal::default()
+    });
+    let code = assemble(&[
+        Op::PushU16(3),
+        Op::PushU16(1),
+        call(CAP_PWM_WRITE),
+        Op::Halt,
+    ]);
+    let error = run(
+        &mut vm,
+        &code,
+        &mut RunCursor::new(),
+        10,
+        RunEnd::FOREGROUND,
+    )
+    .unwrap_err();
+    assert_eq!(error.kind, RuntimeErrorKind::CleanupFailed);
+    assert!(vm.hal().is_safe(), "nothing was ever driven");
+    for _ in 0..3 {
+        assert!(vm.release_all().is_err(), "a retry completed");
+        assert!(vm.cleanup_pending());
+    }
+    let refused = run(
+        &mut vm,
+        &code,
+        &mut RunCursor::new(),
+        10,
+        RunEnd::FOREGROUND,
+    )
+    .unwrap_err();
+    assert_eq!(refused.kind, RuntimeErrorKind::CleanupPending);
+}
+
 #[test]
 fn pwm_and_dac_beyond_pin_count_are_refused_before_the_hal() {
     for (id, name) in [(CAP_PWM_WRITE, "pwm"), (CAP_DAC_WRITE_U12, "dac")] {
@@ -605,23 +977,40 @@ fn a_halt_with_keep_keeps_everything_recorded_until_the_host_releases() {
         background: false,
         keep: true,
     };
-    let report = vm
-        .run_code_slice(&code, &mut RunCursor::new(), 10_000, keep)
-        .unwrap();
+    let report = run(&mut vm, &code, &mut RunCursor::new(), 10_000, keep).unwrap();
     assert_eq!(report.status, RunStatus::Halted);
-    assert_eq!(report.open_handles, 5);
+    // GPIO 2, 7 and 8, four buses, a TCP and a UDP socket. The DNS
+    // exchange's socket was closed inside its call.
+    assert_eq!(report.open_handles, 9);
     let hal = vm.hal();
     assert_eq!(hal.releases, 0);
-    assert_eq!(hal.gpio.len(), 1);
+    assert_eq!(hal.gpio.len(), 3);
     assert_eq!(hal.buses.len(), 4);
+    assert_eq!(hal.sockets.len(), 2);
     assert!(hal.matrix);
-    assert_eq!(hal.pins.get(&3), Some(&Pin::Pwm));
-    assert_eq!(hal.pins.get(&4), Some(&Pin::Dac));
+    let outputs: Vec<(u16, Pin)> = hal
+        .pins
+        .iter()
+        .copied()
+        .filter(|(_, pin)| *pin != Pin::Gpio)
+        .collect();
+    assert_eq!(
+        outputs,
+        [
+            (3, Pin::Pwm),
+            (4, Pin::Dac),
+            (15, Pin::Pwm),
+            (16, Pin::Dac),
+            (20, Pin::Pwm),
+            (20, Pin::Dac)
+        ]
+    );
     assert!(vm.holds_resources());
-    // The host's STOP or RESET_VM: one pass releases all of it.
+    // The host's STOP or RESET_VM: one pass releases all of it: nine
+    // handles, six outputs and the matrix.
     vm.release_all().unwrap();
     assert_released(&vm, "after release_all");
-    assert_eq!(vm.hal().releases, 8);
+    assert_eq!(vm.hal().releases, 16);
 }
 
 /// BVM22, "A second open of a live pin or bus": refused with
