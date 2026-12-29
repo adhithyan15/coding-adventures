@@ -1176,6 +1176,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-fake-peripherals"
+version = "0.1.0"
+
+[[package]]
 name = "board-vm-fixed-stream"
 version = "0.1.0"
 dependencies = [

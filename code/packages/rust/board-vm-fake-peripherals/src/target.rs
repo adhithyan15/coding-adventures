@@ -1,0 +1,42 @@
+//! What a part on an I2C bus looks like from the wire: BVM24's `I2cTarget`.
+//!
+//! A transaction is `start`, some bytes written by the controller, some bytes
+//! read back (after a *repeated start* when both happen), then `stop`. The bus
+//! calls these in order and passes the time of **each byte**, because a real
+//! part can change its registers while a long read is still going on.
+
+use crate::fault::Extreme;
+
+/// A device fault forced onto one transaction by a [`crate::FaultPlan`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Override {
+    /// Answer this from the chip-id register.
+    pub chip_id: Option<u8>,
+    /// Make the measurement data registers read an extreme value.
+    pub data: Option<Extreme>,
+    /// Make every calibration byte read as this (0x00 or 0xFF: never
+    /// programmed).
+    pub calibration_fill: Option<u8>,
+    /// Keep the "busy measuring" / "no new data" state.
+    pub never_ready: bool,
+}
+
+/// A register-level part.
+pub trait I2cTarget {
+    /// The part was addressed; a transaction begins.
+    fn start(&mut self, now_us: u64);
+    /// One byte from the controller. `false` means the part NACKs it.
+    fn write_byte(&mut self, now_us: u64, byte: u8) -> bool;
+    /// One byte to the controller.
+    fn read_byte(&mut self, now_us: u64) -> u8;
+    /// The transaction ended.
+    fn stop(&mut self, _now_us: u64) {}
+    /// Power was removed and restored: registers return to reset values.
+    fn power_cycle(&mut self, now_us: u64);
+    /// The register a plain read would start at, for matching faults.
+    fn register_pointer(&self) -> Option<u8> {
+        None
+    }
+    /// Set (or clear, with the default) the faults for this transaction.
+    fn inject(&mut self, _fault: Override) {}
+}

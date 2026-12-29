@@ -1,0 +1,10 @@
+[package]
+name = "board-vm-fake-peripherals"
+version = "0.1.0"
+edition = "2021"
+description = "Register-level fake sensors, buttons, LEDs and analog inputs with deterministic fault injection (no_std, no heap)"
+
+[dependencies]
+
+[lib]
+path = "src/lib.rs"
