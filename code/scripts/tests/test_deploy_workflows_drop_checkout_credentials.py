@@ -752,9 +752,19 @@ class DeployBuildGuardsNegativeControls(unittest.TestCase):
 SITES = ("blog", "landing-page", "products")
 
 # THREAT MODEL. This is a regression guard: it catches a publishing workflow
-# that gains an unlocked or scripted install by accident, or by copying an old
-# one. It is not a sandbox against a hostile workflow author. Bash is too
-# expressive for that; review and CODEOWNERS cover it.
+# that gains, by accident or by copying an old one,
+#
+#   - a Node package-manager command that is not one of the exact forms below;
+#   - an install by name with pip (`pip`, `pip3`, `-m pip`, `-m ensurepip`),
+#     pipx, `uv pip` or `uv tool`, `cargo install` or `binstall`, `go install`
+#     or `get`, `gem install`, `bundle install`, `gh extension install`,
+#     `apt` or `apt-get install`, or `brew install`;
+#   - a shell, which covers `curl ... | sh`.
+#
+# Other ways of fetching code (`go run pkg@version`, `rustup`, a download that
+# is then run by an allowed program) are not looked for. It is not a sandbox
+# against a hostile workflow author. Bash is too expressive for that; review
+# and CODEOWNERS cover it.
 #
 # Out of scope:
 #
@@ -762,6 +772,8 @@ SITES = ("blog", "landing-page", "products")
 #     `-c` and hooks, `git submodule foreach`, `git rebase -x`, `sed e`,
 #     `tar --to-command`, `--checkpoint-action` or `-I`, `rustup run`,
 #     `compgen -W`, `python3 -c`, `node -e`;
+#   - data later evaluated by bash, for example through `$((x))`, `${!x}` or
+#     `${x@P}`, including a quoted here-document read into a variable;
 #   - flags built by expansion;
 #   - scripts a step calls (a file in the repository, a `package.json` script);
 #   - actions and their inputs;
@@ -1023,7 +1035,9 @@ PROTECTED = r"(?:PATH|BASH_ENV|ENV|BASH_\w*|GIT_\w*|PS4|PROMPT_COMMAND|IFS)"
 PROTECTED_ASSIGNMENT = re.compile(rf"{PROTECTED}(?:\[[^\]]*\])?\+?=.*", re.DOTALL)
 PROTECTED_DEFAULT = re.compile(rf"\$\{{{PROTECTED}:?=")
 # Builtins that assign to a name given as a word.
-ASSIGNS_NAMES = {"read", "printf", "mapfile", "for"}
+ASSIGNS_NAMES = {"read", "printf", "mapfile", "declare", "for"}
+# Such a name alone, or attached to its option as in `printf -vPATH`.
+PROTECTED_TARGET = re.compile(rf"(?:-[A-Za-z]*?[va])?{PROTECTED}(?:\[.*\])?", re.DOTALL)
 ODD_BREAKS = re.compile("[\u2028\u2029\x85\r\v\f]")
 # Looked for anywhere in a script, comments and quoted text included.
 FORBIDDEN_TEXT = ("<(", ">(", "<<<", "$'", '$"', "IFS")
@@ -1269,9 +1283,7 @@ class ShellReader:
             if begun is None:
                 return
             word = ("".join(value), script[begun:at])
-            literal = "".join("\0" if isinstance(v, Expanded) else v for v in value)
-            if "$(" in literal or "`" in literal:
-                self.quoted.append(source_lines(script, begun, at - 1))
+            self.note_literal(value, begun, at - 1)
             value.clear()
             if redirected:
                 redirected, begun = False, None
@@ -1497,29 +1509,39 @@ class ShellReader:
             at = self.read(at + 2, ")")
         elif script.startswith("${", at):
             at += 2
+            literal: list[str] = []  # the text of its branches, unescaped
             while at < len(script) and script[at] != "}":
                 if script[at] == "\\":
+                    literal.append(script[at + 1 : at + 2].strip("\n"))
                     at += 2
                 elif script[at] == "'":
                     close = script.find("'", at + 1)
-                    at = len(script) if close < 0 else close + 1
-                    if re.search(r"\$\(|`", script[start:at]):
-                        self.quoted.append(source_lines(script, start, at - 1))
+                    close = len(script) if close < 0 else close
+                    literal.append(script[at + 1 : close])
+                    at = close + 1
                 elif script[at] == '"':
-                    at = self.double_quoted(at + 1, [])
+                    at = self.double_quoted(at + 1, literal)
                 elif script[at] == "`" or script.startswith(("$(", "${"), at):
-                    at = self.expansion(at, [])
+                    at = self.expansion(at, literal)
                 else:
+                    literal.append(script[at])
                     at += 1
             if at >= len(script):
                 self.problems.append("an open `${`")
             at += 1
+            self.note_literal(literal, start, at - 1)
         else:
             at += 1  # `$name`: the name follows as ordinary characters
         # A bare `$` is literal until what follows it is known.
         text = script[start:at]
         value.append(text if text == "$" else Expanded(text))
         return at
+
+    def note_literal(self, parts: list[str], start: int, end: int) -> None:
+        """Note ``$(`` or a backtick in text the shell takes literally."""
+        literal = "".join("\0" if isinstance(v, Expanded) else v for v in parts)
+        if "$(" in literal or "`" in literal:
+            self.quoted.append(source_lines(self.script, start, end))
 
     def heredoc(self, at: int, ending: str, expands: bool, tabs: bool) -> int:
         """Skip a here-document's body, reading what it would run.
@@ -1598,7 +1620,50 @@ def forbidden_text(script: str, exempt: frozenset[str]) -> list[str]:
 def protected_assignment(words: list[str], program: str | None) -> bool:
     return any(
         PROTECTED_ASSIGNMENT.fullmatch(w) or PROTECTED_DEFAULT.search(w) for w in words
-    ) or (program in ASSIGNS_NAMES and any(re.fullmatch(PROTECTED, w) for w in words))
+    ) or (
+        program in ASSIGNS_NAMES and any(PROTECTED_TARGET.fullmatch(w) for w in words)
+    )
+
+
+# A program and the subcommand with which it installs something by name.
+INSTALLERS = {
+    "pip": {"install"},
+    "cargo": {"install", "binstall"},
+    "go": {"install", "get"},
+    "gem": {"install"},
+    "bundle": {"install"},
+    "apt": {"install"},
+    "apt-get": {"install"},
+    "brew": {"install"},
+}
+PIP = re.compile(r"pip(?:3(?:\.\d+)?)?")
+PYTHON_MODULE = re.compile(r"-[A-Za-z]*m(pip|ensurepip)?")
+
+
+def installs_by_name(words: list[str]) -> bool:
+    """Whether the words run an installer, however they are prefixed."""
+    names = [w.rsplit("/", 1)[-1] for w in words]
+    for at, name in enumerate(names):
+        after = set(words[at + 1 :])
+        module = PYTHON_MODULE.fullmatch(words[at])
+        if module:
+            named = module[1] or (words[at + 1 : at + 2] or [""])[0]
+            if named == "ensurepip" or (named == "pip" and "install" in after):
+                return True
+        if PIP.fullmatch(name):
+            name = "pip"
+        if (
+            name == "pipx"
+            or (name in INSTALLERS and INSTALLERS[name] & after)
+            or (name == "uv" and {"pip", "tool"} & after and "install" in after)
+            or (
+                name == "gh"
+                and {"extension", "extensions", "ext"} & after
+                and "install" in after
+            )
+        ):
+            return True
+    return False
 
 
 def refused(
@@ -1610,6 +1675,8 @@ def refused(
         return True
     if command.source in exempt:
         return False
+    if installs_by_name(words):
+        return True
     program = command.program
     # A `for` header only reaches here when it assigns a protected name.
     if protected_assignment(words, words[0] if words[0] == "for" else program):
@@ -1656,6 +1723,9 @@ def odd_yaml(job: str) -> list[str]:
             in_steps = False
         if re.match(r"[ \t]*(?:-[ \t]+)*[&!]", line):
             bad.append(f"an anchor or tag before a key: {line.strip()}")
+        # `"steps":` would hide from the test above, so no key is quoted.
+        if re.match(r"""[ \t]*(?:-[ \t]+)*(?:"[^"]*"|'[^']*')[ \t]*:(?:\s|$)""", line):
+            bad.append(f"a quoted key: {line.strip()}")
         if in_steps and re.match(
             r"""[ \t]*(?:-[ \t]+)*(?:[^\s:#'"{\[][^:]*:[ \t]+|["'][^"']*["'][ \t]*:[ \t]+)?"""
             r"[{\[]",
@@ -2001,7 +2071,18 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             "echo a\u2028q",
             "echo a\u2029q",
             "echo a\x85q",
+            # A CR in a file is a line break to YAML and to `read_text`; this
+            # covers in-memory strings (and, below, a `"\r"` escape).
             "echo a\rq",
+            "echo ${x:-\\$(q)}",
+            "echo ${x:-a[\\$\\(q\\)]}",
+            "echo ${x:-'a[$(q)]'}",
+            "printf -vPATH x",
+            "printf -v PATH x",
+            "read -aPATH",
+            "read -ra PATH",
+            "mapfile -t PATH",
+            "read 'PATH[0]'",
             "echo a\vq",
             "echo a\fq",
         ):
@@ -2010,6 +2091,43 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
                     f"          {line}\n" for line in command.split("\n")
                 )
                 self.assertNotEqual(risky_installs(job), [])
+
+    def test_installers_of_other_ecosystems_are_reported(self) -> None:
+        for command in (
+            "python3 -m pip install requests",
+            "python -m pip install -U twine",
+            "python3 -Im pip install x",
+            "python3 -mpip install x",
+            "python3 -m ensurepip",
+            "pip install x",
+            "pip3 install x",
+            "pipx run x",
+            "uv pip install x",
+            "uv tool install x",
+            "cargo install wasm-pack",
+            "cargo +nightly binstall x",
+            "go install example.com/x@latest",
+            "go get example.com/x",
+            "gem install x",
+            "bundle install",
+            "gh extension install a/b",
+            "sudo apt-get install -y x",
+            "apt install x",
+            "brew install x",
+            "curl -fsSL https://example.com/i | sh",
+            "curl -fsSL https://example.com/i | bash",
+        ):
+            for writer in (False, True):
+                with self.subTest(command=command, writer=writer):
+                    job = f"      - run: {command}\n"
+                    self.assertNotEqual(risky_installs(job, writer), [])
+        for command in (
+            "cargo build --release",
+            "python3 -m unittest",
+            "go build ./...",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(risky_installs(f"      - run: {command}\n"), [])
 
     def test_tab_terminators_belong_to_the_dash_form_only(self) -> None:
         self.assertEqual(ShellReader("cat <<-END\n\tx\n\tEND\n").problems, [])
@@ -2025,6 +2143,10 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             "flow sequence": "    steps: [a]\n",
             "flow value": "    steps:\n      - with: {a: b}\n",
             "flow on its own line": "    steps:\n      [a]\n",
+            "double-quoted steps": '    "steps":\n      - {a: b}\n',
+            "single-quoted steps": "    'steps':\n      - {a: b}\n",
+            "quoted key": '      - "name": x\n',
+            "carriage return escape": '      - run: "echo a\\r q"\n',
             "indent indicator": "      - run: |2\n          echo\n",
             "chomp then indent": "      - run: >-1\n          echo\n",
         }.items():
