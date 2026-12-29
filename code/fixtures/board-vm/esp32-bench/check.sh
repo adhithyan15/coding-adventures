@@ -26,8 +26,12 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../test_measurement.py
   python3 ../interp/wasm/test_sweep.py
   python3 ../interp/espruino/test_workloads.py
+  # The network-denied build wrapper (macOS; needs cmake: BVM_CMAKE or PATH).
+  python3 ../test_nonet.py
   cc -std=c99 -Wall -Wextra -Werror -I.. ../test_bench_flash.c -o target/test_bench_flash
   target/test_bench_flash
+  cc -std=c99 -Wall -Wextra -Werror -I.. ../test_bench_result.c -lm -o target/test_bench_result
+  target/test_bench_result
   # The Pico port's flash decoding, a pure module of a no_std binary.
   rustc --edition 2021 --test ../boards/pico/src/flash.rs -o target/test_pico_flash
   target/test_pico_flash -q

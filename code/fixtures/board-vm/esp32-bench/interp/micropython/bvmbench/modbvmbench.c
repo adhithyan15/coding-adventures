@@ -38,6 +38,7 @@
 
 #include "bench_config.h"
 #include "bench_core.h"
+#include "bench_result.h"
 #include "bvm_native.h"
 
 /* The workload, rooted so the garbage collector keeps it while serve()
@@ -52,19 +53,39 @@ const char *bench_interp_workload_name(void) { return workload_name; }
 
 /* ----- Calling the workload from the core ---------------------------------- */
 
+/* The range rule (bench_result.h) for MicroPython: an int (not a bool, not a
+   float) in 0 .. 2^32 - 1. A 32-bit MicroPython holds the upper half of that
+   range as a big integer, so the comparisons are Python's own, made before
+   any conversion, and the conversion then cannot cut anything. */
+static bool result_u32(mp_obj_t value, uint32_t *out) {
+  if (!mp_obj_is_int(value)) return false;
+  if (mp_binary_op(MP_BINARY_OP_LESS, value, MP_OBJ_NEW_SMALL_INT(0)) == mp_const_true) {
+    return false;
+  }
+  mp_obj_t max = mp_obj_new_int_from_uint(0xFFFFFFFFu);
+  if (mp_binary_op(MP_BINARY_OP_MORE, value, max) == mp_const_true) return false;
+  *out = (uint32_t)mp_obj_get_int_truncated(value);
+  return true;
+}
+
 /* One trial. The result maps to the trace header the host checks:
-   returned None → halted, unit; returned an int → halted, u32 (its low 32
-   bits, as the VM's u32 results are); raised → faulted. */
+   returned None → halted, unit; returned an int in range → halted, u32;
+   returned anything else → result refused; raised → faulted. */
 bvm_native_result_t bench_workload(void) {
   bvm_native_result_t result = {BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u};
   nlr_buf_t nlr;
   if (nlr_push(&nlr) == 0) {
     mp_obj_t returned = mp_call_function_0(MP_STATE_PORT(bvmbench_workload));
-    if (returned != mp_const_none) {
+    uint32_t value;
+    if (returned == mp_const_none) {
+      result.status = BVM_NATIVE_HALTED;
+    } else if (result_u32(returned, &value)) {
+      result.status = BVM_NATIVE_HALTED;
       result.kind = BVM_NATIVE_U32;
-      result.value = (uint32_t)mp_obj_get_int_truncated(returned);
+      result.value = value;
+    } else {
+      result.status = BENCH_STATUS_RESULT_REFUSED;
     }
-    result.status = BVM_NATIVE_HALTED;
     nlr_pop();
   } else {
     result.kind = BVM_NATIVE_UNIT;

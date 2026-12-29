@@ -58,6 +58,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "bench_port.h"
+#include "bench_result.h"
 #include "bvm_native.h"
 #include "bvm_wasm_config.h" /* WAMR's configuration for this board */
 #include "wasm_export.h"
@@ -85,6 +87,7 @@ static wasm_exec_env_t exec_env;
 static wasm_function_inst_t workload;
 static uint32_t result_count;
 static int load_state; /* 0 not tried, 1 loaded, -1 failed (stays failed) */
+static uint32_t load_cycles; /* the whole of load(), for the run's facts */
 
 static const char refused[] = "bvm effect refused";
 
@@ -173,7 +176,12 @@ static int load(void) {
 /* One trial, on the WAMR thread. */
 static bvm_native_result_t run_trial(void) {
   bvm_native_result_t result = {BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u};
-  if (load_state == 0) load_state = load() ? 1 : -1;
+  if (load_state == 0) {
+    /* On this thread, whose core's counter the trials use. */
+    uint32_t t0 = port_cycles();
+    load_state = load() ? 1 : -1;
+    load_cycles = port_cycles() - t0;
+  }
   if (load_state < 0) return result;
   uint32_t argv[1] = {0};
   if (!wasm_runtime_call_wasm(exec_env, workload, 0, argv)) {
@@ -242,4 +250,16 @@ bvm_native_result_t bench_workload(void) {
   result = finished;
   pthread_mutex_unlock(&lock);
   return result;
+}
+
+/* The hosted facts (bench_core.h). WebAssembly fixes its own widths, so the
+   boot chunk has nothing to add. load_cycles is read after the thread has
+   answered the last trial, so no lock is needed. */
+size_t bench_hosted_boot_info(char *buf, size_t cap) {
+  (void)buf, (void)cap;
+  return 0;
+}
+
+size_t bench_hosted_run_facts(char *buf, size_t cap) {
+  return bench_load_fact(buf, cap, load_cycles);
 }
