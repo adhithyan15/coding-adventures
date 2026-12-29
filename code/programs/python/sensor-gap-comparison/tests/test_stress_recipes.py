@@ -440,3 +440,53 @@ def test_accepts_attainable_nearest_rank_upper_mae_boundary():
 def test_rejects_non_diagnostic_inputs():
     with pytest.raises(ValueError, match="diagnostic"):
         _produce(object())
+
+
+@pytest.mark.parametrize("shared_family", ["carry-forward", "neighbor-change"])
+@pytest.mark.parametrize("mae", [0.9, 11.0], ids=["below-lower", "above-upper"])
+def test_rejects_shared_p95_mae_outside_key_count_bounds(shared_family, mae):
+    diagnostic = _diagnostic()
+    first, *remaining = diagnostic.horizons
+    assert (first.role, first.horizon_steps, first.expected_per_seed) == ("train", 3, 9)
+    metrics = replace(
+        first.metrics,
+        simple_bias_c=0.0,
+        simple_mae_c=mae,
+        simple_p95_c=10.0,
+        absolute_error_excess_c=first.metrics.candidate_mae_c - mae,
+    )
+    invalid = replace(first, metrics=metrics)
+    with pytest.raises(ValueError, match="nearest-rank p95"):
+        _produce(
+            replace(
+                diagnostic,
+                simple_family=shared_family,
+                horizons=(invalid, *remaining),
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("profile", "expected_mae"), [("lower", 20 / 27), ("upper", 11.0)]
+)
+def test_accepts_linear_p95_mae_from_distinct_seed_errors(profile, expected_mae):
+    def candidate_error(role, seed, horizon, start, offset):
+        return 2 if role == "validation" and horizon == 12 else 1
+
+    def simple_error(role, seed, horizon, start, offset):
+        if (role, horizon) != ("train", 3):
+            return 1
+        first_gap = (seed, start) == (7, 36)
+        if profile == "lower":
+            return 10 if first_gap and offset < 2 else 0
+        return 37 if first_gap and offset == 0 else 10
+
+    diagnostic = diagnose_development(
+        _records(candidate_error),
+        _records(simple_error),
+        simple_family="linear",
+        simple_arm="real",
+    )
+    first = diagnostic.horizons[0]
+    assert (first.metrics.simple_p95_c, first.metrics.simple_mae_c) == (10, expected_mae)
+    assert _produce(diagnostic) is not None
