@@ -177,9 +177,9 @@ def _uleb128(value):
             return bytes(encoded)
 
 
-def _wire_frame(message_type, payload, *, request_id=1, corrupt_crc=False):
+def _wire_frame(message_type, payload, *, request_id=1, corrupt_crc=False, flags=1):
     raw = (
-        bytes((1, 1, message_type))
+        bytes((1, flags, message_type))
         + struct.pack("<H", request_id)
         + _uleb128(len(payload))
         + payload
@@ -210,10 +210,11 @@ class _ResponseTransport:
         return self.responses.pop(0)
 
 
-def _error_wire(code, message, *, request_id):
+def _error_wire(code, message, *, request_id, flags=0x06):
+    """An ERROR frame, marked as an error response unless ``flags`` says not."""
     payload = struct.pack("<HHHI", code, request_id, 0, 0)
     payload += _uleb128(len(message)) + message
-    return _wire_frame(0x13, payload, request_id=request_id)
+    return _wire_frame(0x13, payload, request_id=request_id, flags=flags)
 
 
 class _ClosingResponseTransport(_ResponseTransport):
@@ -240,6 +241,21 @@ def test_connect_smoke_fails_when_the_board_refuses_a_step():
             raise AssertionError(f"a refused {step} passed the smoke test")
         # The caller's transport is the caller's to close.
         assert not board.closed
+
+
+def test_connect_smoke_fails_on_any_reply_that_is_not_the_steps_own():
+    # An ERROR frame not marked as an error decodes as a "raw" reply, which
+    # is not a capability report either.
+    board = _ResponseTransport(
+        _hello_ack_wire(256), _error_wire(7, b"no caps", request_id=2, flags=0x02)
+    )
+    try:
+        connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
+    except BoardError as error:
+        assert (error.command, error.result.refused) == ("capabilities", False)
+        assert str(error) == "Board VM board answered capabilities with a raw reply"
+    else:
+        raise AssertionError("a smoke step with the wrong reply passed")
 
 
 def test_smoke_hands_refusals_back_and_raise_for_errors_judges_them():

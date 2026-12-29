@@ -70,8 +70,21 @@ GPIO_MODES = {
 }
 
 
+# The reply that means a step was done.  Anything else does not.
+_REPLY_KINDS = {
+    "hello": "hello_ack",
+    "capabilities": "caps_report",
+    "program_begin": "program_begin",
+    "program_chunk": "program_chunk",
+    "program_end": "program_end",
+    "run": "run_report",
+    "stop": "run_report",
+}
+
+
 class BoardError(RuntimeError):
-    """The board answered a request with an error instead of doing it.
+    """The board answered a request with an error, or with something that is
+    not the reply to it.
 
     ``command`` is the step that was refused, ``code`` and ``board_message``
     are the board's own error number and words, and ``result`` is the whole
@@ -87,9 +100,11 @@ class BoardError(RuntimeError):
         detail = " ".join(
             str(part) for part in (self.code, self.board_message) if part is not None
         )
-        super().__init__(
-            f"Board VM board rejected {result.command}: {detail or 'an error reply'}"
-        )
+        if result.refused:
+            what = f"rejected {result.command}: {detail or 'an error reply'}"
+        else:
+            what = f"answered {result.command} with a {result.kind} reply"
+        super().__init__(f"Board VM board {what}")
 
 
 class FrameLimitConfigurationError(ValueError):
@@ -578,13 +593,18 @@ class SessionResult:
     results: list[ProtocolResult]
 
     def raise_for_errors(self) -> SessionResult:
-        """Raise :class:`BoardError` for the first step the board refused.
+        """Raise :class:`BoardError` for the first step that was not done.
 
-        Returns ``self``, so it can end a call.  A step with no reply read (a
-        write-only transport) is not judged.
+        That is a step the board refused, or one answered with a reply of the
+        wrong kind.  Returns ``self``, so it can end a call.  A step with no
+        reply read (a write-only transport) is not judged.
         """
         for result in self.results:
-            if result.refused:
+            expected = _REPLY_KINDS.get(result.command, result.kind)
+            answered_otherwise = (
+                result.decoded_response is not None and result.kind != expected
+            )
+            if result.refused or answered_otherwise:
                 raise BoardError(result)
         return self
 

@@ -2,7 +2,7 @@
 
 - `connect(..., smoke=True)` raises `BoardError` when the board answers a
   smoke step with an error, naming the step and the board's error. It used to
-  return a connection (issue #24268).
+  return a connection (issue #24268). A reply of the wrong kind fails it too.
 
 ### Added
 
