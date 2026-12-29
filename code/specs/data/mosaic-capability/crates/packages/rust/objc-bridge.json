@@ -1,0 +1,22 @@
+{
+  "findings": {
+    "CAP002:foreign_linkage": 9,
+    "CAP002:unsafe_code": 30,
+    "CAP003:$..::..": 2
+  },
+  "capabilities": [
+    "ffi:call:AppKit",
+    "ffi:call:CoreFoundation",
+    "ffi:call:CoreGraphics",
+    "ffi:call:CoreText",
+    "ffi:call:Metal",
+    "ffi:call:libobjc",
+    "ffi:load:AppKit",
+    "ffi:load:CoreFoundation",
+    "ffi:load:CoreGraphics",
+    "ffi:load:CoreText",
+    "ffi:load:Metal",
+    "ffi:load:libobjc"
+  ],
+  "exceptions": []
+}

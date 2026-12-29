@@ -46,7 +46,14 @@ fn a_foreign_context_parses_foreign_content() {
 fn hostile_fragments_finish() {
     let started = Instant::now();
     fragment(&"<tr><td>".repeat(20_000), &FragmentContext::html("table"));
-    fragment(&"</form><form>".repeat(20_000), &FragmentContext::html("template"));
+    fragment(
+        &"</form><form>".repeat(20_000),
+        &FragmentContext::html("template"),
+    );
     fragment(&"<div>".repeat(20_000), &FragmentContext::html("select"));
-    assert!(started.elapsed() < Duration::from_secs(60), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(60),
+        "{:?}",
+        started.elapsed()
+    );
 }

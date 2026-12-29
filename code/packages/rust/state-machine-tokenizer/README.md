@@ -173,7 +173,7 @@ The input is untrusted, so the work is linear in it (issue #23619):
   work; the tests use it to show linear growth without reading a clock.
 - `TokenizerLimits`, set with `with_limits`, bounds the stream. By default
   `push` accepts 64 MiB between resets and refuses a chunk past that with
-  `TokenizerError::LimitExceeded`, and 4096 diagnostics are kept; the rest are
+  `TokenizerError::LimitExceeded` (as is every later chunk, until `reset`), and 4096 diagnostics are kept; the rest are
   counted by `diagnostics_dropped()` and `diagnostic_count(code)`. Decide
   things from the count, never from the stored list.
 - Queued tokens are the largest cost that remains (for the HTML machine, up to

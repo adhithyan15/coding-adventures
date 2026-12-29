@@ -1,9 +1,24 @@
 //! Invariants of the cascade and of selector matching, over seeded random
 //! inputs.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
-#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used, clippy::cast_precision_loss)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice
+)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+#![allow(
+    clippy::let_underscore_must_use,
+    clippy::integer_division_remainder_used,
+    clippy::cast_precision_loss
+)]
 
 mod common;
 
@@ -11,7 +26,8 @@ use common::rng::Rng;
 use common::{color_of, render};
 use layout_ir::{rgb, Color};
 
-const TARGET: &str = "<div id=o class='a b'><section class=c><p id=t class='x y' title=v>Target</p></section></div>";
+const TARGET: &str =
+    "<div id=o class='a b'><section class=c><p id=t class='x y' title=v>Target</p></section></div>";
 
 /// Selectors that all match the paragraph in [`TARGET`], with their
 /// specificity counted by hand: (ids, classes, types).
@@ -81,7 +97,9 @@ fn specificity_is_monotonic_in_added_conditions() {
     let mut rng = Rng::new(2);
     for _ in 0..200 {
         let base = format!("{}p{}", rng.pick(&ancestors), {
-            (0..rng.below(3)).map(|_| rng.pick(&extras)).collect::<String>()
+            (0..rng.below(3))
+                .map(|_| rng.pick(&extras))
+                .collect::<String>()
         });
         let narrower = format!("{base}{}", rng.pick(&extras));
         for css in [
@@ -185,9 +203,48 @@ fn matching_agrees_with_a_brute_force_matcher() {
 #[test]
 fn any_selector_token_stream_is_safe() {
     const TOKENS: &[&str] = &[
-        "a", "div", "*", "&", ".", "#x", "#", "[", "]", "=", "~=", "|=", "^=", "$=", "*=", ":",
-        "::", "(", ")", "nth-child(", "not(", "hover", "root", "before", "first-child", "1", "2n",
-        "+", "~", ">", ",", " ", " ", "  ", "\"s\"", "'", "\\", "\\31 ", "/*c*/", "i", "-", "é",
+        "a",
+        "div",
+        "*",
+        "&",
+        ".",
+        "#x",
+        "#",
+        "[",
+        "]",
+        "=",
+        "~=",
+        "|=",
+        "^=",
+        "$=",
+        "*=",
+        ":",
+        "::",
+        "(",
+        ")",
+        "nth-child(",
+        "not(",
+        "hover",
+        "root",
+        "before",
+        "first-child",
+        "1",
+        "2n",
+        "+",
+        "~",
+        ">",
+        ",",
+        " ",
+        " ",
+        "  ",
+        "\"s\"",
+        "'",
+        "\\",
+        "\\31 ",
+        "/*c*/",
+        "i",
+        "-",
+        "é",
     ];
     let mut rng = Rng::new(5);
     for _ in 0..1200 {

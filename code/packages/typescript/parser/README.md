@@ -79,6 +79,21 @@ const ast = parser.parse();
 // ast.ruleName === "program"
 ```
 
+### Token adjacency (F11)
+
+The grammar below accepts `a. b` and refuses `a.b`.
+
+```text
+program = NAME @space_after_next DOT NAME ;
+```
+
+`@space_after_next` tests the gap after the next token, which is the dot
+here. The predicate consumes zero tokens and adds no children to the tree.
+Pass `{ preserveTokenGaps: true }` to the lexer for both token arrays and lazy
+token sources. In grammars that treat newlines as insignificant, a skipped
+`NEWLINE` also counts as a line break in the gap.
+[Token-adjacency specification](../../../specs/F11-grammar-token-adjacency-predicates.md)
+
 ### Re-reading tokens the lexer guessed wrong (F12)
 
 Some tokens depend on where the parser is: in ECMAScript `/` starts a

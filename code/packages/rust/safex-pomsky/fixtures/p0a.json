@@ -44,7 +44,7 @@
   "grammars": [
     {
       "path": "code/grammars/pomsky/pomsky.tokens",
-      "sha256": "a028e5cafe5261862654e4df88ac862dff1f29c3a3474bffa95d463bb286c35b"
+      "sha256": "5600362fcf182a257909d18b37f367cf4df444f37651de80a922336e6007dfb0"
     },
     {
       "path": "code/grammars/pomsky/pomsky.grammar",

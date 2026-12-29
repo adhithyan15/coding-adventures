@@ -1638,12 +1638,12 @@ describe("generateCommonFiles", () => {
     expect(content).toContain("- arithmetic");
   });
 
-  it("creates CHANGELOG.md with initial entry", () => {
+  it("creates a sharded changelog with an initial entry", () => {
     generateCommonFiles(tmpDir, "my-pkg", "A test", 0, []);
-    const content = fs.readFileSync(
-      path.join(tmpDir, "CHANGELOG.md"),
-      "utf-8",
-    );
+    const shards = path.join(tmpDir, "CHANGELOG.d");
+    expect(fs.existsSync(path.join(tmpDir, "CHANGELOG.md"))).toBe(false);
+    expect(fs.existsSync(path.join(shards, "_meta.md"))).toBe(true);
+    const content = fs.readFileSync(path.join(shards, "00010-0-1-0-3ba7e5b6.md"), "utf-8");
     expect(content).toContain("## [0.1.0]");
     expect(content).toContain("scaffold-generator");
   });
@@ -1840,7 +1840,7 @@ describe("scaffoldOne", () => {
     expect(fs.existsSync(path.join(pkgDir, "pyproject.toml"))).toBe(true);
     expect(fs.existsSync(path.join(pkgDir, "BUILD"))).toBe(true);
     expect(fs.existsSync(path.join(pkgDir, "README.md"))).toBe(true);
-    expect(fs.existsSync(path.join(pkgDir, "CHANGELOG.md"))).toBe(true);
+    expect(fs.existsSync(path.join(pkgDir, "CHANGELOG.d", "_meta.md"))).toBe(true);
     expect(fs.existsSync(path.join(pkgDir, "src", "test_pkg", "__init__.py"))).toBe(true);
     expect(messages.some((m) => m.includes("Created python"))).toBe(true);
   });
