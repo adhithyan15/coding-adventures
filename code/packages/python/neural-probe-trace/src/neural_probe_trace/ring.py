@@ -152,14 +152,18 @@ class ProbeRing:
             yield step, bitmap
 
     def encode_into(self, buffer: object) -> int:
-        view = memoryview(buffer)
-        if view.readonly or not view.c_contiguous or view.nbytes != self._wire_size:
-            raise ValueError(
-                f"buffer must be writable, contiguous, and exactly "
-                f"{self._wire_size} bytes"
-            )
-        target = view.cast("B")
-        target[:] = self._buffer
+        with memoryview(buffer) as view:
+            if (
+                view.readonly
+                or not view.c_contiguous
+                or view.nbytes != self._wire_size
+            ):
+                raise ValueError(
+                    f"buffer must be writable, contiguous, and exactly "
+                    f"{self._wire_size} bytes"
+                )
+            with view.cast("B") as target:
+                target[:] = self._buffer
         return self._wire_size
 
 
