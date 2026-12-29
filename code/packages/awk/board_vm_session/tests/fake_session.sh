@@ -20,12 +20,12 @@ done
 line_number=1
 act() {
     case $1 in
-    '@hang') exec sleep 30 ;;
+    '@hang') exec sleep 60 ;;
     '@echo') printf '%s\n' "$request" ;;
     '@stubborn')
         trap '' TERM
         i=0
-        while [ $i -lt 25 ]; do sleep 1; i=$((i + 1)); done
+        while [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
         exit 0
         ;;
     '@exit '*) exit "${1#@exit }" ;;
