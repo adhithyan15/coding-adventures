@@ -177,12 +177,37 @@ def test_a_write_only_transport_is_refused_before_anything_is_written():
     check(board.written == 0)
 
 
-def test_a_serial_connection_with_no_transport_is_refused():
-    with raises(TransportError, match="has no transport"):
-        connect("esp32", port="/dev/never-opened", smoke=True)
-    connection = connect("esp32", port="/dev/never-opened")
-    with raises(TransportError, match="has no transport"):
-        connection.session().blink()
+class SerialPorts:
+    """Stands where ``SerialTransport`` does, so that no real port is opened."""
+
+    def __init__(self, faults=None):
+        self.faults = faults
+        self.opened = []
+        self.boards = []
+
+    def __call__(self, port, *, timeout_ms):
+        self.opened.append(port)
+        self.boards.append(AnsweringBoard(self.faults))
+        return self.boards[-1]
+
+
+def test_a_serial_connection_talks_to_the_port_it_was_given():
+    # As the Ruby SDK does: port= is enough, one transport serves every
+    # session, and nothing is built before it is needed.
+    ports = SerialPorts()
+    connection = connect("esp32", port="/dev/never-opened", serial_transport=ports)
+    check(ports.opened == [])
+    connection.session().hello()
+    connection.session().hello()
+    check(ports.opened == ["/dev/never-opened"])
+    check(len(ports.boards[0].frames) == 2)
+
+
+def test_smoke_over_serial_fails_when_the_board_does_not_answer():
+    ports = SerialPorts({0: "nothing"})
+    with raises(ProtocolError, match="no reply"):
+        connect("esp32", port="/dev/never-opened", smoke=True, serial_transport=ports)
+    check(ports.boards[0].closed)
 
 
 class EchoingLine:

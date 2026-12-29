@@ -53,6 +53,10 @@ with SerialTransport("/dev/cu.usbmodem101", timeout_ms=5_000, console_prefix="#B
     print(report.payload["status"])
 ```
 
+`connect("raspberry-pi-pico", port="/dev/cu.usbmodem101")` does the same for
+you, without the settings above: its first session builds the
+`SerialTransport`.
+
 The `with` block runs once, on the host, and writes down instructions;
 `p.repeat` becomes a loop on the board. The transport is Rust's
 `board_vm_session::link`, so Python has no serial behaviour of its own: the

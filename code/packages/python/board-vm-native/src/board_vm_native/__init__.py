@@ -1822,7 +1822,9 @@ class Connection:
         bluetooth_backend_plan: dict[str, Any] | None = None,
         esp_upload_options: dict[str, Any] | None = None,
         pico_uf2_upload_options: dict[str, Any] | None = None,
+        serial_transport: Any = SerialTransport,
     ):
+        self.serial_transport = serial_transport
         self.target = target
         self.port = None if port is None else str(port)
         self.transport = transport
@@ -1952,6 +1954,10 @@ class Connection:
                 backend=self.bluetooth_backend_plan,
                 max_frame_payload=self.max_frame_payload,
             )
+            return self.transport
+        if self.serial_connection and self.port:
+            # Opened by the first exchange, not here, as in the Ruby SDK.
+            self.transport = self.serial_transport(self.port, timeout_ms=self.timeout_ms)
             return self.transport
         return None
 
@@ -2629,6 +2635,7 @@ def connect(
     max_frame_payload: int = DEFAULT_MAX_FRAME_PAYLOAD,
     esp_upload_options: dict[str, Any] | None = None,
     pico_uf2_upload_options: dict[str, Any] | None = None,
+    serial_transport: Any = SerialTransport,
 ) -> Connection:
     if is_sim_endpoint(endpoint):
         # Decided before anything looks at the host's devices: a simulated
@@ -2734,6 +2741,7 @@ def connect(
         bluetooth_backend_plan=bluetooth_backend_plan,
         esp_upload_options=esp_upload_options,
         pico_uf2_upload_options=pico_uf2_upload_options,
+        serial_transport=serial_transport,
     )
     if flash:
         connection.flash()
