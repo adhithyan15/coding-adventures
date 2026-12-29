@@ -200,7 +200,7 @@ def make_controls(
                 class Case:
                     def __init__(self):
                         self.root = case_root
-                        self.run_root = case_root / "run-root"
+                        self.run_root = case_root / "runs"
                     def setUp(self):
                         self.root.mkdir()
                         self.run_root.mkdir()
