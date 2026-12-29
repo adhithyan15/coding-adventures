@@ -95,7 +95,7 @@ verdict:
 | mode | when | what runs, in the `contracts` job |
 | --- | --- | --- |
 | `none` | no gated crate changed | nothing; the step shows as skipped and the selector prints `not run` |
-| `crates` | a changed file is inside a gated crate, or a changed data file is its own, or there is drift | those crates. No `cargo metadata`: the recorded set stands |
+| `crates` | a changed file is inside a gated crate or a crate's data file changed | the selected crates. No `cargo metadata`: the recorded set stands |
 | `setcheck` | a file changed that can move the set (below) | cargo recomputes the set; only crates that disagree with the data, and any changed ones, are analyzed (none: no analyzer build) |
 | `full` | the analyzer, the gate, its tests, `cargo_lockfiles.py`, the exclusions, `mise.toml` or the root `.cargo/config[.toml]` changed, or the question cannot be answered | every crate, the totals against the base ref, and the unit tests |
 | `reconcile` | a full build of `main` (the schedules, or a manual full build) | every crate, the history rule below, and the unit tests |
@@ -110,10 +110,14 @@ forget it.
 
 `select` also does these, on every run, at no cargo cost:
 
-- **Drift.** Crates that are in the set, by the script's reading of the
-  manifests, without a data file, and data files whose crate has no
-  `Cargo.toml` any more, are added to the crates to check. A file in the data
-  directory that is no crate's data file means `full`.
+- **Drift.** Crates in the manifest-derived set without a data file, and
+  data files whose crate no longer has a `Cargo.toml`, are added to the
+  selection when a manifest or another input that can change the crate
+  set changes. A source or documentation change checks crates it touches,
+  including any membership or data mismatch for those crates. A change to
+  a crate's data file checks that crate. Full reconciliation on `main`
+  catches drift inherited by unrelated changes. A file in the data directory
+  that is no crate's data file means `full`.
 - **Names.** A pull request chooses directory names. Only
   `code/(packages|programs)/[a-z0-9_-]+/[A-Za-z0-9_.-]+` is written out; any
   other chosen crate means `full`. The workflow accepts exactly two verdict
