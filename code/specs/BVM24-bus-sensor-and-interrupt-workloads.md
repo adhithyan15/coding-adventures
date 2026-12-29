@@ -339,7 +339,8 @@ equal; the count also gives the loop period on the board.
 **Interrupt variant (blocked on D8).** Arm a both-edge interrupt on `in`,
 then 64 times: `n = gpio.irq_wait(in, 100)`; `n == 0` is a timeout; read
 `in`; write it to `out`. `n > 1` counts edges that arrived while the program
-was busy.
+was busy. After the 64th, a final `gpio.write(out, true)`, as in the polling
+variant.
 
 A further hand-written yardstick, reported apart from the four
 deployments, writes the output from the interrupt handler itself. It is the
@@ -476,17 +477,20 @@ A fake edge source replaces the port's handler, so a host or
 simulated-peripheral F18 cannot show that a port masks. F18 therefore also
 runs on the wire for every port that sets `pin_interrupts`: the stimulus
 RP2040 drives a real input pin of the board under test, from its PIO, at
-1 MHz edge rate or more, for 10 s. The program under test is a background
-loop of `gpio.irq_wait(in, t)` with `t` ≤ 10 ms. It passes when:
+1 MHz edge rate or more. It has two phases, each with its own program:
 
-- the first `irq_wait` after a storm in which the program made no other
-  wait returns exactly 256 (a port that never masks also returns a
-  saturated count, but not 256);
-- during the storm the board answers `STOP` to that program within 100 ms.
-  Provisional: once the board's `STOP` time without a storm is measured,
-  the limit becomes that time plus 10 ms if lower, and is never raised.
-  The limit applies to this program only; a program in a 65.535 s
-  `sleep_ms` cannot answer in 100 ms, storm or not.
+1. **Mask.** The program arms the pin, then sleeps (`sleep_ms(100)`) while
+   the stimulus sends a burst of at least 1,000 edges, then calls
+   `irq_wait` once. That call must return exactly 256: the handler masked
+   the pin at 256 and counted nothing after. A port that never masks also
+   saturates its count, but not at 256.
+2. **Answer.** The program is a background loop of `gpio.irq_wait(in, t)`
+   with `t` ≤ 10 ms, under a sustained storm for 10 s. During the storm the
+   board answers `STOP` to that program within 100 ms. Provisional: once
+   the board's `STOP` time without a storm is measured, the limit becomes
+   that time plus 10 ms if lower, and is never raised. The limit applies
+   to this program only; a program in a 65.535 s `sleep_ms` cannot answer
+   in 100 ms, storm or not.
 
 The qualification image that runs F18 may set the `pin_interrupts` bit. No
 shipped image of a port sets it until F18 has passed on the wire.
@@ -691,7 +695,8 @@ second), so one offset is not enough.
    bus channel anywhere in the capture, other than the sync header and the
    matched events, fails the trial. Release is part of the window: every
    release action (each handle closed, pin undriven, bus recovered) is a
-   trace event (`EV_RELEASE`, kind 16, `pin` = the pin or bus), and the end
+   trace event (`EV_RELEASE`, kind 16, `pin` = the pin or bus), emitted by
+   the port function that performs the release, not by its caller, and the end
    mark comes after the last of them, so the edges release makes are
    matched like any other. After the end mark: every output the workload
    used is undriven, the I²C lines are both high (bus idle), and every SPI
@@ -705,9 +710,15 @@ second), so one offset is not enough.
    as a falling edge matched to its `EV_RELEASE`, and a line still high
    after the end mark was never released. Pull-downs, not pull-ups: GPIO2
    on the ESP32 must not be pulled high at boot, or the board cannot enter
-   its serial bootloader. A released CS reads high through the breakout's
-   own pull-up, the same as an idle driven CS; that difference is not
-   observable here and is left to the board-side release test (BVM22 P10).
+   its serial bootloader.
+
+   The limit: through the pull-down, a line driven low looks the same as an
+   undriven one, so a port that writes 0 or duty 0 instead of releasing
+   passes this check. Likewise a released CS reads high through the
+   breakout's own pull-up, the same as an idle driven CS. The analyzer
+   shows only that the line left its last driven level at the right time.
+   Proof that outputs, PWM and CS are undriven is BVM22 P10's board-side
+   release test (reading back each pin's mode from its registers).
 
 **Negative controls.** The cross-check must reject: a trace with one bus
 byte changed; a GPIO edge moved outside its window; a fit with the rate
@@ -727,11 +738,11 @@ bounds from what the trace recorded.
 
 | Workload | Structure | Arithmetic, from the trace's own bytes | Timing bounds |
 | --- | --- | --- | --- |
-| `sensor-log` | The init sequence with exact write bytes; per sample: trigger `[F4 25]`, `SLEEP(10)`, 1..K status reads (all but the last with `measuring` set, `SLEEP(1)` between), an 8-byte read at 0xF7, three emits, one GPIO write, then a sleep. Exact handles, addresses, lengths. On hardware runs, exactly S compensated samples: any `emit(4)` fails the trial | T, P, H of every sample equal the oracle's compensation of the recorded raw and calibration bytes, exactly. The GPIO level equals `T > thr`, with `thr` the first valid sample's T. The return value equals the count | Each sleep argument equals the deadline minus the recorded `now_ms` value. Each sleep hook lasts at least its argument and less than argument + 1 ms + the port's stated slack. Lateness above `P` is a late sample |
+| `sensor-log` | The init sequence with exact write bytes; per sample: trigger `[F4 25]`, `SLEEP(10)`, 1..K status reads (all but the last with `measuring` set, `SLEEP(1)` between), an 8-byte read at 0xF7, three emits, one GPIO write, then a sleep; after the last sample, exactly one final `gpio.write(out, true)` and no other write. Exact handles, addresses, lengths. On hardware runs, exactly S compensated samples: any `emit(4)` fails the trial | T, P, H of every sample equal the oracle's compensation of the recorded raw and calibration bytes, exactly. The GPIO level equals `T > thr`, with `thr` the first valid sample's T. The return value equals the count | Each sleep argument equals the deadline minus the recorded `now_ms` value. Each sleep hook lasts at least its argument and less than argument + 1 ms + the port's stated slack. Lateness above `P` is a late sample |
 | `imu-burst` | Init writes exact; `N` reads of 12 bytes at 0x22 (I²C `w=[22]`, SPI `w=[A2]`) | The two sums equal the oracle's sums of the recorded bytes | None beyond completion |
 | `imu-paced` | As above, each read preceded by 1..K status reads, the last with `XLDA` set | As above | None; the read intervals are a measure |
-| `adc-filter` | `N + 1` ADC reads, each followed by one PWM write | Every duty equals the oracle's filter over the recorded samples; final emit and return value equal | Paced variant: as `sensor-log`'s sleeps |
-| `irq-latency` | Each output write follows a read run that ended in a level change; output level equals the new input level; 64 writes | — | Lap limit not reached; analyzer: every stimulus edge has a following output edge before the next stimulus edge, otherwise a missed edge |
+| `adc-filter` | `N + 1` ADC reads, each followed by one PWM write; then exactly one final `pwm.write(pin, 0xFFFF)` and no other write | Every duty before the final write equals the oracle's filter over the recorded samples (the final 0xFFFF is excluded from that check); final emit and return value equal | Paced variant: as `sensor-log`'s sleeps |
+| `irq-latency` | Polling: each output write follows a read run that ended in a level change, and its level equals the new input level. Interrupt: each output write follows an `irq_wait` with `n` ≥ 1 and a read, and its level equals that read. Both: 64 such writes, then exactly one final `gpio.write(out, true)` and no other write | — | Lap limit not reached; analyzer: every stimulus edge has a following output edge before the next stimulus edge, otherwise a missed edge |
 
 The oracle also flags, without failing the trial: readings outside the
 part's range (−40–85 °C, 300–1100 hPa, 0–100 %RH), identical raw bytes
@@ -859,7 +870,7 @@ For every fault: inject it, assert the handling, assert the recovery.
 | F15 | ADC at a rail; ADC error (source; HAL) | Rail: matches oracle, analysis flags it. Error: fault at that call | Next trial matching |
 | F16 | PWM write error (HAL) | Fault at that call | Next trial matching |
 | F17 | Sleep overshoots by 5 ms (fake clock) | The oracle's timing bound reports a port timing fault: a negative control for the bound | — |
-| F18 | Edge storm: 1,000 edges while busy; bounce; edge during disarm; a sustained storm for 10 s at ≥ 1 MHz edge rate (edge source; on the wire, the stimulus RP2040 on a real pin, required for every port that sets `pin_interrupts`) | The first `irq_wait` after a storm with no intervening wait returns exactly 256 (the pin was masked); no growth; no edge after disarm is reported; during the sustained storm the board answers `STOP` to the F18 program within 100 ms (provisional; the program and the limit's scope are in [Pin interrupts](#pin-interrupts-what-has-to-exist)) | Next trial matching |
+| F18 | Edge storm: 1,000 edges while busy; bounce; edge during disarm; a sustained storm for 10 s at ≥ 1 MHz edge rate (edge source; on the wire, the stimulus RP2040 on a real pin, required for every port that sets `pin_interrupts`) | Mask phase: after a burst of ≥ 1,000 edges during `sleep_ms`, the next `irq_wait` returns exactly 256; no growth; no edge after disarm is reported; answer phase: during a 10 s storm the board answers `STOP` to an `irq_wait` loop (`t` ≤ 10 ms) within 100 ms (provisional; both phases are in [Pin interrupts](#pin-interrupts-what-has-to-exist)) | Next trial matching |
 | F19 | One trace byte or level corrupted (recorder) | Oracle rejects the trial: a negative control for the oracle | — |
 
 F1–F18 run in all four places that apply (F5–F7 on the wire only with the
