@@ -32,6 +32,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from typing import NamedTuple
 
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
 # The shared script, or the inline `git push` a scaffolded workflow carries.
@@ -59,7 +60,7 @@ def workflow_files() -> list[Path]:
 def job_blocks(text: str) -> list[str]:
     """The text of each job: everything from one two-space key to the next."""
     jobs = text.split("\njobs:\n", 1)[1]
-    return re.split(r"(?m)^(?=  [A-Za-z0-9_-]+:\s*$)", jobs)
+    return re.split(r"(?m)^(?=  [A-Za-z0-9_-]+:\s*(?:#.*)?$)", jobs)
 
 
 def code_of(text: str) -> str:
@@ -720,30 +721,24 @@ class DeployBuildGuardsNegativeControls(unittest.TestCase):
 
 SITES = ("blog", "landing-page", "products")
 
-# The rule is a closed list. Looking for bad commands meant guessing every
-# spelling of them (`npm in`, `npm clean-install`, `corepack yarn`, a flag that
-# turns scripts back on), so instead: every command that names a package
-# manager must be one of the forms below, word for word.
+# A positive model, for the `run:` steps of writer jobs and Pages deploy jobs:
 #
-# This reads the text of each `run:` step. It is not a shell, and a command it
-# does not recognise as naming a package manager passes. It cannot see:
+#   - every command starts with a plain word from ALLOWED_COMMANDS: no path, no
+#     quoting, no expansion;
+#   - a command naming a package manager is one of the exact forms below, word
+#     for word, and no other word is a path to one;
+#   - no shell, wrapper (`env`, `sudo`, `xargs`, ...), `find -exec`, process
+#     substitution, `<<<`, `$'`, `$"`, `IFS`, here-document naming a tool, or
+#     `shell:` but bash;
+#   - the YAML and shell readers understand only part of each language, and
+#     anything they know to be outside that part is reported;
+#   - an exception is an exact line in ALLOWED_WRAPPED, never a pattern.
 #
-#   - what a called program does: a script or Makefile run by a step
-#     (`bash x.sh`, `./x`, `make`), a `package.json` script body, or code given
-#     to another interpreter (`python -c`, `node -e`, a `shell:` override);
-#   - actions (`uses:`) and their inputs;
-#   - a tool name that is never written out: built from pieces (`$a$b`), from
-#     a variable set outside the script (`env:`), encoded, globbed
-#     (`/usr/bin/np?`), brace-expanded (`{npm,install}`), or behind an alias;
-#   - text written to a file or to `$GITHUB_ENV`/`$GITHUB_PATH` and run later.
-#
-#   - the body of a here-document that does not spell a tool's name, even one
-#     that a shell reads.
-#
-# Some forms it does not try to read are reported outright instead: `<<<`,
-# unquoted `$'...'` holding anything but `\n`, `\t` or `\r`, a command held in
-# a variable in a script that names a tool, and a string naming a tool that
-# reaches a shell, `su`, `sudo`, `env` or `eval`.
+# What it assumes, and does not check: what a called program does (a script in
+# the repository, a `package.json` script, the code given to `node` or
+# `python3`, a program an allowed one runs, such as a git or gh alias); actions
+# and their inputs; and the environment (`env:`, `PATH`, `$GITHUB_ENV`) that
+# decides which program an allowed word names.
 PACKAGE_TOOLS = {
     "npm",
     "npx",
@@ -803,6 +798,135 @@ BUILD_SCRIPTS = {
     "check:assessment-artifacts",
 }
 
+# The programs and builtins those jobs use. `post` is a function one of them
+# defines. Shell syntax is in RESERVED, plus `for` and `case`.
+ALLOWED_COMMANDS = frozenset(
+    [
+        "[",
+        "[[",
+        "base64",
+        "basename",
+        "break",
+        "cargo",
+        "cat",
+        "cd",
+        "cmp",
+        "compgen",
+        "continue",
+        "cp",
+        "curl",
+        "cut",
+        "date",
+        "diff",
+        "dirname",
+        "dpkg-query",
+        "du",
+        "echo",
+        "exit",
+        "export",
+        "fc-match",
+        "find",
+        "gh",
+        "git",
+        "go",
+        "grep",
+        "head",
+        "jq",
+        "kpsewhich",
+        "ls",
+        "mapfile",
+        "mkdir",
+        "mv",
+        "node",
+        "npm",
+        "npx",
+        "post",
+        "printf",
+        "python",
+        "python3",
+        "read",
+        "rm",
+        "rustup",
+        "sed",
+        "set",
+        "sha256sum",
+        "sha512sum",
+        "sleep",
+        "sort",
+        "stat",
+        "tar",
+        "test",
+        "touch",
+        "true",
+        "wc",
+    ]
+)
+# Whole lines, as the workflows write them (indentation aside), that use
+# something the model otherwise refuses.
+ALLOWED_WRAPPED = frozenset(
+    {
+        # codeql.yml
+        "./build-tool -root . -plan-file build-plan.json -validate-build-files -language go",
+        # deploy-blog.yml, deploy-products.yml, deploy-root.yml
+        "APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh",
+        # deploy-blog.yml, deploy-products.yml, deploy-root.yml
+        'sudo install -o root -g root -m 0755 "$sandbox_source" "$sandbox_target"',
+        # deploy-blog.yml, deploy-products.yml, deploy-root.yml
+        'sudo chmod 4755 "$sandbox_target"',
+        # deploy-blog.yml, deploy-products.yml, deploy-root.yml
+        "find . -type f ! -name CHECKSUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > CHECKSUMS.sha256",
+        # deploy-engram.yml, deploy-journal.yml, deploy-mosaic-docs.yml, deploy-task-app.yml
+        "bash code/scripts/ci/apt-install.sh libcairo2-dev",
+        # deploy-engram.yml
+        'bash code/programs/mosaic/engram-app/scripts/build-web.sh \\\n--output "$RUNNER_TEMP/engram-web" --build',
+        # deploy-products.yml
+        "while IFS= read -r url; do",
+        # deploy-task-app.yml
+        "bash code/programs/mosaic/task-app/scripts/build-web.sh",
+        # deploy-visicalc.yml
+        "bash code/programs/typescript/visicalc-html/scripts/bundle-wasm-engine.sh",
+        # human-languages-books.yml
+        "bash code/scripts/tests/test-check-book-compile-bash-compat.sh",
+        # human-languages-books.yml
+        'APT_DEB_CACHE="$HOME/.cache/tex-debs" \\\nbash code/scripts/ci/apt-install.sh --no-install-recommends \\\nbubblewrap fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \\\nlibrsvg2-bin texlive-lang-arabic texlive-xetex',
+        # human-languages-books.yml
+        'command -v "$executable"',
+        # human-languages-books.yml
+        "bash code/scripts/tests/test-check-book-compile-guards.sh",
+        # human-languages-books.yml
+        'bash code/scripts/check-book-compile.sh --strict \\\n--manifest="$RUNNER_TEMP/compiled-books.txt"',
+        # human-languages-books.yml
+        "while IFS= read -r book_dir; do",
+        # publish.yml
+        '(cd "$PKG_DIR" && env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \\\n-u ACTIONS_RUNTIME_TOKEN cargo package -p "$CRATE" --no-verify)',
+        # publish.yml
+        'mkdir "$RUNNER_TEMP/npm"',
+        # publish.yml
+        'tar -xzf "$RUNNER_TEMP/npm.tgz" -C "$RUNNER_TEMP/npm"',
+        # release-engram.yml
+        'diff <(echo "$expected") <(echo "$actual") >&2 || true',
+        # release-journal.yml, release-task-app.yml
+        "digest=\"$(find . -mindepth 1 -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)\"",
+        # release-journal.yml, release-task-app.yml
+        "mapfile -t assets < <(find release-assets -maxdepth 1 -type f -print | sort)",
+        # vos-capacity-full.yml
+        "if printf '%s' \"${RETRIED:-[]}\" | grep -Eq '^\\[([0-9]+(,[0-9]+)*)?\\]$'; then",
+        # vos-capacity-full.yml
+        "if printf '%s' \"${FLAKES:-}\" | grep -Eq '^([0-9]+(,[0-9]+)*)?$'; then",
+        # vos-capacity-full.yml
+        'body="$body"$\'\\n\'"Record mode: log this run as discarded under VOS30 9.12.1 BEFORE any re-dispatch, and do not open its row artifacts, unless validate exited 1 (a row finding: the joined file is kept and blocks commit B)."',
+        # vos-capacity-full.yml
+        'body="$body"$\'\\n\'"Verify mode: shards retried once (indices): $retried"$\'\\n\'"Shards rescued by their retry (indices): $flakes"$\'\\n\'"A red verify means the edit is fixed or the file is wholesale re-recorded; rows and recorded ids are never edited (VOS30 9.12.1)."',
+    }
+)
+# Looked for anywhere in a script, comments and quoted text included.
+FORBIDDEN_TEXT = ("<(", ">(", "<<<", "$'", '$"', "IFS")
+# Arguments with which an allowed program runs another one.
+RUNS_ANOTHER = {
+    "find": re.compile(r"-(?:exec|execdir|ok|okdir)"),
+    "mapfile": re.compile(r"-[A-Za-z]*C.*", re.DOTALL),
+    "compgen": re.compile(r"-[A-Za-z]*C.*", re.DOTALL),
+}
 # Any spelling of a `run` key: quoted or not, in a block or a flow mapping.
 RUN_KEY = re.compile(
     r"""(?m)(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)(["']?)run\1[ \t]*:(?=\s|$)"""
@@ -870,8 +994,9 @@ def decoded_scalar(text: str) -> str | None:
 def run_scripts(job: str) -> list[str]:
     """The shell text of every ``run:`` in a job, as the shell receives it.
 
-    A value that cannot be decoded is left out, so that ``risky_installs``
-    finds fewer scripts than ``run`` keys and reports it.
+    A value that cannot be decoded exactly is left out, so that
+    ``risky_installs`` finds fewer scripts than ``run`` keys and reports it.
+    Give this the job with its comments: inside a value, a ``#`` line is text.
     """
     lines = job.splitlines()
     scripts = []
@@ -881,242 +1006,380 @@ def run_scripts(job: str) -> list[str]:
             continue
         indent = len(found[1])
         value = (found[3] or "").strip()
+        if value.startswith("#"):  # a comment: the value is on later lines
+            value = ""
+        literal = value.startswith("|")
+        folding = value.startswith(">")
         nested = []
         for following in lines[number + 1 :]:
+            # Around a plain or quoted value a comment line is only a comment.
+            if not (literal or folding) and following.lstrip().startswith("#"):
+                continue
             if following.strip() and len(following) - len(following.lstrip()) <= indent:
                 break
             nested.append(following)
         body = textwrap.dedent("\n".join(nested)).strip("\n")
-        if value.startswith("|"):
+        if literal:
             scripts.append(body)
+            continue
+        if folding:
+            # A more-indented line keeps its line breaks, which is not
+            # reproduced here.
+            if re.search(r"(?m)^[ \t]+\S", body):
+                continue
         else:
-            # Folded (`>`) and plain values join their lines; a blank line
-            # stays a line break.
-            block = value.startswith(">")
-            if not block:
-                body = f"{value}\n{body}" if body else value
-                if body.startswith('"'):
-                    # A backslash at a line end joins the two lines.
-                    body = re.sub(r"(?<!\\)((?:\\\\)*)\\\n[ \t]*", r"\1", body)
-            folded = re.sub(r"(?<!\n)\n(?!\n)", " ", body).strip()
-            decoded = folded if block else decoded_scalar(folded)
-            if decoded is not None:
-                scripts.append(decoded)
+            body = f"{value}\n{body}".strip() if body else value
+            # Nor is the folding of a quoted value over several lines.
+            if body.startswith(("'", '"', "|", ">")) and "\n" in body:
+                continue
+        # A line break folds to a space; a blank line stays a line break.
+        folded = re.sub(r"(?<!\n)\n(?!\n)", " ", body).strip()
+        decoded = folded if folding else decoded_scalar(folded)
+        if decoded is not None:
+            scripts.append(decoded)
     return scripts
 
 
 TOOL_NAMES = "|".join(re.escape(tool) for tool in sorted(PACKAGE_TOOLS))
-# Programs that run a string, or their input, as a command.
-RUNNERS = {"su", "sudo", "env", "sh", "bash", "dash", "zsh", "eval"}
-# The one `$'...'` that is read: line breaks and tabs cannot spell a tool.
-BLANK_ANSI_C = re.compile(r"\$'((?:\\[ntr])*)'")
-# Words that may stand before the command word of a simple command.
-BEFORE_COMMAND = {
-    "if",
-    "then",
-    "else",
-    "elif",
-    "do",
-    "while",
-    "until",
-    "!",
-    "{",
-    "time",
-    "exec",
-    "command",
-    "builtin",
-    "nohup",
-    "sudo",
-    "env",
-}
 
 
 def names_a_tool(text: str) -> bool:
     return re.search(rf"(?<![\w.-])(?:{TOOL_NAMES})(?![\w.-])", text) is not None
 
 
-def runs_a_string(words: list[str]) -> bool:
-    return any(w.rsplit("/", 1)[-1] in RUNNERS for w in words)
+# Words the shell reads as syntax: a command may follow them on the same line.
+RESERVED = {
+    "if",
+    "then",
+    "else",
+    "elif",
+    "fi",
+    "do",
+    "done",
+    "while",
+    "until",
+    "esac",
+    "!",
+    "{",
+    "}",
+}
+ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
+HEREDOC = re.compile(r"<<-?[ \t]*([\"']?)([\w.-]+)\1(?=[\s;&|<>()]|$)")
+CASE_WORD = r"""(?:'[^'\n]*'|"[^"$`\\\n]*"|\\.|[^()'"`$;&<>|\\\s])+"""
+CASE_PATTERN = re.compile(
+    rf"\(?[ \t]*{CASE_WORD}(?:[ \t]*\|[ \t]*{CASE_WORD})*[ \t]*\)"
+)
+ANSI_C = re.compile(r"\$'((?:\\.|[^'\\])*)'", re.DOTALL)
+# `$(( ))` holding only arithmetic; a `$( )` inside it is read as commands.
+ARITHMETIC = re.compile(r"\$\(\((?:[\w \t+\-*/%]|\$\w+|\$\([^()`]*\))*\)\)")
 
 
-def hands_over_a_tool(word: str) -> bool:
-    """A string naming a tool, or one glued to a flag as in ``-c"yarn"``."""
-    spaced = any(c.isspace() for c in word) and names_a_tool(word)
-    glued = re.match(rf"-[A-Za-z]*(?:{TOOL_NAMES})(?![\w.-])", word)
-    return spaced or glued is not None
+class Command(NamedTuple):
+    words: list[str]  # quotes removed, leading reserved words dropped
+    program: str | None  # the command word, past any assignments
+    plain: bool  # it is written with no quoting or expansion
+    source: str  # the whole lines the command is written on
 
 
-def command_word(words: list[str]) -> str:
-    """The word that names the program, past assignments and keywords."""
-    prefixed = False
-    for word in words:
-        if word in BEFORE_COMMAND:
-            prefixed = True
-        elif not (
-            re.match(r"[A-Za-z_]\w*\+?=", word) or (prefixed and word.startswith("-"))
-        ):
-            return word
-    return ""
+def source_lines(script: str, start: int, end: int) -> str:
+    """The lines from ``start`` to ``end``, with ``\\`` continuations, stripped."""
+    first = script.rfind("\n", 0, start) + 1
+    while first and script[: first - 1].endswith("\\"):
+        first = script.rfind("\n", 0, first - 1) + 1
+    last = script.find("\n", end)
+    while last >= 0 and script[:last].endswith("\\"):
+        last = script.find("\n", last + 1)
+    lines = script[first : len(script) if last < 0 else last].split("\n")
+    return "\n".join(line.strip() for line in lines)
 
 
-def shell_commands(script: str, fed: list[bool] | None = None) -> list[list[str]]:
-    """Split a script into simple commands, each a list of unquoted words.
+class ShellReader:
+    """Read a script into simple commands, by a subset of the shell's rules.
 
-    A small reader of the shell's own rules: quotes and backslashes join a
-    word, ``#`` starts a comment only where a word could start, ``;``, ``&``,
-    ``|``, parentheses and line ends separate commands, and redirections are
-    not arguments. What is inside ``$( )``, ``<( )``, ``>( )``, backticks, or a
-    string handed to a shell is read as commands too. An open quote, a
-    here-document marker it cannot parse, and a here-document naming a package
-    manager are returned as commands of their own, which no list allows. The
-    limits of this reader are listed at the top of this section.
-
-    ``fed`` collects a True if any command that runs its input gets one from a
-    pipe or a redirection.
+    Whatever is outside the subset is noted in ``problems``, which is as bad
+    as a forbidden command.
     """
-    commands: list[list[str]] = []
-    inner: list[str] = []
-    words: list[str] = []
-    word: list[str] = []
-    started = redirected = piped = reading = False
-    fed = [] if fed is None else fed
-    heredocs: list[str] = []
-    quote = ""
-    at = 0
 
-    def end_word() -> None:
-        nonlocal started, redirected
-        if started:
+    def __init__(self, script: str) -> None:
+        self.script = script
+        self.commands: list[Command] = []
+        self.problems: list[str] = []
+        end = self.read(0, "")
+        if end < len(script):
+            self.problems.append("text left unread")
+
+    def read(self, at: int, closer: str, data: bool = False) -> int:
+        """Read commands up to an unmatched ``closer``; return where it ends.
+
+        ``data`` is the inside of an array: words, not commands.
+        """
+        script = self.script
+        words: list[tuple[str, str]] = []  # (value, as written)
+        value: list[str] = []
+        begun: int | None = None  # where the current word starts
+        first = 0  # where the current command starts
+        redirected = testing = False
+        depth = cases = 0
+        pattern = False  # a `case` pattern comes next
+        heredocs: list[tuple[str, bool]] = []
+
+        def start_word() -> None:
+            nonlocal begun
+            if begun is None:
+                begun = at
+
+        def end_word() -> None:
+            nonlocal begun, redirected, first, testing, pattern, cases
+            if begun is None:
+                return
+            word = ("".join(value), script[begun:at])
+            value.clear()
             if redirected:
-                redirected = False
+                redirected, begun = False, None
+                return
+            if not words:
+                first = begun
+            begun = None
+            words.append(word)
+            leading = [raw for _, raw in words[:-1]]
+            if data:
+                return
+            if word[1] == "[[" and all(raw in RESERVED for raw in leading):
+                testing = True
+            elif word[1] == "]]":
+                testing = False
+            elif (
+                word[1] == "in"
+                and [raw for raw in leading if raw not in RESERVED][:1] == ["case"]
+                and len(leading) >= 2
+                and leading[-2] == "case"
+            ):
+                end_command()
+                pattern, cases = True, cases + 1
+
+        def end_command() -> None:
+            nonlocal redirected, cases
+            end_word()
+            rest = list(words)
+            words.clear()
+            redirected = False
+            while rest and rest[0][1] in RESERVED:
+                if rest[0][1] == "esac":
+                    cases -= 1
+                rest.pop(0)
+            if not rest or data:
+                return
+            raws = [raw for _, raw in rest]
+            # The words of a `for` or `case` header are data, not a command.
+            if raws[0] == "case" and len(raws) == 3 and raws[2] == "in":
+                return
+            if raws[0] == "for" and (len(raws) == 2 or raws[2:3] == ["in"]):
+                return
+            program, plain = next(
+                (
+                    (word, not re.search(r"""[$`'"\\]""", raw))
+                    for word, raw in rest
+                    if not ASSIGNMENT.match(raw)
+                ),
+                (None, True),
+            )
+            self.commands.append(
+                Command(
+                    [word for word, _ in rest],
+                    program,
+                    plain,
+                    # `at` is where the command ends, redirections included.
+                    source_lines(script, first, min(at, len(script))),
+                )
+            )
+
+        while at < len(script):
+            char = script[at]
+            if pattern and char not in " \t\n#":
+                pattern = False
+                if not re.compile(r"esac(?![\w-])").match(script, at):
+                    found = CASE_PATTERN.match(script, at)
+                    if not found:
+                        self.problems.append("a `case` pattern that is not read")
+                        return len(script)
+                    at = found.end()
+                    continue
+            if char == "\\" and at + 1 < len(script):
+                if script[at + 1] != "\n":
+                    start_word()
+                    value.append(script[at + 1])
+                at += 2
+            elif char == "'":
+                start_word()
+                close = script.find("'", at + 1)
+                if close < 0:
+                    self.problems.append("an open quote")
+                    return len(script)
+                value.append(script[at + 1 : close])
+                at = close + 1
+            elif char == '"':
+                start_word()
+                at = self.double_quoted(at + 1, value)
+            elif script.startswith("$'", at):
+                start_word()
+                found = ANSI_C.match(script, at)
+                if not found:
+                    self.problems.append("an open quote")
+                    return len(script)
+                value.append(found[1].replace("\\n", "\n").replace("\\t", "\t"))
+                at = found.end()
+            elif char in "$`" or (script.startswith(("<(", ">("), at) and not testing):
+                start_word()
+                at = self.expansion(at, value)
+            elif char == "#" and begun is None:
+                end = script.find("\n", at)
+                at = len(script) if end < 0 else end
+            elif testing and char in "<>();&|\n":
+                end_word()
+                if not testing:  # that word was `]]`: read this one as usual
+                    continue
+                if char != "\n":
+                    start_word()
+                    value.append(char)
+                    at += 1
+                    end_word()
+                else:
+                    at += 1
+            elif script.startswith("<<", at) and not script.startswith("<<<", at):
+                # In `a[1<<x]=1` this is arithmetic, not a here-document.
+                subscript = begun is not None and "[" in script[begun:at]
+                end_word()
+                found = None if subscript else HEREDOC.match(script, at)
+                if not found:
+                    self.problems.append("a here-document that is not read")
+                    return len(script)
+                heredocs.append((found[2], not found[1]))
+                at = found.end()
+            elif char in "<>" or script.startswith("&>", at):
+                if "".join(value).isdigit():  # the 2 of `2>`
+                    value.clear()
+                    begun = None
+                end_word()
+                redirected = True
+                at += 1
+                while at < len(script) and script[at] in "<>&|":
+                    if script.startswith(("<(", ">("), at):
+                        break
+                    at += 1
+            elif (
+                char == "("
+                and begun is not None
+                and re.fullmatch(r"[A-Za-z_]\w*\+?=", script[begun:at])
+            ):
+                at = self.read(at + 1, ")", data=True)
+            elif char in ";&|()\n":
+                end_command()
+                if data and char in ";&|":
+                    self.problems.append("an array that is not read")
+                if char == "(":
+                    if script.startswith("((", at):
+                        self.problems.append("`((` is not read")
+                    depth += 1
+                elif char == ")":
+                    if not depth and closer == ")":
+                        return at + 1
+                    depth -= 1
+                at += 1
+                if cases and script.startswith((";", "&"), at) and char == ";":
+                    at += 2 if script.startswith(";&", at) else 1
+                    pattern = True
+                if char == "\n":
+                    while heredocs:
+                        at = self.heredoc(at, *heredocs.pop(0))
+            elif char in " \t":
+                end_word()
+                at += 1
             else:
-                words.append("".join(word))
-        word.clear()
-        started = False
+                start_word()
+                value.append(char)
+                at += 1
+        end_command()
+        if closer or testing or heredocs:
+            self.problems.append("something left open")
+        return len(script)
 
-    def end_command() -> None:
-        nonlocal redirected, piped, reading
-        end_word()
-        if words:
-            if (piped or reading) and runs_a_string(words):
-                fed.append(True)
-            commands.append(list(words))
-            piped = False  # a line break after `|` leaves the pipe open
-        words.clear()
-        redirected = reading = False
-
-    def substitution(opening: int) -> int:
-        """Keep the text of ``$( )`` or backticks; return where it ends."""
-        if script[opening] == "`":
-            close = script.find("`", opening + 1)
-            close = len(script) if close < 0 else close
-            inner.append(script[opening + 1 : close])
-            return close + 1
-        depth, end = 1, opening + 2
-        while end < len(script) and depth:
-            depth += {"(": 1, ")": -1}.get(script[end], 0)
-            end += 1
-        inner.append(script[opening + 2 : end - 1])
-        return end
-
-    while at < len(script):
-        char = script[at]
-        if quote == "'":
-            if char == "'":
-                quote = ""
-            else:
-                word.append(char)
-            at += 1
-        elif char == "\\" and at + 1 < len(script):
-            if script[at + 1] != "\n":
-                word.append(script[at + 1])
-                started = True
-            at += 2
-        elif (
-            char == "`"
-            or script.startswith("$(", at)
-            or (quote != '"' and script.startswith(("<(", ">("), at))
-        ):
-            end = substitution(at)
-            word.append(script[at:end])
-            started = True
-            at = end
-        elif quote == '"':
+    def double_quoted(self, at: int, value: list[str]) -> int:
+        script = self.script
+        while at < len(script):
+            char = script[at]
             if char == '"':
-                quote = ""
+                return at + 1
+            if char == "\\" and script[at + 1 : at + 2] in ('"', "\\", "$", "`", "\n"):
+                value.append(script[at + 1].strip("\n"))
+                at += 2
+            elif char == "`" or script.startswith(("$(", "${"), at):
+                at = self.expansion(at, value)
             else:
-                word.append(char)
-            at += 1
-        elif script.startswith("$'", at):
-            blank = BLANK_ANSI_C.match(script, at)
-            if blank:
-                word.append(blank[1].encode().decode("unicode_escape"))
-                at = blank.end()
-            else:
-                commands.append(["ansi-c-quote", "npm", script[at : at + 40]])
+                value.append(char)
                 at += 1
-            started = True
-        elif char in "\"'":
-            quote, started = char, True
-            at += 1
-        elif char == "#" and not started:
-            end = script.find("\n", at)
-            at = len(script) if end < 0 else end
-        elif script.startswith("<<", at) and not script.startswith("<<<", at):
-            end_word()
-            marker = re.compile(r"<<-?[ \t]*([\"']?)([\w.-]+)\1").match(script, at)
-            if not marker:
-                return [*commands, ["unreadable", "npm", script[at:]]]
-            heredocs.append(marker[2])
-            at = marker.end()
-        elif char in "<>":
-            if "".join(word).isdigit():  # the 2 of `2>`
-                word.clear()
-                started = False
-            end_word()
-            redirected = True
-            reading = reading or char == "<"
-            at += 1
-            while at < len(script) and script[at] in "<>&|":
-                at += 1
-        elif script.startswith(("||", "&&"), at):
-            end_command()
-            piped = False
+        self.problems.append("an open quote")
+        return at
+
+    def expansion(self, at: int, value: list[str]) -> int:
+        """Read ``$x``, ``${ }``, ``$( )``, ``<( )`` or backticks."""
+        script, start = self.script, at
+        if script[at] == "`":
+            close = script.find("`", at + 1)
+            if close < 0:
+                self.problems.append("an open backtick")
+                return len(script)
+            # Read the inside in place, as if the text ended at the backtick.
+            self.script = script[:close]
+            self.read(at + 1, "")
+            self.script = script
+            at = close + 1
+        elif script.startswith("$((", at):
+            found = ARITHMETIC.match(script, at)
+            if not found:  # read on, its `<<` could pass for a here-document
+                self.problems.append("arithmetic that is not read")
+                return len(script)
+            if names_a_tool(found[0]):
+                self.problems.append("arithmetic naming a tool")
+            for inner in re.finditer(r"\$\((?!\()", found[0]):
+                self.read(at + inner.end(), ")")
+            at = found.end()
+        elif script.startswith(("$(", "<(", ">("), at):
+            at = self.read(at + 2, ")")
+        elif script.startswith("${", at):
             at += 2
-        elif char in ";&|()\n":
-            end_command()
-            at += 1
-            if char == "|":
-                piped = True
-                at += script.startswith("&", at)  # `|&`
-            elif char in ";&":
-                piped = False
-            while char == "\n" and heredocs:
-                ending = heredocs.pop(0)
-                close = re.compile(rf"(?m)^\t*{re.escape(ending)}$").search(script, at)
-                body = script[at : close.start() if close else len(script)]
-                if names_a_tool(body):
-                    commands.append(["here-document", "npm", body.strip()])
-                at = close.end() + 1 if close else len(script)
-        elif char in " \t":
-            end_word()
+            while at < len(script) and script[at] != "}":
+                if script[at] == "\\":
+                    at += 2
+                elif script[at] == "'":
+                    close = script.find("'", at + 1)
+                    at = len(script) if close < 0 else close + 1
+                elif script[at] == '"':
+                    at = self.double_quoted(at + 1, [])
+                elif script[at] == "`" or script.startswith(("$(", "${"), at):
+                    at = self.expansion(at, [])
+                else:
+                    at += 1
+            if at >= len(script):
+                self.problems.append("an open `${`")
             at += 1
         else:
-            word.append(char)
-            started = True
-            at += 1
-    end_command()
-    if quote:
-        commands.append(["unterminated-quote", "npm", script])
-    # `bash -c "..."`, `eval "..."`: a word with spaces handed to a shell, or
-    # `echo "..." | bash`: any such word, once a shell reads its input.
-    for command in commands:
-        if fed or runs_a_string(command):
-            inner += [w for w in command if any(c.isspace() for c in w)]
-    for text in inner:
-        if text != script:
-            commands += shell_commands(text, fed)
-    return commands
+            at += 1  # `$name`: the name follows as ordinary characters
+        value.append(script[start:at])
+        return at
+
+    def heredoc(self, at: int, ending: str, expands: bool) -> int:
+        """Skip a here-document's body, reading what it would run."""
+        script = self.script
+        close = re.compile(rf"(?m)^\t*{re.escape(ending)}$").search(script, at)
+        end = close.start() if close else len(script)
+        if not close:
+            self.problems.append("a here-document with no end")
+        if names_a_tool(script[at:end]):
+            self.problems.append("a here-document naming a package tool")
+        if expands:
+            for found in re.finditer(r"(?<!\\)(?:\$\(|`)", script[at:end]):
+                self.expansion(at + found.start(), [])
+        return close.end() + 1 if close else len(script)
 
 
 def uses_a_tool(words: list[str]) -> bool:
@@ -1150,32 +1413,77 @@ def allowed(words: list[str], writer: bool) -> bool:
     return False
 
 
+def forbidden_text(script: str) -> list[str]:
+    """Lines using a construct the reader is not trusted with."""
+    bad = []
+    for line in re.split(r"(?<!\\)\n", script):
+        joined = line.replace("\\\n", "")
+        key = "\n".join(part.strip() for part in line.split("\n"))
+        if key not in ALLOWED_WRAPPED:
+            bad += [f"`{text}`: {key}" for text in FORBIDDEN_TEXT if text in joined]
+    return bad
+
+
+def refused(command: Command, writer: bool) -> bool:
+    words = command.words
+    form_allowed = allowed(words, writer)
+    if uses_a_tool(words) and not form_allowed:
+        return True
+    program = command.program
+    if program is None or command.source in ALLOWED_WRAPPED:
+        return False
+    tool_path = any("/" in w and w.rsplit("/", 1)[-1] in PACKAGE_TOOLS for w in words)
+    return (
+        not command.plain
+        or program not in ALLOWED_COMMANDS
+        or (tool_path and not form_allowed)
+        or (
+            program in RUNS_ANOTHER
+            and any(RUNS_ANOTHER[program].fullmatch(w) for w in words)
+        )
+    )
+
+
+def other_shells(text: str) -> list[str]:
+    found = re.findall(r"""(?m)\bshell["']?[ \t]*:[ \t]*([^,}\n]*)""", text)
+    return [f"`shell: {s}` is not read" for s in found if s.strip() != "bash"]
+
+
 def risky_installs(job: str, writer: bool = False) -> list[str]:
-    """Package-manager commands in ``job`` that are not on the list."""
+    """Everything in the ``run:`` steps of ``job`` that the model refuses."""
     scripts = run_scripts(job)
     bad = []
     for script in scripts:
-        joined = script.replace("\\\n", "")
-        if "<<<" in joined:
-            bad.append("`<<<` is not read")
-        named = names_a_tool(joined)
-        fed: list[bool] = []
-        commands = shell_commands(script, fed)
-        for words in commands:
-            if (
-                (uses_a_tool(words) and not allowed(words, writer))
-                or (named and command_word(words).startswith(("$", "`")))
-                or (
-                    (fed or runs_a_string(words))
-                    and any(hands_over_a_tool(w) for w in words)
-                )
-            ):
-                bad.append(" ".join(words))
-    if len(RUN_KEY.findall(job)) != len(scripts) or re.search(
-        r"(?m)\brun[\"']?[ \t]*:[ \t]+\*", job
+        reader = ShellReader(script)
+        bad += forbidden_text(script) + reader.problems
+        bad += [" ".join(c.words) for c in reader.commands if refused(c, writer)]
+    code = code_of(job)
+    for line in code.splitlines():
+        found = RUN_LINE.match(line)
+        if found and (found[3] or "").strip().startswith("#"):
+            bad.append("comment-only run line")
+    bad += other_shells(code)
+    # A step or value defined elsewhere, perhaps in a job with no token.
+    if re.search(r"(?m)^[ \t]*(?:-[ \t]+|(?:-[ \t]+)?[\w.-]+:[ \t]+)\*\w|<<:", code):
+        bad.append("a YAML alias is not read")
+    if re.search(
+        r"""(?m)^[ \t]*(?:-[ \t]+)?(?:\?[ \t]|"[^"\n]*\\[^"\n]*"[ \t]*:)""", code
+    ):
+        bad.append("a key that could not be read")
+    if len(RUN_KEY.findall(code)) != len(scripts) or re.search(
+        r"(?m)\brun[\"']?[ \t]*:[ \t]+\*", code
     ):
         bad.append("a `run` key that could not be read")
     return bad
+
+
+def raw_jobs_of(text: str) -> dict[str, str]:
+    """Job name to job text, comments kept: a ``#`` line can be script text."""
+    return {
+        block.split(":", 1)[0].strip(): block + "\n"
+        for block in job_blocks(text)
+        if re.match(r"  [A-Za-z0-9_-]+:", block)
+    }
 
 
 def may_write(text: str, job: str) -> bool:
@@ -1226,16 +1534,18 @@ class InstallsBesideAWriteTokenTests(unittest.TestCase):
     def test_no_job_that_can_write_installs_unlocked_or_runs_scripts(self) -> None:
         for path in workflow_files():
             text = path.read_text(encoding="utf-8")
-            for name, job in jobs_of(text).items():
-                if may_write(code_of(text), job):
+            for name, job in raw_jobs_of(text).items():
+                if may_write(code_of(text), code_of(job)):
+                    defaults = mapping_at(code_of(text), "defaults", 0)
+                    self.assertEqual(other_shells(defaults), [], path.name)
                     with self.subTest(workflow=path.name, job=name):
                         self.assertEqual(risky_installs(job, writer=True), [])
 
     def test_no_pages_job_installs_unlocked_or_runs_scripts(self) -> None:
         for name, text in pages_workflows().items():
-            found = []
-            for job in jobs_of(text).values():
-                writer = may_write(code_of(text), job)
+            found = other_shells(mapping_at(code_of(text), "defaults", 0))
+            for job in raw_jobs_of(text).values():
+                writer = may_write(code_of(text), code_of(job))
                 found += risky_installs(job, writer)
             with self.subTest(workflow=name):
                 self.assertEqual(found, UNLOCKED_ALLOWED.get(name, []))
@@ -1353,6 +1663,59 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             '(echo "npm install") | zsh',
             'bash < <(echo "npm install")',
             "echo 'n\"\"pm install' | bash",
+            "${x:-npm} install",
+            "${x:-yarn}",
+            "source <(echo yarn)",
+            ". <(echo yarn)",
+            "source setup.sh",
+            ". ./setup.sh",
+            "echo yarn > >(bash)",
+            'bash -c "true;yarn"',
+            '$"yarn"',
+            "yarn${IFS}install",
+            "y${x}arn",
+            "env /usr/bin/npm install",
+            "/usr/bin/echo a",
+            '"echo" a',
+            "e\\cho a",
+            "np? install",
+            "nohup yarn",
+            "xargs -a list run",
+            "find . -exec run {} +",
+            "timeout 5 run",
+            "exec run",
+            "command run",
+            "builtin eval run",
+            "f() { run; }; f",
+            "time run",
+            'echo "$(echo ")"; run)"',
+            'echo "`run`"',
+            "echo ${x:-$(run)}",
+            "echo ${x:-{}; run; echo }",
+            "cat <<END\n$(run)\nEND",
+            "cat <<\\END\nx\nEND",
+            "x=(a $(run))",
+            "case $x in $(run)) echo ;; esac",
+            "case x in x) run ;; esac",
+            "[[ -n x ]] && run",
+            "echo [[ ; run ]]",
+            "echo $((run) )",
+            "((x = 1))",
+            "tar -xzf a.tgz -C /tmp/npm",
+            "sudo chmod 4755 /tmp/x",
+            "bash code/scripts/ci/apt-install.sh && run",
+            "(echo case a in && run x y )",
+            "for x do yarn; done",
+            "for x do run; done",
+            "case x\nin run",
+            "y=$((1<<x))\nrun\nx",
+            "a[1<<x]=1\nrun\nx",
+            "cat <<END\nrun",
+            "mapfile -C run -c 1",
+            "[[ a == b ]]; run",
+            "[[ a == b ]] | run",
+            "compgen -C run",
+            'sudo chmod 4755 "$sandbox_target" > "a\nb" extra',
         ):
             for writer in (False, True):
                 with self.subTest(command=command, writer=writer):
@@ -1378,6 +1741,26 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             "tagged escape": '      - run: !!str "n\\x70m install"\n',
             "unknown escape": '      - run: "echo \\q"\n',
             "doubled single quote": "      - run: 'n''''pm install'\n",
+            "comment, value below": "      - run: # c\n          npm install\n",
+            "comment, safe below": "      - run: # c\n          echo a\n",
+            "comment line, value below": (
+                "      - run:\n      # c\n          npm install\n"
+            ),
+            "folded, indented line": (
+                "      - run: >\n          echo a #\n            run\n"
+            ),
+            "quoted over lines": '      - run: "echo a\n          b"\n',
+            "quoted below the key": '      - run:\n          "echo a\n          b"\n',
+            "comment line in a block": (
+                "      - run: |\n          echo \\\n          # c\n          run\n"
+            ),
+            "comment line in a quote": (
+                "      - run: |\n          echo 'a\n          # '; run\n"
+            ),
+            "other shell": "      - shell: python\n        run: echo\n",
+            "flow shell": "      - {shell: pwsh, x: 1}\n",
+            "escaped key": '      - "r\\x75n": echo\n',
+            "aliased step": "      - *step\n",
         }.items():
             with self.subTest(name):
                 self.assertNotEqual(risky_installs(job), [])
@@ -1391,11 +1774,13 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             "npx --no-install tsx route-preservation.ts urls > out.txt",
             "npm ci --ignore-scripts  # not `npm install`",
             'echo "npm has no pending publishers"',
-            'echo "npm has no pending publishers" | tee -a summary.md',
-            'echo "npm has no pending publishers" || bash check.sh',
-            '"$TOOL" --version',
-            "grep -Eq \"^[0-9]+$\" n && grep -Eq '^[0-9]+$' n",
-            'body="$body"$\'\\n\'"more"',
+            'echo "npm has no pending publishers" | grep -q pending',
+            'x="${NAME:-none}" && echo "$((1 + 2)) $(date +%s) `date`"',
+            'case "$x" in a|b) echo a ;; *) exit 1 ;; esac',
+            'list=("$a" \'b c\')\n          for i in "${list[@]}"; do echo "$i"; done',
+            'if [[ "$v" =~ ^(a|b)$ && -n "$v" ]]; then echo 2>&1; fi',
+            '{ echo a; } >> "$GITHUB_OUTPUT"',
+            "cat <<'END'\n          plain text\n          END",
         ):
             for writer in (False, True):
                 with self.subTest(command=command, writer=writer):
@@ -1765,6 +2150,9 @@ LOCKED_PROJECTS = [f"code/sites/{site}" for site in SITES] + [
 ]
 
 
+PACKAGE_NAME = re.compile(r"(@[\w.~-]+/)?[\w~-][\w.~-]*", re.ASCII)
+
+
 def package_name(key: str, entry: dict, lock: dict) -> str | None:
     """The package an entry installs, or None for an undeclared alias.
 
@@ -1783,7 +2171,11 @@ def package_name(key: str, entry: dict, lock: dict) -> str | None:
             "peerDependencies",
         )
     )
-    return name if declared else None
+    return name if declared and PACKAGE_NAME.fullmatch(name) else None
+
+
+# Anything else could be a path: `0/../../../esbuild/-/esbuild-0.25.0`.
+SEMVER = re.compile(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?", re.ASCII)
 
 
 def tarball_url(name: str, version: str) -> str:
@@ -1811,6 +2203,7 @@ def unverified_entries(lock: dict, directory: Path, graph: list[Path]) -> list[s
             name = package_name(key, entry, lock)
             if not (
                 name
+                and SEMVER.fullmatch(entry.get("version", ""))
                 and entry.get("resolved") == tarball_url(name, entry.get("version", ""))
                 and entry.get("integrity", "").startswith("sha512-")
             ):
@@ -1852,6 +2245,12 @@ class DeployLockFilesPinContentsTests(unittest.TestCase):
             {name: other[name] for name in ("resolved", "integrity", "version")}
             | {"name": "esbuild"},
             {"version": "0.0.1"},
+            # A version that walks to another tarball, which the URL follows.
+            {
+                "version": "0/../../../esbuild/-/esbuild-0.25.0",
+                "resolved": tarball_url("tsx", "0/../../../esbuild/-/esbuild-0.25.0"),
+                "integrity": other["integrity"],
+            },
         ):
             with self.subTest(change=change):
                 changed = {**entry, **change}
