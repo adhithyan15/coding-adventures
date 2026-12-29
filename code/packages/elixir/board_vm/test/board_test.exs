@@ -477,6 +477,25 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       end
     end
 
+    test "an echoed request is never taken for the board's reply" do
+      # The program steps and STORE_PROGRAM share the request's message type,
+      # and an echo carries its id: only the flags tell them apart.
+      calls = [
+        &Board.ping/1,
+        &Board.stop/1,
+        &Board.run(&1, 1),
+        &Board.upload(&1, 1, Workloads.toggle())
+      ]
+
+      for call <- calls do
+        link = link()
+        board = board(link)
+        Link.add_faults(link, [:echo])
+        assert {:error, :response_not_marked} = call.(board)
+        assert {:board_link_failed, :response_not_marked} = await_down(board)
+      end
+    end
+
     test "a reply for another request is refused" do
       link = link()
       board = board(link)

@@ -12,6 +12,7 @@ defmodule CodingAdventures.BoardVm.Transport.Fake do
   |-------------------|------------------------------------------------------|
   | `:pass`           | the board's real reply                               |
   | `:drop`           | nothing: the request (or its reply) was lost         |
+  | `:echo`           | the request itself, as a shorted TX and RX would     |
   | `{:corrupt, i}`   | the reply with data byte `i` changed (COBS code bytes are skipped), so the frame still splits and parses and its CRC fails |
   | `:reset`          | the link goes down; reconnecting finds a fresh board |
   | `{:garbage, bin}` | line noise before the reply (COBS must resync)       |
@@ -235,6 +236,8 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
         events_dropped: s.events_dropped + lost_before + lost
     }
 
+    # An echo needs the request, which only this function has.
+    fault = if fault == :echo, do: {:reply, wire}, else: fault
     s = apply_fault(fault, reply, s)
     {:reply, :ok, %{s | last_reply: if(reply == <<>>, do: s.last_reply, else: reply)}}
   end
