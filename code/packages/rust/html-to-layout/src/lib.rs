@@ -5,11 +5,23 @@
 //! `html-parser`; geometry stays in layout engines such as `layout-block`; and
 //! painting stays in `layout-to-paint`.
 
-use std::cmp::Ordering;
+#![forbid(unsafe_code)]
+
+pub mod limits;
+
+mod budget;
+use budget::WorkBudget;
+mod grid;
+mod selectors;
+mod values;
+
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use browser_form_controls::{control_key, project_control};
-use coding_adventures_css_parser::create_css_parser;
+use coding_adventures_css_lexer::decode_css_escapes;
+use coding_adventures_css_parser::{describe_parse_error, try_create_css_parser};
 use coding_adventures_html_parser::{BrowserRenderNode, BrowserRenderTree};
 use layout_backgrounds::{
     BackgroundBox, BackgroundColor, BackgroundLayer, BackgroundRepeat, BackgroundSize,
@@ -48,6 +60,11 @@ use layout_table::{
 use lexer::token::TokenType;
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
+use grid::{apply_grid_line, clamp_placement};
+use limits::*;
+use selectors::{parse_selector, NodePosition, PseudoElement, Selector, Specificity};
+use values::{inline_declaration_list, media_query_list_applies, number, resolve_css_value, resolve_css_value_counted};
+
 pub const VERSION: &str = "0.7.0";
 
 /// A parsed author stylesheet ready for deterministic cascade evaluation.
@@ -82,14 +99,30 @@ impl std::fmt::Display for HtmlStyleError {
 impl std::error::Error for HtmlStyleError {}
 
 impl HtmlAuthorStylesheet {
+    /// Parse one stylesheet. `source` is untrusted: text that this crate does
+    /// not understand as CSS is an `Err`, never a panic, and the caller drops
+    /// the sheet.
+    ///
+    /// A sheet longer than [`limits::MAX_STYLESHEET_BYTES`] or holding more
+    /// than [`limits::MAX_STYLE_RULES`] rules is refused.
     pub fn parse(source: &str) -> Result<Self, HtmlStyleError> {
-        let ast = create_css_parser(source)
-            .parse()
+        if source.len() > MAX_STYLESHEET_BYTES {
+            return Err(limit_error("stylesheet bytes", MAX_STYLESHEET_BYTES));
+        }
+        let ast = try_create_css_parser(source)
             .map_err(|error| HtmlStyleError {
                 message: error.to_string(),
+            })?
+            .parse()
+            // Not the parser's own text, which quotes the sheet (CWE-209).
+            .map_err(|error| HtmlStyleError {
+                message: describe_parse_error(&error),
             })?;
         let mut rules = Vec::new();
         collect_style_rules(&ast, &[], &mut rules);
+        if rules.len() > MAX_STYLE_RULES {
+            return Err(limit_error("style rules", MAX_STYLE_RULES));
+        }
         let mut imports = Vec::new();
         collect_stylesheet_imports(&ast, &mut imports);
         Ok(Self { rules, imports })
@@ -97,6 +130,12 @@ impl HtmlAuthorStylesheet {
 
     pub fn imports(&self) -> &[HtmlStylesheetImport] {
         &self.imports
+    }
+}
+
+fn limit_error(what: &str, limit: usize) -> HtmlStyleError {
+    HtmlStyleError {
+        message: format!("too many {what}: the limit is {limit}"),
     }
 }
 
@@ -141,14 +180,19 @@ impl HtmlStyleContext {
         self
     }
 
+    /// Parse every source. Any sheet that is refused, or more than
+    /// [`limits::MAX_AUTHOR_STYLESHEETS`] of them, is an error.
     pub fn with_author_stylesheets(
         theme: HtmlTheme,
         sources: impl IntoIterator<Item = impl AsRef<str>>,
     ) -> Result<Self, HtmlStyleError> {
-        let author_stylesheets = sources
-            .into_iter()
-            .map(|source| HtmlAuthorStylesheet::parse(source.as_ref()))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut author_stylesheets = Vec::new();
+        for source in sources {
+            if author_stylesheets.len() == MAX_AUTHOR_STYLESHEETS {
+                return Err(limit_error("author stylesheets", MAX_AUTHOR_STYLESHEETS));
+            }
+            author_stylesheets.push(HtmlAuthorStylesheet::parse(source.as_ref())?);
+        }
         Ok(Self {
             theme,
             author_stylesheets,
@@ -163,7 +207,12 @@ impl HtmlStyleContext {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HtmlComputedStyle {
     pub font: FontSpec,
+    /// The text colour history does not affect. `currentColor` in a shadow
+    /// means this one.
     pub color: Color,
+    /// What text and borders without a colour of their own are painted in
+    /// when history says so.
+    pub visited_color: Option<Color>,
     pub decoration: Option<TextDecoration>,
     pub display: Option<String>,
     pub background: Option<Color>,
@@ -208,6 +257,20 @@ pub struct HtmlComputedStyle {
     pub counter_set: Vec<CounterChange>,
     pub counter_increment: Vec<CounterChange>,
     pub custom_properties: HashMap<String, Vec<String>>,
+}
+
+impl HtmlComputedStyle {
+    /// Give the element a colour of its own, which drops an inherited
+    /// visited one.
+    fn set_color(&mut self, color: Color) {
+        self.color = color;
+        self.visited_color = None;
+    }
+
+    /// The colour put on screen.
+    fn painted_color(&self) -> Color {
+        self.visited_color.unwrap_or(self.color)
+    }
 }
 
 /// Fully resolved visual defaults applied before a future CSS cascade exists.
@@ -265,6 +328,38 @@ pub fn html_media_query_applies(media: Option<&str>, width: f64, height: f64) ->
     media_query_list_applies(&[media.to_string()], width, height)
 }
 
+/// `z-index` of the first open dialog or popover, and of its backdrop.
+///
+/// An authored `z-index` is clamped to 32 bits, so these start just above
+/// `i32::MAX`: nothing a page positions can cover its own top layer
+/// (CWE-451).
+const TOP_LAYER_Z: i64 = 2_147_483_649;
+const BACKDROP_Z: i64 = 2_147_483_648;
+
+/// A count as the Layout IR's integer.
+fn int(count: usize) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
+}
+
+/// Where the `index`th open dialog or popover sits, so stacked ones show.
+fn cascade_offset(index: usize) -> f64 {
+    let index = u32::try_from(index).unwrap_or(u32::MAX);
+    24.0 + f64::from(index) * 12.0
+}
+
+/// `source[from..to]`, or nothing if that is not a piece of it.
+fn between(source: &str, from: usize, to: usize) -> &str {
+    source.get(from..to).unwrap_or_default()
+}
+
+/// The first position from `index` whose byte `keep` rejects, or the end.
+fn skip_while(bytes: &[u8], mut index: usize, mut keep: impl FnMut(u8) -> bool) -> usize {
+    while bytes.get(index).is_some_and(|&byte| keep(byte)) {
+        index = index.saturating_add(1);
+    }
+    index
+}
+
 /// Convert a browser render tree into a shared layout tree.
 ///
 /// The returned root fills the available width, wraps its content height, and
@@ -305,8 +400,226 @@ pub fn html_render_tree_to_layout_with_style_context<F>(
 where
     F: Fn(&str) -> bool + ?Sized,
 {
+    convert_tree(render_tree, context, is_visited, limits::MAX_MATCH_WORK).0
+}
+
+/// What one conversion cost, in counts that do not depend on the machine.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ConversionStats {
+    /// List children visited to number list items.
+    ordinal_steps: u64,
+    /// Image-map areas visited on behalf of images.
+    area_steps: u64,
+    /// Selector-matching units spent.
+    match_work: u64,
+    /// Declarations of `:visited` rules resolved, and `var()` steps in them.
+    history_resolutions: u64,
+    history_var_steps: u64,
+}
+
+/// What styling one element needs from the whole document: the context, the
+/// author selectors that apply to this screen, and the work left to match them.
+struct Cascade<'a> {
+    context: &'a HtmlStyleContext,
+    /// Indexed by [`pseudo_slot`], each in source order.
+    selectors: [Vec<ActiveSelector<'a>>; 4],
+    work: WorkBudget,
+    /// What `is_visited` has answered, so that no link is asked about twice.
+    visited: RefCell<HashMap<String, bool>>,
+    history_resolutions: Cell<u64>,
+    history_var_steps: Cell<u64>,
+}
+
+struct ActiveSelector<'a> {
+    selector: &'a Selector,
+    declarations: &'a [Declaration],
+    /// What applying the declarations to one element costs.
+    cost: u64,
+}
+
+fn pseudo_slot(pseudo: Option<PseudoElement>) -> usize {
+    match pseudo {
+        None => 0,
+        Some(PseudoElement::Before) => 1,
+        Some(PseudoElement::After) => 2,
+        Some(PseudoElement::Marker) => 3,
+    }
+}
+
+impl<'a> Cascade<'a> {
+    fn new(context: &'a HtmlStyleContext, work_limit: u64) -> Self {
+        let mut selectors: [Vec<ActiveSelector<'a>>; 4] = Default::default();
+        // Media queries are decided once, not once per element.
+        for rule in author_stylesheets(context)
+            .iter()
+            .flat_map(|sheet| &sheet.rules)
+            .filter(|rule| rule_media_applies(rule, context))
+        {
+            // A value is copied for every element it applies to, so long
+            // values cost more than short ones.
+            let cost = rule
+                .declarations
+                .iter()
+                .map(|declaration| {
+                    let bytes: usize = declaration.value.iter().map(String::len).sum();
+                    (crate::budget::units(bytes) >> 6).saturating_add(1)
+                })
+                .fold(0, u64::saturating_add);
+            for selector in &rule.selectors {
+                if let Some(slot) = selectors.get_mut(pseudo_slot(selector.pseudo_element())) {
+                    slot.push(ActiveSelector {
+                        selector,
+                        declarations: &rule.declarations,
+                        cost,
+                    });
+                }
+            }
+        }
+        Self {
+            context,
+            selectors,
+            work: WorkBudget::new(work_limit),
+            visited: RefCell::default(),
+            history_resolutions: Cell::new(0),
+            history_var_steps: Cell::new(0),
+        }
+    }
+
+    /// Whether `link` was visited, asking at most once per conversion. The
+    /// first question for a link costs one unit. It is asked even when the
+    /// budget is gone: the number of links bounds these questions, and the
+    /// order they are first needed in is the same for every history.
+    fn visited<F>(&self, link: &str, is_visited: &F) -> bool
+    where
+        F: Fn(&str) -> bool + ?Sized,
+    {
+        if let Some(answer) = self.visited.borrow().get(link) {
+            return *answer;
+        }
+        // Nothing is borrowed here: the callback may convert a page itself.
+        self.work.charge(1);
+        let answer = is_visited(link);
+        self.visited.borrow_mut().insert(link.to_string(), answer);
+        answer
+    }
+
+    /// Record the declarations of every selector of one kind that matches.
+    ///
+    /// # History must not be observable (CWE-200)
+    ///
+    /// A page must not learn which links were visited, so the one thing an
+    /// `is_visited` answer may change is a colour. That is more than dropping
+    /// the other declarations: the work budget is shared by the whole document,
+    /// and when it runs out later rules are not applied. If an answer changed
+    /// what matching cost, it would change *where* the budget ran out, and a
+    /// visited link could move an unrelated box.
+    ///
+    /// So matching never asks. It takes every link to be visited (`:visited`
+    /// cannot be negated here, so nothing is missed by that), and notes which
+    /// links the successful match stands on, as Chromium's link match mask
+    /// does. Afterwards each of those links is asked about, all of them
+    /// whatever the earlier answers, and the rule paints if all say yes. The
+    /// rule is kept either way, and its values are resolved either way (see
+    /// [`apply_cascade_winners`]), so the questions and the work are the same
+    /// for every history.
+    #[allow(clippy::too_many_arguments)]
+    fn collect<F>(
+        &self,
+        pseudo: Option<PseudoElement>,
+        node: &BrowserRenderNode,
+        ancestors: &[&BrowserRenderNode],
+        position: Option<NodePosition>,
+        is_visited: &F,
+        winners: &mut CascadeWinners<'a>,
+        order: &mut usize,
+    ) where
+        F: Fn(&str) -> bool + ?Sized,
+    {
+        for active in self.selectors.get(pseudo_slot(pseudo)).into_iter().flatten() {
+            if self.work.exhausted() {
+                break;
+            }
+            let selector = active.selector;
+            if !selector.uses_history() {
+                if selector.matches(node, ancestors, position, &self.work, &mut |_, _| {})
+                    && self.work.charge(active.cost)
+                {
+                    record_declarations(
+                        &mut winners.plain,
+                        active.declarations,
+                        selector.specificity,
+                        order,
+                    );
+                }
+                continue;
+            }
+            // Charged whether or not the rule ends up painting anything.
+            if !self.work.charge(active.cost) {
+                break;
+            }
+            // At most one link per compound.
+            let mut links = vec![None; selector.compound_count()];
+            let mut note = |index: usize, element| {
+                if let Some(link) = links.get_mut(index) {
+                    *link = selector.history_link(index, element);
+                }
+            };
+            if !selector.matches(node, ancestors, position, &self.work, &mut note) {
+                continue;
+            }
+            let mut links = links.into_iter().flatten().collect::<Vec<_>>();
+            links.sort_unstable();
+            links.dedup();
+            // `&` and not `&&`: every link is asked about.
+            let visited = links
+                .into_iter()
+                .fold(true, |all, link| self.visited(link, is_visited) & all);
+            winners.history.push(HistoryMatch {
+                declarations: active.declarations,
+                specificity: selector.specificity,
+                order: *order,
+                visited,
+            });
+            // Room for every longhand a declaration can expand to.
+            *order = order.saturating_add(active.declarations.len().saturating_mul(16));
+        }
+    }
+}
+
+/// The cascade's winning declarations for one element.
+#[derive(Default)]
+struct CascadeWinners<'a> {
+    /// Everything that does not depend on history. It alone decides the box.
+    plain: Winners,
+    /// Every `:visited` rule that matched structurally, visited or not.
+    history: Vec<HistoryMatch<'a>>,
+}
+
+struct HistoryMatch<'a> {
+    declarations: &'a [Declaration],
+    specificity: Specificity,
+    /// Source position of the first declaration, for the cascade.
+    order: usize,
+    visited: bool,
+}
+
+type Winners = HashMap<String, (CascadePriority, Vec<String>)>;
+
+pub(crate) fn convert_tree<F>(
+    render_tree: &BrowserRenderTree,
+    context: &HtmlStyleContext,
+    is_visited: &F,
+    match_limit: u64,
+) -> (LayoutNode, ConversionStats)
+where
+    F: Fn(&str) -> bool + ?Sized,
+{
+    // The fields are public, so what `with_viewport` and friends refuse can
+    // still be written directly.
+    let context = &*sanitized(context);
     let theme = &context.theme;
     let style = root_computed_style(context);
+    let cascade = Cascade::new(context, match_limit);
     let ancestors = Vec::new();
     let mut state = ConversionState {
         image_maps: collect_image_maps(&render_tree.children),
@@ -318,7 +631,7 @@ where
     state.counters.increment(&style.counter_increment);
     let mut children = convert_children(
         &render_tree.children,
-        context,
+        &cascade,
         &style,
         &ancestors,
         &mut state,
@@ -336,7 +649,7 @@ where
         .with_height(SizeValue::Wrap)
         .with_ext("block", display_ext("block"))
         .with_ext("positioned", positioned_ext(style.positioned))
-        .with_ext("html", root_html_ext());
+        .with_ext("html", root_html_ext(cascade.work.exhausted()));
     root.ext.insert(
         "paint".into(),
         background_ext(style.background.unwrap_or(theme.page_background)),
@@ -352,75 +665,158 @@ where
     {
         root.ext.insert("backgrounds".into(), backgrounds.to_ext());
     }
-    root
+    state.stats.match_work = cascade.work.spent();
+    state.stats.history_resolutions = cascade.history_resolutions.get();
+    state.stats.history_var_steps = cascade.history_var_steps.get();
+    (root, state.stats)
+}
+
+/// `context` as the converter needs it: finite non-negative sizes throughout.
+/// Borrowed when it is already so, which is the normal case.
+fn sanitized(context: &HtmlStyleContext) -> Cow<'_, HtmlStyleContext> {
+    let size = |value: f64| finite_non_negative(value).min(MAX_LENGTH);
+    let font = |font: &FontSpec| FontSpec {
+        size: finite_non_negative(font.size).min(MAX_FONT_SIZE),
+        line_height: finite_non_negative(font.line_height).min(MAX_LINE_HEIGHT),
+        ..font.clone()
+    };
+    let theme = &context.theme;
+    let clean_theme = HtmlTheme {
+        body_font: font(&theme.body_font),
+        heading_fonts: theme.heading_fonts.each_ref().map(font),
+        code_font: font(&theme.code_font),
+        page_padding: size(theme.page_padding),
+        block_spacing: size(theme.block_spacing),
+        heading_spacing: size(theme.heading_spacing),
+        ..theme.clone()
+    };
+    let usable = |(width, height): &(f64, f64)| {
+        [*width, *height]
+            .iter()
+            .all(|side| *side > 0.0 && *side <= MAX_LENGTH)
+    };
+    // Bit equality: `NaN` must count as changed.
+    let unchanged = |side: f64| size(side).to_bits() == side.to_bits();
+    if clean_theme == context.theme
+        && unchanged(context.viewport_width)
+        && unchanged(context.viewport_height)
+        && context.image_intrinsics.values().all(usable)
+    {
+        return Cow::Borrowed(context);
+    }
+    let mut clean = context.clone();
+    clean.theme = clean_theme;
+    clean.viewport_width = size(context.viewport_width);
+    clean.viewport_height = size(context.viewport_height);
+    clean.image_intrinsics.retain(|_, sides| usable(sides));
+    Cow::Owned(clean)
 }
 
 #[derive(Default)]
-struct ConversionState {
+struct ConversionState<'a> {
     counters: CounterContext,
     control_index: usize,
     image_index: usize,
     disclosure_index: usize,
     top_layer_index: usize,
+    stats: ConversionStats,
+    /// Set when the last element converted was not rendered at all.
+    skipped_subtree: bool,
+    /// Ordinals of each list's items, computed when first asked for.
+    list_ordinals: HashMap<*const BrowserRenderNode, ListOrdinals>,
+    image_area_records: usize,
+    image_area_bytes: usize,
+    image_areas_exhausted: bool,
     focus_index: usize,
     access_index: usize,
     top_layers: Vec<LayoutNode>,
-    image_maps: Vec<ImageMapDefinition>,
+    image_maps: Vec<ImageMapDefinition<'a>>,
 }
 
-#[derive(Clone, Debug)]
-struct ImageMapDefinition {
-    name: String,
-    areas: Vec<BrowserRenderNode>,
+struct ImageMapDefinition<'a> {
+    name: &'a str,
+    /// The areas that link somewhere, each with its index among all areas.
+    areas: Vec<(usize, &'a BrowserRenderNode)>,
 }
 
-fn collect_image_maps(nodes: &[BrowserRenderNode]) -> Vec<ImageMapDefinition> {
-    fn visit(nodes: &[BrowserRenderNode], maps: &mut Vec<ImageMapDefinition>) {
-        for node in nodes {
-            if node.role == "image_map" {
-                if let Some(name) = node
-                    .image_map_name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                {
-                    maps.push(ImageMapDefinition {
-                        name: name.to_string(),
-                        areas: node
-                            .children
-                            .iter()
-                            .filter(|child| child.role == "image_map_area")
-                            .cloned()
-                            .collect(),
-                    });
-                }
-            }
-            visit(&node.children, maps);
-        }
-    }
+fn area_href(area: &BrowserRenderNode) -> Option<&str> {
+    area.resolved_href
+        .as_deref()
+        .or(area.href.as_deref())
+        .filter(|href| !href.is_empty())
+}
 
-    let mut maps = Vec::new();
-    visit(nodes, &mut maps);
-    maps
+/// The bytes of page text one area record copies.
+fn area_record_bytes(area: &BrowserRenderNode, image_key: &str, map_name: &str) -> usize {
+    [
+        area_href(area),
+        area.id.as_deref(),
+        area.image_map_shape.as_deref(),
+        area.image_map_coords.as_deref(),
+        area.alt.as_deref(),
+        area.target.as_deref(),
+        area.effective_target.as_deref(),
+        area.download.as_deref(),
+        Some(image_key),
+        Some(map_name),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::len)
+    .chain(area.accesskey.iter().map(String::len))
+    .sum()
+}
+
+/// Every node below `nodes` (and `nodes` themselves) in document order, without
+/// recursion: the tree's depth is the page's choice.
+fn descendants(nodes: &[BrowserRenderNode]) -> impl Iterator<Item = &BrowserRenderNode> {
+    let mut stack = nodes.iter().rev().collect::<Vec<_>>();
+    std::iter::from_fn(move || {
+        let node = stack.pop()?;
+        stack.extend(node.children.iter().rev());
+        Some(node)
+    })
+}
+
+fn collect_image_maps(nodes: &[BrowserRenderNode]) -> Vec<ImageMapDefinition<'_>> {
+    descendants(nodes)
+        .filter(|node| node.role == "image_map")
+        .filter_map(|node| {
+            let name = node.image_map_name.as_deref()?.trim();
+            (!name.is_empty()).then(|| ImageMapDefinition {
+                name,
+                areas: node
+                    .children
+                    .iter()
+                    .filter(|child| child.role == "image_map_area")
+                    .enumerate()
+                    .filter(|(_, area)| area_href(area).is_some())
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 fn convert_node<F>(
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
-    state: &mut ConversionState,
+    state: &mut ConversionState<'_>,
     is_visited: &F,
 ) -> Option<LayoutNode>
 where
     F: Fn(&str) -> bool + ?Sized,
 {
-    let style = style_for_node(node, context, inherited, ancestors, position, is_visited);
+    // Boxed: the style is large and this frame is repeated per level.
+    let style = Box::new(style_for_node(
+        node, cascade, inherited, ancestors, position, is_visited,
+    ));
     let display = style.display.as_deref().unwrap_or(&node.display);
     let disclosure_index = (node.disclosure_kind.as_deref() == Some("details")).then(|| {
         let index = state.disclosure_index;
-        state.disclosure_index += 1;
+        state.disclosure_index = state.disclosure_index.saturating_add(1);
         index
     });
     let top_layer_kind = if node.disclosure_kind.as_deref() == Some("dialog") {
@@ -432,12 +828,12 @@ where
     };
     let top_layer_index = top_layer_kind.map(|_| {
         let index = state.top_layer_index;
-        state.top_layer_index += 1;
+        state.top_layer_index = state.top_layer_index.saturating_add(1);
         index
     });
     let image_index = (node.role == "image").then(|| {
         let index = state.image_index;
-        state.image_index += 1;
+        state.image_index = state.image_index.saturating_add(1);
         index
     });
     if display == "none"
@@ -445,19 +841,20 @@ where
         || (top_layer_kind.is_some() && !node.open)
         || (node.role == "control" && node.control_type.as_deref() == Some("hidden"))
     {
-        state.disclosure_index += count_details_nodes(&node.children);
-        state.top_layer_index += count_top_layer_nodes(&node.children);
+        state.disclosure_index = state.disclosure_index.saturating_add(count_details_nodes(&node.children));
+        state.top_layer_index = state.top_layer_index.saturating_add(count_top_layer_nodes(&node.children));
+        state.skipped_subtree = true;
         return None;
     }
 
     let focus_order = sequential_focus_order(node).map(|_| {
         let index = state.focus_index;
-        state.focus_index += 1;
+        state.focus_index = state.focus_index.saturating_add(1);
         index
     });
     let access_order = access_key_eligible(node).then(|| {
         let index = state.access_index;
-        state.access_index += 1;
+        state.access_index = state.access_index.saturating_add(1);
         index
     });
 
@@ -469,114 +866,54 @@ where
     let supports_generated = node.name.is_some()
         && node.role != "control"
         && !matches!(display, "inline-text" | "line-break" | "inline-replaced");
-    let mut generated = Vec::new();
-    if supports_generated {
-        if display == "list-item" {
-            state
-                .counters
-                .set("list-item", list_item_ordinal(node, ancestors));
-            if let Some(marker) = marker_box(
-                node,
-                context,
-                &style,
-                ancestors,
-                position,
-                &state.counters,
-                is_visited,
-            ) {
-                generated.push(marker);
-            }
-        }
-        if let Some(before) = pseudo_box(
+    let generated = if supports_generated {
+        leading_boxes(
             node,
-            PseudoElement::Before,
-            GeneratedKind::Before,
-            context,
+            cascade,
             &style,
+            display,
             ancestors,
             position,
-            &state.counters,
+            state,
             is_visited,
-        ) {
-            generated.push(before);
-        }
-    }
+        )
+    } else {
+        Vec::new()
+    };
 
     let mut next_ancestors = ancestors.to_vec();
     next_ancestors.push(node);
     let control_key = (node.role == "control").then(|| {
         let key = control_key(node, state.control_index);
-        state.control_index += 1;
+        state.control_index = state.control_index.saturating_add(1);
         key
     });
     let mut layout = match display {
         "inline-text" => text_leaf(node.text.as_deref().unwrap_or_default(), &style),
         "line-break" => text_leaf("\n", &style),
-        "inline-replaced" if node.role == "image" => image_leaf(node, &style, context),
+        "inline-replaced" if node.role == "image" => image_leaf(node, &style, cascade.context),
         _ if node.role == "control" => {
             control_leaf(node, &style, control_key.as_deref().unwrap_or("control"))
         }
-        _ => container_or_fallback(node, context, &style, &next_ancestors, state, is_visited),
+        _ => container_or_fallback(node, cascade, &style, &next_ancestors, state, is_visited),
     };
 
     if supports_generated {
-        if display == "list-item" {
-            state
-                .counters
-                .set("list-item", list_item_ordinal(node, ancestors));
-        }
-        let after = pseudo_box(
+        layout = surround(
+            layout,
+            generated,
             node,
-            PseudoElement::After,
-            GeneratedKind::After,
-            context,
+            cascade,
             &style,
+            display,
             ancestors,
             position,
-            &state.counters,
+            state,
             is_visited,
         );
-        if !generated.is_empty() || after.is_some() {
-            if layout.content.is_some() {
-                layout = LayoutNode::container(vec![layout]);
-            }
-            generated.append(&mut layout.children);
-            if let Some(after) = after {
-                generated.push(after);
-            }
-            layout.children = generated;
-        }
     }
 
-    if let Some(id) = &node.id {
-        layout = layout.with_id(id);
-    }
-    apply_size_hints(&mut layout, node, &style, display);
-    apply_spacing(&mut layout, node, &context.theme, &style);
-    if let Some(padding) = style.padding {
-        layout.padding = Some(padding);
-    } else if display == "list-item" && style.list_style_position == MarkerPosition::Outside {
-        layout.padding = Some(Edges {
-            left: style.font.size * 1.75,
-            ..Edges::default()
-        });
-    }
-    if style.background.is_some() || style.border_width != Edges::default() {
-        layout.ext.insert("paint".into(), box_paint_ext(&style));
-    }
-    let effects = effect_style_for_layout(&style, matches!(layout.content, Some(Content::Text(_))));
-    if !effects.is_default() {
-        layout.ext.insert("effects".into(), effects.to_ext());
-    }
-    let backgrounds = background_style_for_layout(&style, layout.padding.unwrap_or_default());
-    if !backgrounds.layers.is_empty()
-        || backgrounds.corners != [CornerRadius::default(); 4]
-        || backgrounds.border != layout_backgrounds::BoxEdges::default()
-    {
-        layout
-            .ext
-            .insert("backgrounds".into(), backgrounds.to_ext());
-    }
+    decorate(&mut layout, node, cascade.context, &style, display);
     layout.ext.insert(
         "html".into(),
         html_ext(
@@ -591,38 +928,15 @@ where
     if let Some(image_map) = image_map_ext(node, state, image_index) {
         layout.ext.insert("imageMap".into(), image_map);
     }
-    layout
-        .ext
-        .insert("block".into(), block_ext(node, display, &style));
-    layout.ext.insert("float".into(), float_ext(style.float));
-    layout.ext.insert(
-        "inlineBox".into(),
-        inline_box_ext(style.box_decoration_break),
-    );
-    layout.ext.insert(
-        "flex".into(),
-        flex_ext(style.flex_container, style.flex_item),
-    );
-    layout.ext.insert(
-        "grid".into(),
-        grid_ext(&style.grid_container, &style.grid_item),
-    );
-    layout.ext.insert(
-        "table".into(),
-        table_ext(style.table_container, &table_item_for_node(node, &style)),
-    );
-    layout
-        .ext
-        .insert("positioned".into(), positioned_ext(style.positioned));
     if let (Some(index), Some(kind)) = (top_layer_index, top_layer_kind) {
         let mut positioned = style.positioned;
         positioned.position = Position::Fixed;
-        positioned.z_index = Some(1_000_000 + index as i64);
+        positioned.z_index = Some(TOP_LAYER_Z.saturating_add(int(index)));
         if positioned.insets.top.is_none() && positioned.insets.bottom.is_none() {
-            positioned.insets.top = Some(24.0 + index as f64 * 12.0);
+            positioned.insets.top = Some(cascade_offset(index));
         }
         if positioned.insets.left.is_none() && positioned.insets.right.is_none() {
-            positioned.insets.left = Some(24.0 + index as f64 * 12.0);
+            positioned.insets.left = Some(cascade_offset(index));
         }
         layout
             .ext
@@ -638,24 +952,172 @@ where
     Some(layout)
 }
 
+/// The `::marker` and `::before` boxes of one element.
+///
+/// Out of line for the same reason as [`decorate`].
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn leading_boxes<F>(
+    node: &BrowserRenderNode,
+    cascade: &Cascade<'_>,
+    style: &HtmlComputedStyle,
+    display: &str,
+    ancestors: &[&BrowserRenderNode],
+    position: Option<NodePosition>,
+    state: &mut ConversionState<'_>,
+    is_visited: &F,
+) -> Vec<LayoutNode>
+where
+    F: Fn(&str) -> bool + ?Sized,
+{
+    let mut generated = Vec::new();
+    if display == "list-item" {
+        let ordinal = state.list_item_ordinal(node, ancestors);
+        state.counters.set("list-item", ordinal);
+        generated.extend(marker_box(
+            node,
+            cascade,
+            style,
+            ancestors,
+            position,
+            &state.counters,
+            ordinal,
+            is_visited,
+        ));
+    }
+    generated.extend(pseudo_box(
+        node,
+        PseudoElement::Before,
+        GeneratedKind::Before,
+        cascade,
+        style,
+        ancestors,
+        position,
+        &state.counters,
+        is_visited,
+    ));
+    generated
+}
+
+/// Put the generated boxes around the element's own content.
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn surround<F>(
+    mut layout: LayoutNode,
+    mut generated: Vec<LayoutNode>,
+    node: &BrowserRenderNode,
+    cascade: &Cascade<'_>,
+    style: &HtmlComputedStyle,
+    display: &str,
+    ancestors: &[&BrowserRenderNode],
+    position: Option<NodePosition>,
+    state: &mut ConversionState<'_>,
+    is_visited: &F,
+) -> LayoutNode
+where
+    F: Fn(&str) -> bool + ?Sized,
+{
+    if display == "list-item" {
+        let ordinal = state.list_item_ordinal(node, ancestors);
+        state.counters.set("list-item", ordinal);
+    }
+    let after = pseudo_box(
+        node,
+        PseudoElement::After,
+        GeneratedKind::After,
+        cascade,
+        style,
+        ancestors,
+        position,
+        &state.counters,
+        is_visited,
+    );
+    if !generated.is_empty() || after.is_some() {
+        if layout.content.is_some() {
+            layout = LayoutNode::container(vec![layout]);
+        }
+        generated.append(&mut layout.children);
+        generated.extend(after);
+        layout.children = generated;
+    }
+    layout
+}
+
+/// Attach everything the computed style says about one box: size, spacing,
+/// paint, and the typed layout contracts.
+///
+/// Kept out of line on purpose. [`convert_node`] recurses once per element of
+/// nesting, so every temporary in its frame is multiplied by the depth.
+#[inline(never)]
+fn decorate(
+    layout: &mut LayoutNode,
+    node: &BrowserRenderNode,
+    context: &HtmlStyleContext,
+    style: &HtmlComputedStyle,
+    display: &str,
+) {
+    layout.id = node.id.clone().or(layout.id.take());
+    apply_size_hints(layout, node, style, display);
+    apply_spacing(layout, node, &context.theme, style);
+    if let Some(padding) = style.padding {
+        layout.padding = Some(padding);
+    } else if display == "list-item" && style.list_style_position == MarkerPosition::Outside {
+        layout.padding = Some(Edges {
+            left: style.font.size * 1.75,
+            ..Edges::default()
+        });
+    }
+    if style.background.is_some() || style.border_width != Edges::default() {
+        layout.ext.insert("paint".into(), box_paint_ext(style));
+    }
+    let effects = effect_style_for_layout(style, matches!(layout.content, Some(Content::Text(_))));
+    if !effects.is_default() {
+        layout.ext.insert("effects".into(), effects.to_ext());
+    }
+    let backgrounds = background_style_for_layout(style, layout.padding.unwrap_or_default());
+    if !backgrounds.layers.is_empty()
+        || backgrounds.corners != [CornerRadius::default(); 4]
+        || backgrounds.border != layout_backgrounds::BoxEdges::default()
+    {
+        layout
+            .ext
+            .insert("backgrounds".into(), backgrounds.to_ext());
+    }
+    layout
+        .ext
+        .insert("block".into(), block_ext(node, display, style));
+    layout.ext.insert("float".into(), float_ext(style.float));
+    layout.ext.insert(
+        "inlineBox".into(),
+        inline_box_ext(style.box_decoration_break),
+    );
+    layout.ext.insert(
+        "flex".into(),
+        flex_ext(style.flex_container, style.flex_item),
+    );
+    layout.ext.insert(
+        "grid".into(),
+        grid_ext(&style.grid_container, &style.grid_item),
+    );
+    layout.ext.insert(
+        "table".into(),
+        table_ext(style.table_container, &table_item_for_node(node, style)),
+    );
+    layout
+        .ext
+        .insert("positioned".into(), positioned_ext(style.positioned));
+}
+
 fn count_details_nodes(nodes: &[BrowserRenderNode]) -> usize {
-    nodes
-        .iter()
-        .map(|node| {
-            usize::from(node.disclosure_kind.as_deref() == Some("details"))
-                + count_details_nodes(&node.children)
-        })
-        .sum()
+    descendants(nodes)
+        .filter(|node| node.disclosure_kind.as_deref() == Some("details"))
+        .count()
 }
 
 fn count_top_layer_nodes(nodes: &[BrowserRenderNode]) -> usize {
-    nodes
-        .iter()
-        .map(|node| {
-            usize::from(node.disclosure_kind.as_deref() == Some("dialog") || node.popover.is_some())
-                + count_top_layer_nodes(&node.children)
-        })
-        .sum()
+    descendants(nodes)
+        .filter(|node| node.disclosure_kind.as_deref() == Some("dialog") || node.popover.is_some())
+        .count()
 }
 
 fn top_layer_backdrop(index: usize) -> LayoutNode {
@@ -672,7 +1134,7 @@ fn top_layer_backdrop(index: usize) -> LayoutNode {
                     bottom: Some(0.0),
                     left: Some(0.0),
                 },
-                z_index: Some(999_999 + index as i64),
+                z_index: Some(BACKDROP_Z.saturating_add(int(index))),
                 ..PositionedStyle::default()
             }),
         )
@@ -691,7 +1153,7 @@ fn top_layer_backdrop(index: usize) -> LayoutNode {
         ExtValue::Map(HashMap::from([
             ("role".into(), ExtValue::Str("presentation".into())),
             ("topLayerBackdrop".into(), ExtValue::Bool(true)),
-            ("topLayerIndex".into(), ExtValue::Int(index as i64)),
+            ("topLayerIndex".into(), ExtValue::Int(int(index))),
         ])),
     );
     backdrop
@@ -699,29 +1161,29 @@ fn top_layer_backdrop(index: usize) -> LayoutNode {
 
 fn convert_children<F>(
     nodes: &[BrowserRenderNode],
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
-    state: &mut ConversionState,
+    state: &mut ConversionState<'_>,
     is_visited: &F,
 ) -> Vec<LayoutNode>
 where
     F: Fn(&str) -> bool + ?Sized,
 {
     let element_count = nodes.iter().filter(|node| node.name.is_some()).count();
-    let mut element_index = 0;
+    let mut element_index = 0usize;
     nodes
         .iter()
         .filter_map(|node| {
             let position = node.name.as_ref().map(|_| {
-                element_index += 1;
+                element_index = element_index.saturating_add(1);
                 NodePosition {
                     index: element_index,
                     count: element_count,
                 }
             });
             convert_node(
-                node, context, inherited, ancestors, position, state, is_visited,
+                node, cascade, inherited, ancestors, position, state, is_visited,
             )
         })
         .collect()
@@ -729,10 +1191,10 @@ where
 
 fn container_or_fallback<F>(
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     style: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
-    state: &mut ConversionState,
+    state: &mut ConversionState<'_>,
     is_visited: &F,
 ) -> LayoutNode
 where
@@ -747,14 +1209,28 @@ where
     } else {
         node.children.as_slice()
     };
-    let mut children = convert_children(
-        visible_children,
-        context,
-        style,
-        ancestors,
-        state,
-        is_visited,
-    );
+    // `ancestors` ends with `node`, so its length is the depth of `node`.
+    let mut children = match ancestors.len().cmp(&MAX_TREE_DEPTH) {
+        std::cmp::Ordering::Less => convert_children(
+            visible_children,
+            cascade,
+            style,
+            ancestors,
+            state,
+            is_visited,
+        ),
+        // The deepest level kept: everything below becomes its children.
+        std::cmp::Ordering::Equal => flattened(
+            visible_children,
+            cascade,
+            style,
+            ancestors,
+            state,
+            is_visited,
+        ),
+        // A node that was itself flattened: its subtree is already listed.
+        std::cmp::Ordering::Greater => Vec::new(),
+    };
 
     if node.disclosure_kind.as_deref() == Some("details")
         && !node
@@ -763,7 +1239,7 @@ where
             .any(|child| child.disclosure_kind.as_deref() == Some("summary"))
     {
         let focus_order = state.focus_index;
-        state.focus_index += 1;
+        state.focus_index = state.focus_index.saturating_add(1);
         let mut summary = text_leaf("Details", style);
         summary.ext.insert(
             "html".into(),
@@ -771,7 +1247,7 @@ where
                 ("role".into(), ExtValue::Str("disclosure_summary".into())),
                 ("tag".into(), ExtValue::Str("summary".into())),
                 ("disclosureKind".into(), ExtValue::Str("summary".into())),
-                ("focusOrder".into(), ExtValue::Int(focus_order as i64)),
+                ("focusOrder".into(), ExtValue::Int(int(focus_order))),
                 ("tabIndex".into(), ExtValue::Int(0)),
             ])),
         );
@@ -794,11 +1270,48 @@ where
     }
 }
 
+/// Convert everything under `nodes` in document order as siblings, without
+/// recursion. A subtree that turns out not to be rendered (hidden by
+/// attribute, by CSS or by being closed) is left out.
+fn flattened<F>(
+    nodes: &[BrowserRenderNode],
+    cascade: &Cascade<'_>,
+    style: &HtmlComputedStyle,
+    ancestors: &[&BrowserRenderNode],
+    state: &mut ConversionState<'_>,
+    is_visited: &F,
+) -> Vec<LayoutNode>
+where
+    F: Fn(&str) -> bool + ?Sized,
+{
+    let mut pending = nodes.iter().rev().collect::<Vec<_>>();
+    let mut boxes = Vec::new();
+    while let Some(node) = pending.pop() {
+        state.skipped_subtree = false;
+        boxes.extend(convert_node(
+            node, cascade, style, ancestors, None, state, is_visited,
+        ));
+        if state.skipped_subtree {
+            continue;
+        }
+        if node.disclosure_kind.as_deref() == Some("details") && !node.open {
+            pending.extend(
+                node.children
+                    .iter()
+                    .find(|child| child.disclosure_kind.as_deref() == Some("summary")),
+            );
+        } else {
+            pending.extend(node.children.iter().rev());
+        }
+    }
+    boxes
+}
+
 fn text_leaf(value: &str, style: &HtmlComputedStyle) -> LayoutNode {
     LayoutNode::leaf_text(TextContent {
         value: value.to_string(),
         font: style.font.clone(),
-        color: style.color,
+        color: style.painted_color(),
         decoration: style.decoration,
         max_lines: None,
         wrap: !matches!(style.white_space.as_str(), "nowrap" | "pre"),
@@ -813,7 +1326,7 @@ fn pseudo_box<F>(
     node: &BrowserRenderNode,
     pseudo: PseudoElement,
     kind: GeneratedKind,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
@@ -824,14 +1337,14 @@ where
     F: Fn(&str) -> bool + ?Sized,
 {
     let style = style_for_pseudo(
-        node, pseudo, inherited, ancestors, position, context, is_visited,
+        node, pseudo, inherited, ancestors, position, cascade, is_visited,
     );
     let content = style.generated_content.as_ref()?;
     if style.display.as_deref() == Some("none") {
         return None;
     }
     let value = evaluate_content(content, counters, |name| node_attribute(node, name));
-    if value.is_empty() {
+    if value.is_empty() || value.len() > MAX_GENERATED_TEXT_BYTES {
         return None;
     }
     Some(generated_text_box(
@@ -845,11 +1358,12 @@ where
 #[allow(clippy::too_many_arguments)]
 fn marker_box<F>(
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
     counters: &CounterContext,
+    ordinal: i64,
     is_visited: &F,
 ) -> Option<LayoutNode>
 where
@@ -861,7 +1375,7 @@ where
         inherited,
         ancestors,
         position,
-        context,
+        cascade,
         is_visited,
     );
     if style.display.as_deref() == Some("none") {
@@ -875,9 +1389,9 @@ where
     let value = if let Some(content) = style.generated_content.as_ref() {
         evaluate_content(content, counters, |name| node_attribute(node, name))
     } else {
-        format_marker(list_item_ordinal(node, ancestors), marker_style)
+        format_marker(ordinal, marker_style)
     };
-    if value.is_empty() {
+    if value.is_empty() || value.len() > MAX_GENERATED_TEXT_BYTES {
         return None;
     }
     let value = if inherited.list_style_position == MarkerPosition::Inside {
@@ -942,19 +1456,20 @@ fn html_marker_style(
         })
 }
 
-fn list_item_ordinal(node: &BrowserRenderNode, ancestors: &[&BrowserRenderNode]) -> i64 {
-    let Some(list) = ancestors
-        .iter()
-        .rev()
-        .find(|ancestor| ancestor.role == "list")
-    else {
-        return 1;
-    };
+/// The numbers of one list's items.
+struct ListOrdinals {
+    items: HashMap<*const BrowserRenderNode, i64>,
+    /// What an item that is not a child of the list is numbered.
+    after: i64,
+}
+
+fn number_list(list: &BrowserRenderNode, steps: &mut u64) -> ListOrdinals {
     let item_count = list
         .children
         .iter()
         .filter(|child| child.role == "list_item")
-        .count() as i64;
+        .count();
+    let item_count = int(item_count);
     let reversed = list.list_reversed;
     let mut value = list
         .list_start
@@ -962,7 +1477,9 @@ fn list_item_ordinal(node: &BrowserRenderNode, ancestors: &[&BrowserRenderNode])
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(if reversed { item_count } else { 1 });
     let step = if reversed { -1 } else { 1 };
+    let mut items = HashMap::new();
     for child in &list.children {
+        *steps = steps.saturating_add(1);
         if child.role != "list_item" {
             continue;
         }
@@ -973,12 +1490,40 @@ fn list_item_ordinal(node: &BrowserRenderNode, ancestors: &[&BrowserRenderNode])
         {
             value = authored;
         }
-        if std::ptr::eq(child, node) {
-            return value;
-        }
+        items.insert(std::ptr::from_ref(child), value);
         value = value.saturating_add(step);
     }
-    value
+    ListOrdinals {
+        items,
+        after: value,
+    }
+}
+
+impl ConversionState<'_> {
+    /// The ordinal of `node` in the nearest enclosing list. Each list is
+    /// walked once however many items it has.
+    fn list_item_ordinal(
+        &mut self,
+        node: &BrowserRenderNode,
+        ancestors: &[&BrowserRenderNode],
+    ) -> i64 {
+        let Some(list) = ancestors
+            .iter()
+            .rev()
+            .find(|ancestor| ancestor.role == "list")
+        else {
+            return 1;
+        };
+        let numbers = self
+            .list_ordinals
+            .entry(std::ptr::from_ref(*list))
+            .or_insert_with(|| number_list(list, &mut self.stats.ordinal_steps));
+        numbers
+            .items
+            .get(&std::ptr::from_ref(node))
+            .copied()
+            .unwrap_or(numbers.after)
+    }
 }
 
 fn image_leaf(
@@ -1058,21 +1603,21 @@ fn apply_control_ua_defaults(style: &mut HtmlComputedStyle, node: &BrowserRender
     style.border_color = [Some(rgb(96, 96, 96)); 4];
     style.border_style = std::array::from_fn(|_| "solid".into());
     if node.value.as_deref().unwrap_or_default().is_empty() && node.placeholder.is_some() {
-        style.color = rgb(112, 112, 112);
+        style.set_color(rgb(112, 112, 112));
     }
     if node.control_focused {
         style.border_width = edges_all(2.0);
         style.border_color = [Some(rgb(0, 95, 204)); 4];
     }
     if node.disabled || node.aria_disabled.as_deref() == Some("true") {
-        style.color = rgb(112, 112, 112);
+        style.set_color(rgb(112, 112, 112));
         style.background = Some(rgb(235, 235, 235));
     }
 }
 
 fn style_for_node<F>(
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
@@ -1081,7 +1626,7 @@ fn style_for_node<F>(
 where
     F: Fn(&str) -> bool + ?Sized,
 {
-    let theme = &context.theme;
+    let theme = &cascade.context.theme;
     let mut style = inherited.clone();
     style.display = None;
     style.background = None;
@@ -1122,8 +1667,10 @@ where
     style.counter_increment.clear();
     if node.role == "heading" {
         let level = node.heading_level.unwrap_or(1).clamp(1, 6);
-        style.font = theme.heading_fonts[usize::from(level - 1)].clone();
-        style.color = theme.heading_color;
+        if let Some(font) = theme.heading_fonts.get(usize::from(level.saturating_sub(1))) {
+            style.font = font.clone();
+        }
+        style.set_color(theme.heading_color);
     } else if node.role == "preformatted" {
         style.font = theme.code_font.clone();
     }
@@ -1143,20 +1690,19 @@ where
     }
     if node.role == "link" {
         let href = node.resolved_href.as_deref().or(node.href.as_deref());
-        style.color = if href.is_some_and(is_visited) {
-            theme.visited_link_color
-        } else {
-            theme.link_color
-        };
+        style.set_color(theme.link_color);
+        if href.is_some_and(|href| cascade.visited(href, is_visited)) {
+            style.visited_color = Some(repaint(theme.link_color, theme.visited_link_color));
+        }
         style.decoration = theme.link_decoration;
     }
-    apply_author_cascade(&mut style, node, ancestors, position, context, is_visited);
+    apply_author_cascade(&mut style, node, ancestors, position, cascade, is_visited);
     if node.role == "control" && style.appearance == ControlAppearance::Auto {
         // Native defaults sit below author declarations in the cascade. Reapply
         // the author layer after adding them so appearance:none can expose an
         // entirely author-painted control without erasing authored paint.
         apply_control_ua_defaults(&mut style, node);
-        apply_author_cascade(&mut style, node, ancestors, position, context, is_visited);
+        apply_author_cascade(&mut style, node, ancestors, position, cascade, is_visited);
     }
     style
 }
@@ -1175,92 +1721,19 @@ struct Declaration {
     important: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-struct Selector {
-    compounds: Vec<CompoundSelector>,
-    relations: Vec<SelectorRelation>,
-    specificity: (u16, u16, u16),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum SelectorRelation {
-    Descendant,
-    Child,
-    Unsupported,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-struct CompoundSelector {
-    tag: Option<String>,
-    id: Option<String>,
-    classes: Vec<String>,
-    attributes: Vec<AttributeSelector>,
-    link_state: Option<LinkState>,
-    structural: Vec<StructuralPseudo>,
-    pseudo_element: Option<PseudoElement>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PseudoElement {
-    Before,
-    After,
-    Marker,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct AttributeSelector {
-    name: String,
-    operator: Option<String>,
-    value: Option<String>,
-    case_insensitive: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StructuralPseudo {
-    First,
-    Last,
-    Nth(usize),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct NodePosition {
-    index: usize,
-    count: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LinkState {
-    Link,
-    Visited,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct CascadePriority {
+    // The derived order compares these top to bottom, as the cascade does.
     important: bool,
-    specificity: (u16, u16, u16),
+    specificity: Specificity,
     order: usize,
-}
-
-impl Ord for CascadePriority {
-    fn cmp(&self, other: &Self) -> Ordering {
-        (self.important, self.specificity, self.order).cmp(&(
-            other.important,
-            other.specificity,
-            other.order,
-        ))
-    }
-}
-
-impl PartialOrd for CascadePriority {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
 }
 
 fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
     let mut style = HtmlComputedStyle {
         font: context.theme.body_font.clone(),
         color: context.theme.text_color,
+        visited_color: None,
         decoration: None,
         display: Some("block".into()),
         background: Some(context.theme.page_background),
@@ -1308,19 +1781,14 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
     };
     let mut winners = HashMap::new();
     let mut order = 0;
-    for stylesheet in &context.author_stylesheets {
+    for stylesheet in author_stylesheets(context) {
         for rule in &stylesheet.rules {
             if !rule_media_applies(rule, context) {
                 continue;
             }
             for selector in &rule.selectors {
                 if selector.matches_virtual_body() {
-                    record_declarations(
-                        &mut winners,
-                        &rule.declarations,
-                        selector.specificity,
-                        &mut order,
-                    );
+                    record_declarations(&mut winners, &rule.declarations, selector.specificity, &mut order);
                 }
             }
         }
@@ -1329,43 +1797,34 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
     style
 }
 
+/// The sheets that take part in a cascade. The field is public, so the limit
+/// is applied where it is read.
+fn author_stylesheets(context: &HtmlStyleContext) -> &[HtmlAuthorStylesheet] {
+    let sheets = &context.author_stylesheets;
+    sheets.get(..MAX_AUTHOR_STYLESHEETS).unwrap_or(sheets)
+}
+
 fn apply_author_cascade<F>(
     style: &mut HtmlComputedStyle,
     node: &BrowserRenderNode,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     is_visited: &F,
 ) where
     F: Fn(&str) -> bool + ?Sized,
 {
-    let mut winners = HashMap::new();
+    let mut winners = CascadeWinners::default();
     let mut order = 0;
-    for stylesheet in &context.author_stylesheets {
-        for rule in &stylesheet.rules {
-            if !rule_media_applies(rule, context) {
-                continue;
-            }
-            for selector in &rule.selectors {
-                if selector.pseudo_element().is_none()
-                    && selector.matches(node, ancestors, position, is_visited)
-                {
-                    record_declarations(
-                        &mut winners,
-                        &rule.declarations,
-                        selector.specificity,
-                        &mut order,
-                    );
-                }
-            }
-        }
-    }
+    cascade.collect(
+        None, node, ancestors, position, is_visited, &mut winners, &mut order,
+    );
     if let Some(inline_style) = node.style.as_deref() {
         if let Ok(declarations) = parse_inline_declarations(inline_style) {
-            record_declarations(&mut winners, &declarations, (u16::MAX, 0, 0), &mut order);
+            record_declarations(&mut winners.plain, &declarations, Specificity::INLINE, &mut order);
         }
     }
-    apply_declaration_winners(style, winners, context);
+    apply_cascade_winners(style, winners, cascade);
 }
 
 fn style_for_pseudo<F>(
@@ -1374,7 +1833,7 @@ fn style_for_pseudo<F>(
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     is_visited: &F,
 ) -> HtmlComputedStyle
 where
@@ -1394,51 +1853,232 @@ where
     style.counter_reset.clear();
     style.counter_set.clear();
     style.counter_increment.clear();
-    let mut winners = HashMap::new();
+    let mut winners = CascadeWinners::default();
     let mut order = 0;
-    for stylesheet in &context.author_stylesheets {
-        for rule in &stylesheet.rules {
-            if !rule_media_applies(rule, context) {
-                continue;
-            }
-            for selector in &rule.selectors {
-                if selector.pseudo_element() == Some(pseudo)
-                    && selector.matches(node, ancestors, position, is_visited)
-                {
-                    record_declarations(
-                        &mut winners,
-                        &rule.declarations,
-                        selector.specificity,
-                        &mut order,
-                    );
-                }
-            }
-        }
-    }
-    apply_declaration_winners(&mut style, winners, context);
+    cascade.collect(
+        Some(pseudo),
+        node,
+        ancestors,
+        position,
+        is_visited,
+        &mut winners,
+        &mut order,
+    );
+    apply_cascade_winners(&mut style, winners, cascade);
     style
 }
 
 fn record_declarations(
-    winners: &mut HashMap<String, (CascadePriority, Vec<String>)>,
+    winners: &mut Winners,
     declarations: &[Declaration],
-    specificity: (u16, u16, u16),
+    specificity: Specificity,
     order: &mut usize,
 ) {
     for declaration in declarations {
         for (property, value) in expand_declaration(declaration) {
+            record(winners, property, value, declaration.important, specificity, order);
+        }
+    }
+}
+
+fn record(
+    winners: &mut Winners,
+    property: String,
+    value: Vec<String>,
+    important: bool,
+    specificity: Specificity,
+    order: &mut usize,
+) {
+    let priority = CascadePriority {
+        important,
+        specificity,
+        order: *order,
+    };
+    *order = order.saturating_add(1);
+    let should_replace = winners
+        .get(&property)
+        .is_none_or(|(current, _)| priority >= *current);
+    if should_replace {
+        winners.insert(property, (priority, value));
+    }
+}
+
+/// The colour a `:visited` declaration asks for. In a `background` shorthand
+/// it is the first colour that is not inside a function such as `url(`.
+fn visited_colour(property: &str, value: &[String]) -> Option<Color> {
+    if property != "background" {
+        return parse_color(value);
+    }
+    let mut depth = 0usize;
+    value.iter().find_map(|token| {
+        if token.ends_with('(') {
+            depth = depth.saturating_add(1);
+        } else if token == ")" {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0 {
+            return parse_color(std::slice::from_ref(token));
+        }
+        None
+    })
+}
+
+/// `visited` in the opacity of `unvisited`, as Chromium paints it: history
+/// chooses a hue, never whether something is there to see.
+fn repaint(unvisited: Color, visited: Color) -> Color {
+    Color {
+        a: unvisited.a,
+        ..visited
+    }
+}
+
+/// The properties a `:visited` rule can paint.
+fn paints_history(property: &str) -> bool {
+    matches!(
+        property,
+        "color"
+            | "background"
+            | "background-color"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
+    )
+}
+
+type Paints = HashMap<String, (CascadePriority, Color)>;
+
+/// Compute the style from what does not depend on history, then repaint it.
+///
+/// Every declaration of every matched `:visited` rule is expanded, resolved and
+/// charged here, whether its link was visited or not. Only the last step
+/// differs: the colour goes into the paint that is used, or into one that is
+/// thrown away. So neither the time taken nor the budget left tells them apart.
+fn apply_cascade_winners(
+    style: &mut HtmlComputedStyle,
+    winners: CascadeWinners<'_>,
+    cascade: &Cascade<'_>,
+) {
+    let CascadeWinners { plain, history } = winners;
+    // What a visited colour has to beat in the ordinary cascade.
+    let rivals: HashMap<String, CascadePriority> = plain
+        .iter()
+        .filter(|(property, _)| paints_history(property))
+        .map(|(property, (priority, _))| (property.clone(), *priority))
+        .collect();
+    apply_declaration_winners(style, plain, cascade.context);
+
+    let (mut used, mut unused) = (Paints::new(), Paints::new());
+    'matches: for matched in history {
+        let mut order = matched.order;
+        for (declaration, (property, value)) in matched
+            .declarations
+            .iter()
+            .flat_map(|declaration| {
+                let expanded = expand_declaration(declaration).into_iter();
+                expanded.map(move |longhand| (declaration, longhand))
+            })
+        {
+            order = order.saturating_add(1);
+            if !paints_history(&property) {
+                continue;
+            }
+            let resolution = resolve_css_value_counted(&value, &style.custom_properties);
+            let bytes = value
+                .iter()
+                .fold(resolution.expanded, |total, token| total.saturating_add(token.len()));
+            let steps = budget::units(resolution.substitutions);
+            let cost = (budget::units(bytes) >> 6)
+                .saturating_add(steps)
+                .saturating_add(1);
+            if !cascade.work.charge(cost) {
+                break 'matches;
+            }
+            cascade
+                .history_resolutions
+                .set(cascade.history_resolutions.get().saturating_add(1));
+            cascade
+                .history_var_steps
+                .set(cascade.history_var_steps.get().saturating_add(steps));
+            let Some(colour) = resolution
+                .value
+                .and_then(|value| visited_colour(&property, &value))
+            else {
+                continue;
+            };
             let priority = CascadePriority {
                 important: declaration.important,
-                specificity,
-                order: *order,
+                specificity: matched.specificity,
+                order,
             };
-            *order += 1;
-            let should_replace = winners
-                .get(&property)
-                .is_none_or(|(current, _)| priority >= *current);
-            if should_replace {
-                winners.insert(property, (priority, value));
+            // A visited colour must still win the ordinary cascade.
+            let shorthand = (property == "background-color").then_some("background");
+            let longhand = (property == "background").then_some("background-color");
+            let wins = [Some(property.as_str()), shorthand, longhand]
+                .into_iter()
+                .flatten()
+                .filter_map(|name| rivals.get(name))
+                .all(|other| priority > *other);
+            let paints = if matched.visited { &mut used } else { &mut unused };
+            if wins && paints.get(&property).is_none_or(|(current, _)| priority >= *current) {
+                paints.insert(property, (priority, colour));
             }
+        }
+    }
+    paint_history(style, used);
+}
+
+fn paint_history(style: &mut HtmlComputedStyle, paints: Paints) {
+    // Weakest first, so `background` and `background-color` settle by priority.
+    let mut paints = paints.into_iter().collect::<Vec<_>>();
+    paints.sort_by_key(|(_, (priority, _))| *priority);
+    for (property, (_, colour)) in paints {
+        let side = match property.as_str() {
+            "color" => {
+                style.visited_color = Some(repaint(style.color, colour));
+                continue;
+            }
+            "background" | "background-color" => {
+                style.background = style.background.map(|old| repaint(old, colour));
+                continue;
+            }
+            "border-top-color" => EdgeSide::Top,
+            "border-right-color" => EdgeSide::Right,
+            "border-bottom-color" => EdgeSide::Bottom,
+            "border-left-color" => EdgeSide::Left,
+            _ => continue,
+        };
+        // An unset border colour is the text colour, opacity included.
+        let old = side.of(&style.border_color).unwrap_or(style.painted_color());
+        *side.of_mut(&mut style.border_color) = Some(repaint(old, colour));
+    }
+}
+
+/// Every descendant's style holds a copy of these, so their total size is
+/// limited. A property that does not fit is left unset.
+fn set_custom_properties(
+    properties: &mut HashMap<String, Vec<String>>,
+    declared: Vec<(String, Vec<String>)>,
+) {
+    if declared.is_empty() {
+        return;
+    }
+    let size = |name: &str, value: &[String]| {
+        value.iter().fold(name.len(), |total, token| {
+            total.saturating_add(token.len()).saturating_add(1)
+        })
+    };
+    let mut total: usize = properties
+        .iter()
+        .map(|(name, value)| size(name, value))
+        .fold(0, usize::saturating_add);
+    for (name, value) in declared {
+        if let Some(old) = properties.remove(&name) {
+            total = total.saturating_sub(size(&name, &old));
+        }
+        let grown = total.saturating_add(size(&name, &value));
+        if grown <= MAX_CUSTOM_PROPERTY_BYTES {
+            total = grown;
+            properties.insert(name, value);
         }
     }
 }
@@ -1455,18 +2095,16 @@ fn apply_declaration_winners(
         .map(|(property, (_, value))| (property.clone(), value.clone()))
         .collect::<Vec<_>>();
     custom_winners.sort_by(|left, right| left.0.cmp(&right.0));
-    for (property, value) in custom_winners {
-        style.custom_properties.insert(property, value);
-    }
+    set_custom_properties(&mut style.custom_properties, custom_winners);
     if let Some((_, raw_value)) = winners.get("font-size") {
-        if let Some(value) = resolve_css_value(raw_value, &style.custom_properties, 0) {
+        if let Some(value) = resolve_css_value(raw_value, &style.custom_properties) {
             if let Some(size) = parse_css_length_in_context(
                 &value,
                 inherited_font_size,
                 context.theme.body_font.size,
                 inherited_font_size,
             ) {
-                style.font.size = size;
+                style.font.size = size.min(MAX_FONT_SIZE);
             }
         }
     }
@@ -1476,13 +2114,13 @@ fn apply_declaration_winners(
         if property.starts_with("--") {
             continue;
         }
-        let Some(value) = resolve_css_value(&raw_value, &style.custom_properties, 0) else {
+        let Some(value) = resolve_css_value(&raw_value, &style.custom_properties) else {
             continue;
         };
         match property.as_str() {
             "color" => {
                 if let Some(color) = parse_color(&value) {
-                    style.color = color;
+                    style.set_color(color);
                 }
             }
             "background-color" => style.background = parse_color(&value),
@@ -1499,12 +2137,15 @@ fn apply_declaration_winners(
                 style.background_properties.insert(property, value);
             }
             "opacity" => {
-                if let Some(opacity) = value.first().and_then(|value| value.parse::<f64>().ok()) {
+                if let Some(opacity) = value.first().and_then(|value| number(value)) {
                     style.effects.opacity = opacity.clamp(0.0, 1.0);
                 }
             }
             "transform" => {
-                if let Some(transform) = parse_transform(&value, style, context) {
+                // A product of large but finite factors can still overflow.
+                if let Some(transform) = parse_transform(&value, style, context)
+                    .filter(|transform| transform.iter().all(|cell| cell.is_finite()))
+                {
                     style.effects.transform = transform;
                 }
             }
@@ -1531,7 +2172,12 @@ fn apply_declaration_winners(
             "font-weight" => {
                 if value.first().is_some_and(|value| value == "bold") {
                     style.font = font_bold(style.font.clone());
-                } else if let Some(weight) = value.first().and_then(|value| value.parse().ok()) {
+                } else if let Some(weight) = value
+                    .first()
+                    .and_then(|value| value.parse().ok())
+                    // CSS Fonts 4: a weight outside 1..=1000 is invalid.
+                    .filter(|weight| (1..=1000).contains(weight))
+                {
                     style.font.weight = weight;
                 }
             }
@@ -1543,9 +2189,9 @@ fn apply_declaration_winners(
                 style.font = font_italic(style.font.clone());
             }
             "line-height" => {
-                if let Some(line_height) = value.first().and_then(|value| value.parse().ok()) {
+                if let Some(line_height) = value.first().and_then(|value| number(value)) {
                     if line_height > 0.0 {
-                        style.font.line_height = line_height;
+                        style.font.line_height = line_height.min(MAX_LINE_HEIGHT);
                     }
                 }
             }
@@ -1631,7 +2277,9 @@ fn apply_declaration_winners(
                 style.positioned.z_index = value
                     .first()
                     .filter(|value| value.as_str() != "auto")
-                    .and_then(|value| value.parse().ok())
+                    .and_then(|value| value.parse::<i64>().ok())
+                    // Browsers keep z-index in 32 bits.
+                    .map(|index| index.clamp(i64::from(i32::MIN), i64::from(i32::MAX)))
             }
             "overflow" => {
                 let first = parse_overflow(&value);
@@ -1810,27 +2458,10 @@ fn apply_declaration_winners(
             "box-sizing" if value.first().is_some_and(|value| value == "border-box") => {
                 style.box_sizing = "border-box".into();
             }
-            "border-width" => {
-                if let Some(width) =
-                    parse_box_length(&value, style, context, context.viewport_width)
-                {
-                    style.border_width = edges_all(width);
-                }
-            }
             "border-top-width" => apply_border_width(style, EdgeSide::Top, &value, context),
             "border-right-width" => apply_border_width(style, EdgeSide::Right, &value, context),
             "border-bottom-width" => apply_border_width(style, EdgeSide::Bottom, &value, context),
             "border-left-width" => apply_border_width(style, EdgeSide::Left, &value, context),
-            "border-color" => {
-                if let Some(color) = parse_color(&value) {
-                    style.border_color = [Some(color); 4];
-                }
-            }
-            "border-style" => {
-                if let Some(value) = value.first().filter(|value| is_border_style(value)) {
-                    style.border_style = std::array::from_fn(|_| value.clone());
-                }
-            }
             "border-top-color" => apply_border_color(style, EdgeSide::Top, &value),
             "border-right-color" => apply_border_color(style, EdgeSide::Right, &value),
             "border-bottom-color" => apply_border_color(style, EdgeSide::Bottom, &value),
@@ -1866,6 +2497,7 @@ fn apply_declaration_winners(
             _ => {}
         }
     }
+    clamp_placement(&mut style.grid_item);
 }
 
 fn background_style_for_layout(style: &HtmlComputedStyle, padding: Edges) -> BackgroundStyle {
@@ -1938,8 +2570,14 @@ fn background_style_for_layout(style: &HtmlComputedStyle, padding: Edges) -> Bac
         .map(|value| split_top_level(&css_component_text(value), ','))
         .filter(|values| !values.is_empty())
         .map(|values| {
-            let index = layers.len().saturating_sub(1) % values.len();
-            parse_background_box(&values[index], BackgroundBox::Border)
+            let last = layers.len().saturating_sub(1);
+            values
+                .iter()
+                .cycle()
+                .nth(last)
+                .map_or(BackgroundBox::Border, |value| {
+                    parse_background_box(value, BackgroundBox::Border)
+                })
         })
         .unwrap_or(BackgroundBox::Border);
     BackgroundStyle {
@@ -1974,8 +2612,8 @@ fn apply_background_list(
     if values.is_empty() {
         return;
     }
-    for (index, layer) in layers.iter_mut().enumerate() {
-        apply(layer, &values[index % values.len()]);
+    for (layer, value) in layers.iter_mut().zip(values.iter().cycle()) {
+        apply(layer, value);
     }
 }
 
@@ -2020,7 +2658,7 @@ fn parse_gradient_stop(value: &str) -> Option<GradientStop> {
     let mut parts = value.split_whitespace().collect::<Vec<_>>();
     let offset = parts.last().and_then(|part| {
         part.strip_suffix('%')
-            .and_then(|value| value.parse::<f64>().ok())
+            .and_then(number)
             .map(|value| value / 100.0)
     });
     if offset.is_some() {
@@ -2059,25 +2697,18 @@ fn parse_background_length(
     if value == "auto" {
         return None;
     }
+    let bounded = |value: f64| value.clamp(-MAX_LENGTH, MAX_LENGTH);
     if let Some(percent) = value.strip_suffix('%') {
-        return percent
-            .parse::<f64>()
-            .ok()
-            .map(|value| LengthPercent::percent(value / 100.0));
+        return number(percent).map(|value| LengthPercent::percent(bounded(value) / 100.0));
     }
     let length = if let Some(value) = value.strip_suffix("px") {
-        value.parse::<f64>().ok()
+        number(value)
     } else if let Some(value) = value.strip_suffix("em") {
-        value
-            .parse::<f64>()
-            .ok()
-            .map(|value| value * style.font.size)
-    } else if value == "0" {
-        Some(0.0)
+        number(value).map(|value| value * style.font.size)
     } else {
-        value.parse::<f64>().ok()
+        number(value)
     };
-    length.map(LengthPercent::length)
+    length.map(|value| LengthPercent::length(bounded(value)))
 }
 
 fn parse_background_repeat(value: Option<&str>) -> BackgroundRepeat {
@@ -2108,10 +2739,9 @@ fn parse_corner_radii(source: &str, style: &HtmlComputedStyle) -> [CornerRadius;
         .get(1)
         .map(|value| expand_four(value, style))
         .unwrap_or(horizontal);
-    std::array::from_fn(|index| CornerRadius {
-        x: horizontal[index],
-        y: vertical[index],
-    })
+    let [a, b, c, d] = horizontal;
+    let [e, f, g, h] = vertical;
+    [(a, e), (b, f), (c, g), (d, h)].map(|(x, y)| CornerRadius { x, y })
 }
 
 fn expand_four(source: &str, style: &HtmlComputedStyle) -> [LengthPercent; 4] {
@@ -2142,16 +2772,16 @@ fn split_top_level(source: &str, separator: char) -> Vec<String> {
     let mut out = Vec::new();
     for (index, character) in source.char_indices() {
         match character {
-            '(' => depth += 1,
+            '(' => depth = depth.saturating_add(1),
             ')' => depth = depth.saturating_sub(1),
             character if character == separator && depth == 0 => {
-                out.push(source[start..index].trim().to_string());
-                start = index + character.len_utf8();
+                out.push(between(source, start, index).trim().to_string());
+                start = index.saturating_add(character.len_utf8());
             }
             _ => {}
         }
     }
-    out.push(source[start..].trim().to_string());
+    out.push(between(source, start, source.len()).trim().to_string());
     out.into_iter().filter(|value| !value.is_empty()).collect()
 }
 
@@ -2186,7 +2816,7 @@ fn parse_transform(
         let transform = match name.as_str() {
             "matrix" if args.len() == 6 => args
                 .iter()
-                .map(|value| value.parse::<f64>().ok())
+                .map(|value| number(value))
                 .collect::<Option<Vec<_>>>()?
                 .try_into()
                 .ok()?,
@@ -2199,15 +2829,15 @@ fn parse_transform(
             "translatex" => translation(parse_effect_length(args.first()?, style, context)?, 0.0),
             "translatey" => translation(0.0, parse_effect_length(args.first()?, style, context)?),
             "scale" => {
-                let x = args.first()?.parse::<f64>().ok()?;
+                let x = number(args.first()?)?;
                 let y = args
                     .get(1)
-                    .and_then(|value| value.parse::<f64>().ok())
+                    .and_then(|value| number(value))
                     .unwrap_or(x);
                 scale(x, y)
             }
-            "scalex" => scale(args.first()?.parse::<f64>().ok()?, 1.0),
-            "scaley" => scale(1.0, args.first()?.parse::<f64>().ok()?),
+            "scalex" => scale(number(args.first()?)?, 1.0),
+            "scaley" => scale(1.0, number(args.first()?)?),
             "rotate" => rotation(parse_angle(args.first()?)?),
             "skewx" => [
                 1.0,
@@ -2271,10 +2901,8 @@ fn parse_origin_component(
         ("left", true) | ("top", false) => Some(OriginComponent::percent(0.0)),
         ("center", _) => Some(OriginComponent::percent(0.5)),
         ("right", true) | ("bottom", false) => Some(OriginComponent::percent(1.0)),
-        (value, _) if value.ends_with('%') => value
-            .trim_end_matches('%')
-            .parse::<f64>()
-            .ok()
+        (value, _) if value.ends_with('%') => number(value
+            .trim_end_matches('%'))
             .map(|value| OriginComponent::percent(value / 100.0)),
         (value, _) => parse_effect_length(value, style, context).map(OriginComponent::length),
     }
@@ -2401,21 +3029,22 @@ fn parse_effect_length(
 
 fn parse_filter_amount(value: &str) -> Option<f64> {
     if let Some(percent) = value.strip_suffix('%') {
-        return percent.parse::<f64>().ok().map(|value| value / 100.0);
+        return number(percent).map(|value| value / 100.0);
     }
-    value.parse().ok()
+    number(value)
 }
 
 fn parse_angle(value: &str) -> Option<f64> {
-    if let Some(value) = value.strip_suffix("deg") {
-        value.parse().ok()
+    let angle = if let Some(value) = value.strip_suffix("deg") {
+        number(value)
     } else if let Some(value) = value.strip_suffix("rad") {
-        value.parse::<f64>().ok().map(|value| value.to_degrees())
+        number(value).map(f64::to_degrees)
     } else if let Some(value) = value.strip_suffix("turn") {
-        value.parse::<f64>().ok().map(|value| value * 360.0)
+        number(value).map(|value| value * 360.0)
     } else {
-        value.parse().ok()
-    }
+        number(value)
+    };
+    angle.filter(|angle| angle.is_finite())
 }
 
 fn function_calls(tokens: &[String]) -> Option<Vec<(String, String)>> {
@@ -2424,33 +3053,32 @@ fn function_calls(tokens: &[String]) -> Option<Vec<(String, String)>> {
     let mut index = 0;
     let mut calls = Vec::new();
     while index < bytes.len() {
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
+        index = skip_while(bytes, index, |byte| byte.is_ascii_whitespace());
         let name_start = index;
-        while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'-')
-        {
-            index += 1;
-        }
+        index = skip_while(bytes, index, |byte| {
+            byte.is_ascii_alphanumeric() || byte == b'-'
+        });
         if name_start == index || bytes.get(index) != Some(&b'(') {
             return None;
         }
-        let name = source[name_start..index].to_ascii_lowercase();
-        index += 1;
+        let name = between(&source, name_start, index).to_ascii_lowercase();
+        index = index.saturating_add(1);
         let argument_start = index;
         let mut depth = 1usize;
-        while index < bytes.len() && depth > 0 {
-            match bytes[index] {
-                b'(' => depth += 1,
-                b')' => depth -= 1,
+        index = skip_while(bytes, index, |byte| {
+            let open = depth > 0;
+            match byte {
+                b'(' if open => depth = depth.saturating_add(1),
+                b')' if open => depth = depth.saturating_sub(1),
                 _ => {}
             }
-            index += 1;
-        }
+            open
+        });
         if depth != 0 {
             return None;
         }
-        calls.push((name, source[argument_start..index - 1].to_string()));
+        let argument = between(&source, argument_start, index.saturating_sub(1));
+        calls.push((name, argument.to_string()));
     }
     Some(calls)
 }
@@ -2499,20 +3127,21 @@ fn parse_counter_changes(value: &[String], default_value: i64) -> Vec<CounterCha
         .collect::<Vec<_>>();
     let mut changes = Vec::new();
     let mut index = 0;
-    while index < tokens.len() {
-        let name = tokens[index];
+    while let Some(&name) = tokens.get(index) {
         if name.parse::<i64>().is_ok() {
-            index += 1;
+            index = index.saturating_add(1);
             continue;
         }
+        // Browsers keep counters in 32 bits.
         let authored = tokens
-            .get(index + 1)
-            .and_then(|token| token.parse::<i64>().ok());
+            .get(index.saturating_add(1))
+            .and_then(|token| token.parse::<i64>().ok())
+            .map(|value| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
         changes.push(CounterChange {
             name: name.to_string(),
             value: authored.unwrap_or(default_value),
         });
-        index += usize::from(authored.is_some()) + 1;
+        index = index.saturating_add(usize::from(authored.is_some()).saturating_add(1));
     }
     changes
 }
@@ -2528,77 +3157,80 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
     let mut parts = Vec::new();
     let mut index = 0;
     let bytes = source.as_bytes();
-    while index < bytes.len() {
-        if bytes[index].is_ascii_whitespace() || bytes[index] == b',' {
-            index += 1;
+    while let Some(&first) = bytes.get(index) {
+        if first.is_ascii_whitespace() || first == b',' {
+            index = index.saturating_add(1);
             continue;
         }
-        if matches!(bytes[index], b'\'' | b'"') {
-            let quote = bytes[index];
-            index += 1;
+        if matches!(first, b'\'' | b'"') {
             let start = index;
-            while index < bytes.len() && bytes[index] != quote {
-                if bytes[index] == b'\\' && index + 1 < bytes.len() {
-                    index += 1;
-                }
-                index += 1;
-            }
-            let text = String::from_utf8_lossy(&bytes[start..index])
-                .replace("\\\"", "\"")
-                .replace("\\'", "'")
-                .replace("\\\\", "\\");
-            index += usize::from(index < bytes.len());
-            parts.push(ContentPart::Text(text));
+            let mut escaped = false;
+            index = skip_while(bytes, index.saturating_add(1), |byte| {
+                let inside = escaped || byte != first;
+                escaped = !escaped && byte == b'\\';
+                inside
+            });
+            // Both ends are ASCII quotes (or the end), so this cuts between
+            // characters.
+            index = index.saturating_add(usize::from(index < bytes.len()));
+            let text = between(&source, start, index);
+            parts.push(ContentPart::Text(unquote_css_string(text)));
             continue;
         }
         let start = index;
-        while index < bytes.len()
-            && (bytes[index].is_ascii_alphanumeric() || matches!(bytes[index], b'-' | b'_'))
-        {
-            index += 1;
-        }
+        index = skip_while(bytes, index, |byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
+        });
         if start == index {
-            index += 1;
+            index = index.saturating_add(1);
             continue;
         }
-        let name = source[start..index].to_ascii_lowercase();
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if index >= bytes.len() || bytes[index] != b'(' {
+        let name = between(&source, start, index).to_ascii_lowercase();
+        index = skip_while(bytes, index, |byte| byte.is_ascii_whitespace());
+        if bytes.get(index) != Some(&b'(') {
             continue;
         }
-        index += 1;
+        index = index.saturating_add(1);
         let arguments_start = index;
-        let mut depth = 1;
+        let mut depth = 1usize;
         let mut quote = None;
-        while index < bytes.len() && depth > 0 {
-            let byte = bytes[index];
+        let mut previous = b'(';
+        index = skip_while(bytes, index, |byte| {
+            if depth == 0 {
+                return false;
+            }
             if let Some(active) = quote {
-                if byte == active && bytes.get(index.wrapping_sub(1)) != Some(&b'\\') {
+                if byte == active && previous != b'\\' {
                     quote = None;
                 }
             } else if matches!(byte, b'\'' | b'"') {
                 quote = Some(byte);
             } else if byte == b'(' {
-                depth += 1;
+                depth = depth.saturating_add(1);
             } else if byte == b')' {
-                depth -= 1;
+                depth = depth.saturating_sub(1);
             }
-            index += 1;
+            previous = byte;
+            true
+        });
+        // The byte before `index` is normally the closing parenthesis. A string
+        // that ends in a backslash can leave the scan inside a quote, and then
+        // that byte may be the middle of a multi-byte character: back up.
+        let mut arguments_end = index.saturating_sub(1).max(arguments_start);
+        while !source.is_char_boundary(arguments_end) {
+            arguments_end = arguments_end.saturating_sub(1);
         }
-        let arguments_end = index.saturating_sub(1);
-        let arguments = split_css_arguments(&source[arguments_start..arguments_end]);
+        let arguments = split_css_arguments(between(&source, arguments_start, arguments_end));
         match name.as_str() {
             "attr" => {
-                if let Some(attribute) = arguments.first() {
+                if let Some(attribute) = arguments.first().filter(|name| !name.trim().is_empty()) {
                     parts.push(ContentPart::Attribute(
                         attribute.trim().to_ascii_lowercase(),
                     ));
                 }
             }
             "counter" => {
-                if let Some(counter) = arguments.first() {
+                if let Some(counter) = arguments.first().filter(|name| !name.trim().is_empty()) {
                     parts.push(ContentPart::Counter {
                         name: counter.trim().to_string(),
                         style: arguments
@@ -2609,12 +3241,12 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
                 }
             }
             "counters" => {
-                if let Some(counter) = arguments.first() {
+                if let Some(counter) = arguments.first().filter(|name| !name.trim().is_empty()) {
                     parts.push(ContentPart::Counters {
                         name: counter.trim().to_string(),
                         separator: arguments
                             .get(1)
-                            .map(|separator| trim_css_string(separator.trim()))
+                            .map(|separator| unquote_css_string(separator))
                             .unwrap_or_default(),
                         style: arguments
                             .get(2)
@@ -2626,26 +3258,28 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
             _ => {}
         }
     }
-    (!parts.is_empty()).then_some(parts)
+    (!parts.is_empty() && parts.len() <= MAX_CONTENT_PARTS).then_some(parts)
 }
 
 fn split_css_arguments(value: &str) -> Vec<String> {
     let mut values = Vec::new();
     let mut start = 0;
     let mut quote = None;
+    let mut escaped = false;
     for (index, character) in value.char_indices() {
         if let Some(active) = quote {
-            if character == active {
+            if !escaped && character == active {
                 quote = None;
             }
+            escaped = !escaped && character == '\\';
         } else if matches!(character, '\'' | '"') {
             quote = Some(character);
         } else if character == ',' {
-            values.push(value[start..index].trim().to_string());
-            start = index + 1;
+            values.push(between(value, start, index).trim().to_string());
+            start = index.saturating_add(1);
         }
     }
-    values.push(value[start..].trim().to_string());
+    values.push(between(value, start, value.len()).trim().to_string());
     values
 }
 
@@ -2792,10 +3426,10 @@ fn apply_place_items(style: &mut HtmlComputedStyle, value: &[String]) {
     if value.is_empty() {
         return;
     }
-    style.grid_container.align_items = parse_grid_alignment(&value[..1]);
+    style.grid_container.align_items = parse_grid_alignment(value.get(..1).unwrap_or_default());
     style.grid_container.justify_items = value
-        .get(1)
-        .map(|_| parse_grid_alignment(&value[1..2]))
+        .get(1..2)
+        .map(parse_grid_alignment)
         .unwrap_or(style.grid_container.align_items);
 }
 
@@ -2803,10 +3437,10 @@ fn apply_place_self(style: &mut HtmlComputedStyle, value: &[String]) {
     if value.is_empty() {
         return;
     }
-    style.grid_item.align_self = parse_grid_self_alignment(&value[..1]);
+    style.grid_item.align_self = parse_grid_self_alignment(value.get(..1).unwrap_or_default());
     style.grid_item.justify_self = value
-        .get(1)
-        .map(|_| parse_grid_self_alignment(&value[1..2]))
+        .get(1..2)
+        .map(parse_grid_self_alignment)
         .unwrap_or(style.grid_item.align_self);
 }
 
@@ -2814,10 +3448,10 @@ fn apply_place_content(style: &mut HtmlComputedStyle, value: &[String]) {
     if value.is_empty() {
         return;
     }
-    style.grid_container.align_content = parse_grid_content_alignment(&value[..1]);
+    style.grid_container.align_content = parse_grid_content_alignment(value.get(..1).unwrap_or_default());
     style.grid_container.justify_content = value
-        .get(1)
-        .map(|_| parse_grid_content_alignment(&value[1..2]))
+        .get(1..2)
+        .map(parse_grid_content_alignment)
         .unwrap_or(style.grid_container.align_content);
 }
 
@@ -2838,7 +3472,7 @@ fn parse_grid_track_list(
     context: &HtmlStyleContext,
 ) -> Option<Vec<GridTrack>> {
     let source = normalized_grid_track_source(value, style, context);
-    GridTrack::parse_list(&source).ok()
+    grid::parse_track_list(&source)
 }
 
 fn parse_grid_track(
@@ -2847,7 +3481,7 @@ fn parse_grid_track(
     context: &HtmlStyleContext,
 ) -> Option<GridTrack> {
     let source = normalized_grid_track_source(value, style, context);
-    GridTrack::parse(&source).ok()
+    grid::parse_track(&source)
 }
 
 fn normalized_grid_track_source(
@@ -2902,8 +3536,10 @@ fn parse_grid_template_areas(value: &[String]) -> Vec<Vec<Option<String>>> {
             row.trim_matches(['\'', '"'])
                 .split_whitespace()
                 .map(|name| (name != ".").then(|| name.to_string()))
+                .take(MAX_GRID_TRACKS)
                 .collect()
         })
+        .take(MAX_GRID_TRACKS)
         .collect()
 }
 
@@ -2912,57 +3548,22 @@ fn apply_grid_template(
     value: &[String],
     context: &HtmlStyleContext,
 ) {
-    let Some(slash) = value.iter().position(|token| token == "/") else {
+    let mut halves = value.splitn(2, |token| token == "/");
+    let (Some(before), Some(after)) = (halves.next(), halves.next()) else {
         return;
     };
-    if let Some(rows) = parse_grid_track_list(&value[..slash], style, context) {
+    if let Some(rows) = parse_grid_track_list(before, style, context) {
         style.grid_container.template_rows = rows;
     }
-    if let Some(columns) = parse_grid_track_list(&value[slash + 1..], style, context) {
+    if let Some(columns) = parse_grid_track_list(after, style, context) {
         style.grid_container.template_columns = columns;
     }
 }
 
-fn apply_grid_line(item: &mut GridItemStyle, column: bool, start: bool, value: &[String]) {
-    if value.first().is_some_and(|token| token == "auto") {
-        set_grid_line(item, column, start, None);
-        return;
-    }
-    if let Some(span) = value
-        .iter()
-        .position(|token| token == "span")
-        .and_then(|index| value.get(index + 1))
-        .and_then(|token| token.parse::<usize>().ok())
-        .filter(|span| *span > 0)
-    {
-        if column {
-            item.column_span = span;
-        } else {
-            item.row_span = span;
-        }
-        return;
-    }
-    let line = value
-        .iter()
-        .find_map(|token| token.parse::<usize>().ok())
-        .filter(|line| *line > 0);
-    set_grid_line(item, column, start, line);
-}
-
-fn set_grid_line(item: &mut GridItemStyle, column: bool, start: bool, value: Option<usize>) {
-    match (column, start) {
-        (true, true) => item.column_start = value,
-        (true, false) => item.column_end = value,
-        (false, true) => item.row_start = value,
-        (false, false) => item.row_end = value,
-    }
-}
-
 fn apply_grid_axis_shorthand(item: &mut GridItemStyle, column: bool, value: &[String]) {
-    let slash = value.iter().position(|token| token == "/");
-    let (start, end) = slash
-        .map(|index| (&value[..index], &value[index + 1..]))
-        .unwrap_or((value, &[]));
+    let mut halves = value.splitn(2, |token| token == "/");
+    let start = halves.next().unwrap_or_default();
+    let end = halves.next().unwrap_or_default();
     apply_grid_line(item, column, true, start);
     if !end.is_empty() {
         apply_grid_line(item, column, false, end);
@@ -2977,15 +3578,10 @@ fn apply_grid_area(item: &mut GridItemStyle, value: &[String]) {
             .cloned();
         return;
     }
-    let parts = value.split(|token| token == "/").collect::<Vec<_>>();
-    for (index, part) in parts.into_iter().take(4).enumerate() {
-        match index {
-            0 => apply_grid_line(item, false, true, part),
-            1 => apply_grid_line(item, true, true, part),
-            2 => apply_grid_line(item, false, false, part),
-            3 => apply_grid_line(item, true, false, part),
-            _ => unreachable!(),
-        }
+    // row-start / column-start / row-end / column-end
+    let sides = [(false, true), (true, true), (false, false), (true, false)];
+    for ((column, start), part) in sides.into_iter().zip(value.split(|token| token == "/")) {
+        apply_grid_line(item, column, start, part);
     }
 }
 
@@ -3032,11 +3628,9 @@ fn parse_align_content(value: &[String]) -> AlignContent {
 }
 
 fn parse_non_negative_number(value: &[String]) -> Option<f64> {
-    value
-        .first()?
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite() && *value >= 0.0)
+    number(value.first()?)
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH))
 }
 
 fn parse_flex_basis(
@@ -3053,8 +3647,8 @@ fn parse_flex_basis(
         "min-content" => FlexBasis::MinContent,
         _ if value.ends_with('%') => value
             .strip_suffix('%')
-            .and_then(|value| value.parse::<f64>().ok())
-            .map(|value| FlexBasis::Percent((value / 100.0).max(0.0)))
+            .and_then(number)
+            .map(|value| FlexBasis::Percent(value.clamp(0.0, MAX_LENGTH) / 100.0))
             .unwrap_or(FlexBasis::Auto),
         _ => parse_css_length_in_context(
             std::slice::from_ref(value),
@@ -3093,183 +3687,25 @@ fn apply_flex_shorthand(
     }
     let mut numbers = value
         .iter()
-        .filter_map(|token| token.parse::<f64>().ok())
-        .filter(|value| value.is_finite() && *value >= 0.0);
+        .filter_map(|token| number(token))
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH));
     if let Some(grow) = numbers.next() {
         style.flex_item.grow = grow;
         style.flex_item.shrink = numbers.next().unwrap_or(1.0);
         style.flex_item.basis = value
             .iter()
-            .find(|token| token.parse::<f64>().is_err())
+            .find(|token| number(token).is_none())
             .map(|token| parse_flex_basis(std::slice::from_ref(token), style, context))
             .unwrap_or(FlexBasis::Percent(0.0));
     }
 }
 
-impl Selector {
-    fn pseudo_element(&self) -> Option<PseudoElement> {
-        self.compounds
-            .last()
-            .and_then(|compound| compound.pseudo_element)
-    }
-
-    fn matches<F>(
-        &self,
-        node: &BrowserRenderNode,
-        ancestors: &[&BrowserRenderNode],
-        position: Option<NodePosition>,
-        is_visited: &F,
-    ) -> bool
-    where
-        F: Fn(&str) -> bool + ?Sized,
-    {
-        let Some(last) = self.compounds.last() else {
-            return false;
-        };
-        if !last.matches(node, position, is_visited) {
-            return false;
-        }
-        let mut ancestor_limit = ancestors.len();
-        for index in (0..self.compounds.len().saturating_sub(1)).rev() {
-            let relation = &self.relations[index];
-            let compound = &self.compounds[index];
-            match relation {
-                SelectorRelation::Child => {
-                    if ancestor_limit == 0 {
-                        return false;
-                    }
-                    ancestor_limit -= 1;
-                    if !compound.matches(ancestors[ancestor_limit], None, is_visited) {
-                        return false;
-                    }
-                }
-                SelectorRelation::Descendant => {
-                    let Some(found) = (0..ancestor_limit)
-                        .rev()
-                        .find(|position| compound.matches(ancestors[*position], None, is_visited))
-                    else {
-                        return false;
-                    };
-                    ancestor_limit = found;
-                }
-                SelectorRelation::Unsupported => return false,
-            }
-        }
-        true
-    }
-
-    fn matches_virtual_body(&self) -> bool {
-        self.compounds.len() == 1
-            && self.compounds[0].tag.as_deref() == Some("body")
-            && self.compounds[0].id.is_none()
-            && self.compounds[0].classes.is_empty()
-            && self.compounds[0].attributes.is_empty()
-            && self.compounds[0].link_state.is_none()
-            && self.compounds[0].structural.is_empty()
-            && self.compounds[0].pseudo_element.is_none()
-    }
-}
-
-impl CompoundSelector {
-    fn matches<F>(
-        &self,
-        node: &BrowserRenderNode,
-        position: Option<NodePosition>,
-        is_visited: &F,
-    ) -> bool
-    where
-        F: Fn(&str) -> bool + ?Sized,
-    {
-        if self
-            .tag
-            .as_deref()
-            .is_some_and(|tag| tag != "*" && node.name.as_deref() != Some(tag))
-        {
-            return false;
-        }
-        if self
-            .id
-            .as_deref()
-            .is_some_and(|id| node.id.as_deref() != Some(id))
-        {
-            return false;
-        }
-        if self
-            .classes
-            .iter()
-            .any(|class| !node.classes.iter().any(|candidate| candidate == class))
-        {
-            return false;
-        }
-        if self
-            .attributes
-            .iter()
-            .any(|selector| !selector.matches(node))
-        {
-            return false;
-        }
-        if self
-            .structural
-            .iter()
-            .any(|selector| !selector.matches(position))
-        {
-            return false;
-        }
-        match self.link_state {
-            Some(LinkState::Link) => node.role == "link",
-            Some(LinkState::Visited) => {
-                node.role == "link"
-                    && node
-                        .resolved_href
-                        .as_deref()
-                        .or(node.href.as_deref())
-                        .is_some_and(is_visited)
-            }
-            None => true,
-        }
-    }
-}
-
-impl AttributeSelector {
-    fn matches(&self, node: &BrowserRenderNode) -> bool {
-        let Some(actual) = node_attribute(node, &self.name) else {
-            return false;
-        };
-        let Some(expected) = self.value.as_deref() else {
-            return true;
-        };
-        let (actual, expected) = if self.case_insensitive {
-            (actual.to_ascii_lowercase(), expected.to_ascii_lowercase())
-        } else {
-            (actual, expected.to_string())
-        };
-        match self.operator.as_deref() {
-            Some("=") => actual == expected,
-            Some("~=") => actual.split_whitespace().any(|part| part == expected),
-            Some("|=") => actual == expected || actual.starts_with(&format!("{expected}-")),
-            Some("^=") => actual.starts_with(&expected),
-            Some("$=") => actual.ends_with(&expected),
-            Some("*=") => actual.contains(&expected),
-            None => true,
-            _ => false,
-        }
-    }
-}
-
-impl StructuralPseudo {
-    fn matches(self, position: Option<NodePosition>) -> bool {
-        let Some(position) = position else {
-            return false;
-        };
-        match self {
-            Self::First => position.index == 1,
-            Self::Last => position.index == position.count,
-            Self::Nth(index) => position.index == index,
-        }
-    }
-}
-
-fn collect_style_rules(node: &GrammarASTNode, media: &[Vec<String>], rules: &mut Vec<StyleRule>) {
+fn collect_style_rules(
+    node: &GrammarASTNode,
+    media: &[Vec<String>],
+    rules: &mut Vec<StyleRule>,
+) {
     match node.rule_name.as_str() {
         "qualified_rule" => {
             if let Some(mut rule) = parse_style_rule(node) {
@@ -3339,9 +3775,9 @@ fn parse_stylesheet_import(tokens: Vec<String>) -> Option<HtmlStylesheetImport> 
             token.starts_with(['\'', '"']) || token.starts_with("url(") || token == "url"
         })
         .or((!tokens.is_empty()).then_some(0))?;
-    let token = &tokens[href_index];
+    let token = tokens.get(href_index)?;
     let (href, consumed) = if token == "url" || token == "url(" {
-        let value = tokens.get(href_index + 1)?;
+        let value = tokens.get(href_index.saturating_add(1))?;
         (trim_css_string(value), 2)
     } else if let Some(value) = token.strip_prefix("url(") {
         (trim_css_string(value.trim_end_matches(')')), 1)
@@ -3351,12 +3787,20 @@ fn parse_stylesheet_import(tokens: Vec<String>) -> Option<HtmlStylesheetImport> 
     if href.is_empty() {
         return None;
     }
-    let media = tokens[href_index + consumed..]
+    // What follows the address is the media query. `url('a.css')` arrives as
+    // the three tokens `url(`, the string and `)`, so that one `)` is still
+    // part of the address and is stepped over. Every later parenthesis belongs
+    // to the query, as in `screen and (min-width: 200px)`: without it the
+    // condition does not parse, an unparsed condition is false, and the
+    // imported sheet would silently never be fetched.
+    let mut query = tokens
         .iter()
-        .filter(|token| token.as_str() != ")")
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(" ");
+        .skip(href_index.saturating_add(consumed))
+        .peekable();
+    if consumed == 2 {
+        query.next_if(|token| token.as_str() == ")");
+    }
+    let media = query.cloned().collect::<Vec<_>>().join(" ");
     Some(HtmlStylesheetImport {
         href,
         media: (!media.trim().is_empty()).then(|| media.trim().to_string()),
@@ -3385,7 +3829,14 @@ fn parse_style_rule(node: &GrammarASTNode) -> Option<StyleRule> {
 }
 
 fn parse_inline_declarations(source: &str) -> Result<Vec<Declaration>, HtmlStyleError> {
-    let stylesheet = HtmlAuthorStylesheet::parse(&format!("* {{{source};}}"))?;
+    if source.len() > MAX_INLINE_STYLE_BYTES {
+        return Err(limit_error("style attribute bytes", MAX_INLINE_STYLE_BYTES));
+    }
+    let list = inline_declaration_list(source);
+    if list.is_empty() {
+        return Ok(Vec::new());
+    }
+    let stylesheet = HtmlAuthorStylesheet::parse(&format!("* {{{list}}}"))?;
     Ok(stylesheet
         .rules
         .into_iter()
@@ -3394,17 +3845,30 @@ fn parse_inline_declarations(source: &str) -> Result<Vec<Declaration>, HtmlStyle
         .unwrap_or_default())
 }
 
+/// The property a declaration names: `col\6F r` is `color`.
+///
+/// Custom properties stay as written, because `var()` looks them up by the
+/// undecoded value token.
+fn property_name(written: &str) -> String {
+    if written.starts_with("--") {
+        written.to_ascii_lowercase()
+    } else {
+        decode_css_escapes(written).to_ascii_lowercase()
+    }
+}
+
 fn collect_direct_declarations(node: &GrammarASTNode, declarations: &mut Vec<Declaration>) {
     if node.rule_name == "qualified_rule" || node.rule_name == "at_rule" {
         return;
     }
     if node.rule_name == "declaration" {
         let property = descendant_named_node(node, "property")
-            .and_then(|property| descendant_tokens(property).first().cloned());
+            .and_then(|property| descendant_tokens(property).first().map(|name| property_name(name)));
         let value = descendant_named_node(node, "value_list").map(descendant_css_value_tokens);
+        let value = value.filter(|value| value.len() <= MAX_VALUE_TOKENS);
         if let (Some(property), Some(value)) = (property, value) {
             declarations.push(Declaration {
-                property: property.to_ascii_lowercase(),
+                property,
                 value,
                 important: descendant_named_node(node, "priority").is_some(),
             });
@@ -3414,140 +3878,6 @@ fn collect_direct_declarations(node: &GrammarASTNode, declarations: &mut Vec<Dec
     for child in child_nodes(node) {
         collect_direct_declarations(child, declarations);
     }
-}
-
-fn parse_selector(node: &GrammarASTNode) -> Option<Selector> {
-    let mut compounds = Vec::new();
-    let mut relations = Vec::new();
-    for child in child_nodes(node) {
-        match child.rule_name.as_str() {
-            "compound_selector" => {
-                if !compounds.is_empty() && relations.len() < compounds.len() {
-                    relations.push(SelectorRelation::Descendant);
-                }
-                compounds.push(parse_compound_selector(child));
-            }
-            "combinator" => {
-                let relation = match descendant_tokens(child).first().map(String::as_str) {
-                    Some(">") => SelectorRelation::Child,
-                    Some("+" | "~") => SelectorRelation::Unsupported,
-                    _ => SelectorRelation::Descendant,
-                };
-                if !compounds.is_empty() {
-                    if relations.len() == compounds.len() {
-                        relations.pop();
-                    }
-                    relations.push(relation);
-                }
-            }
-            _ => {}
-        }
-    }
-    if compounds.is_empty() {
-        return None;
-    }
-    while relations.len() + 1 < compounds.len() {
-        relations.push(SelectorRelation::Descendant);
-    }
-    let specificity = compounds.iter().fold((0, 0, 0), |mut total, compound| {
-        total.0 += u16::from(compound.id.is_some());
-        total.1 += compound.classes.len() as u16
-            + compound.attributes.len() as u16
-            + compound.structural.len() as u16
-            + u16::from(compound.link_state.is_some());
-        total.2 += u16::from(compound.tag.as_deref().is_some_and(|tag| tag != "*"));
-        total.2 += u16::from(compound.pseudo_element.is_some());
-        total
-    });
-    Some(Selector {
-        compounds,
-        relations,
-        specificity,
-    })
-}
-
-fn parse_compound_selector(node: &GrammarASTNode) -> CompoundSelector {
-    let mut compound = CompoundSelector::default();
-    collect_compound_parts(node, &mut compound);
-    compound
-}
-
-fn collect_compound_parts(node: &GrammarASTNode, compound: &mut CompoundSelector) {
-    for child in child_nodes(node) {
-        match child.rule_name.as_str() {
-            "simple_selector" => {
-                compound.tag = descendant_tokens(child)
-                    .first()
-                    .map(|tag| tag.to_ascii_lowercase())
-            }
-            "class_selector" => {
-                if let Some(class) = descendant_tokens(child).get(1) {
-                    compound.classes.push(class.clone());
-                }
-            }
-            "id_selector" => {
-                compound.id = descendant_tokens(child)
-                    .first()
-                    .map(|id| id.trim_start_matches('#').to_string())
-            }
-            "attribute_selector" => {
-                if let Some(selector) = parse_attribute_selector(&descendant_tokens(child)) {
-                    compound.attributes.push(selector);
-                }
-            }
-            "pseudo_class" => {
-                let tokens = descendant_tokens(child);
-                if tokens.iter().any(|token| token == "visited") {
-                    compound.link_state = Some(LinkState::Visited);
-                } else if tokens.iter().any(|token| token == "link") {
-                    compound.link_state = Some(LinkState::Link);
-                } else if tokens.iter().any(|token| token == "first-child") {
-                    compound.structural.push(StructuralPseudo::First);
-                } else if tokens.iter().any(|token| token == "last-child") {
-                    compound.structural.push(StructuralPseudo::Last);
-                } else if tokens.iter().any(|token| token.starts_with("nth-child")) {
-                    if let Some(index) = tokens.iter().find_map(|token| token.parse().ok()) {
-                        compound.structural.push(StructuralPseudo::Nth(index));
-                    }
-                }
-            }
-            "pseudo_element" => {
-                compound.pseudo_element = descendant_tokens(child).iter().find_map(|token| {
-                    match token.trim_start_matches(':') {
-                        "before" => Some(PseudoElement::Before),
-                        "after" => Some(PseudoElement::After),
-                        "marker" => Some(PseudoElement::Marker),
-                        _ => None,
-                    }
-                });
-            }
-            _ => collect_compound_parts(child, compound),
-        }
-    }
-}
-
-fn parse_attribute_selector(tokens: &[String]) -> Option<AttributeSelector> {
-    let tokens = tokens
-        .iter()
-        .filter(|token| !matches!(token.as_str(), "[" | "]"))
-        .collect::<Vec<_>>();
-    let name = tokens.first()?.to_ascii_lowercase();
-    let operator_index = tokens
-        .iter()
-        .position(|token| matches!(token.as_str(), "=" | "~=" | "|=" | "^=" | "$=" | "*="));
-    let operator = operator_index.map(|index| tokens[index].to_string());
-    let value = operator_index
-        .and_then(|index| tokens.get(index + 1))
-        .map(|value| trim_css_string(value));
-    let case_insensitive = operator_index
-        .and_then(|index| tokens.get(index + 2))
-        .is_some_and(|flag| flag.eq_ignore_ascii_case("i"));
-    Some(AttributeSelector {
-        name,
-        operator,
-        value,
-        case_insensitive,
-    })
 }
 
 fn child_nodes(node: &GrammarASTNode) -> Vec<&GrammarASTNode> {
@@ -3586,11 +3916,45 @@ fn collect_css_value_tokens(node: &GrammarASTNode, tokens: &mut Vec<String>) {
         match child {
             ASTNodeOrToken::Node(node) => collect_css_value_tokens(node, tokens),
             ASTNodeOrToken::Token(token) if token.type_ == TokenType::String => {
-                tokens.push(format!("{:?}", token.value));
+                tokens.push(quote_css_string(&decode_css_escapes(&token.value)));
             }
             ASTNodeOrToken::Token(token) => tokens.push(token.value.clone()),
         }
     }
+}
+
+/// A string value as a quoted token, its escapes already decoded. The only
+/// escapes it then holds are the two [`unquote_css_string`] removes.
+fn quote_css_string(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len().saturating_add(2));
+    quoted.push('"');
+    for character in text.chars() {
+        if matches!(character, '"' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(character);
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// The text of a quoted string: the surrounding quotes and one level of
+/// backslashes removed. Anything unquoted is returned as written.
+fn unquote_css_string(value: &str) -> String {
+    let Some(quote) = value.chars().next().filter(|c| matches!(c, '\'' | '"')) else {
+        return value.to_string();
+    };
+    let mut text = String::new();
+    let mut characters = value.chars();
+    characters.next();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => text.push(characters.next().unwrap_or('\\')),
+            _ if character == quote => break,
+            _ => text.push(character),
+        }
+    }
+    text
 }
 
 fn collect_tokens(node: &GrammarASTNode, tokens: &mut Vec<String>) {
@@ -3639,74 +4003,19 @@ fn rule_media_applies(rule: &StyleRule, context: &HtmlStyleContext) -> bool {
     })
 }
 
-fn media_query_list_applies(tokens: &[String], width: f64, height: f64) -> bool {
-    let query = tokens.join(" ").to_ascii_lowercase();
-    query.split(',').any(|candidate| {
-        let candidate = candidate.trim();
-        if candidate.starts_with("not ") || candidate.contains("print") {
-            return false;
-        }
-        let type_applies =
-            candidate.contains("screen") || candidate.contains("all") || candidate.starts_with('(');
-        type_applies
-            && media_feature_applies(candidate, "min-width", width, |actual, limit| {
-                actual >= limit
-            })
-            && media_feature_applies(candidate, "max-width", width, |actual, limit| {
-                actual <= limit
-            })
-            && media_feature_applies(candidate, "min-height", height, |actual, limit| {
-                actual >= limit
-            })
-            && media_feature_applies(candidate, "max-height", height, |actual, limit| {
-                actual <= limit
-            })
-    })
-}
-
-fn media_feature_applies(
-    query: &str,
-    feature: &str,
-    actual: f64,
-    compare: impl Fn(f64, f64) -> bool,
-) -> bool {
-    let Some(index) = query.find(feature) else {
-        return true;
-    };
-    let remainder = &query[index + feature.len()..];
-    let value = remainder
-        .trim_start_matches([' ', ':'])
-        .split(|character: char| character == ')' || character.is_whitespace())
-        .find(|part| !part.is_empty())
-        .and_then(|part| parse_css_length(&[part.to_string()]));
-    value.is_some_and(|limit| compare(actual, limit))
-}
-
 fn expand_declaration(declaration: &Declaration) -> Vec<(String, Vec<String>)> {
+    // `border` is the three side shorthands at once, so that it competes with
+    // the side longhands by priority and order like any other declaration.
     if declaration.property == "border" {
-        let mut expanded = Vec::new();
-        if let Some(width) = declaration
-            .value
-            .iter()
-            .find(|token| parse_css_length(&[(*token).clone()]).is_some())
-        {
-            expanded.push(("border-width".into(), vec![width.clone()]));
-        }
-        if let Some(color) = declaration
-            .value
-            .iter()
-            .find(|token| parse_color(&[(*token).clone()]).is_some())
-        {
-            expanded.push(("border-color".into(), vec![color.clone()]));
-        }
-        if let Some(style) = declaration
-            .value
-            .iter()
-            .find(|token| is_border_style(token))
-        {
-            expanded.push(("border-style".into(), vec![style.clone()]));
-        }
-        return expanded;
+        return ["top", "right", "bottom", "left"]
+            .into_iter()
+            .flat_map(|side| {
+                expand_declaration(&Declaration {
+                    property: format!("border-{side}"),
+                    ..declaration.clone()
+                })
+            })
+            .collect();
     }
     if let Some(side) = declaration
         .property
@@ -3799,42 +4108,6 @@ fn expand_edge_values(value: &[String]) -> Option<[String; 4]> {
     }
 }
 
-fn resolve_css_value(
-    value: &[String],
-    custom_properties: &HashMap<String, Vec<String>>,
-    depth: usize,
-) -> Option<Vec<String>> {
-    if depth > 16 {
-        return None;
-    }
-    let Some(var_index) = value
-        .iter()
-        .position(|token| token == "var" || token.starts_with("var("))
-    else {
-        return Some(value.to_vec());
-    };
-    let name_index = value[var_index..]
-        .iter()
-        .position(|token| token.starts_with("--"))?
-        + var_index;
-    let name = &value[name_index];
-    let end_index = value[name_index..]
-        .iter()
-        .position(|token| token == ")")
-        .map(|index| name_index + index)
-        .unwrap_or(name_index);
-    let replacement = custom_properties.get(name).cloned().or_else(|| {
-        value[name_index + 1..=end_index]
-            .iter()
-            .position(|token| token == ",")
-            .map(|comma| value[name_index + 2 + comma..end_index].to_vec())
-    })?;
-    let mut resolved = value[..var_index].to_vec();
-    resolved.extend(replacement);
-    resolved.extend_from_slice(&value[end_index.saturating_add(1)..]);
-    resolve_css_value(&resolved, custom_properties, depth + 1)
-}
-
 #[derive(Clone, Copy)]
 enum EdgeSide {
     Top,
@@ -3844,12 +4117,24 @@ enum EdgeSide {
 }
 
 impl EdgeSide {
-    fn index(self) -> usize {
+    /// This side's entry of a `[top, right, bottom, left]` array.
+    fn of<T>(self, sides: &[T; 4]) -> &T {
+        let [top, right, bottom, left] = sides;
         match self {
-            Self::Top => 0,
-            Self::Right => 1,
-            Self::Bottom => 2,
-            Self::Left => 3,
+            Self::Top => top,
+            Self::Right => right,
+            Self::Bottom => bottom,
+            Self::Left => left,
+        }
+    }
+
+    fn of_mut<T>(self, sides: &mut [T; 4]) -> &mut T {
+        let [top, right, bottom, left] = sides;
+        match self {
+            Self::Top => top,
+            Self::Right => right,
+            Self::Bottom => bottom,
+            Self::Left => left,
         }
     }
 }
@@ -3888,11 +4173,9 @@ fn parse_css_length(value: &[String]) -> Option<f64> {
     if value == "0" {
         return Some(0.0);
     }
-    value
-        .strip_suffix("px")?
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite() && *value >= 0.0)
+    number(value.strip_suffix("px")?)
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH))
 }
 
 fn parse_css_length_in_context(
@@ -3915,22 +4198,17 @@ fn parse_css_length_in_context(
         let number = value.strip_suffix('%')?;
         (number, percentage_basis / 100.0)
     };
-    number
-        .parse::<f64>()
-        .ok()
+    // `number * scale` may exceed every finite length: clamp, as CSS does.
+    crate::number(number)
         .map(|number| number * scale)
-        .filter(|value| value.is_finite() && *value >= 0.0)
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH))
 }
 
 fn parse_percentage(value: &[String]) -> Option<f64> {
-    value
-        .first()?
-        .trim()
-        .strip_suffix('%')?
-        .parse::<f64>()
-        .ok()
-        .map(|value| value / 100.0)
-        .filter(|value| value.is_finite() && *value >= 0.0)
+    number(value.first()?.trim().strip_suffix('%')?)
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH) / 100.0)
 }
 
 fn parse_aspect_ratio(value: &[String]) -> Option<f64> {
@@ -3940,8 +4218,8 @@ fn parse_aspect_ratio(value: &[String]) -> Option<f64> {
         .cloned()
         .collect::<String>();
     let (numerator, denominator) = authored.split_once('/').unwrap_or((authored.as_str(), "1"));
-    let numerator = numerator.parse::<f64>().ok()?;
-    let denominator = denominator.parse::<f64>().ok()?;
+    let numerator = number(numerator)?;
+    let denominator = number(denominator)?;
     let ratio = numerator / denominator;
     (ratio.is_finite() && ratio > 0.0).then_some(ratio)
 }
@@ -3978,7 +4256,7 @@ fn apply_edge_value(
     margin: bool,
 ) {
     if margin && value.first().is_some_and(|value| value == "auto") {
-        style.margin_auto[side.index()] = true;
+        *side.of_mut(&mut style.margin_auto) = true;
         set_edge(&mut style.margin, side, Some(0.0));
         return;
     }
@@ -4007,12 +4285,12 @@ fn apply_border_width(
 }
 
 fn apply_border_color(style: &mut HtmlComputedStyle, side: EdgeSide, value: &[String]) {
-    style.border_color[side.index()] = parse_color(value);
+    *side.of_mut(&mut style.border_color) = parse_color(value);
 }
 
 fn apply_border_style(style: &mut HtmlComputedStyle, side: EdgeSide, value: &[String]) {
     if let Some(value) = value.first().filter(|value| is_border_style(value)) {
-        style.border_style[side.index()] = value.clone();
+        *side.of_mut(&mut style.border_style) = value.clone();
     }
 }
 
@@ -4038,17 +4316,19 @@ fn parse_color(value: &[String]) -> Option<Color> {
 
 fn parse_hex_color(value: &str) -> Option<Color> {
     let hex = value.strip_prefix('#')?;
+    // The slices below index bytes, and `#é1` is three of them.
+    if !hex.is_ascii() {
+        return None;
+    }
+    let pair = |from: usize, to: usize| u8::from_str_radix(hex.get(from..to)?, 16).ok();
     match hex.len() {
+        // A short colour doubles each digit: `f` is `ff`.
         3 => Some(rgb(
-            u8::from_str_radix(&hex[0..1].repeat(2), 16).ok()?,
-            u8::from_str_radix(&hex[1..2].repeat(2), 16).ok()?,
-            u8::from_str_radix(&hex[2..3].repeat(2), 16).ok()?,
+            pair(0, 1)?.saturating_mul(17),
+            pair(1, 2)?.saturating_mul(17),
+            pair(2, 3)?.saturating_mul(17),
         )),
-        6 => Some(rgb(
-            u8::from_str_radix(&hex[0..2], 16).ok()?,
-            u8::from_str_radix(&hex[2..4], 16).ok()?,
-            u8::from_str_radix(&hex[4..6], 16).ok()?,
-        )),
+        6 => Some(rgb(pair(0, 2)?, pair(2, 4)?, pair(4, 6)?)),
         _ => None,
     }
 }
@@ -4130,12 +4410,9 @@ fn apply_spacing(
 }
 
 fn parse_dimension(value: Option<&str>) -> Option<f64> {
-    value?
-        .trim()
-        .trim_end_matches("px")
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite() && *value >= 0.0)
+    number(value?.trim().trim_end_matches("px"))
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH))
 }
 
 fn table_item_for_node(node: &BrowserRenderNode, style: &HtmlComputedStyle) -> TableItemStyle {
@@ -4209,20 +4486,20 @@ fn html_ext(
     );
     values.insert("open".into(), ExtValue::Bool(node.open));
     if let Some(order) = focus_order {
-        values.insert("focusOrder".into(), ExtValue::Int(order as i64));
+        values.insert("focusOrder".into(), ExtValue::Int(int(order)));
         values.insert(
             "tabIndex".into(),
-            ExtValue::Int(sequential_focus_order(node).unwrap_or_default() as i64),
+            ExtValue::Int(i64::from(sequential_focus_order(node).unwrap_or_default())),
         );
     }
     if let Some(order) = access_order {
-        values.insert("accessOrder".into(), ExtValue::Int(order as i64));
+        values.insert("accessOrder".into(), ExtValue::Int(int(order)));
     }
     if let Some(index) = disclosure_index {
-        values.insert("disclosureIndex".into(), ExtValue::Int(index as i64));
+        values.insert("disclosureIndex".into(), ExtValue::Int(int(index)));
     }
     if let (Some(index), Some(kind)) = (top_layer_index, top_layer_kind) {
-        values.insert("topLayerIndex".into(), ExtValue::Int(index as i64));
+        values.insert("topLayerIndex".into(), ExtValue::Int(int(index)));
         values.insert("topLayerKind".into(), ExtValue::Str(kind.into()));
         values.insert("topLayer".into(), ExtValue::Bool(true));
         values.insert(
@@ -4307,7 +4584,7 @@ fn access_key_eligible(node: &BrowserRenderNode) -> bool {
 
 fn image_map_ext(
     node: &BrowserRenderNode,
-    state: &mut ConversionState,
+    state: &mut ConversionState<'_>,
     image_index: Option<usize>,
 ) -> Option<ExtValue> {
     if node.role != "image" {
@@ -4317,11 +4594,7 @@ fn image_map_ext(
     if name.is_empty() {
         return None;
     }
-    let map = state
-        .image_maps
-        .iter()
-        .find(|map| map.name == name)?
-        .clone();
+    let map = state.image_maps.iter().find(|map| map.name == name)?;
     let image_index = image_index?;
     let image_key = node
         .id
@@ -4329,15 +4602,27 @@ fn image_map_ext(
         .filter(|id| !id.is_empty())
         .map(|id| format!("id:{id}"))
         .unwrap_or_else(|| format!("index:{image_index}"));
-    let areas = map
-        .areas
-        .iter()
-        .enumerate()
-        .filter_map(|(index, area)| {
-            let href = area.resolved_href.as_deref().or(area.href.as_deref())?;
-            if href.is_empty() {
-                return None;
+    let mut areas = Vec::new();
+    let mut omitted = false;
+    for &(index, area) in &map.areas {
+        if !state.image_areas_exhausted {
+            let records = state.image_area_records.saturating_add(1);
+            let bytes = state
+                .image_area_bytes
+                .saturating_add(area_record_bytes(area, &image_key, name));
+            if records > MAX_IMAGE_MAP_AREAS || bytes > MAX_IMAGE_MAP_BYTES {
+                state.image_areas_exhausted = true;
+            } else {
+                (state.image_area_records, state.image_area_bytes) = (records, bytes);
             }
+        }
+        if state.image_areas_exhausted {
+            omitted = true;
+            break;
+        }
+        state.stats.area_steps = state.stats.area_steps.saturating_add(1);
+        let href = area_href(area).unwrap_or_default();
+        areas.push({
             let mut values = HashMap::new();
             values.insert(
                 "shape".into(),
@@ -4362,7 +4647,7 @@ fn image_map_ext(
                         }),
                 ),
             );
-            values.insert("areaIndex".into(), ExtValue::Int(index as i64));
+            values.insert("areaIndex".into(), ExtValue::Int(int(index)));
             if !area.accesskey.is_empty() {
                 values.insert(
                     "accessKeys".into(),
@@ -4371,15 +4656,15 @@ fn image_map_ext(
                 if access_key_eligible(area) {
                     values.insert(
                         "accessOrder".into(),
-                        ExtValue::Int(state.access_index as i64),
+                        ExtValue::Int(int(state.access_index)),
                     );
-                    state.access_index += 1;
+                    state.access_index = state.access_index.saturating_add(1);
                 }
             }
             if let Some(tab_index) = sequential_focus_order(area) {
                 let order = state.focus_index;
-                state.focus_index += 1;
-                values.insert("focusOrder".into(), ExtValue::Int(order as i64));
+                state.focus_index = state.focus_index.saturating_add(1);
+                values.insert("focusOrder".into(), ExtValue::Int(int(order)));
                 values.insert("tabIndex".into(), ExtValue::Int(i64::from(tab_index)));
             }
             insert_optional(&mut values, "name", area.alt.as_deref());
@@ -4402,12 +4687,12 @@ fn image_map_ext(
                 "relNoreferrer".into(),
                 ExtValue::Bool(area.rel_tokens.iter().any(|token| token == "noreferrer")),
             );
-            Some(ExtValue::Map(values))
-        })
-        .collect();
+            ExtValue::Map(values)
+        });
+    }
     let mut values = HashMap::from([
-        ("name".into(), ExtValue::Str(map.name.clone())),
-        ("imageIndex".into(), ExtValue::Int(image_index as i64)),
+        ("name".into(), ExtValue::Str(map.name.into())),
+        ("imageIndex".into(), ExtValue::Int(int(image_index))),
         ("areas".into(), ExtValue::List(areas)),
     ]);
     if let Some(width) = parse_dimension(node.width.as_deref()).filter(|width| *width > 0.0) {
@@ -4416,14 +4701,21 @@ fn image_map_ext(
     if let Some(height) = parse_dimension(node.height.as_deref()).filter(|height| *height > 0.0) {
         values.insert("coordinateHeight".into(), ExtValue::Float(height));
     }
+    if omitted {
+        values.insert("areasOmitted".into(), ExtValue::Bool(true));
+    }
     Some(ExtValue::Map(values))
 }
 
-fn root_html_ext() -> ExtValue {
-    ExtValue::Map(HashMap::from([(
+fn root_html_ext(style_budget_exhausted: bool) -> ExtValue {
+    let mut values = HashMap::from([(
         "role".into(),
         ExtValue::Str("document".into()),
-    )]))
+    )]);
+    if style_budget_exhausted {
+        values.insert("styleBudgetExhausted".into(), ExtValue::Bool(true));
+    }
+    ExtValue::Map(values)
 }
 
 fn display_ext(display: &str) -> ExtValue {
@@ -4445,11 +4737,11 @@ fn block_ext(node: &BrowserRenderNode, display: &str, style: &HtmlComputedStyle)
     }
     values.insert(
         "marginLeftAuto".into(),
-        ExtValue::Bool(style.margin_auto[EdgeSide::Left.index()]),
+        ExtValue::Bool(*EdgeSide::Left.of(&style.margin_auto)),
     );
     values.insert(
         "marginRightAuto".into(),
-        ExtValue::Bool(style.margin_auto[EdgeSide::Right.index()]),
+        ExtValue::Bool(*EdgeSide::Right.of(&style.margin_auto)),
     );
     ExtValue::Map(values)
 }
@@ -4479,11 +4771,11 @@ fn box_paint_ext(style: &HtmlComputedStyle) -> ExtValue {
             values.insert(format!("border{name}Width"), ExtValue::Float(width));
             values.insert(
                 format!("border{name}Color"),
-                color_ext(style.border_color[side.index()].unwrap_or(style.color)),
+                color_ext(side.of(&style.border_color).unwrap_or(style.painted_color())),
             );
             values.insert(
                 format!("border{name}Style"),
-                ExtValue::Str(style.border_style[side.index()].clone()),
+                ExtValue::Str(side.of(&style.border_style).clone()),
             );
         }
     }
@@ -4506,7 +4798,32 @@ fn insert_optional(values: &mut HashMap<String, ExtValue>, key: &str, value: Opt
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
+)]
 mod tests {
+    mod behaviour;
+    mod branches;
+    mod cascade;
+    mod complexity;
+    mod history;
+    mod limit_boundaries;
+    mod sat_bounds;
+
     use super::*;
     use coding_adventures_html_parser::parse_browser_render_tree;
     use layout_block::layout_block;

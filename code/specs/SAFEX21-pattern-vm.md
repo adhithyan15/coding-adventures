@@ -737,6 +737,17 @@ length, which the program validator checks against the limit. The child of a
 window is never lowered as a keyword trie, and unbounded repetition of
 anything that can consume is refused (`SFX-LIM-003`).
 
+**Window membership during lowering.** Validation visits every node and
+records whether the pattern contains any `Context`. Sizing and emission may
+use an implicit all-false membership map when this fact is false for the
+same immutable pattern. Only a `Context` can start marking descendants,
+so without one the reverse walk would never set a bit. If any window is
+present, both passes retain their usual membership computation, including
+for choices nested inside a window and choices outside it. This changes
+neither admission prices nor the order of validation and budget checks.
+The run and ambiguity programs, branch sites, diagnostics and runtime
+accounting must agree with explicit membership maps.
+
 **The ambiguity check and windows.** The check takes every `Look` to pass.
 Removing a test can only add readings, so a pattern it accepts is unambiguous.
 The reverse does not hold: a witness it finds may be one a window forbids. Each
@@ -1444,3 +1455,30 @@ shorthands once each, including Rust's initial literal `-` and `]` forms.
 Class negation and the closing bracket are not items. Admit each item against
 that limit before appending its range or expanding its shorthand. Refusal is a
 typed front-end parse-limit diagnostic, independently of pattern-byte limits.
+
+
+### Deferred scalar advancement after a Reference match
+
+The common Reference scanner needs a scalar width after a match only when an
+empty match must advance an unanchored iteration. Read that scalar after the
+visitor has continued and after the anchored-scope return. A first-match or
+boolean visitor that stops, a nonempty continuation, and an anchored match do
+not need this read. An empty match at the previous match's end is still
+suppressed; an empty match at EOF still finishes iteration. Advance by one
+Unicode scalar, never by an arbitrary byte. Each-line scanning keeps its
+existing separate path.
+
+This is a pure read of immutable input; a visitor cannot mutate the borrowed
+`&str` in safe Rust. It changes no admission, workspace allocation, logical
+charge, result allocation, visitor order, typed error, execution receipt or
+instruction trace. Bounds and UTF-8 endpoint validity remain the checked VM's
+contract. No peek is used as an early no-match shortcut before VM admission.
+
+An owned test-only eager mode retains the old read placement for complete
+result/Usage/error/receipt/trace comparisons. Per-call test-only peek counts
+distinguish unused reads from required empty-continuation reads; deliberately
+wrong advancement controls must be detected on finite Unicode witnesses. Test
+EOF, all scopes, early success and visitor failure, duplicate-empty suppression,
+iteration/split/replace and runtime budget edges. These structural checks do
+not establish a performance improvement. Native attribution and any later
+measurements are separately qualified; no timing or SIMD claim is made here.
