@@ -773,6 +773,9 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
   Test disconnected graphs (unreachable nodes should not appear).
 - is_connected: test connected and disconnected graphs, including single-node graph.
 - connected_components: graph with 3 isolated clusters; verify 3 components returned.
+- bridges: return sorted canonical non-loop endpoint pairs whose individual
+  removal increases the graph's connected-component count. Cover disconnected
+  graphs and both representations; ignore weights, with no parallel edges.
 - edge_connectivity: return the global minimum unit-edge cut size over
   nontrivial vertex partitions; return zero for empty/singleton or disconnected
   graphs; ignore weights and loops and state that parallel edges are unsupported.
