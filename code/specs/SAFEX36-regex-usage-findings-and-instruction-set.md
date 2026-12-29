@@ -2,9 +2,10 @@
 
 > **Status: exploratory and preliminary. Calibration sample only.**
 >
-> - The "job" and "purpose" labels in this note were **inferred by AI models**
->   (two blind coders plus a deterministic decoder). **No person has validated
->   them.**
+> - The "job" and "purpose" labels in this note come from the fixed rules of a
+>   **deterministic decoder** (the rules were written with AI help), plus **two
+>   blind AI coders** for two judgement calls (`TOK`, a token of a tokenizer,
+>   and `UNK`, unknown). **No person has validated any of it.**
 > - The rules that produce the labels were revised using the very records the
 >   figures come from. The error on new records will be higher.
 > - **This is not a confirmatory result.** Intervals describe these samples
@@ -38,7 +39,8 @@ This note is an earlier, exploratory look. It is not a run of that protocol.
 
 ### 2.1 Where the patterns come from
 
-Public regex corpora overlap, so they were consolidated and de-duplicated. The
+Regex corpora from published research overlap, so they were consolidated and
+de-duplicated. At least one source is not yet publicly released. The
 first consolidated build held about 2.1 million distinct pattern texts. Records
 were then screened for privacy and some were withheld.
 
@@ -52,8 +54,20 @@ The samples are drawn from five **frames** (a frame is a list you sample from).
 | RegExLib | A public library where people post validators (via RegexCompBench) | 3,586 |
 | RegexReuseDB | Open-source code, only patterns written as literals in source | 302,177 |
 
-Only aggregate figures appear here. No pattern text from any corpus is quoted.
-**Every example in this note was invented for it.**
+Only aggregate figures appear here. No records are published with this note,
+and no pattern text from any corpus is quoted. **Every example in this note was
+invented for it.**
+
+#### Sources and credit
+
+| Corpus | Authors and publication | Frames it supplied |
+|---|---|---|
+| FSE'18 ReDoS artifact | Davis, Coghlan, Servant and Lee, ESEC/FSE 2018 | npm, PyPI |
+| Lingua Franca | Davis, Michael, Coghlan, Servant and Lee, ESEC/FSE 2019 | Lingua Franca |
+| RegexCompBench | Çakar et al., "Is Reuse All You Need? A Systematic Comparison of Regular Expression Composition Strategies", arXiv:2503.20579 | RegExLib |
+| RegexReuseDB (Regex Reuse Database) | Çakar et al., the same work | RegexReuseDB |
+
+The RegExLib patterns are submissions by users of the RegExLib library.
 
 The frames are not weighted into one population. A "uniform" figure below is a
 plain total of five equal samples of 100. It is not an estimate for "all
@@ -144,8 +158,8 @@ against 12 to 21 in each of the four code-derived frames. It is a library of
 validators that people publish, not a sample of what programs do.
 
 **Call sites are simpler still.** Of 49 sites, 41 use a pattern that is just a
-substring search or a scan for a set of characters. Only 6 of the 49 patterns
-capture anything. 49 sites is a very small sample.
+substring search or a scan for a set of characters. Only 6 of the 49 sites use
+a pattern that captures anything. 49 sites is a very small sample.
 
 ## 4. Why people reach for the footguns
 
@@ -156,8 +170,8 @@ all 700, so they show **the mix of reasons**, not how common footguns are.
 ### 4.1 Lazy quantifiers: mostly "stop at the first closer"
 
 A lazy quantifier such as `.*?` means "take as little as you can". For
-example, `\[(.*?)\]` is meant to take the text inside the first pair of square
-brackets.
+example, `\{memo:(.*?)\}` is meant to take the text between `{memo:` and the
+first `}` after it.
 
 | What the lazy repeat does | Uses (of 146) |
 |---|---|
@@ -187,11 +201,18 @@ example, `([*_])word\1` wants `*word*` or `_word_`, but not `*word_`.
 | **Total** | **102** | **70 (69%)** |
 
 "A small set" means at most 64 possible texts. Those 70 uses need no stored
-text at all. They can be written out as one branch per text:
+text at all. SAFEX20 section 4.9 already specifies a construct for this:
+capture one of a finite set, then ask for "the same" one. It is parsed but not
+yet implemented.
 
 ```text
-([*_])word\1        becomes        "*word*"  or  "_word_"
+regex        ([*_])memo\1
+readable     capture mark: one of "*", "_"
+             "memo"
+             the same mark
 ```
+
+It means the same as one branch per stored text: `"*memo*"` or `"_memo_"`.
 
 In 51 of the 75 records with a backreference, *every* use is of this finite
 kind.
@@ -257,16 +278,26 @@ capture port: at least 1 of digit
 
 #### `UpTo`: take the shortest run up to the first stop
 
-*Replaces:* lazy quantifiers, and many "anything but the closer" sets.
+*Replaces:* many lazy quantifiers, and many "anything but the closer" sets.
 
 ```text
-regex        \[(.*?)\]
-readable     "[", capture inside: text up to "]", "]"
+regex        (?s)\{memo:(.*?)\}        (here "." also matches a newline)
+readable     "{memo:", capture body: text up to "}", "}"
 ```
 
 The stop may be one character or a longer text, such as `"*/"`. The stop
 itself is not taken. SAFEX20 section 4.7 already specifies this as
 `text up to`.
+
+A lazy repeat and `UpTo` are **not** the same thing in general:
+
+- **Something after the closer.** Take the regex `\{memo:(.*?)\}!` and the
+  input `{memo:a} }!`. The lazy repeat tries the first `}`, finds no `!` after
+  it, and carries on to the second `}`. `UpTo` stops at the first `}`, `!` does
+  not follow, and there is no match.
+- **Newlines.** In most regex dialects `.` does not match a newline unless a
+  flag says so. SAFEX20 `text up to` does cross newlines. Without that flag, a
+  rewrite differs on multi-line input.
 
 #### `Peek1`: look at exactly one neighbouring character
 
@@ -288,7 +319,8 @@ counterexample.
 
 ```text
 regex        ^(?!.*old)[a-z_]+$
-readable     lowercase letters or "_", without anything that contains "old"
+readable     lowercase ASCII letters or "_",
+             without anything that contains "old"
 ```
 
 #### `Both`: the same text must pass two tests
@@ -296,10 +328,10 @@ readable     lowercase letters or "_", without anything that contains "old"
 *Replaces:* stacked positive lookaheads.
 
 ```text
-regex        ^(?=.*\d)(?=.*[a-z]).{8,}$
+regex        (?s)^(?=.*\d)(?=.*[a-z]).{8,}$     ("." also matches a newline)
 readable     all of:
-                 text that contains a digit
-                 text that contains a lowercase letter
+                 text that contains an ASCII digit
+                 text that contains a lowercase ASCII letter
                  text of at least 8 characters
 ```
 
@@ -311,14 +343,21 @@ each serves only 3 patterns.
 *Replaces:* backreferences that store text which is not from a small set.
 
 ```text
-regex        <<([a-z]+)>>[^<]*<</\1>>
-readable     "<<", capture tag: at least 1 of lowercase ascii letter, ">>"
+regex        ^<<([a-z]+)>>[^<]*<</\1>>$
+readable     whole text
+             "<<", capture tag: between 1 and 20 of lowercase ascii letter, ">>"
              text up to "<"
              "<</", the same text as tag, ">>"
 ```
 
-`Same` carries a stated maximum length for the stored text. Small finite cases
-do not need `Same`: they expand into branches.
+`Same` needs a bounded capture. SAFEX20 section 7.3 has the compiler derive the
+bound from the capture's own structure (here, "between 1 and 20"). It also
+allows this only from a fixed start, such as `whole text`.
+
+The regex above has no limit, so the translation adds one. What a longer tag
+should produce, **"no match" or a typed error**, is an open question.
+
+Small finite cases do not need `Same`: they use `the same` (section 4.2).
 
 #### `Focus`: match all of it, report this part
 
@@ -332,10 +371,23 @@ readable     "price:", focus on: at least 1 of digit
 `Focus` is for **find, replace and split**. A test of a whole value has no
 narrower result to report.
 
+**Limit: `Focus` is not a drop-in replacement for a lookaround.** `Focus`
+consumes its context. A lookaround does not. So find-all, replace and split give
+different results when the contexts of two matches overlap. For example, split
+`1,2,3` at each comma that has a digit on both sides:
+
+- with a lookbehind and a lookahead, the text is cut twice: `1`, `2`, `3`;
+- with a consuming "digit, focus on the comma, digit", the first match uses up
+  the `2`, so the text is cut only once: `1`, `2,3`.
+
 ### 5.3 How far each step gets
 
-The order of the steps was fixed before counting. Each row includes all rows
-above it. The sample is the uniform 500.
+The order of the steps was taken from the round 1 analysis and was reused
+unchanged when round 2 was counted. Each row includes all rows above it. The
+sample is the uniform 500.
+
+These counts say only that an instruction states each construct. They do not
+apply the restrictions of `Same` or the limit of `Focus` described above.
 
 | Instructions available | Patterns covered | % | 95% interval | Gain |
 |---|---|---|---|---|
@@ -384,7 +436,7 @@ does not add one. SafeX rejects ambiguity instead
 One further pattern in the 500 does not parse. Together these are the 7 not
 covered.
 
-## 6. Design rules the data forced
+## 6. Design rules the data suggests (proposals)
 
 1. **`UpTo` means "the shortest run to the first stop", always.** It needs its
    own definition. It is not automatically equal to a lazy repeat. In a search,
@@ -395,37 +447,42 @@ covered.
    searching. So a translator must check which kind of call it is rewriting.
 2. **The stop may be a text, not only a character.** Some rewrites could not be
    written with a single-character set.
-3. **One capture name may appear in two branches.** Expanding a finite
-   backreference into branches needs it:
-
-   ```text
-   either:
-       "*", capture word: letters, "*"
-   or:
-       "_", capture word: letters, "_"
-   ```
-
+3. **Finite backreferences use the existing construct.** `capture NAME: one of
+   ...` then `the same NAME` (SAFEX20 section 4.9) covers them. Some hand
+   rewrites in the study also used one capture name in two branches. Nobody has
+   checked whether all of those can be written with the section 4.9 construct.
+   Only if some cannot would SAFEX20's unique-name rule (section 4.8) need a
+   second look.
 4. **Budgets are stated in the language.** It is tempting to learn a length
    limit from example strings. A separate bound study showed why not. A bound
    that fits the recorded strings often exists (for 671 lazy uses in the
    open-source set; median 38, largest 394). But for 709 of 751 bounded
-   footgun uses of all kinds, a longer input built from the pattern told the
-   bounded form apart from the original. **The bound described the test
-   strings, not the pattern.** So a limit is chosen by the author, or
-   defaulted by the language.
-5. **`Same` takes a stated maximum length**, for the same reason. A cap is a
-   budget, not a fact discovered about the pattern.
-6. **`Focus` is only for find, replace and split.**
+   footgun uses in the open-source set (strict level), and for 125 of 170 in
+   RegExLib, a longer input built from the pattern told the bounded form apart
+   from the original. **The bound described the test strings, not the
+   pattern.** So a limit is chosen by the author, or defaulted by the language.
+5. **`Same` has a maximum length**, for the same reason. A cap is a budget, not
+   a fact discovered about the pattern. SAFEX20 section 7.3 says the compiler
+   derives it from the capture's structure; a stated length is never trusted on
+   its own.
+6. **`Focus` is only for find, replace and split**, and only replaces a
+   lookaround where match contexts cannot overlap (section 5.2).
 
-### 6.1 Owner decisions already taken
+**Caveats on the hand rewrites.** The rewrite and bound figures in this section
+come from a separate study. One worker wrote the rewrites. It used different
+samples (40 open-source and 40 RegExLib patterns). "Passed" means agreement on
+a finite set of strings only, not equivalence. No second worker has checked
+them.
 
-- **Fusing steps never changes the budget.** The engine may fuse several
-  instructions into one faster step. The budget is still charged as if the
-  unfused program ran. So success or exhaustion is the same on every tier.
-- **The regex front end refuses open-sided backreferences.** An example is
-  `(\w+)\s+\1`, where nothing closes the repeated word, so it also matches
-  inside a longer word. A separate **migration report** offers a closed form.
-  The front end never silently changes meaning.
+### 6.1 Owner decisions already taken (draft decisions, not yet built)
+
+- **Fusing steps will never change the budget.** The engine may fuse several
+  instructions into one faster step. The budget will still be charged as if the
+  unfused program ran. So success or exhaustion will be the same on every tier.
+- **The regex front end will refuse open-sided backreferences.** An example is
+  `([a-z]+)~\1`, where nothing closes the repeated word, so it also matches
+  `an~an` inside `an~and`. A separate **migration report** will offer a closed
+  form. The front end will never silently change meaning.
 
 ## 7. Planner evidence
 
@@ -504,16 +561,17 @@ This table is a design idea to be tested. **No speed figure supports it yet.**
 | `Alt`, `Opt` | OR of streams | |
 | `Rep` | Repeated stream steps, or a small automaton | |
 | `Edge`, `Word`, `Peek1` | Shift a mask by one and AND it | |
-| `Without` | AND-NOT of streams (cheap) | See the caution below |
-| `Both` | AND of streams (cheap) | See the caution below |
+| `Without` | AND-NOT of streams | Cost unmeasured. See the caution below |
+| `Both` | AND of streams | Cost unmeasured. See the caution below |
 | `Take`, `Focus` | A second pass to recover spans | Streams find where matches end, not which span |
 | `Same`, finite | Becomes `Alt` | |
 | `Same`, any text | A scalar check on candidate positions | |
 | Ordered choice | Unsupported | |
 
-**Caution.** ANDing two "a match ends here" streams is only correct when both
-matches are known to start at the same place, as in a whole-value check. In a
-search, the starts must also be tied together. This needs a prototype and a
+**Caution.** Combining two "a match ends here" streams with AND (`Both`) or
+AND-NOT (`Without`) is only correct when both matches are known to start at the
+same place, as in a whole-value check. In a search, the starts must also be tied
+together. This needs a prototype and a
 proof or differential test before it is relied on.
 
 ## 8. Snippet-library candidates
@@ -537,7 +595,7 @@ exploratory.
 | File path or extension | 15 | 37 | Take a value |
 | UUID shape | 5 | 0 | Check a shape |
 | Email address | 5 | 5 | Check a shape (4 of 5 in round 2 are from RegExLib) |
-| IPv4 address | 1 | 2 | Check a shape |
+| IPv4 address | 1 | 2 | Not stated |
 
 Round 1's path count was inflated by machine-generated file patterns that a
 corrected frame removed.
@@ -560,9 +618,9 @@ Two readings:
 | `Peek1`, `Word` | SAFEX20 4.9 `before`, `after`, `as a whole word` | SAFEX20 allows a bounded context wider than one character |
 | `Without` | SAFEX20 4.9 `X, except Y` | `Y` is a set of texts there; "contains" style exclusions need more |
 | `Both` | SAFEX20 4.9 `all of:` | Specified, not implemented |
-| `Same` | SAFEX20 7.3 `the same text as` | Specified with restrictions and an open proof obligation; not implemented |
-| `Focus` | No direct equivalent | New, unless captures plus `before`/`after` are judged enough |
-| One name in two branches | SAFEX20 4.8 requires unique capture names | **Conflicts.** Needs an amendment before it can be built |
+| `Same`, finite stored text | SAFEX20 4.9 `capture NAME: one of` then `the same NAME` | Already specified; parsed, not implemented |
+| `Same`, any stored text | SAFEX20 7.3 `the same text as` | The compiler derives the length bound; an author's stated length is never trusted alone. Fixed-start scopes only (`whole text`, `at the start of the text`, `each line`), and only `matches` and `find`: no find-all, split or replace. Open proof obligation; not implemented. Cap exceeded: "no match" or typed error is open |
+| `Focus` | No direct equivalent | New, unless captures plus `before`/`after` are judged enough. It consumes context, so it differs from them when contexts overlap |
 | No ordered choice | SAFEX20 sections 1 and 10 | Agrees |
 
 Related: the instructions would live in the VM layer of
@@ -595,5 +653,6 @@ Refusals and failures are reported alongside successes.
   with a budget?
 - What are the final readable spellings?
 - What default limits should `UpTo` and `Same` have?
+- When a `Same` cap is exceeded, is that "no match" or a typed error?
 - Is `Focus` a separate instruction, or a rule about which capture is reported?
 - Do the shares hold on a fresh sample that the rules were not fitted to?
