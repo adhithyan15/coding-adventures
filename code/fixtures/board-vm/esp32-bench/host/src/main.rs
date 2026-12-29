@@ -248,15 +248,17 @@ fn main() -> Fallible<()> {
             let path = resolve(&ports, &clock, &args[2], Duration::from_secs(5))?;
             let owned = read_specs(&args[3..])?;
             let mut link = ports.open(&path, target.line)?;
-            let attempts = espruino::put_files(
+            let sent = espruino::put_files(
                 &mut *link,
                 &clock,
                 &borrowed(&owned),
                 Duration::from_secs(10),
             )?;
-            if attempts > 1 {
-                eprintln!("espruino-put: took {attempts} attempts");
-            }
+            // Always said: the sweep records it, and refuses a silent upload.
+            eprintln!(
+                "espruino-put: took {} attempt(s), {} restart(s)",
+                sent.attempts, sent.restarts
+            );
             Ok(())
         }
         // BVM21: switch an Espruino ESP32's radios off (stored on the board).

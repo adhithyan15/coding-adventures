@@ -58,6 +58,8 @@ def build_record(engine: str, **changes: str) -> dict:
         "flash_mode": "qio",
         "dispatch_region": "flash",
     }
+    if engine == "micropython":
+        build["managed_components"] = "espressif__mdns:" + "ab" * 32
     build.update(changes)
     return build
 
@@ -168,6 +170,11 @@ def write_espruino_run(
     meta["interpreter"] = engine
     meta["build"] = build_record(engine)
     add_controls(c, meta)
+    meta["uploads"] = {
+        f"{m}-{wl}": {"attempts": 1, "restarts": 0}
+        for wl in ci.WORKLOADS
+        for m in ci.common.modes(engine)
+    }
     (c / "meta.json").write_text(json.dumps(meta))
     for wl in ci.WORKLOADS:
         for m in ci.common.modes(engine):
@@ -689,6 +696,47 @@ class Records(unittest.TestCase):
             _, problems = compare_runs(copy, b, record=record)
         self.assertEqual(problems, [])
         self.assertIn("raw_sha256", record)
+
+
+class RecordedCosts(unittest.TestCase):
+    def test_uploads_are_shown_and_a_cell_without_one_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, _ = write_runs(Path(d))
+            c = write_espruino_run(Path(d))
+            key = "espruino_ram-mix"
+            edit_meta(c, lambda m: m["uploads"][key].update(attempts=3, restarts=2))
+            out = Path(d) / "t.md"
+            self.assertEqual(compare_main(["x", str(a), str(c), "--out", str(out)]), 0)
+            self.assertIn("| espruino_ram mix | 3 | 2 |", out.read_text())
+            for entry in (None, {}, {"attempts": 0, "restarts": 0},
+                          {"attempts": "1", "restarts": 0}):  # fmt: skip
+                with self.subTest(entry):
+                    edit_meta(c, lambda m, e=entry: m["uploads"].update({key: e}))
+                    rows, problems = compare_runs(a, c)
+                    self.assertIn("espruino_ram mix: no record of its upload", problems)
+                    self.assertNotIn("espruino_ram", {r["mode"] for r in rows})
+
+    def test_micropythons_esp32_build_must_hash_its_components(self):
+        for named, why in (
+            (None, "build record lacks managed_components"),
+            ("espressif__mdns:abc", "has an unreadable managed_components"),
+        ):
+            with self.subTest(named), tempfile.TemporaryDirectory() as d:
+                a, b = write_runs(Path(d))
+                edit_meta(b, lambda m, n=named: m["build"].update(managed_components=n))
+                _, problems = compare_runs(a, b)
+                self.assertTrue(any(why in p for p in problems), problems)
+        with tempfile.TemporaryDirectory() as d:
+            image = Path(d)
+            foot = "".join(
+                f"{k}={v}\n"
+                for k, v in build_record("micropython").items()
+                if k != "managed_components"
+            )
+            (image / "footprint.txt").write_text(foot)
+            with self.assertRaisesRegex(ValueError, "lacks managed_components"):
+                ci.common.read_build(image, "micropython", "esp32")
+            self.assertTrue(ci.common.read_build(image, "micropython", "pico"))
 
 
 class CompareHosted(unittest.TestCase):

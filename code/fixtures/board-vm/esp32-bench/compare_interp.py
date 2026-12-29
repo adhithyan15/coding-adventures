@@ -428,6 +428,12 @@ def compare(
                     ]
                 if interpreter in common.HOSTED and cell["load_cycles"] is None:
                     problems.append(f"{mode} {wl}: no intact load_cycles fact")
+                cost = None
+                if interpreter in common.ESPRUINO_OPT:
+                    cost = common.recorded_upload(meta, f"{mode}-{wl}")
+                    if cost is None:
+                        problems.append(f"{mode} {wl}: no record of its upload")
+                        withheld.add(mode)
                 placed = (
                     feet_here.get(analyze.footprint_key(mode, wl), {})
                     if interpreter is None
@@ -471,6 +477,7 @@ def compare(
                         "dispatch": placed,
                         "call_us": cell["call_us"],
                         "load_cycles": cell["load_cycles"],
+                        "upload": cost,
                     }
                 )
     feet = footprints(bvm20)
@@ -488,9 +495,11 @@ def compare(
         if not build:
             problems.append(f"{run.name}: no build record (flags, IDF, flash clock)")
             continue
-        missing = [k for k in common.BUILD_KEYS if k not in build]
-        if missing:
-            problems.append(f"{run.name}: build record lacks {', '.join(missing)}")
+        board = "esp32" if "esp32" in boards else next(iter(boards), None)
+        problems += [
+            f"{run.name}: build record {why}"
+            for why in common.build_problems(build, interpreter, board)
+        ]
         found.append((f"{interpreter} build", build))
     for run, interpreter, _ in runs[1:]:
         board = next(iter(boards)) if len(boards) == 1 else None
@@ -583,6 +592,21 @@ def table(rows) -> str:
     return "\n".join(out) + "\n"
 
 
+def upload_table(rows: list[dict]) -> str:
+    """What uploading each Espruino cell took: input lost on the way in, or a
+    board that restarted, costs another attempt."""
+    out = [
+        "| Espruino cell | Upload attempts | Ended by a restart |",
+        "| --- | --- | --- |",
+    ]
+    for r in rows:
+        if r.get("upload"):
+            first = labelled(r, f"{r['mode']} {r['workload']}")
+            cost = r["upload"]
+            out.append(f"| {first} | {cost['attempts']} | {cost['restarts']} |")
+    return "\n".join(out) + "\n" if len(out) > 2 else ""
+
+
 def build_table(rows: list[dict]) -> str:
     """How each build compared was made: the build-flags row."""
     out = [
@@ -634,7 +658,12 @@ def main(argv: list[str], trials_required: int = TRIALS_REQUIRED) -> int:
         for r in made:
             r["not_for_publication"] = True
     text = "\n".join(
-        analyze.annotate((table(rows) + "\n" + build_table(made)).split("\n"), note)
+        analyze.annotate(
+            "\n".join(
+                t for t in (table(rows), build_table(made), upload_table(rows)) if t
+            ).split("\n"),
+            note,
+        )
     )
     text += (
         f"\nBoard VM run compared with: {compared.get('run')}, meta.json SHA-256 "

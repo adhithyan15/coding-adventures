@@ -15,6 +15,10 @@ variant.
 What this cannot check is the ESP32 port (pins, cycle counter, UART) and
 memory-mapped flash; only a board does. Nothing here is a measurement.
 
+What each cell's upload and collection cost (attempts, and the process
+crashing or exiting and being started again) is printed cell by cell and added
+up at the end. A cell with no such record fails the test.
+
 The flashed controls of ../controls.py are run the same way, each in place of
 mix, and must be refused under the real interpreter and binding.
 
@@ -52,6 +56,33 @@ def main(argv: list[str]) -> int:
     analyze = _load("analyze", BENCH / "analyze.py")
     sweep = _load("espruino_sweep", HERE / "sweep.py")
     common = sweep.common
+    costs: list[dict[str, int]] = []
+    unrecorded: list[str] = []
+
+    def note(root: Path, only: str | None) -> None:
+        """Add up uploads.txt, which the cargo test writes per cell."""
+        path = root / "uploads.txt"
+        lines = path.read_text().splitlines() if path.exists() else []
+        for line in lines:
+            _cell, *words = line.split()
+            pairs = (w.split("=", 1) for w in words)
+            costs.append({k: int(v) for k, v in pairs})
+            print(f"upload record {root.name} {line}")
+        cells = len(common.INTERPRETERS["espruino"][1])
+        cells *= 1 if only else len(common.WORKLOADS)
+        if len(lines) != cells:
+            unrecorded.append(f"{root.name}: {len(lines)} upload records, not {cells}")
+
+    def summary() -> None:
+        def total(key: str) -> int:
+            return sum(c[key] for c in costs)
+
+        print(
+            f"summary: {len(costs)} cells, {total('crashes')} crashes, "
+            f"{total('resets')} process restarts, "
+            f"{total('attempts') - len(costs)} extra attempts, "
+            f"{total('uploads') - len(costs)} re-uploads"
+        )
 
     def collect(root: Path, workloads: Path, only: str | None = None) -> bool:
         """Upload and collect the cells into `root`, of one workload if `only`."""
@@ -72,11 +103,14 @@ def main(argv: list[str]) -> int:
         command = ["cargo", "test", "--offline", "--locked", "--manifest-path"]
         command += [str(BENCH / "host" / "Cargo.toml"), "real_espruino"]
         command += ["--", "--ignored", "--nocapture"]
-        return not subprocess.run(command, env=env, check=False).returncode
+        passed = not subprocess.run(command, env=env, check=False).returncode
+        note(root, only)
+        return passed
 
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         if not collect(root, HERE / "workloads"):
+            summary()
             return 1
         problems = []
         for name in common.controls.REQUIRED["espruino"]:
@@ -89,6 +123,7 @@ def main(argv: list[str]) -> int:
                     source = common.controls.source_control("espruino", name, source)
                 (workloads / f"{wl}.js").write_text(source)
             if not collect(case, workloads, common.controls.CONTROL_WORKLOAD):
+                summary()
                 return 1
             # The sweep runs a control as the first variant, which calls
             # workload(); "flash" calls it too. The "ram" variant calls
@@ -120,6 +155,8 @@ def main(argv: list[str]) -> int:
                 print(
                     f"{mode} {wl}: {cell['match']}/{cell['requested']} {boot['code']}"
                 )
+        summary()
+        problems += unrecorded
         for p in problems:
             print("FAIL", p)
         return 1 if problems else 0

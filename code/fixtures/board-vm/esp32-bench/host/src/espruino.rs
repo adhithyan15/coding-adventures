@@ -27,7 +27,8 @@
 //! on the Linux build. A whole `\xNN` group lost that way would still parse, so after writing, the
 //! board's CRC-32 of each file is compared with the host's, and an upload
 //! that fails is started again, at most `ATTEMPTS` times. The caller is told
-//! how many attempts it took.
+//! how many attempts it took, and how many of them the board's restart
+//! ended, so a run can record both.
 //!
 //! As in `rawrepl`, no byte of a file is ever source: file bytes travel as
 //! `\xNN` escapes inside a string literal, and names are limited to
@@ -142,6 +143,8 @@ struct Repl<'a> {
     clock: &'a dyn Clock,
     timeout: Duration,
     next: u32,
+    /// Statements answered by the boot banner: the board restarted.
+    restarts: u32,
 }
 
 impl Repl<'_> {
@@ -196,6 +199,7 @@ impl Repl<'_> {
             |got| complete(got) || contains(got, BANNER) || contains(got, b"Uncaught "),
         )?;
         if contains(&reply, BANNER) {
+            self.restarts += 1;
             return Err(invalid("the board restarted during the upload"));
         }
         if !complete(&reply) {
@@ -278,15 +282,24 @@ fn upload(repl: &mut Repl<'_>, files: &[(&str, &[u8])]) -> io::Result<()> {
     Ok(())
 }
 
+/// What an upload that succeeded cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Upload {
+    /// Passes over the files, the one that succeeded included.
+    pub attempts: u32,
+    /// Passes ended by the board printing its boot banner.
+    pub restarts: u32,
+}
+
 /// Stop the bench, write each `(name, bytes)` file (the boot code last,
 /// whatever its place in `files`), check what the board holds and reboot so
-/// the boot code runs. Returns the number of attempts it took.
+/// the boot code runs.
 pub fn put_files(
     link: &mut dyn ByteLink,
     clock: &dyn Clock,
     files: &[(&str, &[u8])],
     timeout: Duration,
-) -> io::Result<u32> {
+) -> io::Result<Upload> {
     for (name, bytes) in files {
         if !valid_name(name) {
             return Err(invalid(&format!("file name {name:?} is not [A-Za-z0-9_.]")));
@@ -304,6 +317,7 @@ pub fn put_files(
         clock,
         timeout,
         next: 0,
+        restarts: 0,
     };
     let mut attempt = 1;
     loop {
@@ -315,7 +329,10 @@ pub fn put_files(
         }
     }
     send_statement(repl.link, "E.reboot()")?;
-    Ok(attempt)
+    Ok(Upload {
+        attempts: attempt,
+        restarts: repl.restarts,
+    })
 }
 
 /// Send one radio switch and wait for the restart it causes.
@@ -345,6 +362,7 @@ pub fn disable_radios(
         clock,
         timeout,
         next: 0,
+        restarts: 0,
     };
     for call in ["ESP32.enableBLE(false)", "ESP32.enableWifi(false)"] {
         let mut attempt = 1;

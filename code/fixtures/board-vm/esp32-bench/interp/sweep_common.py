@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -119,22 +120,42 @@ OPTIONAL_BUILD_KEYS = (
     "dispatch_symbol",
     "dispatch_address",
     "dispatch_section",
-    "managed_components",
+)
+# Keys one engine's build on one board must also carry. MicroPython's ESP32
+# image compiles in components no commit pins, so their hashes are required.
+BOARD_BUILD_KEYS = {("micropython", "esp32"): ("managed_components",)}
+# "<name>:<sha256>[,...]", one entry per component directory.
+COMPONENTS = re.compile(
+    r"(?:[A-Za-z0-9_.-]+:[0-9a-f]{64})(?:,[A-Za-z0-9_.-]+:[0-9a-f]{64})*"
 )
 
 
-def read_build(image: Path) -> dict[str, str]:
-    """An image directory's footprint.txt, as far as BUILD_KEYS; ValueError
-    if a line is missing, so an image that does not say how it was built is
-    never measured."""
+def build_problems(build: dict, engine: str | None, board: str | None) -> list[str]:
+    """What a build record lacks or cannot be read."""
+    need = BUILD_KEYS + BOARD_BUILD_KEYS.get((engine, board), ())
+    missing = [k for k in need if not build.get(k)]
+    problems = [f"lacks {', '.join(missing)}"] if missing else []
+    named = build.get("managed_components")
+    if named and not (isinstance(named, str) and COMPONENTS.fullmatch(named)):
+        problems.append("has an unreadable managed_components")
+    return problems
+
+
+def read_build(
+    image: Path, engine: str | None = None, board: str | None = None
+) -> dict[str, str]:
+    """An image directory's footprint.txt, as far as the build record's keys;
+    ValueError if a line is missing, so an image that does not say how it was
+    built is never measured. `engine` and `board` add BOARD_BUILD_KEYS."""
+    extra = BOARD_BUILD_KEYS.get((engine, board), ())
     build = {}
     for line in (image / "footprint.txt").read_text().splitlines():
         key, eq, value = line.partition("=")
-        if eq and key in BUILD_KEYS + OPTIONAL_BUILD_KEYS:
+        if eq and key in BUILD_KEYS + OPTIONAL_BUILD_KEYS + extra:
             build[key] = value
-    missing = [k for k in BUILD_KEYS if not build.get(k)]
-    if missing:
-        raise ValueError(f"footprint.txt lacks {', '.join(missing)}")
+    problems = build_problems(build, engine, board)
+    if problems:
+        raise ValueError(f"footprint.txt {'; '.join(problems)}")
     return build
 
 
@@ -264,7 +285,7 @@ def start_run(
     """
     if run_dir.exists() and any(run_dir.iterdir()):
         return None
-    build = read_build(image)
+    build = read_build(image, interpreter, board)
     (run_dir / "raw").mkdir(parents=True, exist_ok=True)
     # The same scope bench.py records: this bench and the Rust crates.
     dirty = git(
@@ -290,6 +311,35 @@ def start_run(
 
 def write_meta(run_dir: Path, meta: dict) -> None:
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+
+
+# What espruino-put says of every upload that succeeds.
+UPLOAD_LINE = re.compile(
+    r"^espruino-put: took (\d+) attempt\(s\), (\d+) restart\(s\)$", re.MULTILINE
+)
+
+
+def upload_record(said: str) -> dict[str, int] | None:
+    """{"attempts", "restarts"} from espruino-put's error output, if there."""
+    found = UPLOAD_LINE.search(said)
+    if not found or int(found[1]) < 1:
+        return None
+    return {"attempts": int(found[1]), "restarts": int(found[2])}
+
+
+def recorded_upload(meta: dict, stem: str) -> dict[str, int] | None:
+    """A run record's entry for the cell whose raw file is <stem>.txt, if it
+    is whole and readable."""
+    uploads = meta.get("uploads")
+    entry = uploads.get(stem) if isinstance(uploads, dict) else None
+    if not isinstance(entry, dict):
+        return None
+    attempts, restarts = entry.get("attempts"), entry.get("restarts")
+    if type(attempts) is not int or type(restarts) is not int:
+        return None
+    if attempts < 1 or restarts < 0:
+        return None
+    return {"attempts": attempts, "restarts": restarts}
 
 
 def run_controls(

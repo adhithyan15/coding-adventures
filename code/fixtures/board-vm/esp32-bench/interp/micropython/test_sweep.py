@@ -30,6 +30,7 @@ fixtures = _load("control_fixtures", HERE.parent / "control_fixtures.py")
 FOOT = (
     "engine=micropython\nopt_flags=interpreter:-O2\nidf_version=5.5.2\n"
     "flash_hz=80000000\nflash_mode=qio\ndispatch_region=flash\n"
+    "managed_components=espressif__mdns:" + "ab" * 32 + "\n"
 )
 
 

@@ -161,6 +161,7 @@ class Sweep(unittest.TestCase):
         engine="espruino",
         foot=None,
         control_extra=None,
+        put_says="espruino-put: took 1 attempt(s), 0 restart(s)\n",
     ):
         image = root / "image"
         image.mkdir()
@@ -194,7 +195,8 @@ class Sweep(unittest.TestCase):
                     )
                 else:
                     path.write_text(boot + "\n")
-            return subprocess.CompletedProcess(command, 0, "", "")
+            said = put_says if command[1] == "espruino-put" else ""
+            return subprocess.CompletedProcess(command, 0, "", said)
 
         argv = ["sweep.py", "PORT", "240000000", "3", str(image), str(root / "run")]
         with contextlib.redirect_stdout(io.StringIO()):
@@ -213,7 +215,30 @@ class Sweep(unittest.TestCase):
         # The two controls, then the nine cells.
         self.assertEqual(calls, ["espruino-setup"] + ["espruino-put", "collect"] * 11)
         self.assertEqual(sorted(meta["controls"]), ["mix255", "plus32"])
+        # Both controls' uploads and the nine cells', by raw file.
+        self.assertEqual(len(meta["uploads"]), 11)
+        self.assertEqual(
+            meta["uploads"]["espruino_ram-mix"], {"attempts": 1, "restarts": 0}
+        )
         self.assertNotIn("PORT", json.dumps(meta))
+
+    def test_each_uploads_attempts_and_restarts_are_recorded(self):
+        said = "noise\nespruino-put: took 3 attempt(s), 2 restart(s)\n"
+        with tempfile.TemporaryDirectory() as d:
+            code, meta, _ = self.sweep(Path(d), good_boot, put_says=said)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            set(map(json.dumps, meta["uploads"].values())),
+            {'{"attempts": 3, "restarts": 2}'},
+        )
+
+    def test_an_upload_that_does_not_say_what_it_took_fails(self):
+        for said in ("", "espruino-put: took 2 attempts\n"):
+            with self.subTest(said), tempfile.TemporaryDirectory() as d:
+                code, meta, calls = self.sweep(Path(d), good_boot, put_says=said)
+                self.assertEqual((code, meta["status"]), (1, "failed"))
+                self.assertEqual(meta["uploads"], {})
+                self.assertNotIn("collect", calls)
 
     def test_the_o2_image_is_its_own_engine(self):
         with tempfile.TemporaryDirectory() as d:

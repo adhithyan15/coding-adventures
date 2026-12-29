@@ -29,7 +29,9 @@ espruino_o2_<variant>. A cell also fails if the board does not report that
 build's opt=, flash_hz= and flash_mode=: the two images look alike otherwise.
 
 The run records itself in <run-dir>/meta.json, as ../sweep_common.py
-describes; <image-dir> is build_espruino.sh's output. compare_interp.py
+describes; <image-dir> is build_espruino.sh's output. Its "uploads" holds, by
+raw file, how many attempts each upload took and how many of them the board
+restarting ended (espruino-put says so). compare_interp.py
 refuses a run that is not complete or was made from a dirty tree.
 
 Before the cells, the controls of ../controls.py are uploaded and collected
@@ -85,15 +87,22 @@ def boot_js(workload: str, variant: str, engine: str = "espruino") -> str:
 
 
 def call(
-    run: Callable, command: list[str], timeout: int, what: str
+    run: Callable,
+    command: list[str],
+    timeout: int,
+    what: str,
+    said: list[str] | None = None,
 ) -> tuple[str, str] | None:
-    """None if the command succeeded, else (kind of failure, its text)."""
+    """None if the command succeeded, else (kind of failure, its text). Its
+    error output, when it succeeded, is appended to `said`."""
     try:
         r = run(command, capture_output=True, text=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         return f"{what} timed out", ""
     if r.returncode:
         return f"{what} failed", r.stderr.strip()[-300:]
+    if said is not None:
+        said.append(r.stderr)
     return None
 
 
@@ -109,6 +118,7 @@ def run_cell(
     run: Callable = subprocess.run,
     source: Path | None = None,
     out: Path | None = None,
+    uploads: dict | None = None,
 ) -> tuple[str, str] | None:
     """None on success, else (kind of failure, its full text). A control
     passes its own `source` (uploaded as the workload) and `out`."""
@@ -122,7 +132,15 @@ def run_cell(
     out = out or raw / f"{mode}-{workload}.txt"
     collect = [host, "collect", TARGET, port, mode, workload]
     collect += [str(trials), str(out)]
-    why = call(run, put, 120, "upload") or call(run, collect, 900, "collect")
+    said: list[str] = []
+    why = call(run, put, 120, "upload", said)
+    if not why:
+        cost = common.upload_record(said[0])
+        if cost is None:
+            return "upload did not say what it took", ""
+        if uploads is not None:
+            uploads[out.stem] = cost
+    why = why or call(run, collect, 900, "collect")
     if why:
         return why
     got = common.boot_cpu_hz(out)
@@ -179,6 +197,7 @@ def main(
         common.write_meta(run_dir, meta)
         return 1
     raw = run_dir / "raw"
+    meta["uploads"] = {}  # written with the rest of the record
     (run_dir / "controls").mkdir()
     prefix, variants = common.INTERPRETERS[engine]
 
@@ -200,6 +219,7 @@ def main(
             run,
             source=source,
             out=out,
+            uploads=meta["uploads"],
         )
         return why, out
 
@@ -208,7 +228,16 @@ def main(
 
     def cell(workload: str, variant: str) -> tuple[str, str] | None:
         return run_cell(
-            host, port, cpu_hz, trials, raw, workload, variant, meta["build"], run
+            host,
+            port,
+            cpu_hz,
+            trials,
+            raw,
+            workload,
+            variant,
+            meta["build"],
+            run,
+            uploads=meta["uploads"],
         )
 
     return common.run_cells(run_dir, meta, cell)
