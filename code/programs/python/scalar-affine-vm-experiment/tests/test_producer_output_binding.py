@@ -38,8 +38,8 @@ from scalar_affine_vm_experiment.producer_qualification import (
     INSTRUMENT_PATH,
     TEST_PATH,
     TESTS,
-    _parse_installed_provider_context,
     _installed_refs,
+    _parse_installed_provider_context,
     _validate_installed_context_fields,
     run_local_producer_output_check,
 )
