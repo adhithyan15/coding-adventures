@@ -135,14 +135,22 @@ CHECKS = {
 ALWAYS = ("I1", "I2", "I4", "I5", "I7", "I10")
 
 
-def generated_workflow(slug: str = "sample") -> str:
+# `${` after an even number of backslashes: JavaScript substitutes it.
+PLACEHOLDER = re.compile(r"(?<!\\)(?:\\\\)*\$\{")
+
+
+def generator_source() -> str:
+    return (ROOT / GENERATOR).read_text(encoding="utf-8")
+
+
+def generated_workflow(slug: str = "sample", source: str | None = None) -> str:
     """The workflow the scaffold generator would write for a sample app.
 
     The generator is TypeScript, and running it would start a process, so its
     template literals are read from source and the placeholders are filled in.
     An unknown placeholder is an error rather than a silent pass.
     """
-    source = (ROOT / GENERATOR).read_text(encoding="utf-8")
+    source = generator_source() if source is None else source
     body = source.split("function visualizationWorkflow(", 1)[1]
     template = body.split("return `", 1)[1].split("\n`;\n", 1)[0] + "\n"
     script = source.split("const PAGES_PUBLISH_SCRIPT = `", 1)[1]
@@ -157,22 +165,24 @@ def generated_workflow(slug: str = "sample") -> str:
         "${name}": f"{slug}-visualizer",
         "${pagesSlug}": slug,
     }
+    block = '${indent(PAGES_PUBLISH_SCRIPT, "          ")}'
+    if block not in template:
+        raise AssertionError("the generator no longer inlines its publisher")
     for placeholder, value in values.items():
         template = template.replace(placeholder, value)
+    # Whatever is still an unescaped `${` is a placeholder nobody filled in.
+    for text in (template.replace(block, ""), script):
+        found = PLACEHOLDER.search(text)
+        if found:
+            raise AssertionError(
+                "unknown generator placeholder: "
+                + text[found.start():found.start() + 40])
 
     def unescape(text: str) -> str:
         return text.replace("\\\\", "\\").replace("\\${", "${")
 
-    template = unescape(template)
-    block = '${indent(PAGES_PUBLISH_SCRIPT, "          ")}'
-    if block not in template:
-        raise AssertionError("the generator no longer inlines its publisher")
-    template = template.replace(
+    return unescape(template).replace(
         block, textwrap.indent(unescape(script), " " * 10))
-    leftover = re.findall(r"\$\{(?!\{|RUN_SHA\}|tip\})[^}\n]*\}", template)
-    if re.search(r"\$\{(?:pages|name|install|path)", template):
-        raise AssertionError(f"new generator placeholder: {leftover}")
-    return template
 
 
 def workflow_text(name: str) -> str:
@@ -569,7 +579,11 @@ class GuardControlTests(unittest.TestCase):
                 found = violations(simulate(changed, fault("no-fault")))
                 self.assertIn("other code with write access", found["I4"][0])
                 proof = prove(changed, "I4", CdclSolver(Solver))
-                self.assertEqual(proof.status, "counterexample")
+                # A second checkout could also overwrite the publisher, which
+                # the model does not try to reason about: never a proof.
+                expected = ("unresolved" if label == "a full checkout"
+                            else "counterexample")
+                self.assertEqual(proof.status, expected)
 
     def test_an_altered_inline_publisher_is_not_understood(self) -> None:
         text = without(generated_workflow(), r"push --quiet origin",
@@ -856,9 +870,29 @@ def by_model(story: dict, policy, exists: bool = True):
 
 
 # Runs inside the throwaway repository only: add files on top of gh-pages.
-def write_branch(git, bare, path):
+def sandbox_environment(base):
+    """``base`` for one git command: no ``GIT_*``, no system or user config.
+
+    ``GIT_DIR`` and its kin override ``git -C``, so an inherited one would
+    point these fixtures at whatever repository the caller was working in.
+    """
+    clean = {k: v for k, v in base.items() if not k.startswith("GIT_")}
+    return {**clean, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull}
+
+
+def forwarded_environment(base):
+    """For the publisher's own git commands: the settings it exports itself
+    (``GIT_CONFIG_*`` and ``GIT_TERMINAL_PROMPT``), and no other ``GIT_*``."""
+    return {k: v for k, v in base.items()
+            if not k.startswith("GIT_") or k.startswith("GIT_CONFIG_")
+            or k == "GIT_TERMINAL_PROMPT"}
+
+
+def write_branch(git, bare, path, environment):
     head = subprocess.run(
         [git, "-C", bare, "rev-parse", "--verify", "-q", "refs/heads/gh-pages"],
+        env=sandbox_environment(environment),
         capture_output=True, text=True, check=False).stdout.strip()
     stream = [
         "commit refs/heads/gh-pages",
@@ -870,18 +904,20 @@ def write_branch(git, bare, path):
     for name, text in path.items():
         stream += [f"M 100644 inline {name}", f"data {len(text.encode())}", text]
     subprocess.run([git, "-C", bare, "fast-import", "--quiet", "--date-format=raw"],
+                   env=sandbox_environment(environment),
                    input="\n".join(stream) + "\n", text=True, check=True)
 
 
-def rival(git, bare, kind, push, destination="site", run="r"):
+def rival(git, bare, kind, push, environment, destination="site", run="r"):
     name = {
         "competing_writer": f"elsewhere/{run}-{push}",
         "competing_same": f"{destination}/rival-{run}-{push}",
         "writer_after_push": f"elsewhere/{run}-after-{push}",
     }[kind]
-    write_branch(git, bare, {name: "rival"})
+    write_branch(git, bare, {name: "rival"}, environment)
 # The shim below runs the same source as these two functions.
-WRITER = f"{inspect.getsource(write_branch)}\n\n{inspect.getsource(rival)}"
+WRITER = "\n\n".join(inspect.getsource(part) for part in (
+    sandbox_environment, forwarded_environment, write_branch, rival))
 GIT = shutil.which("git")
 
 SHIM = '''#!{python}
@@ -906,21 +942,22 @@ if verb == "clone" and "clone_failure" in story.get("0", []):
 if verb == "fetch" and "fetch_failure" in story.get(str(count), []):
     sys.exit(128)
 if verb != "push":
-    os.execv(GIT, [GIT, *args])
+    os.execve(GIT, [GIT, *args], forwarded_environment(os.environ))
 count += 1
 open(state, "w").write(str(count))
 faults = story.get(str(count), [])
 for kind in ("competing_writer", "competing_same"):
     if kind in faults:
-        rival(GIT, BARE, kind, count)
+        rival(GIT, BARE, kind, count, os.environ)
 if "forbidden" in faults or "network_before" in faults:
     code = 1
 else:
-    code = subprocess.run([GIT, *args], check=False).returncode
+    code = subprocess.run([GIT, *args], env=forwarded_environment(os.environ),
+                          check=False).returncode
     if code == 0 and "network_after" in faults:
         code = 1
 if code and "writer_after_push" in faults:
-    rival(GIT, BARE, "writer_after_push", count)
+    rival(GIT, BARE, "writer_after_push", count, os.environ)
 sys.exit(code)
 '''
 
@@ -928,7 +965,8 @@ sys.exit(code)
 def branch(bare: Path, environment: dict) -> dict[str, str]:
     def git(*args: str) -> str:
         return subprocess.run(
-            [GIT, "-C", str(bare), *args], env=environment, capture_output=True,
+            [GIT, "-C", str(bare), *args],
+            env=sandbox_environment(environment), capture_output=True,
             text=True, check=False).stdout
 
     names = git("ls-tree", "-r", "--name-only", "gh-pages").split()
@@ -945,11 +983,8 @@ class PublisherConformanceTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.environment = {
-            "PATH": os.environ.get("PATH", os.defpath),
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_GLOBAL": os.devnull,
-        }
+        self.environment = sandbox_environment(
+            {"PATH": os.environ.get("PATH", os.defpath)})
         self.cases = 0
 
     def server(self, exists: bool) -> tuple[Path, Path]:
@@ -959,9 +994,9 @@ class PublisherConformanceTests(unittest.TestCase):
         bare = case / "server.git"
         subprocess.run(
             [GIT, "init", "--quiet", "--bare", "-b", "gh-pages", str(bare)],
-            env=self.environment, check=True)
+            env=sandbox_environment(self.environment), check=True)
         if exists:
-            write_branch(GIT, str(bare), SEED)
+            write_branch(GIT, str(bare), SEED, self.environment)
         for name, text in FILES:
             path = case / "site" / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -987,7 +1022,7 @@ class PublisherConformanceTests(unittest.TestCase):
             now = story.get(pushes[0], [])
             for kind in ("competing_writer", "competing_same"):
                 if kind in now:
-                    rival(GIT, str(bare), kind, pushes[0])
+                    rival(GIT, str(bare), kind, pushes[0], self.environment)
             if "forbidden" in now or "network_before" in now:
                 result = refused
             else:
@@ -995,7 +1030,8 @@ class PublisherConformanceTests(unittest.TestCase):
                 if result.returncode == 0 and "network_after" in now:
                     result = refused
             if result.returncode and "writer_after_push" in now:
-                rival(GIT, str(bare), "writer_after_push", pushes[0])
+                rival(GIT, str(bare), "writer_after_push", pushes[0],
+                      self.environment)
             return result
 
         work = case / "work"
@@ -1005,7 +1041,8 @@ class PublisherConformanceTests(unittest.TestCase):
                 publish_dir=case / "site", destination="site",
                 remote=bare.as_uri(), revision="a" * 40,
                 author=script["Author"]("t", "t@example.invalid"),
-                environment=self.environment, token=None, work_root=work,
+                environment=sandbox_environment(self.environment),
+                token=None, work_root=work,
                 git=git, sleep=waits.append, log=lambda _: None)
             status = "published" if changed else "up-to-date"
         except script["DeployError"]:
@@ -1030,7 +1067,7 @@ class PublisherConformanceTests(unittest.TestCase):
             ["jobs"]["deploy"]["steps"]
             if step.get("name", "").startswith("Deploy to GitHub Pages"))
         environment = {
-            **self.environment,
+            **sandbox_environment(self.environment),
             "PATH": f"{tools}{os.pathsep}{self.environment['PATH']}",
             "GH_TOKEN": "not-a-token",
             "DESTINATION_DIR": "site",
@@ -1059,6 +1096,30 @@ class PublisherConformanceTests(unittest.TestCase):
                 self.assertEqual(
                     real(story, exists), by_model(story, policy, exists))
 
+    def test_an_inherited_git_dir_cannot_redirect_the_harness(self) -> None:
+        """``GIT_DIR`` beats ``-C``: unscrubbed, the fixtures would commit to
+        whatever repository the caller's shell pointed at.  The decoy stands
+        in for that repository, and is passed in as data."""
+        decoy = self.root / "decoy.git"
+        subprocess.run(
+            [GIT, "init", "--quiet", "--bare", "-b", "gh-pages", str(decoy)],
+            env=self.environment, check=True)
+        before = sorted(p.relative_to(decoy) for p in decoy.rglob("*"))
+        self.environment = {
+            **self.environment,
+            "GIT_DIR": str(decoy),
+            "GIT_WORK_TREE": str(self.root),
+            "GIT_OBJECT_DIRECTORY": str(decoy / "objects"),
+            "GIT_INDEX_FILE": str(decoy / "index"),
+            "GIT_CONFIG_GLOBAL": str(decoy / "config"),
+        }
+        story = {1: ["competing_writer"], 2: ["writer_after_push",
+                                              "network_after"]}
+        self.agree(self.by_script, SCRIPT, {"rivals": story})
+        self.agree(self.by_inline, INLINE, {"rivals": story})
+        self.assertEqual(
+            sorted(p.relative_to(decoy) for p in decoy.rglob("*")), before)
+
     def test_the_script(self) -> None:
         self.agree(self.by_script, SCRIPT, {**STORIES, **random_stories(40)})
 
@@ -1084,6 +1145,27 @@ class PublisherProofTests(unittest.TestCase):
 
 
 class TemplateReaderTests(unittest.TestCase):
+    def test_every_unknown_placeholder_raises(self) -> None:
+        source = generator_source()
+        places = {
+            "the workflow": "    timeout-minutes: 30\n",
+            "the publisher": "set -euo pipefail\nremote=",
+        }
+        unknown = ("${mystery}", "${slug}", "${titleCase(name)}", "${ x }",
+                   "\\\\${mystery}", "${a ? `b` : c}")
+        for (where, anchor), text in product(places.items(), unknown):
+            with self.subTest(where=where, placeholder=text):
+                self.assertIn(anchor, source)
+                changed = source.replace(anchor, f"{text}{anchor}")
+                with self.assertRaisesRegex(AssertionError, "placeholder"):
+                    generated_workflow(source=changed)
+
+    def test_escaped_dollars_are_text_not_placeholders(self) -> None:
+        source = generator_source().replace(
+            "set -euo pipefail\nremote=",
+            "set -euo pipefail\n# \\${HOME}\nremote=")
+        self.assertIn("# ${HOME}", generated_workflow(source=source))
+
     def test_the_template_is_the_split_shape(self) -> None:
         workflow = WORKFLOWS["template"]
         self.assertEqual([job.id for job in workflow.jobs], ["build", "deploy"])
