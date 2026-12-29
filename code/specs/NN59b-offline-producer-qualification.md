@@ -605,6 +605,10 @@ Move the exact nested `parse_provider_context(raw, expected_run_id, label)` body
 
 After the admitted full-run context passes the existing `source_revision` check, require its `runtime` value to equal the already validated `runtime_label` from the selected interpreter and profile pin. Perform this check before invoking any source-identity provider or assembling plan rows. Missing, non-text, or mismatched runtime values refuse through the existing owned-case cleanup exactly once. Existing command-context equality then carries the admitted runtime into all four train/resume contexts. Keep the guard limited to this runtime field; package, platform, schema, source, raw argv and plan validation remain unchanged.
 
+### Installed full-run context format discriminator
+
+After the admitted full-run context passes the existing `source_revision` and `runtime` checks, require its `format` value to equal the existing emitted discriminator `NN59-context-v1`. Perform this check before invoking any source-identity provider or assembling plan rows. Missing, non-text, or mismatched format values refuse through the existing owned-case cleanup exactly once. Existing command-context equality carries the admitted format into all four train/resume contexts. Keep this guard limited to the existing format discriminator; it does not add broader schema validation or change source, raw argv, plan, input-role, or cleanup behavior.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
