@@ -412,6 +412,9 @@ def make_controls(
             observed = self._default_plan_invoke(runtime_value="Python 3.13.18")
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "installed full-run context runtime mismatch")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
@@ -419,6 +422,9 @@ def make_controls(
             observed = self._default_plan_invoke(runtime_value="missing")
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "installed full-run context runtime mismatch")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
@@ -426,6 +432,9 @@ def make_controls(
             observed = self._default_plan_invoke(runtime_value=31317)
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "installed full-run context runtime mismatch")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
