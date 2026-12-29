@@ -46,6 +46,15 @@ end
 
 task test: :compile_for_test
 
+# The library with the panic probes must not outlive the tests, passing or
+# not: left in lib/, it is what an application would load.
+desc "Run the tests, then delete the library that has the panic probes"
+task :test_and_remove_probes do
+  Rake::Task[:test].invoke
+ensure
+  rm_f [File.join(LIB_DIR, TARGET), File.join(EXT_DIR, "target", "release", CARGO_LIB)]
+end
+
 # Run after the tests: rebuild as a release does, so that the library left in
 # lib/ is that one, and show that it has no panic probe.
 desc "Rebuild without test features and check the result"

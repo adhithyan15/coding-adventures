@@ -10,8 +10,6 @@
 //! checked first, and an exception is raised only after everything owned has
 //! been dropped.
 
-use std::ffi::c_void;
-
 use board_vm_session::sim::{SharedSim, SimSession};
 use board_vm_session::transport::EventSource;
 use ruby_bridge::VALUE;
@@ -39,7 +37,15 @@ impl Handle {
     }
 }
 
-unsafe extern "C" fn link_alloc(klass: VALUE) -> VALUE {
+/// The collector runs this, from C: a panic while the board is dropped must
+/// not leave it. Closing drops the board inside the net.
+impl Drop for Handle {
+    fn drop(&mut self) {
+        let _ = self.board.close();
+    }
+}
+
+unsafe fn link_alloc(klass: VALUE) -> VALUE {
     ruby_bridge::wrap_data(
         klass,
         Handle {
@@ -55,7 +61,7 @@ fn handle<'a>(value: VALUE) -> &'a Handle {
 }
 
 /// `open(endpoint)`: a new virtual board.
-extern "C" fn link_open(self_val: VALUE, endpoint: VALUE) -> VALUE {
+fn link_open(self_val: VALUE, endpoint: VALUE) -> VALUE {
     let endpoint = string(endpoint, false);
     let link = handle(self_val);
     let outcome = (|| {
@@ -68,7 +74,7 @@ extern "C" fn link_open(self_val: VALUE, endpoint: VALUE) -> VALUE {
 }
 
 /// `describe`: `[profile, label, board_id]`.
-extern "C" fn link_describe(self_val: VALUE) -> VALUE {
+fn link_describe(self_val: VALUE) -> VALUE {
     let outcome = handle(self_val)
         .with_board(|board| Ok((board.profile(), board.label(), board.board_id())))
         .map(|(profile, label, board_id)| {
@@ -82,7 +88,7 @@ extern "C" fn link_describe(self_val: VALUE) -> VALUE {
 }
 
 /// `transact(request_frame)`: the response frame.
-extern "C" fn link_transact(self_val: VALUE, frame: VALUE) -> VALUE {
+fn link_transact(self_val: VALUE, frame: VALUE) -> VALUE {
     let frame = string(frame, false);
     let link = handle(self_val);
     let outcome = (|| {
@@ -95,7 +101,7 @@ extern "C" fn link_transact(self_val: VALUE, frame: VALUE) -> VALUE {
 }
 
 /// `events`: `[words, dropped]`, the pin activity since the last call.
-extern "C" fn link_events(self_val: VALUE) -> VALUE {
+fn link_events(self_val: VALUE) -> VALUE {
     let outcome = handle(self_val)
         .with_board(|board| Ok(board.take_events()))
         .map(|events| {
@@ -110,7 +116,7 @@ extern "C" fn link_events(self_val: VALUE) -> VALUE {
 /// `read_bme280(bus, address)`, read by the Rust driver:
 /// `[nil, [[channel, unit, scale, value], ...]]`, or `[kind, message]` when
 /// the driver refuses, with its stable error name as its own value.
-extern "C" fn link_read_bme280(self_val: VALUE, bus: VALUE, address: VALUE) -> VALUE {
+fn link_read_bme280(self_val: VALUE, bus: VALUE, address: VALUE) -> VALUE {
     let bus = rb_u8(bus, "bus");
     let address = rb_u8(address, "address");
     let outcome = handle(self_val)
@@ -145,7 +151,7 @@ extern "C" fn link_read_bme280(self_val: VALUE, bus: VALUE, address: VALUE) -> V
 /// can prove the net: it must raise, and the process must live. Built only
 /// for tests (the `panic-probe` feature).
 #[cfg(feature = "panic-probe")]
-extern "C" fn link_panic_probe(self_val: VALUE) -> VALUE {
+fn link_panic_probe(self_val: VALUE) -> VALUE {
     let outcome = handle(self_val)
         .with_board(|_| -> Result<(), String> { panic!("sim panic_probe: a deliberate panic") })
         .map(|()| ruby_bridge::nil_value());
@@ -153,7 +159,7 @@ extern "C" fn link_panic_probe(self_val: VALUE) -> VALUE {
 }
 
 /// `close`: forget the board. Safe to call twice.
-extern "C" fn link_close(self_val: VALUE) -> VALUE {
+fn link_close(self_val: VALUE) -> VALUE {
     let link = handle(self_val);
     let outcome = (|| {
         without_gvl(|| link.board.close())?.map_err(|message| runtime_error(&message))?;
@@ -169,18 +175,13 @@ fn integer(value: isize) -> VALUE {
 
 pub(crate) fn define(native: VALUE) {
     let class = ruby_bridge::define_class_under(native, "SimLink", ruby_bridge::object_class());
-    ruby_bridge::define_alloc_func(class, link_alloc);
-    let methods: [(&str, *const c_void, i32); 6] = [
-        ("open", link_open as *const c_void, 1),
-        ("describe", link_describe as *const c_void, 0),
-        ("transact", link_transact as *const c_void, 1),
-        ("events", link_events as *const c_void, 0),
-        ("read_bme280", link_read_bme280 as *const c_void, 2),
-        ("close", link_close as *const c_void, 0),
-    ];
-    for (name, function, arity) in methods {
-        ruby_bridge::define_method_raw(class, name, function, arity);
-    }
+    allocator!(class, "SimLink", link_alloc);
+    method!(class, "SimLink", "open", link_open, (endpoint));
+    method!(class, "SimLink", "describe", link_describe, ());
+    method!(class, "SimLink", "transact", link_transact, (frame));
+    method!(class, "SimLink", "events", link_events, ());
+    method!(class, "SimLink", "read_bme280", link_read_bme280, (bus, address));
+    method!(class, "SimLink", "close", link_close, ());
     #[cfg(feature = "panic-probe")]
-    ruby_bridge::define_method_raw(class, "panic_probe", link_panic_probe as *const c_void, 0);
+    method!(class, "SimLink", "panic_probe", link_panic_probe, ());
 }

@@ -311,6 +311,14 @@ the BVM header, length encoding, validation, and upload frames are produced by
 
 ## Errors
 
+A Rust panic that reached Ruby's C frames would abort the process. Every method
+of the extension is netted where it is defined (`ext/board_vm_native/src/net.rs`),
+so it raises `RuntimeError("native_panic: <method> panicked: ...")` instead; a
+serial link or simulated board it may have left half changed is closed. To add
+a method, write its body as a plain `fn` and define it with `method!` or
+`module_function!`. `rake test` needs a `panic-probe` build, which makes every
+method panic; `rake test_and_remove_probes` deletes that library afterwards.
+
 Mistakes in a program are reported before a single byte reaches the board, so a
 typo never leaves the board half-programmed. A misspelled method is an ordinary
 `NoMethodError` (there is no `method_missing`).

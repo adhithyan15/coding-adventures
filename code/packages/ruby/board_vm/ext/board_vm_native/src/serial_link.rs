@@ -26,9 +26,10 @@
 //!
 //! ## Panics
 //!
-//! A panic that unwinds into the C ABI aborts the process. Every entry does
-//! its work inside a net ([`board_vm_session::shared`]): the panic is raised
-//! as `RuntimeError("native_panic: ...")`, and the link it was working on is
+//! A panic that unwinds into the C ABI aborts the process. Every method is
+//! netted where it is defined (`net`), and work on a link also inside
+//! [`board_vm_session::shared`]: the panic is raised as
+//! `RuntimeError("native_panic: ...")`, and the link it was working on is
 //! thrown away, so that it reads as closed.
 
 use std::ffi::{c_char, c_int, c_long, c_void};
@@ -114,11 +115,18 @@ pub(crate) fn finish(outcome: Result<VALUE, Stop>) -> VALUE {
 pub(crate) fn without_gvl<T>(work: impl FnOnce() -> T) -> Result<T, Stop> {
     struct Job<F, T> {
         work: Option<F>,
-        result: Option<T>,
+        result: Option<std::thread::Result<T>>,
     }
     unsafe extern "C" fn run<F: FnOnce() -> T, T>(data: *mut c_void) -> *mut c_void {
         let job = &mut *data.cast::<Job<F, T>>();
-        job.result = job.work.take().map(|work| work());
+        // A panic must not unwind into Ruby's C frames. Keep it, and let it
+        // go on once they have been left (below), to the method's net.
+        job.result = job.work.take().map(|work| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                probe::trip("without_gvl");
+                work()
+            }))
+        });
         std::ptr::null_mut()
     }
     unsafe extern "C" fn released<F: FnOnce() -> T, T>(data: VALUE) -> VALUE {
@@ -146,7 +154,9 @@ pub(crate) fn without_gvl<T>(work: impl FnOnce() -> T) -> Result<T, Stop> {
             );
         }
         match job.result {
-            Some(result) if state == 0 => Ok(result),
+            // An interrupt wins: the caller resumes it.
+            Some(Ok(result)) if state == 0 => Ok(result),
+            Some(Err(panic)) if state == 0 => std::panic::resume_unwind(panic),
             _ => Err(Stop::Jump(state)),
         }
     }
@@ -189,7 +199,7 @@ impl Drop for Handle {
     }
 }
 
-unsafe extern "C" fn link_alloc(klass: VALUE) -> VALUE {
+unsafe fn link_alloc(klass: VALUE) -> VALUE {
     ruby_bridge::wrap_data(
         klass,
         Handle {
@@ -238,7 +248,7 @@ pub(crate) fn text(value: VALUE, name: &str) -> Result<String, Stop> {
 
 /// `open(path, baud_rate, timeout_ms, console_prefix, settle_ms, pty)`:
 /// open the port and bring it into step.
-extern "C" fn link_open(
+fn link_open(
     self_val: VALUE,
     path: VALUE,
     baud_rate: VALUE,
@@ -274,7 +284,7 @@ extern "C" fn link_open(
 }
 
 /// `transact(request_frame, timeout_ms)`: the response frame.
-extern "C" fn link_transact(self_val: VALUE, frame: VALUE, timeout_ms: VALUE) -> VALUE {
+fn link_transact(self_val: VALUE, frame: VALUE, timeout_ms: VALUE) -> VALUE {
     let timeout = timeout(timeout_ms);
     let frame = string(frame, false);
     let link = handle(self_val);
@@ -291,7 +301,7 @@ extern "C" fn link_transact(self_val: VALUE, frame: VALUE, timeout_ms: VALUE) ->
 }
 
 /// `ping(timeout_ms)`: true once the board has answered.
-extern "C" fn link_ping(self_val: VALUE, timeout_ms: VALUE) -> VALUE {
+fn link_ping(self_val: VALUE, timeout_ms: VALUE) -> VALUE {
     let timeout = timeout(timeout_ms);
     let outcome = handle(self_val)
         .with_link("ping", |link| link.ping(Some(timeout)).map_err(|error| error.to_string()))
@@ -300,7 +310,7 @@ extern "C" fn link_ping(self_val: VALUE, timeout_ms: VALUE) -> VALUE {
 }
 
 /// `open?`: whether the port is open now (a failure closes it).
-extern "C" fn link_is_open(self_val: VALUE) -> VALUE {
+fn link_is_open(self_val: VALUE) -> VALUE {
     let link = handle(self_val);
     let outcome = (|| {
         let open = without_gvl(|| {
@@ -316,7 +326,7 @@ extern "C" fn link_is_open(self_val: VALUE) -> VALUE {
 }
 
 /// `close`: close the port once the line is quiet.
-extern "C" fn link_close(self_val: VALUE) -> VALUE {
+fn link_close(self_val: VALUE) -> VALUE {
     let link = handle(self_val);
     let outcome = (|| {
         without_gvl(|| {
@@ -333,7 +343,7 @@ extern "C" fn link_close(self_val: VALUE) -> VALUE {
 
 /// `Native.assemble(words, max_stack)`: a module from assembly words
 /// separated by spaces; `max_stack` 0 declares what the program needs.
-extern "C" fn native_assemble(_module: VALUE, words: VALUE, max_stack: VALUE) -> VALUE {
+fn native_assemble(_module: VALUE, words: VALUE, max_stack: VALUE) -> VALUE {
     let max_stack = rb_nonnegative_integer(max_stack, "max_stack");
     let words = string(words, true);
     let outcome = (|| {
@@ -359,11 +369,13 @@ extern "C" fn native_assemble(_module: VALUE, words: VALUE, max_stack: VALUE) ->
     finish(outcome)
 }
 
-/// `Native.serial_panic_arm(entry)`: make the named entry (`open`,
-/// `transact`, `ping`, `is_open`, `close` or `assemble`) panic once, so the
-/// tests can prove the net. Built only for tests (the `panic-probe` feature).
+/// `Native.serial_panic_arm(name)`: make the next probe of `name` panic, so the
+/// tests can prove the nets: `open`, `transact`, `ping`, `is_open`, `close`
+/// and `assemble` inside the serial work, `without_gvl`, or a method's label
+/// (`Session#hello_wire`, the outer net). Built only for tests (the
+/// `panic-probe` feature).
 #[cfg(feature = "panic-probe")]
-extern "C" fn native_serial_panic_arm(_module: VALUE, entry: VALUE) -> VALUE {
+fn native_serial_panic_arm(_module: VALUE, entry: VALUE) -> VALUE {
     let entry = string(entry, false);
     let outcome = text(entry, "entry").map(|entry| {
         probe::arm(&entry);
@@ -374,28 +386,19 @@ extern "C" fn native_serial_panic_arm(_module: VALUE, entry: VALUE) -> VALUE {
 
 pub(crate) fn define(native: VALUE) {
     #[cfg(feature = "panic-probe")]
-    ruby_bridge::define_module_function_raw(
-        native,
-        "serial_panic_arm",
-        native_serial_panic_arm as *const c_void,
-        1,
-    );
+    module_function!(native, "serial_panic_arm", native_serial_panic_arm, (entry));
     let class = ruby_bridge::define_class_under(native, "SerialLink", ruby_bridge::object_class());
-    ruby_bridge::define_alloc_func(class, link_alloc);
-    let methods: [(&str, *const c_void, i32); 5] = [
-        ("open", link_open as *const c_void, 6),
-        ("transact", link_transact as *const c_void, 2),
-        ("ping", link_ping as *const c_void, 1),
-        ("open?", link_is_open as *const c_void, 0),
-        ("close", link_close as *const c_void, 0),
-    ];
-    for (name, function, arity) in methods {
-        ruby_bridge::define_method_raw(class, name, function, arity);
-    }
-    ruby_bridge::define_module_function_raw(
-        native,
-        "assemble",
-        native_assemble as *const c_void,
-        2,
+    allocator!(class, "SerialLink", link_alloc);
+    method!(
+        class,
+        "SerialLink",
+        "open",
+        link_open,
+        (path, baud_rate, timeout_ms, prefix, settle_ms, pseudo_terminal)
     );
+    method!(class, "SerialLink", "transact", link_transact, (frame, timeout_ms));
+    method!(class, "SerialLink", "ping", link_ping, (timeout_ms));
+    method!(class, "SerialLink", "open?", link_is_open, ());
+    method!(class, "SerialLink", "close", link_close, ());
+    module_function!(native, "assemble", native_assemble, (words, max_stack));
 }

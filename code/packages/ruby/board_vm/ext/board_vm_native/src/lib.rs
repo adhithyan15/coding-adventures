@@ -1,7 +1,9 @@
+#[macro_use]
+mod net;
 mod serial_link;
 mod sim_link;
 
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int};
 use std::ptr;
 use std::slice;
 
@@ -66,7 +68,7 @@ struct RubyBoardVmSession {
     inner: BoardVmLanguageSession,
 }
 
-unsafe extern "C" fn session_alloc(klass: VALUE) -> VALUE {
+unsafe fn session_alloc(klass: VALUE) -> VALUE {
     ruby_bridge::wrap_data(
         klass,
         RubyBoardVmSession {
@@ -75,16 +77,16 @@ unsafe extern "C" fn session_alloc(klass: VALUE) -> VALUE {
     )
 }
 
-extern "C" fn session_initialize(self_val: VALUE) -> VALUE {
+fn session_initialize(self_val: VALUE) -> VALUE {
     self_val
 }
 
-extern "C" fn session_next_request_id(self_val: VALUE) -> VALUE {
+fn session_next_request_id(self_val: VALUE) -> VALUE {
     let session = unsafe { ruby_bridge::unwrap_data::<RubyBoardVmSession>(self_val) };
     ruby_bridge::usize_to_rb(session.inner.next_request_id() as usize)
 }
 
-extern "C" fn session_hello_wire(
+fn session_hello_wire(
     self_val: VALUE,
     host_name_val: VALUE,
     host_nonce_val: VALUE,
@@ -101,7 +103,7 @@ extern "C" fn session_hello_wire(
     })
 }
 
-extern "C" fn session_caps_query_wire(self_val: VALUE) -> VALUE {
+fn session_caps_query_wire(self_val: VALUE) -> VALUE {
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_caps_query_wire_frame(&mut session.inner, &mut wire)?;
@@ -109,7 +111,7 @@ extern "C" fn session_caps_query_wire(self_val: VALUE) -> VALUE {
     })
 }
 
-extern "C" fn session_blink_module(
+fn session_blink_module(
     _self_val: VALUE,
     pin_val: VALUE,
     high_ms_val: VALUE,
@@ -126,7 +128,7 @@ extern "C" fn session_blink_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_gpio_read_module(
+fn session_gpio_read_module(
     _self_val: VALUE,
     pin_val: VALUE,
     mode_val: VALUE,
@@ -141,7 +143,7 @@ extern "C" fn session_gpio_read_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_gpio_write_module(
+fn session_gpio_write_module(
     _self_val: VALUE,
     pin_val: VALUE,
     value_val: VALUE,
@@ -156,7 +158,7 @@ extern "C" fn session_gpio_write_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_gpio_open_module(
+fn session_gpio_open_module(
     _self_val: VALUE,
     pin_val: VALUE,
     mode_val: VALUE,
@@ -171,7 +173,7 @@ extern "C" fn session_gpio_open_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_gpio_handle_read_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
+fn session_gpio_handle_read_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
     let max_stack = rb_u8(max_stack_val, "max_stack");
 
     let module = build_gpio_handle_read_module_value(max_stack)
@@ -179,7 +181,7 @@ extern "C" fn session_gpio_handle_read_module(_self_val: VALUE, max_stack_val: V
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_gpio_handle_write_module(
+fn session_gpio_handle_write_module(
     _self_val: VALUE,
     value_val: VALUE,
     max_stack_val: VALUE,
@@ -192,7 +194,7 @@ extern "C" fn session_gpio_handle_write_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_gpio_handle_close_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
+fn session_gpio_handle_close_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
     let max_stack = rb_u8(max_stack_val, "max_stack");
 
     let module = build_gpio_handle_close_module_value(max_stack)
@@ -200,7 +202,7 @@ extern "C" fn session_gpio_handle_close_module(_self_val: VALUE, max_stack_val: 
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_time_now_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
+fn session_time_now_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
     let max_stack = rb_u8(max_stack_val, "max_stack");
 
     let module = build_time_now_module_value(max_stack)
@@ -208,7 +210,7 @@ extern "C" fn session_time_now_module(_self_val: VALUE, max_stack_val: VALUE) ->
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_time_sleep_ms_module(
+fn session_time_sleep_ms_module(
     _self_val: VALUE,
     duration_ms_val: VALUE,
     max_stack_val: VALUE,
@@ -221,7 +223,7 @@ extern "C" fn session_time_sleep_ms_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_led_matrix_frame_module(
+fn session_led_matrix_frame_module(
     _self_val: VALUE,
     word0_val: VALUE,
     word1_val: VALUE,
@@ -238,7 +240,7 @@ extern "C" fn session_led_matrix_frame_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_pwm_write_module(
+fn session_pwm_write_module(
     _self_val: VALUE,
     pin_val: VALUE,
     duty_val: VALUE,
@@ -253,7 +255,7 @@ extern "C" fn session_pwm_write_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_adc_read_module(
+fn session_adc_read_module(
     _self_val: VALUE,
     pin_val: VALUE,
     max_stack_val: VALUE,
@@ -266,7 +268,7 @@ extern "C" fn session_adc_read_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_dac_write_u12_module(
+fn session_dac_write_u12_module(
     _self_val: VALUE,
     pin_val: VALUE,
     sample_val: VALUE,
@@ -281,7 +283,7 @@ extern "C" fn session_dac_write_u12_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_i2c_open_module(
+fn session_i2c_open_module(
     _self_val: VALUE,
     bus_val: VALUE,
     max_stack_val: VALUE,
@@ -294,7 +296,7 @@ extern "C" fn session_i2c_open_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_spi_open_module(
+fn session_spi_open_module(
     _self_val: VALUE,
     bus_val: VALUE,
     max_stack_val: VALUE,
@@ -307,7 +309,7 @@ extern "C" fn session_spi_open_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_uart_open_module(
+fn session_uart_open_module(
     _self_val: VALUE,
     bus_val: VALUE,
     max_stack_val: VALUE,
@@ -320,7 +322,7 @@ extern "C" fn session_uart_open_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_uart_write_module(
+fn session_uart_write_module(
     _self_val: VALUE,
     byte_val: VALUE,
     max_stack_val: VALUE,
@@ -333,7 +335,7 @@ extern "C" fn session_uart_write_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_uart_read_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
+fn session_uart_read_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
     let max_stack = rb_u8(max_stack_val, "max_stack");
 
     let module = build_uart_read_module_value(max_stack)
@@ -341,7 +343,7 @@ extern "C" fn session_uart_read_module(_self_val: VALUE, max_stack_val: VALUE) -
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_can_open_module(
+fn session_can_open_module(
     _self_val: VALUE,
     bus_val: VALUE,
     max_stack_val: VALUE,
@@ -354,7 +356,7 @@ extern "C" fn session_can_open_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_can_write_module(
+fn session_can_write_module(
     _self_val: VALUE,
     byte_val: VALUE,
     max_stack_val: VALUE,
@@ -367,7 +369,7 @@ extern "C" fn session_can_write_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_can_read_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
+fn session_can_read_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
     let max_stack = rb_u8(max_stack_val, "max_stack");
 
     let module = build_can_read_module_value(max_stack)
@@ -375,7 +377,7 @@ extern "C" fn session_can_read_module(_self_val: VALUE, max_stack_val: VALUE) ->
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_rtc_now_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
+fn session_rtc_now_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
     let max_stack = rb_u8(max_stack_val, "max_stack");
 
     let module = build_rtc_now_module_value(max_stack)
@@ -383,7 +385,7 @@ extern "C" fn session_rtc_now_module(_self_val: VALUE, max_stack_val: VALUE) -> 
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_rtc_set_module(
+fn session_rtc_set_module(
     _self_val: VALUE,
     epoch_seconds_val: VALUE,
     max_stack_val: VALUE,
@@ -396,7 +398,7 @@ extern "C" fn session_rtc_set_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_watchdog_configure_module(
+fn session_watchdog_configure_module(
     _self_val: VALUE,
     timeout_ms_val: VALUE,
     max_stack_val: VALUE,
@@ -409,7 +411,7 @@ extern "C" fn session_watchdog_configure_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_watchdog_kick_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
+fn session_watchdog_kick_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
     let max_stack = rb_u8(max_stack_val, "max_stack");
 
     let module = build_watchdog_kick_module_value(max_stack)
@@ -417,7 +419,7 @@ extern "C" fn session_watchdog_kick_module(_self_val: VALUE, max_stack_val: VALU
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_storage_write_module(
+fn session_storage_write_module(
     _self_val: VALUE,
     region_val: VALUE,
     offset_val: VALUE,
@@ -435,7 +437,7 @@ extern "C" fn session_storage_write_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_storage_read_module(
+fn session_storage_read_module(
     _self_val: VALUE,
     region_val: VALUE,
     offset_val: VALUE,
@@ -452,7 +454,7 @@ extern "C" fn session_storage_read_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_storage_size_module(
+fn session_storage_size_module(
     _self_val: VALUE,
     region_val: VALUE,
     max_stack_val: VALUE,
@@ -465,7 +467,7 @@ extern "C" fn session_storage_size_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_spi_transfer_module(
+fn session_spi_transfer_module(
     _self_val: VALUE,
     cs_pin_val: VALUE,
     write_bytes_val: VALUE,
@@ -484,7 +486,7 @@ extern "C" fn session_spi_transfer_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_spi_write_module(
+fn session_spi_write_module(
     _self_val: VALUE,
     cs_pin_val: VALUE,
     bytes_val: VALUE,
@@ -500,7 +502,7 @@ extern "C" fn session_spi_write_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_spi_read_module(
+fn session_spi_read_module(
     _self_val: VALUE,
     cs_pin_val: VALUE,
     len_val: VALUE,
@@ -515,7 +517,7 @@ extern "C" fn session_spi_read_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_i2c_write_u8_module(
+fn session_i2c_write_u8_module(
     _self_val: VALUE,
     address_val: VALUE,
     byte_val: VALUE,
@@ -530,7 +532,7 @@ extern "C" fn session_i2c_write_u8_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_i2c_write_module(
+fn session_i2c_write_module(
     _self_val: VALUE,
     address_val: VALUE,
     bytes_val: VALUE,
@@ -546,7 +548,7 @@ extern "C" fn session_i2c_write_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_i2c_read_u8_module(
+fn session_i2c_read_u8_module(
     _self_val: VALUE,
     address_val: VALUE,
     max_stack_val: VALUE,
@@ -559,7 +561,7 @@ extern "C" fn session_i2c_read_u8_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_i2c_read_module(
+fn session_i2c_read_module(
     _self_val: VALUE,
     address_val: VALUE,
     len_val: VALUE,
@@ -574,7 +576,7 @@ extern "C" fn session_i2c_read_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_i2c_transfer_module(
+fn session_i2c_transfer_module(
     _self_val: VALUE,
     address_val: VALUE,
     write_bytes_val: VALUE,
@@ -593,7 +595,7 @@ extern "C" fn session_i2c_transfer_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_raw_module(
+fn session_raw_module(
     _self_val: VALUE,
     flags_val: VALUE,
     max_stack_val: VALUE,
@@ -612,7 +614,7 @@ extern "C" fn session_raw_module(
     ruby_bridge::bytes_to_rb(&module)
 }
 
-extern "C" fn session_program_begin_wire(
+fn session_program_begin_wire(
     self_val: VALUE,
     program_id_val: VALUE,
     module_val: VALUE,
@@ -629,7 +631,7 @@ extern "C" fn session_program_begin_wire(
     })
 }
 
-extern "C" fn session_program_chunk_wire(
+fn session_program_chunk_wire(
     self_val: VALUE,
     program_id_val: VALUE,
     offset_val: VALUE,
@@ -653,7 +655,7 @@ extern "C" fn session_program_chunk_wire(
     })
 }
 
-extern "C" fn session_program_end_wire(self_val: VALUE, program_id_val: VALUE) -> VALUE {
+fn session_program_end_wire(self_val: VALUE, program_id_val: VALUE) -> VALUE {
     let program_id = rb_u16(program_id_val, "program_id");
 
     with_session_mut(self_val, |session| {
@@ -663,7 +665,7 @@ extern "C" fn session_program_end_wire(self_val: VALUE, program_id_val: VALUE) -
     })
 }
 
-extern "C" fn session_store_program_wire(
+fn session_store_program_wire(
     self_val: VALUE,
     program_id_val: VALUE,
     slot_val: VALUE,
@@ -686,7 +688,7 @@ extern "C" fn session_store_program_wire(
     })
 }
 
-extern "C" fn session_run_background_wire(
+fn session_run_background_wire(
     self_val: VALUE,
     program_id_val: VALUE,
     instruction_budget_val: VALUE,
@@ -706,7 +708,7 @@ extern "C" fn session_run_background_wire(
     })
 }
 
-extern "C" fn session_run_wire(
+fn session_run_wire(
     self_val: VALUE,
     program_id_val: VALUE,
     flags_val: VALUE,
@@ -732,7 +734,7 @@ extern "C" fn session_run_wire(
     })
 }
 
-extern "C" fn session_stop_wire(self_val: VALUE) -> VALUE {
+fn session_stop_wire(self_val: VALUE) -> VALUE {
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_stop_wire_frame(&mut session.inner, &mut wire)?;
@@ -740,7 +742,7 @@ extern "C" fn session_stop_wire(self_val: VALUE) -> VALUE {
     })
 }
 
-extern "C" fn session_blink_upload_run_frames(
+fn session_blink_upload_run_frames(
     argc: c_int,
     argv: *const VALUE,
     self_val: VALUE,
@@ -800,7 +802,7 @@ extern "C" fn session_blink_upload_run_frames(
     })
 }
 
-extern "C" fn session_decode_response(_self_val: VALUE, wire_val: VALUE) -> VALUE {
+fn session_decode_response(_self_val: VALUE, wire_val: VALUE) -> VALUE {
     let wire = ruby_bridge::bytes_from_rb(wire_val)
         .unwrap_or_else(|| ruby_bridge::raise_arg_error("wire response must be a binary String"));
     let mut raw = vec![0; wire.len().max(64)];
@@ -809,11 +811,11 @@ extern "C" fn session_decode_response(_self_val: VALUE, wire_val: VALUE) -> VALU
     decoded_response_to_rb(&decoded)
 }
 
-extern "C" fn native_known_targets(_self_val: VALUE) -> VALUE {
+fn native_known_targets(_self_val: VALUE) -> VALUE {
     language_targets_to_rb(&known_targets())
 }
 
-extern "C" fn native_detect_target(_self_val: VALUE, selector_val: VALUE) -> VALUE {
+fn native_detect_target(_self_val: VALUE, selector_val: VALUE) -> VALUE {
     let selector = ruby_bridge::str_from_rb(selector_val)
         .unwrap_or_else(|| ruby_bridge::raise_arg_error("selector must be a Ruby String"));
     match core_detect_target(&selector) {
@@ -822,7 +824,7 @@ extern "C" fn native_detect_target(_self_val: VALUE, selector_val: VALUE) -> VAL
     }
 }
 
-extern "C" fn native_bluetooth_endpoint(_self_val: VALUE, endpoint_val: VALUE) -> VALUE {
+fn native_bluetooth_endpoint(_self_val: VALUE, endpoint_val: VALUE) -> VALUE {
     let endpoint = ruby_bridge::str_from_rb(endpoint_val)
         .unwrap_or_else(|| ruby_bridge::raise_arg_error("endpoint must be a Ruby String"));
     match core_parse_bluetooth_endpoint(&endpoint) {
@@ -831,7 +833,7 @@ extern "C" fn native_bluetooth_endpoint(_self_val: VALUE, endpoint_val: VALUE) -
     }
 }
 
-extern "C" fn native_bluetooth_backend(_self_val: VALUE, endpoint_val: VALUE) -> VALUE {
+fn native_bluetooth_backend(_self_val: VALUE, endpoint_val: VALUE) -> VALUE {
     let endpoint = ruby_bridge::str_from_rb(endpoint_val)
         .unwrap_or_else(|| ruby_bridge::raise_arg_error("endpoint must be a Ruby String"));
     match core_bluetooth_backend_open_plan(&endpoint) {
@@ -840,7 +842,7 @@ extern "C" fn native_bluetooth_backend(_self_val: VALUE, endpoint_val: VALUE) ->
     }
 }
 
-extern "C" fn native_bluetooth_transact(
+fn native_bluetooth_transact(
     _self_val: VALUE,
     endpoint_val: VALUE,
     wire_val: VALUE,
@@ -855,16 +857,16 @@ extern "C" fn native_bluetooth_transact(
     ruby_bridge::bytes_to_rb(&response[..len])
 }
 
-extern "C" fn native_bluetooth_endpoint_candidates(_self_val: VALUE, devices_val: VALUE) -> VALUE {
+fn native_bluetooth_endpoint_candidates(_self_val: VALUE, devices_val: VALUE) -> VALUE {
     let devices = bluetooth_discovered_devices_from_rb(devices_val);
     bluetooth_endpoint_candidates_to_rb(&bluetooth_endpoint_candidates_from_devices(&devices))
 }
 
-extern "C" fn native_bluetooth_devices(_self_val: VALUE) -> VALUE {
+fn native_bluetooth_devices(_self_val: VALUE) -> VALUE {
     bluetooth_discovered_devices_to_rb(&core_discover_bluetooth_devices())
 }
 
-extern "C" fn native_esp_upload_options(_self_val: VALUE, selector_val: VALUE) -> VALUE {
+fn native_esp_upload_options(_self_val: VALUE, selector_val: VALUE) -> VALUE {
     let selector = ruby_bridge::str_from_rb(selector_val)
         .unwrap_or_else(|| ruby_bridge::raise_arg_error("selector must be a Ruby String"));
     match esp_upload_options_for_target(&selector) {
@@ -873,7 +875,7 @@ extern "C" fn native_esp_upload_options(_self_val: VALUE, selector_val: VALUE) -
     }
 }
 
-extern "C" fn native_pico_uf2_upload_options(_self_val: VALUE, selector_val: VALUE) -> VALUE {
+fn native_pico_uf2_upload_options(_self_val: VALUE, selector_val: VALUE) -> VALUE {
     let selector = ruby_bridge::str_from_rb(selector_val)
         .unwrap_or_else(|| ruby_bridge::raise_arg_error("selector must be a Ruby String"));
     match pico_uf2_upload_options_for_target(&selector) {
@@ -882,16 +884,16 @@ extern "C" fn native_pico_uf2_upload_options(_self_val: VALUE, selector_val: VAL
     }
 }
 
-extern "C" fn native_discover_devices(_self_val: VALUE) -> VALUE {
+fn native_discover_devices(_self_val: VALUE) -> VALUE {
     host_devices_to_rb(&core_discover_devices())
 }
 
-extern "C" fn native_classify_devices(_self_val: VALUE, paths_val: VALUE) -> VALUE {
+fn native_classify_devices(_self_val: VALUE, paths_val: VALUE) -> VALUE {
     let paths = ruby_bridge::vec_str_from_rb(paths_val);
     host_devices_to_rb(&discover_devices_from_paths(paths))
 }
 
-extern "C" fn native_pico_uf2_mounts(_self_val: VALUE, roots_val: VALUE) -> VALUE {
+fn native_pico_uf2_mounts(_self_val: VALUE, roots_val: VALUE) -> VALUE {
     if roots_val == ruby_bridge::nil_value() {
         strings_to_rb(&core_discover_pico_bootsel_mounts())
     } else {
@@ -2322,387 +2324,86 @@ fn raise_core_error(context: &str, error: LanguageCoreError) -> ! {
 
 #[no_mangle]
 pub extern "C" fn Init_board_vm_native() {
+    // The one `extern "C"` function of this file: a panic while the methods
+    // are defined raises from `require`.
+    net::run("Init_board_vm_native", || {
+        define();
+        ruby_bridge::nil_value()
+    });
+}
+
+fn define() {
     let coding_adventures = ruby_bridge::define_module("CodingAdventures");
     let board_vm = ruby_bridge::define_module_under(coding_adventures, "BoardVM");
     let native = ruby_bridge::define_module_under(board_vm, "Native");
     let session_class =
         ruby_bridge::define_class_under(native, "Session", ruby_bridge::object_class());
 
-    ruby_bridge::define_module_function_raw(
-        native,
-        "known_targets",
-        native_known_targets as *const c_void,
-        0,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "detect_target",
-        native_detect_target as *const c_void,
-        1,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "bluetooth_endpoint",
-        native_bluetooth_endpoint as *const c_void,
-        1,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "bluetooth_backend",
-        native_bluetooth_backend as *const c_void,
-        1,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "bluetooth_transact",
-        native_bluetooth_transact as *const c_void,
-        2,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "bluetooth_endpoint_candidates",
-        native_bluetooth_endpoint_candidates as *const c_void,
-        1,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "bluetooth_devices",
-        native_bluetooth_devices as *const c_void,
-        0,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "esp_upload_options",
-        native_esp_upload_options as *const c_void,
-        1,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "pico_uf2_upload_options",
-        native_pico_uf2_upload_options as *const c_void,
-        1,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "discover_devices",
-        native_discover_devices as *const c_void,
-        0,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "classify_devices",
-        native_classify_devices as *const c_void,
-        1,
-    );
-    ruby_bridge::define_module_function_raw(
-        native,
-        "pico_uf2_mounts",
-        native_pico_uf2_mounts as *const c_void,
-        1,
-    );
+    module_function!(native, "known_targets", native_known_targets, ());
+    module_function!(native, "detect_target", native_detect_target, (selector));
+    module_function!(native, "bluetooth_endpoint", native_bluetooth_endpoint, (endpoint));
+    module_function!(native, "bluetooth_backend", native_bluetooth_backend, (endpoint));
+    module_function!(native, "bluetooth_transact", native_bluetooth_transact, (endpoint, wire));
+    module_function!(native, "bluetooth_endpoint_candidates", native_bluetooth_endpoint_candidates, (devices));
+    module_function!(native, "bluetooth_devices", native_bluetooth_devices, ());
+    module_function!(native, "esp_upload_options", native_esp_upload_options, (selector));
+    module_function!(native, "pico_uf2_upload_options", native_pico_uf2_upload_options, (selector));
+    module_function!(native, "discover_devices", native_discover_devices, ());
+    module_function!(native, "classify_devices", native_classify_devices, (paths));
+    module_function!(native, "pico_uf2_mounts", native_pico_uf2_mounts, (roots));
 
     serial_link::define(native);
     sim_link::define(native);
 
-    ruby_bridge::define_alloc_func(session_class, session_alloc);
-    ruby_bridge::define_method_raw(
-        session_class,
-        "initialize",
-        session_initialize as *const c_void,
-        0,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "next_request_id",
-        session_next_request_id as *const c_void,
-        0,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "hello_wire",
-        session_hello_wire as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "caps_query_wire",
-        session_caps_query_wire as *const c_void,
-        0,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "blink_module",
-        session_blink_module as *const c_void,
-        4,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "gpio_read_module",
-        session_gpio_read_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "gpio_write_module",
-        session_gpio_write_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "gpio_open_module",
-        session_gpio_open_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "gpio_handle_read_module",
-        session_gpio_handle_read_module as *const c_void,
-        1,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "gpio_handle_write_module",
-        session_gpio_handle_write_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "gpio_handle_close_module",
-        session_gpio_handle_close_module as *const c_void,
-        1,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "time_now_module",
-        session_time_now_module as *const c_void,
-        1,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "time_sleep_ms_module",
-        session_time_sleep_ms_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "led_matrix_frame_module",
-        session_led_matrix_frame_module as *const c_void,
-        4,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "pwm_write_module",
-        session_pwm_write_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "adc_read_module",
-        session_adc_read_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "dac_write_u12_module",
-        session_dac_write_u12_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "i2c_open_module",
-        session_i2c_open_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "spi_open_module",
-        session_spi_open_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "uart_open_module",
-        session_uart_open_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "uart_write_module",
-        session_uart_write_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "uart_read_module",
-        session_uart_read_module as *const c_void,
-        1,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "can_open_module",
-        session_can_open_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "can_write_module",
-        session_can_write_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "can_read_module",
-        session_can_read_module as *const c_void,
-        1,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "rtc_now_module",
-        session_rtc_now_module as *const c_void,
-        1,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "rtc_set_module",
-        session_rtc_set_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "watchdog_configure_module",
-        session_watchdog_configure_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "watchdog_kick_module",
-        session_watchdog_kick_module as *const c_void,
-        1,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "storage_write_module",
-        session_storage_write_module as *const c_void,
-        4,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "storage_read_module",
-        session_storage_read_module as *const c_void,
-        4,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "storage_size_module",
-        session_storage_size_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "spi_transfer_module",
-        session_spi_transfer_module as *const c_void,
-        4,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "spi_write_module",
-        session_spi_write_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "spi_read_module",
-        session_spi_read_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "i2c_write_u8_module",
-        session_i2c_write_u8_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "i2c_write_module",
-        session_i2c_write_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "i2c_read_u8_module",
-        session_i2c_read_u8_module as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "i2c_read_module",
-        session_i2c_read_module as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "i2c_transfer_module",
-        session_i2c_transfer_module as *const c_void,
-        4,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "raw_module",
-        session_raw_module as *const c_void,
-        4,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "program_begin_wire",
-        session_program_begin_wire as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "program_chunk_wire",
-        session_program_chunk_wire as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "program_end_wire",
-        session_program_end_wire as *const c_void,
-        1,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "store_program_wire",
-        session_store_program_wire as *const c_void,
-        3,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "run_background_wire",
-        session_run_background_wire as *const c_void,
-        2,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "run_wire",
-        session_run_wire as *const c_void,
-        4,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "stop_wire",
-        session_stop_wire as *const c_void,
-        0,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "blink_upload_run_frames",
-        session_blink_upload_run_frames as *const c_void,
-        -1,
-    );
-    ruby_bridge::define_method_raw(
-        session_class,
-        "decode_response",
-        session_decode_response as *const c_void,
-        1,
-    );
+    allocator!(session_class, "Session", session_alloc);
+    method!(session_class, "Session", "initialize", session_initialize, ());
+    method!(session_class, "Session", "next_request_id", session_next_request_id, ());
+    method!(session_class, "Session", "hello_wire", session_hello_wire, (host_name, host_nonce));
+    method!(session_class, "Session", "caps_query_wire", session_caps_query_wire, ());
+    method!(session_class, "Session", "blink_module", session_blink_module, (pin, high_ms, low_ms, max_stack));
+    method!(session_class, "Session", "gpio_read_module", session_gpio_read_module, (pin, mode, max_stack));
+    method!(session_class, "Session", "gpio_write_module", session_gpio_write_module, (pin, value, max_stack));
+    method!(session_class, "Session", "gpio_open_module", session_gpio_open_module, (pin, mode, max_stack));
+    method!(session_class, "Session", "gpio_handle_read_module", session_gpio_handle_read_module, (max_stack));
+    method!(session_class, "Session", "gpio_handle_write_module", session_gpio_handle_write_module, (value, max_stack));
+    method!(session_class, "Session", "gpio_handle_close_module", session_gpio_handle_close_module, (max_stack));
+    method!(session_class, "Session", "time_now_module", session_time_now_module, (max_stack));
+    method!(session_class, "Session", "time_sleep_ms_module", session_time_sleep_ms_module, (duration_ms, max_stack));
+    method!(session_class, "Session", "led_matrix_frame_module", session_led_matrix_frame_module, (word0, word1, word2, max_stack));
+    method!(session_class, "Session", "pwm_write_module", session_pwm_write_module, (pin, duty, max_stack));
+    method!(session_class, "Session", "adc_read_module", session_adc_read_module, (pin, max_stack));
+    method!(session_class, "Session", "dac_write_u12_module", session_dac_write_u12_module, (pin, sample, max_stack));
+    method!(session_class, "Session", "i2c_open_module", session_i2c_open_module, (bus, max_stack));
+    method!(session_class, "Session", "spi_open_module", session_spi_open_module, (bus, max_stack));
+    method!(session_class, "Session", "uart_open_module", session_uart_open_module, (bus, max_stack));
+    method!(session_class, "Session", "uart_write_module", session_uart_write_module, (byte, max_stack));
+    method!(session_class, "Session", "uart_read_module", session_uart_read_module, (max_stack));
+    method!(session_class, "Session", "can_open_module", session_can_open_module, (bus, max_stack));
+    method!(session_class, "Session", "can_write_module", session_can_write_module, (byte, max_stack));
+    method!(session_class, "Session", "can_read_module", session_can_read_module, (max_stack));
+    method!(session_class, "Session", "rtc_now_module", session_rtc_now_module, (max_stack));
+    method!(session_class, "Session", "rtc_set_module", session_rtc_set_module, (epoch_seconds, max_stack));
+    method!(session_class, "Session", "watchdog_configure_module", session_watchdog_configure_module, (timeout_ms, max_stack));
+    method!(session_class, "Session", "watchdog_kick_module", session_watchdog_kick_module, (max_stack));
+    method!(session_class, "Session", "storage_write_module", session_storage_write_module, (region, offset, bytes, max_stack));
+    method!(session_class, "Session", "storage_read_module", session_storage_read_module, (region, offset, len, max_stack));
+    method!(session_class, "Session", "storage_size_module", session_storage_size_module, (region, max_stack));
+    method!(session_class, "Session", "spi_transfer_module", session_spi_transfer_module, (cs_pin, write_bytes, read_len, max_stack));
+    method!(session_class, "Session", "spi_write_module", session_spi_write_module, (cs_pin, bytes, max_stack));
+    method!(session_class, "Session", "spi_read_module", session_spi_read_module, (cs_pin, len, max_stack));
+    method!(session_class, "Session", "i2c_write_u8_module", session_i2c_write_u8_module, (address, byte, max_stack));
+    method!(session_class, "Session", "i2c_write_module", session_i2c_write_module, (address, bytes, max_stack));
+    method!(session_class, "Session", "i2c_read_u8_module", session_i2c_read_u8_module, (address, max_stack));
+    method!(session_class, "Session", "i2c_read_module", session_i2c_read_module, (address, len, max_stack));
+    method!(session_class, "Session", "i2c_transfer_module", session_i2c_transfer_module, (address, write_bytes, read_len, max_stack));
+    method!(session_class, "Session", "raw_module", session_raw_module, (flags, max_stack, code, const_pool));
+    method!(session_class, "Session", "program_begin_wire", session_program_begin_wire, (program_id, module));
+    method!(session_class, "Session", "program_chunk_wire", session_program_chunk_wire, (program_id, offset, chunk));
+    method!(session_class, "Session", "program_end_wire", session_program_end_wire, (program_id));
+    method!(session_class, "Session", "store_program_wire", session_store_program_wire, (program_id, slot, boot_policy));
+    method!(session_class, "Session", "run_background_wire", session_run_background_wire, (program_id, instruction_budget));
+    method!(session_class, "Session", "run_wire", session_run_wire, (program_id, flags, instruction_budget, time_budget_ms));
+    method!(session_class, "Session", "stop_wire", session_stop_wire, ());
+    variadic_method!(session_class, "Session", "blink_upload_run_frames", session_blink_upload_run_frames);
+    method!(session_class, "Session", "decode_response", session_decode_response, (wire));
 }
