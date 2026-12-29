@@ -332,7 +332,12 @@ Inference only adds edges. An inferred crate needs no sibling reference under
 BUILD Validation: cargo compiles it from source. Not inferred, so still to be
 declared: cargo run by a script that BUILD calls. Residual: a package whose
 only Rust input is a crate that is no package and has no path dependency on a
-package gets no Rust edge (none exists today).
+package gets no Rust edge (none exists today). Cargo under another name is
+refused only when it reads as one: a variable or `cross`, directly followed by
+a cargo subcommand, with `-p`, `--package` or `--manifest-path`. Any other
+wrapper (a script, an alias, `cargo-zigbuild` run directly), or a variable
+building the current directory with no such flag (other than `$CARGO`), is not
+seen.
 
 **A declared name must exist.** In the default plan, a
 `# build-tool: deps=` name that matches no discovered package, in any BUILD

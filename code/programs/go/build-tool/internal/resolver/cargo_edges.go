@@ -684,6 +684,10 @@ func (s *cargoScan) simpleCommand(dir *string, pkgDir, command string) error {
 			break
 		}
 	}
+	if at < 0 && hiddenCargo(words) {
+		s.refuse("a cargo build with no word recognised as cargo in `" + shown + "`")
+		return nil
+	}
 	if at < 0 || at == len(words)-1 { // `command -v cargo`
 		return nil
 	}
@@ -776,6 +780,45 @@ var (
 	// is not taken for a build.
 	cargoArgument = regexp.MustCompile(`^(?:\+.*|--?[A-Za-z].*|build|b|test|t|run|r|check|c|clippy|rustc|install|bench|doc|fmt|llvm-cov|tarpaulin|nextest)$`)
 )
+
+var (
+	// standIn is a program word that may well be cargo: any variable, or
+	// `cross`, which takes cargo's arguments.
+	standIn = regexp.MustCompile(`^(?:\$\{?\w+.*|%\w+%|(?:.*/)?cross(?:\.exe)?)$`)
+	// cargoSubcommand is wider than cargoArgument: it is only read next to a
+	// crate flag.
+	cargoSubcommand = regexp.MustCompile(`^(?:build|b|test|t|run|r|check|c|clippy|rustc|bench|doc|d|fmt|fix|tree|install|metadata|package|publish|zigbuild|xwin|ndk|miri|nextest|llvm-cov|tarpaulin)$`)
+)
+
+// hiddenCargo reports whether a command with no word recognised as cargo still
+// reads like one that builds a named crate: a stand-in, directly followed by a
+// cargo subcommand (after any `+toolchain`), with `-p`, `--package` or
+// `--manifest-path` later. Requiring all three leaves `go test -p 4`,
+// `$SUDO mkdir -p build` and `cp -p $SRC build` alone.
+func hiddenCargo(words []string) bool {
+	for i, word := range words {
+		if !standIn.MatchString(word) {
+			continue
+		}
+		next := i + 1
+		for next < len(words) && strings.HasPrefix(words[next], "+") {
+			next++
+		}
+		if next >= len(words) || !cargoSubcommand.MatchString(words[next]) {
+			continue
+		}
+		for _, flag := range words[next+1:] {
+			if flag == "--" {
+				break
+			}
+			name, _, _ := strings.Cut(flag, "=")
+			if name == "--manifest-path" || name == "--package" || strings.HasPrefix(name, "-p") {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // workingDirectorySpellings are the ways a BUILD line names the directory it
 // runs in.

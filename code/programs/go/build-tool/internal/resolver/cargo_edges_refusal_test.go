@@ -128,6 +128,37 @@ func TestCargoSpellingsThatCannotBeReadAreRefused(t *testing.T) {
 	expectDeps(t, f.infer(f.lua("cd $REPO_ROOT/code/packages/rust && cargo rustc -p alpha -- -C opt-level=3 --path x")), "rust/alpha")
 }
 
+// A program that may be cargo, building a named crate, is refused: these gave
+// no edge and no word of it.
+func TestCargoUnderAnotherNameIsRefused(t *testing.T) {
+	for _, command := range []string{
+		"$CARGO_BIN build -p alpha",
+		`"$MY_CARGO" build -p alpha`,
+		"${RUST_TOOL} build -p alpha",
+		"$CARGO zigbuild -p alpha",
+		"cross build -p alpha",
+		"%BUILDER% +nightly test --manifest-path=../../rust/Cargo.toml",
+	} {
+		t.Run(command, func(t *testing.T) {
+			f := newEdgeFixture(t)
+			f.refused(f.lua(command), "no word recognised as cargo")
+		})
+	}
+	// Controls.
+	f := newEdgeFixture(t)
+	for _, command := range []string{
+		"go test -p 4 ./...",
+		"$SUDO mkdir -p build",
+		"cp -p $SRC build",
+		"$PYTHON test.py -p x",
+		"cross --version",
+		"$TOOL build",
+		"$TOOL run -- -p alpha",
+	} {
+		expectDeps(t, f.infer(f.lua(command)))
+	}
+}
+
 func TestLinkedOrOversizedBuildFilesAreRefused(t *testing.T) {
 	for name, prepare := range map[string]func(t *testing.T, front string){
 		"linked": func(t *testing.T, front string) {
