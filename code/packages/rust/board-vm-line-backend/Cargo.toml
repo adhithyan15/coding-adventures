@@ -1,0 +1,15 @@
+[package]
+name = "board-vm-line-backend"
+version = "0.1.0"
+edition = "2021"
+description = "One Board VM backend for boards that can be described as pins, buses and channels"
+
+[dependencies]
+board-vm-runtime = { path = "../board-vm-runtime" }
+
+[features]
+# Recording lines for host tests. Never enabled by an image.
+fakes = []
+
+[lib]
+path = "src/lib.rs"

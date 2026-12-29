@@ -1211,6 +1211,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-line-backend"
+version = "0.1.0"
+dependencies = [
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-loopback"
 version = "0.1.0"
 dependencies = [
