@@ -104,6 +104,11 @@ The native glue (the Rust under `ext/`) has no coverage figure: it only runs
 inside Ruby, where the coverage tools here do not see it. Every entry point is
 exercised by the `sim://` tests.
 
+`session.reset_vm` releases everything a program kept open.  If the board could not
+release something it raises, naming what is left; the VM is reset all the same.
+A scenario can make a pin refuse to close with
+`fault gpio <pin> release_fails [count=N|forever]`.
+
 ## A board on a serial port
 
 ```ruby

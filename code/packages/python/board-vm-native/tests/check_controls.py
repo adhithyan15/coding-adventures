@@ -25,6 +25,7 @@ SUITES = (
     "test_serial_and_program.py",
     "test_sim.py",
     "test_refusals.py",
+    "test_reset_vm.py",
 )
 MAIN = '\nif __name__ == "__main__":'
 BROKEN = """

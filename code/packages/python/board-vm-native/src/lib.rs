@@ -18,7 +18,7 @@ use board_vm_language_core::{
     build_gpio_handle_read_module, build_gpio_handle_write_module, build_gpio_open_module,
     build_gpio_read_module, build_gpio_write_module, build_hello_wire_frame,
     build_program_begin_wire_frame, build_program_chunk_wire_frame, build_program_end_wire_frame,
-    build_raw_module, build_run_background_wire_frame, build_run_wire_frame, build_stop_wire_frame,
+    build_raw_module, build_reset_vm_wire_frame, build_run_background_wire_frame, build_run_wire_frame, build_stop_wire_frame,
     build_store_program_wire_frame, build_time_now_module, build_time_sleep_ms_module,
     capability_board_metadata, capability_bytecode_callable, capability_flag_names,
     capability_protocol_feature, connection_transport_name, decode_wire_response,
@@ -443,6 +443,19 @@ unsafe extern "C" fn py_stop_wire(_module: PyObjectPtr, args: PyObjectPtr) -> Py
     with_session(next_request_id, |session| {
         let mut wire = [0u8; 64];
         let written = build_stop_wire_frame(session, &mut wire)?;
+        Ok(wire_result(&wire, written, session))
+    })
+}
+
+unsafe extern "C" fn py_reset_vm_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+    let next_request_id = match parse_arg_u16(args, 0, "next_request_id") {
+        Some(value) => value,
+        None => return ptr::null_mut(),
+    };
+
+    with_session(next_request_id, |session| {
+        let mut wire = [0u8; 64];
+        let written = build_reset_vm_wire_frame(session, &mut wire)?;
         Ok(wire_result(&wire, written, session))
     })
 }
@@ -1883,6 +1896,12 @@ pub unsafe extern "C" fn PyInit_board_vm_native() -> PyObjectPtr {
             ml_meth: Some(py_stop_wire),
             ml_flags: METH_VARARGS,
             ml_doc: b"Build a Board VM STOP wire frame in Rust.\0".as_ptr() as *const c_char,
+        },
+        PyMethodDef {
+            ml_name: b"reset_vm_wire\0".as_ptr() as *const c_char,
+            ml_meth: Some(py_reset_vm_wire),
+            ml_flags: METH_VARARGS,
+            ml_doc: b"Build a Board VM RESET_VM wire frame in Rust.\0".as_ptr() as *const c_char,
         },
         PyMethodDef {
             ml_name: b"decode_response\0".as_ptr() as *const c_char,

@@ -82,6 +82,7 @@ _REPLY_TYPES = {
     "run": "run_report",
     "stop": "run_report",
     "store_program": "store_program",
+    "reset_vm": "reset_vm",
 }
 # A board that cannot read a request's id answers its error with this one.
 _UNDECODABLE_REQUEST_ID = 0
@@ -1165,6 +1166,15 @@ class Session:
     def stop(self) -> ProtocolResult:
         frame = self._call_native(_native.stop_wire)
         return self._dispatch("stop", frame)
+
+    def reset_vm(self) -> ProtocolResult:
+        """``RESET_VM``: release every runtime resource on the board.
+
+        Raises :class:`BoardError` when the board could not release something.
+        The VM is reset all the same, and the message says what was left.
+        """
+        frame = self._call_native(_native.reset_vm_wire)
+        return self._dispatch("reset_vm", frame)
 
     def blink(
         self,

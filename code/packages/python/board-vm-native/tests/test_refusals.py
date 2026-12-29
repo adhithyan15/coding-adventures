@@ -32,6 +32,7 @@ COMMAND_OF = {
     0x07: "program_end",
     0x08: "run",
     0x0A: "stop",
+    0x0B: "reset_vm",
     0x0C: "store_program",
 }
 FIRST = {"handshake": True, "query_caps": True}
@@ -56,6 +57,7 @@ CALLS = [
     ("store_program", lambda s: s.store_program()),
     ("run", lambda s: s.run()),
     ("stop", lambda s: s.stop()),
+    ("reset_vm", lambda s: s.reset_vm()),
     ("blink", lambda s: s.blink(**FIRST)),
     ("gpio_read", lambda s: s.gpio_read(pin=13, **FIRST)),
     ("gpio_write", lambda s: s.gpio_write(pin=13, value=True, **FIRST)),

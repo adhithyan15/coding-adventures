@@ -1,0 +1,7 @@
+# bvm-reset-vm-v1
+# RESET_VM with D13 open and kept, on sim://. `|` in a scenario is a newline.
+# closed: whether D13 was released during the reset. reply: ok, or the board error.
+id	scenario	closed	reply
+RELEASED	board esp32	yes	ok
+CLOSE_FAILS_ONCE	board esp32|fault gpio 13 release_fails	yes	ok
+CLOSE_FAILS_TWICE	board esp32|fault gpio 13 release_fails count=2	no	reset; pins may still be driven

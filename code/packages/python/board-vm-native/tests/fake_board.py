@@ -25,7 +25,7 @@ import struct
 
 HELLO, HELLO_ACK, CAPS_QUERY, CAPS_REPORT = 0x01, 0x02, 0x03, 0x04
 PROGRAM_BEGIN, PROGRAM_CHUNK, PROGRAM_END = 0x05, 0x06, 0x07
-RUN, RUN_REPORT, STOP, STORE_PROGRAM = 0x08, 0x09, 0x0A, 0x0C
+RUN, RUN_REPORT, STOP, RESET_VM, STORE_PROGRAM = 0x08, 0x09, 0x0A, 0x0B, 0x0C
 ERROR, PING, PONG = 0x13, 0x14, 0x15
 IS_RESPONSE, IS_ERROR_RESPONSE = 0x02, 0x04
 FAULTED, HALTED = 4, 0
@@ -137,6 +137,8 @@ def reply(kind: int, request_id: int, payload: bytes) -> bytes:
         return run_report(request_id)
     if kind == STORE_PROGRAM:
         return frame(STORE_PROGRAM, request_id, b"")
+    if kind == RESET_VM:
+        return frame(RESET_VM, request_id, b"")
     if kind == PING:
         return frame(PONG, request_id, b"")
     return error(request_id, 1, "unsupported message")
