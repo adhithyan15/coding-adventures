@@ -522,6 +522,16 @@ def _installed_paths(binding):
         _installed_path(binding[key])
 
 
+def _installed_inputs(binding):
+    inputs = binding["input_files"]
+    _need(type(inputs) is list and len(inputs) == 3, "installed input bindings")
+    for row, name in zip(inputs, ("dataset.jsonl", "graph.json", "run-config.json"), strict=True):
+        _record(row, ("name", "path"))
+        _need(row["name"] == name, "installed input binding name/order")
+        _installed_path(row["path"])
+    return inputs
+
+
 def _installed_refs(binding):
     for key in ("artifact_manifest_sha256", "qualification_sha256"):
         _hash(binding[key])
@@ -535,12 +545,7 @@ def _installed_commands(plan, context):
     _need((plan["tool"]["version"], plan["tool"]["abi"], plan["tool"]["platform"]) == ("3.13.17", "cpython-313", "linux"), "installed runtime profile")
     _installed_paths(binding)
     _installed_refs(binding)
-    inputs = binding["input_files"]
-    _need(type(inputs) is list and len(inputs) == 3, "installed input bindings")
-    for row, name in zip(inputs, ("dataset.jsonl", "graph.json", "run-config.json"), strict=True):
-        _record(row, ("name", "path"))
-        _need(row["name"] == name, "installed input binding name/order")
-        _installed_path(row["path"])
+    inputs = _installed_inputs(binding)
     paths = {r["name"]: r["path"] for r in inputs}
     flags = ["--dataset-file", paths["dataset.jsonl"], "--config-file", paths["run-config.json"], "--graph-file", paths["graph.json"]]
     rows = plan["commands"]

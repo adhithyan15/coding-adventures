@@ -38,6 +38,7 @@ from scalar_affine_vm_experiment.producer_qualification import (
     INSTRUMENT_PATH,
     TEST_PATH,
     TESTS,
+    _installed_inputs,
     _installed_paths,
     _installed_refs,
     _parse_installed_provider_context,
@@ -1701,6 +1702,7 @@ def installed_controller(
         _bind_selected_source_rows(ROOT, handoff_git_pair[1], source_roles, handoff_git_metadata_observer, source_reader)
         _installed_paths(installed)
         _installed_refs(installed)
+        _installed_inputs(installed)
         captured = []
         def capture(raw):
             assert raw == compact_bytes(plan), "independently selected installed plan changed"
