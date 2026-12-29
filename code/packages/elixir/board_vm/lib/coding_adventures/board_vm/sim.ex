@@ -1,17 +1,16 @@
 defmodule CodingAdventures.BoardVm.Sim do
   @moduledoc """
-  A virtual Board VM board: the firmware's own Rust code, with recorded pins.
+  A virtual Board VM board: the firmware's own Rust code over fake hardware.
 
-  There is one Board VM, and it is written in Rust. A virtual board is that
-  VM, not a model of it: `new/1` creates, inside the native extension, the
-  same `BoardVmDevice` dispatcher, `DeviceStreamEndpoint` stream reader and
-  `board-vm-runtime` interpreter that an ESP32 runs. Only the bottom layer
-  differs: a HAL that records what a program did to the pins instead of
-  doing it.
+  There is one Board VM, and it is written in Rust. There is one virtual
+  board too, the Rust crate `board-vm-virtual`, and this module is how the
+  BEAM holds one: the firmware's `BoardVmDevice` dispatcher, stream endpoint,
+  `board-vm-runtime` interpreter and HAL adapter, with fake peripherals
+  where the registers were.
 
-      host bytes ──▶ DeviceStreamEndpoint ──▶ BoardVmDevice ──▶ Runtime ──▶ SimHal
-                     (COBS, framing)          (admission,       (BVM1)      (records
-                                               upload, RUN)                  events)
+      host bytes ──▶ DeviceStreamEndpoint ──▶ BoardVmDevice ──▶ Runtime ──▶ HAL adapter
+                     (COBS, framing)          (admission,       (BVM1)          │
+                                               upload, RUN)                 fake peripherals
 
   The board is a resource owned by the BEAM: it lives as long as something
   holds the `%Sim{}`, and every call into it is serialized by a lock in
@@ -21,6 +20,28 @@ defmodule CodingAdventures.BoardVm.Sim do
       {:ok, out} = Sim.exchange(sim, request_wire)
       out.reply   #=> the board's reply bytes
       out.events  #=> what the program did, e.g. [{:gpio_open, 2, :output}, …]
+
+  ## Which board
+
+  `:profile` picks one, or `:scenario` describes one, wiring and faults
+  included (the format `board-vm-virtual` documents):
+
+      Sim.new(scenario: "board uno-r4-wifi\\ni2c 0 0x76 bme280\\nfault i2c 0 0x76 stuck")
+
+  | Profile | What it is |
+  | --- | --- |
+  | `:esp32` (the default) | **unqualified**: the ESP32 HAL adapter over fakes, GPIO and time only |
+  | `:uno_r4_wifi` | mirrors the Uno R4 WiFi firmware, its limits included |
+  | `:pico`, `:pico_w` | unqualified, as `:esp32` |
+
+  Nothing run on an unqualified profile is evidence about a board. The
+  default is `:esp32` only until the Uno firmware can answer `CAPS_QUERY`,
+  which `CodingAdventures.BoardVm.Board` sends (BVM26, "As built (F2d)").
+
+  A virtual board is not kinder than a real one where the two can be told
+  apart here: a module too big for one reply buffer fails, an input nothing
+  drives and nothing pulls reads as noise, and a stuck I²C bus
+  [hangs](`hung?/1`) the board until `restart/1`.
 
   ## Limits
 
@@ -33,14 +54,14 @@ defmodule CodingAdventures.BoardVm.Sim do
   * each call records at most `:max_events` events (default 100,000) and
     counts the rest in `events_dropped`;
   * one call serves at most 32 frames and holds at most 1 MiB of unread
-    input; further frames wait for the next call (`pending` bytes).
-
-  Program bytes (4,096), stack depth (32) and open handles (8) are fixed
-  when the native extension is compiled: they are type parameters of the
-  Rust device. The board advertises GPIO and time, the `blink_mvp` set.
+    input; further frames wait for the next call (`pending` bytes);
+  * a scenario is at most 16 KiB.
   """
 
   alias CodingAdventures.BoardVm.{Native, Session}
+
+  # `board-vm-virtual`'s MAX_SCENARIO_BYTES; the NIF refuses more too.
+  @max_scenario_bytes 16 * 1024
 
   @enforce_keys [:ref]
   defstruct [:ref]
@@ -58,21 +79,69 @@ defmodule CodingAdventures.BoardVm.Sim do
   @doc """
   A fresh virtual board.
 
-  Options (keyword list or map): `:max_instruction_budget` (0..100,000,000),
-  `:max_events` (0..1,000,000) and `:board_nonce` (`u32`, the nonce its
-  `HELLO_ACK` reports). Unknown keys raise, so a typo is not ignored.
+  Options (keyword list or map): `:profile` (`:esp32`, the default,
+  `:uno_r4_wifi`, `:pico` or `:pico_w`) or `:scenario` (text, at most 16
+  KiB), not both; `:max_instruction_budget` (0..100,000,000), `:max_events`
+  (0..1,000,000) and `:board_nonce` (`u32`, the nonce its `HELLO_ACK`
+  reports). An unknown key, profile or scenario statement raises
+  `ArgumentError`, so a typo is not ignored.
   """
   @spec new(keyword() | map()) :: t()
   def new(opts \\ []) do
     opts = Map.new(opts)
 
-    case Map.keys(opts) -- [:max_instruction_budget, :max_events, :board_nonce] do
+    case Map.keys(opts) --
+           [:profile, :scenario, :max_instruction_budget, :max_events, :board_nonce] do
       [] -> :ok
       unknown -> raise ArgumentError, "unknown Sim options: #{inspect(unknown)}"
     end
 
-    case Native.sim_new(opts) do
-      {:ok, ref} -> %__MODULE__{ref: ref}
+    case Native.sim_new(board_options(opts)) do
+      {:ok, ref} ->
+        %__MODULE__{ref: ref}
+
+      {:error, {:scenario, line, reason}} ->
+        raise ArgumentError, "scenario line #{line}: #{reason}"
+
+      {:error, :scenario_not_utf8} ->
+        raise ArgumentError, "a scenario is UTF-8 text"
+
+      {:error, :unknown_profile} ->
+        raise ArgumentError, "unknown Sim profile: #{inspect(opts[:profile])}"
+    end
+  end
+
+  # The names are Rust's (`uno-r4-wifi`), spelled as atoms here.
+  defp board_options(%{scenario: _, profile: _}),
+    do: raise(ArgumentError, "give a Sim :profile or a :scenario, not both")
+
+  defp board_options(%{scenario: text} = opts)
+       when is_binary(text) and byte_size(text) <= @max_scenario_bytes,
+       do: opts
+
+  defp board_options(%{scenario: text}) when is_binary(text),
+    do:
+      raise(
+        ArgumentError,
+        "scenario is #{byte_size(text)} bytes; at most #{@max_scenario_bytes}"
+      )
+
+  defp board_options(%{scenario: other}),
+    do: raise(ArgumentError, "a scenario is a string, got #{inspect(other, limit: 5)}")
+
+  defp board_options(opts) do
+    case Map.get(opts, :profile, :esp32) do
+      profile when is_atom(profile) ->
+        name = profile |> Atom.to_string() |> String.replace("_", "-")
+
+        # No profile's name is long; a longer one is unknown without asking.
+        if byte_size(name) > 32,
+          do: raise(ArgumentError, "unknown Sim profile: #{inspect(profile)}")
+
+        Map.put(opts, :profile, name)
+
+      other ->
+        raise ArgumentError, "a Sim profile is an atom, got #{inspect(other, limit: 5)}"
     end
   end
 
@@ -104,9 +173,31 @@ defmodule CodingAdventures.BoardVm.Sim do
   @spec poll(t(), non_neg_integer()) :: {:ok, map()} | {:error, term()}
   def poll(%__MODULE__{ref: ref}, budget), do: Native.sim_poll(ref, budget)
 
-  @doc "Set the level `gpio_read` reports for `pin` (default low)."
-  @spec set_input(t(), non_neg_integer(), boolean()) :: :ok | {:error, :too_many_inputs}
+  @doc """
+  Hold `pin` at a level. A pin nobody holds reads as its pull says, and as
+  noise with no pull. `{:error, :no_such_pin}` for a pin the fake hardware
+  does not have.
+  """
+  @spec set_input(t(), non_neg_integer(), boolean()) ::
+          :ok | {:error, :no_such_pin | :pin_refused}
   def set_input(%__MODULE__{ref: ref}, pin, high), do: Native.sim_set_input(ref, pin, high)
+
+  @doc """
+  Has the board hung? A transaction on a stuck I²C bus never returns on the
+  Uno R4 WiFi, so from then on the board takes bytes and says nothing, and
+  its outputs stay as they were.
+  """
+  @spec hung?(t()) :: boolean() | {:error, :sim_poisoned}
+  def hung?(%__MODULE__{ref: ref}) do
+    with {:ok, hung} <- Native.sim_hung(ref), do: hung
+  end
+
+  @doc """
+  Press the reset button: outputs released, the program lost, the board's
+  clock from zero, unread bytes gone. A bus still stuck hangs it again.
+  """
+  @spec restart(t()) :: :ok | {:error, :sim_poisoned}
+  def restart(%__MODULE__{ref: ref}), do: Native.sim_restart(ref)
 
   @modes %{input: 0, output: 1, input_pullup: 2, input_pulldown: 3}
 

@@ -14,7 +14,7 @@ defmodule CodingAdventures.BoardVm.ReadmeTest do
       |> Regex.scan(File.read!(@readme), capture: :all_but_first)
       |> List.flatten()
 
-    assert length(blocks) == 2
+    assert length(blocks) == 3
 
     for block <- blocks do
       Code.compile_string(block, "README.md")

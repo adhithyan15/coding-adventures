@@ -32,6 +32,9 @@ board-vm-language-core = { path = "../../../../rust/board-vm-language-core" }
 board-vm-protocol = { path = "../../../../rust/board-vm-protocol" }
 board-vm-runtime = { path = "../../../../rust/board-vm-runtime" }
 board-vm-serial = { path = "../../../../rust/board-vm-serial" }
+board-vm-virtual = { path = "../../../../rust/board-vm-virtual" }
+# Named only for the error `VirtualBoard::set_input` returns.
+board-vm-fake-peripherals = { path = "../../../../rust/board-vm-fake-peripherals" }
 # The one crates.io dependency named directly, only for its error kinds; the
 # port itself is opened through board-vm-serial.
 serialport = { version = "4", default-features = false }

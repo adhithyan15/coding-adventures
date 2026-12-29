@@ -510,14 +510,14 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       board = board(link)
       before = length(Link.requests(link))
 
-      # The virtual board advertises 4,096 program bytes. Sending it would
+      # The virtual board advertises 8,192 program bytes. Sending it would
       # get PAYLOAD_TOO_LARGE mid-upload, which is fatal; refusing it here
       # keeps the board (and, retried, its supervisor) alive.
       for call <- [
-            &Board.upload(&1, 1, big_module(5_000)),
-            &Board.load_and_run(&1, big_module(5_000))
+            &Board.upload(&1, 1, big_module(9_000)),
+            &Board.load_and_run(&1, big_module(9_000))
           ] do
-        assert call.(board) == {:error, {:invalid_program, {:too_large, 5_012, 4_096}}}
+        assert call.(board) == {:error, {:invalid_program, {:too_large, 9_012, 8_192}}}
       end
 
       assert length(Link.requests(link)) == before

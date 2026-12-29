@@ -485,7 +485,9 @@ defmodule CodingAdventures.BoardVm.DslTest do
                {:gpio_read, 4, true},
                {:gpio_write, 2, true},
                {:sleep_ms, 5},
-               {:gpio_close, 2}
+               {:gpio_close, 2},
+               # The run ended with pin 4 open: the board releases it (BVM22).
+               {:gpio_close, 4}
              ]
 
       assert_raise ArgumentError, ~r/not a BVM1 module the board would load/, fn ->

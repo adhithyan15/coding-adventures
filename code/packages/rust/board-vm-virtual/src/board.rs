@@ -272,7 +272,10 @@ impl Profile {
     /// | `uno-r4-wifi` | the **SerialUSB server**, which runs one slice whenever no frame is waiting. It is the server whose capabilities the profile has (PWM, ADC, I²C); the Serial1 UART server has the LED backend only and never polls | yes |
     /// | `esp32`, `pico`, `pico-w` | none: unqualified. Their firmware helpers serve a frame and do not poll yet (issue #24182) | yes |
     ///
-    /// The last row is a kindness no board gives today.
+    /// The last row is a kindness no board gives today. So every profile
+    /// answers `true` and the caller's other branch is not reached yet: BVM28
+    /// E6 gives `esp32` a real server, and its arm here then says what that
+    /// server does.
     pub fn advances_background_runs(self) -> bool {
         match self {
             Profile::UnoR4Wifi | Profile::Esp32 | Profile::Pico | Profile::PicoW => true,

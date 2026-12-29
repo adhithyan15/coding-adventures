@@ -1,4 +1,4 @@
-# build-tool: deps=elixir/test_bootstrap,rust/erl-nif-bridge,rust/board-vm-asm,rust/board-vm-client,rust/board-vm-device,rust/board-vm-host,rust/board-vm-ir,rust/board-vm-language-core,rust/board-vm-protocol,rust/board-vm-runtime,rust/board-vm-serial,rust/board-vm-stream
+# build-tool: deps=elixir/test_bootstrap,rust/board-vm-arduino,rust/board-vm-asm,rust/board-vm-bluetooth,rust/board-vm-client,rust/board-vm-device,rust/board-vm-esp-rom,rust/board-vm-esp32,rust/board-vm-fake-peripherals,rust/board-vm-host,rust/board-vm-ir,rust/board-vm-language-core,rust/board-vm-pico,rust/board-vm-protocol,rust/board-vm-runtime,rust/board-vm-serial,rust/board-vm-stream,rust/board-vm-targets,rust/board-vm-uno-r4,rust/board-vm-virtual,rust/erl-nif-bridge,rust/md5,rust/objc-bridge
 #
 # Build the Board VM native extension (the shared Rust core, bound through
 # erl-nif-bridge), copy it into priv/, then format-check and test with

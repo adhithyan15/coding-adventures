@@ -1515,6 +1515,26 @@ same number (passed through, or asserted equal). And if BT recovers by
 resetting the board rather than failing the call, the constant needs a second
 shape: a program sees those two differently.
 
+**As built (F2d).** The Elixir NIF holds `board-vm-virtual`; its own recording
+HAL is gone.
+
+- `Sim.new` takes `:profile` or `:scenario`, using the crate's `Profile` and
+  `VirtualBoard::from_scenario`; there is no second list of names and no
+  second parser. `Sim.hung?/1` and `Sim.restart/1` expose the stuck-bus hang
+  and the reset button.
+- A background run advances only on `Sim.poll/2`, unlike `sim://`, which gives
+  it slices on its own: the BEAM host owns the clock of a board it holds.
+- **Known divergence from `sim://` (#24258).** `Transport.Fake` does not tick
+  either, although it stands where `sim://` does: a `Board` process over it
+  sees a background run frozen between requests, which neither `sim://` nor a
+  real board does. Host code tested only on `Transport.Fake` can assume
+  something false about a board.
+- Changed meanings in the Elixir tests: a floating input reads as noise; a
+  run that ends releases open pins; the board is the ESP32's in name and size.
+- **The 249-byte row** is about one upload chunk: its echo does not fit the
+  256-byte reply. A longer module sent in chunks that fit is accepted up to
+  the profile's program size, as the Elixir SDK sends it.
+
 ### One timebase
 
 The virtual board takes the same injected clock as the host scheduler: a host
@@ -1695,7 +1715,9 @@ virtual board.
   server whose capabilities the profile has; the Serial1 UART server never
   polls and has no profile. `esp32`, `pico` and `pico-w` have no server to
   stand for and advance too, although their firmware helpers do not poll yet
-  (#24182): on this point they are kinder than any board today.
+  (#24182): on this point they are kinder than any board today. **BVM28 E6**
+  gives the ESP32 a real server; the `esp32` profile then mirrors that server,
+  and `advances_background_runs` follows it.
 - **BVM28 E1** (`claude/bvm-esp32-backend`) adds three associated slot types
   to `Esp32Backend`. The virtual `Backend` implements that trait, so whichever
   of the two branches merges second must add them.
