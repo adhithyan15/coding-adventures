@@ -1,0 +1,167 @@
+{
+  "cases": [
+    {
+      "link": [
+        {
+          "upload": "42564d31010002000612021202400100"
+        },
+        {
+          "run": "release",
+          "value": "unit"
+        },
+        {
+          "upload": "42564d31010002000912021202400140035000"
+        },
+        {
+          "run": "release",
+          "value": {
+            "bool": true
+          }
+        },
+        {
+          "run": "release",
+          "value": {
+            "bool": false
+          }
+        },
+        {
+          "run": "release",
+          "value": {
+            "bool": true
+          }
+        }
+      ],
+      "name": "button, pull up, active low",
+      "saw": [
+        "open",
+        "pressed=0 raw=01",
+        "pressed=1 raw=00",
+        "pressed=0 raw=01"
+      ]
+    },
+    {
+      "link": [
+        {
+          "upload": "42564d310100020009120d1201400110400200"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "upload": "42564d310100020009120d1201400111400200"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "upload": "42564d310100020009120d1201400110400200"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "run": "release",
+          "value": "unit"
+        }
+      ],
+      "name": "led on gpio, active high",
+      "saw": [
+        "off",
+        "set true",
+        "set true",
+        "set false",
+        "closed"
+      ]
+    },
+    {
+      "link": [
+        {
+          "upload": "42564d310100020009120d1201400111400200"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "upload": "42564d310100020009120d1201400110400200"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "upload": "42564d310100020009120d1201400111400200"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "run": "release",
+          "value": "unit"
+        }
+      ],
+      "name": "led on gpio, active low",
+      "saw": [
+        "off",
+        "set true",
+        "set true",
+        "set false",
+        "closed"
+      ]
+    },
+    {
+      "link": [
+        {
+          "upload": "42564d310100020007120313ffff402000"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "upload": "42564d3101000200071203130080402000"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "upload": "42564d310100020007120313ffff402000"
+        },
+        {
+          "run": "keep",
+          "value": "unit"
+        },
+        {
+          "run": "release",
+          "value": "unit"
+        }
+      ],
+      "name": "led on pwm at 500, active low",
+      "saw": [
+        "off",
+        "set true",
+        "set true",
+        "set false",
+        "closed"
+      ]
+    }
+  ],
+  "version": 1
+}

@@ -240,7 +240,8 @@ pub struct DeviceError {
     pub part: Option<&'static str>,
     pub bus: Option<u8>,
     pub address: Option<u8>,
-    /// `open`, `read` or `transact`.
+    pub pin: Option<u8>,
+    /// `open`, `read`, `set`, `close`, `state` or `transact`.
     pub operation: Option<&'static str>,
     /// The failing step of the transaction, in words.
     pub step: Option<String>,
@@ -261,6 +262,7 @@ impl DeviceError {
             part: None,
             bus: None,
             address: None,
+            pin: None,
             operation: None,
             step: None,
             board_code: None,

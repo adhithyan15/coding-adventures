@@ -235,7 +235,7 @@
       "options": [{"name": "active", "type": "enum", "required": true, "range": {"values": ["high", "low"]}}],
       "channels": [{"name": "pressed", "unit": "bool", "scale": 1, "range": {"min": 0, "max": 1}}],
       "methods": [
-        {"name": "open", "args": [], "raises": ["closed", "config", "board_refused"], "exchanges": true},
+        {"name": "open", "args": [], "raises": ["closed", "config", "malformed_reading", "board_refused"], "exchanges": true},
         {"name": "read", "args": [], "returns": "reading", "raises": ["config", "closed", "malformed_reading", "board_refused"], "exchanges": true},
         {"name": "close", "args": [], "raises": [], "exchanges": false}
       ]
@@ -253,15 +253,15 @@
       ],
       "channels": [],
       "methods": [
-        {"name": "open", "args": [], "returns": "actuator_state", "raises": ["board_refused"], "exchanges": true},
+        {"name": "open", "args": [], "returns": "actuator_state", "raises": ["closed", "config", "malformed_reading", "board_refused"], "exchanges": true},
         {
           "name": "set",
           "args": [{"name": "value", "type": "boolean", "required": true}],
           "returns": "actuator_state",
-          "raises": ["closed", "board_refused"],
+          "raises": ["closed", "config", "malformed_reading", "board_refused"],
           "exchanges": true
         },
-        {"name": "close", "args": [], "raises": ["board_refused"], "exchanges": true}
+        {"name": "close", "args": [], "raises": ["closed", "malformed_reading", "board_refused"], "exchanges": true}
       ],
       "properties": [{"name": "state", "type": "actuator_state"}, {"name": "last_commanded", "type": "boolean"}]
     },

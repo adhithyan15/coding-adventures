@@ -33,11 +33,13 @@
 //! alike.
 
 use crate::error::{DeviceError, ErrorKind};
+use crate::plan::Pull;
 use crate::transaction::{BusStep, BusTransaction, ResultSpec};
 use alloc::vec::Vec;
 use board_vm_ir::{
-    encode_op, stack_effect, Op, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER,
-    CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_TIME_SLEEP_MS, MODULE_MAGIC, MODULE_VERSION,
+    encode_op, stack_effect, Op, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN,
+    CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
+    CAP_PWM_WRITE, CAP_TIME_SLEEP_MS, MODULE_MAGIC, MODULE_VERSION,
 };
 
 /// Local slot holding the bus handle.
@@ -81,8 +83,8 @@ pub struct Module {
     pub instruction_budget: u32,
     /// The longest the run can take, for the link timeout.
     pub worst_case_ms: u32,
-    /// The bus and address it was compiled for.
-    pub target: (u8, u8),
+    /// What it was compiled for.
+    pub target: Target,
     /// `(first code offset, what was being done)`, in code order.
     pub steps: Vec<(u32, Action)>,
 }
@@ -98,6 +100,13 @@ impl Module {
     }
 }
 
+/// The part a module talks to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    I2c { bus: u8, address: u8 },
+    Pin(u8),
+}
+
 /// What one stretch of a module does, for error messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -106,6 +115,33 @@ pub enum Action {
     Sleep,
     Poll(u8),
     Read(Option<u8>),
+    OpenPin,
+    ReadPin,
+    WritePin,
+}
+
+/// The whole of what a module does with one pin.
+///
+/// ```text
+///   GpioOpen    PUSH pin; PUSH mode; CALL gpio.open
+///   GpioRead    PUSH pin; PUSH mode; CALL gpio.open; CALL gpio.read; RETURN_TOP
+///   GpioDrive   PUSH pin; PUSH 1;    CALL gpio.open; PUSH level; CALL gpio.write
+///   PwmDrive    PUSH pin; PUSH duty; CALL pwm.write
+/// ```
+///
+/// None of them closes anything. Whether what the module claimed stays
+/// claimed after it halts is decided by the run, not by the module: see
+/// [`crate::session::RunMode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PinProgram {
+    /// Claim an input, to find out that the board accepts it.
+    GpioOpen(Pull),
+    /// Return the level of an input.
+    GpioRead(Pull),
+    /// Make the pin an output at this level.
+    GpioDrive(bool),
+    /// Drive a PWM duty.
+    PwmDrive(u16),
 }
 
 /// The code being built.
@@ -120,6 +156,17 @@ struct Emitter {
 }
 
 impl Emitter {
+    fn new() -> Self {
+        Self {
+            code: Vec::new(),
+            pool: Vec::new(),
+            depth: 0,
+            max_depth: 0,
+            instructions: 0,
+            broken: false,
+        }
+    }
+
     fn op(&mut self, op: Op) {
         let mut buffer = [0; 5];
         match encode_op(op, &mut buffer) {
@@ -264,14 +311,7 @@ pub fn module(
     address: u8,
     cap: UploadCap,
 ) -> Result<Module, DeviceError> {
-    let mut e = Emitter {
-        code: Vec::new(),
-        pool: Vec::new(),
-        depth: 0,
-        max_depth: 0,
-        instructions: 0,
-        broken: false,
-    };
+    let mut e = Emitter::new();
     let mut steps = Vec::new();
     let mut worst = CALL_BOUND_MS;
 
@@ -332,6 +372,63 @@ pub fn module(
         worst = worst.saturating_add(I2C_TRANSFER_BOUND_MS);
     }
 
+    finish(e, worst, Target::I2c { bus, address }, steps, cap)
+}
+
+/// `gpio.open`'s mode argument (BVM01).
+const fn input_mode(pull: Pull) -> u16 {
+    match pull {
+        Pull::None => 0,
+        Pull::Up => 2,
+        Pull::Down => 3,
+    }
+}
+const OUTPUT_MODE: u16 = 1;
+
+/// Compile one pin program. `rule_too_large` if it would not fit `cap`.
+pub fn pin_module(program: PinProgram, pin: u8, cap: UploadCap) -> Result<Module, DeviceError> {
+    let mut e = Emitter::new();
+    let mut steps = Vec::new();
+    let mut calls = 0;
+    let mut call = |e: &mut Emitter, capability: u16, action: Action| {
+        steps.push((e.here(), action));
+        e.call(capability);
+        calls += 1;
+    };
+    e.push(pin.into());
+    match program {
+        PinProgram::GpioOpen(pull) => {
+            e.push(input_mode(pull));
+            call(&mut e, CAP_GPIO_OPEN, Action::OpenPin);
+        }
+        PinProgram::GpioRead(pull) => {
+            e.push(input_mode(pull));
+            call(&mut e, CAP_GPIO_OPEN, Action::OpenPin);
+            call(&mut e, CAP_GPIO_READ, Action::ReadPin);
+            e.op(Op::ReturnTop);
+        }
+        PinProgram::GpioDrive(high) => {
+            e.push(OUTPUT_MODE);
+            call(&mut e, CAP_GPIO_OPEN, Action::OpenPin);
+            e.op(if high { Op::PushTrue } else { Op::PushFalse });
+            call(&mut e, CAP_GPIO_WRITE, Action::WritePin);
+        }
+        PinProgram::PwmDrive(duty) => {
+            e.push(duty);
+            call(&mut e, CAP_PWM_WRITE, Action::WritePin);
+        }
+    }
+    finish(e, calls * CALL_BOUND_MS, Target::Pin(pin), steps, cap)
+}
+
+/// Wrap the code and constants in the BVM1 container, and hold it to the cap.
+fn finish(
+    e: Emitter,
+    worst: u32,
+    target: Target,
+    steps: Vec<(u32, Action)>,
+    cap: UploadCap,
+) -> Result<Module, DeviceError> {
     if e.broken {
         return Err(DeviceError::because(
             ErrorKind::Internal,
@@ -352,7 +449,7 @@ pub fn module(
         bytes,
         instruction_budget: e.instructions.saturating_add(16),
         worst_case_ms: worst,
-        target: (bus, address),
+        target,
         steps,
     })
 }

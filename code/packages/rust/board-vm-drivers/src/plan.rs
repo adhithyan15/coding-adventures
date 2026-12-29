@@ -60,6 +60,12 @@ pub struct I2cRoute {
 pub struct BoardProfile<'a> {
     pub pins: &'a [PinCaps<'a>],
     pub i2c: &'a [I2cRoute],
+    /// The bits of the board's PWM, `0` if its table does not say.
+    pub pwm_bits: u8,
+    /// The port is qualified to open an output without a glitch: it latches
+    /// the level before it enables the driver (BVM26, "latch before
+    /// direction"). `false` unless someone has checked.
+    pub latch_before_direction: bool,
 }
 
 /// A pin, by number or by the board's name for it.
@@ -143,6 +149,8 @@ pub struct ResourcePlan {
     /// The board's pins, each with its label copied out.
     table: Vec<(PinCaps<'static>, String)>,
     routes: Vec<I2cRoute>,
+    pwm_bits: u8,
+    latch_before_direction: bool,
     features: FeatureSet,
     brand: Brand,
     i2c: Vec<(u8, u8)>,
@@ -160,6 +168,8 @@ impl ResourcePlan {
         Self {
             table,
             routes: profile.i2c.to_vec(),
+            pwm_bits: profile.pwm_bits,
+            latch_before_direction: profile.latch_before_direction,
             features,
             brand: Brand(Shared::new(0)),
             i2c: Vec::new(),
@@ -169,6 +179,14 @@ impl ResourcePlan {
 
     pub fn features(&self) -> FeatureSet {
         self.features
+    }
+
+    pub fn pwm_bits(&self) -> u8 {
+        self.pwm_bits
+    }
+
+    pub fn latch_before_direction(&self) -> bool {
+        self.latch_before_direction
     }
 
     fn require(&self, feature: Feature, detail: &'static str) -> Result<(), DeviceError> {

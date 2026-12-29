@@ -210,14 +210,19 @@ impl BoardLink for Recorder {
         self.loaded = module.to_vec();
         self.inner.upload(module)
     }
-    fn run(&mut self, budget: u32) -> Result<RunReply, LinkFailure> {
-        let outcome = self.inner.run(budget);
+    fn run(
+        &mut self,
+        budget: u32,
+        mode: board_vm_drivers::RunMode,
+    ) -> Result<RunReply, LinkFailure> {
+        let outcome = self.inner.run(budget, mode);
         self.note(match outcome {
             Ok(RunReply { value, .. }) => match value {
                 Value::Unit => json!({ "unit": true }),
                 Value::U8(byte) => json!({ "u8": byte }),
                 Value::Bytes(bytes) => json!({ "bytes": hex(bytes.as_slice()) }),
-                Value::Other => json!({ "other": true }),
+                // No I2C module returns a level.
+                Value::Bool(_) | Value::Other => json!({ "other": true }),
             },
             Err(failure) => failure_json(failure),
         });
@@ -403,7 +408,7 @@ impl BoardLink for Replay {
         self.loaded = module.to_vec();
         Ok(())
     }
-    fn run(&mut self, _: u32) -> Result<RunReply, LinkFailure> {
+    fn run(&mut self, _: u32, _: board_vm_drivers::RunMode) -> Result<RunReply, LinkFailure> {
         let next = self.exchanges.pop_front().ok_or(LinkFailure::Transport)?;
         let reply = &next["reply"];
         // A transcript that does not match what is sent is a broken one.

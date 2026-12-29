@@ -1292,12 +1292,12 @@ Each operation has its **own** kinds, listed here. An operation that
 | `lsm6dsox` `open` | `closed`, `config`, `wrong_chip`, `malformed_reading`, `board_refused` | yes |
 | `lsm6dsox` `read` | `config`, `closed`, `config_lost`, `not_ready`, `malformed_reading`, `board_refused` | yes |
 | `lsm6dsox` `close` | none | no |
-| `button` `open` | `closed`, `config`, `board_refused` | yes |
+| `button` `open` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
 | `button` `read` | `config`, `closed`, `malformed_reading`, `board_refused` | yes |
 | `button` `close` | none | no |
-| `led` `open` | `board_refused` | yes |
-| `led` `set` | `closed`, `board_refused` | yes |
-| `led` `close` | `board_refused` | yes |
+| `led` `open` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
+| `led` `set` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
+| `led` `close` | `closed`, `malformed_reading`, `board_refused` | yes |
 | `analog` `open` | `closed`, `config`, `board_refused` | yes |
 | `analog` `read` | `config`, `closed`, `malformed_reading`, `board_refused` | yes |
 | `analog` `close` | none | no |
@@ -1745,6 +1745,45 @@ above, or fixes a choice the text left open:
   reads the same data sheets, until H1 runs on hardware.
 - Not in D1: `scan`, the `level` and `sample` results and the pin devices
   (D2), retry, and `admit` (I1).
+
+**As built (D2a): `button` and `led`.** In `rust/board-vm-drivers`.
+
+- **No BVM22 change was needed.** An actuator's module runs reset-flagged with
+  `keep_handles_after_run`, which the protocol, the device and the runtime
+  already have. The executor's `BoardLink::run` takes the mode, `Release` or
+  `Keep`.
+- **What holds a kept output, and what releases it.** Released by the
+  actuator's `close`, any later upload (`PROGRAM_BEGIN`, on today's firmware)
+  or reset-flagged `RUN`, `RESET_VM`, `STOP`, a fault, a spent budget and a
+  board reset. **Not** released by dropping the device or the session, by a
+  new `HELLO`, or by the loss of the link.
+- **One actuator, enforced by the session.** While one is open every other
+  transaction on the board is `unsupported_board` before anything is sent,
+  the pending `RESET_VM` after a refused run included. This holds even for a
+  board that advertised `held_resources`, whose encoding is not specified.
+- **A `power` load** needs the `link_loss_release` feature **and** a port
+  marked `latch_before_direction` in the profile; otherwise `config` at
+  `open`. No board has either.
+- **The board table gains two fields:** `pwm_bits` (0 when not stated, and
+  then a PWM lamp is `unsupported_board`) and `latch_before_direction`.
+  `board-vm-targets` records neither yet. Whether each port really latches
+  before direction is **[N]** until H1.
+- **`open` of an open actuator is `config`.** Re-opening is `close`, then
+  `open`.
+- **A failed `open` or `set` whose answer cannot be believed** (a value of the
+  wrong type, or for `open` a bad clock) sends `RESET_VM`, so nothing is left
+  lit behind an error.
+- **`close`** drives off without keep, which releases the pin. On a session
+  that has ended it sends nothing, raises `closed`, and leaves the state
+  `unknown`. A second `close` does nothing.
+- **Error lists.** `led` `open`, `set` and `close` and `button` `open` gained
+  the kinds the table above now lists (`closed`, `config`,
+  `malformed_reading`); `tests/pins.rs` raises each and no other.
+- **`button`** opens the pin as claimed (`open` only checks that the board
+  accepts it) and reads it in one module, with no settling sleep after the
+  pull resistor is enabled; **[N]** until H1 for long wires.
+- **Module sizes:** button 16 (open) and 19 (read); LED 19 on GPIO; 16 (off)
+  and 17 (a duty over 255) on PWM.
 
 ## 9. Work breakdown
 

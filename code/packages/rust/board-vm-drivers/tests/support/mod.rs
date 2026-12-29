@@ -10,14 +10,20 @@
 #![allow(dead_code)]
 
 use board_vm_drivers::plan::{BoardProfile, I2cRoute, PinCaps};
-use board_vm_drivers::session::{BoardLink, Clock, LinkFailure, RunReply, RunStatus, Value};
+use board_vm_drivers::session::{
+    BoardLink, Clock, LinkFailure, RunMode, RunReply, RunStatus, Value,
+};
 use board_vm_drivers::transaction::Bytes;
 use board_vm_drivers::{emit::UploadCap, ResourcePlan, Session};
-use board_vm_fake_peripherals::{BusError, FakeBus, PeripheralBus, Timebase, VirtualClock};
+use board_vm_fake_peripherals::{
+    BusError, FakeBus, Level as PinLevel, PeripheralBus, Pull, ReleaseReason, Timebase,
+    VirtualClock,
+};
 use board_vm_ir::features::{Feature, FeatureSet};
 use board_vm_ir::{parse_module, CapabilitySet};
 use board_vm_runtime::{
-    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, Runtime, RuntimeErrorKind,
+    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, Runtime,
+    RuntimeErrorKind,
 };
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -73,6 +79,8 @@ pub struct Hal {
     clock: &'static VirtualClock,
     /// A stuck bus: the real board would never answer.
     silent: bool,
+    /// The claimed GPIO pins: `(pin, mode)`.
+    open: Vec<(u16, GpioMode)>,
 }
 
 impl Hal {
@@ -95,23 +103,58 @@ impl BoardHal for Hal {
     fn capabilities(&self) -> CapabilitySet {
         let mut set = CapabilitySet::empty().with_i2c();
         set.time = true;
+        set.gpio_digital = true;
+        set.pwm = true;
+        set.adc = true;
         set
     }
 
-    fn gpio_open(&mut self, _: u16, _: GpioMode) -> Result<u32, HalError> {
-        Err(HalError::UnsupportedMode)
+    // A port that latches before direction: claiming a pin drives nothing,
+    // and the first write sets the level.
+    fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
+        self.open.retain(|(held, _)| *held != pin);
+        self.open.push((pin, mode));
+        Ok(u32::from(pin))
     }
-    fn gpio_write(&mut self, _: u32, _: Level) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
+    fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
+        let level = match level {
+            Level::Low => PinLevel::Low,
+            Level::High => PinLevel::High,
+        };
+        let result = self.bus.borrow_mut().gpio_write(token as u16, level);
+        self.answer(result)
     }
-    fn gpio_read(&mut self, _: u32) -> Result<Level, HalError> {
-        Err(HalError::UnsupportedMode)
+    fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
+        let pin = token as u16;
+        let pull = match self.open.iter().find(|(held, _)| *held == pin) {
+            Some((_, GpioMode::InputPullup)) => Pull::Up,
+            Some((_, GpioMode::InputPulldown)) => Pull::Down,
+            _ => Pull::None,
+        };
+        let result = self.bus.borrow_mut().gpio_read(pin, pull);
+        self.answer(result).map(|level| match level {
+            PinLevel::Low => Level::Low,
+            PinLevel::High => Level::High,
+        })
     }
-    fn gpio_close(&mut self, _: u32) -> Result<(), HalError> {
-        Ok(())
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        let result = self
+            .bus
+            .borrow_mut()
+            .release(token as u16, ReleaseReason::Close);
+        self.answer(result)
     }
-    fn pwm_release(&mut self, _: u16) -> Result<(), HalError> {
-        Ok(())
+    fn pwm_write(&mut self, pin: u16, duty: u16) -> Result<(), HalError> {
+        let result = self.bus.borrow_mut().pwm_write(pin, duty);
+        self.answer(result)
+    }
+    fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
+        let result = self.bus.borrow_mut().release(pin, ReleaseReason::Close);
+        self.answer(result)
+    }
+    fn adc_read(&mut self, pin: u16) -> Result<u16, HalError> {
+        let result = self.bus.borrow_mut().adc_sample(pin);
+        self.answer(result)
     }
     fn dac_release(&mut self, _: u16) -> Result<(), HalError> {
         Ok(())
@@ -231,6 +274,7 @@ pub struct Link {
     program: Vec<u8>,
     pub counts: Counts,
     pub modules: Vec<Vec<u8>>,
+    pub modes: Vec<RunMode>,
     pub timeout: u32,
     pub timeouts_seen: Vec<u32>,
     /// Failures handed out by the next matching calls, in order.
@@ -249,12 +293,14 @@ impl Link {
                 bus: bus.clone(),
                 clock,
                 silent: false,
+                open: Vec::new(),
             }),
             bus,
             boots,
             program: Vec::new(),
             counts: Counts::default(),
             modules: Vec::new(),
+            modes: Vec::new(),
             timeout: 5_000,
             timeouts_seen: Vec::new(),
             fail: VecDeque::new(),
@@ -292,12 +338,16 @@ impl BoardLink for Link {
             return Err(Self::board(0x0210));
         }
         parse_module(module).map_err(|_| Self::board(0x0200))?;
+        // `PROGRAM_BEGIN` releases everything (BVM22 step 1).
+        self.runtime
+            .release_all()
+            .map_err(|_| Self::board(0x0400))?;
         self.program = module.to_vec();
         self.modules.push(module.to_vec());
         Ok(())
     }
 
-    fn run(&mut self, budget: u32) -> Result<RunReply, LinkFailure> {
+    fn run(&mut self, budget: u32, mode: RunMode) -> Result<RunReply, LinkFailure> {
         self.counts.runs += 1;
         self.timeouts_seen.push(self.timeout);
         self.scripted(Call::Run)?;
@@ -306,7 +356,14 @@ impl BoardLink for Link {
         self.runtime
             .release_all()
             .map_err(|_| Self::board(0x0400))?;
-        let outcome = self.runtime.run_module(&module, budget);
+        self.modes.push(mode);
+        let end = RunEnd {
+            background: false,
+            keep: mode == RunMode::Keep,
+        };
+        let outcome = self
+            .runtime
+            .run_module_slice(&module, &mut RunCursor::new(), budget, end);
         if std::mem::take(&mut self.runtime.hal_mut().silent) {
             return Err(LinkFailure::Transport);
         }
@@ -325,6 +382,7 @@ impl BoardLink for Link {
         })?;
         let value = match report.return_value {
             board_vm_runtime::Value::Unit => Value::Unit,
+            board_vm_runtime::Value::Bool(level) => Value::Bool(level),
             board_vm_runtime::Value::U8(byte) => Value::U8(byte),
             board_vm_runtime::Value::Bytes(bytes) => {
                 Value::Bytes(Bytes::new(bytes.as_slice()).expect("32 at most"))
@@ -380,7 +438,19 @@ const fn gpio(number: u8, label: &'static str, adc: bool) -> PinCaps<'static> {
     }
 }
 
-pub static PINS: [PinCaps<'static>; 4] = [
+const fn pwm(number: u8, label: &'static str) -> PinCaps<'static> {
+    let mut caps = gpio(number, label, false);
+    caps.pwm = true;
+    caps.pulldown = true;
+    caps
+}
+
+pub static PINS: [PinCaps<'static>; 6] = [
+    pwm(3, "D3"),
+    PinCaps {
+        reserved: true,
+        ..gpio(0, "RX", false)
+    },
     gpio(2, "D2", false),
     gpio(13, "D13", false),
     gpio(18, "A4", true),
@@ -403,6 +473,8 @@ pub fn profile() -> BoardProfile<'static> {
     BoardProfile {
         pins: &PINS,
         i2c: &ROUTES,
+        pwm_bits: 8,
+        latch_before_direction: true,
     }
 }
 
@@ -413,6 +485,7 @@ pub fn features() -> FeatureSet {
         .with(Feature::Time)
         .with(Feature::Gpio)
         .with(Feature::Adc)
+        .with(Feature::Pwm)
 }
 
 /// Today's ports: 256-byte programs and frames.

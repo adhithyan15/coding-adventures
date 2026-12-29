@@ -11,13 +11,33 @@
 //! | `internal` | `RESET_VM`, once | closed | `board_unsafe` |
 //! | `link`, `board_reset` | nothing | closed | |
 //!
+//! # What a module leaves behind, and what releases it
+//!
+//! Every run is **reset-flagged**: the board first releases whatever an
+//! earlier run kept. What the new module claims then lasts as long as its
+//! [`RunMode`] says. A sensor's or an input's module releases everything when
+//! it halts. An actuator's keeps, so the pin stays driven after the module is
+//! gone. A kept output is released by:
+//!
+//! | releases it | does not |
+//! | --- | --- |
+//! | the actuator's `close` | dropping the device or the session |
+//! | any later upload (`PROGRAM_BEGIN`) or reset-flagged `RUN` | a new `HELLO` |
+//! | `RESET_VM`, `STOP` | **the loss of the link, or the death of the host** |
+//! | a fault, a spent budget, a board reset | |
+//!
+//! So a kept output survives a pulled cable, and nothing in V1 releases it
+//! there: that is why a `power` load is refused (BVM26, "Link loss leaves
+//! outputs held"). And because any other module would release it, **while an
+//! actuator is open the executor runs nothing but that actuator's modules**.
+//!
 //! The link and the clock are injected. This module opens no port and reads
 //! no time of its own.
 
 use crate::driver::{Driver, Reading, Request, Step, TxResult};
-use crate::emit::{self, Module, UploadCap};
+use crate::emit::{self, Module, PinProgram, Target, UploadCap};
 use crate::error::{classify_board_code, AnswerTo, DeviceError, ErrorKind, ResetOutcome};
-use crate::plan::{I2cDevice, ResourcePlan};
+use crate::plan::{I2cDevice, PinGrant, ResourcePlan};
 use crate::transaction::{BusTransaction, Bytes, ResultSpec};
 use alloc::format;
 use alloc::string::String;
@@ -64,8 +84,19 @@ pub enum Value {
     Unit,
     U8(u8),
     Bytes(Bytes),
+    Bool(bool),
     /// Any other type: no module of this crate returns one.
     Other,
+}
+
+/// What the board does with a module's claims when it halts. Both run with
+/// the reset flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunMode {
+    /// Release every handle and output.
+    Release,
+    /// `keep_handles_after_run`: leave them as the module left them.
+    Keep,
 }
 
 /// A run report.
@@ -79,8 +110,10 @@ pub struct RunReply {
 pub trait BoardLink {
     /// `PROGRAM_BEGIN`, chunks, `PROGRAM_END`.
     fn upload(&mut self, module: &[u8]) -> Result<(), LinkFailure>;
-    /// `RUN` the uploaded module in the foreground, **with the reset flag**.
-    fn run(&mut self, instruction_budget: u32) -> Result<RunReply, LinkFailure>;
+    /// `RUN` the uploaded module in the foreground, **with the reset flag**,
+    /// and with `keep_handles_after_run` exactly when `mode` is
+    /// [`RunMode::Keep`].
+    fn run(&mut self, instruction_budget: u32, mode: RunMode) -> Result<RunReply, LinkFailure>;
     /// `RESET_VM`.
     fn reset_vm(&mut self) -> Result<(), LinkFailure>;
     /// How long the link waits for a reply.
@@ -140,6 +173,9 @@ pub struct Session<L: BoardLink, C: Clock> {
     /// re-run without another upload. Forgotten after any error.
     loaded: Option<Vec<u8>>,
     state: State,
+    /// The pin of the open actuator, whose output any other module would
+    /// release.
+    actuator: Option<u8>,
     last_ms: i64,
 }
 
@@ -152,6 +188,7 @@ impl<L: BoardLink, C: Clock> Session<L, C> {
             cap,
             loaded: None,
             state: State::Ready,
+            actuator: None,
             last_ms: 0,
         }
     }
@@ -179,7 +216,40 @@ impl<L: BoardLink, C: Clock> Session<L, C> {
         self.loaded = None;
     }
 
-    fn now(&mut self) -> Result<u64, DeviceError> {
+    pub(crate) fn plan(&self) -> &ResourcePlan {
+        &self.plan
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.state == State::Closed
+    }
+
+    pub(crate) fn is_unsafe(&self) -> bool {
+        self.state == State::Unsafe
+    }
+
+    /// Record that the actuator on `pin` holds it, or that none does.
+    pub(crate) fn hold(&mut self, pin: Option<u8>) {
+        self.actuator = pin;
+    }
+
+    /// The last time the clock gave that could be believed, after asking
+    /// again: for stamping what has already happened.
+    pub(crate) fn now_or_last(&mut self) -> u64 {
+        self.now().unwrap_or(self.last_ms as u64)
+    }
+
+    /// `RESET_VM` now, to let go of anything a module may have left held.
+    pub(crate) fn abandon(&mut self) -> ResetOutcome {
+        self.loaded = None;
+        let outcome = self.reset();
+        if outcome == ResetOutcome::Ok && self.state == State::NeedsReset {
+            self.state = State::Ready;
+        }
+        outcome
+    }
+
+    pub(crate) fn now(&mut self) -> Result<u64, DeviceError> {
         let now = self.clock.now_ms();
         if now < self.last_ms || now > MAX_TIME_MS {
             return Err(DeviceError::because(
@@ -192,7 +262,7 @@ impl<L: BoardLink, C: Clock> Session<L, C> {
     }
 
     /// Refuse an operation on a session that can no longer be used.
-    fn usable(&self) -> Result<(), DeviceError> {
+    pub(crate) fn usable(&self) -> Result<(), DeviceError> {
         match self.state {
             State::Unsafe => Err(DeviceError::new(ErrorKind::BoardUnsafe)),
             State::Closed => Err(DeviceError::new(ErrorKind::Closed)),
@@ -230,10 +300,10 @@ impl<L: BoardLink, C: Clock> Session<L, C> {
     }
 
     /// Run a module with the link timeout raised over its worst case.
-    fn timed(&mut self, module: &Module) -> Result<RunReply, DeviceError> {
+    fn timed(&mut self, module: &Module, mode: RunMode) -> Result<RunReply, DeviceError> {
         let previous = self.link.timeout_ms();
         if module.worst_case_ms <= previous {
-            return exchange(&mut self.link, &mut self.loaded, module);
+            return exchange(&mut self.link, &mut self.loaded, module, mode);
         }
         if module.worst_case_ms > MAX_LINK_TIMEOUT_MS {
             return Err(DeviceError::because(
@@ -251,7 +321,7 @@ impl<L: BoardLink, C: Clock> Session<L, C> {
             link: &mut self.link,
             previous: Some(previous),
         };
-        let reply = exchange(raised.link, &mut self.loaded, module);
+        let reply = exchange(raised.link, &mut self.loaded, module, mode);
         match (raised.restore(), reply) {
             (Ok(()), reply) => reply,
             (Err(_), Ok(_)) => Err(DeviceError::new(ErrorKind::Link)),
@@ -290,41 +360,94 @@ impl<L: BoardLink, C: Clock> Session<L, C> {
             ));
         }
         let module = emit::module(transaction, device.bus(), device.address(), self.cap)?;
+        let value = self.run_module(&module, RunMode::Release, None)?;
+        Self::decode(transaction, value).map_err(|error| self.after(error))
+    }
+
+    /// Run one compiled module and return what it returned. `holder` is the
+    /// actuator's pin when the module is that actuator's own.
+    fn run_module(
+        &mut self,
+        module: &Module,
+        mode: RunMode,
+        holder: Option<u8>,
+    ) -> Result<Value, DeviceError> {
+        // Before anything at all, a reset included: that would release it.
+        if self.actuator.is_some() && self.actuator != holder {
+            return Err(DeviceError::because(
+                ErrorKind::UnsupportedBoard,
+                "outputs are not held: close the actuator first",
+            ));
+        }
         if self.state == State::NeedsReset {
             if self.reset() == ResetOutcome::Failed {
                 return Err(DeviceError::new(ErrorKind::BoardUnsafe));
             }
             self.state = State::Ready;
         }
-        let reply = self.timed(&module).map_err(|error| self.after(error))?;
-        self.decode(transaction, reply)
-            .map_err(|error| self.after(error))
-    }
-
-    fn decode(
-        &self,
-        transaction: &BusTransaction,
-        reply: RunReply,
-    ) -> Result<Outcome, DeviceError> {
+        let reply = self
+            .timed(module, mode)
+            .map_err(|error| self.after(error))?;
         match reply.status {
-            RunStatus::Halted => {}
-            RunStatus::Running | RunStatus::Stopped => {
-                return Err(DeviceError::because(
-                    ErrorKind::Internal,
-                    "a foreground run did not finish",
-                ));
-            }
+            RunStatus::Halted => Ok(reply.value),
+            RunStatus::Running | RunStatus::Stopped => Err(self.after(DeviceError::because(
+                ErrorKind::Internal,
+                "a foreground run did not finish",
+            ))),
             RunStatus::BudgetExceeded | RunStatus::Faulted => {
-                return Err(DeviceError::new(ErrorKind::BoardRefused));
+                Err(self.after(DeviceError::new(ErrorKind::BoardRefused)))
             }
         }
+    }
+
+    /// Run one pin program on a granted pin.
+    pub(crate) fn run_pin(
+        &mut self,
+        grant: &PinGrant,
+        program: PinProgram,
+        mode: RunMode,
+    ) -> Result<Value, DeviceError> {
+        self.usable()?;
+        if !self.plan.issued_pin(grant) {
+            return Err(DeviceError::because(
+                ErrorKind::Config,
+                "the handle belongs to another board",
+            ));
+        }
+        let module = emit::pin_module(program, grant.pin(), self.cap)?;
+        let holder =
+            (mode == RunMode::Keep || self.actuator == Some(grant.pin())).then(|| grant.pin());
+        self.run_module(&module, mode, holder)
+    }
+
+    /// The checks every `open` of a pin device starts with: the session can
+    /// be used and every module the device will ever send fits. (A board
+    /// without the feature refused the claim, so there is no handle to open.)
+    pub(crate) fn fits(
+        &self,
+        grant: &PinGrant,
+        programs: &[PinProgram],
+    ) -> Result<(), DeviceError> {
+        self.usable()?;
+        for &program in programs {
+            if emit::pin_module(program, grant.pin(), self.cap).is_err() {
+                return Err(DeviceError::because(
+                    ErrorKind::UnsupportedBoard,
+                    "the board's upload cap is too small for this device",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn decode(transaction: &BusTransaction, value: Value) -> Result<Outcome, DeviceError> {
         let gave_up = |index: u8| {
             matches!(
                 transaction.steps().nth(index.into()),
                 Some(crate::transaction::BusStep::Poll { .. })
             )
         };
-        match (transaction.result(), reply.value) {
+        match (transaction.result(), value) {
             (_, Value::U8(index)) if gave_up(index) => Ok(Outcome::GaveUp(index)),
             (ResultSpec::None, Value::Unit) => Ok(Outcome::None),
             (ResultSpec::Read { n, .. }, Value::Bytes(bytes))
@@ -389,6 +512,7 @@ fn exchange<L: BoardLink>(
     link: &mut L,
     loaded: &mut Option<Vec<u8>>,
     module: &Module,
+    mode: RunMode,
 ) -> Result<RunReply, DeviceError> {
     if loaded.as_deref() != Some(module.bytes.as_slice()) {
         *loaded = None;
@@ -396,20 +520,34 @@ fn exchange<L: BoardLink>(
             .map_err(|failure| failed(failure, AnswerTo::Upload, module))?;
         *loaded = Some(module.bytes.clone());
     }
-    link.run(module.instruction_budget)
+    link.run(module.instruction_budget, mode)
         .map_err(|failure| failed(failure, AnswerTo::Run, module))
 }
 
-/// "reading register 0xD0 at 0x76 on bus 1".
-fn describe(action: emit::Action, (bus, address): (u8, u8)) -> String {
+/// "reading register 0xD0 at 0x76 on bus 1", or "writing pin 13".
+fn describe(action: emit::Action, target: Target) -> String {
     use emit::Action;
+    let (bus, address) = match target {
+        Target::I2c { bus, address } => (bus, address),
+        Target::Pin(pin) => {
+            let what = match action {
+                Action::OpenPin => "opening",
+                Action::ReadPin => "reading",
+                _ => "writing",
+            };
+            return format!("{what} pin {pin}");
+        }
+    };
     let what = match action {
         Action::OpenBus => return format!("opening bus {bus}"),
         Action::Write(register) => format!("writing register {register:#04X}"),
         Action::Sleep => String::from("sleeping"),
         Action::Poll(register) => format!("polling register {register:#04X}"),
         Action::Read(Some(register)) => format!("reading register {register:#04X}"),
-        Action::Read(None) => String::from("reading"),
+        // A pin action is never in an I2C module.
+        Action::Read(None) | Action::OpenPin | Action::ReadPin | Action::WritePin => {
+            String::from("reading")
+        }
     };
     format!("{what} at {address:#04X} on bus {bus}")
 }

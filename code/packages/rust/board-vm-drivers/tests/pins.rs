@@ -1,0 +1,989 @@
+//! `button` and `led` against the F1 pins, through the real runtime.
+//!
+//! The question every actuator test asks is the same: **what is the pin doing
+//! now, and did the library say anything about it that is not true?**
+
+mod support;
+
+use board_vm_drivers::button::{Active, Button};
+use board_vm_drivers::emit::{self, PinProgram, UploadCap};
+use board_vm_drivers::error::{ErrorKind, ResetOutcome};
+use board_vm_drivers::plan::{PinMode, Pull};
+use board_vm_drivers::session::{Clock, LinkFailure, Value};
+use board_vm_drivers::{
+    ActuatorState, BusTransaction, DeviceError, Led, LedOptions, Load, PinRef, ResourcePlan,
+    RunMode, Session,
+};
+use board_vm_fake_peripherals::{
+    BusConfig, Button as FakeButton, FakeBus, FaultKind, FaultPlan, FaultRule, Input, PinChange,
+    PinDrive, Selector, Timebase, VirtualClock,
+};
+use board_vm_ir::features::{Feature, FeatureSet};
+use board_vm_ir::{parse_module, validate, CapabilitySet};
+use serde_json::Value as Json;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, VecDeque};
+use std::rc::Rc;
+use support::*;
+
+const LAMP: u8 = 13;
+const DIMMER: u8 = 3;
+const KEY: u8 = 2;
+
+fn bench() -> (Bus, &'static VirtualClock) {
+    let clock = leak_clock();
+    let bus = FakeBus::new(clock, BusConfig::default());
+    (Rc::new(RefCell::new(bus)), clock)
+}
+
+/// A clock whose answers can be scripted; after the script it is the bench's.
+struct Scripted(&'static VirtualClock, Rc<RefCell<VecDeque<i64>>>);
+
+impl Clock for Scripted {
+    fn now_ms(&mut self) -> i64 {
+        let next = self.1.borrow_mut().pop_front();
+        next.unwrap_or((self.0.now_us() / 1000) as i64)
+    }
+    fn sleep_ms(&mut self, ms: u32) {
+        self.0.elapse_us(u64::from(ms) * 1000);
+    }
+}
+
+type Rig = Session<Link, Scripted>;
+type Times = Rc<RefCell<VecDeque<i64>>>;
+
+fn rig_with(features: FeatureSet, cap: UploadCap) -> (Rig, Bus, Times) {
+    let (bus, clock) = bench();
+    clock.elapse_us(5_000_000);
+    let times = Times::default();
+    let session = Session::new(
+        Link::new(bus.clone(), clock),
+        Scripted(clock, times.clone()),
+        ResourcePlan::new(profile(), features),
+        cap,
+    );
+    (session, bus, times)
+}
+
+fn rig() -> (Rig, Bus, Times) {
+    rig_with(features(), cap())
+}
+
+fn drive_of(bus: &Bus, pin: u8) -> PinDrive {
+    bus.borrow_mut().drive(pin.into())
+}
+
+fn options(active: Active, safe_on: bool) -> LedOptions {
+    LedOptions {
+        active,
+        load: Load::Indicator,
+        safe_on,
+        brightness_permille: None,
+    }
+}
+
+fn lamp(session: &mut Rig, options: LedOptions) -> Led {
+    let (pin, mode) = match options.brightness_permille {
+        None => (LAMP, PinMode::Output),
+        Some(_) => (DIMMER, PinMode::Pwm),
+    };
+    let grant = session.plan_mut().pin(PinRef::Number(pin), mode).unwrap();
+    Led::new(grant, options).unwrap()
+}
+
+fn key(session: &mut Rig, pull: Pull, active: Active) -> Button {
+    let grant = session
+        .plan_mut()
+        .pin(PinRef::Number(KEY), PinMode::Input(pull))
+        .unwrap();
+    Button::new(grant, active).unwrap()
+}
+
+fn level(high: bool) -> PinDrive {
+    if high {
+        PinDrive::High
+    } else {
+        PinDrive::Low
+    }
+}
+
+// ---------------------------------------------------------------- button
+
+#[test]
+fn a_button_reads_pressed_in_both_wirings_and_leaves_nothing_claimed() {
+    for (pin, pull, active, part) in [
+        (KEY, Pull::Up, Active::Low, FakeButton::to_ground(1)),
+        (DIMMER, Pull::Down, Active::High, FakeButton::to_supply(1)),
+    ] {
+        let (bus, clock) = bench();
+        clock.elapse_us(5_000_000);
+        let mut session = Session::new(
+            Link::new(bus.clone(), clock),
+            Scripted(clock, Times::default()),
+            ResourcePlan::new(profile(), features()),
+            cap(),
+        );
+        let part = part.press(5_100_000, 100_000);
+        bus.borrow_mut()
+            .connect(pin.into(), Input::Button(part), FaultPlan::new())
+            .unwrap();
+        let grant = session
+            .plan_mut()
+            .pin(PinRef::Number(pin), PinMode::Input(pull))
+            .unwrap();
+        let mut button = Button::new(grant, active).unwrap();
+        button.open(&mut session).unwrap();
+        for (advance_us, pressed) in [(0, 0), (100_000, 1), (100_000, 0)] {
+            clock.elapse_us(advance_us);
+            let reading = button.read(&mut session).unwrap();
+            assert_eq!(reading.value("pressed"), Some(pressed), "{pull:?}");
+            let channel = reading.channel("pressed").unwrap();
+            assert_eq!((channel.unit, channel.scale), ("bool", 1));
+            let high = (pressed == 1) == (active == Active::High);
+            assert_eq!(reading.raw(), [u8::from(high)]);
+            assert!(reading.received_ms >= reading.requested_ms);
+        }
+        assert_eq!(drive_of(&bus, pin), PinDrive::Undriven);
+        assert!(session.link().modes.iter().all(|m| *m == RunMode::Release));
+    }
+}
+
+/// Every reading is the finger's position at the moment the pin was read.
+#[test]
+fn seeded_presses_read_as_they_happen() {
+    let (bus, clock) = bench();
+    let part = FakeButton::to_ground(SEED).seeded_presses(8, 1_000_000);
+    bus.borrow_mut()
+        .connect(KEY.into(), Input::Button(part), FaultPlan::new())
+        .unwrap();
+    let mut session = session(&bus, clock);
+    let grant = session
+        .plan_mut()
+        .pin(PinRef::Number(KEY), PinMode::Input(Pull::Up))
+        .unwrap();
+    let mut button = Button::new(grant, Active::Low).unwrap();
+    button.open(&mut session).unwrap();
+    let mut rng = Rng::new(SEED);
+    let mut seen = [0; 2];
+    for _ in 0..400 {
+        clock.elapse_us(rng.below(40_000) + 1);
+        let down = part.is_pressed(clock.now_us());
+        let reading = button.read(&mut session).unwrap();
+        assert_eq!(reading.value("pressed"), Some(down.into()));
+        seen[usize::from(down)] += 1;
+    }
+    assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
+}
+
+#[test]
+fn a_button_refuses_what_it_cannot_do_before_sending() {
+    let (mut session, _, _) = rig();
+    let output = session
+        .plan_mut()
+        .pin(PinRef::Number(LAMP), PinMode::Output)
+        .unwrap();
+    let error = Button::new(output, Active::Low).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Config);
+    // Pins and modes the board's table rules out are refused at the claim.
+    for (pin, mode) in [
+        (0, PinMode::Input(Pull::Up)),
+        (2, PinMode::Input(Pull::Down)),
+        (2, PinMode::Pwm),
+        (99, PinMode::Input(Pull::None)),
+    ] {
+        let error = session
+            .plan_mut()
+            .pin(PinRef::Number(pin), mode)
+            .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Config, "{pin} {mode:?}");
+    }
+
+    let mut button = key(&mut session, Pull::Up, Active::Low);
+    let error = button.read(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Closed);
+    assert_eq!((error.part, error.pin), (Some("button"), Some(KEY)));
+    button.open(&mut session).unwrap();
+    button.close();
+    assert_eq!(
+        button.read(&mut session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
+
+    // Another board's handle.
+    let (mut other, _, _) = rig();
+    let error = button.open(&mut other).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Config);
+    assert_eq!(other.link().counts.uploads, 0);
+
+    // A cap too small for the read module: refused at open, not at read.
+    for (bytes, fits) in [(18, false), (19, true)] {
+        let (mut small, _, _) = rig_with(features(), UploadCap::from_board(bytes, 256));
+        let mut button = key(&mut small, Pull::Up, Active::Low);
+        match button.open(&mut small) {
+            Ok(()) => {
+                assert!(fits, "{bytes}");
+                button.read(&mut small).unwrap();
+            }
+            Err(error) => {
+                assert!(!fits, "{bytes}: {error}");
+                assert_eq!(error.kind, ErrorKind::UnsupportedBoard);
+                assert_eq!(small.link().counts.uploads, 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_button_types_its_faults_and_recovers() {
+    let (mut session, bus, _) = rig();
+    let faults = FaultPlan::new().with(FaultRule::once(Selector::Any, 1, FaultKind::AddressNack));
+    bus.borrow_mut().set_pin_faults(KEY.into(), faults).unwrap();
+    let mut button = key(&mut session, Pull::Up, Active::Low);
+    button.open(&mut session).unwrap();
+    button.read(&mut session).unwrap();
+    let error = button.read(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::BoardRefused);
+    assert_eq!(error.step.as_deref(), Some("reading pin 2"));
+    assert_eq!(bus.borrow().pin_took_effect(KEY.into(), 0), 1);
+    button.read(&mut session).unwrap();
+
+    session.link_mut().rewrite.push_back(Box::new(|mut reply| {
+        reply.value = Value::U8(1);
+        reply
+    }));
+    let error = button.read(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::MalformedReading);
+    button.read(&mut session).unwrap();
+
+    bus.borrow_mut().reset_board();
+    let error = button.read(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::BoardReset);
+    assert_eq!(
+        button.read(&mut session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
+}
+
+// ---------------------------------------------------------------- led
+
+#[test]
+fn a_gpio_lamp_stays_as_told_after_its_module_halts_and_close_lets_go() {
+    for active in [Active::High, Active::Low] {
+        for safe_on in [false, true] {
+            let (mut session, bus, _) = rig();
+            let mut led = lamp(&mut session, options(active, safe_on));
+            let high = |on: bool| level(on == (active == Active::High));
+
+            let state = led.open(&mut session).unwrap();
+            assert!(matches!(
+                state,
+                ActuatorState::Driven { value, age_ms: 0, .. } if value == safe_on
+            ));
+            assert_eq!(drive_of(&bus, LAMP), high(safe_on));
+            assert_eq!(led.last_commanded(&session), Ok(safe_on));
+            // No glitch: the first thing the pin ever did was the safe level.
+            let first = bus.borrow_mut().pin_events().next().unwrap().change;
+            assert_eq!(first, PinChange::Drive(high(safe_on)));
+
+            for value in [true, false, false, true] {
+                let state = led.set(&mut session, value).unwrap();
+                assert!(matches!(state, ActuatorState::Driven { value: v, .. } if v == value));
+                assert_eq!(drive_of(&bus, LAMP), high(value), "{active:?} {value}");
+                assert!(matches!(
+                    led.state(&mut session),
+                    Ok(ActuatorState::Unknown { .. })
+                ));
+                assert_eq!(led.last_commanded(&session), Ok(value));
+            }
+            led.close(&mut session).unwrap();
+            assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+            // It wrote "off" on the way out.
+            let drives: Vec<PinDrive> = bus
+                .borrow_mut()
+                .pin_events()
+                .filter_map(|e| match e.change {
+                    PinChange::Drive(drive) => Some(drive),
+                    PinChange::Release(_) => None,
+                })
+                .collect();
+            assert_eq!(drives.last(), Some(&high(false)));
+            assert_eq!(led.state(&mut session).unwrap_err().kind, ErrorKind::Closed);
+            assert_eq!(
+                led.last_commanded(&session).unwrap_err().kind,
+                ErrorKind::Closed
+            );
+            led.close(&mut session).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_same_value_again_is_one_run_and_a_new_value_passes_through_undriven() {
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    led.set(&mut session, true).unwrap();
+    let before = session.link().counts;
+    led.set(&mut session, true).unwrap();
+    let after = session.link().counts;
+    assert_eq!(
+        (after.uploads, after.runs),
+        (before.uploads, before.runs + 1)
+    );
+    let seen = bus.borrow_mut().pin_events().count();
+    led.set(&mut session, false).unwrap();
+    let changes: Vec<PinChange> = bus
+        .borrow_mut()
+        .pin_events()
+        .skip(seen)
+        .map(|e| e.change)
+        .collect();
+    assert!(matches!(
+        changes.as_slice(),
+        [PinChange::Release(_), PinChange::Drive(PinDrive::Low)]
+    ));
+    assert!(session.link().modes.iter().all(|m| *m == RunMode::Keep));
+}
+
+#[test]
+fn a_pwm_lamp_drives_the_stated_duty() {
+    for (active, permille, on, off) in [
+        (Active::High, 1000, 65_535, 0),
+        (Active::High, 500, 32_767, 0),
+        (Active::Low, 500, 32_768, 65_535),
+        (Active::Low, 1000, 0, 65_535),
+        (Active::High, 4, 262, 0),
+    ] {
+        let (mut session, bus, _) = rig();
+        let mut led = lamp(
+            &mut session,
+            LedOptions {
+                brightness_permille: Some(permille),
+                ..options(active, false)
+            },
+        );
+        led.open(&mut session).unwrap();
+        assert_eq!(drive_of(&bus, DIMMER), PinDrive::Pwm(off));
+        led.set(&mut session, true).unwrap();
+        assert_eq!(drive_of(&bus, DIMMER), PinDrive::Pwm(on), "{permille}");
+        led.set(&mut session, false).unwrap();
+        assert_eq!(drive_of(&bus, DIMMER), PinDrive::Pwm(off));
+        led.close(&mut session).unwrap();
+        assert_eq!(drive_of(&bus, DIMMER), PinDrive::Undriven);
+    }
+}
+
+#[test]
+fn options_that_do_not_fit_are_refused_before_anything_is_sent() {
+    let (mut session, _, _) = rig();
+    let claim = |session: &mut Rig, mode| {
+        session
+            .plan_mut()
+            .pin(PinRef::Number(DIMMER), mode)
+            .unwrap()
+    };
+    let bright = |b| LedOptions {
+        brightness_permille: b,
+        ..options(Active::High, false)
+    };
+    for (mode, opts) in [
+        (PinMode::Pwm, bright(None)),
+        (PinMode::Pwm, bright(Some(0))),
+        (PinMode::Pwm, bright(Some(1001))),
+        (PinMode::Output, bright(Some(10))),
+        (PinMode::Analog, bright(None)),
+        (PinMode::Input(Pull::Up), bright(None)),
+        (
+            PinMode::Output,
+            LedOptions {
+                load: Load::Power,
+                ..options(Active::High, true)
+            },
+        ),
+    ] {
+        if mode == PinMode::Analog {
+            continue; // D3 has no ADC: the claim itself is refused.
+        }
+        let grant = claim(&mut rig().0, mode);
+        let error = Led::new(grant, opts).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Config, "{mode:?} {opts:?}");
+    }
+
+    // 3 per mille of 65,535 is 196: no step of an 8-bit timer.
+    let grant = claim(&mut session, PinMode::Pwm);
+    let mut led = Led::new(grant, bright(Some(3))).unwrap();
+    let error = led.open(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Config);
+    assert_eq!(session.link().counts.uploads, 0);
+
+    // A table that gives no resolution.
+    let (bus, clock) = bench();
+    let mut silent = profile();
+    silent.pwm_bits = 0;
+    let mut session = Session::new(
+        Link::new(bus, clock),
+        Scripted(clock, Times::default()),
+        ResourcePlan::new(silent, features()),
+        cap(),
+    );
+    let grant = claim(&mut session, PinMode::Pwm);
+    let mut led = Led::new(grant, bright(Some(500))).unwrap();
+    let error = led.open(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::UnsupportedBoard);
+    assert_eq!(session.link().counts.uploads, 0);
+
+    // A cap one byte short of the drive module.
+    for (bytes, fits) in [(18, false), (19, true)] {
+        let (mut small, _, _) = rig_with(features(), UploadCap::from_board(bytes, 256));
+        let mut led = lamp(&mut small, options(Active::High, false));
+        match led.open(&mut small) {
+            Ok(_) => assert!(fits, "{bytes}"),
+            Err(error) => {
+                assert!(!fits, "{bytes}: {error}");
+                assert_eq!(error.kind, ErrorKind::UnsupportedBoard);
+                assert_eq!(small.link().counts.uploads, 0);
+            }
+        }
+    }
+
+    // A board without the feature refuses the claim.
+    let mut plan = ResourcePlan::new(profile(), FeatureSet::EMPTY.with(Feature::Gpio));
+    let error = plan.pin(PinRef::Number(DIMMER), PinMode::Pwm).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::UnsupportedBoard);
+}
+
+#[test]
+fn a_power_load_needs_both_a_link_loss_release_and_a_qualified_port() {
+    for (release, latch) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (bus, clock) = bench();
+        let mut board = profile();
+        board.latch_before_direction = latch;
+        let mut features = features();
+        if release {
+            features = features.with(Feature::LinkLossRelease);
+        }
+        let mut session = Session::new(
+            Link::new(bus.clone(), clock),
+            Scripted(clock, Times::default()),
+            ResourcePlan::new(board, features),
+            cap(),
+        );
+        let opts = LedOptions {
+            load: Load::Power,
+            ..options(Active::High, false)
+        };
+        let mut led = lamp(&mut session, opts);
+        match led.open(&mut session) {
+            Ok(_) => assert!(release && latch),
+            Err(error) => {
+                assert!(!(release && latch), "{error}");
+                assert_eq!(error.kind, ErrorKind::Config);
+                assert_eq!(session.link().counts.uploads, 0);
+                assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+            }
+        }
+    }
+}
+
+#[test]
+fn while_a_lamp_is_open_nothing_else_runs_and_it_stays_lit() {
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    let mut button = key(&mut session, Pull::Up, Active::Low);
+    button.open(&mut session).unwrap();
+    let mut other = lamp_on(&mut session, DIMMER);
+    let device = session.plan_mut().i2c_device(1, 0x40).unwrap();
+    led.open(&mut session).unwrap();
+    led.set(&mut session, true).unwrap();
+
+    let before = session.link().counts;
+    let refused = |error: DeviceError| {
+        assert_eq!(error.kind, ErrorKind::UnsupportedBoard, "{error}");
+    };
+    refused(button.read(&mut session).unwrap_err());
+    refused(button.open(&mut session).unwrap_err());
+    refused(other.open(&mut session).unwrap_err());
+    let ask = BusTransaction::new().read(&[0], 1).unwrap();
+    refused(session.transact(&device, &ask).unwrap_err());
+    assert_eq!(session.link().counts, before);
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+
+    // Still so after a refused run has left the session wanting a reset:
+    // that reset would put the lamp out.
+    let faults = FaultPlan::new().with(FaultRule::once(Selector::Any, 0, FaultKind::AddressNack));
+    bus.borrow_mut()
+        .set_pin_faults(LAMP.into(), faults)
+        .unwrap();
+    led.set(&mut session, false).unwrap_err();
+    let before = session.link().counts;
+    refused(button.open(&mut session).unwrap_err());
+    assert_eq!(session.link().counts, before);
+
+    led.close(&mut session).unwrap();
+    button.open(&mut session).unwrap();
+    other.open(&mut session).unwrap();
+}
+
+fn lamp_on(session: &mut Rig, pin: u8) -> Led {
+    let grant = session
+        .plan_mut()
+        .pin(PinRef::Number(pin), PinMode::Output)
+        .unwrap();
+    Led::new(grant, options(Active::High, false)).unwrap()
+}
+
+#[test]
+fn a_fault_means_not_driven_and_a_failed_reset_means_unknown() {
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    led.set(&mut session, true).unwrap();
+
+    // The pin refuses the write: the board faults and releases everything.
+    let faults = FaultPlan::new().with(FaultRule::once(Selector::Any, 0, FaultKind::AddressNack));
+    bus.borrow_mut()
+        .set_pin_faults(LAMP.into(), faults)
+        .unwrap();
+    let error = led.set(&mut session, true).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::BoardRefused);
+    assert_eq!(error.step.as_deref(), Some("writing pin 13"));
+    assert_eq!((error.pin, error.operation), (Some(LAMP), Some("set")));
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+    let state = led.state(&mut session).unwrap();
+    assert!(
+        matches!(state, ActuatorState::NotDriven { .. }),
+        "{state:?}"
+    );
+    assert_eq!(led.last_commanded(&session), Ok(true));
+    // And it can be driven again.
+    led.set(&mut session, true).unwrap();
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+
+    // A board fault whose reset fails: nothing is claimed about the pin.
+    let link = session.link_mut();
+    link.fail.push_back((Call::Run, board(0x0400)));
+    link.fail.push_back((Call::Reset, board(0x0400)));
+    let error = led.set(&mut session, false).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::BoardFault);
+    assert_eq!(error.reset, Some(ResetOutcome::Failed));
+    assert!(matches!(
+        led.state(&mut session),
+        Ok(ActuatorState::Unknown { .. })
+    ));
+    assert_eq!(
+        led.set(&mut session, false).unwrap_err().kind,
+        ErrorKind::BoardUnsafe
+    );
+    assert_eq!(
+        led.close(&mut session).unwrap_err().kind,
+        ErrorKind::BoardUnsafe
+    );
+    assert!(matches!(
+        led.state(&mut session),
+        Ok(ActuatorState::Unknown { .. })
+    ));
+    assert_eq!(
+        led.open(&mut session).unwrap_err().kind,
+        ErrorKind::BoardUnsafe
+    );
+}
+
+/// The reset after a refused run happens before the next operation. If that
+/// one fails, "not driven" is withdrawn.
+#[test]
+fn not_driven_is_withdrawn_when_the_reset_that_follows_fails() {
+    let (mut session, _, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    session
+        .link_mut()
+        .fail
+        .push_back((Call::Run, board(0x0200)));
+    led.set(&mut session, true).unwrap_err();
+    assert!(matches!(
+        led.state(&mut session),
+        Ok(ActuatorState::NotDriven { .. })
+    ));
+    session
+        .link_mut()
+        .fail
+        .push_back((Call::Reset, board(0x0400)));
+    assert_eq!(
+        led.set(&mut session, true).unwrap_err().kind,
+        ErrorKind::BoardUnsafe
+    );
+    assert!(matches!(
+        led.state(&mut session),
+        Ok(ActuatorState::Unknown { .. })
+    ));
+}
+
+fn board(code: u16) -> LinkFailure {
+    LinkFailure::Board { code, offset: None }
+}
+
+#[test]
+fn a_lost_link_leaves_the_pin_driven_and_says_only_closed() {
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    led.set(&mut session, true).unwrap();
+    session
+        .link_mut()
+        .fail
+        .push_back((Call::Upload, LinkFailure::Transport));
+    assert_eq!(
+        led.set(&mut session, false).unwrap_err().kind,
+        ErrorKind::Link
+    );
+    // Nothing in V1 releases it: this is why a power load is refused.
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+    assert_eq!(led.state(&mut session).unwrap_err().kind, ErrorKind::Closed);
+    assert_eq!(
+        led.last_commanded(&session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
+    let error = led.close(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Closed);
+    assert!(matches!(
+        led.state(&mut session),
+        Ok(ActuatorState::Unknown { .. })
+    ));
+    led.close(&mut session).unwrap();
+}
+
+#[test]
+fn dropping_the_lamp_and_the_session_releases_nothing() {
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    led.set(&mut session, true).unwrap();
+    drop(led);
+    drop(session);
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+}
+
+#[test]
+fn a_board_reset_puts_the_lamp_out_and_ends_the_session() {
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, true));
+    led.open(&mut session).unwrap();
+    bus.borrow_mut().reset_board();
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+    assert_eq!(
+        led.set(&mut session, true).unwrap_err().kind,
+        ErrorKind::BoardReset
+    );
+    assert_eq!(led.state(&mut session).unwrap_err().kind, ErrorKind::Closed);
+}
+
+#[test]
+fn an_open_that_cannot_be_believed_leaves_nothing_lit() {
+    // The answer is of the wrong type.
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, true));
+    session.link_mut().rewrite.push_back(Box::new(|mut reply| {
+        reply.value = Value::U8(0);
+        reply
+    }));
+    let error = led.open(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::MalformedReading);
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+    assert_eq!(led.state(&mut session).unwrap_err().kind, ErrorKind::Closed);
+    led.open(&mut session).unwrap();
+    assert_eq!(
+        led.open(&mut session).unwrap_err().kind,
+        ErrorKind::Config,
+        "already open"
+    );
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+
+    // The clock goes wrong after the board has lit the lamp.
+    let (mut session, bus, times) = rig();
+    let mut led = lamp(&mut session, options(Active::High, true));
+    times.borrow_mut().extend([5_000, -1]);
+    let error = led.open(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Config);
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+    // The session is not reserved for a lamp that never opened.
+    let mut button = key(&mut session, Pull::Up, Active::Low);
+    button.open(&mut session).unwrap();
+}
+
+#[test]
+fn a_bad_clock_is_config_and_a_set_the_board_did_is_remembered() {
+    let (mut session, bus, times) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    let before = session.link().counts;
+    times.borrow_mut().push_back(-1);
+    assert_eq!(
+        led.set(&mut session, true).unwrap_err().kind,
+        ErrorKind::Config
+    );
+    assert_eq!(session.link().counts, before);
+    times.borrow_mut().extend([20_000, -1]);
+    assert_eq!(
+        led.set(&mut session, true).unwrap_err().kind,
+        ErrorKind::Config
+    );
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+    assert_eq!(led.last_commanded(&session), Ok(true));
+    times.borrow_mut().push_back(-1);
+    assert_eq!(led.state(&mut session).unwrap_err().kind, ErrorKind::Config);
+    // A bad clock never stops a close.
+    times.borrow_mut().extend([-1, -1, -1]);
+    led.close(&mut session).unwrap();
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+}
+
+#[test]
+fn a_close_that_fails_is_closed_all_the_same_and_unknown() {
+    for failure in [LinkFailure::Transport, board(0x0400), board(0x0006)] {
+        let (mut session, _, _) = rig();
+        let mut led = lamp(&mut session, options(Active::High, false));
+        led.open(&mut session).unwrap();
+        led.set(&mut session, true).unwrap();
+        session.link_mut().fail.push_back((Call::Upload, failure));
+        led.close(&mut session).unwrap_err();
+        assert!(matches!(
+            led.state(&mut session),
+            Ok(ActuatorState::Unknown { .. })
+        ));
+        assert_eq!(
+            led.set(&mut session, true).unwrap_err().kind,
+            ErrorKind::Closed
+        );
+        led.close(&mut session).unwrap();
+    }
+}
+
+/// Whatever happens: `driven(v)` returned means the pin is at `v`,
+/// `not_driven` means it is undriven, and a successful close lets go.
+#[test]
+fn the_library_never_says_something_untrue_about_the_pin() {
+    let mut rng = Rng::new(SEED);
+    let mut seen = [0u32; 4];
+    for _ in 0..600 {
+        let (mut session, bus, _) = rig();
+        let active = if rng.below(2) == 0 {
+            Active::High
+        } else {
+            Active::Low
+        };
+        let on = |value: bool| level(value == (active == Active::High));
+        let mut led = lamp(&mut session, options(active, rng.below(2) == 0));
+        for _ in 0..30 {
+            if rng.below(6) == 0 {
+                let call = [Call::Upload, Call::Run, Call::Reset][rng.below(3) as usize];
+                let failure = [
+                    LinkFailure::Transport,
+                    board(0x0200),
+                    board(0x0400),
+                    board(0x0006),
+                    board(0x0007),
+                ][rng.below(5) as usize];
+                session.link_mut().fail.push_back((call, failure));
+            }
+            if rng.below(12) == 0 {
+                session.link_mut().rewrite.push_back(Box::new(|mut reply| {
+                    reply.value = Value::U8(9);
+                    reply
+                }));
+            }
+            let value = rng.below(2) == 0;
+            let outcome = match rng.below(8) {
+                0 => led.open(&mut session).map(Some),
+                1 => {
+                    let open = led.last_commanded(&session).is_ok();
+                    led.close(&mut session).map(|()| {
+                        if open {
+                            assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+                        }
+                        None
+                    })
+                }
+                _ => led.set(&mut session, value).map(Some),
+            };
+            if let Ok(Some(ActuatorState::Driven { value, .. })) = outcome {
+                assert_eq!(drive_of(&bus, LAMP), on(value));
+                seen[0] += 1;
+            }
+            match led.state(&mut session) {
+                Ok(ActuatorState::NotDriven { .. }) => {
+                    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+                    seen[1] += 1;
+                }
+                Ok(ActuatorState::Unknown { .. }) => seen[2] += 1,
+                Ok(state) => panic!("a later read is never driven: {state:?}"),
+                Err(_) => seen[3] += 1,
+            }
+        }
+    }
+    assert!(seen.iter().all(|&n| n > 20), "{seen:?}");
+}
+
+// ---------------------------------------------------------------- contract
+
+fn api() -> Json {
+    serde_json::from_str(include_str!(
+        "../../../../fixtures/board-vm/devices/api.json"
+    ))
+    .unwrap()
+}
+
+/// What api.json lists for one operation, without the exchange set.
+fn listed(api: &Json, part: &str, operation: &str) -> BTreeSet<String> {
+    let devices = api["devices"].as_array().unwrap();
+    let device = devices.iter().find(|d| d["name"] == part).unwrap();
+    let methods = device["methods"].as_array().unwrap();
+    let method = methods.iter().find(|m| m["name"] == operation).unwrap();
+    let raises = method["raises"].as_array().unwrap();
+    raises.iter().map(|k| k.as_str().unwrap().into()).collect()
+}
+
+/// Every way a test can make an operation fail.
+#[derive(Debug, Clone, Copy)]
+enum Trouble {
+    WrongValue,
+    Refused,
+    BadClock,
+    Link(Call, LinkFailure),
+}
+
+fn troubles() -> Vec<Trouble> {
+    let mut all = vec![
+        Trouble::WrongValue,
+        Trouble::BadClock,
+        Trouble::Refused,
+        Trouble::Link(Call::Upload, LinkFailure::Transport),
+        Trouble::Link(Call::Run, LinkFailure::Transport),
+    ];
+    for code in [0x0006, 0x0007, 0x0100, 0x0200, 0x0400] {
+        for call in [Call::Upload, Call::Run] {
+            all.push(Trouble::Link(call, board(code)));
+        }
+    }
+    all
+}
+
+fn trouble(session: &mut Rig, times: &Times, trouble: Trouble) {
+    match trouble {
+        Trouble::WrongValue => session.link_mut().rewrite.push_back(Box::new(|mut reply| {
+            reply.value = Value::Other;
+            reply
+        })),
+        Trouble::Refused => session.link_mut().rewrite.push_back(Box::new(|mut reply| {
+            reply.status = board_vm_drivers::session::RunStatus::Faulted;
+            reply
+        })),
+        Trouble::BadClock => times.borrow_mut().push_back(-1),
+        Trouble::Link(call, failure) => session.link_mut().fail.push_back((call, failure)),
+    }
+}
+
+/// The kinds each operation really raises, held against api.json both ways.
+#[test]
+fn every_listed_kind_is_raised_and_no_other() {
+    let api = api();
+    let exchange: BTreeSet<String> = api["errors"]["exchange_raises"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k.as_str().unwrap().into())
+        .collect();
+    for (part, operation) in [
+        ("button", "open"),
+        ("button", "read"),
+        ("led", "open"),
+        ("led", "set"),
+        ("led", "close"),
+    ] {
+        let mut raised = BTreeSet::new();
+        for what in troubles() {
+            // A session that ended before the operation, and one that is
+            // whole when it starts.
+            for ended in [false, true] {
+                let (mut session, _, times) = rig();
+                let mut led = lamp(&mut session, options(Active::High, false));
+                let mut button = key(&mut session, Pull::Up, Active::Low);
+                match (part, operation) {
+                    ("button", "read") => button.open(&mut session).unwrap(),
+                    ("led", "set" | "close") => {
+                        led.open(&mut session).unwrap();
+                    }
+                    _ => {}
+                }
+                if ended {
+                    end_session(&mut session, &mut led);
+                }
+                trouble(&mut session, &times, what);
+                let result = match (part, operation) {
+                    ("button", "open") => button.open(&mut session).err(),
+                    ("button", "read") => button.read(&mut session).err(),
+                    ("led", "open") => led.open(&mut session).err(),
+                    ("led", "set") => led.set(&mut session, true).err(),
+                    _ => led.close(&mut session).err(),
+                };
+                if let Some(error) = result {
+                    assert_eq!(error.operation, Some(operation), "{error}");
+                    assert_eq!(error.part, Some(part));
+                    let kind = error.kind.name().to_string();
+                    if !exchange.contains(&kind) {
+                        raised.insert(kind);
+                    }
+                }
+            }
+        }
+        assert_eq!(raised, listed(&api, part, operation), "{part} {operation}");
+    }
+}
+
+/// Lose the link, through whichever operation the session still allows: the
+/// lamp's own if it is open, anyone's if not.
+fn end_session(session: &mut Rig, led: &mut Led) {
+    session
+        .link_mut()
+        .fail
+        .push_back((Call::Upload, LinkFailure::Transport));
+    if led.last_commanded(session).is_ok() {
+        led.set(session, true).unwrap_err();
+    } else {
+        let device = session.plan_mut().i2c_device(1, 0x40).unwrap();
+        let ask = BusTransaction::new().read(&[0], 1).unwrap();
+        session.transact(&device, &ask).unwrap_err();
+    }
+}
+
+// ---------------------------------------------------------------- sizes
+
+/// Every module a pin device can send, at its exact size, accepted by the
+/// board's own validator.
+#[test]
+fn every_pin_module_is_pinned_and_within_the_cap() {
+    let programs = [
+        (PinProgram::GpioOpen(Pull::Up), 16),
+        (PinProgram::GpioRead(Pull::Up), 19),
+        (PinProgram::GpioDrive(true), 19),
+        (PinProgram::GpioDrive(false), 19),
+        (PinProgram::PwmDrive(0), 16),
+        (PinProgram::PwmDrive(65_535), 17),
+    ];
+    let mut caps = CapabilitySet::empty();
+    caps.gpio_digital = true;
+    caps.pwm = true;
+    for (program, size) in programs {
+        // The largest pin number the handle can carry.
+        for pin in [2, 255] {
+            let module = emit::pin_module(program, pin, cap()).unwrap();
+            assert_eq!(module.bytes.len(), size, "{program:?}");
+            let parsed = parse_module(&module.bytes).unwrap();
+            validate(&parsed, caps, 8).unwrap();
+        }
+        let tight = UploadCap::from_board(size as u32 - 1, 256);
+        assert_eq!(
+            emit::pin_module(program, 2, tight).unwrap_err().kind,
+            ErrorKind::RuleTooLarge
+        );
+    }
+}

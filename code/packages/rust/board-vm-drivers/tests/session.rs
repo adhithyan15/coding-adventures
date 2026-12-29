@@ -360,14 +360,18 @@ impl BoardLink for StickyTimeout {
     fn upload(&mut self, module: &[u8]) -> Result<(), LinkFailure> {
         self.inner.upload(module)
     }
-    fn run(&mut self, budget: u32) -> Result<RunReply, LinkFailure> {
+    fn run(
+        &mut self,
+        budget: u32,
+        mode: board_vm_drivers::RunMode,
+    ) -> Result<RunReply, LinkFailure> {
         if self.run_fails {
             return Err(LinkFailure::Board {
                 code: 0x0006,
                 offset: None,
             });
         }
-        self.inner.run(budget)
+        self.inner.run(budget, mode)
     }
     fn reset_vm(&mut self) -> Result<(), LinkFailure> {
         self.inner.reset_vm()
@@ -529,7 +533,7 @@ impl BoardLink for Panics<'_> {
     fn upload(&mut self, _: &[u8]) -> Result<(), LinkFailure> {
         Ok(())
     }
-    fn run(&mut self, _: u32) -> Result<RunReply, LinkFailure> {
+    fn run(&mut self, _: u32, _: board_vm_drivers::RunMode) -> Result<RunReply, LinkFailure> {
         panic!("the transport blew up")
     }
     fn reset_vm(&mut self) -> Result<(), LinkFailure> {
@@ -634,6 +638,8 @@ fn a_session_owns_its_plan_and_can_be_sent() {
         }];
         ResourcePlan::new(
             BoardProfile {
+                pwm_bits: 0,
+                latch_before_direction: false,
                 pins: &pins,
                 i2c: &[],
             },

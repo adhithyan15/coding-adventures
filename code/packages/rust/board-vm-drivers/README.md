@@ -1,7 +1,7 @@
 # board-vm-drivers
 
-Sensor drivers for Board VM boards, written once, in Rust
-([BVM26](../../../specs/BVM26-device-abstractions.md), work item D1). Every
+Device drivers for Board VM boards, written once, in Rust
+([BVM26](../../../specs/BVM26-device-abstractions.md), work items D1 and D2). Every
 language is a thin layer over this crate, so every language sends the same
 bytes to the board and reports the same integers.
 
@@ -53,12 +53,39 @@ let tx = BusTransaction::new().read(&[0x05], 2)?;
 let bytes = session.transact(&device, &tx)?;
 ```
 
+## Pin devices
+
+```rust,ignore
+let grant = session.plan_mut().pin(PinRef::Number(2), PinMode::Input(Pull::Up))?;
+let mut button = Button::new(grant, Active::Low)?;
+button.open(&mut session)?;
+let pressed = button.read(&mut session)?.value("pressed");   // Some(0) or Some(1)
+
+let grant = session.plan_mut().pin(PinRef::Number(13), PinMode::Output)?;
+let options = LedOptions { active: Active::High, load: Load::Indicator,
+                           safe_on: false, brightness_permille: None };
+let mut led = Led::new(grant, options)?;
+led.open(&mut session)?;          // drives the safe level
+led.set(&mut session, true)?;     // stays lit after the module has halted
+led.close(&mut session)?;         // off, released
+```
+
+**An open actuator reserves the session.** Any other module would release its
+pin, so until `close` every other operation is `unsupported_board`.
+
+**`close` it.** Dropping the `Led` or the session releases nothing, and
+neither does a lost link: the pin stays as last driven until the board gets a
+`RESET_VM`, another upload or run, or restarts. That is why `load = Power` is
+refused on every board today.
+
 ## Parts
 
 | Part | Options | Channels |
 | --- | --- | --- |
 | `bme280` | none | `temperature` (degC/100), `pressure` (Pa), `humidity` (%RH/1000) |
 | `lsm6dsox` | `accel_range_g`, `gyro_range_dps`, `rate_hz` (all required) | `accel_x/y/z` (g/1000), `gyro_x/y/z` (dps/1000), `die_temperature` (degC/100) |
+| `button` | `active`; the pull is chosen when the pin is claimed | `pressed` (bool) |
+| `led` | `active`, `load`, `safe_on`, `brightness_permille` (PWM only) | none: an `ActuatorState` |
 
 ## Module sizes
 
@@ -70,6 +97,8 @@ is refused at `open` (`unsupported_board`). The largest module of each driver, p
 | --- | --- |
 | BME280 chip id / reset and calibration A / calibration B / configure / read | 30 / 92 / 30 / 40 / 92 |
 | LSM6DSOX chip id / configure / read | 30 / 72 / 96 |
+| button open / read | 16 / 19 |
+| LED on GPIO; on PWM (duty under 256 / over) | 19; 16 / 17 |
 
 ## What a driver cannot know
 
@@ -94,4 +123,5 @@ until they run on hardware.
 `board-vm-runtime` over the fake parts of `board-vm-fake-peripherals`.
 `python3 -B tools/differential.py` regenerates 4000 BME280 cases from the
 reference oracle. The command at the top of `tests/transcripts.rs` regenerates
-the conformance transcripts.
+the conformance transcripts; `tests/pin_transcripts.rs` does the same for the
+pin devices.

@@ -1,4 +1,4 @@
-//! # Board VM sensor drivers (BVM26, work item D1)
+//! # Board VM device drivers (BVM26, work items D1 and D2)
 //!
 //! Sensor drivers are written **once, here, in Rust**. Every language is a
 //! thin layer over this crate, so every language sends the same bytes to the
@@ -24,7 +24,8 @@
 //! | [`emit`] | turning a transaction into Board VM bytecode, and the upload cap |
 //! | [`plan`] | the BVM18 resource plan and the sealed grants |
 //! | [`driver`] | the sans-I/O driver contract and [`Reading`] |
-//! | [`bme280`], [`lsm6dsox`] | the two sensors |
+//! | [`bme280`], [`lsm6dsox`] | the two I²C sensors |
+//! | [`button`], [`led`] | the pin devices: a switch in, a lamp out |
 //! | [`session`] | the executor: the only code that talks to a board |
 //! | [`error`] | BVM26's one error taxonomy and the board code table |
 //!
@@ -37,18 +38,22 @@
 extern crate alloc;
 
 pub mod bme280;
+pub mod button;
 pub mod driver;
 pub mod emit;
 pub mod error;
+pub mod led;
 pub mod lsm6dsox;
 pub mod plan;
 pub mod session;
 pub mod transaction;
 
 pub use bme280::Bme280;
+pub use button::Button;
 pub use driver::{Driver, Reading, Request, Step};
 pub use error::{DeviceError, Effect, ErrorKind};
+pub use led::{ActuatorState, Led, LedOptions, Load};
 pub use lsm6dsox::{Lsm6dsox, Lsm6dsoxOptions};
-pub use plan::{BoardProfile, I2cDevice, I2cRoute, PinCaps, PinRef, ResourcePlan};
-pub use session::{BoardLink, Clock, Sensor, Session};
+pub use plan::{BoardProfile, I2cDevice, I2cRoute, PinCaps, PinGrant, PinRef, ResourcePlan};
+pub use session::{BoardLink, Clock, RunMode, Sensor, Session};
 pub use transaction::BusTransaction;
