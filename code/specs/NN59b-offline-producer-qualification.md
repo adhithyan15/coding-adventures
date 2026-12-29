@@ -562,8 +562,12 @@ drift in source revision, source inventory, runtime, package inventory,
 platform, or any other context field before plan/capture handoff. Preserve each
 accepted provider string byte-for-byte in its existing literal
 `--context-json` argv position; do not serialize it again. A refusal uses the
-already owned case cleanup exactly once. Inference command context and all
-existing context/plan formats and limits stay unchanged.
+already owned case cleanup exactly once. Compare parsed documents with the
+existing compact JSON serializer for type-sensitive value equality, so JSON
+booleans, integers and floats cannot compare equal through host-language value
+coercion. The comparison serialization does not replace the raw provider string
+in argv. Inference command context and all existing context/plan formats and
+limits stay unchanged.
 
 The test controller must derive the runtime record from the selected executable.
 The controller host must be Linux; an unsupported host refuses before creating
