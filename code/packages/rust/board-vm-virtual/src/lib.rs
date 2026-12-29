@@ -53,6 +53,7 @@
 mod backend;
 mod board;
 mod clock;
+mod scenario;
 
 pub use backend::{Backend, Event};
 pub use board::{
@@ -61,6 +62,9 @@ pub use board::{
 };
 pub use board_vm_fake_peripherals::{BusConfig, FakeBus};
 pub use clock::SharedClock;
+pub use scenario::{
+    ScenarioError, MAX_LINE_BYTES, MAX_SCENARIO_BYTES, MAX_SCENARIO_LINES, MAX_TIME_MS,
+};
 
 /// The fake hardware a virtual board is wired to.
 pub type Bus = FakeBus<'static, SharedClock>;
