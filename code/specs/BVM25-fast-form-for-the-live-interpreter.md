@@ -463,8 +463,8 @@ Examples from the prototype:
 | `LOADK a imm16` | `slot[a] = imm16` |
 | `MULK a b` + literal | `slot[a] = slot[b] * literal` |
 | `COUNT n` | count `n` instructions |
-| `JNZ a n off` | count `n` instructions; if `slot[a] != 0`, jump `off` words, and if `off` is negative this is a budget check point |
-| `JMP n off` | count `n`; jump `off` words; a check point if `off` is negative |
+| `JNZ a n off` | count `n` instructions; if `slot[a] != 0`, jump `off` words, and if `off` is negative this is a budget check point, at depth `a - 8` |
+| `JMP d n off` | count `n`; jump `off` words; a check point if `off` is negative, at depth `d` |
 | `GPIO_WRITE a b n` | count `n`; check handle `slot[a]`; write level `slot[b]` |
 | `HALT n d` | count `n`; the run halts with stack depth `d` |
 
@@ -756,6 +756,7 @@ component it distrusts.
 | Check | Without relying on |
 | --- | --- |
 | every operation code is defined, and is not `TRAP` before the terminator | the dispatch default |
+| a recorded depth (`a` of a backward `JMP`, `c` of a sleep) is at most `max_stack`; a backward `JZ` or `JNZ` names a stack position; `a` of a forward `JMP` is 0 | the translator's idea of the depth |
 | every slot field, in operation words **and in the literal words that name a call's arguments or a close's stack mask**, is below the slot limit | the slot mask |
 | no operation after the prologue writes a constant slot; the temporary is written and read only by the three words of a swap | |
 | every call, dedicated or bridged, names a capability id in the set `validate` collected from this module's bytecode, and carries exactly the number of arguments the signature table gives that id | the bridge's own test |
@@ -822,15 +823,22 @@ only at a check point or inside an owed sleep.
   paused run was started from is discarded, the run ends: under BVM27 a
   commit releases everything the VM holds, so this is the existing rule,
   and the cursor's key is the check that enforces it.
-* **A pause in the host model replays; on a board it must not.** The host
-  model finds the stack depth at a pause by replaying the translation, which
-  costs time linear in the program at every slice boundary. That is accepted
-  in the model only. **The on-board loop (work item 5) must carry the depth
-  in the check-point word** so that a pause rebuilds nothing: in `JMP`'s free
-  field `a`, `SLEEP`'s free field `c`, and the `BRIDGE` destination (already
-  the depth of its arguments); a backward `JZ` or `JNZ` has no free field, so
-  its condition is made home first and the slot it names gives the depth. The
-  translator, the image check and this document change together then.
+* **The check-point word carries the depth**, so that a pause rebuilds
+  nothing:
+
+  | Word that pauses | Where the depth is |
+  | --- | --- |
+  | backward `JMP` | field `a` (0 in a forward `JMP`) |
+  | backward `JZ`, `JNZ` | field `a` is the condition's home slot, `8 + depth` |
+  | `SLEEP`, `SLEEP_LAST` | field `c` (a last sleep can still pause, as an owed sleep) |
+  | `BRIDGE` with a check point | field `a` is the first argument's home slot; add 1 if the call has a result |
+
+  A backward `JZ` or `JNZ` has no free field, so the translator makes its
+  condition home before the jump. **This costs a `MOV` on each lap** of a
+  loop whose condition is read from a local, as a counted loop's is: one
+  more word in each looping program of the corpus. Work item 5 measures it
+  on the boards. The image check bounds these fields; that they are right is
+  the differential test's claim, which compares the depth at every pause.
 * **What invalidates a saved cursor.** Starting any run (in either form, of
   any slot), any release (BVM22's release table, however it was reached),
   `RESET_VM`, and any write to the cache each invalidate every saved paused
