@@ -87,6 +87,7 @@ For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
 | `transport` | simulator events and reconnection |
 | `start` | arguments, and choosing what to connect to |
 | `link` | the same serial path as one call, for SDKs with a native extension |
+| `sim` | the virtual board for those SDKs: wire frames in and out, and a BME280 read through `board-vm-drivers` |
 
 ## Using it from a native extension
 

@@ -8,11 +8,13 @@ description = "Line-oriented Board VM session for hosts that can start a program
 board-vm-asm = { path = "../board-vm-asm" }
 board-vm-cli = { path = "../board-vm-cli" }
 board-vm-client = { path = "../board-vm-client" }
+board-vm-drivers = { path = "../board-vm-drivers" }
 board-vm-ir = { path = "../board-vm-ir" }
 board-vm-protocol = { path = "../board-vm-protocol" }
 board-vm-runtime = { path = "../board-vm-runtime" }
 board-vm-serial = { path = "../board-vm-serial" }
 board-vm-stream = { path = "../board-vm-stream" }
+board-vm-targets = { path = "../board-vm-targets" }
 board-vm-virtual = { path = "../board-vm-virtual" }
 
 [dev-dependencies]

@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use board_vm_cli::{SimLink, SIM_ENDPOINT_SCHEME};
+use board_vm_cli::{Activity, SimLink, SIM_ENDPOINT_SCHEME};
 use board_vm_client::{RawFrameTransport, TransportError};
 use board_vm_runtime::GpioMode;
 use board_vm_virtual::Event;
@@ -95,18 +95,23 @@ impl RawFrameTransport for SimBoard {
         response_out: &mut [u8],
     ) -> Result<usize, TransportError> {
         let (result, activity) = self.link.borrow_mut().exchange(request, response_out);
-        let room = MAX_EVENTS_PER_RESPONSE - self.pending.listed.len();
-        let left_out = activity.events.len().saturating_sub(room) as u64;
-        self.pending
-            .listed
-            .extend(activity.events.into_iter().take(room).map(word));
-        self.pending.dropped = self
-            .pending
-            .dropped
-            .saturating_add(left_out)
-            .saturating_add(activity.dropped);
+        gather(&mut self.pending, activity);
         result
     }
+}
+
+/// Add one exchange's pin activity to what has not been collected yet, never
+/// holding more than [`MAX_EVENTS_PER_RESPONSE`] words; the rest is counted.
+pub(crate) fn gather(pending: &mut Events, activity: Activity) {
+    let room = MAX_EVENTS_PER_RESPONSE - pending.listed.len();
+    let left_out = activity.events.len().saturating_sub(room) as u64;
+    pending
+        .listed
+        .extend(activity.events.into_iter().take(room).map(word));
+    pending.dropped = pending
+        .dropped
+        .saturating_add(left_out)
+        .saturating_add(activity.dropped);
 }
 
 impl EventSource for SimBoard {

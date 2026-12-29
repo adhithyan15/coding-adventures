@@ -1312,6 +1312,7 @@ dependencies = [
  "board-vm-cli",
  "board-vm-client",
  "board-vm-device",
+ "board-vm-drivers",
  "board-vm-host",
  "board-vm-ir",
  "board-vm-loopback",
@@ -1319,6 +1320,7 @@ dependencies = [
  "board-vm-runtime",
  "board-vm-serial",
  "board-vm-stream",
+ "board-vm-targets",
  "board-vm-virtual",
  "serialport",
 ]
