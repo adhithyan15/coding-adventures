@@ -617,6 +617,10 @@ After the admitted full-run context passes the existing source revision, runtime
 
 After the admitted full-run context passes the existing source revision, runtime, format and platform checks, require `packages` to be a JSON list with 1 through 8 entries inclusive. Mirror only the existing CLI outer container/count rule; do not inspect package item shape, names, versions or contents. Perform the check before source identity projection or plan assembly, under the existing owned-case cleanup exactly once on refusal. Preserve accepted package entries in the admitted full-run and command contexts. Keep the existing compact context limit in force for size-edge controls.
 
+### Installed full-run context package row keys
+
+After the existing platform and packages-list type/count checks, require every package entry to be an exact object with the ordered keys `name`, `version`, using the existing lifecycle `_keys` validator. Do not validate item values, length, identity, sorting, duplicates or package contents in this slice. A malformed row at any position refuses before source identity projection and plan assembly under the existing owned-case cleanup exactly once. Keep the 4096-byte context bound unchanged, including the valid 4096-byte padded package-name control.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
