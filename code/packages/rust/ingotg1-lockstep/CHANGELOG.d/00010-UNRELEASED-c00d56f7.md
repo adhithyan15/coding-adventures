@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 ### Review round 2 (G1-08)
