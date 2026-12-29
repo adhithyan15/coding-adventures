@@ -1,11 +1,18 @@
 #!/bin/bash
-# check.sh: the hardware-free checks of the BVM20 bench and the Board VM qualification lab.
+# check.sh: the hardware-free checks of the BVM20 bench, the Board VM qualification lab
+# and the BVM22a proof of concept.
 # The build tool has no lane for code/fixtures (it builds code/packages/<lang> and
 # code/programs/<lang> only), so these crates are listed in code/BUILD-EXEMPTIONS and
 # checked here instead: run it before a hardware run and before any push.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
+# The BVM22a proof of concept; goes with the directory in BVM22 step 3.2.
+( cd "$here/../bvm22-image-poc"
+  cargo fmt -- --check
+  cargo clippy --locked --all-targets -- -D warnings
+  cargo test --locked -q
+)
 ( cd "$here/../qualification"
   cargo fmt -- --check
   cargo clippy --locked --all-targets -- -D warnings
