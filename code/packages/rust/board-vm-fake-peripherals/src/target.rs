@@ -52,7 +52,10 @@ pub trait I2cTarget {
     /// refused when it is attached, so no fault is silently ignored.
     ///
     /// A part that returns true for a data fault must also implement
-    /// [`I2cTarget::inject`] and [`I2cTarget::take_effects`].
+    /// [`I2cTarget::inject`] and [`I2cTarget::take_effects`]. One that returns
+    /// true for [`FaultKind::WrongChipId`] must also implement
+    /// [`I2cTarget::chip_id`], or a "wrong" id equal to the real one would be
+    /// accepted and change nothing.
     fn supports(&self, fault: FaultKind) -> bool {
         matches!(fault, FaultKind::PowerCycle)
     }
