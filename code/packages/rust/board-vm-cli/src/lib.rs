@@ -2237,6 +2237,31 @@ where
         .map_err(CliError::from)
 }
 
+/// The longest piece of a board's own words one line of output carries.
+const MAX_BOARD_TEXT: usize = 200;
+
+/// A board's words, safe to print.
+///
+/// A name can hold anything, and a terminal obeys some of it: ESC starts a
+/// command, a line feed forges a second line, and U+202E reorders the text
+/// around it. [`char::escape_debug`] spells those as escapes and leaves
+/// ordinary text, accents included, as it is. Quotes and backslashes are
+/// harmless here and are not escaped.
+fn printable(text: &str) -> String {
+    let mut shown = String::new();
+    for (index, character) in text.chars().enumerate() {
+        if index == MAX_BOARD_TEXT {
+            shown.push_str("...");
+            break;
+        }
+        match character {
+            '"' | '\'' | '\\' => shown.push(character),
+            _ => shown.extend(character.escape_debug()),
+        }
+    }
+    shown
+}
+
 fn write_hello<W>(output: &mut W, hello: &HelloAckInfo) -> Result<(), CliError>
 where
     W: Write,
@@ -2244,8 +2269,8 @@ where
     writeln!(
         output,
         "hello board={} runtime={} protocol={} host_nonce=0x{:08X} board_nonce=0x{:08X}",
-        hello.board_name,
-        hello.runtime_name,
+        printable(&hello.board_name),
+        printable(&hello.runtime_name),
         hello.selected_version,
         hello.host_nonce,
         hello.board_nonce
@@ -2262,7 +2287,10 @@ where
         writeln!(
             output,
             "cap id=0x{:04X} version={} flags=0x{:04X} name={}",
-            capability.id, capability.version, capability.flags, capability.name
+            capability.id,
+            capability.version,
+            capability.flags,
+            printable(&capability.name)
         )?;
     }
     Ok(())
@@ -2278,8 +2306,8 @@ where
     writeln!(
         output,
         "caps board={} runtime={} max_program_bytes={} stack={} handles={} store={} capabilities={}",
-        descriptor.board_id,
-        descriptor.runtime_id,
+        printable(&descriptor.board_id),
+        printable(&descriptor.runtime_id),
         descriptor.max_program_bytes,
         descriptor.max_stack_values,
         descriptor.max_handles,
@@ -4204,5 +4232,80 @@ stop program_id=3 status=Stopped instructions=0 elapsed_ms=250 stack_depth=0 ope
             parse_args(["esp-upload", "--port", "COM9", "--image", "fw.bin", "--wat"]).unwrap_err(),
             CliError::UnknownOption("--wat".to_owned())
         );
+    }
+}
+
+#[cfg(test)]
+mod board_text_tests {
+    use super::*;
+
+    const HOSTILE: &str = "a\x1b[2J\r\nforged\u{9b}31m\u{202e}reversed\u{2066}";
+
+    fn shown(output: &[u8]) -> &str {
+        let text = std::str::from_utf8(output).unwrap();
+        for line in text.lines() {
+            assert!(
+                line.chars()
+                    .all(|c| !c.is_control() && !matches!(c, '\u{202e}' | '\u{2066}')),
+                "{line:?}"
+            );
+        }
+        text
+    }
+
+    #[test]
+    fn a_board_cannot_write_to_the_terminal_through_its_names() {
+        let mut output = Vec::new();
+        write_hello(
+            &mut output,
+            &HelloAckInfo {
+                selected_version: 1,
+                board_name: HOSTILE.to_owned(),
+                runtime_name: HOSTILE.to_owned(),
+                host_nonce: 0,
+                board_nonce: 0,
+                max_frame_payload: 64,
+            },
+        )
+        .unwrap();
+        write_descriptor(
+            &mut output,
+            &BoardDescriptorInfo {
+                board_id: HOSTILE.to_owned(),
+                runtime_id: "caf\u{e9} \"v1\"".to_owned(),
+                max_program_bytes: 1,
+                max_stack_values: 1,
+                max_handles: 1,
+                supports_store_program: false,
+                capabilities: vec![board_vm_client::CapabilityInfo {
+                    id: 1,
+                    version: 1,
+                    flags: 0,
+                    name: "x".repeat(201),
+                }],
+            },
+        )
+        .unwrap();
+        let text = shown(&output);
+        // One line each for hello, caps and the capability: no forged ones.
+        assert_eq!(text.lines().count(), 3, "{text}");
+        assert!(text.contains(r"a\u{1b}[2J\r\nforged\u{9b}31m\u{202e}reversed\u{2066}"));
+        assert!(text.contains("runtime=caf\u{e9} \"v1\" "));
+        assert!(text.ends_with(&format!("name={}...\n", "x".repeat(200))));
+    }
+
+    #[test]
+    fn a_board_error_is_printed_escaped() {
+        let error = CliError::Client(ClientError::Board(board_vm_client::BoardError {
+            code: 7,
+            request_id: 1,
+            program_id: 0,
+            bytecode_offset: 0,
+            message: HOSTILE.to_owned(),
+        }));
+        let text = error.to_string();
+        shown(text.as_bytes());
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.contains(r"\u{202e}"), "{text}");
     }
 }
