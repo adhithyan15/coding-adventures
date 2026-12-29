@@ -135,10 +135,13 @@ fn cwe_200_history_changes_no_geometry_at_any_budget() {
         let (html, css) = (page(&mut rng), sheet(&mut rng));
         let tree = parse_browser_render_tree(&html).unwrap();
         let context = context(&css);
-        let full = convert_tree(&tree, &context, &|_: &str| false, u64::MAX).1.match_work;
-        let limits = (0..12)
-            .map(|step| full * step / 12)
-            .chain([full.saturating_sub(1), full, u64::MAX]);
+        let full = convert_tree(&tree, &context, &|_: &str| false, u64::MAX)
+            .1
+            .match_work;
+        let limits =
+            (0..12)
+                .map(|step| full * step / 12)
+                .chain([full.saturating_sub(1), full, u64::MAX]);
         for limit in limits {
             let random = Cell::new(Rng(case));
             let never = convert_tree(&tree, &context, &|_: &str| false, limit);
@@ -157,7 +160,10 @@ fn cwe_200_history_changes_no_geometry_at_any_budget() {
             exhausted += u32::from(limit < full);
             repainted += u32::from(never.0 != always.0);
             for other in [&always, &mixed] {
-                assert_eq!(never.1.match_work, other.1.match_work, "{html}\n{css}\n{limit}");
+                assert_eq!(
+                    never.1.match_work, other.1.match_work,
+                    "{html}\n{css}\n{limit}"
+                );
                 assert_eq!(
                     colourless(never.0.clone()),
                     colourless(other.0.clone()),
@@ -167,7 +173,10 @@ fn cwe_200_history_changes_no_geometry_at_any_budget() {
         }
     }
     // The generator reaches both regimes, and history does paint something.
-    assert!(exhausted > 100 && repainted > 100, "{exhausted} {repainted}");
+    assert!(
+        exhausted > 100 && repainted > 100,
+        "{exhausted} {repainted}"
+    );
 }
 
 /// The reported attack: a link 100 elements deep and sheets full of
@@ -199,26 +208,27 @@ fn cwe_200_budget_exhaustion_does_not_reveal_history() {
             .collect();
         context
     };
-    let width = |copies: usize, visited: bool| {
-        let (layout, stats) = convert_tree(
-            &tree,
-            &sheets(copies),
-            &|_: &str| visited,
-            limits::MAX_MATCH_WORK,
-        );
-        fn probe_width(node: &LayoutNode) -> Option<Option<SizeValue>> {
-            if node
-                .children
-                .iter()
-                .any(|child| matches!(&child.content, Some(Content::Text(t)) if t.value == "probe"))
-            {
-                return Some(node.width);
+    let width =
+        |copies: usize, visited: bool| {
+            let (layout, stats) = convert_tree(
+                &tree,
+                &sheets(copies),
+                &|_: &str| visited,
+                limits::MAX_MATCH_WORK,
+            );
+            fn probe_width(node: &LayoutNode) -> Option<Option<SizeValue>> {
+                if node.children.iter().any(
+                    |child| matches!(&child.content, Some(Content::Text(t)) if t.value == "probe"),
+                ) {
+                    return Some(node.width);
+                }
+                node.children.iter().find_map(probe_width)
             }
-            node.children.iter().find_map(probe_width)
-        }
-        (probe_width(&layout).unwrap(), stats.match_work)
-    };
-    let one = convert_tree(&tree, &sheets(1), &|_: &str| false, u64::MAX).1.match_work;
+            (probe_width(&layout).unwrap(), stats.match_work)
+        };
+    let one = convert_tree(&tree, &sheets(1), &|_: &str| false, u64::MAX)
+        .1
+        .match_work;
     let fits = usize::try_from(limits::MAX_MATCH_WORK / one).unwrap();
     assert!((2..16).contains(&fits), "{fits}");
     // At the boundary the probe is still styled; past it, not. Either way the
@@ -234,16 +244,13 @@ fn cwe_200_budget_exhaustion_does_not_reveal_history() {
     }
 }
 
-
 /// Only the links the match stands on are asked about, and the match takes the
 /// nearest one. HTML cannot nest links, but a hand-built tree can: with only
 /// the outer one visited the text stays unvisited.
 #[test]
 fn cwe_200_only_the_links_the_match_stands_on_are_asked() {
-    let mut tree = parse_browser_render_tree(
-        "<a href=https://e.test/outer><span>Target</span></a>",
-    )
-    .unwrap();
+    let mut tree =
+        parse_browser_render_tree("<a href=https://e.test/outer><span>Target</span></a>").unwrap();
     let mut outer = tree.children.remove(0);
     let mut inner = outer.clone();
     inner.href = Some("https://e.test/inner".into());
@@ -395,7 +402,11 @@ fn cwe_200_history_changes_no_resolution_work() {
     for limit in [always.0 / 4, always.0 / 2, always.0 - 1] {
         let spent = |answer: bool| {
             let (layout, stats) = convert_tree(&tree, &context, &|_: &str| answer, limit);
-            (colourless(layout), stats.match_work, stats.history_resolutions)
+            (
+                colourless(layout),
+                stats.match_work,
+                stats.history_resolutions,
+            )
         };
         assert_eq!(spent(true), spent(false), "{limit}");
     }

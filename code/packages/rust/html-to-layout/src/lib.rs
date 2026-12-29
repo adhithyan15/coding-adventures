@@ -63,7 +63,10 @@ use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use grid::{apply_grid_line, clamp_placement};
 use limits::*;
 use selectors::{parse_selector, NodePosition, PseudoElement, Selector, Specificity};
-use values::{inline_declaration_list, media_query_list_applies, number, resolve_css_value, resolve_css_value_counted};
+use values::{
+    inline_declaration_list, media_query_list_applies, number, resolve_css_value,
+    resolve_css_value_counted,
+};
 
 pub const VERSION: &str = "0.7.0";
 
@@ -535,7 +538,12 @@ impl<'a> Cascade<'a> {
     ) where
         F: Fn(&str) -> bool + ?Sized,
     {
-        for active in self.selectors.get(pseudo_slot(pseudo)).into_iter().flatten() {
+        for active in self
+            .selectors
+            .get(pseudo_slot(pseudo))
+            .into_iter()
+            .flatten()
+        {
             if self.work.exhausted() {
                 break;
             }
@@ -850,8 +858,12 @@ where
         || (top_layer_kind.is_some() && !node.open)
         || (node.role == "control" && node.control_type.as_deref() == Some("hidden"))
     {
-        state.disclosure_index = state.disclosure_index.saturating_add(count_details_nodes(&node.children));
-        state.top_layer_index = state.top_layer_index.saturating_add(count_top_layer_nodes(&node.children));
+        state.disclosure_index = state
+            .disclosure_index
+            .saturating_add(count_details_nodes(&node.children));
+        state.top_layer_index = state
+            .top_layer_index
+            .saturating_add(count_top_layer_nodes(&node.children));
         state.skipped_subtree = true;
         return None;
     }
@@ -883,14 +895,7 @@ where
         && !matches!(display, "inline-text" | "line-break" | "inline-replaced");
     let generated = if supports_generated {
         leading_boxes(
-            node,
-            cascade,
-            &style,
-            display,
-            ancestors,
-            position,
-            state,
-            is_visited,
+            node, cascade, &style, display, ancestors, position, state, is_visited,
         )
     } else {
         Vec::new()
@@ -915,15 +920,7 @@ where
 
     if supports_generated {
         layout = surround(
-            layout,
-            generated,
-            node,
-            cascade,
-            &style,
-            display,
-            ancestors,
-            position,
-            state,
+            layout, generated, node, cascade, &style, display, ancestors, position, state,
             is_visited,
         );
     }
@@ -1694,7 +1691,10 @@ where
     style.counter_increment.clear();
     if node.role == "heading" {
         let level = node.heading_level.unwrap_or(1).clamp(1, 6);
-        if let Some(font) = theme.heading_fonts.get(usize::from(level.saturating_sub(1))) {
+        if let Some(font) = theme
+            .heading_fonts
+            .get(usize::from(level.saturating_sub(1)))
+        {
             style.font = font.clone();
         }
         style.set_color(theme.heading_color);
@@ -1815,7 +1815,12 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
             }
             for selector in &rule.selectors {
                 if selector.matches_virtual_body() {
-                    record_declarations(&mut winners, &rule.declarations, selector.specificity, &mut order);
+                    record_declarations(
+                        &mut winners,
+                        &rule.declarations,
+                        selector.specificity,
+                        &mut order,
+                    );
                 }
             }
         }
@@ -1844,11 +1849,22 @@ fn apply_author_cascade<F>(
     let mut winners = CascadeWinners::default();
     let mut order = 0;
     cascade.collect(
-        None, node, ancestors, position, is_visited, &mut winners, &mut order,
+        None,
+        node,
+        ancestors,
+        position,
+        is_visited,
+        &mut winners,
+        &mut order,
     );
     if let Some(inline_style) = node.style.as_deref() {
         if let Ok(declarations) = parse_inline_declarations(inline_style) {
-            record_declarations(&mut winners.plain, &declarations, Specificity::INLINE, &mut order);
+            record_declarations(
+                &mut winners.plain,
+                &declarations,
+                Specificity::INLINE,
+                &mut order,
+            );
         }
     }
     apply_cascade_winners(style, winners, cascade);
@@ -1903,7 +1919,14 @@ fn record_declarations(
 ) {
     for declaration in declarations {
         for (property, value) in expand_declaration(declaration) {
-            record(winners, property, value, declaration.important, specificity, order);
+            record(
+                winners,
+                property,
+                value,
+                declaration.important,
+                specificity,
+                order,
+            );
         }
     }
 }
@@ -1997,10 +2020,8 @@ fn apply_cascade_winners(
     let (mut used, mut unused) = (Paints::new(), Paints::new());
     'matches: for matched in history {
         let mut order = matched.order;
-        for (declaration, (property, value)) in matched
-            .declarations
-            .iter()
-            .flat_map(|declaration| {
+        for (declaration, (property, value)) in
+            matched.declarations.iter().flat_map(|declaration| {
                 let expanded = expand_declaration(declaration).into_iter();
                 expanded.map(move |longhand| (declaration, longhand))
             })
@@ -2010,9 +2031,9 @@ fn apply_cascade_winners(
                 continue;
             }
             let resolution = resolve_css_value_counted(&value, &style.custom_properties);
-            let bytes = value
-                .iter()
-                .fold(resolution.expanded, |total, token| total.saturating_add(token.len()));
+            let bytes = value.iter().fold(resolution.expanded, |total, token| {
+                total.saturating_add(token.len())
+            });
             let steps = budget::units(resolution.substitutions);
             let cost = (budget::units(bytes) >> 6)
                 .saturating_add(steps)
@@ -2045,8 +2066,16 @@ fn apply_cascade_winners(
                 .flatten()
                 .filter_map(|name| rivals.get(name))
                 .all(|other| priority > *other);
-            let paints = if matched.visited { &mut used } else { &mut unused };
-            if wins && paints.get(&property).is_none_or(|(current, _)| priority >= *current) {
+            let paints = if matched.visited {
+                &mut used
+            } else {
+                &mut unused
+            };
+            if wins
+                && paints
+                    .get(&property)
+                    .is_none_or(|(current, _)| priority >= *current)
+            {
                 paints.insert(property, (priority, colour));
             }
         }
@@ -2075,7 +2104,9 @@ fn paint_history(style: &mut HtmlComputedStyle, paints: Paints) {
             _ => continue,
         };
         // An unset border colour is the text colour, opacity included.
-        let old = side.of(&style.border_color).unwrap_or(style.painted_color());
+        let old = side
+            .of(&style.border_color)
+            .unwrap_or(style.painted_color());
         *side.of_mut(&mut style.border_color) = Some(repaint(old, colour));
     }
 }
@@ -2876,10 +2907,7 @@ fn parse_transform(
             "translatey" => translation(0.0, parse_effect_length(args.first()?, style, context)?),
             "scale" => {
                 let x = number(args.first()?)?;
-                let y = args
-                    .get(1)
-                    .and_then(|value| number(value))
-                    .unwrap_or(x);
+                let y = args.get(1).and_then(|value| number(value)).unwrap_or(x);
                 scale(x, y)
             }
             "scalex" => scale(number(args.first()?)?, 1.0),
@@ -2947,9 +2975,9 @@ fn parse_origin_component(
         ("left", true) | ("top", false) => Some(OriginComponent::percent(0.0)),
         ("center", _) => Some(OriginComponent::percent(0.5)),
         ("right", true) | ("bottom", false) => Some(OriginComponent::percent(1.0)),
-        (value, _) if value.ends_with('%') => number(value
-            .trim_end_matches('%'))
-            .map(|value| OriginComponent::percent(value / 100.0)),
+        (value, _) if value.ends_with('%') => {
+            number(value.trim_end_matches('%')).map(|value| OriginComponent::percent(value / 100.0))
+        }
         (value, _) => parse_effect_length(value, style, context).map(OriginComponent::length),
     }
 }
@@ -3495,7 +3523,8 @@ fn apply_place_content(style: &mut HtmlComputedStyle, value: &[String]) {
     if value.is_empty() {
         return;
     }
-    style.grid_container.align_content = parse_grid_content_alignment(value.get(..1).unwrap_or_default());
+    style.grid_container.align_content =
+        parse_grid_content_alignment(value.get(..1).unwrap_or_default());
     style.grid_container.justify_content = value
         .get(1..2)
         .map(parse_grid_content_alignment)
@@ -3758,11 +3787,7 @@ fn apply_flex_shorthand(
     }
 }
 
-fn collect_style_rules(
-    node: &GrammarASTNode,
-    media: &[Vec<String>],
-    rules: &mut Vec<StyleRule>,
-) {
+fn collect_style_rules(node: &GrammarASTNode, media: &[Vec<String>], rules: &mut Vec<StyleRule>) {
     match node.rule_name.as_str() {
         "qualified_rule" => {
             if let Some(mut rule) = parse_style_rule(node) {
@@ -3919,8 +3944,11 @@ fn collect_direct_declarations(node: &GrammarASTNode, declarations: &mut Vec<Dec
         return;
     }
     if node.rule_name == "declaration" {
-        let property = descendant_named_node(node, "property")
-            .and_then(|property| descendant_tokens(property).first().map(|name| property_name(name)));
+        let property = descendant_named_node(node, "property").and_then(|property| {
+            descendant_tokens(property)
+                .first()
+                .map(|name| property_name(name))
+        });
         let value = descendant_named_node(node, "value_list").map(descendant_css_value_tokens);
         let value = value.filter(|value| value.len() <= MAX_VALUE_TOKENS);
         if let (Some(property), Some(value)) = (property, value) {
@@ -4703,10 +4731,7 @@ fn image_map_ext(
                     ExtValue::List(area.accesskey.iter().cloned().map(ExtValue::Str).collect()),
                 );
                 if !state.inert && access_key_eligible(area) {
-                    values.insert(
-                        "accessOrder".into(),
-                        ExtValue::Int(int(state.access_index)),
-                    );
+                    values.insert("accessOrder".into(), ExtValue::Int(int(state.access_index)));
                     state.access_index = state.access_index.saturating_add(1);
                 }
             }
@@ -4757,10 +4782,7 @@ fn image_map_ext(
 }
 
 fn root_html_ext(style_budget_exhausted: bool) -> ExtValue {
-    let mut values = HashMap::from([(
-        "role".into(),
-        ExtValue::Str("document".into()),
-    )]);
+    let mut values = HashMap::from([("role".into(), ExtValue::Str("document".into()))]);
     if style_budget_exhausted {
         values.insert("styleBudgetExhausted".into(), ExtValue::Bool(true));
     }
@@ -4820,7 +4842,10 @@ fn box_paint_ext(style: &HtmlComputedStyle) -> ExtValue {
             values.insert(format!("border{name}Width"), ExtValue::Float(width));
             values.insert(
                 format!("border{name}Color"),
-                color_ext(side.of(&style.border_color).unwrap_or(style.painted_color())),
+                color_ext(
+                    side.of(&style.border_color)
+                        .unwrap_or(style.painted_color()),
+                ),
             );
             values.insert(
                 format!("border{name}Style"),

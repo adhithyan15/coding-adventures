@@ -1084,7 +1084,15 @@ fn cascade(mut style: HtmlComputedStyle, css: &str) -> HtmlComputedStyle {
     let mut winners = HashMap::new();
     let mut order = 0;
     let declarations = parse_inline_declarations(css).unwrap_or_else(|e| panic!("{css}: {e}"));
-    record_declarations(&mut winners, &declarations, Specificity { types: 1, ..Specificity::default() }, &mut order);
+    record_declarations(
+        &mut winners,
+        &declarations,
+        Specificity {
+            types: 1,
+            ..Specificity::default()
+        },
+        &mut order,
+    );
     apply_declaration_winners(&mut style, winners, &context);
     style
 }
@@ -2313,7 +2321,10 @@ fn invalid_values_leave_the_earlier_computed_value_alone() {
         let value: Vec<String> = value.split_whitespace().map(String::from).collect();
         let priority = CascadePriority {
             important: false,
-            specificity: Specificity { types: 1, ..Specificity::default() },
+            specificity: Specificity {
+                types: 1,
+                ..Specificity::default()
+            },
             order: 0,
         };
         let winners = HashMap::from([(property.to_string(), (priority, value))]);
@@ -2325,8 +2336,24 @@ fn invalid_values_leave_the_earlier_computed_value_alone() {
     let mut order = 0;
     let red = parse_inline_declarations("color: red").unwrap();
     let blue = parse_inline_declarations("color: blue").unwrap();
-    record_declarations(&mut winners, &red, Specificity { ids: 1, ..Specificity::default() }, &mut order);
-    record_declarations(&mut winners, &blue, Specificity { types: 1, ..Specificity::default() }, &mut order);
+    record_declarations(
+        &mut winners,
+        &red,
+        Specificity {
+            ids: 1,
+            ..Specificity::default()
+        },
+        &mut order,
+    );
+    record_declarations(
+        &mut winners,
+        &blue,
+        Specificity {
+            types: 1,
+            ..Specificity::default()
+        },
+        &mut order,
+    );
     assert_eq!(winners["color"].1, ["red"]);
 }
 
@@ -2373,7 +2400,11 @@ fn selector_edge_cases_match_only_what_they_name() {
     };
     for (title, expected) in [("en", true), ("en-US", true), ("english", false)] {
         let html = format!("<p title='{title}'>x</p>");
-        assert_eq!(red(&html, "[title|=en] { color: red }"), expected, "{title}");
+        assert_eq!(
+            red(&html, "[title|=en] { color: red }"),
+            expected,
+            "{title}"
+        );
         assert!(red(&html, "* { color: red }"), "{title}");
     }
     assert!(!red("<a href='u'>x</a>", "a:visited { color: red }"));

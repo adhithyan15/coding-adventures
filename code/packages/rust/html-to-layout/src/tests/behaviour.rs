@@ -103,8 +103,23 @@ fn every_readable_attribute_answers_an_attribute_selector() {
     full.hidden = true;
     full.open = true;
     let strings = [
-        "id", "class", "style", "title", "lang", "dir", "href", "target", "rel", "src", "alt",
-        "width", "height", "type", "media", "value", "placeholder",
+        "id",
+        "class",
+        "style",
+        "title",
+        "lang",
+        "dir",
+        "href",
+        "target",
+        "rel",
+        "src",
+        "alt",
+        "width",
+        "height",
+        "type",
+        "media",
+        "value",
+        "placeholder",
     ];
     let flags = [
         "disabled", "required", "readonly", "checked", "selected", "multiple", "hidden", "open",
@@ -223,7 +238,10 @@ fn top_layer_surfaces_keep_authored_insets() {
     }
     let defaulted = layout_of(vec![node("<dialog open>n</dialog>")], "");
     let style = PositionedStyle::from_layout(&defaulted.children[0]);
-    assert_eq!((style.insets.top, style.insets.left), (Some(24.0), Some(24.0)));
+    assert_eq!(
+        (style.insets.top, style.insets.left),
+        (Some(24.0), Some(24.0))
+    );
     let other_sides = layout_of(
         vec![node("<dialog open>n</dialog>")],
         "dialog{bottom:3px;left:4px;}",
@@ -240,7 +258,10 @@ fn elements_without_children_fall_back_to_their_own_text() {
         texts(&layout_of(vec![element], ""))
     };
     assert_eq!(with(|node| node.text = Some("text".into())), ["text"]);
-    assert_eq!(with(|node| node.accessible_name = Some("name".into())), ["name"]);
+    assert_eq!(
+        with(|node| node.accessible_name = Some("name".into())),
+        ["name"]
+    );
     assert_eq!(with(|node| node.value = Some("value".into())), ["value"]);
     assert_eq!(with(|node| node.alt = Some("alt".into())), ["alt"]);
     assert!(with(|node| node.alt = Some(String::new())).is_empty());
@@ -310,7 +331,10 @@ fn generated_boxes_are_optional_and_bounded() {
         list.children[0].title = Some(title.into());
         texts(&layout_of(vec![list], css))
     };
-    for css in ["li::after{content:attr(title);}", "li::marker{content:attr(title);}"] {
+    for css in [
+        "li::after{content:attr(title);}",
+        "li::marker{content:attr(title);}",
+    ] {
         assert_eq!(titled(&long, css).iter().filter(|t| **t == long).count(), 1);
         let longer = format!("{long}x");
         assert!(!titled(&longer, css).contains(&longer), "{css}");
@@ -367,16 +391,25 @@ fn list_ordinals() {
     };
     assert_eq!(markers("<ol><li>a<li>b</ol>"), ["1.", "2."]);
     assert_eq!(markers("<ol reversed><li>a<li>b</ol>"), ["2.", "1."]);
-    assert_eq!(markers("<ol start=5><li>a<li value=9>b<li>c</ol>"), ["5.", "9.", "10."]);
+    assert_eq!(
+        markers("<ol start=5><li>a<li value=9>b<li>c</ol>"),
+        ["5.", "9.", "10."]
+    );
     assert_eq!(markers("<ol start=x><li value=y>a</ol>"), ["1."]);
     // Other children of a list do not count, and a lone item starts at one.
     let mut list = node("<ol><li>a<li>b</ol>");
     list.children.insert(1, blank("generic"));
     let stray = list.children[2].clone();
-    assert_eq!(ConversionState::default().list_item_ordinal(&list.children[2], &[&list]), 2);
+    assert_eq!(
+        ConversionState::default().list_item_ordinal(&list.children[2], &[&list]),
+        2
+    );
     assert_eq!(ConversionState::default().list_item_ordinal(&stray, &[]), 1);
     // An item that is not a child of the list counts past the last one.
-    assert_eq!(ConversionState::default().list_item_ordinal(&stray, &[&list]), 3);
+    assert_eq!(
+        ConversionState::default().list_item_ordinal(&stray, &[&list]),
+        3
+    );
 }
 
 #[test]
@@ -400,7 +433,10 @@ fn marker_style_comes_from_the_item_then_the_list() {
         Some(CounterStyle::UpperRoman)
     );
     item.list_marker_type = Some("square".into());
-    assert_eq!(html_marker_style(&item, &[&list]), Some(CounterStyle::Square));
+    assert_eq!(
+        html_marker_style(&item, &[&list]),
+        Some(CounterStyle::Square)
+    );
 }
 
 #[test]
@@ -410,7 +446,14 @@ fn control_defaults_reflect_state() {
         set(&mut control);
         let context = HtmlStyleContext::new(mosaic_html_theme());
         let root = root_computed_style(&context);
-        style_for_node(&control, &Cascade::new(&context, u64::MAX), &root, &[], None, &never_visited)
+        style_for_node(
+            &control,
+            &Cascade::new(&context, u64::MAX),
+            &root,
+            &[],
+            None,
+            &never_visited,
+        )
     };
     let grey = rgb(112, 112, 112);
     let text = style_of(|_| {});
@@ -423,7 +466,10 @@ fn control_defaults_reflect_state() {
         apply_control_ua_defaults(&mut style, &control);
         assert_eq!(style.background, Some(rgb(224, 224, 224)), "{name}");
     }
-    assert_eq!(style_of(|node| node.placeholder = Some("p".into())).color, grey);
+    assert_eq!(
+        style_of(|node| node.placeholder = Some("p".into())).color,
+        grey
+    );
     assert_ne!(
         style_of(|node| {
             node.placeholder = Some("p".into());
@@ -477,12 +523,18 @@ fn size_hints() {
         assert_eq!(widths(&css, none).0, Some(SizeValue::Fill), "{display}");
     }
     assert_eq!(widths("x{display:inline;}", none).0, Some(SizeValue::Wrap));
-    assert_eq!(widths("x{width:10px;padding:1px;border-left:2px;}", none).0, fixed(14.0));
+    assert_eq!(
+        widths("x{width:10px;padding:1px;border-left:2px;}", none).0,
+        fixed(14.0)
+    );
     assert_eq!(
         widths("x{width:10px;padding:1px;box-sizing:border-box;}", none).0,
         fixed(10.0)
     );
-    assert_eq!(widths("x{width:25%;}", none).0, Some(SizeValue::Percent(0.25)));
+    assert_eq!(
+        widths("x{width:25%;}", none).0,
+        Some(SizeValue::Percent(0.25))
+    );
     let attributes: fn(&mut BrowserRenderNode) = |node| {
         node.width = Some("30px".into());
         node.height = Some("40".into());
@@ -492,7 +544,10 @@ fn size_hints() {
         node.width = Some("-3".into());
         node.height = Some("inf".into());
     };
-    assert_eq!(widths("", invalid), (Some(SizeValue::Fill), Some(SizeValue::Wrap)));
+    assert_eq!(
+        widths("", invalid),
+        (Some(SizeValue::Fill), Some(SizeValue::Wrap))
+    );
 }
 
 #[test]
@@ -561,7 +616,10 @@ fn inert_hidden_and_disabled_elements_are_not_reachable() {
         (true, true)
     );
     assert_eq!(reachable(|node| node.accesskey.clear()), (true, false));
-    assert_eq!(reachable(|node| node.tabindex = Some("-1".into())), (false, true));
+    assert_eq!(
+        reachable(|node| node.tabindex = Some("-1".into())),
+        (false, true)
+    );
 
     let focusable = |set: fn(&mut BrowserRenderNode)| {
         let mut element = blank("generic");
@@ -570,7 +628,10 @@ fn inert_hidden_and_disabled_elements_are_not_reachable() {
     };
     assert_eq!(focusable(|_| {}), None);
     assert_eq!(focusable(|node| node.focusable = Some(true)), Some(0));
-    assert_eq!(focusable(|node| node.editing_mode = Some("true".into())), Some(0));
+    assert_eq!(
+        focusable(|node| node.editing_mode = Some("true".into())),
+        Some(0)
+    );
     assert_eq!(
         focusable(|node| node.disclosure_kind = Some("summary".into())),
         Some(0)
@@ -700,7 +761,9 @@ fn non_finite_context_values_are_cleaned() {
     let mut context = HtmlStyleContext::new(theme);
     context.viewport_width = f64::NAN;
     context.viewport_height = 1e300;
-    context.image_intrinsics.insert("bad".into(), (f64::NAN, 1.0));
+    context
+        .image_intrinsics
+        .insert("bad".into(), (f64::NAN, 1.0));
     context.image_intrinsics.insert("zero".into(), (0.0, 1.0));
     context.image_intrinsics.insert("good".into(), (2.0, 3.0));
     let clean = sanitized(&context);
@@ -726,7 +789,8 @@ fn non_finite_context_values_are_cleaned() {
     let good = HtmlStyleContext::new(mosaic_html_theme());
     assert!(matches!(sanitized(&good), Cow::Borrowed(_)));
     for spoil in [
-        (|context: &mut HtmlStyleContext| context.viewport_width = -1.0) as fn(&mut HtmlStyleContext),
+        (|context: &mut HtmlStyleContext| context.viewport_width = -1.0)
+            as fn(&mut HtmlStyleContext),
         |context| context.viewport_height = -1.0,
         |context| {
             context.image_intrinsics.insert("big".into(), (1e300, 1.0));
@@ -751,14 +815,10 @@ fn non_finite_context_values_are_cleaned() {
 /// panics unwinds cleanly without leaving shared state behind.
 #[test]
 fn is_visited_sees_only_link_targets_and_its_faults_do_not_persist() {
-    let page = tree(
-        "<base href='https://e.test/'><p class=a>t</p><a href=x>x</a><a>no href</a>",
-    );
-    let context = HtmlStyleContext::with_author_stylesheets(
-        mosaic_html_theme(),
-        ["a:visited{color:red;}"],
-    )
-    .unwrap();
+    let page = tree("<base href='https://e.test/'><p class=a>t</p><a href=x>x</a><a>no href</a>");
+    let context =
+        HtmlStyleContext::with_author_stylesheets(mosaic_html_theme(), ["a:visited{color:red;}"])
+            .unwrap();
     let seen = std::cell::RefCell::new(Vec::new());
     let spy = |url: &str| {
         seen.borrow_mut().push(url.to_string());
