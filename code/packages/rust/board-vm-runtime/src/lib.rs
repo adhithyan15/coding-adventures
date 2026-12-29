@@ -5,7 +5,7 @@ use board_vm_ir::{
     signature::{
         call_signature, dns_response_length_fits, gpio_mode_is_valid, pin_exists, read_length_fits,
     },
-    validate, CapabilitySet, Module, Op, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
+    validate, FeatureSet, Module, Op, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
     CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN,
     CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
     CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP, CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK,
@@ -205,7 +205,14 @@ pub trait BoardHal {
     /// beyond it are refused with `InvalidPin` before the HAL is called.
     const PIN_COUNT: u16;
 
-    fn capabilities(&self) -> CapabilitySet;
+    /// Which calls this HAL runs: one bit per feature
+    /// ([`FeatureSet::supports_call`]). A constant of the type, so what a
+    /// board can do cannot differ between the upload of a program and a run
+    /// of it, and a program is validated once (BVM22a, step 3.1c).
+    ///
+    /// Stated by hand until step 3.2 computes it from the feature traits a
+    /// HAL implements. Required, with no default.
+    const FEATURES: FeatureSet;
 
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError>;
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError>;
@@ -1149,16 +1156,16 @@ where
         end: RunEnd,
     ) -> Result<RunReport, RuntimeError> {
         self.ensure_cleanup_complete()?;
-        if validate(module, self.hal.capabilities(), MAX_STACK as u8).is_err() {
+        if validate(module, H::FEATURES, MAX_STACK as u8).is_err() {
             let refused = RuntimeError {
                 ip: 0,
                 kind: RuntimeErrorKind::ValidationFailed,
             };
             // A new run that fails validation never started: nothing to
             // release, and the refusal changes nothing. A *resumed* run that
-            // fails it (the board's capabilities changed under a paused
-            // background run) is over: it can never run on, so nothing owns
-            // what it holds, and it is released like a fault.
+            // fails it (the caller handed a different module to a paused
+            // cursor) is over: it can never run on, so nothing owns what it
+            // holds, and it is released like a fault.
             if is_fresh(cursor) {
                 return Err(refused);
             }
@@ -1178,30 +1185,18 @@ where
     /// has already validated, so that a long background run pays for
     /// validation once instead of once per slice.
     ///
-    /// The caller vouches that `module` passed [`validate`] against
-    /// `admitted_for` and this runtime's `MAX_STACK`, and that its bytes have
-    /// not changed since. The runtime cannot check the bytes, but it can check
-    /// the other input to validation: if the HAL's capabilities are no longer
-    /// `admitted_for`, the module is validated again.
-    ///
-    /// | HAL capabilities now   | validation     |
-    /// |------------------------|----------------|
-    /// | equal `admitted_for`   | skipped        |
-    /// | anything else          | runs again     |
-    ///
-    /// Skipping validation cannot make execution memory-unsafe: the
+    /// The caller vouches that `module` passed [`validate`] against this
+    /// HAL's [`BoardHal::FEATURES`] and this runtime's `MAX_STACK`, and that
+    /// its bytes have not changed since. The set cannot have changed: it is a
+    /// constant. Skipping validation cannot make execution memory-unsafe: the
     /// interpreter checks every instruction, as it does for [`Self::run_code`].
     pub fn run_admitted_module_slice(
         &mut self,
         module: &Module<'_>,
-        admitted_for: CapabilitySet,
         cursor: &mut RunCursor,
         instruction_budget: u32,
         end: RunEnd,
     ) -> Result<RunReport, RuntimeError> {
-        if self.hal.capabilities() != admitted_for {
-            return self.run_module_slice(module, cursor, instruction_budget, end);
-        }
         self.ensure_cleanup_complete()?;
         self.start(
             module.code,
@@ -3496,6 +3491,7 @@ mod signature_tests;
 mod tests {
     use super::*;
     use crate::fake_hal::{FakeHal as SharedFake, HalModel};
+    use board_vm_ir::Feature;
     use std::vec;
     use std::vec::Vec;
 
@@ -3658,24 +3654,22 @@ mod tests {
             self.events.push(Event::FaultStop);
             !self.fault_stop_fails
         }
-        fn initial_capabilities(&self) -> CapabilitySet {
-            CapabilitySet::blink_mvp()
-                .with_pwm()
-                .with_adc()
-                .with_dac()
-                .with_i2c()
-                .with_spi()
-                .with_uart()
-                .with_can()
-                .with_rtc()
-                .with_watchdog()
-                .with_storage()
-                .with_network_tcp()
-                .with_network_udp()
-                .with_network_wifi()
-                .with_network_dns()
-                .with_led_matrix()
-        }
+        const FEATURES: FeatureSet = FeatureSet::blink_mvp()
+            .with(Feature::Pwm)
+            .with(Feature::Adc)
+            .with(Feature::Dac)
+            .with(Feature::I2c)
+            .with(Feature::Spi)
+            .with(Feature::Uart)
+            .with(Feature::Can)
+            .with(Feature::Rtc)
+            .with(Feature::Watchdog)
+            .with(Feature::Storage)
+            .with(Feature::Tcp)
+            .with(Feature::Udp)
+            .with(Feature::Wifi)
+            .with(Feature::Dns)
+            .with(Feature::LedMatrix);
         fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
             self.events.push(Event::Open(pin, mode));
             Ok(pin as u32)
@@ -4029,15 +4023,8 @@ mod tests {
             const_pool: &pool,
         };
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
-        let admitted = runtime.hal().capabilities();
         let error = runtime
-            .run_admitted_module_slice(
-                &module,
-                admitted,
-                &mut RunCursor::new(),
-                100,
-                RunEnd::BACKGROUND,
-            )
+            .run_admitted_module_slice(&module, &mut RunCursor::new(), 100, RunEnd::BACKGROUND)
             .unwrap_err();
         assert_eq!(error.kind, RuntimeErrorKind::TypeMismatch);
         // The fault released everything, locals included.
@@ -7102,7 +7089,7 @@ mod tests {
         assert_eq!(hal.gpio_close(1), Ok(()));
         assert_eq!(hal.sleep_ms(1), Ok(()));
         assert_eq!(hal.now_ms(), 0);
-        assert_eq!(hal.capabilities(), CapabilitySet::blink_mvp());
+        assert_eq!(BareHal::FEATURES, FeatureSet::blink_mvp());
     }
 
     // -----------------------------------------------------------------

@@ -6,7 +6,7 @@ use board_vm_host::{
     write_blink_module, write_gpio_read_module, BlinkProgram, GpioReadProgram, HostSession,
     BLINK_MODULE_LEN, GPIO_READ_MODULE_LEN,
 };
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use board_vm_loopback::{FakeEvent, FakeHal};
 use board_vm_protocol::{encode_wire_frame, MessageType, ProtocolError, RunStatus};
 use board_vm_qualification_lab::{FakeBoard, LinkFault};
@@ -37,9 +37,7 @@ struct ProfileHalModel {
 }
 
 impl HalModel for ProfileHalModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        self.recorder.capabilities()
-    }
+    const FEATURES: FeatureSet = <FakeHal as BoardHal>::FEATURES;
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         if pin != u16::from(self.profile.led_pin) && pin != u16::from(self.profile.switch_pin) {
             return Err(HalError::InvalidPin);

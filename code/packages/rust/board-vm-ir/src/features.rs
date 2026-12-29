@@ -40,8 +40,9 @@
 //!
 //! This module holds the three parts of that: the [`Feature`] registry,
 //! [`call_feature`] (the call-to-bit map), and [`FeatureSet`] with its wire
-//! codec. Nothing here is used by the validator or the protocol yet; that is
-//! the next migration step (BVM22, section 6).
+//! codec. The validator takes a [`FeatureSet`] and refuses a call whose bit is
+//! clear ([`FeatureSet::supports_call`]); the protocol does not carry the set
+//! yet (BVM22a, step 3.4).
 
 use crate::*;
 use core::fmt;
@@ -411,6 +412,12 @@ impl FeatureSet {
     /// The set with no features, which is also `FeatureSet::default()`.
     pub const EMPTY: Self = Self(0);
 
+    /// GPIO and time: the calls a blink program makes, and what the smallest
+    /// ports run.
+    pub const fn blink_mvp() -> Self {
+        Self::EMPTY.with(Feature::Gpio).with(Feature::Time)
+    }
+
     /// The features no board may set: `pin_interrupts` has no call or HAL
     /// trait, and `held_resources` and `link_loss_release` are not specified.
     /// Specifying one removes it from here.
@@ -549,6 +556,22 @@ impl FeatureSet {
             Some(feature) => self.contains(feature),
             None => false,
         }
+    }
+
+    /// Whether [`validate`](crate::validate) admits the call for this set:
+    /// [`supports_call`](Self::supports_call), and `udp` too for the
+    /// `dns.exchange_udp*` calls, which send over a UDP socket. A set made by
+    /// the rules that has `dns` has `udp` anyway
+    /// ([`FeatureRule::DnsRequiresUdp`]), but until step 3.2 computes each set
+    /// and checks the rules there, a hand-stated one might not.
+    pub const fn runs_call(self, capability_id: u16) -> bool {
+        let needs_udp = matches!(
+            capability_id,
+            crate::CAP_NETWORK_DNS_EXCHANGE_UDP
+                | crate::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
+                | crate::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK
+        );
+        self.supports_call(capability_id) && (!needs_udp || self.contains(Feature::Udp))
     }
 
     /// The wire form: a word count of 1, then the word, least significant

@@ -33,7 +33,7 @@ use board_vm_device::{
     BLINK_MVP_WITH_PWM_AND_LED_MATRIX_CAPABILITIES, BLINK_MVP_WITH_PWM_CAPABILITIES,
     BLINK_MVP_WITH_PWM_DAC_AND_LED_MATRIX_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
 };
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::{Feature, FeatureSet};
 use board_vm_runtime::{BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level};
 
 mod backend;
@@ -123,7 +123,7 @@ pub struct TargetDescriptor {
     pub onboard_led_pin: u8,
     pub supports_wifi_module: bool,
     pub supports_led_matrix: bool,
-    pub capabilities: CapabilitySet,
+    pub features: FeatureSet,
     pub digital_pins: &'static [DigitalPinDescriptor],
     pub i2c_buses: &'static [I2cBusDescriptor],
     pub spi_buses: &'static [SpiBusDescriptor],
@@ -656,17 +656,17 @@ pub const UNO_R4_MINIMA: TargetDescriptor = TargetDescriptor {
     onboard_led_pin: UNO_R4_ONBOARD_LED_PIN,
     supports_wifi_module: false,
     supports_led_matrix: false,
-    capabilities: CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_uart()
-        .with_spi()
-        .with_can()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage(),
+    features: FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Uart)
+        .with(Feature::Spi)
+        .with(Feature::Can)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage),
     digital_pins: &UNO_R4_DIGITAL_PINS,
     i2c_buses: &UNO_R4_MINIMA_I2C_BUSES,
     spi_buses: &UNO_R4_SPI_BUSES,
@@ -693,22 +693,22 @@ pub const UNO_R4_WIFI: TargetDescriptor = TargetDescriptor {
     onboard_led_pin: UNO_R4_ONBOARD_LED_PIN,
     supports_wifi_module: true,
     supports_led_matrix: true,
-    capabilities: CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_spi()
-        .with_uart()
-        .with_led_matrix()
-        .with_can()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage()
-        .with_network_tcp()
-        .with_network_udp()
-        .with_network_wifi()
-        .with_network_dns(),
+    features: FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::LedMatrix)
+        .with(Feature::Can)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .with(Feature::Dns),
     digital_pins: &UNO_R4_DIGITAL_PINS,
     i2c_buses: &UNO_R4_WIFI_I2C_BUSES,
     spi_buses: &UNO_R4_SPI_BUSES,
@@ -718,6 +718,19 @@ pub const UNO_R4_WIFI: TargetDescriptor = TargetDescriptor {
     rtc: Some(UNO_R4_RTC),
     watchdog: Some(UNO_R4_WATCHDOG),
 };
+
+/// `set`, plus each feature of `rows` that is present.
+const fn offer(mut set: FeatureSet, rows: &[(Feature, bool)]) -> FeatureSet {
+    let mut index = 0;
+    while index < rows.len() {
+        let (feature, present) = rows[index];
+        if present {
+            set = set.with(feature);
+        }
+        index += 1;
+    }
+    set
+}
 
 /// The Board VM HAL for an Uno R4: variant `V` ([`Minima`] or [`Wifi`]) over
 /// backend `B`.
@@ -760,40 +773,6 @@ where
     V: UnoR4Variant,
     B: UnoR4Backend,
 {
-    /// What this board advertises, computed from the two types: the
-    /// variant's facts, and the backend's slots.
-    ///
-    /// | capability                  | set when                                     |
-    /// |-----------------------------|----------------------------------------------|
-    /// | GPIO, time                  | the target says so (every Uno R4)            |
-    /// | pwm, adc, dac, i2c, spi,    | the backend's slot is [`Present`]            |
-    /// | uart, can, rtc, watchdog,   |                                              |
-    /// | storage                     |                                              |
-    /// | led_matrix                  | the variant has one **and** the slot is      |
-    /// | network tcp/udp/wifi/dns    | [`Present`]                                  |
-    pub const CAPABILITIES: CapabilitySet = {
-        let target = V::TARGET;
-        let mut capabilities = target.capabilities;
-        capabilities.pwm = <B::Pwm as PwmSlot<B>>::PRESENT;
-        capabilities.adc = <B::Adc as AdcSlot<B>>::PRESENT;
-        capabilities.dac = <B::Dac as DacSlot<B>>::PRESENT;
-        capabilities.i2c = <B::I2c as I2cSlot<B>>::PRESENT;
-        capabilities.spi = <B::Spi as SpiSlot<B>>::PRESENT;
-        capabilities.uart = <B::Uart as UartSlot<B>>::PRESENT;
-        capabilities.can = <B::Can as CanSlot<B>>::PRESENT;
-        capabilities.rtc = <B::Rtc as RtcSlot<B>>::PRESENT;
-        capabilities.watchdog = <B::Watchdog as WatchdogSlot<B>>::PRESENT;
-        capabilities.storage = <B::Storage as StorageSlot<B>>::PRESENT;
-        capabilities.led_matrix =
-            target.supports_led_matrix && <B::LedMatrix as LedMatrixSlot<B>>::PRESENT;
-        capabilities.network_tcp = target.supports_wifi_module && <B::Tcp as TcpSlot<B>>::PRESENT;
-        capabilities.network_udp = target.supports_wifi_module && <B::Udp as UdpSlot<B>>::PRESENT;
-        capabilities.network_wifi =
-            target.supports_wifi_module && <B::Wifi as WifiSlot<B>>::PRESENT;
-        capabilities.network_dns = target.supports_wifi_module && <B::Dns as DnsSlot<B>>::PRESENT;
-        capabilities
-    };
-
     const fn new(backend: B) -> Self {
         Self {
             variant: PhantomData,
@@ -817,8 +796,8 @@ where
     /// already answers for a backend without it; this also answers for a
     /// variant without it, on the calls that name no interface (a socket
     /// token is not checked against the variant otherwise).
-    fn offered(capability: bool) -> Result<(), HalError> {
-        if capability {
+    fn offered(feature: Feature) -> Result<(), HalError> {
+        if <Self as BoardHal>::FEATURES.contains(feature) {
             Ok(())
         } else {
             Err(HalError::UnsupportedMode)
@@ -841,7 +820,7 @@ where
         let descriptor = uno_r4_device_descriptor_for_capabilities(
             self.target(),
             board_nonce,
-            Self::CAPABILITIES,
+            <Self as BoardHal>::FEATURES,
         );
         BoardVmDevice::new(descriptor, self)
     }
@@ -852,9 +831,48 @@ where
     V: UnoR4Variant,
     B: UnoR4Backend,
 {
-    fn capabilities(&self) -> CapabilitySet {
-        Self::CAPABILITIES
-    }
+    /// What this board runs, computed from the two types: the variant's
+    /// facts, and the backend's slots.
+    ///
+    /// | feature                     | set when                                     |
+    /// |-----------------------------|----------------------------------------------|
+    /// | gpio, time                  | the target says so (every Uno R4)            |
+    /// | pwm, adc, dac, i2c, spi,    | the backend's slot is [`Present`]            |
+    /// | uart, can, rtc, watchdog,   |                                              |
+    /// | storage                     |                                              |
+    /// | led_matrix                  | the variant has one **and** the slot is      |
+    /// | tcp, udp, wifi, dns         | [`Present`]                                  |
+    const FEATURES: FeatureSet = {
+        let target = V::TARGET;
+        let matrix = target.supports_led_matrix;
+        let radio = target.supports_wifi_module;
+        let facts = target.features;
+        offer(
+            FeatureSet::EMPTY,
+            &[
+                (Feature::Gpio, facts.contains(Feature::Gpio)),
+                (Feature::Time, facts.contains(Feature::Time)),
+                (Feature::Pwm, <B::Pwm as PwmSlot<B>>::PRESENT),
+                (Feature::Adc, <B::Adc as AdcSlot<B>>::PRESENT),
+                (Feature::Dac, <B::Dac as DacSlot<B>>::PRESENT),
+                (Feature::I2c, <B::I2c as I2cSlot<B>>::PRESENT),
+                (Feature::Spi, <B::Spi as SpiSlot<B>>::PRESENT),
+                (Feature::Uart, <B::Uart as UartSlot<B>>::PRESENT),
+                (Feature::Can, <B::Can as CanSlot<B>>::PRESENT),
+                (Feature::Rtc, <B::Rtc as RtcSlot<B>>::PRESENT),
+                (Feature::Watchdog, <B::Watchdog as WatchdogSlot<B>>::PRESENT),
+                (Feature::Storage, <B::Storage as StorageSlot<B>>::PRESENT),
+                (
+                    Feature::LedMatrix,
+                    matrix && <B::LedMatrix as LedMatrixSlot<B>>::PRESENT,
+                ),
+                (Feature::Tcp, radio && <B::Tcp as TcpSlot<B>>::PRESENT),
+                (Feature::Udp, radio && <B::Udp as UdpSlot<B>>::PRESENT),
+                (Feature::Wifi, radio && <B::Wifi as WifiSlot<B>>::PRESENT),
+                (Feature::Dns, radio && <B::Dns as DnsSlot<B>>::PRESENT),
+            ],
+        )
+    };
 
     // Every method below that takes a pin, a bus, or a token standing for
     // one checks it against this crate's tables before the backend hears of
@@ -1037,7 +1055,7 @@ where
     /// Answered from the table, not the backend, but only by a board that
     /// has storage.
     fn storage_size(&mut self, region: u16) -> Result<u32, HalError> {
-        Self::offered(Self::CAPABILITIES.storage)?;
+        Self::offered(Feature::Storage)?;
         storage_region_size(self.target(), region)
     }
 
@@ -1055,31 +1073,31 @@ where
     }
 
     fn network_tcp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
-        Self::offered(Self::CAPABILITIES.network_tcp)?;
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::write_network_tcp(&mut self.backend, socket, byte)
     }
 
     fn network_tcp_read(&mut self, token: u32) -> Result<u8, HalError> {
-        Self::offered(Self::CAPABILITIES.network_tcp)?;
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::read_network_tcp(&mut self.backend, socket)
     }
 
     fn network_tcp_connected(&mut self, token: u32) -> Result<bool, HalError> {
-        Self::offered(Self::CAPABILITIES.network_tcp)?;
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::connected_network_tcp(&mut self.backend, socket)
     }
 
     fn network_tcp_available(&mut self, token: u32) -> Result<bool, HalError> {
-        Self::offered(Self::CAPABILITIES.network_tcp)?;
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::available_network_tcp(&mut self.backend, socket)
     }
 
     fn network_tcp_close(&mut self, token: u32) -> Result<(), HalError> {
-        Self::offered(Self::CAPABILITIES.network_tcp)?;
+        Self::offered(Feature::Tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::close_network_tcp(&mut self.backend, socket)
     }
@@ -1098,37 +1116,37 @@ where
     }
 
     fn network_udp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
-        Self::offered(Self::CAPABILITIES.network_udp)?;
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::write_network_udp(&mut self.backend, socket, byte)
     }
 
     fn network_udp_read(&mut self, token: u32) -> Result<u8, HalError> {
-        Self::offered(Self::CAPABILITIES.network_udp)?;
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::read_network_udp(&mut self.backend, socket)
     }
 
     fn network_udp_write_bytes(&mut self, token: u32, bytes: &[u8]) -> Result<(), HalError> {
-        Self::offered(Self::CAPABILITIES.network_udp)?;
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::write_network_udp_bytes(&mut self.backend, socket, bytes)
     }
 
     fn network_udp_read_bytes(&mut self, token: u32, len: u8) -> Result<ByteBuffer, HalError> {
-        Self::offered(Self::CAPABILITIES.network_udp)?;
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::read_network_udp_bytes(&mut self.backend, socket, len)
     }
 
     fn network_udp_available(&mut self, token: u32) -> Result<bool, HalError> {
-        Self::offered(Self::CAPABILITIES.network_udp)?;
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::available_network_udp(&mut self.backend, socket)
     }
 
     fn network_udp_close(&mut self, token: u32) -> Result<(), HalError> {
-        Self::offered(Self::CAPABILITIES.network_udp)?;
+        Self::offered(Feature::Udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::close_network_udp(&mut self.backend, socket)
     }
@@ -1653,7 +1671,7 @@ pub const fn uno_r4_device_descriptor(
     target: &'static TargetDescriptor,
     board_nonce: u32,
 ) -> DeviceDescriptor<'static> {
-    uno_r4_device_descriptor_for_capabilities(target, board_nonce, target.capabilities)
+    uno_r4_device_descriptor_for_capabilities(target, board_nonce, target.features)
 }
 
 /// The descriptor for a device that offers exactly `capabilities` of the
@@ -1664,244 +1682,267 @@ pub const fn uno_r4_device_descriptor(
 pub const fn uno_r4_device_descriptor_for_capabilities(
     target: &'static TargetDescriptor,
     board_nonce: u32,
-    capabilities: CapabilitySet,
+    capabilities: FeatureSet,
 ) -> DeviceDescriptor<'static> {
+    // Every table starts with the GPIO, sleep and clock calls, so a set
+    // without those two bits has no table that would not offer a call it
+    // lacks. No Uno R4 image has such a set.
+    assert!(
+        capabilities.contains(Feature::Gpio) && capabilities.contains(Feature::Time),
+        "an Uno R4 descriptor needs gpio and time"
+    );
     DeviceDescriptor {
         board_id: target.board_id,
         runtime_id: UNO_R4_VM_RUNTIME_ID,
         board_nonce,
         max_frame_payload: DEFAULT_MAX_FRAME_PAYLOAD,
-        supports_store_program: capabilities.storage,
+        supports_store_program: capabilities.contains(Feature::Storage),
         capabilities: if target.supports_wifi_module
-            && target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
-            && capabilities.network_tcp
-            && capabilities.network_udp
-            && capabilities.network_wifi
-            && capabilities.network_dns
+            && capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
+            && capabilities.contains(Feature::Tcp)
+            && capabilities.contains(Feature::Udp)
+            && capabilities.contains(Feature::Wifi)
+            && capabilities.contains(Feature::Dns)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWORK_TCP_UDP_WIFI_DNS_AND_LED_MATRIX_CAPABILITIES
         } else if target.supports_wifi_module
-            && target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
-            && capabilities.network_tcp
-            && capabilities.network_udp
+            && capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
+            && capabilities.contains(Feature::Tcp)
+            && capabilities.contains(Feature::Udp)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWORK_TCP_UDP_AND_LED_MATRIX_CAPABILITIES
         } else if target.supports_wifi_module
-            && target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
-            && capabilities.network_tcp
+            && capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
+            && capabilities.contains(Feature::Tcp)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWORK_TCP_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.rtc
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_RTC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
-            && capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.pwm && capabilities.dac {
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Dac)
+        {
             &BLINK_MVP_WITH_PWM_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.adc && capabilities.dac {
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+        {
             &BLINK_MVP_WITH_ADC_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.dac {
+        } else if capabilities.contains(Feature::LedMatrix) && capabilities.contains(Feature::Dac) {
             &BLINK_MVP_WITH_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.pwm && capabilities.adc {
+        } else if capabilities.contains(Feature::LedMatrix)
+            && capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+        {
             &BLINK_MVP_WITH_PWM_ADC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.pwm {
+        } else if capabilities.contains(Feature::LedMatrix) && capabilities.contains(Feature::Pwm) {
             &BLINK_MVP_WITH_PWM_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.adc {
+        } else if capabilities.contains(Feature::LedMatrix) && capabilities.contains(Feature::Adc) {
             &BLINK_MVP_WITH_ADC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix {
+        } else if capabilities.contains(Feature::LedMatrix) {
             &BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
-            && capabilities.storage
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
+            && capabilities.contains(Feature::Storage)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_AND_STORAGE_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
-            && capabilities.watchdog
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
+            && capabilities.contains(Feature::Watchdog)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_AND_WATCHDOG_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
-            && capabilities.rtc
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
+            && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_AND_RTC_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.can
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Can)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_AND_CAN_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
-            && capabilities.rtc
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
+            && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_AND_RTC_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
-            && capabilities.uart
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
+            && capabilities.contains(Feature::Uart)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_AND_UART_CAPABILITIES
-        } else if capabilities.pwm
-            && capabilities.adc
-            && capabilities.dac
-            && capabilities.i2c
-            && capabilities.spi
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+            && capabilities.contains(Feature::Spi)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_AND_SPI_CAPABILITIES
-        } else if capabilities.pwm && capabilities.adc && capabilities.dac && capabilities.i2c {
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+            && capabilities.contains(Feature::I2c)
+        {
             &BLINK_MVP_WITH_PWM_ADC_DAC_AND_I2C_CAPABILITIES
-        } else if capabilities.pwm && capabilities.adc && capabilities.dac {
+        } else if capabilities.contains(Feature::Pwm)
+            && capabilities.contains(Feature::Adc)
+            && capabilities.contains(Feature::Dac)
+        {
             &BLINK_MVP_WITH_PWM_ADC_AND_DAC_CAPABILITIES
-        } else if capabilities.pwm && capabilities.dac {
+        } else if capabilities.contains(Feature::Pwm) && capabilities.contains(Feature::Dac) {
             &BLINK_MVP_WITH_PWM_AND_DAC_CAPABILITIES
-        } else if capabilities.adc && capabilities.dac {
+        } else if capabilities.contains(Feature::Adc) && capabilities.contains(Feature::Dac) {
             &BLINK_MVP_WITH_ADC_AND_DAC_CAPABILITIES
-        } else if capabilities.dac {
+        } else if capabilities.contains(Feature::Dac) {
             &BLINK_MVP_WITH_DAC_CAPABILITIES
-        } else if capabilities.pwm && capabilities.adc {
+        } else if capabilities.contains(Feature::Pwm) && capabilities.contains(Feature::Adc) {
             &BLINK_MVP_WITH_PWM_AND_ADC_CAPABILITIES
-        } else if capabilities.pwm {
+        } else if capabilities.contains(Feature::Pwm) {
             &BLINK_MVP_WITH_PWM_CAPABILITIES
-        } else if capabilities.adc {
+        } else if capabilities.contains(Feature::Adc) {
             &BLINK_MVP_WITH_ADC_CAPABILITIES
         } else {
             &BLINK_MVP_CAPABILITIES
@@ -2446,6 +2487,97 @@ mod tests {
         }
     }
 
+    /// No set gets a table that offers a call it lacks: every combination of
+    /// the features that have calls (gpio and time always set), on both
+    /// targets. Some combinations get a table that offers less than the set
+    /// has, because the tables were written for the sets boards use; the next
+    /// test holds those to equality.
+    #[test]
+    fn no_set_gets_a_table_that_offers_a_call_it_lacks() {
+        let mut optional = std::vec::Vec::new();
+        for call in board_vm_ir::features::CALL_FEATURES {
+            let base = matches!(call.feature, Feature::Gpio | Feature::Time);
+            if !base && !optional.contains(&call.feature) {
+                optional.push(call.feature);
+            }
+        }
+        assert!(optional.len() < 20, "enumeration would be too large");
+        for mask in 0..1u32 << optional.len() {
+            let mut set = FeatureSet::blink_mvp();
+            for (bit, feature) in optional.iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    set = set.with(*feature);
+                }
+            }
+            for target in [&UNO_R4_MINIMA, &UNO_R4_WIFI] {
+                let descriptor = uno_r4_device_descriptor_for_capabilities(target, 0, set);
+                for entry in descriptor.capabilities {
+                    if entry.flags & board_vm_protocol::CAP_FLAG_BYTECODE_CALLABLE != 0 {
+                        assert!(
+                            set.runs_call(entry.id),
+                            "{} {} {:?}",
+                            target.board_id,
+                            entry.name,
+                            set.features().collect::<std::vec::Vec<_>>()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A set without the base features gets no table at all.
+    #[test]
+    #[should_panic(expected = "needs gpio and time")]
+    fn a_set_without_gpio_gets_no_descriptor() {
+        uno_r4_device_descriptor_for_capabilities(
+            &UNO_R4_WIFI,
+            0,
+            FeatureSet::EMPTY.with(Feature::Time),
+        );
+    }
+
+    /// Whatever set a board in this tree has, the table chosen for it lists
+    /// exactly those calls: the firmware's two backends (the LED one has
+    /// nothing but its matrix, the PWM one drives peripherals), the bench
+    /// image's GPIO and time, and each whole target.
+    #[test]
+    fn the_descriptor_table_lists_exactly_the_calls_the_set_has() {
+        let blink = FeatureSet::blink_mvp();
+        let peripherals = blink
+            .with(Feature::Pwm)
+            .with(Feature::Adc)
+            .with(Feature::Dac)
+            .with(Feature::I2c)
+            .with(Feature::Spi)
+            .with(Feature::Uart);
+        for (target, set) in [
+            (&UNO_R4_MINIMA, blink),
+            (&UNO_R4_WIFI, blink),
+            (&UNO_R4_WIFI, blink.with(Feature::LedMatrix)),
+            (&UNO_R4_MINIMA, peripherals),
+            (&UNO_R4_WIFI, peripherals.with(Feature::LedMatrix)),
+            (&UNO_R4_MINIMA, UNO_R4_MINIMA.features),
+            (&UNO_R4_WIFI, UNO_R4_WIFI.features),
+            (
+                &UNO_R4_WIFI,
+                <UnoR4Board<Wifi, FakeBackend> as BoardHal>::FEATURES,
+            ),
+            (
+                &UNO_R4_MINIMA,
+                <UnoR4Board<Minima, FakeBackend> as BoardHal>::FEATURES,
+            ),
+        ] {
+            let descriptor = uno_r4_device_descriptor_for_capabilities(target, 0, set);
+            assert!(
+                board_vm_device::table_lists_exactly(descriptor.capabilities, set),
+                "{} {:?}",
+                target.board_id,
+                set.features().collect::<std::vec::Vec<_>>()
+            );
+        }
+    }
+
     #[test]
     fn descriptor_targets_cortex_m4f() {
         assert_eq!(UNO_R4_MINIMA.core, "Arm Cortex-M4F");
@@ -2623,20 +2755,13 @@ mod tests {
     #[test]
     fn a_descriptor_for_what_the_hal_runs_fits_one_caps_report() {
         let descriptor =
-            uno_r4_device_descriptor_for_capabilities(&UNO_R4_WIFI, 7, CapabilitySet::blink_mvp());
-        // GPIO, sleep and clock, plus `led_matrix.frame`, which the
-        // constructor adds for any target with a matrix. A HAL without one
-        // still never runs it: admission needs the HAL's support as well as
-        // the advertisement. Tightening that is a change to production
-        // descriptors, left to its own change.
-        assert_eq!(
-            descriptor.capabilities,
-            &BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES
-        );
-        assert_eq!(
-            caps_answer(descriptor),
-            Ok(BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES.len())
-        );
+            uno_r4_device_descriptor_for_capabilities(&UNO_R4_WIFI, 7, FeatureSet::blink_mvp());
+        // GPIO, sleep and clock. The target has an LED matrix, but the set
+        // has no `led_matrix`, so the table does not offer the call: the
+        // device admits by the HAL's set alone, and a table that listed more
+        // would promise a call that is then refused.
+        assert_eq!(descriptor.capabilities, &BLINK_MVP_CAPABILITIES);
+        assert_eq!(caps_answer(descriptor), Ok(BLINK_MVP_CAPABILITIES.len()));
     }
 
     /// The whole Uno R4 WiFi table does not fit a 256-byte frame. Until the
@@ -2733,253 +2858,265 @@ mod tests {
                 && capability.name == "network.dns.exchange_udp_fallback"
         }));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_PWM_WRITE));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_ADC_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_PWM_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_DAC_WRITE_U12));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_I2C_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_ADC_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_WRITE_U8));
+            .features
+            .supports_call(board_vm_ir::CAP_DAC_WRITE_U12));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_READ_U8));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_WRITE));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_I2C_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_WRITE_U8));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_TRANSFER));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_SPI_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_READ_U8));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_SPI_TRANSFER));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_TRANSFER));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_READ));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_CAN_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_SPI_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_CAN_WRITE));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_CAN_READ));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_RTC_NOW));
-        assert!(UNO_R4_WIFI.capabilities.supports(board_vm_ir::CAP_RTC_SET));
+            .features
+            .supports_call(board_vm_ir::CAP_SPI_TRANSFER));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_WATCHDOG_CONFIGURE));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_WATCHDOG_KICK));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_SIZE));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_READ));
+        assert!(UNO_R4_WIFI.features.supports_call(board_vm_ir::CAP_RTC_NOW));
+        assert!(UNO_R4_WIFI.features.supports_call(board_vm_ir::CAP_RTC_SET));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_WATCHDOG_CONFIGURE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_WATCHDOG_KICK));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_CLOSE));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_CONNECTED));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_AVAILABLE));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_SIZE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_WRITE_BYTES));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_CLOSE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_READ_BYTES));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_CONNECTED));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_AVAILABLE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_AVAILABLE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_CLOSE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_OPEN));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_WIFI_ASSOCIATE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_WRITE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_WIFI_DISCONNECT));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_READ));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_WIFI_STATUS));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_WRITE_BYTES));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_RESOLVE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_READ_BYTES));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_SET_SERVER));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_AVAILABLE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_QUERY));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_CLOSE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_RESPONSE_IPV4));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_WIFI_ASSOCIATE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_WIFI_DISCONNECT));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_WIFI_STATUS));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_RESOLVE));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_SET_SERVER));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_QUERY));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_RESPONSE_IPV4));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY));
+        assert!(UNO_R4_WIFI
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_OPEN));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_CONNECTED));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_CONNECTED));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_TCP_AVAILABLE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_TCP_AVAILABLE));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_OPEN));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_WRITE_BYTES));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_WRITE_BYTES));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_READ_BYTES));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_READ_BYTES));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_UDP_AVAILABLE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_UDP_AVAILABLE));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_WIFI_ASSOCIATE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_WIFI_ASSOCIATE));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_RESOLVE));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_RESOLVE));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_SET_SERVER));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_SET_SERVER));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_QUERY));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_QUERY));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_RESPONSE_IPV4));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_RESPONSE_IPV4));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK));
+            .features
+            .supports_call(board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_PWM_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_PWM_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_ADC_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_ADC_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_DAC_WRITE_U12));
+            .features
+            .supports_call(board_vm_ir::CAP_DAC_WRITE_U12));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_OPEN));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_WRITE_U8));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_WRITE_U8));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_READ_U8));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_READ_U8));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_I2C_TRANSFER));
+            .features
+            .supports_call(board_vm_ir::CAP_I2C_TRANSFER));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_SPI_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_SPI_OPEN));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_SPI_TRANSFER));
+            .features
+            .supports_call(board_vm_ir::CAP_SPI_TRANSFER));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_OPEN));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_UART_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_UART_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_CAN_OPEN));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_OPEN));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_CAN_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_CAN_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_CAN_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_RTC_NOW));
+            .features
+            .supports_call(board_vm_ir::CAP_RTC_NOW));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_RTC_SET));
+            .features
+            .supports_call(board_vm_ir::CAP_RTC_SET));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_WATCHDOG_CONFIGURE));
+            .features
+            .supports_call(board_vm_ir::CAP_WATCHDOG_CONFIGURE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_WATCHDOG_KICK));
+            .features
+            .supports_call(board_vm_ir::CAP_WATCHDOG_KICK));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_WRITE));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_WRITE));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_READ));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_READ));
         assert!(UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_STORAGE_SIZE));
+            .features
+            .supports_call(board_vm_ir::CAP_STORAGE_SIZE));
         assert!(UNO_R4_WIFI
-            .capabilities
-            .supports(board_vm_ir::CAP_LED_MATRIX_FRAME));
+            .features
+            .supports_call(board_vm_ir::CAP_LED_MATRIX_FRAME));
         assert!(!UNO_R4_MINIMA
-            .capabilities
-            .supports(board_vm_ir::CAP_LED_MATRIX_FRAME));
+            .features
+            .supports_call(board_vm_ir::CAP_LED_MATRIX_FRAME));
     }
 
     #[test]

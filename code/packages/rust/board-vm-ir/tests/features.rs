@@ -15,7 +15,6 @@ use board_vm_ir::features::{
     call_feature, CallFeature, Feature, FeatureRule, FeatureSet, FeatureSetError, PortFacts,
     CALL_FEATURES, ENCODED_FEATURE_SET_LEN,
 };
-use board_vm_ir::CapabilitySet;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const SPEC: &str = include_str!("../../../../specs/BVM22-static-capability-tables.md");
@@ -256,55 +255,8 @@ fn a_set_contains_exactly_its_bits() {
     }
 }
 
-/// The set that today's validator uses, built from a feature set. Written as a
-/// full struct literal so a new field cannot be forgotten.
-fn old_capability_set(set: FeatureSet) -> CapabilitySet {
-    CapabilitySet {
-        gpio_digital: set.contains(Feature::Gpio),
-        time: set.contains(Feature::Time),
-        pwm: set.contains(Feature::Pwm),
-        adc: set.contains(Feature::Adc),
-        dac: set.contains(Feature::Dac),
-        i2c: set.contains(Feature::I2c),
-        spi: set.contains(Feature::Spi),
-        uart: set.contains(Feature::Uart),
-        led_matrix: set.contains(Feature::LedMatrix),
-        can: set.contains(Feature::Can),
-        rtc: set.contains(Feature::Rtc),
-        watchdog: set.contains(Feature::Watchdog),
-        storage: set.contains(Feature::Storage),
-        network_tcp: set.contains(Feature::Tcp),
-        network_udp: set.contains(Feature::Udp),
-        network_wifi: set.contains(Feature::Wifi),
-        network_dns: set.contains(Feature::Dns),
-    }
-}
-
-/// Step 3 replaces `CapabilitySet` with `FeatureSet` (and deletes this test).
-/// Until then, the two must answer alike for every set that keeps the rule
-/// "`dns` requires `udp`".
-#[test]
-fn new_map_agrees_with_the_capability_set_it_replaces() {
-    let mut state = 0x22_u64;
-    let single_bits = (0..64).map(|bit| 1_u64 << bit);
-    let random: Vec<u64> = (0..200).map(|_| next_random(&mut state)).collect();
-    for mut bits in single_bits.chain([0, u64::MAX]).chain(random) {
-        if FeatureSet::from_bits(bits).contains(Feature::Dns) {
-            bits |= 1 << Feature::Udp as u8;
-        }
-        let set = FeatureSet::from_bits(bits);
-        let old = old_capability_set(set);
-        for id in 0..=u16::MAX {
-            assert_eq!(
-                set.supports_call(id),
-                old.supports(id),
-                "set {bits:#x}, call {id:#x}"
-            );
-        }
-    }
-}
-
-/// The one intended difference from today's mapping.
+/// The set answers for the call's own feature. [`validate`](board_vm_ir::validate)
+/// asks for `udp` as well until the rule is checked where a set is made.
 #[test]
 fn dns_exchange_needs_only_the_dns_bit() {
     let set = FeatureSet::from_bits(1 << Feature::Dns as u8);
@@ -314,7 +266,6 @@ fn dns_exchange_needs_only_the_dns_bit() {
         board_vm_ir::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK,
     ] {
         assert!(set.supports_call(id));
-        assert!(!old_capability_set(set).supports(id));
     }
 }
 

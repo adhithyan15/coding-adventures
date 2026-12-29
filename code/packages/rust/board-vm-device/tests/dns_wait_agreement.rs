@@ -40,7 +40,7 @@ use board_vm_host::{
     write_network_dns_exchange_udp_fallback_code, write_network_dns_exchange_udp_retry_code,
     HostError, NetworkDnsExchangeUdpFallbackProgram, NetworkDnsExchangeUdpRetryProgram,
 };
-use board_vm_ir::{CapabilitySet, Module};
+use board_vm_ir::{Feature, FeatureSet, Module};
 use board_vm_runtime::{
     ByteBuffer, GpioMode, HalError, Level, Runtime, RuntimeErrorKind, MAX_CALL_SLEEP_MS,
     MAX_DNS_EXCHANGES_PER_CALL,
@@ -66,11 +66,9 @@ struct DeadNetworkModel {
 }
 
 impl HalModel for DeadNetworkModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-            .with_network_udp()
-            .with_network_dns()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp()
+        .with(Feature::Udp)
+        .with(Feature::Dns);
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         Err(HalError::UnsupportedMode)
     }

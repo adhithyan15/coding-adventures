@@ -23,7 +23,6 @@ mod common;
 use board_vm_device::{
     BoardVmDevice, DeviceDescriptor, DeviceStreamEndpoint, BLINK_MVP_CAPABILITIES,
 };
-use board_vm_ir::CapabilitySet;
 use board_vm_protocol::*;
 use board_vm_runtime::{BoardHal, Runtime};
 use common::*;
@@ -35,7 +34,7 @@ struct ConstHalModel;
 
 // A `const` on purpose: firmware builds its device from one.
 #[allow(non_upper_case_globals)]
-const ConstHal: ConstHal = FakeHal::new_with(ConstHalModel, CapabilitySet::blink_mvp());
+const ConstHal: ConstHal = FakeHal::new_with(ConstHalModel);
 
 impl HalModel for ConstHalModel {}
 

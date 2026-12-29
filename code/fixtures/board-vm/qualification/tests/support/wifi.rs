@@ -2,15 +2,19 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use board_vm_client::{BoardVmClient, ClientError, RunReportInfo, RunValue};
-use board_vm_device::{DeviceDescriptor, BLINK_MVP_CAPABILITIES};
+use board_vm_device::{
+    table_lists_exactly, DeviceDescriptor, BLINK_MVP_CAPABILITIES, ERROR_INVALID_PROGRAM,
+};
 use board_vm_host::{
-    write_network_dns_resolve_module, write_network_wifi_associate_module,
-    write_network_wifi_disconnect_module, write_network_wifi_status_module,
+    write_module, write_network_dns_resolve_module, write_network_wifi_associate_module,
+    write_network_wifi_disconnect_module, write_network_wifi_status_module, ModuleSpec,
     NetworkDnsResolveProgram, NetworkWifiAssociateProgram, NetworkWifiDisconnectProgram,
     NetworkWifiStatusProgram,
 };
+use board_vm_ir::features::{call_feature, CALL_FEATURES};
 use board_vm_ir::{
-    CapabilitySet, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_WIFI_ASSOCIATE,
+    Feature, FeatureSet, CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE,
+    CAP_NETWORK_DNS_RESPONSE_IPV4, CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_WIFI_ASSOCIATE,
     CAP_NETWORK_WIFI_DISCONNECT, CAP_NETWORK_WIFI_STATUS,
 };
 use board_vm_loopback::FakeHal;
@@ -20,7 +24,7 @@ use board_vm_protocol::{
 };
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
 
-use super::fake_hal::{FakeHal as SharedFake, HalModel};
+use super::fake_hal::{FakeHal as SharedFake, HalModel, FROM_MODEL};
 use super::{FakeBoard, PROGRAM_ID};
 
 const LAB_SSID: &[u8] = b"model-ap";
@@ -103,7 +107,8 @@ impl Radio {
     }
 }
 
-type FakeStation = SharedFake<FakeStationModel>;
+type FakeStation<const BITS: u64 = FROM_MODEL> = SharedFake<FakeStationModel, BITS>;
+const WITHOUT_RADIO: u64 = <FakeHal as BoardHal>::FEATURES.bits();
 
 struct FakeStationModel {
     gpio: FakeHal,
@@ -159,14 +164,12 @@ impl FakeStationModel {
 }
 
 impl HalModel for FakeStationModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        let caps = self.gpio.capabilities();
-        if self.present {
-            caps.with_network_wifi().with_network_dns()
-        } else {
-            caps
-        }
-    }
+    /// A station with a radio. A board without one is the same model under
+    /// [`WITHOUT_RADIO`].
+    const FEATURES: FeatureSet = <FakeHal as BoardHal>::FEATURES
+        .with(Feature::Wifi)
+        .with(Feature::Dns);
+
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         self.gpio.gpio_open(pin, mode)
     }
@@ -228,17 +231,19 @@ impl HalModel for FakeStationModel {
     }
 }
 
-type WifiClient = BoardVmClient<FakeBoard<FakeStation, 256, 8, 2>, 512, 768, 768>;
+type WifiClient<const BITS: u64> =
+    BoardVmClient<FakeBoard<FakeStation<BITS>, 256, 8, 2>, 512, 768, 768>;
 
-struct Fixture {
+struct Fixture<const BITS: u64 = FROM_MODEL> {
     radio: Rc<Radio>,
-    client: WifiClient,
+    client: WifiClient<BITS>,
 }
 
-impl Fixture {
-    fn new(present: bool) -> Self {
+impl<const BITS: u64> Fixture<BITS> {
+    fn new() -> Self {
+        let present = BITS != WITHOUT_RADIO;
         let radio = Rc::new(Radio::new());
-        let station = SharedFake::from_model(FakeStationModel {
+        let station = FakeStation::<BITS>::of_set(FakeStationModel {
             radio: Rc::clone(&radio),
             gpio: FakeHal::new(),
             state: StationState::Down(Status::Offline),
@@ -323,9 +328,45 @@ impl Fixture {
     }
 }
 
+/// The `dns` bit admits every `dns` call, so a call this station does not
+/// implement gets past admission and is refused by the HAL when it is made:
+/// the run faults and the radio is left alone.
+#[test]
+fn a_dns_call_the_station_lacks_faults_without_touching_the_radio() {
+    let mut f = <Fixture>::new();
+    // push_u16 interface 0, push_u32 8.8.8.8, call dns.set_server, halt.
+    let code = [
+        0x13,
+        0x00,
+        0x00,
+        0x14,
+        0x08,
+        0x08,
+        0x08,
+        0x08,
+        0x40,
+        CAP_NETWORK_DNS_SET_SERVER as u8,
+        0x00,
+    ];
+    let mut module = [0; 64];
+    let length = write_module(ModuleSpec::new(0, 2, &code), &mut module).unwrap();
+
+    let error = f.run(&module[..length]).unwrap_err();
+
+    // Not an admission refusal (that is 0x0201): the run reached the call,
+    // eight bytes in, and the HAL's refusal ended it.
+    assert!(
+        matches!(&error, ClientError::Board(error)
+            if error.code == ERROR_INVALID_PROGRAM && error.bytecode_offset == 8),
+        "{error:?}"
+    );
+    assert_eq!(f.radio.attempts.get(), 0);
+    f.expect_status(Status::Offline);
+}
+
 #[test]
 fn link_readiness_gates_dns_and_survives_vm_stop() {
-    let mut f = Fixture::new(true);
+    let mut f = <Fixture>::new();
     f.expect_status(Status::Offline);
     let joining = f.associate(LAB_SSID, LAB_KEY, 0).unwrap();
     assert_eq!(joining.returns, [RunValue::U8(Status::Associating as u8)]);
@@ -354,7 +395,7 @@ fn link_readiness_gates_dns_and_survives_vm_stop() {
 
 #[test]
 fn rejects_credentials_and_recovers_after_ap_loss() {
-    let mut f = Fixture::new(true);
+    let mut f = <Fixture>::new();
     f.associate(LAB_SSID, b"wrong-fixture-key", 0).unwrap();
     f.radio.advance(ASSOCIATE_MS);
     f.expect_status(Status::Rejected);
@@ -374,7 +415,7 @@ fn rejects_credentials_and_recovers_after_ap_loss() {
 
 #[test]
 fn missing_ap_and_dhcp_time_out_even_across_virtual_clock_wrap() {
-    let mut f = Fixture::new(true);
+    let mut f = <Fixture>::new();
     f.radio.now.set(u32::MAX - 10);
     f.radio.visible.set(false);
     f.associate(LAB_SSID, LAB_KEY, 0).unwrap();
@@ -394,7 +435,7 @@ fn missing_ap_and_dhcp_time_out_even_across_virtual_clock_wrap() {
 
 #[test]
 fn successful_join_can_be_observed_after_the_attempt_deadline() {
-    let mut f = Fixture::new(true);
+    let mut f = <Fixture>::new();
     f.associate(LAB_SSID, LAB_KEY, 0).unwrap();
     f.radio.advance(DEADLINE_MS + 10);
     f.expect_status(Status::Ready);
@@ -402,18 +443,59 @@ fn successful_join_can_be_observed_after_the_attempt_deadline() {
 
 #[test]
 fn rejects_unadvertised_wifi_and_invalid_interfaces_before_join() {
-    let mut absent = Fixture::new(false);
+    let mut absent = Fixture::<WITHOUT_RADIO>::new();
     let error = absent.associate(LAB_SSID, LAB_KEY, 0).unwrap_err();
     assert!(matches!(error, ClientError::Board(error) if error.code == 0x0201));
     assert_eq!(absent.radio.attempts.get(), 0);
 
-    let mut present = Fixture::new(true);
+    let mut present = <Fixture>::new();
     assert!(matches!(
         present.associate(LAB_SSID, LAB_KEY, 1),
         Err(ClientError::Board(_))
     ));
     assert_eq!(present.radio.attempts.get(), 0);
     present.expect_status(Status::Offline);
+}
+
+/// The table a station with a radio sends offers no call it does not run.
+/// It leaves out three calls that the `dns` bit covers, because this model
+/// does not implement them: a bit stands for every call of its feature, and
+/// the station refuses these when they are made. Step 3.2 computes the
+/// set from the traits a backend implements, so a partial feature will not be
+/// expressible.
+#[test]
+fn the_station_table_offers_no_call_the_station_does_not_run() {
+    let features = <FakeStation as BoardHal>::FEATURES;
+    let unlisted: Vec<u16> = CALL_FEATURES
+        .iter()
+        .map(|call| call.id)
+        .filter(|&id| features.runs_call(id))
+        .filter(|&id| !STATION_CAPS.iter().any(|entry| entry.id == id))
+        .collect();
+    assert_eq!(
+        unlisted,
+        [
+            CAP_NETWORK_DNS_SET_SERVER,
+            CAP_NETWORK_DNS_QUERY,
+            CAP_NETWORK_DNS_RESPONSE_IPV4
+        ]
+    );
+    assert!(unlisted
+        .iter()
+        .all(|&id| call_feature(id) == Some(Feature::Dns)));
+    assert!(STATION_CAPS
+        .iter()
+        .filter(|entry| entry.flags & CAP_FLAG_BYTECODE_CALLABLE != 0)
+        .all(|entry| features.runs_call(entry.id)));
+}
+
+/// Without the radio, the table is exactly the station's calls.
+#[test]
+fn a_station_without_a_radio_lists_exactly_its_calls() {
+    assert!(table_lists_exactly(
+        &BLINK_MVP_CAPABILITIES,
+        <FakeStation<WITHOUT_RADIO> as BoardHal>::FEATURES
+    ));
 }
 
 #[test]

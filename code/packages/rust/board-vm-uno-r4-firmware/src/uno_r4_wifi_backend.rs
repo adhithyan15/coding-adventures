@@ -1,5 +1,5 @@
 use arduino_uno_r4_hal::Delay;
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::{Feature, FeatureSet};
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 use board_vm_runtime::ByteBuffer;
 use board_vm_runtime::{GpioMode, HalError, Level};
@@ -470,55 +470,33 @@ impl UnoR4BootloaderBackend for UnoR4WifiPwmBackend {
 
 /// What each firmware backend advertises on the WiFi board, checked when the
 /// firmware is compiled: the set is computed from the backend's type, so a
-/// changed slot stops the build here instead of changing `CAPS_REPORT`.
+/// changed slot stops the build here instead of changing what a program may
+/// call.
 ///
-/// Every field is named, so a new capability has to be decided here too.
-const fn advertises(set: CapabilitySet, drives_peripherals: bool) -> bool {
-    let CapabilitySet {
-        gpio_digital,
-        time,
-        pwm,
-        adc,
-        dac,
-        i2c,
-        spi,
-        uart,
-        led_matrix,
-        can,
-        rtc,
-        watchdog,
-        storage,
-        network_tcp,
-        network_udp,
-        network_wifi,
-        network_dns,
-    } = set;
-    gpio_digital
-        && time
-        && led_matrix
-        && pwm == drives_peripherals
-        && adc == drives_peripherals
-        && dac == drives_peripherals
-        && i2c == drives_peripherals
-        && spi == drives_peripherals
-        && uart == drives_peripherals
-        && !can
-        && !rtc
-        && !watchdog
-        && !storage
-        && !network_tcp
-        && !network_udp
-        && !network_wifi
-        && !network_dns
+/// The whole set is compared, so a feature nobody decided about fails too.
+const fn advertises(set: FeatureSet, drives_peripherals: bool) -> bool {
+    let led_only = FeatureSet::blink_mvp().with(Feature::LedMatrix);
+    let expected = if drives_peripherals {
+        led_only
+            .with(Feature::Pwm)
+            .with(Feature::Adc)
+            .with(Feature::Dac)
+            .with(Feature::I2c)
+            .with(Feature::Spi)
+            .with(Feature::Uart)
+    } else {
+        led_only
+    };
+    set.bits() == expected.bits()
 }
 
 const _: () = assert!(advertises(
-    UnoR4Board::<Wifi, UnoR4WifiLedBackend>::CAPABILITIES,
+    <UnoR4Board<Wifi, UnoR4WifiLedBackend> as board_vm_runtime::BoardHal>::FEATURES,
     false
 ));
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 const _: () = assert!(advertises(
-    UnoR4Board::<Wifi, UnoR4WifiPwmBackend>::CAPABILITIES,
+    <UnoR4Board<Wifi, UnoR4WifiPwmBackend> as board_vm_runtime::BoardHal>::FEATURES,
     true
 ));
 

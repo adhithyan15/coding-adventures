@@ -50,7 +50,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use board_vm_ir::{encode_op, CapabilitySet, Op, *};
+use board_vm_ir::{encode_op, Feature, FeatureSet, Op, *};
 use board_vm_runtime::{
     BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus,
     Runtime, RuntimeError, RuntimeErrorKind,
@@ -291,19 +291,17 @@ impl PinHalModel {
 
 impl HalModel for PinHalModel {
     const PIN_COUNT: u16 = 40;
-    fn initial_capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-            .with_pwm()
-            .with_dac()
-            .with_led_matrix()
-            .with_i2c()
-            .with_spi()
-            .with_uart()
-            .with_can()
-            .with_network_tcp()
-            .with_network_udp()
-            .with_network_dns()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Dac)
+        .with(Feature::LedMatrix)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::Can)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Dns);
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         // A port's failing open attaches nothing (its own contract test),
         // or, if its undoing failed too, has run its fault-stop hook.
@@ -478,8 +476,7 @@ fn run(
         code,
         const_pool: POOL,
     };
-    let admitted = vm.hal().capabilities();
-    vm.run_admitted_module_slice(&module, admitted, cursor, budget, end)
+    vm.run_admitted_module_slice(&module, cursor, budget, end)
 }
 
 /// Where a run of `code` stops with nothing injected: the offset of the
@@ -1230,8 +1227,8 @@ fn a_second_open_of_a_live_pin_or_bus_is_refused_before_the_hal() {
     assert_eq!(report.status, RunStatus::Halted);
 }
 
-/// A paused background run whose resume fails validation (the board's
-/// capabilities changed under it) is over, so it is released like a fault
+/// A paused background run whose resume fails validation (its caller handed
+/// the cursor a different module) is over, so it is released like a fault
 /// and its cursor reset; a new run that fails validation changes nothing.
 #[test]
 fn a_resume_refused_by_validation_releases_the_paused_run() {
@@ -1242,6 +1239,10 @@ fn a_resume_refused_by_validation_releases_the_paused_run() {
     bytes.extend_from_slice(&code);
     bytes.push(0);
     let module = parse_module(&bytes).unwrap();
+    // The same header over a call no board runs, so validation refuses it.
+    let mut refused = MODULE_MAGIC.to_vec();
+    refused.extend([MODULE_VERSION, 0, 8, 0, 3, 0x40, 0xff, 0x00, 0]);
+    let refused = parse_module(&refused).unwrap();
     let background = RunEnd {
         background: true,
         keep: false,
@@ -1253,16 +1254,14 @@ fn a_resume_refused_by_validation_releases_the_paused_run() {
         .unwrap();
     assert_eq!(report.status, RunStatus::BudgetExceeded);
     assert!(vm.holds_resources() && !vm.hal().is_safe());
-    // The board no longer offers GPIO: the resume is refused and released.
-    vm.hal_mut().capabilities = CapabilitySet::empty();
+    // The resume is refused and released.
     let error = vm
-        .run_module_slice(&module, &mut cursor, 40, background)
+        .run_module_slice(&refused, &mut cursor, 40, background)
         .unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
     assert_eq!(cursor, RunCursor::new(), "the refused resume is over");
     assert_released(&vm, "refused resume");
     // A fresh run refused by validation leaves a kept state alone.
-    vm.hal_mut().capabilities = PinHalModel::default().initial_capabilities();
     let keep = RunEnd {
         background: false,
         keep: true,
@@ -1276,10 +1275,9 @@ fn a_resume_refused_by_validation_releases_the_paused_run() {
     ]);
     vm.run_code_slice(&held, &mut RunCursor::new(), 10, keep)
         .unwrap();
-    vm.hal_mut().capabilities = CapabilitySet::empty();
     let releases = vm.hal().releases;
     let error = vm
-        .run_module_slice(&module, &mut RunCursor::new(), 40, keep)
+        .run_module_slice(&refused, &mut RunCursor::new(), 40, keep)
         .unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
     assert_eq!(vm.hal().releases, releases, "a refused new run released");

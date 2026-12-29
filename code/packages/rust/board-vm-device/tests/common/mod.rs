@@ -16,13 +16,15 @@ use board_vm_runtime::{GpioMode, HalError, Level};
 use board_vm_runtime as hal_runtime;
 #[path = "../../../board-vm-runtime/tests/support/fake_hal.rs"]
 mod fake_hal;
-pub use fake_hal::{FakeHal, HalModel};
+pub use fake_hal::{FakeHal, HalModel, FROM_MODEL};
 
 pub const PROGRAM_BYTES: usize = 256;
-pub type Device = BoardVmDevice<'static, FakeBoard, PROGRAM_BYTES, 16, 4>;
+/// The device over [`FakeBoard`]; `BITS` as for [`FakeHal`].
+pub type Device<const BITS: u64 = FROM_MODEL> =
+    BoardVmDevice<'static, FakeBoard<BITS>, PROGRAM_BYTES, 16, 4>;
 pub const PROGRAM_ID: u16 = 7;
 
-pub type FakeBoard = FakeHal<FakeBoardModel>;
+pub type FakeBoard<const BITS: u64 = FROM_MODEL> = FakeHal<FakeBoardModel, BITS>;
 
 #[derive(Default)]
 pub struct FakeBoardModel {
@@ -116,7 +118,7 @@ impl HalModel for FakeBoardModel {
     }
 }
 
-pub fn device_with(board: FakeBoard) -> Device {
+pub fn device_with<const BITS: u64>(board: FakeBoard<BITS>) -> Device<BITS> {
     BoardVmDevice::new(DeviceDescriptor::blink_mvp("fake-board", 0x1234), board)
 }
 
@@ -143,7 +145,10 @@ pub fn request(message_type: MessageType, request_id: u16, payload: &[u8]) -> Ve
 
 /// Send one frame with generously sized buffers.  `Ok` holds the response's
 /// message type and payload; every response the device emits must decode.
-pub fn send(device: &mut Device, raw: &[u8]) -> Option<(MessageType, Vec<u8>)> {
+pub fn send<const BITS: u64>(
+    device: &mut Device<BITS>,
+    raw: &[u8],
+) -> Option<(MessageType, Vec<u8>)> {
     let mut payload = [0u8; 2048];
     let mut frame = [0u8; 2048];
     let len = device
@@ -154,7 +159,12 @@ pub fn send(device: &mut Device, raw: &[u8]) -> Option<(MessageType, Vec<u8>)> {
     Some((response.message_type, response.payload.to_vec()))
 }
 
-pub fn expect_type(device: &mut Device, raw: &[u8], want: MessageType, ctx: &str) -> Vec<u8> {
+pub fn expect_type<const BITS: u64>(
+    device: &mut Device<BITS>,
+    raw: &[u8],
+    want: MessageType,
+    ctx: &str,
+) -> Vec<u8> {
     let (got, payload) = send(device, raw).unwrap_or_else(|| panic!("{ctx}: no response"));
     let detail = decode_error_payload(&payload)
         .ok()
@@ -302,7 +312,7 @@ pub fn upload_frames(program: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// Upload a module that must be accepted.
-pub fn upload(device: &mut Device, program: &[u8], ctx: &str) {
+pub fn upload<const BITS: u64>(device: &mut Device<BITS>, program: &[u8], ctx: &str) {
     for frame in upload_frames(program) {
         let want = decode_frame(&frame).unwrap().message_type;
         expect_type(device, &frame, want, ctx);
@@ -347,7 +357,7 @@ pub fn held_pin_module() -> Vec<u8> {
 
 /// The "is the endpoint still usable?" probe run after every attack: a fresh
 /// HELLO, a fresh upload and a clean run that leaves nothing open.
-pub fn assert_still_usable(device: &mut Device, ctx: &str) {
+pub fn assert_still_usable<const BITS: u64>(device: &mut Device<BITS>, ctx: &str) {
     device.hal_mut().fail_at = None;
     expect_type(device, &hello_frame(), MessageType::HELLO_ACK, ctx);
     // STOP first: it is what a reconnecting host sends.

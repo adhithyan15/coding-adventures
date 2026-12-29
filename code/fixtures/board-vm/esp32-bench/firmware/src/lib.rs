@@ -22,7 +22,7 @@
 
 use core::panic::PanicInfo;
 
-use board_vm_ir::CapabilitySet;
+use board_vm_ir::FeatureSet;
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Value};
 
 #[cfg(all(feature = "live", feature = "embedded"))]
@@ -66,7 +66,7 @@ mod board {
         board_vm_uno_r4::uno_r4_device_descriptor_for_capabilities(
             &board_vm_uno_r4::UNO_R4_WIFI,
             0,
-            board_vm_ir::CapabilitySet::blink_mvp(),
+            board_vm_ir::FeatureSet::blink_mvp(),
         );
 
     /// The Uno R4 pin table's answer for opening `pin` in `mode`.
@@ -164,9 +164,7 @@ fn hook_result(code: i32) -> Result<(), HalError> {
 }
 
 impl BoardHal for BenchHal {
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
 
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         board::check_gpio_open(pin, mode)?;
@@ -213,7 +211,7 @@ impl BoardHal for BenchHal {
     //
     // The trait gives these no defaults (a later step generates them from
     // the `features!` set). This HAL offers GPIO and time only
-    // (`capabilities()`); PWM, DAC, the matrix and the buses are refused by
+    // (`FEATURES`); PWM, DAC, the matrix and the buses are refused by
     // the trait without a hook call, so none can be driving or open and
     // each release has nothing to undo.
     const PIN_COUNT: u16 = board::PIN_COUNT;
@@ -298,9 +296,6 @@ mod embedded {
     // WiFi's main stack is 1 KB, too small for boot-time temporaries.
     static mut RUNTIME: Runtime<BenchHal, MAX_STACK, MAX_HANDLES> = Runtime::new(BenchHal);
     static mut PARSED: Option<Module<'static>> = None;
-    /// What the module was validated against at init, so a run need not
-    /// validate again (`run_admitted_module_slice`).
-    static mut ADMITTED: CapabilitySet = CapabilitySet::empty();
     /// Set once a release has failed: the fault-stop hook has run, and the
     /// image halts, starting no further run (BVM22, "When release fails",
     /// the embedded row).
@@ -322,13 +317,11 @@ mod embedded {
         if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
             return -1;
         }
-        let runtime_ptr = &raw const RUNTIME;
-        let admitted = (*runtime_ptr).hal().capabilities();
-        if validate(&module, admitted, MAX_STACK as u8).is_err() {
+        // Validated once, here: a run uses `run_admitted_module_slice`.
+        if validate(&module, BenchHal::FEATURES, MAX_STACK as u8).is_err() {
             return -1;
         }
         PARSED = Some(module);
-        ADMITTED = admitted;
         bytes.len() as i32
     }
 
@@ -361,11 +354,8 @@ mod embedded {
             return;
         }
         let runtime = &mut *runtime_ptr;
-        let admitted_ptr = &raw const ADMITTED;
-        let admitted = *admitted_ptr;
         let result = match runtime.run_admitted_module_slice(
             &module,
-            admitted,
             &mut RunCursor::new(),
             budget,
             TRIAL_END,

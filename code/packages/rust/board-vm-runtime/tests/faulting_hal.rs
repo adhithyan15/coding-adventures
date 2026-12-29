@@ -21,7 +21,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use board_vm_ir::{encode_op, CapabilitySet, Module, Op, *};
+use board_vm_ir::{encode_op, Feature, FeatureSet, Module, Op, *};
 use board_vm_runtime::{
     ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus, Runtime,
     RuntimeError, RuntimeErrorKind,
@@ -153,12 +153,10 @@ impl FaultyHalModel {
 }
 
 impl HalModel for FaultyHalModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-            .with_network_tcp()
-            .with_network_udp()
-            .with_network_dns()
-    }
+    const FEATURES: FeatureSet = FeatureSet::blink_mvp()
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Dns);
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         self.do_open(Method::GpioOpen, pin, mode as u16)
     }

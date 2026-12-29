@@ -11,7 +11,7 @@ BVM03 defines the Rust runtime and its [HAL traits](BVM03-board-vm-rust-runtime.
 
 The current `BoardHal` declaration in [board-vm-runtime](../packages/rust/board-vm-runtime/src/lib.rs#L109-L351) has 53 methods: seven required methods and 46 provided methods. Forty-five provided methods return `Err(HalError::UnsupportedMode)`; the remaining provided query, `supports_bootloader_reboot()`, returns `false`. The false query is not an error-valued unsupported default. These defaults are not evidence that every adapter has been exercised.
 
-The capability bits are family-level signals. `CapabilitySet::blink_mvp()` sets `gpio_digital` and `time`; `supports()` maps GPIO IDs 0x01–0x04 to the single `gpio_digital` bit and time IDs 0x10–0x11 to `time` ([IR source](../packages/rust/board-vm-ir/src/lib.rs#L239-L245), [dispatch](../packages/rust/board-vm-ir/src/lib.rs#L342-L346)). A group bit does not prove that every pin, mode, or individual operation works on a given target. The host must also consult the selected target descriptor and its operation-specific implementation.
+The feature bits are family-level signals. `FeatureSet::blink_mvp()` sets `gpio` and `time`; `call_feature` maps GPIO IDs 0x01–0x04 to the single `gpio` bit and time IDs 0x10–0x11 to `time` ([IR source](../packages/rust/board-vm-ir/src/features.rs)). A group bit does not prove that every pin, mode, or individual operation works on a given target. The host must also consult the selected target descriptor and its operation-specific implementation.
 
 ## Keep the ownership layers distinct
 

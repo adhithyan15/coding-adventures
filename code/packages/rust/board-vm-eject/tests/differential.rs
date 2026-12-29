@@ -30,7 +30,7 @@ use board_vm_eject::native_c::{
     eject_native_c, write_native_header, NativeEjectError, NativeTarget,
 };
 use board_vm_ir::{
-    parse_module, CapabilitySet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
+    parse_module, FeatureSet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
     CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
 use board_vm_runtime::{GpioMode, HalError, Level, RunStatus, Runtime, Value};
@@ -928,7 +928,7 @@ impl Gen {
         }
         // A branch further than 8 signed bits can reach makes the assembler
         // refuse; the caller just tries another seed.
-        self.asm.finish(16, 0, CapabilitySet::blink_mvp(), 16).ok()
+        self.asm.finish(16, 0, FeatureSet::blink_mvp(), 16).ok()
     }
 }
 
@@ -1063,7 +1063,7 @@ fn random_programs_behave_the_same_ejected_as_interpreted() {
 /// regression test: several of these once produced C that did not compile
 /// cleanly, or disagreed with the VM.
 fn edge_programs() -> Vec<(&'static str, Vec<u8>)> {
-    let finish = |asm: &Assembler| asm.finish(16, 0, CapabilitySet::blink_mvp(), 16).unwrap();
+    let finish = |asm: &Assembler| asm.finish(16, 0, FeatureSet::blink_mvp(), 16).unwrap();
     let mut out = Vec::new();
 
     out.push(("empty", finish(&Assembler::new())));

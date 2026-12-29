@@ -1,16 +1,16 @@
 use board_vm_ir::{
-    CapabilitySet, Module, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
-    CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8,
-    CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_QUERY,
-    CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE,
-    CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_CONNECTED, CAP_NETWORK_TCP_OPEN, CAP_NETWORK_TCP_READ,
-    CAP_NETWORK_TCP_WRITE, CAP_NETWORK_UDP_AVAILABLE, CAP_NETWORK_UDP_CLOSE, CAP_NETWORK_UDP_OPEN,
-    CAP_NETWORK_UDP_READ, CAP_NETWORK_UDP_READ_BYTES, CAP_NETWORK_UDP_WRITE,
-    CAP_NETWORK_UDP_WRITE_BYTES, CAP_NETWORK_WIFI_ASSOCIATE, CAP_NETWORK_WIFI_DISCONNECT,
-    CAP_NETWORK_WIFI_STATUS, CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN,
-    CAP_SPI_TRANSFER, CAP_STORAGE_READ, CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_SLEEP_MS,
-    CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE, CAP_WATCHDOG_KICK,
-    MAX_BYTE_BUFFER_LEN,
+    Feature, FeatureSet, Module, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
+    CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_WRITE, CAP_I2C_OPEN, CAP_I2C_READ,
+    CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME,
+    CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_SET_SERVER,
+    CAP_NETWORK_TCP_AVAILABLE, CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_CONNECTED,
+    CAP_NETWORK_TCP_OPEN, CAP_NETWORK_TCP_READ, CAP_NETWORK_TCP_WRITE, CAP_NETWORK_UDP_AVAILABLE,
+    CAP_NETWORK_UDP_CLOSE, CAP_NETWORK_UDP_OPEN, CAP_NETWORK_UDP_READ, CAP_NETWORK_UDP_READ_BYTES,
+    CAP_NETWORK_UDP_WRITE, CAP_NETWORK_UDP_WRITE_BYTES, CAP_NETWORK_WIFI_ASSOCIATE,
+    CAP_NETWORK_WIFI_DISCONNECT, CAP_NETWORK_WIFI_STATUS, CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET,
+    CAP_SPI_OPEN, CAP_SPI_TRANSFER, CAP_STORAGE_READ, CAP_STORAGE_SIZE, CAP_STORAGE_WRITE,
+    CAP_TIME_SLEEP_MS, CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE,
+    CAP_WATCHDOG_KICK, MAX_BYTE_BUFFER_LEN,
 };
 use board_vm_runtime::{
     BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime,
@@ -22,23 +22,23 @@ use board_vm_runtime as hal_runtime;
 mod fake_hal;
 use fake_hal::{FakeHal, HalModel};
 
-const fn all_capabilities() -> CapabilitySet {
-    CapabilitySet::blink_mvp()
-        .with_pwm()
-        .with_adc()
-        .with_dac()
-        .with_i2c()
-        .with_spi()
-        .with_uart()
-        .with_can()
-        .with_led_matrix()
-        .with_rtc()
-        .with_watchdog()
-        .with_storage()
-        .with_network_tcp()
-        .with_network_udp()
-        .with_network_wifi()
-        .with_network_dns()
+const fn all_capabilities() -> FeatureSet {
+    FeatureSet::blink_mvp()
+        .with(Feature::Pwm)
+        .with(Feature::Adc)
+        .with(Feature::Dac)
+        .with(Feature::I2c)
+        .with(Feature::Spi)
+        .with(Feature::Uart)
+        .with(Feature::Can)
+        .with(Feature::LedMatrix)
+        .with(Feature::Rtc)
+        .with(Feature::Watchdog)
+        .with(Feature::Storage)
+        .with(Feature::Tcp)
+        .with(Feature::Udp)
+        .with(Feature::Wifi)
+        .with(Feature::Dns)
 }
 
 type RefusingHal = FakeHal<RefusingHalModel>;
@@ -51,12 +51,10 @@ struct RefusingHalModel;
 /// The one refusing board, usable wherever a value is wanted.
 // A `const` on purpose: each use is a fresh board with an empty journal.
 #[allow(non_upper_case_globals, clippy::declare_interior_mutable_const)]
-const RefusingHal: RefusingHal = FakeHal::new_with(RefusingHalModel, all_capabilities());
+const RefusingHal: RefusingHal = FakeHal::new_with(RefusingHalModel);
 
 impl HalModel for RefusingHalModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        all_capabilities()
-    }
+    const FEATURES: FeatureSet = all_capabilities();
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         Err(HalError::UnsupportedMode)
     }
@@ -95,9 +93,7 @@ impl OpeningHalModel {
 }
 
 impl HalModel for OpeningHalModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        all_capabilities()
-    }
+    const FEATURES: FeatureSet = all_capabilities();
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.token()
     }
@@ -1286,76 +1282,111 @@ fn opened_handles_reach_default_io_refusals_without_success_values() {
     );
 }
 
-type AbilityHal = FakeHal<AbilityHalModel>;
-
-/// A HAL whose abilities the test chooses; nothing else is called.
-struct AbilityHalModel(CapabilitySet);
-
-#[allow(non_snake_case)]
-fn AbilityHal(set: CapabilitySet) -> AbilityHal {
-    FakeHal::from_model(AbilityHalModel(set))
-}
-
-impl HalModel for AbilityHalModel {
-    fn initial_capabilities(&self) -> CapabilitySet {
-        self.0
-    }
-    fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Err(HalError::UnsupportedMode)
-    }
-}
-
+/// The entry point for an already validated module does not validate again:
+/// `max_stack: 0` fails validation yet `HALT` executes harmlessly, so the
+/// outcome shows whether validation ran.
 #[test]
-fn admitted_slice_revalidates_only_when_the_capabilities_changed() {
-    // `max_stack: 0` fails validation yet `HALT` executes harmlessly, so the
-    // outcome shows whether validation ran.
+fn an_admitted_slice_is_not_validated_again() {
     let module = Module {
         flags: 0,
         max_stack: 0,
         code: &[0x00],
         const_pool: &[],
     };
-    let admitted_for = CapabilitySet::blink_mvp();
-    let mut runtime: Runtime<AbilityHal, 4, 1> = Runtime::new(AbilityHal(admitted_for));
+    let mut runtime: Runtime<RefusingHal, 4, 1> = Runtime::new(RefusingHal);
 
     let report = runtime
-        .run_admitted_module_slice(
-            &module,
-            admitted_for,
-            &mut RunCursor::new(),
-            8,
-            RunEnd::BACKGROUND,
-        )
+        .run_admitted_module_slice(&module, &mut RunCursor::new(), 8, RunEnd::BACKGROUND)
         .unwrap();
     assert_eq!(report.status, RunStatus::Halted);
 
-    runtime.hal_mut().capabilities = CapabilitySet::empty();
-    let error = runtime
-        .run_admitted_module_slice(
-            &module,
-            admitted_for,
-            &mut RunCursor::new(),
-            8,
-            RunEnd::BACKGROUND,
-        )
-        .unwrap_err();
-    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
-
-    // The checked entry point is unchanged.
+    // The checked entry point refuses the same module.
     let error = runtime
         .run_module_slice(&module, &mut RunCursor::new(), 8, RunEnd::BACKGROUND)
         .unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+}
+
+/// Every call below is one the board runs except the last: `gpio.open` 13 as
+/// an output, `gpio.write` high, then `pwm.write`. A check made as each
+/// instruction is reached would have driven the pin before refusing.
+const GPIO_THEN_PWM: &[u8] = &[
+    0x12,
+    13,
+    0x12,
+    1,
+    0x40,
+    CAP_GPIO_OPEN as u8, // gpio.open(13, output)
+    0x20,                // dup the handle
+    0x11,
+    0x40,
+    CAP_GPIO_WRITE as u8, // gpio.write(high)
+    0x12,
+    9,
+    0x13,
+    0x00,
+    0x80,
+    0x40,
+    CAP_PWM_WRITE as u8, // pwm.write(9, 0x8000)
+    0x00,
+];
+
+/// A GPIO and time board, and the module it must refuse whole.
+fn a_blink_board_and_a_pwm_module() -> (
+    Runtime<fake_hal::FakeHal<OpeningHalModel, { FeatureSet::blink_mvp().bits() }>, 4, 1>,
+    Module<'static>,
+) {
+    let module = Module {
+        flags: 0,
+        max_stack: 4,
+        code: GPIO_THEN_PWM,
+        const_pool: &[],
+    };
+    let hal = fake_hal::FakeHal::of_set(OpeningHalModel::default());
+    (Runtime::new(hal), module)
+}
+
+/// Boards call `run_module` with no device in front, so it must refuse.
+#[test]
+fn run_module_refuses_an_unsupported_call_before_any_instruction() {
+    let (mut runtime, module) = a_blink_board_and_a_pwm_module();
+
+    let error = runtime.run_module(&module, 64).unwrap_err();
+
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+    assert_eq!(runtime.hal().journal(), std::vec![]);
+}
+
+/// The same for the slice entry point, from a cursor at the start.
+#[test]
+fn run_module_slice_refuses_an_unsupported_call_before_any_instruction() {
+    let (mut runtime, module) = a_blink_board_and_a_pwm_module();
+    let mut cursor = RunCursor::new();
+
+    let error = runtime
+        .run_module_slice(&module, &mut cursor, 64, RunEnd::BACKGROUND)
+        .unwrap_err();
+
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+    assert_eq!(runtime.hal().journal(), std::vec![]);
+}
+
+/// The control for the two tests above: the same bytes get through both
+/// entry points' validation on a board that has `pwm`, so the refusal is the
+/// missing bit and not the module.
+#[test]
+fn the_same_module_runs_where_the_board_has_pwm() {
+    let module = Module {
+        flags: 0,
+        max_stack: 4,
+        code: GPIO_THEN_PWM,
+        const_pool: &[],
+    };
+    let mut runtime: Runtime<OpeningHal, 4, 1> =
+        Runtime::new(OpeningHal::new_with(OpeningHalModel::default()));
+
+    let error = runtime.run_module(&module, 64).unwrap_err();
+
+    assert_ne!(error.kind, RuntimeErrorKind::ValidationFailed);
+    assert!(!runtime.hal().journal().is_empty());
 }
