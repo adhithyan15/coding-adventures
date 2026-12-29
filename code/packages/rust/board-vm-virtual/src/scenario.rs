@@ -33,6 +33,12 @@
 //! | `fault i2c <bus> <address> <kind>` | below |
 //! | `fault gpio\|adc <pin> <kind>` | below |
 //! | `fault board reset at_ms=<t>` | |
+//! | `fault clock lost at_ms=<t>` | |
+//!
+//! `fault clock lost` is a cycle counter that stops: from `t` a program's
+//! sleep (the wait still ends) and `time.now_ms` are board faults, and the
+//! runtime's clock stands at `t`. A board that restarts after `t` has a good
+//! clock. Given once.
 //!
 //! A physical value is one number, or `a..b`: uniform seeded noise within
 //! that range. A `<pin>` is a number, or `A0` to `A5` on the Uno R4. An I²C
@@ -274,6 +280,7 @@ struct Parsed<'t> {
     parts: Vec<I2cPart<'t>>,
     pins: Vec<Pin>,
     reset_at_us: Option<u64>,
+    clock_lost_us: Option<u64>,
 }
 
 impl<'t> Parsed<'t> {
@@ -355,6 +362,16 @@ impl<'t> Parsed<'t> {
                     return Err("one board reset may be scheduled".into());
                 }
                 self.reset_at_us = Some(start_us.saturating_add(at * 1000));
+                Ok(())
+            }
+            ["fault", "clock", "lost", rest @ ..] => {
+                let mut keys = Keys::new(rest)?;
+                let at = number(keys.need("at_ms")?, MAX_TIME_MS)?;
+                keys.finish()?;
+                if self.clock_lost_us.is_some() {
+                    return Err("one clock loss may be scheduled".into());
+                }
+                self.clock_lost_us = Some(start_us.saturating_add(at * 1000));
                 Ok(())
             }
             ["fault", "i2c", bus, address, kind, rest @ ..] => {
@@ -669,6 +686,7 @@ fn parse(text: &str, start_us: u64) -> Result<Parsed<'_>, ScenarioError> {
                     parts: Vec::new(),
                     pins: Vec::new(),
                     reset_at_us: None,
+                    clock_lost_us: None,
                 });
             }
         }
@@ -708,6 +726,9 @@ impl VirtualBoard {
         }
         if let Some(at) = parsed.reset_at_us {
             bus.schedule_board_reset(at);
+        }
+        if let Some(at) = parsed.clock_lost_us {
+            board.schedule_clock_loss(at);
         }
         Ok(board)
     }

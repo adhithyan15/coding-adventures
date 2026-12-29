@@ -2,6 +2,8 @@
 
 mod common;
 
+use board_vm_cli::{SimLink, SIM_ENDPOINT_SCHEME};
+use board_vm_session::transport::{Connector, SimBoard};
 use common::{converse, sim};
 
 const BLINK: &str = "upload 1 asm push_u16:13 push_u8:1 call:gpio_open local_set:0 \
@@ -183,4 +185,41 @@ fn four_slices_pass_while_a_request_crosses_the_link() {
     assert_eq!(writes(&lines[2]), 1, "{}", lines[2]);
     assert_eq!(writes(&lines[3]), 4, "{}", lines[3]);
     assert_eq!(writes(&lines[4]), 4, "{}", lines[4]);
+}
+
+/// A scenario's lost clock, over `sim://`: the program that sleeps across the
+/// loss and the one that asks the time after it are board faults, as on the
+/// Uno R4 firmware, and the session goes on.
+#[test]
+fn a_lost_clock_faults_sleep_and_now_ms() {
+    let endpoint = "sim://board uno-r4-wifi\nfault clock lost at_ms=500";
+    let connect: Connector<SimBoard> = Box::new(move || {
+        let link = SimLink::open(endpoint).expect("the scenario loads");
+        Ok((SIM_ENDPOINT_SCHEME.to_owned(), SimBoard::new(link)))
+    });
+    let input = "upload 1 asm push_u16:200 call:time_sleep_ms call:time_now_ms return_top\n\
+        run 1 100 foreground\n\
+        upload 2 asm push_u16:400 call:time_sleep_ms halt\n\
+        run 2 100 foreground\n\
+        upload 3 asm call:time_now_ms return_top\n\
+        run 3 100 foreground\n\
+        upload 4 asm push_u16:0 call:time_sleep_ms halt\n\
+        run 4 100 foreground\n\
+        ping\n";
+    let (status, lines) = converse(connect, input.as_bytes());
+    assert_eq!(status, 0);
+
+    assert!(
+        lines[2].contains(" status=halted ") && lines[2].contains("returns=u32:200"),
+        "before the loss both answer: {lines:#?}"
+    );
+    // The sleep crosses the loss, `now_ms` comes after it, and so does a
+    // sleep of nothing.
+    for line in [4, 6, 8] {
+        assert!(
+            lines[line].starts_with("err run kind=board code=1024 "),
+            "{lines:#?}"
+        );
+    }
+    assert_eq!(lines[9], "ok ping");
 }

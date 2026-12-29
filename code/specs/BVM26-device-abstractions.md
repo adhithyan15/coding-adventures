@@ -1616,6 +1616,12 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   divergence between the VM and ejected code is #24264: the C hook
   `bvm_hook_now_ms` cannot report an error, so an ejected program reads the
   stopped value where the VM faults.
+- **Rehearsed on `sim://`** (#24257): the scenario line
+  `fault clock lost at_ms=<t>` makes the virtual board behave as above from
+  `t`: a program's sleep (after the wait) and `time.now_ms` are `BoardFault`,
+  `now_ms` stands at `t`, and a restart after `t` recovers. It does not model
+  the firmware's `micros()`, which goes on moving, having no fake `Wire`
+  timeout to serve. D13's status blinks are not modelled.
 - **No image sets the CPU clock.** All of them, the linked SerialUSB one too,
   start at `cortex-m-rt`'s reset handler, which writes no clock register, and
   none links the core's `SystemInit`. The CPU runs on whatever the Arduino

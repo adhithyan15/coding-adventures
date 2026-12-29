@@ -729,3 +729,18 @@ fn different_seeds_give_different_readings() {
     assert_eq!(noise(1), noise(1));
     assert_ne!(noise(1), noise(2));
 }
+
+#[test]
+fn one_clock_loss_is_scheduled_with_its_time() {
+    let base = "board uno-r4-wifi\nfault clock lost at_ms=10\n";
+    assert!(load(base).is_some());
+    assert_eq!(refuse(&format!("{base}fault clock lost at_ms=20")).line, 3);
+    for bad in [
+        "fault clock lost",
+        "fault clock lost at_ms=86400001",
+        "fault clock lost at_ms=1 count=2",
+        "fault clock stopped at_ms=1",
+    ] {
+        assert_eq!(refuse(&format!("board esp32\n{bad}")).line, 2, "{bad}");
+    }
+}

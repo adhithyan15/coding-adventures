@@ -41,6 +41,9 @@ pub(crate) struct World {
     pub(crate) clock: SharedClock,
     /// `bus.boots()` when the running device was built.
     pub(crate) epoch: u32,
+    /// The instant the board's clock stops being counted, if a fault says
+    /// so ([`VirtualBoard::schedule_clock_loss`](crate::VirtualBoard)).
+    pub(crate) clock_lost_us: Option<u64>,
     pub(crate) hung: bool,
     /// The mode of each pin open as GPIO.
     pub(crate) modes: [Option<GpioMode>; PINS],
@@ -64,6 +67,7 @@ impl Backend {
                 bus,
                 clock,
                 epoch,
+                clock_lost_us: None,
                 hung: false,
                 modes: [None; PINS],
                 events: Vec::new(),
@@ -201,17 +205,44 @@ impl Backend {
         Ok(())
     }
 
+    /// The wait always ends. If it reached the instant the clock was lost,
+    /// the program is told its length is unknown, as the Uno R4 firmware's
+    /// `cycle_clock::hal_sleep` does.
     fn sleep(&mut self, duration_ms: u16) -> Result<(), HalError> {
         self.alive()?;
         self.world.clock.elapse_us(u64::from(duration_ms) * 1000);
         self.record(Event::SleepMs(duration_ms));
-        Ok(())
+        match self.clock_lost() {
+            None => Ok(()),
+            Some(_) => Err(HalError::BoardFault),
+        }
     }
 
-    /// Milliseconds since the board started, wrapping as a firmware's do.
+    /// When the running board lost its clock, if it has. A board that started
+    /// after that instant has a good clock again.
+    fn clock_lost(&self) -> Option<u64> {
+        let now = self.world.clock.now_us();
+        let booted = self.world.bus.boot_us();
+        self.world
+            .clock_lost_us
+            .filter(|&lost| booted <= lost && lost <= now)
+    }
+
+    /// Milliseconds since the board started, wrapping as a firmware's do. A
+    /// lost clock stands at the last counted instant.
     fn since_boot_ms(&self) -> u32 {
-        let since = self.world.clock.now_us() - self.world.bus.boot_us();
-        (since / 1000) as u32
+        let counted = self
+            .clock_lost()
+            .unwrap_or_else(|| self.world.clock.now_us());
+        ((counted - self.world.bus.boot_us()) / 1000) as u32
+    }
+
+    /// A program's `time.now_ms`.
+    fn read_clock(&self) -> Result<u32, HalError> {
+        match self.clock_lost() {
+            None => Ok(self.since_boot_ms()),
+            Some(_) => Err(HalError::BoardFault),
+        }
     }
 
     fn transfer(
@@ -267,7 +298,7 @@ impl UnoR4Backend for Backend {
     }
 
     fn read_clock_ms(&self) -> Result<u32, HalError> {
-        Ok(self.now_ms())
+        self.read_clock()
     }
 
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
@@ -405,7 +436,7 @@ macro_rules! gpio_port {
             }
 
             fn read_clock_ms(&self) -> Result<u32, HalError> {
-                Ok(self.since_boot_ms())
+                self.read_clock()
             }
 
             fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
@@ -560,5 +591,44 @@ mod tests {
     fn the_uno_offers_no_led_matrix() {
         let board = board_vm_uno_r4::UnoR4Board::wifi(backend());
         assert!(!board.capabilities().led_matrix);
+    }
+
+    /// Inject a lost clock: the runtime's time stands at the last counted
+    /// instant, the program's reads and sleeps fault, and a restart recovers.
+    #[test]
+    fn a_lost_clock_stands_still_and_faults_until_a_restart() {
+        let mut uno = backend();
+        uno.world.clock_lost_us = Some(10_000);
+
+        // Short of the instant, nothing is different.
+        assert_eq!(UnoR4Backend::sleep_ms(&mut uno, 9), Ok(()));
+        assert_eq!(UnoR4Backend::read_clock_ms(&uno), Ok(9));
+
+        // A sleep that crosses it still takes its time, then faults.
+        assert_eq!(
+            UnoR4Backend::sleep_ms(&mut uno, 20),
+            Err(HalError::BoardFault)
+        );
+        assert_eq!(uno.world.clock.now_us(), 29_000);
+        assert_eq!(UnoR4Backend::now_ms(&uno), 10);
+        assert_eq!(UnoR4Backend::read_clock_ms(&uno), Err(HalError::BoardFault));
+        assert_eq!(
+            UnoR4Backend::sleep_ms(&mut uno, 0),
+            Err(HalError::BoardFault)
+        );
+        uno.world.clock.elapse_us(1_000_000);
+        assert_eq!(UnoR4Backend::now_ms(&uno), 10);
+
+        // The unqualified profiles' adapters share it.
+        assert_eq!(
+            board_vm_esp32::Esp32Backend::read_clock_ms(&uno),
+            Err(HalError::BoardFault)
+        );
+
+        uno.bus().reset_board();
+        uno.world.epoch = uno.world.bus.boots();
+        assert_eq!(UnoR4Backend::read_clock_ms(&uno), Ok(0));
+        assert_eq!(UnoR4Backend::sleep_ms(&mut uno, 5), Ok(()));
+        assert_eq!(UnoR4Backend::read_clock_ms(&uno), Ok(5));
     }
 }

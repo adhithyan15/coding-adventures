@@ -53,6 +53,12 @@ The statements, keys and fault kinds are tabled at the top of
 `src/scenario.rs`. Anything else is refused with its line number, and the
 text is bounded (16 KiB, 256 lines, 512 bytes a line).
 
+`fault clock lost at_ms=<t>` rehearses a cycle counter that stops, on any
+profile. From `t` a program's `time.sleep_ms` (the wait still ends) and
+`time.now_ms` are board faults, and the runtime's clock stands at `t`, so a
+report's `elapsed_ms` stops growing. A restart after `t` recovers. From code,
+`VirtualBoard::schedule_clock_loss` does the same.
+
 A scenario must also be one a program could use. An I²C bus or a pin that the
 profile's HAL will not open is refused when the text is loaded (`i2c` on
 `esp32`; bus 2 or pin 20 on `uno-r4-wifi`), and so is an I²C
@@ -86,5 +92,6 @@ client: do not put it behind a server.
   are decided in the board's C bridge: unconfirmed here until H1.
 - A `RUN` over `max_budget` gets no reply. That is this simulator's limit, not
   a board's.
+- D13's status blinks are not modelled; no program can see them.
 - Timing is virtual: instructions take no time, only sleeps and bus
   transfers do.

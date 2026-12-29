@@ -348,6 +348,14 @@ impl VirtualBoard {
             .connect(pin, Input::Level(level), FaultPlan::new())
     }
 
+    /// Fault: the board's clock stops being counted when the shared clock
+    /// reaches `at_us`, as when a core's cycle counter does not run. From
+    /// then a program's sleep and `time.now_ms` are board faults, and the
+    /// runtime's clock stands still, until the board restarts.
+    pub fn schedule_clock_loss(&mut self, at_us: u64) {
+        self.backend().world.clock_lost_us = Some(at_us);
+    }
+
     /// Stuck for good: nothing is answered until [`VirtualBoard::restart`].
     pub fn is_hung(&mut self) -> bool {
         self.backend().world.hung
