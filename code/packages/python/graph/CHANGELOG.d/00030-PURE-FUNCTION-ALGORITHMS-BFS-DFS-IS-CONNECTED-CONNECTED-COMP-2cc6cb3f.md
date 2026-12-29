@@ -1,0 +1,1 @@
+- Pure-function algorithms: `bfs`, `dfs`, `is_connected`, `connected_components`, `has_cycle`, `shortest_path`, `minimum_spanning_tree`

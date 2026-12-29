@@ -186,6 +186,15 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Python graph still has one Unreleased entry with several category
+    // headings. Split its first-column bullets before adding a new change so
+    // the existing bytes remain exact and future entries own separate files.
+    path: "code/packages/python/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 107 `##` sections, newest at the top. One of them is not an `HL-` entry
     // (`## Three rules this work keeps re-deriving`), which is why the shard
     // name is derived from the heading text rather than from an id pattern —

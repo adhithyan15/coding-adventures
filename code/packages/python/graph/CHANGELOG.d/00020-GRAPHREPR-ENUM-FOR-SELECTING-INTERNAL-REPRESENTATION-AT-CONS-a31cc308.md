@@ -1,0 +1,1 @@
+- `GraphRepr` enum for selecting internal representation at construction time
