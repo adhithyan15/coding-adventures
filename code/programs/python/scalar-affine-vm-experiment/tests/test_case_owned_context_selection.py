@@ -33,6 +33,10 @@ def case_with_provider(provider, revision: str):
 
 
 class CaseOwnedContextSelectionTests(unittest.TestCase):
+    @unittest.skipUnless(
+        cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+        "actual producer capture requires POSIX pinned-directory reads",
+    )
     def test_actual_capture_keeps_module_context_identity_during_requests(self) -> None:
         original = cli_tests._context
         observed: list[tuple[str, object]] = []
@@ -54,6 +58,10 @@ class CaseOwnedContextSelectionTests(unittest.TestCase):
         finally:
             capture.close()
 
+    @unittest.skipUnless(
+        cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+        "actual producer capture requires POSIX pinned-directory reads",
+    )
     def test_provider_exception_is_observed_before_capture_failure(self) -> None:
         original = cli_tests._context
         observed: list[tuple[str, object]] = []

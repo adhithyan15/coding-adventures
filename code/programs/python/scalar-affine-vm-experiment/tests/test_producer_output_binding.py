@@ -2607,6 +2607,10 @@ class CapturedProducerOutputTests(unittest.TestCase):
             self.assertFalse(out["producer_qualified"])
 
 
+@unittest.skipUnless(
+    cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+    "owned evidence filesystem controls require the POSIX pinned-directory adapter",
+)
 class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
     @staticmethod
     def _owner(retainer, *, clock=time.monotonic, max_bytes=_OwnedCaptureEvidence.MAX_BYTES, max_entries=_OwnedCaptureEvidence.MAX_ENTRIES, checkpoint=None):
@@ -3540,6 +3544,10 @@ class SourceCapturePlatformSelectionTests(unittest.TestCase):
                 CapturedProducerOutputTests.doClassCleanups()
 
 
+@unittest.skipUnless(
+    cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+    "current-commit source binding controls require the POSIX pinned-directory adapter",
+)
 class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
     """Owned-repository controls for current-commit source binding.
 

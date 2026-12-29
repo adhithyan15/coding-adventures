@@ -16,6 +16,7 @@ from itertools import product
 from pathlib import Path
 
 from instrumented_cli import make_recording_vm_operations, run_instrumented_cli
+import test_public_cli as cli_tests
 
 from scalar_affine_vm_experiment.lifecycle import (
     DEFAULT_VM_OPERATIONS,
@@ -196,6 +197,10 @@ class InvocationObserverTests(unittest.TestCase):
         self.assertEqual(outcome["cli_exit"], 0)
         self.assertEqual(outcome["changed"], [])
 
+    @unittest.skipUnless(
+        cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+        "end-to-end CLI execution requires POSIX pinned-directory operations",
+    )
     def test_normal_and_failing_instrumented_cli_preserve_all_vm_function_identities(self) -> None:
         with tempfile.TemporaryDirectory(prefix="nn59-identity-") as directory:
             run_root = Path(directory) / "runs"
@@ -329,6 +334,10 @@ class InvocationObserverTests(unittest.TestCase):
         self.assertEqual(actual, expected)
         self.assertEqual(len(inference_compilations), 1)
 
+    @unittest.skipUnless(
+        cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+        "end-to-end CLI execution requires POSIX pinned-directory operations",
+    )
     def test_default_and_instrumented_cli_processes_match_and_emit_exact_logs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="nn59-cli-parity-") as directory:
             root = Path(directory)
