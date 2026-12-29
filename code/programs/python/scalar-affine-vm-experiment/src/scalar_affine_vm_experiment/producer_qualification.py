@@ -339,6 +339,14 @@ def _output_context_sources(context_rows, sources):
         _need(sources.get(path) == digest, "planned context sources")
 
 
+def _output_test_roles(installed):
+    return [
+        *[(test, TEST_PATH) for test in (TESTS if installed else TESTS[:1])],
+        ("nn59-instrumented-cli", INSTRUMENT_PATH),
+        ("nn59-local-output-controller", CONTROLLER_PATH),
+    ]
+
+
 def _output_context(plan, installed=False):
     from .lifecycle import validate_context
 
@@ -348,9 +356,8 @@ def _output_context(plan, installed=False):
     sources = {r["path"]: r["sha256"] for r in plan["source_files"]}
     _output_context_sources(context["source_files"], sources)
     expected = [
-        *[{"test_id": test, "path": TEST_PATH, "sha256": sources.get(TEST_PATH)} for test in (TESTS if installed else TESTS[:1])],
-        {"test_id": "nn59-instrumented-cli", "path": INSTRUMENT_PATH, "sha256": sources.get(INSTRUMENT_PATH)},
-        {"test_id": "nn59-local-output-controller", "path": CONTROLLER_PATH, "sha256": sources.get(CONTROLLER_PATH)},
+        {"test_id": test, "path": path, "sha256": sources.get(path)}
+        for test, path in _output_test_roles(installed)
     ]
     _need(all(r["sha256"] is not None for r in expected), "missing output test sources")
     _origins(plan["test_origins"], expected)
@@ -610,6 +617,14 @@ def _installed_handoff(plan):
             type(path) is str and type(digest) is str and sources.get(path) == digest,
             "planned test origin sources",
         )
+    if len(origins) == len(TESTS) + 2:
+        roles = []
+        for origin in origins:
+            test_id = origin["test_id"]
+            path = origin["path"]
+            _need(type(test_id) is str and type(path) is str, "planned test origin roles")
+            roles.append((test_id, path))
+        _need(roles == _output_test_roles(True), "planned test origin roles")
 
 
 def _installed_commands(plan, context):
