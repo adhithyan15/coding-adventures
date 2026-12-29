@@ -1030,3 +1030,15 @@ fn every_failed_read_is_ones() {
         assert_eq!((result, into), (Err(error), [0xFF; 3]));
     }
 }
+
+#[test]
+#[should_panic(expected = "empty unplug window")]
+fn an_unplug_window_of_no_length_is_refused() {
+    let _ = FaultPlan::new().unplugged(100, Some(100));
+}
+
+#[test]
+#[should_panic(expected = "empty unplug window")]
+fn a_backwards_unplug_window_is_refused() {
+    let _ = FaultPlan::new().unplugged(100, Some(99));
+}

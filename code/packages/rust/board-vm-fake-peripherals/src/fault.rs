@@ -197,7 +197,16 @@ impl FaultPlan {
 
     /// Unplug at `from_us`; plug back (freshly powered) at `until_us`, or
     /// never with `None`.
+    ///
+    /// # Panics
+    ///
+    /// If `until_us` is not after `from_us`: the part would never be gone,
+    /// and a test would pass without testing anything.
     pub fn unplugged(mut self, from_us: u64, until_us: Option<u64>) -> Self {
+        assert!(
+            until_us.is_none_or(|until| until > from_us),
+            "empty unplug window"
+        );
         self.unplug = Some((from_us, until_us));
         self.replugged = false;
         self
