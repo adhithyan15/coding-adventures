@@ -177,3 +177,15 @@ fn the_ring_holds_four_kilobytes() {
     ring.push(1);
     assert_eq!(ring.losses(), 1);
 }
+
+/// The board offers no bus yet, so no bus holds a line.
+#[test]
+fn no_bus_holds_a_line() {
+    use board_vm_runtime::{BusKind, BusLines};
+    let board = PicoBoard::pico(backend());
+    for kind in [BusKind::I2c, BusKind::Spi, BusKind::Uart, BusKind::Can] {
+        for bus in 0..=u16::from(u8::MAX) {
+            assert_eq!(board.bus_lines(kind, bus), BusLines::NONE);
+        }
+    }
+}
