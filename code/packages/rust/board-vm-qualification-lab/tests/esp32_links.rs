@@ -66,6 +66,15 @@ fn upload<T: RawFrameTransport>(client: &mut Client<T>) {
     assert_eq!(receipt.program_crc32, 0x373C_C204);
 }
 
+/// Run the second half of blink's first lap. The RUN's own background slice
+/// ends where the first sleep returns (BVM03, "Instruction Budget"): a
+/// background slice stops at its first check point, whatever budget the RUN
+/// asks for. This is the board's idle loop taking its next slice.
+fn finish_first_lap(board: &Board) {
+    let poll = board.borrow_mut().poll_background(13).unwrap().unwrap();
+    assert_eq!(poll.status, RunStatus::Running);
+}
+
 fn exercise<T: RawFrameTransport>(mut client: Client<T>, board: &Board) {
     discover(&mut client);
     upload(&mut client);
@@ -74,6 +83,7 @@ fn exercise<T: RawFrameTransport>(mut client: Client<T>, board: &Board) {
         RunStatus::Running
     );
     client.ping().unwrap();
+    finish_first_lap(board);
     let stop = client.stop().unwrap();
     assert_eq!(stop.status, RunStatus::Stopped);
     assert_eq!(stop.open_handles, 0);
@@ -113,6 +123,7 @@ fn partial_ble_run_cannot_dispatch_or_block_serial() {
         usb.run_background(PROGRAM_ID, 13).unwrap().status,
         RunStatus::Running
     );
+    finish_first_lap(&board);
     let mut reconnected = ble(&board, 20);
     discover(&mut reconnected);
     assert_eq!(reconnected.stop().unwrap().open_handles, 0);
@@ -136,6 +147,8 @@ fn lost_usb_run_reply_can_be_stopped_over_ble_without_replay() {
         usb.run_background(PROGRAM_ID, 13),
         Err(ClientError::Transport(TransportError::Io))
     );
+    // The lost reply does not stop the board: it takes its next slice.
+    finish_first_lap(&board);
     assert_eq!(board.borrow().hal().backend().effects, BLINK_EFFECTS);
     let stop = radio.stop().unwrap();
     assert_eq!(stop.status, RunStatus::Stopped);

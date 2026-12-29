@@ -144,6 +144,17 @@ fn exercise<const PROGRAM: usize, const STACK: usize, const HANDLES: usize>(
     assert_eq!(run.status, RunStatus::Running);
     assert_eq!(run.open_handles, 1);
     client.ping().unwrap();
+    // The RUN's own background slice ends where blink's first sleep returns
+    // (BVM03, "Instruction Budget"): a background slice stops at its first
+    // check point, whatever budget the RUN asks for. One more slice runs the
+    // second half of the lap.
+    let poll = client
+        .transport_mut()
+        .device
+        .poll_background(13)
+        .unwrap()
+        .unwrap();
+    assert_eq!(poll.status, RunStatus::Running);
     let stopped = client.stop().unwrap();
     assert_eq!(stopped.status, RunStatus::Stopped);
     assert_eq!(stopped.open_handles, 0);
