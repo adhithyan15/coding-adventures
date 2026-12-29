@@ -17,7 +17,8 @@ from sensor_gap_comparison import (
     UciCandidateAttempt,
     UciScoreRecord,
 )
-from sensor_gap_comparison.uci import _family_eligible, _lock_validation, _pooled
+from sensor_gap_comparison.artifact import _mean_validation_mae
+from sensor_gap_comparison.uci import _family_eligible, _lock_validation
 
 _ARMS = ("real", "synthetic", "mixed")
 _FAMILIES = ("linear", "tanh4")
@@ -124,19 +125,24 @@ def snapshot_export_state(
     if observed_model_score_keys != expected_successful_model_keys:
         raise ValueError("model validation scores must match successful attempts")
 
+    def pooled_mae(arm: str, family: str) -> float:
+        # Normalize the admitted metrics without replacing the original records.
+        seed_maes = tuple(
+            float(scores_by_key[(arm, family, seed)].summary.mae) for seed in _SEEDS
+        )
+        return _mean_validation_mae(seed_maes)
+
     # Simple controls always have all three shared seed summaries. Model
     # families enter the lock only through the runner's same eligibility rule.
     pooled: list[tuple[str, str, float]] = []
     for family in _SIMPLE_FAMILIES:
         if any(("shared", family, seed) not in scores_by_key for seed in _SEEDS):
             raise ValueError("snapshot requires all three shared simple controls")
-        records = tuple(scores_by_key[("shared", family, seed)] for seed in _SEEDS)
-        pooled.append((family, "shared", _pooled(records)))
+        pooled.append((family, "shared", pooled_mae("shared", family)))
     for arm in _ARMS:
         for family in _FAMILIES:
             if _family_eligible(arm, family, attempts_by_key):
-                records = tuple(scores_by_key[(arm, family, seed)] for seed in _SEEDS)
-                pooled.append((family, arm, _pooled(records)))
+                pooled.append((family, arm, pooled_mae(arm, family)))
     locked_simple_family, locked_simple_arm, _ = _lock_validation(tuple(pooled))
     baseline_arm = "shared" if locked_simple_arm is None else locked_simple_arm
     baseline_mae = next(

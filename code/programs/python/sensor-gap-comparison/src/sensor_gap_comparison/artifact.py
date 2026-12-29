@@ -103,6 +103,16 @@ class ArtifactReplayResult:
     temperatures_c: tuple[float, float, float]
 
 
+def _mean_validation_mae(seed_maes: tuple[float, ...]) -> float:
+    """Pool three validated finite nonnegative binary64 MAEs."""
+    try:
+        return math.fsum(seed_maes) / 3
+    except OverflowError:
+        # The mean is bounded by the largest seed MAE even when the
+        # sum overflows. Divide the exact sum before rounding once.
+        return float(sum(Fraction(mae) for mae in seed_maes) / 3)
+
+
 def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
     """Export one selected validation specimen without running a model."""
     if type(state) is not ArtifactExportState:
@@ -217,12 +227,7 @@ def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
     for arm in arms:
         if all(attempts_by_key[(arm, seed)].status == "success" for seed in seeds):
             seed_maes = tuple(scores_by_key[(arm, seed)] for seed in seeds)
-            try:
-                family_mae = math.fsum(seed_maes) / 3
-            except OverflowError:
-                # The mean is bounded by the largest seed MAE even when the
-                # sum overflows. Divide the exact sum before rounding once.
-                family_mae = float(sum(Fraction(mae) for mae in seed_maes) / 3)
+            family_mae = _mean_validation_mae(seed_maes)
             eligible.append((arm, family_mae))
     if not eligible:
         return ArtifactExportResult("benchmark-only", None, None, None, None)
