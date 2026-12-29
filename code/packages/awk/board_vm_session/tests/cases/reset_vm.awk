@@ -6,7 +6,7 @@ function events() {
     return ";" (("events" in BVM_REPLY) ? BVM_REPLY["events"] : "") ";"
 }
 
-function row(id, scenario, closed, reply, module,    config, path, lines, count, i) {
+function row(id, scenario, closes, reply, module,    config, path, lines, count, i, seen) {
     path = work "/" id
     print session > path
     count = split(scenario, lines, "|")
@@ -31,7 +31,13 @@ function row(id, scenario, closed, reply, module,    config, path, lines, count,
         is(BVM_ERROR_KIND, "board", id ": kind")
         check(index(BVM_ERROR, reply) > 0, id ": " reply)
     }
-    is(events() ~ /;gpio_close:13;/ ? "yes" : "no", closed, id ": released")
+    count = split(events(), lines, ";")
+    for (i = 1; i <= count; i++) {
+        if (lines[i] ~ /^gpio_close/) {
+            seen = seen (seen == "" ? "" : ";") lines[i]
+        }
+    }
+    is(seen, closes, id ": closes")
 
     # A new program can open it, whatever the reset had to report.
     check(bvm_upload_hex(1, module), id ": upload again")

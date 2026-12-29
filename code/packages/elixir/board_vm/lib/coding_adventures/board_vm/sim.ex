@@ -74,6 +74,7 @@ defmodule CodingAdventures.BoardVm.Sim do
           | {:gpio_write, non_neg_integer(), boolean()}
           | {:gpio_read, non_neg_integer(), boolean()}
           | {:gpio_close, non_neg_integer()}
+          | {:gpio_close_failed, non_neg_integer()}
           | {:sleep_ms, non_neg_integer()}
 
   @doc """
@@ -214,13 +215,16 @@ defmodule CodingAdventures.BoardVm.Sim do
   @doc """
   Events as the numeric `{kind, pin, arg}` triples of the Rust `.vmtrace`
   files: 1 open (arg = mode), 2 write (1 high), 3 read (1 high), 4 close,
-  5 sleep (pin 0, arg = ms).
+  5 sleep (pin 0, arg = ms). A refused close (`:gpio_close_failed`, a
+  scenario fault) did nothing to the pin, and the format has no kind for it:
+  it is left out.
 
       iex> CodingAdventures.BoardVm.Sim.trace([{:gpio_open, 2, :output}, {:sleep_ms, 5}])
       [{1, 2, 1}, {5, 0, 5}]
   """
   @spec trace([event()]) :: [{1..5, non_neg_integer(), non_neg_integer()}]
-  def trace(events), do: Enum.map(events, &triple/1)
+  def trace(events),
+    do: for(event <- events, not match?({:gpio_close_failed, _}, event), do: triple(event))
 
   defp triple({:gpio_open, pin, mode}), do: {1, pin, Map.fetch!(@modes, mode)}
   defp triple({:gpio_write, pin, high}), do: {2, pin, bit(high)}

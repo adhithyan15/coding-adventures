@@ -3,7 +3,7 @@ defmodule CodingAdventures.BoardVm.ResetVmTest do
   # a virtual board. The rows are the ones every SDK runs.
   use ExUnit.Case, async: true
 
-  alias CodingAdventures.BoardVm.{Asm, Board}
+  alias CodingAdventures.BoardVm.{Asm, Board, Sim}
   alias CodingAdventures.BoardVm.Transport.Fake
   alias CodingAdventures.BoardVm.Transport.Fake.Link
 
@@ -40,6 +40,10 @@ defmodule CodingAdventures.BoardVm.ResetVmTest do
     Enum.drop(Link.events(link), seen)
   end
 
+  test "a refused close has no .vmtrace kind, and is left out of a trace" do
+    assert Sim.trace([{:gpio_close_failed, 13}, {:gpio_close, 13}]) == [{4, 13, 0}]
+  end
+
   # The control: what RESET_VM is being asked to undo.
   test "without a reset the kept pin is in the way" do
     {_link, board} = start("board esp32")
@@ -52,7 +56,7 @@ defmodule CodingAdventures.BoardVm.ResetVmTest do
     assert length(@rows) == 3
   end
 
-  for [name, scenario, closed, reply] <- @rows do
+  for [name, scenario, closes, reply] <- @rows do
     test "#{name}: a reset releases what a program kept open" do
       {link, board} = start(String.replace(unquote(scenario), "|", "\n"))
       opened = events_of(link, fn -> open_and_keep(board) end)
@@ -70,7 +74,10 @@ defmodule CodingAdventures.BoardVm.ResetVmTest do
           end
         end)
 
-      assert {:gpio_close, 13} in events == (unquote(closed) == "yes")
+      seen =
+        for {kind, pin} <- events, kind in [:gpio_close, :gpio_close_failed], do: "#{kind}:#{pin}"
+
+      assert Enum.join(seen, ";") == unquote(closes)
 
       # A new program can open it, whatever the reset had to report.
       assert {:gpio_open, 13, :output} in events_of(link, fn -> open_and_keep(board) end)

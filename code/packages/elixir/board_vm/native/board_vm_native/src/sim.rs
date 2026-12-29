@@ -164,6 +164,10 @@ unsafe fn event_term(env: ErlNifEnv, event: &Event) -> ERL_NIF_TERM {
         Event::GpioClose { pin } => {
             make_tuple(env, &[make_atom(env, "gpio_close"), int(pin as i64)])
         }
+        Event::GpioCloseFailed { pin } => make_tuple(
+            env,
+            &[make_atom(env, "gpio_close_failed"), int(pin as i64)],
+        ),
         Event::SleepMs(ms) => make_tuple(env, &[make_atom(env, "sleep_ms"), int(ms as i64)]),
     }
 }

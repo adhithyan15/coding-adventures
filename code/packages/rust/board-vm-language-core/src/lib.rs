@@ -42,6 +42,7 @@ use board_vm_esp_rom::{
     DEFAULT_FLASH_BLOCK_SIZE as ESP_DEFAULT_FLASH_BLOCK_SIZE,
     DEFAULT_TIMEOUT_MS as ESP_DEFAULT_TIMEOUT_MS,
 };
+use board_vm_host::port_path::{self, is_unix_serial_device_name};
 use board_vm_host::{
     i2c_transfer_module_len, i2c_write_module_len, spi_transfer_module_len, spi_write_module_len,
     storage_write_module_len, write_adc_read_module, write_blink_module, write_can_open_module,
@@ -4040,16 +4041,14 @@ pub fn arduino_cli_upload_result_for_process_output(
     )
 }
 
-pub fn arduino_cli_new_upload_port(output: &str) -> Option<String> {
-    output.lines().rev().find_map(|line| {
-        let (_, port) = line.split_once("New upload port:")?;
-        let port = port
-            .trim()
-            .split_once(" (")
-            .map_or_else(|| port.trim(), |(port, _)| port.trim());
-
-        (!port.is_empty()).then(|| port.to_owned())
-    })
+/// The port Arduino CLI says to open after an upload; the rule for what is
+/// believed is [`board_vm_host::port_path::uploaded_port`].
+pub fn arduino_cli_new_upload_port(
+    output: &str,
+    user_port: Option<&str>,
+    windows: bool,
+) -> Option<String> {
+    port_path::uploaded_port(output, user_port, windows).map(str::to_owned)
 }
 
 pub fn arduino_cli_upload_runtime_handoff_for_execution_plan(
@@ -4057,6 +4056,7 @@ pub fn arduino_cli_upload_runtime_handoff_for_execution_plan(
     exit_code: i32,
     stdout: &str,
     stderr: &str,
+    windows: bool,
 ) -> Option<LanguageArduinoCliUploadRuntimeHandoff> {
     let result = arduino_cli_upload_result_for_execution_plan(plan, exit_code, stdout, stderr);
     arduino_cli_upload_runtime_handoff(
@@ -4065,8 +4065,8 @@ pub fn arduino_cli_upload_runtime_handoff_for_execution_plan(
         plan.port_hint.clone(),
         result.success,
         result.wait_for_runtime_rediscovery,
-        stdout,
-        stderr,
+        [stdout, stderr],
+        windows,
     )
 }
 
@@ -4076,6 +4076,7 @@ pub fn arduino_cli_upload_runtime_handoff_for_process_output(
     exit_code: i32,
     stdout: &str,
     stderr: &str,
+    windows: bool,
 ) -> Option<LanguageArduinoCliUploadRuntimeHandoff> {
     let result = arduino_cli_upload_result_for_process_output(process, exit_code, stdout, stderr);
     arduino_cli_upload_runtime_handoff(
@@ -4084,8 +4085,8 @@ pub fn arduino_cli_upload_runtime_handoff_for_process_output(
         process.port_hint.clone(),
         result.success,
         result.wait_for_runtime_rediscovery,
-        stdout,
-        stderr,
+        [stdout, stderr],
+        windows,
     )
 }
 
@@ -8884,8 +8885,9 @@ fn arduino_cli_upload_runtime_handoff(
     port_hint: String,
     success: bool,
     wait_for_runtime_rediscovery: bool,
-    stdout: &str,
-    stderr: &str,
+    // The upload tool's stdout, then its stderr.
+    output: [&str; 2],
+    windows: bool,
 ) -> Option<LanguageArduinoCliUploadRuntimeHandoff> {
     if !success {
         return None;
@@ -8894,7 +8896,10 @@ fn arduino_cli_upload_runtime_handoff(
     let selected_upload_port = selected_upload_port.trim();
     let new_upload_port = wait_for_runtime_rediscovery
         .then(|| {
-            arduino_cli_new_upload_port(stdout).or_else(|| arduino_cli_new_upload_port(stderr))
+            let user_port = Some(selected_upload_port);
+            output
+                .into_iter()
+                .find_map(|text| arduino_cli_new_upload_port(text, user_port, windows))
         })
         .flatten();
     let (runtime_port, runtime_port_source) = match new_upload_port {
@@ -9327,51 +9332,6 @@ fn unix_device_paths() -> Vec<String> {
     collect_matching_dir_paths("/dev", &mut paths, is_unix_serial_device_name);
     collect_matching_dir_paths("/dev/serial/by-id", &mut paths, |_| true);
     paths
-}
-
-/// The `/dev` names the device scan lists.
-fn is_unix_serial_device_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    [
-        "cu.usbmodem",
-        "tty.usbmodem",
-        "cu.usbserial",
-        "tty.usbserial",
-        "cu.wchusbserial",
-        "tty.wchusbserial",
-        "cu.slab_usbtouart",
-        "tty.slab_usbtouart",
-        "ttyacm",
-        "ttyusb",
-    ]
-    .iter()
-    .any(|prefix| lower.starts_with(prefix))
-}
-
-/// Whether `path` is a serial port path of the platform: one the device scan
-/// could list (`/dev/<name>` or `/dev/serial/by-id/<entry>`), or on Windows
-/// `COM<n>`.  For paths that arrive as text, such as the port an upload tool
-/// reports.
-pub fn is_serial_port_path(path: &str, windows: bool) -> bool {
-    let plain = |name: &str| {
-        !name.is_empty()
-            && name != "."
-            && name != ".."
-            && !name.contains(['/', '\\'])
-            && !name.chars().any(|c| c.is_control() || c.is_whitespace())
-    };
-    if windows {
-        let lower = path.to_ascii_lowercase();
-        let name = lower.strip_prefix(r"\\.\").unwrap_or(&lower);
-        return name
-            .strip_prefix("com")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    }
-    if let Some(entry) = path.strip_prefix("/dev/serial/by-id/") {
-        return plain(entry);
-    }
-    path.strip_prefix("/dev/")
-        .is_some_and(|name| plain(name) && is_unix_serial_device_name(name))
 }
 
 #[cfg(windows)]
@@ -11771,41 +11731,6 @@ mod tests {
     use std::rc::Rc;
 
     #[test]
-    fn only_a_scannable_path_is_a_serial_port() {
-        for path in [
-            "/dev/cu.usbmodem2201",
-            "/dev/tty.usbserial-CP2102",
-            "/dev/ttyACM0",
-            "/dev/ttyUSB1",
-            "/dev/serial/by-id/usb-Arduino_UNO_R4-if00",
-        ] {
-            assert!(is_serial_port_path(path, false), "{path}");
-            assert!(!is_serial_port_path(path, true), "{path}");
-        }
-        for path in ["COM3", "com12", r"\\.\COM10"] {
-            assert!(is_serial_port_path(path, true), "{path}");
-            assert!(!is_serial_port_path(path, false), "{path}");
-        }
-        for path in [
-            "",
-            "/dev/",
-            "/dev/null",
-            "/dev/elsewhere",
-            "/tmp/cu.usbmodem1",
-            "cu.usbmodem1",
-            "/dev/ttyACM0/../sda",
-            "/dev/serial/by-id/..",
-            "/dev/serial/by-id/a/b",
-            "COM",
-            "COM3x",
-            "company",
-        ] {
-            assert!(!is_serial_port_path(path, false), "{path}");
-            assert!(!is_serial_port_path(path, true), "{path}");
-        }
-    }
-
-    #[test]
     fn hello_wire_frame_matches_protocol_golden_vector() {
         let mut session = BoardVmLanguageSession::with_next_request_id(0x1234);
         let mut wire = [0u8; 64];
@@ -12348,8 +12273,7 @@ mod tests {
             .unwrap(),
             0,
             "Resetting board...\nNew upload port: /dev/cu.usbmodem1101 (serial)\n",
-            "",
-        )
+            "", false)
         .unwrap();
         let handoff_plan = serial_runtime_open_plan_from_upload_handoff(&handoff).unwrap();
         assert_eq!(handoff_plan.board_id, "arduino-nano-r4");
@@ -21752,19 +21676,17 @@ mod tests {
     fn arduino_cli_upload_runtime_handoff_is_owned_by_rust_language_core() {
         assert_eq!(
             arduino_cli_new_upload_port(
-                "Sketch uses 30720 bytes.\nNew upload port: /dev/cu.usbmodem1101 (serial)\n"
-            ),
+                "Sketch uses 30720 bytes.\nNew upload port: /dev/cu.usbmodem1101 (serial)\n", None, false),
             Some("/dev/cu.usbmodem1101".to_owned())
         );
         assert_eq!(
             arduino_cli_new_upload_port(
                 "New upload port: /dev/cu.usbmodemFAKE0000000001 (serial)\n\
-                 New upload port: /dev/cu.usbmodem1101 (serial)\n"
-            ),
+                 New upload port: /dev/cu.usbmodem1101 (serial)\n", None, false),
             Some("/dev/cu.usbmodem1101".to_owned())
         );
         assert_eq!(
-            arduino_cli_new_upload_port("No new serial port found."),
+            arduino_cli_new_upload_port("No new serial port found.", None, false),
             None
         );
 
@@ -21778,8 +21700,7 @@ mod tests {
             &native_plan,
             0,
             "Resetting board...\nNew upload port: /dev/cu.usbmodem1101 (serial)\n",
-            "",
-        )
+            "", false)
         .unwrap();
         assert_eq!(handoff.board_id, "arduino-nano-r4");
         assert_eq!(handoff.upload_port, "/dev/cu.usbmodemFAKE0000000001");
@@ -21793,8 +21714,7 @@ mod tests {
             &native_plan,
             0,
             "Done uploading.\n",
-            "New upload port: /dev/cu.usbmodem2201 (serial)\n",
-        )
+            "New upload port: /dev/cu.usbmodem2201 (serial)\n", false)
         .unwrap();
         assert_eq!(stderr_handoff.runtime_port, "/dev/cu.usbmodem2201");
 
@@ -21802,8 +21722,7 @@ mod tests {
             &native_plan,
             0,
             "Done uploading.\n",
-            "",
-        )
+            "", false)
         .unwrap();
         assert_eq!(fallback.runtime_port, "/dev/cu.usbmodemFAKE0000000001");
         assert_eq!(fallback.runtime_port_source, "selected_upload_port");
@@ -21823,8 +21742,7 @@ mod tests {
             "COM7",
             0,
             "Done uploading.\nNew upload port: COM8 (serial)\n",
-            "",
-        )
+            "", false)
         .unwrap();
         assert_eq!(bridge_handoff.board_id, "arduino-mega-2560");
         assert_eq!(bridge_handoff.runtime_port, "COM7");
@@ -21837,8 +21755,7 @@ mod tests {
             &native_plan,
             1,
             "",
-            "Error: programmer is not responding",
-        )
+            "Error: programmer is not responding", false)
         .is_none());
     }
 

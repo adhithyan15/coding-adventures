@@ -217,6 +217,7 @@ fn line(event: &Event) -> String {
         }
         Event::GpioRead { pin, .. } => format!("D{pin} read"),
         Event::GpioClose { pin } => format!("D{pin} close"),
+        Event::GpioCloseFailed { pin } => format!("D{pin} close failed"),
         Event::SleepMs(ms) => format!("sleep {ms} ms"),
     }
 }

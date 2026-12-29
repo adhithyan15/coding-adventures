@@ -84,6 +84,7 @@ fn word(event: Event) -> String {
         Event::GpioWrite { pin, high } => format!("gpio_write:{pin}:{}", level(high)),
         Event::GpioRead { pin, .. } => format!("gpio_read:{pin}"),
         Event::GpioClose { pin } => format!("gpio_close:{pin}"),
+        Event::GpioCloseFailed { pin } => format!("gpio_close_failed:{pin}"),
         Event::SleepMs(ms) => format!("sleep:{ms}"),
     }
 }

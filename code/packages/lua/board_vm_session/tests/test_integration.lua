@@ -108,8 +108,8 @@ describe("a real session", function()
     it("releases what a running program holds when the board is reset", function()
         local rows = 0
         for line in io.lines("../../../../fixtures/board-vm/reset-vm/sim.tsv") do
-            local id, scenario, closed, reply =
-                line:match("^([A-Z_]+)\t([^\t]+)\t(%a+)\t(.+)$")
+            local id, scenario, closes, reply =
+                line:match("^([A-Z_]+)\t([^\t]+)\t([^\t]+)\t(.+)$")
             if id then
                 rows = rows + 1
                 local board = open{ endpoint = "sim://" .. scenario:gsub("|", "\n") }
@@ -141,11 +141,11 @@ describe("a real session", function()
                     assert.is_truthy(err.message:find(reply, 1, true), id)
                     events = err.events
                 end
-                local released = "no"
+                local seen = {}
                 for _, event in ipairs(events) do
-                    if event == "gpio_close:13" then released = "yes" end
+                    if event:match("^gpio_close") then seen[#seen + 1] = event end
                 end
-                assert.are.equal(closed, released, id)
+                assert.are.equal(closes, table.concat(seen, ";"), id)
 
                 -- A new program can open it, whatever the reset had to report.
                 opens_and_holds()

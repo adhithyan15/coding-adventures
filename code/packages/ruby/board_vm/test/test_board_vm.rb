@@ -2903,6 +2903,20 @@ module CodingAdventures
         end
       end
 
+      def test_flash_accepts_the_uploader_repeating_the_users_own_port
+        upload = CommandResult.new(["cargo"], "/repo", "New upload port: /dev/arduino (serial)\n", "", 0)
+        connection = BoardVM.uno_r4_wifi(
+          port: "/dev/arduino",
+          cargo_workspace: "/repo",
+          runner: FakeRunner.new([upload]),
+          windows: false
+        )
+
+        connection.flash!
+
+        assert_equal "/dev/arduino", connection.port
+      end
+
       def test_parse_new_upload_port_prefers_the_last_reported_port
         output = "New upload port: /dev/cu.usbmodemBOOT (serial)\n" \
           "New upload port: /dev/cu.usbmodemRUNTIME (serial)\n"

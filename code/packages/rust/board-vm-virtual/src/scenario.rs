@@ -32,12 +32,15 @@
 //! | `adc <pin> noise <a>..<b>` | `seed` |
 //! | `fault i2c <bus> <address> <kind>` | below |
 //! | `fault gpio\|adc <pin> <kind>` | below |
-//! | `fault gpio <pin> release_fails` | `count` (1): the next closes of the open pin fail, or `forever` |
+//! | `fault gpio <pin> release_fails` | `count=N` (1, at least 1) or `count=forever`: that many closes of the open pin fail |
 //! | `fault board reset at_ms=<t>` | |
 //!
 //! A physical value is one number, or `a..b`: uniform seeded noise within
 //! that range. A `<pin>` is a number, or `A0` to `A5` on the Uno R4. An I²C
 //! address is 0x08 to 0x77, as the drivers take it.
+//!
+//! A refused close is logged as an event and leaves the pin open.  The fault
+//! belongs to the scenario, so a board reset keeps it, `forever` included.
 //!
 //! | Fault kind | Keys |
 //! | --- | --- |
@@ -378,6 +381,9 @@ impl<'t> Parsed<'t> {
                     word => word.map_or(Ok(1), |w| number(w, u64::from(u32::MAX - 1)))? as u32,
                 };
                 keys.finish()?;
+                if count == 0 {
+                    return Err("count=0 would fail nothing; give 1 or more".into());
+                }
                 if self.release_failures.iter().any(|&(had, _)| had == pin) {
                     return Err("that pin's release already fails".into());
                 }

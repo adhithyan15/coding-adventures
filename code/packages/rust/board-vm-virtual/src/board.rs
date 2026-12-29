@@ -560,6 +560,53 @@ mod tests {
         assert!(board.backend().world.modes.iter().all(Option::is_none));
     }
 
+    fn scripted(lines: &str) -> Result<VirtualBoard, crate::ScenarioError> {
+        VirtualBoard::from_scenario(
+            &format!("board esp32\n{lines}"),
+            SharedClock::default(),
+            Options::default(),
+        )
+    }
+
+    #[test]
+    fn release_fails_takes_a_count_or_forever() {
+        for (keys, left) in [
+            ("", 1),
+            (" count=1", 1),
+            (" count=3", 3),
+            (" count=forever", u32::MAX),
+        ] {
+            let mut board = scripted(&format!("fault gpio 13 release_fails{keys}")).unwrap();
+            assert_eq!(board.backend().world.release_failures[13], left, "{keys}");
+        }
+    }
+
+    #[test]
+    fn release_fails_refuses_what_would_do_nothing_or_is_unclear() {
+        for lines in [
+            "fault gpio 13 release_fails count=0",
+            "fault gpio 13 release_fails count=4294967295",
+            "fault gpio 13 release_fails count=",
+            "fault gpio 13 release_fails times=2",
+            "fault gpio 13 release_fails count=1 count=2",
+            "fault gpio 13 release_fails\nfault gpio 13 release_fails",
+        ] {
+            assert!(scripted(lines).is_err(), "{lines}");
+        }
+    }
+
+    /// The fault is the scenario's, not the running program's: a restart
+    /// keeps it, and keeps what is left of its count.
+    #[test]
+    fn a_release_failure_survives_a_restart() {
+        for keys in ["count=forever", "count=2"] {
+            let mut board = scripted(&format!("fault gpio 13 release_fails {keys}")).unwrap();
+            let before = board.backend().world.release_failures[13];
+            board.restart();
+            assert_eq!(board.backend().world.release_failures[13], before);
+        }
+    }
+
     #[test]
     fn the_uno_offers_only_what_is_faked() {
         let names: Vec<&str> = uno_capabilities().iter().map(|c| c.name).collect();

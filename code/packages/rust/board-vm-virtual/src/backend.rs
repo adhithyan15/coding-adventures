@@ -29,10 +29,25 @@ use crate::{Bus, SharedClock};
 /// One thing a program did to a GPIO pin, or a sleep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    GpioOpen { pin: u16, mode: GpioMode },
-    GpioWrite { pin: u16, high: bool },
-    GpioRead { pin: u16, high: bool },
-    GpioClose { pin: u16 },
+    GpioOpen {
+        pin: u16,
+        mode: GpioMode,
+    },
+    GpioWrite {
+        pin: u16,
+        high: bool,
+    },
+    GpioRead {
+        pin: u16,
+        high: bool,
+    },
+    GpioClose {
+        pin: u16,
+    },
+    /// A close the scenario made fail: the pin is still open and driven.
+    GpioCloseFailed {
+        pin: u16,
+    },
     SleepMs(u16),
 }
 
@@ -206,6 +221,7 @@ impl Backend {
                 if *left != u32::MAX {
                     *left -= 1;
                 }
+                self.record(Event::GpioCloseFailed { pin: pin.into() });
                 Err(HalError::BoardFault)
             }
             _ => Ok(()),
@@ -457,6 +473,45 @@ mod tests {
             UnoR4Backend::read_gpio(&mut uno, 2),
             Err(HalError::InvalidPin)
         );
+    }
+
+    /// `release_failures` counts closes of an open pin, and nothing else.
+    #[test]
+    fn a_scripted_release_failure_fires_only_while_the_pin_is_open() {
+        let mut board = backend();
+        board.fail_releases(13, 2);
+        // Not open: nothing to fail, and nothing used up.
+        assert_eq!(board.scripted_release_failure(13), Ok(()));
+        UnoR4Backend::configure_gpio(&mut board, 13, GpioMode::Output).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                board.scripted_release_failure(13),
+                Err(HalError::BoardFault)
+            );
+            assert!(
+                board.world.modes[13].is_some(),
+                "a failed close keeps the pin"
+            );
+        }
+        assert_eq!(board.scripted_release_failure(13), Ok(()));
+        assert_eq!(
+            board.world.events.last(),
+            Some(&Event::GpioCloseFailed { pin: 13 })
+        );
+        // Another pin, and a pin past the end, are untouched.
+        assert_eq!(board.scripted_release_failure(2), Ok(()));
+        assert_eq!(board.scripted_release_failure(u8::MAX), Ok(()));
+    }
+
+    #[test]
+    fn a_release_that_fails_forever_is_not_counted_down() {
+        let mut board = backend();
+        board.fail_releases(13, u32::MAX);
+        UnoR4Backend::configure_gpio(&mut board, 13, GpioMode::Output).unwrap();
+        for _ in 0..3 {
+            assert!(board.scripted_release_failure(13).is_err());
+        }
+        assert_eq!(board.world.release_failures[13], u32::MAX);
     }
 
     /// A release asked for one function leaves a pin serving another.

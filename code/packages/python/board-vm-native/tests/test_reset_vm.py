@@ -20,7 +20,7 @@ ROWS = sdk.DEFAULT_RUST_WORKSPACE.parents[1] / "fixtures/board-vm/reset-vm/sim.t
 def rows():
     lines = ROWS.read_text(encoding="utf-8").splitlines()
     kept = [line.split("\t") for line in lines if line and not line.startswith("#")]
-    check(kept[0] == ["id", "scenario", "closed", "reply"], kept[0])
+    check(kept[0] == ["id", "scenario", "closes", "reply"], kept[0])
     return kept[1:]
 
 
@@ -50,7 +50,7 @@ def test_without_a_reset_the_kept_pin_is_in_the_way():
 
 def test_a_reset_releases_what_a_program_kept_open():
     check(len(rows()) == 3)
-    for name, scenario, closed, reply in rows():
+    for name, scenario, closes, reply in rows():
         with connect(endpoint="sim://" + scenario.replace("|", "\n")) as connection:
             session = connection.session()
             open_and_keep(session)
@@ -63,12 +63,14 @@ def test_a_reset_releases_what_a_program_kept_open():
                 with raises(BoardError, match=reply):
                     session.reset_vm()
             events = connection.transport.events().listed
-            check(("gpio_close:13" in events) == (closed == "yes"), f"{name}: {events}")
+            seen = ";".join(e for e in events if e.startswith("gpio_close"))
+            check(seen == closes, f"{name}: {events}")
 
             # A new program can open it, whatever the reset had to report.
+            # ``events()`` drains: these are only the events since the reset.
             open_and_keep(session)
             events = connection.transport.events().listed
-            check("gpio_open:13:output" in events, f"{name}: {events}")
+            check(events.count("gpio_open:13:output") == 1, f"{name}: {events}")
 
 
 if __name__ == "__main__":

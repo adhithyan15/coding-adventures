@@ -1042,9 +1042,10 @@ module CodingAdventures
       end
 
       # The uploader's output is text from a tool.  Only a path that discovery
-      # could itself have listed becomes the port that is opened next.
+      # could itself have listed, or the port already in use (a udev alias
+      # such as /dev/arduino), becomes the port that is opened next.
       def adopt_uploaded_port(path)
-        unless Native.serial_port_path?(path, @windows)
+        unless path == port || Native.serial_port_path?(path, @windows)
           raise TransportError,
             "the upload finished, but the uploader named #{path.inspect}, which is not a serial port"
         end

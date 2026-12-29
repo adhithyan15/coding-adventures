@@ -26,6 +26,7 @@ use board_vm_host::{
     UART_OPEN_MODULE_LEN, UART_READ_MODULE_LEN, UART_WRITE_MODULE_LEN,
     WATCHDOG_CONFIGURE_MODULE_LEN, WATCHDOG_KICK_MODULE_LEN,
 };
+use board_vm_host::port_path::is_serial_port_path;
 use board_vm_language_core::{
     bluetooth_backend_open_plan as core_bluetooth_backend_open_plan,
     bluetooth_endpoint_candidates_from_devices, bluetooth_transact_wire_frame, board_family_name,
@@ -51,7 +52,7 @@ use board_vm_language_core::{
     discover_devices as core_discover_devices, discover_devices_from_paths,
     discover_pico_bootsel_mounts as core_discover_pico_bootsel_mounts,
     discover_pico_bootsel_mounts_in_roots, esp_upload_options_for_target,
-    host_endpoint_transport_name, is_serial_port_path, known_targets, network_protocol_name,
+    host_endpoint_transport_name, known_targets, network_protocol_name,
     onboard_led_kind, parse_bluetooth_endpoint as core_parse_bluetooth_endpoint,
     pico_uf2_upload_options_for_target, program_format_name, raw_module_len, run_status_name,
     wireless_transport_name, BoardVmLanguageSession, BuiltWireFrame, DecodedLanguageResponse,

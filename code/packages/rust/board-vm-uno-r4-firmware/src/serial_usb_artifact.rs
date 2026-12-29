@@ -336,8 +336,10 @@ impl SerialUsbArtifactOptions {
     pub fn smoke_port_after_upload_output(
         &self,
         upload_output: &str,
+        windows: bool,
     ) -> Result<String, ArtifactCliError> {
-        if let Some(port) = parse_new_upload_port(upload_output) {
+        let user_port = self.port.as_deref();
+        if let Some(port) = parse_new_upload_port(upload_output, user_port, windows) {
             return Ok(port);
         }
 
@@ -347,16 +349,14 @@ impl SerialUsbArtifactOptions {
     }
 }
 
-pub fn parse_new_upload_port(output: &str) -> Option<String> {
-    output.lines().rev().find_map(|line| {
-        let (_, port) = line.split_once("New upload port:")?;
-        let port = port
-            .trim()
-            .split_once(" (")
-            .map_or_else(|| port.trim(), |(port, _)| port.trim());
-
-        (!port.is_empty()).then(|| port.to_string())
-    })
+/// The port Arduino CLI says to open after an upload; the rule for what is
+/// believed is [`board_vm_host::port_path::uploaded_port`].
+pub fn parse_new_upload_port(
+    output: &str,
+    user_port: Option<&str>,
+    windows: bool,
+) -> Option<String> {
+    board_vm_host::port_path::uploaded_port(output, user_port, windows).map(Into::into)
 }
 
 pub fn choose_bootloader_port(
@@ -971,18 +971,40 @@ mod tests {
     fn parses_new_upload_port_from_arduino_cli_output() {
         assert_eq!(
             parse_new_upload_port(
-                "Sketch uses 30720 bytes.\nNew upload port: /dev/cu.usbmodem1101 (serial)\n"
+                "Sketch uses 30720 bytes.\nNew upload port: /dev/cu.usbmodem1101 (serial)\n",
+                None,
+                false
             ),
             Some("/dev/cu.usbmodem1101".to_string())
         );
         assert_eq!(
             parse_new_upload_port(
                 "New upload port: /dev/cu.usbmodemFAKE0000000001 (serial)\n\
-                 New upload port: /dev/cu.usbmodem1101 (serial)\n"
+                 New upload port: /dev/cu.usbmodem1101 (serial)\n",
+                None,
+                false
             ),
             Some("/dev/cu.usbmodem1101".to_string())
         );
-        assert_eq!(parse_new_upload_port("No new serial port found."), None);
+        assert_eq!(
+            parse_new_upload_port("No new serial port found.", None, false),
+            None
+        );
+    }
+
+    #[test]
+    fn smoke_after_upload_does_not_open_a_path_that_is_no_serial_port() {
+        let mut options = options();
+        options.port = Some("/dev/arduino".to_string());
+        for reported in ["/dev/null", "/tmp/evil", "/dev/arduino"] {
+            let port = options
+                .smoke_port_after_upload_output(
+                    &format!("New upload port: {reported} (serial)\n"),
+                    false,
+                )
+                .unwrap();
+            assert_eq!(port, "/dev/arduino", "{reported}");
+        }
     }
 
     #[test]
@@ -993,6 +1015,7 @@ mod tests {
         let port = options
             .smoke_port_after_upload_output(
                 "Resetting board...\nNew upload port: /dev/cu.usbmodem1101 (serial)\n",
+                false,
             )
             .unwrap();
         let smoke = options.smoke_command_for_port(&port);
@@ -1024,7 +1047,7 @@ mod tests {
         options.port = Some("/dev/cu.usbmodem1101".to_string());
 
         assert_eq!(
-            options.smoke_port_after_upload_output("No new upload port found."),
+            options.smoke_port_after_upload_output("No new upload port found.", false),
             Ok("/dev/cu.usbmodem1101".to_string())
         );
     }

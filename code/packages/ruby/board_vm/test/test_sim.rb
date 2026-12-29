@@ -54,7 +54,7 @@ class SimEndpointTest < Minitest::Test
     rows = File.readlines(RESET_ROWS, chomp: true).grep_v(/\A(#|id\t)/).map { |line| line.split("\t") }
     assert_equal 3, rows.length
 
-    rows.each do |name, scenario, closed, reply|
+    rows.each do |name, scenario, closes, reply|
       connection = connect("sim://#{scenario.tr("|", "\n")}")
       session = connection.session
       open_and_keep(session)
@@ -67,7 +67,7 @@ class SimEndpointTest < Minitest::Test
         assert_includes error.message, reply
       end
       events = connection.transport.events.listed
-      assert_equal closed == "yes", events.include?("gpio_close:13"), "#{name}: #{events}"
+      assert_equal closes, events.grep(/\Agpio_close/).join(";"), "#{name}: #{events}"
 
       # A new program can open it, whatever the reset had to report.
       open_and_keep(session)
