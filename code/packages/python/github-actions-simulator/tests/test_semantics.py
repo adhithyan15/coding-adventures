@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from conftest import CHECK_STEP, DIST, GOOD
+from conftest import CHECK_STEP, DIST, GOOD, load_any
 
 from coding_adventures_github_actions_simulator import (
     ArtifactStore,
@@ -16,7 +16,6 @@ from coding_adventures_github_actions_simulator import (
     Simulator,
     StepResult,
     VirtualClock,
-    load_workflow,
     violations,
 )
 from coding_adventures_github_actions_simulator.fakes import Content
@@ -34,7 +33,7 @@ def make(rules=(), groups=None, pushes=()):
 
 def play(text, rules=(), **request):
     simulator = make(rules)
-    simulator.submit(RunRequest("r", load_workflow(text), **request))
+    simulator.submit(RunRequest("r", load_any(text), **request))
     return simulator.run()
 
 
@@ -257,7 +256,7 @@ def test_part_of_a_site_published_then_a_failure_breaks_all_or_nothing():
 )
 def test_a_lost_reply_after_the_push_leaves_the_site_complete(kinds, conclusion):
     simulator = make(pushes=[PushFault(kind, push=1) for kind in kinds])
-    simulator.submit(RunRequest("r", load_workflow(GOOD)))
+    simulator.submit(RunRequest("r", load_any(GOOD)))
     trace = simulator.run()
     assert trace.runs["r"].conclusion == conclusion
     assert len(trace.publications) == 1 and not violations(trace)["I2"]
@@ -265,7 +264,7 @@ def test_a_lost_reply_after_the_push_leaves_the_site_complete(kinds, conclusion)
 
 def test_rerun_reuses_the_runs_artifact():
     simulator = make([Rule(StepResult(status="failure"), label="publish", attempt=1)])
-    workflow = load_workflow(GOOD)
+    workflow = load_any(GOOD)
     simulator.submit(RunRequest("r", workflow))
     simulator.rerun_failed("r", at=10)
     simulator.rerun_failed("r", at=20)  # already green: nothing to do
@@ -277,14 +276,14 @@ def test_rerun_reuses_the_runs_artifact():
 
 def test_rerunning_a_failed_build_reruns_dependents():
     simulator = make([Rule(StepResult(status="failure"), label="build", attempt=1)])
-    simulator.submit(RunRequest("r", load_workflow(GOOD)))
+    simulator.submit(RunRequest("r", load_any(GOOD)))
     simulator.rerun_failed("r", at=10)
     assert simulator.run().runs["r"].conclusion == "success"
 
 
 def test_a_run_id_is_used_once():
     simulator = make()
-    workflow = load_workflow(GOOD)
+    workflow = load_any(GOOD)
     simulator.submit(RunRequest("r", workflow))
     simulator.submit(RunRequest("r", workflow))
     with pytest.raises(ValueError):
@@ -298,7 +297,7 @@ def pushes(simulator, workflow, count):
 
 
 def test_single_queue_replaces_the_pending_run():
-    workflow = load_workflow(GOOD.replace("  queue: max\n", ""))
+    workflow = load_any(GOOD.replace("  queue: max\n", ""))
     trace = pushes(make(), workflow, 3)
     assert [r.conclusion for r in trace.runs.values()] == [
         "success",
@@ -310,31 +309,31 @@ def test_single_queue_replaces_the_pending_run():
 
 def test_cancel_in_progress_cancels_the_running_run():
     text = GOOD.replace("cancel-in-progress: false", "cancel-in-progress: true")
-    trace = pushes(make(), load_workflow(text.replace("  queue: max\n", "")), 2)
+    trace = pushes(make(), load_any(text.replace("  queue: max\n", "")), 2)
     assert [r.conclusion for r in trace.runs.values()] == ["cancelled", "success"]
     assert [p.content.sha for p in trace.publications] == ["c1"]
 
 
 def test_queue_max_runs_everything_in_order():
-    trace = pushes(make(), load_workflow(GOOD), 3)
+    trace = pushes(make(), load_any(GOOD), 3)
     assert [p.content.sha for p in trace.publications] == ["c0", "c1", "c2"]
 
 
 def test_newest_first_would_break_ordering():
     groups = ConcurrencyController(newest_first=True)
-    trace = pushes(make(groups=groups), load_workflow(GOOD), 3)
+    trace = pushes(make(groups=groups), load_any(GOOD), 3)
     assert violations(trace)["I3"]
 
 
 def test_group_may_use_the_ref():
     text = GOOD.replace("group: app-pages", "group: g-${{ github.ref }}")
-    trace = pushes(make(), load_workflow(text), 1)
+    trace = pushes(make(), load_any(text), 1)
     assert trace.runs["r0"].group == "g-refs/heads/main"
 
 
 def test_a_full_queue_rejects_and_says_so():
     groups = ConcurrencyController()
-    workflow = load_workflow(GOOD)
+    workflow = load_any(GOOD)
     groups.running["app-pages"] = "ghost"
     simulator = make(groups=groups)
     for n in range(101):
@@ -355,7 +354,7 @@ def test_controller_forgets_a_waiting_run_that_finishes():
 
 
 def test_without_concurrency_a_slow_older_run_wins():
-    workflow = load_workflow(GOOD)
+    workflow = load_any(GOOD)
     workflow = replace(workflow, concurrency=None)
     simulator = make([Rule(StepResult(minutes=20), label="build", run_id="r0")])
     assert violations(pushes(simulator, workflow, 2))["I3"]

@@ -7,10 +7,10 @@ CI-S25), plus SAT proofs.
 Three groups of workflows, and every workflow that runs
 ``deploy_gh_pages.py`` is in exactly one (a test checks that):
 
-* ``MODELLED``: the whole file is loaded and run, as is the workflow the app
-  generator writes (``template``);
-* ``DEPLOY_JOB_ONLY``: the build uses shapes the model does not understand, so
-  the real ``deploy`` job is run behind a stand-in build;
+* ``MODELLED``: the whole file is one of the canonical pipelines, so it is
+  run and proved, as is the workflow the app generator writes (``template``);
+* ``OUTSIDE_THE_SHAPES``: the real file is UNRESOLVED.  Nothing is rewritten
+  to make it provable, and nothing here says it is safe;
 * ``NOT_MODELLED``: nothing here says anything about it.
 
 Known gaps are ``expectedFailure``.  ``unittest`` fails the run on an
@@ -67,6 +67,7 @@ from coding_adventures_github_actions_simulator import (
     simulate,
     violations,
 )
+from coding_adventures_github_actions_simulator import shapes
 from coding_adventures_github_actions_simulator.cdcl import CdclSolver
 from coding_adventures_github_actions_simulator.conditions import SHAPES
 from coding_adventures_github_actions_simulator.model import Concurrency
@@ -97,10 +98,20 @@ MODELLED = (
     "electronics-visualizers", "engram-docs", "eniac", "lattice-docs",
     "logic-gates", "ml-learning", "nib-web", "transistors",
 )
-DEPLOY_JOB_ONLY = (
-    "engram", "journal", "macsyma", "mosaic-docs", "task-app",
-    "unix-history", "visicalc",
-)
+# Each with words its UNRESOLVED notes must contain.
+_PR = "trigger `pull_request` is not modelled"
+_SHELL = "under a custom shell or defaults"
+_SITE = "an upload that is not exactly the built app's `dist`"
+_BUILD = "a build or check in a shape that is not recognised"
+OUTSIDE_THE_SHAPES = {
+    "engram": (_SHELL, _SITE),
+    "journal": (_SHELL, _SITE, _BUILD),
+    "macsyma": (_PR, _SITE, _BUILD),
+    "mosaic-docs": (_PR, _SHELL, _SITE),
+    "task-app": (_SHELL, _SITE, _BUILD),
+    "unix-history": (_PR, _SITE, _BUILD),
+    "visicalc": (_PR, _SITE),
+}
 # `detect` outputs, a release, and `needs.*.outputs` conditions.
 NOT_MODELLED = ("human-languages-books.yml",)
 # These have no `check-dist` step on main, so I1 asks them only for a build.
@@ -196,68 +207,7 @@ def texts() -> dict[str, str]:
     return found
 
 
-def on_a_push_to_main(group):
-    """A workflow group with the one expression form we have filled in.
-
-    ``deploy-mosaic-docs`` names its group after the ref and cancels only for
-    pull requests; the stand-in has no pull requests, so both are constants.
-    Any other expression is left alone, and the model then reports it.
-    """
-    if not isinstance(group, dict):
-        return group
-    pull_request = "${{ github.event_name == 'pull_request' }}"
-    return {
-        **group,
-        "group": group["group"].replace("${{ github.ref }}", "refs/heads/main"),
-        "cancel-in-progress": (
-            False if group.get("cancel-in-progress") == pull_request
-            else group.get("cancel-in-progress", False)),
-    }
-
-
-def deploy_job_only(text: str) -> str:
-    """The workflow's real ``deploy`` job behind a stand-in build.
-
-    The job is copied verbatim, job-level ``concurrency`` included, and so is
-    the workflow's own group if it has one: where a group sits decides whether
-    builds are kept in order.  Only ``needs`` is pointed at the stand-in,
-    which builds one app and uploads it under the name the job downloads.
-    Triggers are reduced to a push to main and a manual dispatch.
-    """
-    document = yaml.safe_load(text)
-    deploy = dict(document["jobs"]["deploy"])
-    whole = on_a_push_to_main(document.get("concurrency"))
-    download = next(
-        step["with"]["name"] for step in deploy["steps"]
-        if "download-artifact" in step.get("uses", ""))
-    app = "code/programs/typescript/stand-in"
-    build = {
-        "runs-on": "ubuntu-latest",
-        "timeout-minutes": 30,
-        "steps": [
-            {"run": f"(cd {app} && npm run build)"},
-            {"uses": "actions/upload-artifact@v7",
-             "with": {"name": download, "path": f"{app}/dist",
-                      "if-no-files-found": "error", "retention-days": 7}},
-        ],
-    }
-    return yaml.safe_dump({
-        "name": document["name"],
-        "on": {"push": {"branches": ["main"]}, "workflow_dispatch": None},
-        "permissions": {"contents": "read"},
-        **({"concurrency": whole} if whole else {}),
-        "jobs": {"build": build, "deploy": {**deploy, "needs": "build"}},
-    }, sort_keys=False, width=10_000)
-
-
 WORKFLOWS = {name: load_workflow(text) for name, text in texts().items()}
-REDUCED = {
-    name: load_workflow(deploy_job_only(workflow_text(name)))
-    for name in DEPLOY_JOB_ONLY
-}
-EVERY = {**WORKFLOWS, **REDUCED}
-
-
 def publisher_of(workflow):
     return next(
         step.publisher for job in workflow.jobs for step in job.steps
@@ -290,7 +240,7 @@ WITNESS = {
 
 
 def proof_of(name: str, invariant: str):
-    return prove(EVERY[name], invariant, CdclSolver(Solver))
+    return prove(WORKFLOWS[name], invariant, CdclSolver(Solver))
 
 
 class CoverageOfTheRepositoryTests(unittest.TestCase):
@@ -301,11 +251,11 @@ class CoverageOfTheRepositoryTests(unittest.TestCase):
             if any("deploy_gh_pages.py" in line for line in lines
                    if not line.lstrip().startswith("#")):
                 found.add(path.name)
-        listed = {f"deploy-{n}.yml" for n in (*MODELLED, *DEPLOY_JOB_ONLY)}
+        listed = {f"deploy-{n}.yml" for n in (*MODELLED, *OUTSIDE_THE_SHAPES)}
         self.assertEqual(found, listed | set(NOT_MODELLED))
 
     def test_every_loaded_workflow_is_wholly_understood(self) -> None:
-        for name, workflow in EVERY.items():
+        for name, workflow in WORKFLOWS.items():
             with self.subTest(workflow=name):
                 self.assertEqual(workflow.unresolved, ())
                 self.assertEqual(
@@ -313,7 +263,7 @@ class CoverageOfTheRepositoryTests(unittest.TestCase):
                     .count("publish"), 1)
 
     def test_the_publisher_variants(self) -> None:
-        for name, workflow in EVERY.items():
+        for name, workflow in WORKFLOWS.items():
             with self.subTest(workflow=name):
                 self.assertEqual(
                     publisher_of(workflow).variant,
@@ -339,21 +289,83 @@ def conditions_in(text: str) -> set[str]:
 
 
 class AllowListTests(unittest.TestCase):
-    """A proof may rest only on a condition that some workflow really uses."""
+    """A proof may rest only on what some real workflow really contains."""
 
-    def setUp(self) -> None:
-        self.whole = set().union(*map(conditions_in, texts().values()))
-        self.deploy_jobs = set().union(*(
-            conditions_in(deploy_job_only(workflow_text(name)))
-            for name in DEPLOY_JOB_ONLY))
+    def jobs(self):
+        """``(job, is it a publishing job)`` for every job of every text."""
+        for name, text in texts().items():
+            document = yaml.safe_load(text)
+            publishing = {
+                job.id for job in WORKFLOWS[name].jobs
+                if any(step.publisher for step in job.steps)}
+            for job_id, job in document["jobs"].items():
+                yield job["steps"], job_id in publishing
 
-    def test_every_listed_shape_occurs_in_a_modelled_text(self) -> None:
-        self.assertEqual(set(SHAPES) - self.whole - self.deploy_jobs, set())
+    def test_every_listed_condition_occurs_in_a_modelled_text(self) -> None:
+        found = set().union(*map(conditions_in, texts().values()))
+        self.assertEqual(set(SHAPES) - found, set())
 
-    def test_one_shape_is_only_in_the_deploy_job_only_workflows(self) -> None:
-        self.assertEqual(set(SHAPES) - self.whole, {
-            "github.event_name != 'pull_request' "
-            "&& github.ref == 'refs/heads/main'"})
+    def test_every_job_sequence_occurs_in_a_modelled_text(self) -> None:
+        publish, build = set(), set()
+        for steps, publishing in self.jobs():
+            if publishing:
+                publish.add(tuple(map(shapes.publish_token, steps)))
+            else:
+                build.add(tuple(shapes.build_token(s)[0] for s in steps))
+        self.assertEqual(shapes.PUBLISH_SEQUENCES - publish, set())
+        self.assertEqual(shapes.BUILD_SEQUENCES - build, set())
+
+    def test_every_listed_action_and_version_occurs(self) -> None:
+        used, versions = set(), set()
+        for steps, publishing in self.jobs():
+            for step in steps:
+                token = (shapes.publish_token(step) if publishing
+                         else shapes.build_token(step)[0])
+                if token and "uses" in step:
+                    used.add((publishing, step["uses"]))
+                if token == "node":
+                    versions.add(step["with"]["node-version"])
+        listed = {(False, u) for group in shapes.BUILD_USES.values()
+                  for u in group}
+        listed |= {(True, u) for u in shapes.PUBLISH_USES.values()}
+        self.assertEqual(listed - used, set())
+        self.assertEqual(set(shapes.NODE_VERSIONS) - versions, set())
+
+
+class OutsideTheShapesTests(unittest.TestCase):
+    """The real files, whole.  UNRESOLVED is the answer, never a proof."""
+
+    def test_nothing_is_proved_about_them(self) -> None:
+        for name, reasons in OUTSIDE_THE_SHAPES.items():
+            with self.subTest(workflow=name):
+                workflow = load_workflow(workflow_text(name))
+                notes = "; ".join(workflow.unresolved)
+                for reason in reasons:
+                    self.assertIn(reason, notes)
+                for invariant in (*PROVABLE, RERUN):
+                    proof = prove(workflow, invariant, CdclSolver(Solver))
+                    self.assertEqual(proof.status, "unresolved", invariant)
+
+    def test_what_the_old_rewriting_dropped_is_seen(self) -> None:
+        """A trigger, `env` and a second writer outside the deploy job."""
+        text = generated_workflow()
+        changes = {
+            "trigger": ("\non:\n", "\non:\n  pull_request_target:\n"),
+            "workflow key `env`": (
+                "\njobs:\n", "\nenv:\n  BASH_ENV: /tmp/x\njobs:\n"),
+            "workflow key `defaults`": (
+                "\njobs:\n",
+                "\ndefaults:\n  run:\n    shell: bash\njobs:\n"),
+            "a write permission outside a publishing job": (
+                "\njobs:\n",
+                "\njobs:\n  evil:\n    runs-on: ubuntu-latest\n"
+                "    permissions:\n      contents: write\n"
+                "    steps:\n      - run: ./anything\n"),
+        }
+        for reason, (old, new) in changes.items():
+            with self.subTest(added=reason):
+                workflow = load_workflow(text.replace(old, new, 1))
+                self.assertIn(reason, "; ".join(workflow.unresolved))
 
 
 class ScenarioBase:
@@ -363,7 +375,7 @@ class ScenarioBase:
 
     @property
     def workflow(self):
-        return EVERY[self.workflow_name]
+        return WORKFLOWS[self.workflow_name]
 
     def test_a_healthy_push_publishes(self) -> None:
         trace = simulate(self.workflow, fault("no-fault"))
@@ -377,13 +389,9 @@ class ScenarioBase:
         for item in CATALOGUE:
             if item.story != "single":
                 continue
-            if item.name == "check-dist-fails" and (
-                    self.workflow_name in WITHOUT_CHECK
-                    or self.workflow_name in DEPLOY_JOB_ONLY):
+            if (item.name == "check-dist-fails"
+                    and self.workflow_name in WITHOUT_CHECK):
                 continue  # there is no such step to fail
-            if (item.name.startswith(("npm-",))
-                    and self.workflow_name in DEPLOY_JOB_ONLY):
-                continue  # the stand-in build installs nothing
             with self.subTest(fault=item.name, cwe=item.cwe):
                 trace = simulate(self.workflow, item)
                 green = trace.runs["old"].conclusion == "success"
@@ -468,7 +476,7 @@ class ScenarioBase:
 def scenario_class(name: str) -> type:
     """A TestCase for one workflow, with its own expected failures."""
     members: dict[str, object] = {"workflow_name": name}
-    for check in CHECKS if name in WORKFLOWS else ():
+    for check in CHECKS:
 
         def test(self, check=check) -> None:
             self.assertEqual(broken(self.workflow_name, check), [], check)
@@ -490,33 +498,13 @@ def scenario_class(name: str) -> type:
     return type(f"{title}ScenarioTests", (ScenarioBase, unittest.TestCase), members)
 
 
-for _name in EVERY:
+for _name in WORKFLOWS:
     _class = scenario_class(_name)
     globals()[_class.__name__] = _class
 del _class
 
 
 # These queue only the ``deploy`` job, so nothing keeps two pushes in order.
-JOB_QUEUED_ONLY = {"macsyma", "unix-history", "visicalc"}
-
-
-class ReducedOrderingTests(unittest.TestCase):
-    """I3 for the workflows whose build is replaced by a stand-in."""
-
-    def test_only_a_workflow_group_stops_a_slow_old_build_winning(self) -> None:
-        for name, workflow in REDUCED.items():
-            with self.subTest(workflow=name):
-                found = violations(
-                    simulate(workflow, fault("older-run-finishes-last")))
-                self.assertEqual(workflow.concurrency is None,
-                                 name in JOB_QUEUED_ONLY)
-                if name in JOB_QUEUED_ONLY:
-                    # KNOWN GAP on main, asserted so that a fix is noticed.
-                    self.assertIn("over a newer commit", found["I3"][0])
-                else:
-                    self.assertEqual(found["I3"], [])
-
-
 class GapWitnessTests(unittest.TestCase):
     """Each marker above hides one specific violation.  Name it."""
 
@@ -571,7 +559,10 @@ class GuardControlTests(unittest.TestCase):
     def test_without_the_rerun_check_a_stale_rerun_publishes(self) -> None:
         for name, text in texts().items():
             with self.subTest(workflow=name):
-                changed = load_workflow(without(text, RERUN_STEP, "\n"))
+                edited = without(text, RERUN_STEP, "\n")
+                self.assertIn("not a canonical publishing sequence",
+                              "; ".join(load_workflow(edited).unresolved))
+                changed = load_workflow(edited, shapes=None)
                 self.assertEqual(changed.unresolved, ())
                 proof = prove(changed, RERUN, CdclSolver(Solver))
                 self.assertEqual(proof.status, "counterexample")
@@ -604,8 +595,9 @@ class GuardControlTests(unittest.TestCase):
         }
         for label, step in additions.items():
             with self.subTest(added=label):
-                changed = load_workflow(without(
-                    text, r"(?=      - name: Download site)", step))
+                edited = without(text, r"(?=      - name: Download site)", step)
+                self.assertNotEqual(load_workflow(edited).unresolved, ())
+                changed = load_workflow(edited, shapes=None)
                 found = violations(simulate(changed, fault("no-fault")))
                 self.assertIn("other code with write access", found["I4"][0])
                 proof = prove(changed, "I4", CdclSolver(Solver))
@@ -653,14 +645,14 @@ def overlap(trace) -> bool:
 def random_crowd(seed: int, grouped: bool):
     """Several different apps, random timing, random server faults."""
     pick = random.Random(seed)
-    names = pick.sample(sorted(EVERY), 4)
+    names = pick.sample(sorted(WORKFLOWS), 4)
     faults = tuple(
         PushFault(pick.choice(SERVER_FAULTS), run_id=name,
                   push=pick.randint(1, 4))
         for name in names for _ in range(pick.randint(0, 2)))
     simulator = runner(remote=GhPagesRemote(faults=faults))
     for seq, name in enumerate(names):
-        workflow = EVERY[name]
+        workflow = WORKFLOWS[name]
         if not grouped:
             workflow = replace(workflow, concurrency=None, jobs=tuple(
                 replace(job, concurrency=None) for job in workflow.jobs))
@@ -671,7 +663,7 @@ def random_crowd(seed: int, grouped: bool):
 
 class ManyDeploysTests(unittest.TestCase):
     def test_every_deploy_uses_the_shared_group(self) -> None:
-        for name, workflow in EVERY.items():
+        for name, workflow in WORKFLOWS.items():
             settings = [workflow.concurrency] + [
                 job.concurrency for job in workflow.jobs
                 if any(s.publisher for s in job.steps)]
@@ -700,7 +692,7 @@ class ManyDeploysTests(unittest.TestCase):
                 for name in names:
                     if trace.runs[name].conclusion != "success":
                         continue
-                    destination = publisher_of(EVERY[name]).destination
+                    destination = publisher_of(WORKFLOWS[name]).destination
                     self.assertEqual(
                         trace.site.get(f"{destination}/index.html"), name)
 

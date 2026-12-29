@@ -138,15 +138,11 @@ value is exactly one of these, optionally inside a `${{ }}` that spans the
 whole value (nothing outside it, not even a newline):
 
     github.ref == 'refs/heads/main'
-    github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     github.run_attempt != '1'
 
-The list holds only texts that a workflow here actually uses, and the
-simulation test over the real workflows fails on one that none uses. The first
-and last occur in the 15 wholly modelled texts (14 workflows and the generator
-template). The second occurs only in the deploy job of four of the seven
-deploy-job-only workflows (`macsyma`, `mosaic-docs`, `unix-history`,
-`visicalc`). Adding a shape is a one-line change with a test.
+The list holds only texts that a proved workflow actually uses, and the test
+over the real workflows fails on one that none uses. Adding a shape is a small
+change with a test.
 
 No listed shape calls a status function, so every provable condition carries
 GitHub's implicit `success()`. `success()`, `failure()`, `always()`,
@@ -162,6 +158,68 @@ workflow UNRESOLVED. In the same way:
   `ubuntu-latest` or `ubuntu-NN.NN` (optionally `-arm`). macOS treats
   `Code/Scripts` and `code/scripts` as one directory, and Windows uses
   PowerShell.
+
+### Jobs a proof may rest on
+
+The model sees a few facts per step: builds, checks, uploads, downloads,
+publishes. Anything else a job does is invisible to it, so arbitrary jobs are
+not reasoned about. The job that publishes and the job that uploads what it
+downloads must each be, step for step, one of the sequences the real workflows
+use (`shapes.py`); step keys, inputs and values are exact.
+
+Publishing job (keys `needs`, `if`, `runs-on: ubuntu-latest`,
+`permissions: {contents: write}`, `concurrency`, `timeout-minutes`, `name`):
+
+    checkout code/scripts, re-run check (origin form), download, publisher
+    re-run check (token form), download, inline publisher        (generator)
+
+The checkout and the download are pinned to commits; the checkout takes only
+`persist-credentials: false` and `sparse-checkout: code/scripts`; the one
+download takes a `name` and `path: site`; the re-run check carries exactly
+`if: github.run_attempt != '1'`; the publisher's command and `env` names are
+exact. There is no other step, `run:` or `uses:`.
+
+Build job (keys `needs`, `runs-on: ubuntu-latest`,
+`permissions: {contents: read}` or none, `timeout-minutes`, `name`):
+
+    checkout, setup-node, 2 installs, build, upload
+    checkout, setup-node, 2 installs, build, check, upload
+    checkout, setup-node, 3 installs, build, upload
+    checkout, setup-node, install, build with VITE_BASE, upload
+    checkout, setup-node, fixture validation, 2 installs, build, check, upload
+
+An install step only changes into a package and runs `npm ci` or
+`npm install`. Build, check and upload name one app; the upload takes exactly
+its `dist`. Node versions are `20`, `20.20.2` and `22.23.5`. Some real build
+jobs name `actions/checkout@v7` and `actions/setup-node@v7` by tag; those two
+tags are accepted there, and only there.
+
+The downloaded name must be uploaded by exactly one job, which the publishing
+job needs. Every other job may run anything the rest of the model
+understands, but may hold no write permission. The workflow has no keys but
+`name`, `on`, `permissions`, `concurrency` and `jobs`, so no `env`, `defaults`
+or `run-name`.
+
+In every workflow, whatever its shape, these are UNRESOLVED: any mention of
+`secrets` other than `secrets.GITHUB_TOKEN`; the characters U+0085, U+2028 and
+U+2029, which end a line for PyYAML (YAML 1.1) and not for GitHub (YAML 1.2);
+and two downloads in one job whose directories are equal or nested.
+
+A workflow outside these shapes is UNRESOLVED: nothing is proved and the
+simulator's verdicts never say "held". `load_workflow(text, shapes=None)`
+drops only this requirement, for tests of the encoder's own rules; its answers
+say nothing about GitHub.
+
+Seven real workflows are outside the shapes and are therefore not proved:
+
+| Workflow | Why |
+|---|---|
+| `engram` | build scripts set `shell:`; uploads `public-engram`, not an app `dist` |
+| `journal` | `shell:` and `working-directory`; a build in an unknown shape; uploads `public-journal` |
+| `macsyma`, `unix-history` | `pull_request` trigger; a build written with `working-directory`, a shape not recognised |
+| `mosaic-docs` | `pull_request` trigger; `shell:`; uploads `public-mosaic` from a Rust and Go build |
+| `task-app` | `shell:`; a build in an unknown shape; uploads `public-task-app` |
+| `visicalc` | `pull_request` trigger; uploads `site` |
 
 ### Expression grammar (simulation only)
 
@@ -289,7 +347,7 @@ green with the site published; every other fault must end non-success.
 | I3 | An older commit never overwrites a newer one | simulation only (time) |
 | I4 | A job with write permission runs only the publisher: the sparse credential-free checkout, the re-run check, the download and the publish | simulation, SAT |
 | I5 | A failure the publisher did not recover from never ends green; a re-run publishes only after checking that its commit is main's tip, and never ends green on main with the site unpublished | simulation, SAT |
-| I5r | No second attempt publishes a commit that was not main's tip when checked | SAT |
+| I5r | No second attempt (all jobs or failed jobs) publishes a commit that was not main's tip when the publishing job checked | SAT |
 | I6 | Every job declares `timeout-minutes` and no job outlives it | simulation only (time) |
 | I7 | Only `main` content is ever published | simulation, SAT |
 | I8 | One app never delays or cancels another app's deploy; a delay is reported with its length | simulation only (time) |
@@ -309,7 +367,7 @@ the check, is what keeps queued deploys apart.
 |---|---|
 | Publish only after build and `check-dist` | `check-dist` is asked for only where the workflow has the step. Arithmetic, ARM1, Busicom, CommonMark, electronics visualizers, Engram docs, ENIAC, Lattice docs, logic gates and transistors have none on `main`; the list is pinned by a test |
 | A job with write access runs no repository code | It runs `deploy_gh_pages.py` from a sparse, credential-free checkout, and nothing else from the repository |
-| A re-run never publishes | A re-run publishes only if main's tip is its commit when checked |
+| A re-run never publishes | A re-run publishes only if main's tip is its commit when the publishing job checks; proved only for a check inside that job |
 | A non-fast-forward push is never retried | It is retried up to five times, and replayed only if the destination is untouched |
 | Every injected fault is red | Faults the publisher recovers from are green. A reply lost and followed by another writer is red although published (fails closed) |
 
@@ -319,12 +377,11 @@ The encoder is a pure function from a workflow model to CNF (DIMACS text).
 Its free variables are, per step, "fails if it runs", "the runner is lost
 during it", "the job's time runs out during it" and, when the jobs form a
 single chain, "the run is cancelled during it"; plus "the ref is `main`" when
-another ref can start the workflow; plus whether the event is a manual dispatch,
-and whether main's tip is this run's commit. Jobs, steps, `needs`, `if`,
+another ref can start the workflow; plus whether main's tip is this run's commit. Jobs, steps, `needs`, `if`,
 `continue-on-error`, permissions, artifacts and the publish directory are
 gates over those variables. Timeout and runner loss are per step because where
-they strike decides what was already published. As in the simulator, a time-out leaves the job `cancelled` and a
-lost runner leaves it `failure`, even on a `continue-on-error` step.
+they strike decides what was already published. As in the simulator, a
+time-out leaves the job `cancelled` and a lost runner leaves it `failure`, even on a `continue-on-error` step.
 
 For I1, I4, I5, I5r and I7 the encoder asserts the negation. A "proved" answer
 covers exactly what its note lists:
@@ -333,7 +390,14 @@ covers exactly what its note lists:
   step events above (cancellation only for a chain of jobs) and, where it can
   differ, the ref. Not covered: empty build output, artifact-service and
   remote faults, waiting and queueing, interaction between runs.
-- I5r: a second attempt that runs every job.
+- I5r: a second attempt, after main may have moved. Proved only when every
+  publish step has the re-run check before it **in its own job**. The circuit
+  runs every job again ("Re-run all jobs"). "Re-run failed jobs" runs only the
+  failed job and its dependents, so a check elsewhere would be skipped; a
+  check in the publishing job runs whenever that job does, which is why both
+  kinds of re-run are covered. Otherwise the answer is `unresolved` (or a
+  counterexample). "Re-run this job" behaves as failed jobs does; a tip that
+  moves between the check and the push is not covered.
 - I4: a static statement about the permissions and steps of **every** job,
   including jobs that only a re-run would run.
 

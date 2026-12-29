@@ -170,3 +170,76 @@ def is_rerun_check(script: str, env: Mapping[str, str]) -> bool:
         ):
             return True
     return False
+
+
+# The build and the output check are recognised only in the exact shapes the
+# deploy checker requires: `|| true` or an `echo` that merely names the check
+# must not count.
+_APP = r"code/programs/typescript/(?P<app>[a-z0-9][a-z0-9-]*)"
+# The three spellings of "build this app" the deploy workflows use.  Each is the
+# whole script: `|| true` or a second command makes it unrecognised.
+_BUILD = re.compile(
+    rf"\(cd {_APP} && npm run build\)"
+    rf"|cd (?P<bare>code/programs/typescript/[a-z0-9][a-z0-9-]*) && npm run build"
+    rf"|cd (?P<lines>code/programs/typescript/[a-z0-9][a-z0-9-]*)\nnpm run build"
+)
+_CHECK_APP = re.compile(rf"cd {_APP}")
+_CHECK_LINE = (
+    "node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist"
+)
+_BARE_INSTALL = re.compile(r"npm (?:ci|install)(?: --ignore-scripts)?")
+# An install step only installs, so it may mention neither a build nor the check
+# except as the name of the package that provides the check.
+_INSTALL_LINE = re.compile(
+    r"cd (?:code/(?:packages|programs)/typescript/|\.\./)[a-z0-9][a-z0-9-]*"
+    r" && npm (?:ci|install)(?: --omit=dev)?(?: --ignore-scripts)?"
+)
+
+
+def built_app(script: str) -> str:
+    """The app this script builds, or ``""`` if it is not exactly that."""
+    match = _BUILD.fullmatch(script.removesuffix("\n"))
+    if not match:
+        return ""
+    path = match["bare"] or match["lines"]
+    return match["app"] or path.rsplit("/", 1)[1]
+
+
+def checked_app(script: str) -> str:
+    """The app whose output this script checks, or ``""``."""
+    lines = script.removesuffix("\n").split("\n")
+    if len(lines) != 2 or lines[1] != _CHECK_LINE:
+        return ""
+    match = _CHECK_APP.fullmatch(lines[0])
+    return match["app"] if match else ""
+
+
+def unrecognised_build_or_check(script: str) -> bool:
+    """It mentions a build or the check, but in no shape we understand."""
+    if "npm run build" not in script and "check-dist" not in script:
+        return False
+    if built_app(script) or checked_app(script):
+        return False
+    lines = script.removesuffix("\n").split("\n")
+    return not all(_INSTALL_LINE.fullmatch(line) for line in lines)
+
+
+def installs_only(script: str) -> bool:
+    """Nothing but ``cd`` into a package and ``npm install`` there.
+
+    Either one such pair per line, or the two-line ``cd`` then ``npm install``.
+    """
+    lines = logical_lines(script)
+    if not lines:
+        return False
+    two = (
+        len(lines) == 2
+        and _CHECK_APP.fullmatch(lines[0]) is not None
+        and _BARE_INSTALL.fullmatch(lines[1]) is not None
+    )
+    return two or all(
+        _INSTALL_LINE.fullmatch(
+            line[1:-1] if line.startswith("(") and line.endswith(")") else line
+        )
+        for line in lines
+    )

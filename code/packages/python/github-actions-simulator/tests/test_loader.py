@@ -1,13 +1,12 @@
 """The YAML loader and the `if:` parser."""
 
 import pytest
-from conftest import DIST, GOOD
+from conftest import DIST, GOOD, load_any
 
 from coding_adventures_github_actions_simulator import (
     Unresolved,
     WorkflowError,
     evaluate,
-    load_workflow,
     parse,
 )
 from coding_adventures_github_actions_simulator.simulator import path_matches
@@ -69,7 +68,7 @@ def test_comparing_non_strings_is_unresolved():
 
 
 def test_good_workflow_is_fully_understood():
-    workflow = load_workflow(GOOD)
+    workflow = load_any(GOOD)
     assert workflow.unresolved == ()
     assert [job.id for job in workflow.jobs] == ["build", "publish"]
     assert workflow.concurrency.queue_max
@@ -80,7 +79,7 @@ def test_good_workflow_is_fully_understood():
 
 def test_job_permissions_replace_the_workflow_permissions():
     text = GOOD.replace("      contents: write\n", "      id-token: write\n")
-    workflow = load_workflow(text)
+    workflow = load_any(text)
     assert workflow.effective_permissions(workflow.job("publish")) == {
         "id-token": "write"
     }
@@ -90,7 +89,7 @@ def test_job_permissions_replace_the_workflow_permissions():
 @pytest.mark.parametrize("level", ["read-all", "write-all"])
 def test_permission_shorthands(level):
     text = GOOD.replace("permissions:\n  contents: read\n", f"permissions: {level}\n")
-    workflow = load_workflow(text)
+    workflow = load_any(text)
     assert workflow.can_write(workflow.job("build")) is (level == "write-all")
 
 
@@ -128,12 +127,12 @@ MINIMAL = "on: push\npermissions: {}\njobs:\n  a:\n    steps:\n      - run: x\n"
 )
 def test_malformed_workflows_raise_a_typed_error(text):
     with pytest.raises(WorkflowError):
-        load_workflow(text)
+        load_any(text)
 
 
 def test_non_text_is_refused():
     with pytest.raises(WorkflowError):
-        load_workflow(None)
+        load_any(None)
 
 
 @pytest.mark.parametrize(
@@ -174,7 +173,7 @@ def test_non_text_is_refused():
 )
 def test_what_is_not_modelled_is_recorded(old, new, expected):
     assert old in GOOD
-    notes = load_workflow(GOOD.replace(old, new, 1)).unresolved
+    notes = load_any(GOOD.replace(old, new, 1)).unresolved
     if expected is None:
         assert notes == ()
     else:
@@ -183,13 +182,11 @@ def test_what_is_not_modelled_is_recorded(old, new, expected):
 
 def test_dependents_of_continue_on_error_are_unresolved():
     text = GOOD.replace("    timeout-minutes: 60\n", "    continue-on-error: true\n")
-    assert any("dependents" in n for n in load_workflow(text).unresolved)
+    assert any("dependents" in n for n in load_any(text).unresolved)
 
 
 def test_short_trigger_and_concurrency_forms():
-    workflow = load_workflow(
-        MINIMAL.replace("on: push", "on: [push]") + "concurrency: g\n"
-    )
+    workflow = load_any(MINIMAL.replace("on: push", "on: [push]") + "concurrency: g\n")
     assert workflow.triggers.push and workflow.concurrency.group == "g"
 
 
@@ -224,10 +221,10 @@ def test_a_pathological_path_pattern_is_unresolved():
 def test_two_spellings_of_one_key_are_refused(triggers):
     text = f"{triggers}\njobs:\n  a: {{steps: [{{run: a}}]}}\n"
     with pytest.raises(WorkflowError, match="duplicate key|merge keys"):
-        load_workflow(text)
+        load_any(text)
 
 
 @pytest.mark.parametrize("key", ["[a, b]", "{a: b}"])
 def test_an_unhashable_key_is_refused(key):
     with pytest.raises(WorkflowError, match="plain value"):
-        load_workflow(f"? {key}\n: x\n")
+        load_any(f"? {key}\n: x\n")

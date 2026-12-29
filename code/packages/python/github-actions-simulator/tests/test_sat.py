@@ -9,10 +9,9 @@ from coding_adventures_test_bootstrap.pbt import (
     gen_list,
     gen_tuple,
 )
-from conftest import BAD, DIST, GOOD
+from conftest import BAD, DIST, GOOD, load_any
 from corpus import CHECKOUT, publisher
 
-from coding_adventures_github_actions_simulator import load_workflow
 from coding_adventures_github_actions_simulator.conditions import SHAPES
 from coding_adventures_github_actions_simulator.sat import (
     MAX_SHARING_STEPS,
@@ -31,19 +30,19 @@ SOLVER = BruteForceSolver()
 
 @pytest.mark.parametrize("invariant", PROVABLE)
 def test_the_good_workflow_is_proved(invariant):
-    proof = prove(load_workflow(GOOD), invariant, SOLVER)
+    proof = prove(load_any(GOOD), invariant, SOLVER)
     assert proof.status == "proved"
     assert proof.note.startswith("static" if invariant == "I4" else "covers one run")
 
 
 @pytest.mark.parametrize("invariant", PROVABLE)
 def test_the_bad_workflow_has_a_replayed_counterexample(invariant):
-    proof = prove(load_workflow(BAD), invariant, SOLVER)
+    proof = prove(load_any(BAD), invariant, SOLVER)
     assert proof.status == "counterexample"
 
 
 def test_dimacs_is_well_formed():
-    cnf = encode(load_workflow(GOOD), "I1")
+    cnf = encode(load_any(GOOD), "I1")
     lines = to_dimacs(cnf).splitlines()
     header = next(line for line in lines if line.startswith("p "))
     assert header == f"p cnf {cnf.num_vars} {len(cnf.clauses)}"
@@ -55,7 +54,7 @@ def test_dimacs_is_well_formed():
 
 def test_time_invariants_are_not_encoded():
     with pytest.raises(ValueError):
-        encode(load_workflow(GOOD), "I3")
+        encode(load_any(GOOD), "I3")
 
 
 class Lying:
@@ -68,17 +67,17 @@ class Lying:
 
 def test_a_model_that_breaks_the_clauses_is_refused():
     with pytest.raises(SolverDisagreement, match="clauses"):
-        prove(load_workflow(GOOD), "I1", Lying(lambda cnf: {}))
+        prove(load_any(GOOD), "I1", Lying(lambda cnf: {}))
 
 
 def test_a_counterexample_the_simulator_cannot_reproduce_is_refused():
     with pytest.raises(SolverDisagreement, match="does not reproduce"):
-        confirm(load_workflow(GOOD), "I1", {})
+        confirm(load_any(GOOD), "I1", {})
 
 
 def variant(old, new):
     assert old in GOOD
-    return load_workflow(GOOD.replace(old, new, 1))
+    return load_any(GOOD.replace(old, new, 1))
 
 
 @pytest.mark.parametrize(
@@ -107,7 +106,7 @@ def test_conditions_agree_with_enumeration(condition):
         "      - uses: actions/upload-artifact@v7\n",
         f'      - uses: actions/upload-artifact@v7\n        if: "{condition}"\n',
     )
-    agree(load_workflow(text))
+    agree(load_any(text))
 
 
 def agree(workflow):
@@ -132,24 +131,26 @@ jobs:
   a: {steps: [{run: a}]}
   b: {steps: [{run: b}]}
 """
-    assert "not encoded here" in prove(load_workflow(text), "I5", SOLVER).note
+    assert "not encoded here" in prove(load_any(text), "I5", SOLVER).note
     conditional = text.replace("{run: b}", "{run: b, if: always()}")
-    assert prove(load_workflow(conditional), "I5", SOLVER).status == "unresolved"
+    assert prove(load_any(conditional), "I5", SOLVER).status == "unresolved"
 
 
 def test_enumeration_is_bounded():
     steps = "\n".join("      - run: x" for _ in range(11))
     text = f"on: push\npermissions: {{}}\njobs:\n  a:\n    steps:\n{steps}\n"
     with pytest.raises(ValueError):
-        exhaustive(load_workflow(text))
+        exhaustive(load_any(text))
 
 
 @pytest.mark.parametrize("invariant", PROVABLE)
 def test_too_many_sharing_steps_are_unresolved(invariant):
-    step = "      - {uses: actions/download-artifact@v8, with: {name: a}}"
-    steps = "\n".join(step for _ in range(MAX_SHARING_STEPS + 1))
+    step = (
+        "      - {{uses: actions/download-artifact@v8, with: {{name: a, path: p{}}}}}"
+    )
+    steps = "\n".join(step.format(i) for i in range(MAX_SHARING_STEPS + 1))
     text = f"on: push\npermissions: {{}}\njobs:\n  a:\n    steps:\n{steps}\n"
-    proof = prove(load_workflow(text), invariant, SOLVER)
+    proof = prove(load_any(text), invariant, SOLVER)
     assert proof.status == "unresolved"
     assert "upload, download and publish steps" in proof.note
 
@@ -218,7 +219,7 @@ def test_solver_and_enumeration_agree_on_random_graphs():
     seen = set()
 
     def prop(jobs, dispatch):
-        workflow = load_workflow(graph_text(jobs, dispatch))
+        workflow = load_any(graph_text(jobs, dispatch))
         if prove(workflow, "I4", SOLVER).status == "unresolved":
             return True
         expected = exhaustive(workflow)
@@ -251,7 +252,7 @@ def test_single_job_pipelines_agree_too():
 
     def prop(steps, dispatch):
         text = graph_text([(steps, 0, True, False)], dispatch)
-        workflow = load_workflow(text)
+        workflow = load_any(text)
         if workflow.unresolved:
             return True  # a shape that is never proved
         expected = exhaustive(workflow)

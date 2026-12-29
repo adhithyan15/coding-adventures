@@ -1,5 +1,13 @@
 """Workflow fixtures shared by the tests.  Plain text: the library opens nothing."""
 
+import functools
+
+from coding_adventures_github_actions_simulator import load_workflow
+
+# For tests of the loader's and encoder's own rules, on workflows that are not
+# one of the canonical pipelines.  `test_job_shapes.py` covers those.
+load_any = functools.partial(load_workflow, shapes=None)
+
 DIST = "code/programs/typescript/app/dist"
 CHECK_STEP = """      - name: Check
         run: |

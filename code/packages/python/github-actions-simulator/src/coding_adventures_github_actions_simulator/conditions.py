@@ -18,19 +18,12 @@ from __future__ import annotations
 from .expressions import Node
 
 _REF: Node = ("eq", ("ref",), ("str", "refs/heads/main"))
-_NOT_PR: Node = ("ne", ("event",), ("str", "pull_request"))
-
 
 # Every entry occurs in a workflow this repository deploys with; the test that
 # loads those workflows fails on one that does not.  A shape nobody uses would
 # be proof surface that nothing exercises.
 SHAPES: dict[str, Node] = {
     "github.ref == 'refs/heads/main'": _REF,
-    "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'": (
-        "and",
-        _NOT_PR,
-        _REF,
-    ),
     # The re-run guard.
     "github.run_attempt != '1'": ("ne", ("attempt",), ("str", "1")),
 }

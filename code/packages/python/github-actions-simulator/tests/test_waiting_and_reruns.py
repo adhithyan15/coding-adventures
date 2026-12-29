@@ -3,7 +3,7 @@
 import pytest
 from brute_force_solver import BruteForceSolver
 from coding_adventures_sat_solver import ResourceLimitError, Solver, SolverPoisoned
-from conftest import BAD, GOOD
+from conftest import BAD, GOOD, load_any
 
 from coding_adventures_github_actions_simulator import (
     ArtifactStore,
@@ -19,7 +19,6 @@ from coding_adventures_github_actions_simulator import (
     VirtualClock,
     WorkflowError,
     evaluate,
-    load_workflow,
     violations,
 )
 from coding_adventures_github_actions_simulator.cdcl import CdclSolver
@@ -72,7 +71,7 @@ def app(name, publish_group="shared-publish", queue=""):
     text = GOOD.replace("name: Good", f"name: {name}")
     text = text.replace("group: app-pages", f"group: deploy-{name}")
     text = text.replace("  queue: max\n", "")
-    return load_workflow(
+    return load_any(
         text.replace(
             "    needs: build\n",
             "    needs: build\n    concurrency:\n"
@@ -87,7 +86,7 @@ def app(name, publish_group="shared-publish", queue=""):
 @pytest.mark.parametrize("text", [GOOD, BAD, GUARDED])
 @pytest.mark.parametrize("invariant", PROVABLE)
 def test_the_cdcl_solver_agrees_with_brute_force(text, invariant):
-    workflow = load_workflow(text)
+    workflow = load_any(text)
     real = prove(workflow, invariant, CdclSolver(Solver))
     oracle = prove(workflow, invariant, BruteForceSolver())
     assert real.status == oracle.status != "unresolved"
@@ -112,7 +111,7 @@ def test_an_exhausted_budget_is_unknown():
 )
 def test_work_without_conflicts_is_bounded_too(budget, reason):
     solver = CdclSolver(Solver, **{budget: 0})
-    proof = prove(load_workflow(GOOD), "I1", solver)
+    proof = prove(load_any(GOOD), "I1", solver)
     assert proof.status == "unresolved"
     assert proof.note == f"unknown: {reason}"
 
@@ -142,7 +141,7 @@ def test_a_solver_error_is_not_a_proof_and_the_next_query_is_fresh(error):
     assert solver.solve(cnf) == Unknown(f"solver error: {error.__name__}")
     assert solver.solve(cnf) == Sat({1: True})
     broken = CdclSolver(lambda: Broken(error("x")))
-    assert prove(load_workflow(GOOD), "I1", broken).status == "unresolved"
+    assert prove(load_any(GOOD), "I1", broken).status == "unresolved"
 
 
 def test_other_exceptions_are_not_swallowed():
@@ -164,17 +163,17 @@ class Answers:
 
 @pytest.mark.parametrize("answers", [(Unknown("conflicts"),), (None, Unknown("steps"))])
 def test_unknown_is_never_a_proof(answers):
-    proof = prove(load_workflow(GOOD), "I1", Answers(*answers))
+    proof = prove(load_any(GOOD), "I1", Answers(*answers))
     assert proof.status == "unresolved" and proof.note.startswith("unknown: ")
 
 
 def test_a_contradictory_circuit_is_not_a_proof():
     with pytest.raises(VacuousEncoding):
-        prove(load_workflow(GOOD), "I1", Answers(Unsat()))
+        prove(load_any(GOOD), "I1", Answers(Unsat()))
 
 
 def test_a_guard_job_does_not_make_the_graph_parallel():
-    workflow = load_workflow(GUARDED)
+    workflow = load_any(GUARDED)
     assert any(n.startswith("cancel ") for n, _ in encode(workflow, "I5").inputs)
     assert "cancelled during it" in prove(workflow, "I5", CdclSolver(Solver)).note
 
@@ -184,9 +183,7 @@ def test_a_guard_job_does_not_make_the_graph_parallel():
 
 @pytest.mark.parametrize("text", ["github.run_attempt == 'one'", "true == true"])
 def test_coercion_is_not_modelled(text):
-    workflow = load_workflow(
-        GOOD.replace("needs: build", f"needs: build\n    if: {text}")
-    )
+    workflow = load_any(GOOD.replace("needs: build", f"needs: build\n    if: {text}"))
     simulator = make()
     simulator.submit(RunRequest("r", workflow))
     assert simulator.run().unresolved
@@ -203,11 +200,11 @@ def test_coercion_is_not_modelled(text):
 )
 def test_other_uses_of_run_attempt_are_unresolved(script):
     text = GOOD.replace("run: npm ci", f"run: |\n          {script}")
-    assert any("run_attempt" in note for note in load_workflow(text).unresolved)
+    assert any("run_attempt" in note for note in load_any(text).unresolved)
 
 
 def test_guards_are_understood_and_run_no_repository_code():
-    workflow = load_workflow(GUARDED)
+    workflow = load_any(GUARDED)
     assert workflow.unresolved == ()
     assert not workflow.job("refuse-rerun").runs_other_code
     assert not workflow.job("publish").runs_other_code
@@ -216,7 +213,7 @@ def test_guards_are_understood_and_run_no_repository_code():
 def test_queue_max_with_cancel_in_progress_is_invalid():
     text = GOOD.replace("cancel-in-progress: false", "cancel-in-progress: true")
     with pytest.raises(WorkflowError):
-        load_workflow(text)
+        load_any(text)
 
 
 def test_undefined_job_concurrency_cases_are_noted():
@@ -234,7 +231,7 @@ def test_undefined_job_concurrency_cases_are_noted():
 def test_a_guarded_rerun_is_red_and_publishes_nothing(everything, label, rerun_skipped):
     rules = (Rule(StepResult("failure"), label=label, attempt=1),)
     simulator = make(rules, rerun_skipped=rerun_skipped)
-    simulator.submit(RunRequest("r", load_workflow(GUARDED)))
+    simulator.submit(RunRequest("r", load_any(GUARDED)))
     (simulator.rerun_all if everything else simulator.rerun_failed)("r", at=60)
     trace = simulator.run()
     assert trace.runs["r"].attempt == 2
@@ -245,7 +242,7 @@ def test_a_guarded_rerun_is_red_and_publishes_nothing(everything, label, rerun_s
 def test_an_unguarded_rerun_that_publishes_breaks_i5():
     rules = (Rule(StepResult("failure"), label="publish", attempt=1),)
     simulator = make(rules)
-    simulator.submit(RunRequest("r", load_workflow(GOOD)))
+    simulator.submit(RunRequest("r", load_any(GOOD)))
     simulator.rerun_failed("r", at=60)
     assert violations(simulator.run())["I5"] == [
         "r: a re-run published without proving main's tip"
@@ -259,7 +256,7 @@ def test_an_unguarded_green_rerun_without_publishing_breaks_i5():
     )
     rules = (Rule(StepResult("failure"), label="build", attempt=1),)
     simulator = make(rules)
-    simulator.submit(RunRequest("r", load_workflow(text)))
+    simulator.submit(RunRequest("r", load_any(text)))
     simulator.rerun_failed("r", at=60)
     assert violations(simulator.run())["I5"] == ["r: a re-run ended green, unpublished"]
 
@@ -267,7 +264,7 @@ def test_an_unguarded_green_rerun_without_publishing_breaks_i5():
 @pytest.mark.parametrize("everything, attempts", [(False, 1), (True, 2)])
 def test_only_rerun_all_repeats_a_successful_run(everything, attempts):
     simulator = make()
-    simulator.submit(RunRequest("r", load_workflow(GUARDED)))
+    simulator.submit(RunRequest("r", load_any(GUARDED)))
     (simulator.rerun_all if everything else simulator.rerun_failed)("r", at=60)
     trace = simulator.run()
     assert trace.runs["r"].attempt == attempts
@@ -277,11 +274,11 @@ def test_only_rerun_all_repeats_a_successful_run(everything, attempts):
 def test_reruns_end_after_thirty_days_and_fifty_attempts():
     rules = (Rule(StepResult("failure"), label="build"),)
     late = make(rules)
-    late.submit(RunRequest("r", load_workflow(GOOD)))
+    late.submit(RunRequest("r", load_any(GOOD)))
     late.rerun_failed("r", at=31 * DAY)
     assert late.run().of_kind("rerun_refused")
     often = make(rules)
-    often.submit(RunRequest("r", load_workflow(GOOD)))
+    often.submit(RunRequest("r", load_any(GOOD)))
     for n in range(1, 53):
         often.rerun_failed("r", at=n * 100)
     assert often.run().runs["r"].attempt == 51
@@ -290,7 +287,7 @@ def test_reruns_end_after_thirty_days_and_fifty_attempts():
 def test_rerunning_a_cancelled_job_is_marked_unresolved():
     rules = (Rule(StepResult("cancel_run"), label="build", attempt=1),)
     simulator = make(rules)
-    simulator.submit(RunRequest("r", load_workflow(GOOD)))
+    simulator.submit(RunRequest("r", load_any(GOOD)))
     simulator.rerun_failed("r", at=60)
     assert any("cancelled jobs" in n for n in simulator.run().unresolved)
 
@@ -300,7 +297,7 @@ def test_rerunning_a_cancelled_job_is_marked_unresolved():
 
 def test_timeouts_do_not_bound_the_wait_for_a_runner():
     simulator = make(starved={"r/build"})
-    simulator.submit(RunRequest("r", load_workflow(GOOD)))
+    simulator.submit(RunRequest("r", load_any(GOOD)))
     snapshot = simulator.run(until=33 * 60)
     assert snapshot.runs["r"].conclusion == "pending"
     assert not snapshot.of_kind("job_start") and violations(snapshot)["I9"]
@@ -314,7 +311,7 @@ def test_timeouts_do_not_bound_the_wait_for_a_runner():
 def test_ninety_nine_pending_and_one_rejected():
     groups = ConcurrencyController(queue_limit=99)
     simulator = make(starved={"head/build"}, groups=groups)
-    workflow = load_workflow(GOOD)
+    workflow = load_any(GOOD)
     simulator.submit(RunRequest("head", workflow))
     for n in range(100):
         simulator.submit(RunRequest(f"r{n}", workflow, at=1 + n * 0.1))
@@ -326,16 +323,16 @@ def test_ninety_nine_pending_and_one_rejected():
 
 def test_a_starved_head_of_queue_blocks_another_app_until_it_expires():
     simulator = make(starved={"x/build"})
-    other = load_workflow(GOOD.replace("name: Good", "name: Other"))
-    simulator.submit(RunRequest("x", load_workflow(GOOD)))
+    other = load_any(GOOD.replace("name: Good", "name: Other"))
+    simulator.submit(RunRequest("x", load_any(GOOD)))
     simulator.submit(RunRequest("y", other, at=2))
     assert violations(simulator.run())["I8"]
 
 
 def test_even_a_short_wait_behind_another_app_is_reported_with_its_length():
     simulator = make()
-    simulator.submit(RunRequest("x", load_workflow(GOOD)))
-    other = load_workflow(GOOD.replace("name: Good", "name: Other"))
+    simulator.submit(RunRequest("x", load_any(GOOD)))
+    other = load_any(GOOD.replace("name: Good", "name: Other"))
     simulator.submit(RunRequest("y", other, at=0.5))
     found = violations(simulator.run())["I8"]
     assert found == ["y waited behind Good for 7.5 minutes"]

@@ -6,7 +6,7 @@ Each test id carries the CWE class of the fault it injects.
 from dataclasses import replace
 
 import pytest
-from conftest import BAD, GOOD
+from conftest import BAD, GOOD, load_any
 
 from coding_adventures_github_actions_simulator import (
     CATALOGUE,
@@ -22,7 +22,6 @@ from coding_adventures_github_actions_simulator import (
     VirtualClock,
     every_step_fails,
     fault,
-    load_workflow,
     simulate,
     verdicts,
     violations,
@@ -33,7 +32,7 @@ SINGLE = [f for f in CATALOGUE if f.story == "single"]
 
 @pytest.mark.parametrize("item", SINGLE, ids=lambda f: f"{f.cwe}-{f.name}")
 def test_a_single_run_fault_is_red_unless_recovered_and_never_harmful(item):
-    trace = simulate(load_workflow(GOOD), item)
+    trace = simulate(load_any(GOOD), item)
     assert (trace.runs["old"].conclusion == "success") is item.recovers
     assert len(trace.publications) == item.publications
     broken = violations(trace)
@@ -42,15 +41,13 @@ def test_a_single_run_fault_is_red_unless_recovered_and_never_harmful(item):
 
 @pytest.mark.parametrize("item", CATALOGUE, ids=lambda f: f"{f.cwe}-{f.name}")
 def test_the_catalogue_is_deterministic(item):
-    workflow = load_workflow(BAD)
+    workflow = load_any(BAD)
     assert simulate(workflow, item) == simulate(workflow, item)
 
 
-@pytest.mark.parametrize(
-    "item", every_step_fails(load_workflow(GOOD)), ids=lambda f: f.name
-)
+@pytest.mark.parametrize("item", every_step_fails(load_any(GOOD)), ids=lambda f: f.name)
 def test_no_single_step_fault_breaks_the_good_workflow(item):
-    trace = simulate(load_workflow(GOOD), item)
+    trace = simulate(load_any(GOOD), item)
     assert not any(violations(trace).values()), violations(trace)
 
 
@@ -78,10 +75,8 @@ class ForcePushRemote(GhPagesRemote):
 
 @pytest.mark.parametrize("remote", [GhPagesRemote, ForcePushRemote])
 def test_only_a_forced_push_can_lose_an_update(remote):
-    workflow = replace(load_workflow(GOOD), concurrency=None)
-    other = load_workflow(
-        GOOD.replace("--destination-dir app", "--destination-dir other")
-    )
+    workflow = replace(load_any(GOOD), concurrency=None)
+    other = load_any(GOOD.replace("--destination-dir app", "--destination-dir other"))
     simulator = Simulator(
         ScriptedExecutor((Rule(StepResult(minutes=5), label="publish"),)),
         VirtualClock(),
@@ -97,7 +92,7 @@ def test_only_a_forced_push_can_lose_an_update(remote):
 
 @pytest.mark.parametrize("invariant", [i for i in INVARIANTS if i != "I10"])
 def test_the_bad_workflow_violates_every_invariant(invariant):
-    workflow = load_workflow(BAD)
+    workflow = load_any(BAD)
     if invariant == "I8":
         # The neighbour must share the group.
         item = fault("another-app-is-slow")
@@ -111,23 +106,23 @@ def test_the_bad_workflow_violates_every_invariant(invariant):
 
 
 def test_a_per_app_group_is_not_blocked_by_a_neighbour():
-    trace = simulate(load_workflow(GOOD), fault("another-app-is-slow"))
+    trace = simulate(load_any(GOOD), fault("another-app-is-slow"))
     assert not violations(trace)["I8"]
 
 
 def test_verdicts_never_pass_an_unresolved_workflow():
-    workflow = load_workflow(GOOD)
+    workflow = load_any(GOOD)
     healthy = fault("no-fault")
     assert set(verdicts(simulate(workflow, healthy)).values()) == {"held"}
     unsure = replace(workflow, unresolved=("something",))
     assert set(verdicts(simulate(unsure, healthy)).values()) == {"unresolved"}
-    assert verdicts(simulate(load_workflow(BAD), healthy))["I4"] == "violated"
+    assert verdicts(simulate(load_any(BAD), healthy))["I4"] == "violated"
 
 
 def test_two_pushes_finish_in_order_in_a_queue():
-    trace = simulate(load_workflow(GOOD), fault("older-run-finishes-last"))
+    trace = simulate(load_any(GOOD), fault("older-run-finishes-last"))
     assert [p.content.sha for p in trace.publications] == ["c1", "c2"]
     flipped = simulate(
-        load_workflow(GOOD), fault("three-pushes-while-busy"), newest_first=True
+        load_any(GOOD), fault("three-pushes-while-busy"), newest_first=True
     )
     assert violations(flipped)["I3"]

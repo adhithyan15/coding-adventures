@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Hashable
-from dataclasses import dataclass
+from collections.abc import Callable, Hashable, Iterator, Mapping
+from dataclasses import dataclass, replace
 
 import yaml
 
@@ -27,11 +27,15 @@ from .errors import Unresolved, WorkflowError
 from .expressions import Node, parse
 from .recognise import (
     PublishSpec,
+    built_app,
+    checked_app,
     inline_publisher,
     is_rerun_check,
     looks_like_publisher,
     script_publisher,
+    unrecognised_build_or_check,
 )
+from .shapes import job_shape_problems
 from .shell import logical_lines, simple_commands
 
 MAX_TEXT = 200_000
@@ -90,57 +94,6 @@ _ACTIONS = {
     "dtolnay/rust-toolchain": "setup",
     "ruby/setup-ruby": "setup",
 }
-
-
-# The build and the output check are recognised only in the exact shapes the
-# deploy checker requires: `|| true` or an `echo` that merely names the check
-# must not count.
-_APP = r"code/programs/typescript/(?P<app>[a-z0-9][a-z0-9-]*)"
-# The three spellings of "build this app" the deploy workflows use.  Each is the
-# whole script: `|| true` or a second command makes it unrecognised.
-_BUILD = re.compile(
-    rf"\(cd {_APP} && npm run build\)"
-    rf"|cd (?P<bare>code/programs/typescript/[a-z0-9][a-z0-9-]*) && npm run build"
-    rf"|cd (?P<lines>code/programs/typescript/[a-z0-9][a-z0-9-]*)\nnpm run build"
-)
-_CHECK_APP = re.compile(rf"cd {_APP}")
-_CHECK_LINE = (
-    "node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist"
-)
-# An install step only installs, so it may mention neither a build nor the check
-# except as the name of the package that provides the check.
-_INSTALL_LINE = re.compile(
-    r"cd (?:code/(?:packages|programs)/typescript/|\.\./)[a-z0-9][a-z0-9-]*"
-    r" && npm (?:ci|install)(?: --omit=dev)?(?: --ignore-scripts)?"
-)
-
-
-def built_app(script: str) -> str:
-    """The app this script builds, or ``""`` if it is not exactly that."""
-    match = _BUILD.fullmatch(script.removesuffix("\n"))
-    if not match:
-        return ""
-    path = match["bare"] or match["lines"]
-    return match["app"] or path.rsplit("/", 1)[1]
-
-
-def checked_app(script: str) -> str:
-    """The app whose output this script checks, or ``""``."""
-    lines = script.removesuffix("\n").split("\n")
-    if len(lines) != 2 or lines[1] != _CHECK_LINE:
-        return ""
-    match = _CHECK_APP.fullmatch(lines[0])
-    return match["app"] if match else ""
-
-
-def unrecognised_build_or_check(script: str) -> bool:
-    """It mentions a build or the check, but in no shape we understand."""
-    if "npm run build" not in script and "check-dist" not in script:
-        return False
-    if built_app(script) or checked_app(script):
-        return False
-    lines = script.removesuffix("\n").split("\n")
-    return not all(_INSTALL_LINE.fullmatch(line) for line in lines)
 
 
 # Guard scripts are recognised by shape, not interpreted.  The shape is read
@@ -614,6 +567,10 @@ def _unchecked_output(steps: tuple[Step, ...]) -> list[str]:
             problems.append("an upload that is not exactly the built app's `dist`")
         if step.kind == "download":
             target = step.input("path", ".")
+            normal = posixpath.normpath(target)
+            others = [posixpath.normpath(other) for other in downloaded]
+            if any(_may_touch(normal, o) or _may_touch(o, normal) for o in others):
+                problems.append("two downloads share or nest their directories")
             downloaded.add(target)
             if checked and dist and _may_touch(target, dist):
                 problems.append("a download after the check can change its `dist`")
@@ -761,13 +718,53 @@ def _concurrency(raw: object, notes: list[str]) -> Concurrency | None:
     return Concurrency(group, cancel, queue == "max")
 
 
-def load_workflow(text: str) -> Workflow:
-    """Parse ``text``.  Raises only :class:`WorkflowError`."""
+# Line breaks to PyYAML (YAML 1.1) but ordinary characters to GitHub (YAML
+# 1.2): after one of these, PyYAML reads what the runner takes for a comment.
+_FOREIGN_BREAKS = ("\x85", "\u2028", "\u2029")
+# Any mention of `secrets` but the job's own token.  Expressions ignore case
+# and also allow `secrets['X']` and `toJSON(secrets)`.
+_OTHER_SECRET = re.compile(
+    r"(?<![\w-])secrets(?![\w-])(?!\.GITHUB_TOKEN(?![\w-]))", re.IGNORECASE
+)
+
+
+def _scalars(value: object) -> Iterator[str]:
+    """Every string in the document, keys included."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _scalars(key)
+            yield from _scalars(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _scalars(item)
+    elif isinstance(value, str):
+        yield value
+
+
+Shapes = Callable[[Mapping, "Workflow"], list[str]]
+
+
+def load_workflow(text: str, shapes: Shapes | None = job_shape_problems) -> Workflow:
+    """Parse ``text``.  Raises only :class:`WorkflowError`.
+
+    ``shapes`` says which whole jobs a proof may rest on (:mod:`.shapes`).
+    Passing ``None`` drops that requirement, which only a test of the encoder's
+    own rules should do: a proof over such a model says nothing about GitHub.
+    """
     if not isinstance(text, str) or len(text) > MAX_TEXT:
         raise WorkflowError("workflow text is missing or too large")
     try:
         document = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 - safe subclass
-        return _build(document)
+        workflow = _build(document)
+        notes = []
+        if any(character in text for character in _FOREIGN_BREAKS):
+            notes.append("a line break that YAML 1.2 does not have")
+        if any(_OTHER_SECRET.search(item) for item in _scalars(document)):
+            notes.append("a secret other than GITHUB_TOKEN is referred to")
+        if shapes is not None:
+            normal = {("on" if k is True else k): v for k, v in document.items()}
+            notes += shapes(normal, workflow)
+        return replace(workflow, unresolved=(*workflow.unresolved, *notes))
     except WorkflowError:
         raise
     except yaml.YAMLError as error:
@@ -799,6 +796,8 @@ def _build(document: object) -> Workflow:
     raw_jobs = _mapping(mapping.get("jobs"), "`jobs`")
     if not raw_jobs or len(raw_jobs) > MAX_JOBS:
         raise WorkflowError(f"`jobs` must have between 1 and {MAX_JOBS} entries")
+    if len({str(key) for key in raw_jobs}) != len(raw_jobs):
+        raise WorkflowError("two job ids are spelled the same")  # `1` and "1"
     inherited = _changes_scripts(mapping.get("defaults"))
     jobs = _ordered([_job(str(k), v, notes, inherited) for k, v in raw_jobs.items()])
     permissions = _permissions(mapping.get("permissions"), "permissions")

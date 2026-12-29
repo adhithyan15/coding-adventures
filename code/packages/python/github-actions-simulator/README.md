@@ -51,8 +51,11 @@ fake with the real script and the real shell, fault by fault.
 
 ## Proofs
 
-A proof rests only on exact texts: the listed `if:` shapes (`conditions.py`),
-plain concurrency names and `ubuntu-*` runners. Anything else is unresolved.
+A proof rests only on exact shapes: the publishing job and the job that builds
+what it publishes must be one of the canonical step sequences (`shapes.py`),
+with the listed `if:` texts (`conditions.py`), plain concurrency names and
+`ubuntu-*` runners. Anything else is unresolved, including seven of the
+repository's deploy workflows (the spec lists them and why).
 The expression evaluator is used by simulations only.
 
 ```python
@@ -65,7 +68,8 @@ prove(workflow, "I1", solver)   # proved | counterexample | unresolved
 it covers in `Proof.note`: for I1, I5 and I7 one first-attempt run in which any
 step may fail, lose its runner, hit the job time limit or be cancelled; for I4
 the permissions of every job. `sat.RERUN` (`"I5r"`) covers a second attempt:
-nothing is published unless main's tip was this commit when the step checked.
+nothing is published unless main's tip was this commit when the publishing job
+checked, whether all jobs or only failed ones are re-run.
 Concurrency and artifact faults are covered by simulation only.
 
 `publish_sat.prove_publisher(name, solver)` proves properties of the retry loop

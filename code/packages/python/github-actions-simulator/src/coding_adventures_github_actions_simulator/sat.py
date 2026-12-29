@@ -16,12 +16,11 @@ A literal is a non-zero integer; ``-x`` means "not x".
 
 The free variables are, per step, "fails if it runs", "the runner is lost
 during it", "the job's time runs out during it" and (when jobs form a chain)
-"the run is cancelled during it", plus "the ref is main", "the run was
-dispatched by hand" and "main's tip is still this run's commit" (what the
-re-run check asks).  Timeout and runner
-loss are per step, not per job, because *where* they strike decides what was
-already published.  Everything else
-follows from them, mirroring :mod:`.simulator` rule for rule.
+"the run is cancelled during it", plus "the ref is main" and
+"main's tip is still this run's commit" (what the re-run check asks).  Timeout
+and runner loss are per step, not per job, because *where* they strike decides
+what was already published.  Everything else follows from them, mirroring
+:mod:`.simulator` rule for rule.
 
 :data:`RERUN` is the one question about a second attempt: with every job run
 again, can anything be published although main has moved on?
@@ -274,19 +273,6 @@ class Encoder:
             self.globals[name] = self.c.input(name)
         return self.globals[name]
 
-    def dispatched(self) -> int:
-        """The event is ``workflow_dispatch`` rather than a push."""
-        on = self.workflow.triggers
-        if not on.push:
-            return self.c.true
-        if not on.dispatch:
-            return self.c.false
-        first = "dispatched" not in self.globals
-        value = self.free("dispatched")
-        if first and on.branches == ("main",):  # a push is then always main
-            self.c.clauses.append((value, self.ref_main))
-        return value
-
     # ── conditions ──────────────────────────────────────────────────────
 
     def condition(self, condition: Condition | None, succeeded: int) -> int:
@@ -309,22 +295,15 @@ class Encoder:
         return self.c.all(-stopped, -failed)
 
     def term(self, node: Node) -> int:
-        # Only the listed shapes of :mod:`.conditions` get this far: `&&`, and
-        # a context compared with a constant.
+        # Only the listed shapes of :mod:`.conditions` get this far: a context
+        # compared with a constant.
         c, kind = self.c, node[0]
-        if kind == "and":
-            return c.all(self.term(node[1]), self.term(node[2]))
         if kind not in ("eq", "ne"):
             raise Unresolved(f"`{kind}` is not encoded")
         context, (_, constant) = node[1], node[2]
         if context == ("attempt",):
             # A proof covers one attempt, so its number is a constant.
             same = c.true if self.attempt == int(constant) else c.false
-        elif context == ("event",):
-            dispatched = self.dispatched()
-            same = {"push": -dispatched, "workflow_dispatch": dispatched}.get(
-                constant, c.false
-            )
         elif context == ("ref",) and constant == MAIN:
             same = self.ref_main
         else:
@@ -541,7 +520,7 @@ def replay(workflow: Workflow, assignment: Mapping[str, bool]) -> Trace:
     main = assignment.get("ref-main", True)
     on = workflow.triggers
     event = "push" if on.push else "workflow_dispatch"
-    if on.dispatch and (not main or assignment.get("dispatched")):
+    if on.dispatch and not main:
         event = "workflow_dispatch"
     again = assignment.get(_ATTEMPT_2, False)
     if again:
@@ -609,6 +588,12 @@ def prove(
             if isinstance(published, Unknown):
                 return Proof("unresolved", note=f"unknown: {published.reason}")
             _require_model(reachable, published.model)
+        if invariant == RERUN and not _checks_before_publishing(workflow):
+            return Proof(
+                "unresolved",
+                note="the re-run check is not a step of every publishing job, so "
+                "`Re-run failed jobs` may publish without running it",
+            )
         return Proof("proved", note=_coverage(built, invariant))
     model = answer.model
     _require_model(cnf, model)
@@ -625,6 +610,25 @@ def prove(
     return Proof("counterexample", chosen)
 
 
+def _checks_before_publishing(workflow: Workflow) -> bool:
+    """Every publish has a re-run check before it *in its own job*.
+
+    The encoder's second attempt runs every job again ("Re-run all jobs").
+    "Re-run failed jobs" runs only the failed job and its dependents, so a
+    check in another job would not run again.  A check in the publishing job
+    itself runs whenever that job does.
+    """
+    unguarded = ("ne", ("attempt",), ("str", "1"))
+    for job in workflow.jobs:
+        checked = False
+        for step in job.steps:
+            node = step.condition.node if step.condition else unguarded
+            checked = checked or (step.rerun_check and node == unguarded)
+            if step.kind == "publish" and not checked:
+                return False
+    return True
+
+
 def _coverage(built: Encoder, invariant: str) -> str:
     """Exactly what a "proved" answer covers, and what it leaves out."""
     if invariant == "I4":
@@ -633,7 +637,7 @@ def _coverage(built: Encoder, invariant: str) -> str:
             "that only a re-run would run; no faults are involved"
         )
     first = (
-        "a run re-run in full after main may have moved"
+        "a run re-run, in full or its failed jobs, after main may have moved"
         if invariant == RERUN
         else "one run on its first attempt"
     )

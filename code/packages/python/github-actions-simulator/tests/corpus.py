@@ -7,7 +7,8 @@ to notice.
 
 import functools
 
-from coding_adventures_github_actions_simulator import load_workflow
+from conftest import load_any
+
 from coding_adventures_github_actions_simulator.invariants import violations
 from coding_adventures_github_actions_simulator.sat import (
     PROVABLE,
@@ -77,7 +78,6 @@ def _publisher(condition, needs=("build",)):
 _UPLOADS_FIRST = [BUILD, UPLOAD, CHECK]
 _TOLERATED = [*CHECK, "continue-on-error: true"]
 _MAIN = "github.ref == 'refs/heads/main'"
-_NOT_PR = "github.event_name != 'pull_request' && " + _MAIN
 _RERUN_ONLY = "github.run_attempt != '1'"
 
 
@@ -97,7 +97,6 @@ WORKFLOWS = {
     "checked, then uploaded": _after("", [BUILD, CHECK, UPLOAD]),
     "tolerated check": _after("", [BUILD, _TOLERATED, UPLOAD]),
     "job ref": _after(_MAIN),
-    "job not a pull request": _after(_NOT_PR),
     "job only on a re-run": _after(_RERUN_ONLY),
     "skipped middle job": pipeline(
         job("build", _UPLOADS_FIRST),
@@ -113,7 +112,7 @@ WORKFLOWS = {
 def acted_out(text):
     """What really happens, over every run.  Slow, so done once per workflow."""
     broken, published = set(), False
-    for trace in outcomes(load_workflow(text)):
+    for trace in outcomes(load_any(text)):
         broken |= {name for name, items in violations(trace).items() if items}
         published = published or bool(trace.publications)
     return broken, published
@@ -121,7 +120,7 @@ def acted_out(text):
 
 def disagreements(text, solver, encoder=Encoder):
     """Where the encoder's verdicts differ from acting every run out."""
-    workflow = load_workflow(text)
+    workflow = load_any(text)
     broken, published = acted_out(text)
     wrong = []
     for invariant in PROVABLE:

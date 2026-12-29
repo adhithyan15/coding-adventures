@@ -7,7 +7,7 @@ while GitHub would do something else.  The model must answer "unresolved".
 import pytest
 import yaml
 from coding_adventures_sat_solver import Solver
-from conftest import GOOD
+from conftest import GOOD, load_any
 
 from coding_adventures_github_actions_simulator import (
     ArtifactStore,
@@ -18,7 +18,6 @@ from coding_adventures_github_actions_simulator import (
     Simulator,
     Unresolved,
     VirtualClock,
-    load_workflow,
     parse,
     violations,
 )
@@ -39,7 +38,7 @@ def variant(change):
     job = document["jobs"]["publish"]
     job["if"] = MAIN_ONLY
     change(document, job)
-    return load_workflow(yaml.safe_dump(document, sort_keys=False, width=10_000))
+    return load_any(yaml.safe_dump(document, sort_keys=False, width=10_000))
 
 
 def status(workflow, invariant="I7"):
@@ -77,6 +76,8 @@ NOT_A_SHAPE = {
     "a numeric attempt": "github.run_attempt != 1",
     "push and main": "github.event_name == 'push' && " + MAIN_ONLY,
     "not a pull request alone": "github.event_name != 'pull_request'",
+    "not a pull request and main": "github.event_name != 'pull_request' && "
+    + MAIN_ONLY,
     "success()": "success()",
     "failure()": "failure()",
     "always()": "always()",

@@ -13,9 +13,8 @@ import subprocess
 import pytest
 import yaml
 from coding_adventures_sat_solver import Solver
-from conftest import GOOD
+from conftest import GOOD, load_any
 
-from coding_adventures_github_actions_simulator import load_workflow
 from coding_adventures_github_actions_simulator.cdcl import CdclSolver
 from coding_adventures_github_actions_simulator.model import (
     exits_on_rerun,
@@ -39,7 +38,7 @@ def variant(change):
     document["on"] = document.pop(True)
     job = document["jobs"]["publish"]
     change(document, job, job["steps"][-1])
-    return load_workflow(yaml.safe_dump(document, sort_keys=False, width=10_000))
+    return load_any(yaml.safe_dump(document, sort_keys=False, width=10_000))
 
 
 def refused(workflow):

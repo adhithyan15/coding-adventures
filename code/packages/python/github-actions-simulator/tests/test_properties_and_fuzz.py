@@ -14,7 +14,7 @@ from coding_adventures_test_bootstrap.pbt import (
     gen_list,
     gen_tuple,
 )
-from conftest import BAD, GOOD
+from conftest import BAD, GOOD, load_any
 
 from coding_adventures_github_actions_simulator import (
     ArtifactStore,
@@ -28,7 +28,6 @@ from coding_adventures_github_actions_simulator import (
     Unresolved,
     VirtualClock,
     WorkflowError,
-    load_workflow,
     parse,
 )
 
@@ -57,7 +56,7 @@ def build(graph):
             lines.append("        continue-on-error: true")
         if fails:
             rules.append(Rule(StepResult(status="failure"), job=f"j{number}"))
-    return load_workflow("\n".join(lines)), tuple(rules)
+    return load_any("\n".join(lines)), tuple(rules)
 
 
 def play(graph):
@@ -134,7 +133,7 @@ def typed_only(call):
 
 def test_fuzz_the_workflow_loader():
     report = fuzz_text(
-        typed_only(load_workflow),
+        typed_only(load_any),
         seed=2026,
         iterations=1500,
         max_input_bytes=2048,
@@ -152,7 +151,7 @@ def test_fuzz_the_workflow_loader():
 @pytest.mark.parametrize("value", HOSTILE_YAML)
 def test_hostile_tags_raise_a_typed_error(value):
     with pytest.raises(WorkflowError):
-        load_workflow(f"on: push\njobs: {value}\n")
+        load_any(f"on: push\njobs: {value}\n")
 
 
 def test_fuzz_the_expression_parser():
@@ -179,7 +178,7 @@ def test_mutated_real_workflows_never_crash_the_simulator():
         changed = list(lines)
         changed[index % len(lines)] = f"{line}\n{line}" if repeat else ""
         try:
-            workflow = load_workflow("\n".join(changed))
+            workflow = load_any("\n".join(changed))
         except WorkflowError:
             return True
         simulator = Simulator(

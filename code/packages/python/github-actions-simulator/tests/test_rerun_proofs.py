@@ -2,9 +2,8 @@
 
 import pytest
 from coding_adventures_sat_solver import Solver
-from conftest import GOOD
+from conftest import GOOD, load_any
 
-from coding_adventures_github_actions_simulator import load_workflow
 from coding_adventures_github_actions_simulator.cdcl import CdclSolver
 from coding_adventures_github_actions_simulator.sat import RERUN, prove
 
@@ -31,10 +30,10 @@ def checked():
 
 
 def test_the_rerun_check_is_what_proves_i5r():
-    guarded = load_workflow(checked())
+    guarded = load_any(checked())
     assert any(step.rerun_check for job in guarded.jobs for step in job.steps)
     assert prove(guarded, RERUN, SOLVER).status == "proved"
-    unguarded = prove(load_workflow(GOOD), RERUN, SOLVER)
+    unguarded = prove(load_any(GOOD), RERUN, SOLVER)
     assert unguarded.status == "counterexample", unguarded
     assert any("tip-is-mine" in name for name in unguarded.faults), unguarded
 
@@ -52,7 +51,7 @@ def test_the_rerun_check_is_what_proves_i5r():
 )
 def test_a_wrongly_gated_check_proves_nothing(condition, status):
     text = checked().replace("github.run_attempt != '1'", condition)
-    assert prove(load_workflow(text), RERUN, SOLVER).status == status
+    assert prove(load_any(text), RERUN, SOLVER).status == status
 
 
 @pytest.mark.parametrize(
@@ -66,7 +65,7 @@ def test_a_wrongly_gated_check_proves_nothing(condition, status):
         ),
         (
             "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'",
-            "proved",
+            "unresolved",
         ),
         ("github.event_name != 'pull_request'", "unresolved"),
         ("github.event_name == 'push'", "unresolved"),
@@ -78,5 +77,5 @@ def test_dispatch_from_a_branch(condition, status):
     text = GOOD.replace("on:\n  push:", "on:\n  workflow_dispatch:\n  push:")
     if condition:
         text = text.replace("  publish:\n", f'  publish:\n    if: "{condition}"\n')
-    proof = prove(load_workflow(text), "I7", SOLVER)
+    proof = prove(load_any(text), "I7", SOLVER)
     assert proof.status == status, proof

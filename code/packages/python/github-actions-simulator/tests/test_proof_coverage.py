@@ -10,6 +10,7 @@ import time
 import pytest
 from brute_force_solver import BruteForceSolver
 from coding_adventures_test_bootstrap.pbt import for_all, gen_int, gen_list
+from conftest import load_any
 from corpus import (
     BUILD,
     CHECK,
@@ -33,7 +34,6 @@ from coding_adventures_github_actions_simulator import (
     Simulator,
     Unresolved,
     VirtualClock,
-    load_workflow,
 )
 from coding_adventures_github_actions_simulator.invariants import verdicts
 from coding_adventures_github_actions_simulator.sat import (
@@ -52,7 +52,7 @@ NEVER = "github.run_attempt != '1'"
 
 
 def test_a_job_that_only_a_rerun_runs_still_counts_for_the_token():
-    workflow = load_workflow(
+    workflow = load_any(
         pipeline(
             job("build", [BUILD, CHECK]),
             job(
@@ -78,7 +78,7 @@ def test_a_promise_about_an_impossible_publish_is_not_proved(invariant):
         job("build", [BUILD, CHECK, UPLOAD]),
         job("publish", [DOWNLOAD, CHECKOUT, PUBLISH], needs=["build"], condition=NEVER),
     )
-    proof = prove(load_workflow(text), invariant, SOLVER)
+    proof = prove(load_any(text), invariant, SOLVER)
     assert (proof.status, proof.note) == ("unresolved", "vacuous: publish unreachable")
 
 
@@ -88,7 +88,7 @@ def test_a_lost_runner_is_not_forgiven_by_continue_on_error():
         job("build", [BUILD, UPLOAD, [WORK, "continue-on-error: true"]]),
         job("publish", [DOWNLOAD, CHECKOUT, PUBLISH], needs=["build"]),
     )
-    built = Encoder(load_workflow(text), with_cancel=True)
+    built = Encoder(load_any(text), with_cancel=True)
     ((published, _),) = built.published
     variables = dict((name, var) for name, var in built.c.inputs)
 
@@ -103,7 +103,7 @@ def test_a_lost_runner_is_not_forgiven_by_continue_on_error():
 
 
 def test_the_note_says_what_was_and_was_not_covered():
-    workflow = load_workflow(WORKFLOWS["checked, then uploaded"])
+    workflow = load_any(WORKFLOWS["checked, then uploaded"])
     note = prove(workflow, "I1", SOLVER).note
     for phrase in ("first attempt", "lose its runner", "time limit", "cancelled"):
         assert phrase in note
@@ -125,7 +125,7 @@ def test_the_note_says_what_was_and_was_not_covered():
 )
 def test_only_the_canonical_build_and_check_are_believed(script):
     text = pipeline(job("build", [[f"run: {script}"]]))
-    workflow = load_workflow(text)
+    workflow = load_any(text)
     step = workflow.job("build").steps[0]
     assert not step.builds and not step.checks_dist
     assert prove(workflow, "I1", SOLVER).status == "unresolved"
@@ -134,7 +134,7 @@ def test_only_the_canonical_build_and_check_are_believed(script):
 def test_checking_another_app_is_not_a_check():
     other = [CHECK[0].replace("typescript/app", "typescript/other")]
     text = pipeline(job("build", [BUILD, other]))
-    assert any("more than one app" in n for n in load_workflow(text).unresolved)
+    assert any("more than one app" in n for n in load_any(text).unresolved)
 
 
 @pytest.mark.parametrize(
@@ -154,7 +154,7 @@ def test_a_custom_shell_is_not_understood(where):
         text = text.replace(
             "      - run:", "      - working-directory: x\n        run:", 1
         )
-    workflow = load_workflow(text)
+    workflow = load_any(text)
     assert workflow.unresolved
     assert prove(workflow, "I1", SOLVER).status == "unresolved"
 
@@ -229,7 +229,7 @@ _OTHER = [BUILD[0].replace("typescript/app", "typescript/other")]
     ],
 )
 def test_output_the_check_never_saw_is_never_proved(steps, reason):
-    workflow = load_workflow(pipeline(job("build", steps)))
+    workflow = load_any(pipeline(job("build", steps)))
     assert any(reason in note for note in workflow.unresolved), workflow.unresolved
     for invariant in PROVABLE:
         assert prove(workflow, invariant, SOLVER).status == "unresolved"
@@ -247,7 +247,7 @@ def test_output_the_check_never_saw_is_never_proved(steps, reason):
 
 def test_a_guard_after_the_check_is_fine():
     guard = 'run: echo "no" && exit 1'
-    workflow = load_workflow(pipeline(job("build", [BUILD, CHECK, guard, UPLOAD])))
+    workflow = load_any(pipeline(job("build", [BUILD, CHECK, guard, UPLOAD])))
     assert workflow.unresolved == ()
 
 
@@ -272,7 +272,7 @@ def test_a_download_after_the_check_must_not_reach_dist(path, touches):
         job("unchecked", [BUILD, raw]),
         job("build", [BUILD, CHECK, pull, UPLOAD], needs=["unchecked"]),
     )
-    workflow = load_workflow(text)
+    workflow = load_any(text)
     assert any("download after the check" in n for n in workflow.unresolved) is touches
     proof = prove(workflow, "I1", SOLVER)
     simulator = Simulator(
