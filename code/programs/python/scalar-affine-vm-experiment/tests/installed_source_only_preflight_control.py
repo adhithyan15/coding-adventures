@@ -130,7 +130,7 @@ def make_controls(
             self.assertEqual(observed["case_calls"], [])
             self.assertEqual(len(observed["source_reads"]), 1)
 
-        def _late_invoke(self, mismatch):
+        def _late_invoke(self, mismatch, source_rows=None):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-source-only-113cdb1f-"
             ) as temporary:
@@ -184,7 +184,10 @@ def make_controls(
                     }).decode("utf-8")
 
                 def source_identity_provider(context, selected, origins):
-                    return context["source_files"], [
+                    rows = source_rows if source_rows is not None else [
+                        {"path": "synthetic-source.py", "sha256": "e" * 64}
+                    ]
+                    return rows, [
                         {"test_id": test, "path": path, "sha256": "e" * 64}
                         for test, path in origins
                     ]
@@ -232,6 +235,9 @@ def make_controls(
                 except SourceBindingError as error:
                     result["handed_off"] = False
                     result["error"] = error
+                except ValueError as error:
+                    result["handed_off"] = False
+                    result["error"] = error
                 result.update(
                     source_reads=len(source_reads),
                     selected_paths=selected_paths,
@@ -241,6 +247,20 @@ def make_controls(
                     events=list(events),
                 )
                 return result
+
+        def test_oversized_completed_source_inventory_refuses_before_handoff(self):
+            source_rows = [
+                {"path": f"synthetic-source-{index:02}.py", "sha256": "e" * 64}
+                for index in range(18)
+            ]
+            observed = self._late_invoke("match", source_rows=source_rows)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("source count/type", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
 
         def test_matching_late_source_recheck_hands_off_without_capture_call(self):
             observed = self._late_invoke("match")
