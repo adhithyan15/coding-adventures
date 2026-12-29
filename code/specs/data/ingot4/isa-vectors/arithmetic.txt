@@ -1,0 +1,233 @@
+# Ingot-4 ISA conformance vectors: arithmetic (ADD, SUB, IAC).
+#
+# Hand-written from the PF46 instruction table (code/specs/PF46-ingot-4-cpu.md), NOT taken
+# from the model or from any simulator.  Every expected value is worked out in the comment
+# beside it, from the formula the spec states.  Format: see
+# code/packages/rust/ingot4-isa-conformance/src/vector.rs.
+#
+# Unless a vector says otherwise: PC width 12, instruction at pc=0x100, unlisted state is 0.
+
+# ---------------------------------------------------------------- ADD  (PF46 4.2 row 4)
+# ADD Rn : {CY,ACC} <- ACC + Rn + CY       (opcode 1000 RRRR)
+
+vector ADD.basic
+  spec     PF46 4.2 row 4: {CY,ACC} <- ACC + Rn + CY
+  rom      81                           # ADD R1
+  before   pc=0x100 acc=3 r1=4
+  after    pc=0x101 acc=7               # 3 + 4 + 0 = 7, no carry out
+  consumed 1
+  clocks   1
+
+vector ADD.carry-out
+  spec     PF46 4.2 row 4; PF46 6.2 (carry is the 5th bit of the sum)
+  rom      82                           # ADD R2
+  before   pc=0x100 acc=0xF r2=1
+  after    pc=0x101 acc=0 cy=1          # 15 + 1 + 0 = 16 = 1_0000: ACC=0, CY=1
+  consumed 1
+  clocks   1
+
+vector ADD.carry-in
+  spec     PF46 4.2 row 4: the old CY is an addend
+  rom      83                           # ADD R3
+  before   pc=0x100 acc=3 r3=4 cy=1
+  after    pc=0x101 acc=8 cy=0          # 3 + 4 + 1 = 8; carry out 0 REPLACES the old CY
+  consumed 1
+  clocks   1
+
+vector ADD.carry-in-and-out
+  spec     PF46 4.2 row 4
+  rom      84                           # ADD R4
+  before   pc=0x100 acc=0xF r4=0xF cy=1
+  after    pc=0x101 acc=0xF cy=1        # 15 + 15 + 1 = 31 = 1_1111
+  consumed 1
+  clocks   1
+
+vector ADD.zero
+  spec     PF46 4.2 row 4
+  rom      85                           # ADD R5
+  before   pc=0x100
+  after    pc=0x101                     # 0 + 0 + 0 = 0, CY stays 0
+  consumed 1
+  clocks   1
+
+vector ADD.all-ones-no-carry
+  spec     PF46 4.2 row 4
+  rom      86                           # ADD R6
+  before   pc=0x100 acc=0xF r6=0
+  after    pc=0x101                     # 15 + 0 + 0 = 15, no carry: ACC stays 15 (after lists only changes), CY=0
+  consumed 1
+  clocks   1
+
+vector ADD.carry-in-wraps-to-zero
+  spec     PF46 4.2 row 4
+  rom      87                           # ADD R7
+  before   pc=0x100 r7=0xF cy=1
+  after    pc=0x101 acc=0 cy=1          # 0 + 15 + 1 = 16 = 1_0000
+  consumed 1
+  clocks   1
+
+vector ADD.r0
+  spec     PF46 4.2 row 4 (register field 0000)
+  rom      80                           # ADD R0
+  before   pc=0x100 acc=1 r0=1
+  after    pc=0x101 acc=2
+  consumed 1
+  clocks   1
+
+vector ADD.r15
+  spec     PF46 4.2 row 4 (register field 1111)
+  rom      8F                           # ADD R15
+  before   pc=0x100 acc=8 r15=8
+  after    pc=0x101 acc=0 cy=1          # 8 + 8 = 16
+  consumed 1
+  clocks   1
+
+vector ADD.old-carry-not-ored-in
+  spec     PF46 4.2 row 4: CY <- carry out of THIS addition, not (old CY OR carry out)
+  rom      88                           # ADD R8
+  before   pc=0x100 acc=1 r8=1 cy=1
+  after    pc=0x101 acc=3 cy=0          # 1 + 1 + 1 = 3, carry out 0
+  consumed 1
+  clocks   1
+
+vector ADD.same-register-as-accumulator-value
+  spec     PF46 4.2 row 4: Rn is not changed
+  rom      89                           # ADD R9
+  before   pc=0x100 acc=9 r9=9
+  after    pc=0x101 acc=2 cy=1          # 9 + 9 = 18 = 1_0010; r9 stays 9
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- SUB  (PF46 4.2 row 5)
+# SUB Rn : {CY,ACC} <- ACC + ~Rn + ~CY ; CY=1 afterwards means "no borrow"  (1001 RRRR)
+
+vector SUB.no-borrow
+  spec     PF46 6.2 worked example: ACC=5 Rn=3 CY=0 -> ACC=2, CY=1
+  rom      93                           # SUB R3
+  before   pc=0x100 acc=5 r3=3
+  after    pc=0x101 acc=2 cy=1          # 0101 + 1100 + 1 = 1_0010
+  consumed 1
+  clocks   1
+
+vector SUB.borrow
+  spec     PF46 6.2 worked example: ACC=3 Rn=5 CY=0 -> ACC=14, CY=0
+  rom      95                           # SUB R5
+  before   pc=0x100 acc=3 r5=5
+  after    pc=0x101 acc=14 cy=0         # 0011 + 1010 + 1 = 0_1110
+  consumed 1
+  clocks   1
+
+vector SUB.equal-operands
+  spec     PF46 4.2 row 5: 7-7 = 0 with no borrow
+  rom      91                           # SUB R1
+  before   pc=0x100 acc=7 r1=7
+  after    pc=0x101 acc=0 cy=1          # 0111 + 1000 + 1 = 1_0000
+  consumed 1
+  clocks   1
+
+vector SUB.carry-set-means-borrow-in
+  spec     PF46 4.2 row 5: ~CY = 0 when CY = 1, so CY=1 subtracts one extra
+  rom      93                           # SUB R3
+  before   pc=0x100 acc=5 r3=3 cy=1
+  after    pc=0x101 acc=1 cy=1          # 0101 + 1100 + 0 = 1_0001 : 5-3-1 = 1, no borrow
+  consumed 1
+  clocks   1
+
+vector SUB.carry-set-borrow
+  spec     PF46 4.2 row 5
+  rom      93                           # SUB R3
+  before   pc=0x100 acc=3 r3=3 cy=1
+  after    pc=0x101 acc=0xF cy=0        # 0011 + 1100 + 0 = 0_1111 : 3-3-1 = -1 -> 15, borrow
+  consumed 1
+  clocks   1
+
+vector SUB.zero-minus-zero
+  spec     PF46 4.2 row 5
+  rom      90                           # SUB R0
+  before   pc=0x100
+  after    pc=0x101 cy=1                # 0000 + 1111 + 1 = 1_0000
+  consumed 1
+  clocks   1
+
+vector SUB.zero-minus-one
+  spec     PF46 4.2 row 5
+  rom      92                           # SUB R2
+  before   pc=0x100 r2=1
+  after    pc=0x101 acc=0xF cy=0        # 0000 + 1110 + 1 = 0_1111 : 0-1 = -1 -> 15, borrow
+  consumed 1
+  clocks   1
+
+vector SUB.all-ones-minus-all-ones
+  spec     PF46 4.2 row 5
+  rom      9F                           # SUB R15
+  before   pc=0x100 acc=0xF r15=0xF
+  after    pc=0x101 acc=0 cy=1          # 1111 + 0000 + 1 = 1_0000
+  consumed 1
+  clocks   1
+
+vector SUB.zero-minus-all-ones-with-carry
+  spec     PF46 4.2 row 5
+  rom      94                           # SUB R4
+  before   pc=0x100 r4=0xF cy=1
+  after    pc=0x101 acc=0 cy=0          # 0000 + 0000 + 0 = 0_0000 : 0-15-1 = -16 -> 0, borrow
+  consumed 1
+  clocks   1
+
+vector SUB.all-ones-minus-zero-with-carry
+  spec     PF46 4.2 row 5
+  rom      96                           # SUB R6
+  before   pc=0x100 acc=0xF r6=0 cy=1
+  after    pc=0x101 acc=0xE cy=1        # 1111 + 1111 + 0 = 1_1110 : 15-0-1 = 14, no borrow
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- IAC  (PF46 4.2 row 6)
+# IAC : ACC <- ACC + 1 ; CY <- (ACC was 15)           (1111 0010)
+
+vector IAC.basic
+  spec     PF46 4.2 row 6
+  rom      F2
+  before   pc=0x100 acc=5
+  after    pc=0x101 acc=6               # CY <- (5 was 15) = 0
+  consumed 1
+  clocks   1
+
+vector IAC.wrap
+  spec     PF46 4.2 row 6: 15 + 1 wraps to 0 and sets CY
+  rom      F2
+  before   pc=0x100 acc=0xF
+  after    pc=0x101 acc=0 cy=1
+  consumed 1
+  clocks   1
+
+vector IAC.old-carry-is-not-an-addend
+  spec     PF46 4.2 row 6: the sum is ACC + 1, CY is only an output; CY <- (ACC was 15) = 0
+  rom      F2
+  before   pc=0x100 acc=5 cy=1
+  after    pc=0x101 acc=6 cy=0
+  consumed 1
+  clocks   1
+
+vector IAC.zero
+  spec     PF46 4.2 row 6
+  rom      F2
+  before   pc=0x100
+  after    pc=0x101 acc=1
+  consumed 1
+  clocks   1
+
+vector IAC.wrap-with-old-carry
+  spec     PF46 4.2 row 6: CY <- (ACC was 15) = 1 whatever CY was
+  rom      F2
+  before   pc=0x100 acc=0xF cy=1
+  after    pc=0x101 acc=0 cy=1
+  consumed 1
+  clocks   1
+
+vector IAC.nine
+  spec     PF46 4.2 row 6: ACC <- ACC + 1, CY <- (ACC was 15) = 0 for ACC = 9
+  rom      F2
+  before   pc=0x100 acc=9
+  after    pc=0x101 acc=0xA
+  consumed 1
+  clocks   1

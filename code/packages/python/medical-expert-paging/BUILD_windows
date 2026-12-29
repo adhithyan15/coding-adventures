@@ -1,0 +1,6 @@
+REM # build-tool: deps=python/medical-artifact-transport
+uv venv --quiet --clear
+uv pip install --no-deps -e ..\medical-artifact-transport --quiet
+uv pip install --no-deps -e . --quiet
+.venv\Scripts\python.exe -c "import medical_expert_paging"
+set PYTHONPATH=src;..\medical-artifact-transport\src&& .venv\Scripts\python.exe -S -m unittest discover -s tests -v

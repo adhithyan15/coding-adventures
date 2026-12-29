@@ -1,0 +1,1 @@
+- Step traces now report the line that supplied the instruction, even when control flow changes CI.

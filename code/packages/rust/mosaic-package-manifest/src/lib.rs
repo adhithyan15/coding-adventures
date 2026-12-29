@@ -80,6 +80,7 @@
 //! | `InvalidLayoutRule`     | an `[[app.layouts]]` rule could not work (UI48 §7.2) |
 //! | `InvalidStylePath`      | `[styles].token_palette` is not a safe relative JSON path |
 //! | `InvalidStyleVersion`   | `[styles].version` is anything other than `1` or `2` |
+//! | `InvalidContracts`      | `[contracts]` lacks a key, has a wrong `warrant`, or a bad `missing` (UI95 §7.1) |
 //! | `DuplicateHostEffectHandler` | two `[host_effects].handlers` for one backend |
 //! | `HostEffectFileWithoutHandler` | a `[host_effects].files` backend declares no handler |
 //! | `InvalidHostEffectTarget` | a `[host_effects].files` target is not a plain relative path |
@@ -137,6 +138,21 @@ pub struct MosaicPackage {
     pub host_assets: HostAssetsSection,
     pub host_effects: HostEffectsSection,
     pub kernel: KernelSection,
+    /// `[contracts]` (UI95 section 7.1), absent until a package adopts it.
+    pub contracts: Option<ContractsSection>,
+}
+
+/// `[contracts]`: which exports still have no Warrant contract (UI95 §7.1).
+///
+/// ```toml
+/// [contracts]
+/// warrant = "1"          # the UI95 checklist and prelude version
+/// missing = ["Tabs"]     # shrink-only
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContractsSection {
+    pub warrant: String,
+    pub missing: Vec<String>,
 }
 
 /// Optional package-owned style resources.
@@ -334,6 +350,8 @@ pub struct KernelSection {
 /// in the crate-level docs for the full mapping.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManifestError {
+    /// `[contracts]` is malformed (UI95 §7.1). The payload says how.
+    InvalidContracts(&'static str),
     /// The TOML did not even parse.  Payload is `toml::de::Error::to_string()`.
     TomlSyntax(String),
     /// Tables and arrays nested past `limit`, counting brackets, braces and
@@ -586,6 +604,7 @@ struct Unbounded<'a>(&'a ManifestError);
 impl std::fmt::Display for Unbounded<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.0 {
+            ManifestError::InvalidContracts(why) => write!(f, "invalid `[contracts]`: {why}"),
             ManifestError::TooDeeplyNested { limit } => write!(
                 f,
                 "tables and arrays are nested more than {limit} deep, counting \
@@ -766,6 +785,7 @@ struct RawManifest {
     host_assets: Option<RawHostAssets>,
     host_effects: Option<RawHostEffects>,
     kernel: Option<RawKernel>,
+    contracts: Option<toml::Table>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1129,6 +1149,36 @@ pub fn parse(toml_source: &str) -> Result<MosaicPackage, ManifestError> {
         host_assets,
         host_effects,
         kernel,
+        contracts: raw.contracts.map(validate_contracts).transpose()?,
+    })
+}
+
+/// Both keys are required. The closed schema has already refused any other,
+/// so a misspelt `missing` cannot read as an empty one.
+fn validate_contracts(table: toml::Table) -> Result<ContractsSection, ManifestError> {
+    let invalid = ManifestError::InvalidContracts;
+    let warrant = table.get("warrant").and_then(toml::Value::as_str);
+    if warrant != Some("1") {
+        return Err(invalid("`warrant` must be \"1\""));
+    }
+    let entries = table
+        .get("missing")
+        .and_then(toml::Value::as_array)
+        .ok_or(invalid("`missing` must be an array of export names"))?;
+    let mut missing = Vec::with_capacity(entries.len());
+    let mut seen = HashSet::new();
+    for entry in entries {
+        let name = entry
+            .as_str()
+            .ok_or(invalid("`missing` must be an array of export names"))?;
+        if !seen.insert(name) {
+            return Err(invalid("`missing` lists a name twice"));
+        }
+        missing.push(name.to_string());
+    }
+    Ok(ContractsSection {
+        warrant: "1".to_string(),
+        missing,
     })
 }
 
