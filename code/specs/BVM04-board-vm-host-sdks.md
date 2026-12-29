@@ -50,7 +50,7 @@ Each SDK should be split internally into five layers.
 | Codec | Encode/decode BVM01 frames and payloads |
 | Client | Request/response, timeouts, retries, board descriptor cache |
 | Compiler | Turn high-level operations into BVM02 bytecode |
-| Facade | Language-native `board.gpio(13).output()` style API |
+| Facade | Language-native `board.pin(13).output()` style API |
 
 Only the facade should feel different across languages. The codec and compiler
 must be validated by shared golden vectors.
@@ -62,14 +62,14 @@ same.
 
 ```typescript
 const board = await BoardVm.connect({ path: "/dev/tty.usbmodem101" });
-const led = await board.gpio(13).output();
+const led = await board.pin(13).output();
 
 await led.high();
 await board.sleepMs(250);
 await led.low();
 
 await board.eject("blink", async program => {
-  const led = await program.gpio(13).output();
+  const led = await program.pin(13).output();
   while (true) {
     await led.high();
     await program.sleepMs(250);
@@ -83,7 +83,7 @@ Equivalent Python:
 
 ```python
 board = await BoardVm.connect(path="/dev/tty.usbmodem101")
-led = await board.gpio(13).output()
+led = await board.pin(13).output()
 
 await led.high()
 await board.sleep_ms(250)
@@ -94,7 +94,7 @@ Equivalent Ruby:
 
 ```ruby
 board = BoardVm.connect(path: "/dev/tty.usbmodem101")
-led = board.gpio(13).output
+led = board.pin(13).output
 
 led.high
 board.sleep_ms(250)
@@ -143,9 +143,8 @@ board.pin("A0").analog()
 board.pin(9).pwm()
 ```
 
-A device accepts only handles, never the board. `board.gpio(13).output()`
-in the reference shape above is the older spelling of
-`board.pin(13).output()`; BVM26's is the one its five languages implement.
+A device accepts only handles, never the board. The reference shape above
+uses the same spelling.
 
 **Errors.** BVM26 has one taxonomy across the five languages: every error
 carries a `kind`, an `effect` (`not_sent` or `unknown`: whether the board
@@ -559,7 +558,7 @@ The high-level hardware facade:
 
 ```rust
 pub trait BoardFacade {
-    fn gpio(&mut self, pin: u16) -> GpioBuilder;
+    fn pin(&mut self, pin: u16) -> PinBuilder;
     fn sleep_ms(&mut self, ms: u16) -> Result<(), ClientError>;
     fn compile_program<F>(&mut self, build: F) -> Result<BytecodeModule, CompileError>;
 }
