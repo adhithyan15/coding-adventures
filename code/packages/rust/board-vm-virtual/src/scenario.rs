@@ -8,9 +8,16 @@
 //! i2c 0 0x76 bme280   seed=7 temperature_centi_c=2900..3100
 //! i2c 0 0x6a lsm6dsox seed=11 accel_z_mg=1000
 //! i2c 0 0x18 script   reg.0x07=0400 reg.0x05=c191
-//! gpio 2 button press_at_ms=100,900 bounce_us=500
 //! adc A0 ramp 0..65535 step=256
 //! fault i2c 0 0x76 nack register=0xF7 at=5 count=1
+//! ```
+//!
+//! The Uno R4 WiFi firmware has no GPIO input, so a button goes on an
+//! unqualified profile ([`Profile`]):
+//!
+//! ```text
+//! board esp32
+//! gpio 4 button press_at_ms=100,900 bounce_us=500
 //! ```
 //!
 //! | Statement | Keys (all optional unless shown) |

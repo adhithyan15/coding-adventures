@@ -43,6 +43,12 @@ pub const MAX_BUDGET_CEILING: u32 = 100_000_000;
 pub const MAX_EVENTS_CEILING: usize = 1_000_000;
 
 /// Which board to be.
+///
+/// `uno-r4-wifi` mirrors a firmware. `esp32`, `pico` and `pico-w` are
+/// **unqualified** profiles: a HAL adapter over fakes, offering GPIO and time
+/// only, and they may be kinder than a future port. Nothing run on them is
+/// evidence about a board; conformance claims (I1, tutorials) rest on
+/// `uno-r4-wifi`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Profile {
     UnoR4Wifi,
@@ -449,6 +455,16 @@ mod tests {
 
     /// The list cannot be read over the wire (it does not fit the reply), so
     /// it is pinned here.
+    /// A pin open before a restart is not open after it.
+    #[test]
+    fn a_restart_forgets_which_pins_were_open() {
+        let mut board =
+            VirtualBoard::new(Profile::Esp32, SharedClock::default(), Options::default());
+        board.backend().world.modes[4] = Some(board_vm_runtime::GpioMode::Output);
+        board.restart();
+        assert!(board.backend().world.modes.iter().all(Option::is_none));
+    }
+
     #[test]
     fn the_uno_offers_only_what_is_faked() {
         let names: Vec<&str> = uno_capabilities().iter().map(|c| c.name).collect();

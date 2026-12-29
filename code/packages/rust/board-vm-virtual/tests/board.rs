@@ -300,13 +300,11 @@ fn a_reset_loses_the_reply_and_the_program() {
     assert_eq!(refused(uno.run(100, RunMode::Release)), 0x0200);
 }
 
-/// `Wire` has no timeout: the board never answers again, and what it was
-/// driving stays driven until it is restarted.
+/// The firmware's ADC poll is bounded: a stuck pin fails the read and the
+/// board goes on.
 #[test]
-fn a_stuck_pin_hangs_the_board() {
+fn a_stuck_adc_pin_is_an_ordinary_failure() {
     let mut uno = client(Profile::UnoR4Wifi);
-    uno.play(&module(PinProgram::GpioDrive(true), 13), true)
-        .unwrap();
     let stuck = FaultPlan::new().with(FaultRule::forever(
         Selector::Any,
         0,
@@ -315,16 +313,40 @@ fn a_stuck_pin_hangs_the_board() {
         },
     ));
     uno.board.bus().set_pin_faults(14, stuck).unwrap();
-    // An upload releases everything, so light the pin after it: the module
-    // below is run over the kept output.
-    uno.upload(&module(PinProgram::AdcRead, 14)).unwrap();
-    assert!(uno.run_with(0, 100).is_none());
-    assert!(uno.board.is_hung());
-    assert_eq!(uno.hello(), None);
-    assert_eq!(uno.board.poll(1).unwrap().report.unwrap(), None);
-    uno.board.restart();
+    assert_eq!(
+        refused(uno.play(&module(PinProgram::AdcRead, 14), false)),
+        0x0200
+    );
     assert!(!uno.board.is_hung());
     assert!(uno.hello().is_some());
+}
+
+/// The budgets one call admits are summed: once they reach the limit, the
+/// rest of the frames wait for the next call.
+#[test]
+fn the_budgets_of_one_call_are_summed() {
+    let options = Options {
+        max_budget: 100,
+        ..Options::default()
+    };
+    let mut uno = client_with(Profile::UnoR4Wifi, options);
+    uno.upload(&blink(13, 1)).unwrap();
+    let mut host = board_vm_host::HostSession::new();
+    let mut runs = Vec::new();
+    for _ in 0..3 {
+        let (mut payload, mut frame) = ([0; 512], [0; 512]);
+        let len = host
+            .run_frame(PROGRAM, 0, 60, 0, &mut payload, &mut frame)
+            .unwrap()
+            .len;
+        runs.extend(wire(&frame[..len]));
+    }
+    let first = uno.board.exchange(&runs).unwrap();
+    assert_eq!(first.reply.iter().filter(|&&b| b == 0).count(), 2);
+    assert_eq!(first.pending, runs.len() / 3);
+    let second = uno.board.exchange(&[]).unwrap();
+    assert_eq!(second.reply.iter().filter(|&&b| b == 0).count(), 1);
+    assert_eq!(second.pending, 0);
 }
 
 #[test]

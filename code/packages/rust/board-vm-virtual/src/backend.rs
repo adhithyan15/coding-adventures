@@ -10,7 +10,7 @@
 //!
 //! | What happened | From then on |
 //! | --- | --- |
-//! | a bus or pin never answered (`NoResponse`) | the board is **hung** inside the driver: nothing it does reaches the hardware, releases included, and it sends no reply |
+//! | an I²C transaction never finished (`NoResponse`, with no `wifi_firmware::I2C_BOUND_MS`) | the board is **hung** inside the driver: nothing it does reaches the hardware, releases included, and it sends no reply |
 //! | the board restarted during a call | the rest of that call touches nothing; the board layer builds a fresh device |
 //!
 //! Every operation asks [`Backend::alive`] first, so both rules hold even
@@ -97,16 +97,31 @@ impl Backend {
         }
     }
 
-    /// The result of a bus or pin operation as the program sees it. Silence
-    /// hangs the board; any other failure is what a failed `Wire` call is.
-    fn answered<T>(&mut self, result: Result<T, BusError>) -> Result<T, HalError> {
-        result.or_else(|error| {
-            if error == BusError::NoResponse {
-                self.world.hung = true;
-            }
+    /// A pin operation as the program sees it. Registers answer, and the
+    /// bridge's ADC poll is bounded, so a pin that does not is an ordinary
+    /// failure.
+    fn pin_answered<T>(&mut self, result: Result<T, BusError>) -> Result<T, HalError> {
+        result.or_else(|_| {
             wifi_firmware::wire_result(false)?;
             Err(HalError::UnsupportedMode)
         })
+    }
+
+    /// An I²C transaction as the program sees it.
+    fn wire_answered<T>(&mut self, result: Result<T, BusError>) -> Result<T, HalError> {
+        if matches!(result, Err(BusError::NoResponse)) {
+            self.stuck(wifi_firmware::I2C_BOUND_MS);
+        }
+        self.pin_answered(result)
+    }
+
+    /// A transaction that will never finish: the firmware waits `bound_ms`
+    /// and reports a failure, or with no bound never returns.
+    fn stuck(&mut self, bound_ms: Option<u32>) {
+        match bound_ms {
+            Some(ms) => self.world.clock.elapse_us(u64::from(ms) * 1000),
+            None => self.world.hung = true,
+        }
     }
 
     fn open_pin(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
@@ -129,7 +144,7 @@ impl Backend {
         let high = level == Level::High;
         let to = if high { BusLevel::High } else { BusLevel::Low };
         let result = self.world.bus.gpio_write(pin.into(), to);
-        self.answered(result)?;
+        self.pin_answered(result)?;
         self.record(Event::GpioWrite {
             pin: pin.into(),
             high,
@@ -145,7 +160,7 @@ impl Backend {
             _ => Pull::None,
         };
         let result = self.world.bus.gpio_read(pin.into(), pull);
-        let level = self.answered(result)?;
+        let level = self.pin_answered(result)?;
         Ok(match level {
             BusLevel::High => Level::High,
             BusLevel::Low => Level::Low,
@@ -165,7 +180,7 @@ impl Backend {
         self.alive()?;
         if self.world.bus.drive(pin.into()) != PinDrive::Undriven {
             let result = self.world.bus.release(pin.into(), ReleaseReason::Close);
-            self.answered(result)?;
+            self.pin_answered(result)?;
         }
         Ok(())
     }
@@ -217,7 +232,7 @@ impl Backend {
             (true, false) => self.world.bus.i2c_read(bus, address, into),
             (false, false) => self.world.bus.i2c_write_read(bus, address, write, into),
         };
-        self.answered(result)?;
+        self.wire_answered(result)?;
         ByteBuffer::from_slice(into).map_err(|_| HalError::UnsupportedMode)
     }
 }
@@ -304,13 +319,13 @@ impl UnoR4Backend for Backend {
     fn write_pwm(&mut self, pin: u8, duty: u16) -> Result<(), HalError> {
         self.alive()?;
         let result = self.world.bus.pwm_write(pin.into(), duty);
-        self.answered(result)
+        self.pin_answered(result)
     }
 
     fn read_adc(&mut self, pin: u8) -> Result<u16, HalError> {
         self.alive()?;
         let result = self.world.bus.adc_sample(pin.into());
-        let sample = self.answered(result)?;
+        let sample = self.pin_answered(result)?;
         // The firmware's bridge releases the pin after each conversion.
         self.let_go(pin)?;
         Ok(sample)
@@ -450,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stuck_pin_stops_everything_after_it() {
+    fn a_stuck_pin_is_a_failed_read_not_a_hang() {
         let mut uno = backend();
         let stuck = FaultPlan::new().with(FaultRule::forever(
             Selector::Any,
@@ -462,7 +477,17 @@ mod tests {
         uno.bus()
             .connect(14, Input::Level(BusLevel::High), stuck)
             .unwrap();
-        assert!(uno.read_adc(14).is_err());
+        assert_eq!(uno.read_adc(14), Err(HalError::UnsupportedMode));
+        assert_eq!(uno.alive(), Ok(()));
+    }
+
+    #[test]
+    fn a_stuck_bus_waits_out_the_bound_or_hangs() {
+        let mut uno = backend();
+        uno.stuck(Some(25));
+        assert_eq!(uno.alive(), Ok(()));
+        assert_eq!(uno.world.clock.now_us(), 25_000);
+        uno.stuck(None);
         assert_eq!(uno.alive(), Err(HalError::BoardFault));
         assert_eq!(
             UnoR4Backend::write_gpio(&mut uno, 13, Level::High),

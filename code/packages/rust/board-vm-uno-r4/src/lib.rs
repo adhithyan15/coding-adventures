@@ -1016,6 +1016,17 @@ pub mod wifi_firmware {
     pub const SERVER_RAW_BYTES: usize = 512;
     pub const SERVER_PAYLOAD_BYTES: usize = 256;
 
+    /// How long an I²C transaction can wait before the firmware gives up
+    /// on a stuck bus. `None`: `Wire` has no timeout and the board hangs. BT's
+    /// bound goes here, and the virtual board then answers within it instead
+    /// of hanging.
+    pub const I2C_BOUND_MS: Option<u32> = None;
+
+    // What is **not** here: which pins do PWM and ADC, and the scaling of an
+    // ADC sample to 16 bits, are decided in the board's C bridge
+    // (`uno_r4_wifi_pwm_bridge.cpp`). The virtual board takes the pins from
+    // the HAL's tables, so it may be kinder; unconfirmed until H1.
+
     /// Today only D13, the LED, can be opened as GPIO, and only as an output.
     pub fn gpio_configure(pin: u8, mode: GpioMode) -> Result<(), HalError> {
         if pin == UNO_R4_ONBOARD_LED_PIN && mode == GpioMode::Output {

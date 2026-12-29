@@ -1482,13 +1482,21 @@ by BVM22's table and not by today's accident.
   as an output, read back as low without being sampled, and only the header
   I²C bus (bus 1 is Qwiic and refused). Those checks are
   `board_vm_uno_r4::wifi_firmware`, which the firmware and the virtual board
-  both call, so **§2's and D1's examples on bus 1, and any GPIO input, need
-  bus 0 or another profile on `uno-r4-wifi`**.
+  both call, so **on `uno-r4-wifi`, §2's and D1's examples need bus 0, and
+  there is no GPIO input**.
 - The Uno R4 WiFi's `CAPS_QUERY` report does not fit the firmware's 256-byte
   payload buffer, so it is answered with a board fault, here as there.
-- **The `esp32`, `pico` and `pico-w` profiles are bounded by the HAL pin
-  tables only**, because no real ESP32 or Pico backend exists to mirror
-  (#24249).
+- **`uno-r4-wifi` mirrors a firmware. `esp32`, `pico` and `pico-w` are
+  unqualified profiles:** a HAL adapter over fakes, offering GPIO and time
+  only, and they may be kinder than a future port. Nothing run on them is
+  evidence about a board; conformance claims (I1, tutorials) rest on
+  `uno-r4-wifi`. No real ESP32 or Pico backend exists to mirror (#24249).
+- **Unconfirmed until H1**, like the latch: PWM and ADC pin admission and the
+  scaling of an ADC sample to 16 bits are decided in the board's C bridge, so
+  the virtual board may be kinder.
+- A `RUN` over the host's instruction budget gets no reply. That silence is
+  the simulator's limit, not the board's.
+- D1's transcripts on bus 1 are re-recorded on bus 0 when I1 runs on the Uno.
 - The server's buffer sizes are `board_vm_uno_r4::wifi_firmware::SERVER_*`,
   which the firmware and the virtual board both use.
 - **F2d:** Elixir's `Sim.new` defaults to `esp32` until BVM22 3.4 (which
@@ -1496,8 +1504,11 @@ by BVM22's table and not by today's accident.
   `uno-r4-wifi`.
 - A peripheral with no fake (DAC, SPI, UART, LED matrix, storage) is not
   offered.
-- A stuck bus or pin hangs the board until it is restarted: no reply, no
-  releases, outputs as they were. A restart does not free the bus.
+- A stuck I²C bus hangs the board until it is restarted: no reply, no
+  releases, outputs as they were. A restart does not free the bus. BT's bound
+  goes in `wifi_firmware::I2C_BOUND_MS`, and the virtual board then fails the
+  call within it instead. A stuck **pin** is an ordinary failure: the
+  firmware's ADC poll is bounded.
 - A restart during a request loses its reply.
 
 ### One timebase
@@ -1515,12 +1526,19 @@ are refused; the same scenario and seed give the same bytes.
 
 ```text
 board uno-r4-wifi
-i2c 1 0x76 bme280   seed=7 temperature_centi_c=2900..3100
-i2c 1 0x6a lsm6dsox seed=11
-i2c 1 0x18 script   reg.0x07=0400 reg.0x05=c191
-gpio 2 button press_at_ms=100,900 bounce_us=500
+i2c 0 0x76 bme280   seed=7 temperature_centi_c=2900..3100
+i2c 0 0x6a lsm6dsox seed=11
+i2c 0 0x18 script   reg.0x07=0400 reg.0x05=c191
 adc A0 ramp 0..65535 step=256
-fault i2c 1 0x76 nack register=0xF7 at=5 count=1
+fault i2c 0 0x76 nack register=0xF7 at=5 count=1
+```
+
+A button needs a GPIO input, which the Uno R4 WiFi firmware does not offer
+yet (#24247). On an unqualified profile:
+
+```text
+board esp32          # unqualified: not evidence about a board
+gpio 4 button press_at_ms=100,900 bounce_us=500
 ```
 
 ### Faults from both sides

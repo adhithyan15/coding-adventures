@@ -42,7 +42,7 @@ sources, set fault plans, and look at what a pin is doing.
 | `uno-r4-wifi` does GPIO on D13 only, reads it as low, and refuses the Qwiic bus | `board_vm_uno_r4::wifi_firmware`, which the firmware calls |
 | `uno-r4-wifi` answers `CAPS_QUERY` with a board fault | its capability list does not fit the reply buffer |
 | a failed I2C call is `invalid program` (`unsupported_mode`) | the firmware's `Wire` mapping |
-| a stuck bus: no reply ever again, outputs left as they are | `Wire` has no timeout |
+| a stuck I2C bus: no reply ever again, outputs left as they are | `Wire` has no timeout (`wifi_firmware::I2C_BOUND_MS`) |
 | a restart loses the program and releases every pin | RAM |
 | no DAC, SPI, UART, LED matrix or storage | they have no fake |
 
@@ -54,7 +54,13 @@ client: do not put it behind a server.
 
 ## What it cannot tell you
 
-- The ESP32 and Pico have no hardware backend in this repository, so their
-  profiles check only the HAL adapters' pin tables.
+- `uno-r4-wifi` mirrors a firmware. `esp32`, `pico` and `pico-w` are
+  unqualified profiles: a HAL adapter over fakes, offering GPIO and time only,
+  and they may be kinder than a future port. Nothing run on them is evidence
+  about a board; conformance claims rest on `uno-r4-wifi`.
+- Which pins do PWM and ADC on the Uno R4, and the scaling of an ADC sample,
+  are decided in the board's C bridge: unconfirmed here until H1.
+- A `RUN` over `max_budget` gets no reply. That is this simulator's limit, not
+  a board's.
 - Timing is virtual: instructions take no time, only sleeps and bus
   transfers do.

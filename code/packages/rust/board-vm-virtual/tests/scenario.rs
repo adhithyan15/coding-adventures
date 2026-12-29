@@ -19,7 +19,6 @@ board uno-r4-wifi
 i2c 0 0x76 bme280   seed=7 temperature_centi_c=2900..3100
 i2c 0 0x6a lsm6dsox seed=11 accel_x_mg=-5..5 gyro_z_mdps=100
 i2c 0 0x18 script   reg.0x07=0400 reg.0x05=c191
-gpio 2 button press_at_ms=100,900 bounce_us=500
 adc A0 ramp 0..65535 step=256
 adc 15 noise 100..200 seed=3
 adc A2 constant 0x1234
