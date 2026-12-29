@@ -101,7 +101,11 @@ fn a_foreground_run_of_an_endless_loop_returns_at_the_instruction_budget() {
 
 /// The host cannot "continue": every foreground RUN starts again at
 /// instruction 0 with a fresh cursor.  Two runs of 30 count 30 each, not 60.
-/// The handles a stopped run opened stay open until something resets the VM.
+///
+/// A foreground run that ends at its budget keeps nothing: BVM22 step 1 made it
+/// release everything, so the report has no open handle, the chip's pin has
+/// been returned to the safe state, and a further run (with or without the
+/// reset flag) opens the pin afresh instead of piling a second handle on it.
 #[test]
 fn a_budget_exceeded_foreground_run_cannot_be_resumed() {
     let world = Shared::default();
@@ -113,11 +117,15 @@ fn a_budget_exceeded_foreground_run_cannot_be_resumed() {
     assert_eq!(first.instructions_executed, second.instructions_executed);
     assert_eq!(world.borrow().pin_writes, writes * 2);
 
-    // Without the reset the program still starts over, opening its pin again
-    // on top of the handle the previous run left open.
+    // Without the reset the program still starts over; there is no handle
+    // from the previous run for it to meet.
     let again = client.run(1, 0, 30, 0).unwrap();
     assert_eq!(again.instructions_executed, first.instructions_executed);
-    assert_eq!((first.open_handles, again.open_handles), (1, 2));
+    assert_eq!(
+        (first.open_handles, second.open_handles, again.open_handles),
+        (0, 0, 0)
+    );
+    assert_eq!(world.borrow().pin_releases, 3, "one release per run");
 }
 
 /// (b) `time_budget_ms` is carried on the wire and read by nobody: a 1 ms

@@ -43,6 +43,8 @@ pub struct World {
     /// Bytes the board has taken off the wire.
     pub bytes_read: usize,
     pub pin_writes: u32,
+    /// GPIO pins returned to the safe state.
+    pub pin_releases: u32,
     /// `time.sleep_ms` calls, and the clock they advance.
     pub sleeps: u32,
     pub now_ms: u32,
@@ -61,9 +63,17 @@ pub type Shared = Rc<RefCell<World>>;
 /// The chip.  One type serves all three backend traits.
 pub struct Chip(pub Shared);
 
+/// `$extra` holds the methods only one of the backend traits requires.
 macro_rules! backend {
-    ($backend:path) => {
+    ($backend:path $(, $($extra:item)*)?) => {
         impl $backend for Chip {
+            $($($extra)*)?
+            /// The fake pins hold nothing, so releasing one always succeeds,
+            /// driven or not (the trait's "harmless" rule).
+            fn release_gpio(&mut self, _: u8) -> Result<(), HalError> {
+                self.0.borrow_mut().pin_releases += 1;
+                Ok(())
+            }
             fn configure_gpio(&mut self, _: u8, _: GpioMode) -> Result<(), HalError> {
                 Ok(())
             }
@@ -94,7 +104,33 @@ macro_rules! backend {
 }
 backend!(board_vm_esp32::Esp32Backend);
 backend!(board_vm_pico::PicoBackend);
-backend!(board_vm_uno_r4::UnoR4Backend);
+// The chip offers no PWM, DAC, matrix or buses (every `supports_*` stays
+// `false`), so there is never anything for these to undrive.
+// Braces, not parentheses: rustfmt would put commas between the methods.
+backend! {
+    board_vm_uno_r4::UnoR4Backend,
+    fn release_pwm(&mut self, _: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn release_dac(&mut self, _: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn close_i2c(&mut self, _: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn close_spi(&mut self, _: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn close_uart(&mut self, _: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn close_can(&mut self, _: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+}
 
 /// The board's end of the cable.
 pub struct Wire(pub Shared);
