@@ -12,10 +12,13 @@ from pathlib import Path
 from coding_adventures_test_bootstrap import PASS, Suite, raises, run_main
 from sun_nfsv2_read_experiment import (
     REPORT_DIR,
+    compare_requested_payloads,
+    decode_read_reply_data,
     encode_counted_opaque,
     encode_read_reply,
     encode_read_request,
     read_range,
+    reassemble_requested_ranges,
     render_report,
     round_up_4,
     write_report,
@@ -73,25 +76,60 @@ def _matrix_matches_independent_literal_costs(_ctx):
         assert chosen["exchange_bytes"] == (span_cost if use_span else exact_cost)
         object_bytes = bytes(index % 251 for index in range(8193))
         for plan in (row["two_exact"], chosen):
-            actual_payloads = [
-                read_range(object_bytes, item["offset"], item["length"])
+            wire_payloads = [
+                decode_read_reply_data(
+                    encode_read_reply(
+                        read_range(object_bytes, item["offset"], item["length"]),
+                        len(object_bytes),
+                    )
+                )
                 for item in plan["read_ranges"]
             ]
-            expected_payloads = [
+            direct_requested_payloads = [
                 object_bytes[item["offset"] : item["offset"] + item["length"]]
-                for item in plan["read_ranges"]
+                for item in plan["requested_ranges"]
             ]
-            assert actual_payloads == expected_payloads
-            assert sum(map(len, actual_payloads)) == plan["returned_bytes"]
-            assert plan["payload_sha256"] == [
-                hashlib.sha256(payload).hexdigest() for payload in expected_payloads
+            reassembled_payloads = reassemble_requested_ranges(
+                wire_payloads, plan["read_ranges"], plan["requested_ranges"]
+            )
+            assert compare_requested_payloads(
+                reassembled_payloads, direct_requested_payloads
+            )
+            assert sum(map(len, wire_payloads)) == plan["returned_bytes"]
+            assert plan["requested_payload_bytes"] == sum(
+                map(len, direct_requested_payloads)
+            )
+            assert plan["requested_payload_sha256"] == [
+                hashlib.sha256(payload).hexdigest()
+                for payload in direct_requested_payloads
             ]
             assert (
-                plan["concatenated_sha256"]
-                == hashlib.sha256(b"".join(expected_payloads)).hexdigest()
+                plan["requested_concatenated_sha256"]
+                == hashlib.sha256(b"".join(direct_requested_payloads)).hexdigest()
+            )
+            assert plan["wire_payload_sha256"] == [
+                hashlib.sha256(payload).hexdigest() for payload in wire_payloads
+            ]
+            assert (
+                plan["wire_concatenated_sha256"]
+                == hashlib.sha256(b"".join(wire_payloads)).hexdigest()
             )
     assert rows["gap-185"]["span_candidate"]["strictly_cheaper"] is False
     assert rows["gap-186"]["span_candidate"]["strictly_cheaper"] is False
+    gap_one = rows["gap-1"]
+    assert (
+        gap_one["selected"]["requested_payload_sha256"]
+        == gap_one["two_exact"]["requested_payload_sha256"]
+    )
+    assert (
+        gap_one["selected"]["requested_concatenated_sha256"]
+        == gap_one["two_exact"]["requested_concatenated_sha256"]
+    )
+    assert (
+        gap_one["selected"]["wire_concatenated_sha256"]
+        != gap_one["selected"]["requested_concatenated_sha256"]
+    )
+    assert gap_one["selected"]["extra_bytes_read"] == 1
     assert rows["cap-8192-fit"]["span_candidate"]["span_bytes"] == 8192
     assert rows["cap-8192-fit"]["span_candidate"]["within_caps"] is True
     assert rows["cap-8192-over"]["span_candidate"]["span_bytes"] == 8193
@@ -166,6 +204,7 @@ def _xdr_padding_and_wire_partition_controls_are_independent(_ctx):
     assert encode_counted_opaque(payload) == bytes.fromhex("0000000300010200")
     assert encode_read_request(0, 3) == expected_request
     assert encode_read_reply(payload, 8193) == expected_reply
+    assert decode_read_reply_data(expected_reply) == payload
     assert len(expected_request) == 84
     assert len(expected_reply) == 104
     assert len(expected_request) + len(expected_reply) == 188
@@ -183,15 +222,30 @@ def _xdr_padding_and_wire_partition_controls_are_independent(_ctx):
                 + "\n"
             ).encode()
         )
-    wrong_resplit = copy.deepcopy(report)
-    _report_rows(wrong_resplit)["gap-0"]["selected"]["plan"] = "two-exact"
-    with raises(ValueError):
-        render_from(
-            (
-                json.dumps(wrong_resplit, ensure_ascii=False, indent=2, sort_keys=True)
-                + "\n"
-            ).encode()
+    row = rows["gap-1"]["selected"]
+    object_bytes = bytes(index % 251 for index in range(8193))
+    wire_payloads = [
+        decode_read_reply_data(
+            encode_read_reply(
+                object_bytes[item["offset"] : item["offset"] + item["length"]],
+                len(object_bytes),
+            )
         )
+        for item in row["read_ranges"]
+    ]
+    expected_requested = [object_bytes[0:3], object_bytes[4:8]]
+    valid_projection = reassemble_requested_ranges(
+        wire_payloads, row["read_ranges"], row["requested_ranges"]
+    )
+    assert compare_requested_payloads(valid_projection, expected_requested)
+    wrong_projection_offsets = [
+        row["requested_ranges"][0],
+        {"offset": 3, "length": 4},
+    ]
+    wrong_projection = reassemble_requested_ranges(
+        wire_payloads, row["read_ranges"], wrong_projection_offsets
+    )
+    assert not compare_requested_payloads(wrong_projection, expected_requested)
     return PASS
 
 
@@ -250,6 +304,15 @@ def _public_writers_store_exact_synthetic_bytes_only(_ctx):
     assert citation["synthetic_evidence"].startswith(
         "Experiment output is generated locally"
     )
+    assert "IETF Trust" not in citation["rights"]
+    sandberg = next(
+        row
+        for row in citation["publication_records"]
+        if row["id"] == "sandberg-nfs-account"
+    )
+    assert sandberg["authors"] == ["Russel Sandberg"]
+    assert sandberg["author_affiliation"] == "Sun Microsystems"
+    assert sandberg["date_status"].startswith("unknown; the cited copy is undated")
     expected_identities = {
         "rfc-1014": (
             38198,

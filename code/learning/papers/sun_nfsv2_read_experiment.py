@@ -97,6 +97,22 @@ def encode_read_reply(data: bytes, object_length: int) -> bytes:
     return fixed + encode_counted_opaque(data)
 
 
+def decode_read_reply_data(reply: bytes) -> bytes:
+    """Extract and validate the counted opaque data from a synthetic reply."""
+    if len(reply) < FIXED_REPLY_BYTES:
+        raise ValueError("synthetic READ reply is shorter than its fixed fields")
+    if struct.unpack_from(">I", reply, 24)[0] != 0:
+        raise ValueError("synthetic READ reply has a nonzero NFS status")
+    length = struct.unpack_from(">I", reply, 96)[0]
+    padded_length = round_up_4(length)
+    if len(reply) != FIXED_REPLY_BYTES + padded_length:
+        raise ValueError("synthetic READ reply has an invalid counted opaque length")
+    data = reply[FIXED_REPLY_BYTES : FIXED_REPLY_BYTES + length]
+    if any(reply[FIXED_REPLY_BYTES + length :]):
+        raise ValueError("synthetic READ reply has nonzero XDR padding")
+    return data
+
+
 def read_range(data: bytes, offset: int, count: int) -> bytes:
     """Return one complete in-bounds slice from the immutable synthetic object."""
     if not isinstance(data, bytes):
@@ -108,6 +124,51 @@ def read_range(data: bytes, offset: int, count: int) -> bytes:
     return data[offset : offset + count]
 
 
+def reassemble_requested_ranges(
+    wire_payloads: list[bytes],
+    wire_ranges: list[dict[str, int]],
+    requested_ranges: list[dict[str, int]],
+) -> list[bytes]:
+    """Project the original reads out of one or more returned wire spans."""
+    if len(wire_payloads) != len(wire_ranges):
+        raise ValueError("wire payload and range counts differ")
+    if any(
+        type(item.get("offset")) is not int
+        or type(item.get("length")) is not int
+        or item["offset"] < 0
+        or item["length"] < 0
+        or len(payload) != item["length"]
+        for payload, item in zip(wire_payloads, wire_ranges)
+    ):
+        raise ValueError("wire payloads must match valid returned ranges")
+    projected: list[bytes] = []
+    for requested in requested_ranges:
+        start = requested["offset"]
+        end = start + requested["length"]
+        covering = [
+            (payload, wire_range)
+            for payload, wire_range in zip(wire_payloads, wire_ranges)
+            if wire_range["offset"] <= start
+            and end <= wire_range["offset"] + wire_range["length"]
+        ]
+        if len(covering) != 1:
+            raise ValueError(
+                "wire responses do not cover one requested range exactly once"
+            )
+        payload, wire_range = covering[0]
+        relative_start = start - wire_range["offset"]
+        projected.append(payload[relative_start : relative_start + requested["length"]])
+    return projected
+
+
+def compare_requested_payloads(actual: list[bytes], expected: list[bytes]) -> bool:
+    """Check the reconstructed requested reads against direct file slices."""
+    return len(actual) == len(expected) and all(
+        type(left) is bytes and type(right) is bytes and left == right
+        for left, right in zip(actual, expected)
+    )
+
+
 def _read_exchange_bytes(length: int) -> int:
     payload = bytes(length)
     return len(encode_read_request(0, length)) + len(
@@ -115,14 +176,39 @@ def _read_exchange_bytes(length: int) -> int:
     )
 
 
-def _range_results(ranges: list[dict[str, int]]) -> tuple[list[str], str]:
-    payloads = [
-        read_range(OBJECT_BYTES, item["offset"], item["length"]) for item in ranges
+def _plan_results(
+    wire_ranges: list[dict[str, int]], requested_ranges: list[dict[str, int]]
+) -> dict[str, Any]:
+    wire_payloads = [
+        decode_read_reply_data(
+            encode_read_reply(
+                read_range(OBJECT_BYTES, item["offset"], item["length"]),
+                len(OBJECT_BYTES),
+            )
+        )
+        for item in wire_ranges
     ]
-    return (
-        [hashlib.sha256(payload).hexdigest() for payload in payloads],
-        hashlib.sha256(b"".join(payloads)).hexdigest(),
+    requested_payloads = reassemble_requested_ranges(
+        wire_payloads, wire_ranges, requested_ranges
     )
+    direct_payloads = [
+        OBJECT_BYTES[item["offset"] : item["offset"] + item["length"]]
+        for item in requested_ranges
+    ]
+    if not compare_requested_payloads(requested_payloads, direct_payloads):
+        raise ValueError("selected wire responses do not reconstruct requested bytes")
+    return {
+        "requested_payload_sha256": [
+            hashlib.sha256(payload).hexdigest() for payload in requested_payloads
+        ],
+        "requested_concatenated_sha256": hashlib.sha256(
+            b"".join(requested_payloads)
+        ).hexdigest(),
+        "wire_payload_sha256": [
+            hashlib.sha256(payload).hexdigest() for payload in wire_payloads
+        ],
+        "wire_concatenated_sha256": hashlib.sha256(b"".join(wire_payloads)).hexdigest(),
+    }
 
 
 def _case_row(
@@ -152,8 +238,8 @@ def _case_row(
     selected_cost = sum(
         _read_exchange_bytes(item["length"]) for item in selected_ranges
     )
-    exact_payload_hashes, exact_result_hash = _range_results(ranges)
-    selected_payload_hashes, selected_result_hash = _range_results(selected_ranges)
+    exact_results = _plan_results(ranges, ranges)
+    selected_results = _plan_results(selected_ranges, ranges)
     return {
         "case_id": case_id,
         "trace_redaction_sentinel": TRACE_REDACTION_SENTINEL,
@@ -164,12 +250,13 @@ def _case_row(
         "server_cap_bytes": server_cap,
         "two_exact": {
             "read_ranges": ranges,
+            "requested_ranges": ranges,
             "calls": 2,
             "returned_bytes": requested_bytes,
+            "requested_payload_bytes": requested_bytes,
             "extra_bytes_read": 0,
             "exchange_bytes": exact_cost,
-            "payload_sha256": exact_payload_hashes,
-            "concatenated_sha256": exact_result_hash,
+            **exact_results,
         },
         "span_candidate": {
             "read_range": {"offset": 0, "length": span_bytes},
@@ -184,12 +271,13 @@ def _case_row(
         "selected": {
             "plan": "one-span" if span_selected else "two-exact",
             "read_ranges": selected_ranges,
+            "requested_ranges": ranges,
             "calls": len(selected_ranges),
             "returned_bytes": returned_bytes,
+            "requested_payload_bytes": requested_bytes,
             "extra_bytes_read": returned_bytes - requested_bytes,
             "exchange_bytes": selected_cost,
-            "payload_sha256": selected_payload_hashes,
-            "concatenated_sha256": selected_result_hash,
+            **selected_results,
         },
     }
 

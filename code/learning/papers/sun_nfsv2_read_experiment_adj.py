@@ -83,18 +83,40 @@ def _oracle_case(
     requested = first + second
     object_bytes = bytes(index % 251 for index in range(8193))
 
-    def result_hashes(read_ranges: list[dict[str, int]]) -> tuple[list[str], str]:
-        payloads = [
+    def results(wire_ranges: list[dict[str, int]]) -> dict[str, Any]:
+        wire_payloads = [
             object_bytes[item["offset"] : item["offset"] + item["length"]]
-            for item in read_ranges
+            for item in wire_ranges
         ]
-        return (
-            [hashlib.sha256(payload).hexdigest() for payload in payloads],
-            hashlib.sha256(b"".join(payloads)).hexdigest(),
-        )
+        requested_payloads = []
+        for requested in exact_ranges:
+            start = requested["offset"]
+            end = start + requested["length"]
+            matches = [
+                payload[start - wire["offset"] : end - wire["offset"]]
+                for payload, wire in zip(wire_payloads, wire_ranges)
+                if wire["offset"] <= start and end <= wire["offset"] + wire["length"]
+            ]
+            if len(matches) != 1:
+                raise AssertionError("oracle wire ranges must cover each request once")
+            requested_payloads.extend(matches)
+        return {
+            "requested_payload_sha256": [
+                hashlib.sha256(payload).hexdigest() for payload in requested_payloads
+            ],
+            "requested_concatenated_sha256": hashlib.sha256(
+                b"".join(requested_payloads)
+            ).hexdigest(),
+            "wire_payload_sha256": [
+                hashlib.sha256(payload).hexdigest() for payload in wire_payloads
+            ],
+            "wire_concatenated_sha256": hashlib.sha256(
+                b"".join(wire_payloads)
+            ).hexdigest(),
+        }
 
-    exact_hashes, exact_digest = result_hashes(exact_ranges)
-    selected_hashes, selected_digest = result_hashes(selected_ranges)
+    exact_results = results(exact_ranges)
+    selected_results = results(selected_ranges)
     return {
         "case_id": case_id,
         "trace_redaction_sentinel": _TRACE_SENTINEL,
@@ -105,12 +127,13 @@ def _oracle_case(
         "server_cap_bytes": server_cap,
         "two_exact": {
             "read_ranges": exact_ranges,
+            "requested_ranges": exact_ranges,
             "calls": 2,
             "returned_bytes": requested,
+            "requested_payload_bytes": requested,
             "extra_bytes_read": 0,
             "exchange_bytes": exact_cost,
-            "payload_sha256": exact_hashes,
-            "concatenated_sha256": exact_digest,
+            **exact_results,
         },
         "span_candidate": {
             "read_range": {"offset": 0, "length": span},
@@ -125,12 +148,13 @@ def _oracle_case(
         "selected": {
             "plan": "one-span" if selected_span else "two-exact",
             "read_ranges": selected_ranges,
+            "requested_ranges": exact_ranges,
             "calls": len(selected_ranges),
             "returned_bytes": selected_bytes,
+            "requested_payload_bytes": requested,
             "extra_bytes_read": selected_bytes - requested,
             "exchange_bytes": selected_cost,
-            "payload_sha256": selected_hashes,
-            "concatenated_sha256": selected_digest,
+            **selected_results,
         },
     }
 
