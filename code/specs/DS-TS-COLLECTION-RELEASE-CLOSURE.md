@@ -24,6 +24,14 @@ and representative runtime operations for each package. Missing and wrong
 HashMap registry artifacts must fail; no ambient public registry access may
 make those controls pass.
 
+After building and packing the six pinned source trees, run
+`node code/scripts/verify_ts_collection_release_closure.mjs` with `--record`
+pointing to the JSON record, `--artifacts` to the tarball directory, `--repo`
+to the checkout containing the pinned refs, `--output` to a fresh directory,
+`--npm-cli` to the installed `npm-cli.js`, and `--tsc` to the installed
+TypeScript compiler script. The verifier writes per-consumer logs and
+`summary.json` under `--output`; that directory must not already exist.
+
 ## Evidence boundary
 
 The gate repeats only artifact and consumer checks. Source package unit,

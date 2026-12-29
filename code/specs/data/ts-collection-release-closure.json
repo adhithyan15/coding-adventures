@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "status": "local-candidate-only",
+  "base_main": "b674d4713b34257f629c733c04d2e6391260998f",
+  "packages": [
+    {
+      "id": "dynamic-array",
+      "name": "@coding-adventures/dynamic-array",
+      "source_ref": "cf0ca160bf839f48feeb43c39f5ea82bb58e667a",
+      "source_tree": "b08b804409845f356980a833c5ae3ff2ad926e3e",
+      "version": "0.1.0",
+      "tarball": "coding-adventures-dynamic-array-0.1.0.tgz",
+      "sha256": "aca00d12441fa64cba51f2fc71f063e940135aca052ac1333798aa95624835c7",
+      "exports": {
+        "import": "./dist/index.js",
+        "types": "./dist/index.d.ts"
+      },
+      "runtime_dependencies": {},
+      "release_after": []
+    },
+    {
+      "id": "linked-list",
+      "name": "@coding-adventures/linked-list",
+      "source_ref": "610d5706f2d064e157f6898a0ca2c8a79f14758b",
+      "source_tree": "ee61e3e8a468b4e8fade6a5b398f518a650d5caf",
+      "version": "0.1.0",
+      "tarball": "coding-adventures-linked-list-0.1.0.tgz",
+      "sha256": "1f95e8b235133aab282367d380aab81f524d6ccb6267edfe5e8244a07f7ebeb2",
+      "exports": {
+        "import": "./dist/index.js",
+        "types": "./dist/index.d.ts"
+      },
+      "runtime_dependencies": {},
+      "release_after": []
+    },
+    {
+      "id": "ring-buffer-deque",
+      "name": "@coding-adventures/ring-buffer-deque",
+      "source_ref": "e6e1ad418ac91ed921a693d4816d23b4506911ea",
+      "source_tree": "fe9fe6f0f8614c670b400d4a5edc058203af6f43",
+      "version": "0.1.0",
+      "tarball": "coding-adventures-ring-buffer-deque-0.1.0.tgz",
+      "sha256": "16826e5a07faf38beceb8266f0efb8c5a77bc4b7a8428710d39b661b958f4856",
+      "exports": {
+        "import": "./dist/index.js",
+        "types": "./dist/index.d.ts"
+      },
+      "runtime_dependencies": {},
+      "release_after": []
+    },
+    {
+      "id": "stack-queue",
+      "name": "@coding-adventures/stack-queue",
+      "source_ref": "9b2a00f18e5b0f1876f832388b92a11c088f1107",
+      "source_tree": "affb482291dd5b5a405306c2f8adb782321209a3",
+      "version": "0.1.0",
+      "tarball": "coding-adventures-stack-queue-0.1.0.tgz",
+      "sha256": "b72fab1d39bd992635bbe9a059ba5e6021479cad09cb2c37fdc461ba2a2b9e45",
+      "exports": {
+        "import": "./dist/index.js",
+        "types": "./dist/index.d.ts"
+      },
+      "runtime_dependencies": {},
+      "release_after": []
+    },
+    {
+      "id": "hash-map",
+      "name": "@coding-adventures/hash-map",
+      "source_ref": "00c4acc32a2289dfc945ecb94926cbbf5aa1788c",
+      "source_tree": "d3fd8e9f2274da6af6640b8d6debd89fed8583d4",
+      "version": "0.3.0",
+      "tarball": "coding-adventures-hash-map-0.3.0.tgz",
+      "sha256": "657e89a37bad6e671dc5bac14786721fe2fa24e2d86fed47389e6a39b8490467",
+      "exports": {
+        "import": "./dist/index.js",
+        "types": "./dist/index.d.ts"
+      },
+      "runtime_dependencies": {},
+      "release_after": []
+    },
+    {
+      "id": "hash-set",
+      "name": "@coding-adventures/hash-set",
+      "source_ref": "50157087d27b025d549bc06dd9d36bf45d0e9226",
+      "source_tree": "71315387a3e5e87215abf37826297bab7ea5005d",
+      "version": "0.1.0",
+      "tarball": "coding-adventures-hash-set-0.1.0.tgz",
+      "sha256": "1e85a66cccdce29e990b32d2611f41e33fb8a3b4818f2a6ab5820b71268f7a83",
+      "exports": {
+        "import": "./dist/index.js",
+        "types": "./dist/index.d.ts"
+      },
+      "runtime_dependencies": {
+        "@coding-adventures/hash-map": "^0.3.0"
+      },
+      "release_after": [
+        "hash-map"
+      ]
+    }
+  ]
+}
