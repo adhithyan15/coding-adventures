@@ -1,0 +1,1 @@
+- Add a package-private recursive property freeze helper for future Java concurrent graph ownership, with independent seeded model and shallow-copy negative controls; the public Graph API remains unchanged

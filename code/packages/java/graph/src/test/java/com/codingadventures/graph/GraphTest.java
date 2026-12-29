@@ -34,6 +34,11 @@ public final class GraphTest {
         test(suite, "finiteEdgePairEnumerationMatchesNestedMapModel", GraphTest::finiteEdgePairEnumerationMatchesNestedMapModel);
         test(suite, "seededEdgePairHistoriesMatchNestedMapModel", GraphTest::seededEdgePairHistoriesMatchNestedMapModel);
         test(suite, "oldDelimiterIdentityNegativeControlIsRejected", GraphTest::oldDelimiterIdentityNegativeControlIsRejected);
+        test(suite, "frozenPropertiesDetachNestedValues", GraphTest::frozenPropertiesDetachNestedValues);
+        test(suite, "frozenPropertiesRejectCyclesAndUnsupportedValues", GraphTest::frozenPropertiesRejectCyclesAndUnsupportedValues);
+        test(suite, "frozenPropertiesEnforceDepthAndExpansionBudget", GraphTest::frozenPropertiesEnforceDepthAndExpansionBudget);
+        test(suite, "frozenPropertiesSeededModelReplay", GraphTest::frozenPropertiesSeededModelReplay);
+        test(suite, "shallowPropertyCopyNegativeControlIsRejected", GraphTest::shallowPropertyCopyNegativeControlIsRejected);
         System.exit(L0Runner.runMain(suite, args));
     }
 
@@ -307,6 +312,135 @@ public final class GraphTest {
     }
 
     private record ExpectedEdge(double weight, String tag) {}
+
+    private static void frozenPropertiesDetachNestedValues() {
+        List<Object> nested = new ArrayList<>(List.of("before"));
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("list", nested);
+        Map<String, Object> ordered = new LinkedHashMap<>();
+        ordered.put("z", nested);
+        ordered.put("a", 1);
+        input.put("map", ordered);
+        Set<Object> orderedSet = new java.util.LinkedHashSet<>();
+        orderedSet.add("z");
+        orderedSet.add("a");
+        input.put("set", orderedSet);
+        input.put(null, null);
+        Map<String, Object> frozen = FrozenPropertyValues.freezeProperties(input);
+        nested.add("after");
+        input.put("new", 1);
+        expect(frozen.size()).toBe(4);
+        expect(frozen.get("list")).toEqual(List.of("before"));
+        expect(((Map<?, ?>) frozen.get("map")).get("z")).toEqual(List.of("before"));
+        expect(List.copyOf(((Map<?, ?>) frozen.get("map")).keySet())).toEqual(List.of("z", "a"));
+        expect(List.copyOf((Set<?>) frozen.get("set"))).toEqual(List.of("z", "a"));
+        expect(frozen.containsKey(null)).toBeTrue();
+        expect(frozen.get(null)).toBe(null);
+        expectThrown(() -> ((List<Object>) frozen.get("list")).add("mutation"))
+                .toThrow(UnsupportedOperationException.class);
+        expectThrown(() -> ((Map<String, Object>) frozen.get("map")).put("other", 2))
+                .toThrow(UnsupportedOperationException.class);
+        expectThrown(() -> frozen.put("other", 2)).toThrow(UnsupportedOperationException.class);
+        expect(FrozenPropertyValues.freezeProperties(null).isEmpty()).toBeTrue();
+    }
+
+    private static void frozenPropertiesRejectCyclesAndUnsupportedValues() {
+        List<Object> cycle = new ArrayList<>();
+        cycle.add(cycle);
+        expectThrown(() -> FrozenPropertyValues.freeze(cycle)).toThrow(IllegalArgumentException.class);
+        Map<String, Object> indirect = new LinkedHashMap<>();
+        List<Object> path = new ArrayList<>();
+        indirect.put("path", path);
+        path.add(indirect);
+        expectThrown(() -> FrozenPropertyValues.freeze(indirect)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> FrozenPropertyValues.freeze(new StringBuilder("mutable")))
+                .toThrow(IllegalArgumentException.class);
+        expectThrown(() -> FrozenPropertyValues.freeze(new int[] {1, 2}))
+                .toThrow(IllegalArgumentException.class);
+        expectThrown(() -> FrozenPropertyValues.freeze(new java.util.concurrent.atomic.AtomicInteger(1)))
+                .toThrow(IllegalArgumentException.class);
+        expectThrown(() -> FrozenPropertyValues.freeze(Map.of(1, "bad-key")))
+                .toThrow(IllegalArgumentException.class);
+        List<Object> mutableMember = new ArrayList<>(List.of("old"));
+        Set<Object> nestedSet = new java.util.LinkedHashSet<>();
+        nestedSet.add(mutableMember);
+        Set<?> frozenSet = (Set<?>) FrozenPropertyValues.freeze(nestedSet);
+        mutableMember.add("new");
+        expect(frozenSet.iterator().next()).toEqual(List.of("old"));
+        expect(FrozenPropertyValues.freeze(new java.math.BigDecimal("1.25"))
+                .equals(new java.math.BigDecimal("1.25"))).toBeTrue();
+    }
+
+    private static void frozenPropertiesSeededModelReplay() {
+        for (int seed = 0; seed < 256; seed++) {
+            SplittableRandom random = new SplittableRandom(0x4454303046L + seed);
+            for (int action = 0; action < 64; action++) {
+                int first = random.nextInt(1000);
+                int second = random.nextInt(1000);
+                String label = "s" + random.nextInt(100);
+                List<Object> inputValues = new ArrayList<>(List.of(first, second));
+                Map<String, Object> input = new LinkedHashMap<>();
+                input.put("numbers", inputValues);
+                input.put("nested", new LinkedHashMap<>(Map.of("label", label, "alias", inputValues)));
+                input.put("set", new java.util.LinkedHashSet<>(Set.of(label, first)));
+                Map<String, Object> actual = FrozenPropertyValues.freezeProperties(input);
+                // The expected tree is assembled directly from generated scalar values, not from Graph.
+                Map<String, Object> expected = new LinkedHashMap<>();
+                expected.put("numbers", List.of(first, second));
+                expected.put("nested", Map.of("label", label, "alias", List.of(first, second)));
+                expected.put("set", Set.of(label, first));
+                inputValues.add(-1);
+                input.put("extra", -1);
+                if (!actual.equals(expected)) {
+                    throw new AssertionError("freeze model seed=" + seed + " action=" + action
+                            + " actual=" + actual + " expected=" + expected);
+                }
+            }
+        }
+    }
+
+    private static void frozenPropertiesEnforceDepthAndExpansionBudget() {
+        Object withinDepth = "leaf";
+        for (int i = 0; i < 64; i++) {
+            withinDepth = List.of(withinDepth);
+        }
+        expect(FrozenPropertyValues.freeze(withinDepth) instanceof List<?>).toBeTrue();
+        Object beyondDepth = List.of(withinDepth);
+        expectThrown(() -> FrozenPropertyValues.freeze(beyondDepth)).toThrow(IllegalArgumentException.class);
+        Object nestedEmpty = List.of();
+        for (int i = 0; i < 65; i++) {
+            nestedEmpty = List.of(nestedEmpty);
+        }
+        Object beyondDepthWithoutLeaf = nestedEmpty;
+        expectThrown(() -> FrozenPropertyValues.freeze(beyondDepthWithoutLeaf))
+                .toThrow(IllegalArgumentException.class);
+
+        List<Object> withinVisits = new ArrayList<>();
+        for (int i = 0; i < 9_999; i++) {
+            withinVisits.add(i);
+        }
+        expect(((List<?>) FrozenPropertyValues.freeze(withinVisits)).size()).toBe(9_999);
+        withinVisits.add(10_000);
+        expectThrown(() -> FrozenPropertyValues.freeze(withinVisits)).toThrow(IllegalArgumentException.class);
+
+        Object shared = List.of("leaf");
+        for (int i = 0; i < 14; i++) {
+            shared = List.of(shared, shared);
+        }
+        Object expandedAliases = shared;
+        expectThrown(() -> FrozenPropertyValues.freeze(expandedAliases)).toThrow(IllegalArgumentException.class);
+    }
+
+    private static void shallowPropertyCopyNegativeControlIsRejected() {
+        List<Object> source = new ArrayList<>(List.of("old"));
+        Map<String, Object> input = new LinkedHashMap<>(Map.of("nested", source));
+        Map<String, Object> shallowMutant = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(input));
+        Map<String, Object> frozen = FrozenPropertyValues.freezeProperties(input);
+        source.add("changed");
+        Map<String, Object> independentExpected = Map.of("nested", List.of("old"));
+        expect(shallowMutant.equals(independentExpected)).toBeFalse();
+        expect(frozen).toEqual(independentExpected);
+    }
 
     private static final class EdgeModel {
         private final Map<String, Map<String, ExpectedEdge>> pairs = new LinkedHashMap<>();
