@@ -3,7 +3,12 @@
   "version": 1,
   "package": "typescript/brainfuck-wasm-compiler",
   "capabilities": [
-    "filesystem.write"
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-named-wasm-output-file",
+      "justification": "writeWasmFile writes the compiled module to the one path the caller passes."
+    }
   ],
   "justification": "Compilation itself is pure, but the package also provides a helper that writes the resulting .wasm bytes to disk."
 }

@@ -3,7 +3,48 @@
   "version": 1,
   "package": "typescript/brainfuck-jvm-compiler",
   "capabilities": [
-    "filesystem.write"
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "python3",
+      "justification": "The secure class-file writer runs as an inline script under python3."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "python",
+      "justification": "Fallback interpreter name, tried only when python3 is not found."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-named-output-directory/**",
+      "justification": "The writer inspects the output root and each path component to refuse symlinks, and resolves the root's real path."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "caller-named-output-directory/**",
+      "justification": "The writer creates missing classpath directories."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-named-output-directory/**/*.class",
+      "justification": "The writer publishes the generated class file, through an exclusive temporary sibling where descriptor-relative writes are unavailable."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "caller-named-output-directory/**/.*.tmp",
+      "justification": "The writer removes its own temporary file when publication fails."
+    },
+    {
+      "category": "rand",
+      "action": "read",
+      "target": "*",
+      "justification": "The writer draws a random temporary-file suffix with secrets.token_hex."
+    }
   ],
-  "justification": "The package writes generated class files to classpath layout via the generic JVM backend helper."
+  "justification": "Compilation is pure; writeClassFile writes the class file through the JVM backend helper, which runs a Python subprocess."
 }
