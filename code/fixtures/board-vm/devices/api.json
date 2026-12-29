@@ -811,7 +811,7 @@
       "errors": ["config"]
     },
     {"case": "led (device or rule output) with no load", "errors": ["config"]},
-    {"case": "i2c on an unclaimed name; raw on, asm or a hex upload (upload .. hex, upload_hex) without raw authority; raw authority on a network or shared endpoint", "errors": ["config"]},
+    {"case": "i2c on an unclaimed name; raw on, asm or a hex upload (upload .. hex, upload_hex) without raw authority; raw authority on any endpoint but a serial port or the private sim://", "errors": ["config"]},
     {"case": "An unknown word or label in the user's own asm, under raw authority", "errors": ["config"]},
     {"case": "A module over the upload cap; background or stored", "errors": ["rule_too_large", "unsupported_board"]},
     {"case": "read before open, after close", "errors": ["closed"]},

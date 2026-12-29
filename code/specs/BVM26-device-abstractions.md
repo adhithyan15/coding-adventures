@@ -1489,7 +1489,7 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | `retry` on a user driver that has not declared its read idempotent | `config`; nothing sent |
 | A user driver whose `idempotent` is `"false"`, `0` or anything but a boolean; `retry` on a subclass that overrides `read` and does not declare again | `config`; nothing sent |
 | `led` (device or rule output) with no `load` | `config`, naming `indicator` and `power`; nothing sent |
-| `i2c` on an unclaimed name; `raw on`, `asm` or a hex upload (`upload .. hex`, `upload_hex`) without raw authority; raw authority on a network or shared endpoint | `config`; nothing sent |
+| `i2c` on an unclaimed name; `raw on`, `asm` or a hex upload (`upload .. hex`, `upload_hex`) without raw authority; raw authority on any endpoint but a serial port or the private `sim://` | `config`; nothing sent |
 | An unknown word or label in the user's own `asm`, under raw authority | `config`, never reported as a library defect; nothing sent |
 | A module over the upload cap; `background` or `stored` | `rule_too_large`; `unsupported_board`; nothing sent |
 | `read` before `open`, after `close` | `closed` |
@@ -1571,10 +1571,14 @@ use their own transports.
   authority by whoever starts it, and the session then says `raw on`. The
   host refuses `raw on` in a session opened without it, and refuses each of
   those verbs before `raw on`.
-  Raw authority is refused outright on any network or shared endpoint: TCP
-  (localhost included), a virtual board served to more than one client, and the
-  like. `raw on` is an explicit choice made again in each session, and it is
-  recorded in the session log.
+  **Raw authority is granted only on a named list of endpoints**: a serial
+  port (`serial://`, or `--port`), and `sim://`, the in-process board that is
+  private to one session program and has one client. Every other endpoint is
+  refused: TCP (localhost included), `ble://`, Bluetooth classic, a virtual
+  board served to more than one client, and any endpoint added later until it
+  is added to the list. An endpoint the list does not name therefore fails
+  closed. `raw on` is an explicit choice made again in each session, and it
+  is recorded in the session log.
   This changes today's BVM04h `asm` and `upload .. hex`, so DOC1 covers it.
 - **What the gate is, and is not.** The board protocol is unauthenticated
   (BVM01's trust model; BVM27, owner question 9): whoever can write to the
@@ -1660,7 +1664,7 @@ rewrites the same clients and deletes what they would otherwise have used.
 | F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 merged, including its security round (both change the Uno firmware crates) | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; a 249-byte module fails as on a board |
 | I1 | Integration: drivers and rules against the virtual board; `admit` wired in | F2, D1, D2c | D1's transcripts and each V1 rule run end to end; an actuator stays on after its module halts |
 | DOC1 | Update BVM04h (also the `output_state` verb), BVM04, BVM14 (latch before direction in the port contract, for `gpio.write` and `pwm.write`), BVM18, BVM20 (ejected native code latches before direction), BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache: BVM27 1.7, on branch `claude/bvm-spec-amend`) | — | Specs agree before code |
-| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, **`upload .. hex` and `upload_hex` without raw authority**, and raw authority on a TCP or shared endpoint are refused; `raw on` is logged |
+| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, **`upload .. hex` and `upload_hex` without raw authority**, and raw authority on every endpoint but a serial port and the private `sim://` (TCP, `ble://`, Bluetooth classic, a shared virtual board, and an unrecognised scheme) are refused; `raw on` is logged |
 | PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | S1 | Session device, system and deploy verbs | F3, I1 | Each verb and error kind over the line protocol; end of input drives safe states and closes |
@@ -1911,3 +1915,8 @@ rest are open.
     because the data sheet names them two ways and the link cannot read them.
     Recommendation: keep the four; add the rest, under the names of the
     `CTRL1_XL` table, when D5 (on-board sampling) gives them a use.
+
+Also open, with no decision needed yet: **`ProgramNotLoaded` has no `store`
+row in the board code table.** BVM27 lets `STORE_PROGRAM` answer it too, but
+nothing in this design sends `STORE_PROGRAM` in V1. The row is added, with
+its kind, by the first change that uses `STORE_PROGRAM` (stored deploy).
