@@ -496,3 +496,93 @@ fn a_fault_that_cannot_be_acted_out_names_its_own_line() {
         assert_eq!(error.line, line, "{text}: {error}");
     }
 }
+
+/// Scheduled faults count from the load, not from the clock's zero.
+#[test]
+fn scheduled_faults_count_from_the_load() {
+    let loaded_late = |text: &str| {
+        let mut client = client(Profile::UnoR4Wifi);
+        client.clock.elapse_us(7_000_000);
+        client.board =
+            VirtualBoard::from_scenario(text, client.clock.clone(), Options::default()).unwrap();
+        client
+    };
+    let base = "board uno-r4-wifi\ni2c 0 0x18 script reg.0=aa\n";
+
+    let mut board = loaded_late(&format!(
+        "{base}fault i2c 0 0x18 unplug from_ms=10 until_ms=20"
+    ));
+    assert_eq!(read(&mut board, 0x18, 0, 1), Ok(bytes(&[0xAA])));
+    board.clock.elapse_us(15_000);
+    assert!(read(&mut board, 0x18, 0, 1).is_err());
+    board.clock.elapse_us(10_000);
+    assert_eq!(read(&mut board, 0x18, 0, 1), Ok(bytes(&[0xAA])));
+
+    // A power blink puts a written register back to its reset value.
+    let mut board = loaded_late(&format!("{base}fault i2c 0 0x18 power_blink at_ms=10"));
+    board.board.bus().i2c_write(0, 0x18, &[0, 0x55]).unwrap();
+    assert_eq!(read(&mut board, 0x18, 0, 1), Ok(bytes(&[0x55])));
+    board.clock.elapse_us(15_000);
+    assert_eq!(read(&mut board, 0x18, 0, 1), Ok(bytes(&[0xAA])));
+
+    let mut board = loaded_late("board uno-r4-wifi\nfault board reset at_ms=5");
+    let module = pin_module(
+        PinProgram::GpioDrive(true),
+        13,
+        UploadCap::from_board(248, 256),
+    )
+    .unwrap();
+    board.play(&module.bytes, true).unwrap();
+    assert_eq!(board.board.exchange(&[]).unwrap().reply, Vec::<u8>::new());
+    assert_eq!(board.board.bus().drive(13), PinDrive::High);
+    board.clock.elapse_us(6_000);
+    board.board.exchange(&[]).unwrap();
+    assert_eq!(board.board.bus().drive(13), PinDrive::Undriven);
+}
+
+#[test]
+fn seeds_differ_noise_stays_in_range_and_a_press_lasts_fifty_ms() {
+    // Two parts that differ only in their seed.
+    let measured = |seed: u8| {
+        let mut board = scripted(&format!(
+            "board uno-r4-wifi\ni2c 0 0x76 bme280 seed={seed} temperature_centi_c=2000..3000"
+        ));
+        let measure = BusTransaction::new()
+            .write(&[0xF4, 0x25])
+            .unwrap()
+            .sleep_ms(20)
+            .unwrap()
+            .read(&[0xF7], 6)
+            .unwrap();
+        let module = module(&measure, 0, 0x76, UploadCap::from_board(248, 256)).unwrap();
+        (0..4)
+            .map(|_| board.play(&module.bytes, false).unwrap().value)
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(measured(1), measured(2));
+
+    let mut board = scripted("board uno-r4-wifi\nadc A0 noise 100..200 seed=3");
+    let samples: Vec<u16> = (0..200)
+        .map(|_| board.board.bus().adc_sample(14).unwrap())
+        .collect();
+    assert!(
+        samples.iter().all(|s| (100..=200).contains(s)),
+        "{samples:?}"
+    );
+    // Noise, using most of its range.
+    assert!(samples.iter().max().unwrap() - samples.iter().min().unwrap() > 60);
+
+    let clock = SharedClock::default();
+    let mut timed = VirtualBoard::from_scenario(
+        "board esp32\ngpio 4 button press_at_ms=10",
+        clock.clone(),
+        Options::default(),
+    )
+    .unwrap();
+    let level = |board: &mut VirtualBoard| board.bus().gpio_read(4, BusPull::Up).unwrap();
+    let released = level(&mut timed);
+    clock.elapse_us(59_000);
+    assert_ne!(level(&mut timed), released, "still held at 59 ms");
+    clock.elapse_us(2_000);
+    assert_eq!(level(&mut timed), released, "let go at 61 ms");
+}
