@@ -117,13 +117,12 @@ describe("local dependency bootstrap", () => {
     const root = await mkdtemp(path.join(tmpdir(), "forme-cli-bootstrap-required-"));
     roots.push(root);
     await packageAt(root, "source");
-    await packageAt(root, "compiled", {}, {
+    await packageAt(root, "compiled", {
       scripts: { build: "tsc" },
       exports: { ".": { import: "./dist/index.js" } },
     });
     const project = await packageAt(root, "project", {
-      source: "file:../source",
-      compiled: "file:../compiled",
+      dependencies: { source: "file:../source", compiled: "file:../compiled" },
     });
     const calls = [];
     await bootstrap(project, {
