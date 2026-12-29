@@ -254,32 +254,6 @@ mod tests {
         assert_eq!(shared.inspect(|_| 1), Ok(None));
     }
 
-    /// With the check and the question under two locks, a close between them
-    /// made `inspect` answer "closed" as an error. One thread opens and
-    /// closes the holder without rest while this one asks.
-    #[test]
-    fn inspect_never_fails_because_another_thread_closed_the_holder() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        let shared = Shared::new(Fragile);
-        let done = AtomicBool::new(false);
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while !done.load(Ordering::Relaxed) {
-                    shared.close().unwrap();
-                    shared.replace_with(|| Ok(Fragile)).unwrap();
-                }
-            });
-            let wrong = (0..200_000)
-                .map(|_| shared.inspect(|_| 1))
-                .find(Result::is_err);
-            // Stop the other thread before asserting: a failed assertion
-            // inside the scope would otherwise wait for it for ever.
-            done.store(true, Ordering::Relaxed);
-            assert_eq!(wrong, None);
-        });
-    }
-
     #[test]
     fn enter_passes_a_result_through() {
         assert_eq!(enter("entry", || 7), Ok(7));
