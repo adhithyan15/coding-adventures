@@ -147,6 +147,10 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  // Keep all seven, five, and four existing version sections, respectively.
+  "code/packages/typescript/grammar-tools/CHANGELOG.md": 6,
+  "code/packages/typescript/lexer/CHANGELOG.md": 4,
+  "code/packages/typescript/parser/CHANGELOG.md": 3,
   // Four measured version sections; preserve this per-path history floor.
   "code/packages/typescript/capability-ts-generator/CHANGELOG.md": 3,
   "code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md": 4,
@@ -154,12 +158,21 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
   // Three version sections; sharded before the #22843 change.
   "code/packages/rust/jit-loader-macos/CHANGELOG.md": 2,
+  // Sharded for the IIR work, whose branches each add an entry.
+  "code/packages/rust/aot-core/CHANGELOG.md": 7,
+  "code/packages/rust/riscv-backend/CHANGELOG.md": 5,
   // A 0.1.0 and an Unreleased section each; sharded before the #23619 change.
   "code/packages/rust/html-lexer/CHANGELOG.md": 2,
   "code/packages/rust/state-machine-tokenizer/CHANGELOG.md": 2,
   // One Unreleased section; sharded before the #23619 change.
   "code/packages/rust/html-tree-builder/CHANGELOG.md": 1,
   "code/sites/landing-page/CHANGELOG.md": 5,
+  // CSS pipeline changelogs (#23118): small, but every CSS fix appends to them.
+  "code/packages/ruby/css_lexer/CHANGELOG.md": 1,
+  "code/packages/ruby/css_parser/CHANGELOG.md": 2,
+  "code/packages/rust/css-lexer/CHANGELOG.md": 1,
+  "code/packages/rust/css-parser/CHANGELOG.md": 2,
+  "code/packages/wasm/css-parser/CHANGELOG.md": 1,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
   // The gate-level package has three preserved historical sections.
@@ -193,6 +206,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/dom-core/CHANGELOG.md": 1,
   // Sharded so concurrent GIF codec fixes add separate files (#23224).
   "code/packages/rust/image-codec-gif/CHANGELOG.md": 1,
+  // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+  "code/packages/rust/image-codec-jpeg/CHANGELOG.md": 2,
   "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
   "code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md": 4,

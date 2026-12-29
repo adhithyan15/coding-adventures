@@ -122,15 +122,16 @@ pub const ZIGZAG: [usize; 64] = [
 /// Inverse zigzag: `IZIGZAG[zz_pos]` gives the row-major position.
 ///
 /// Built from ZIGZAG: if ZIGZAG[row_major] = zz_pos, then IZIGZAG[zz_pos] = row_major.
-pub const IZIGZAG: [usize; 64] = {
-    let mut iz = [0usize; 64];
-    let mut i = 0;
-    while i < 64 {
-        iz[ZIGZAG[i]] = i;
-        i += 1;
-    }
-    iz
-};
+pub const IZIGZAG: [usize; 64] = [
+     0,  1,  8, 16,  9,  2,  3, 10,
+    17, 24, 32, 25, 18, 11,  4,  5,
+    12, 19, 26, 33, 40, 48, 41, 34,
+    27, 20, 13,  6,  7, 14, 21, 28,
+    35, 42, 49, 56, 57, 50, 43, 36,
+    29, 22, 15, 23, 30, 37, 44, 51,
+    58, 59, 52, 45, 38, 31, 39, 46,
+    53, 60, 61, 54, 47, 55, 62, 63,
+];
 
 // ---------------------------------------------------------------------------
 // Quality scaling
@@ -152,7 +153,7 @@ pub const IZIGZAG: [usize; 64] = {
 /// | 1       | Step sizes all = 255 → very lossy (tiny files)  |
 pub fn scale_qtable(base: &[u8; 64], quality: u8) -> [u16; 64] {
     // Clamp quality to a valid range first.
-    let q = quality.clamp(1, 100) as u32;
+    let q = u32::from(quality.clamp(1, 100));
 
     // The libjpeg-turbo formula, which is the de-facto standard:
     //   quality < 50 → scale = 5000 / quality   (e.g. q=25 → scale=200)
@@ -160,19 +161,22 @@ pub fn scale_qtable(base: &[u8; 64], quality: u8) -> [u16; 64] {
     //
     // scale=100 leaves the table unchanged (÷100×100 = identity).
     // scale=0 (quality=100) is special-cased: all entries become 1.
-    let scale = if q < 50 { 5000 / q } else { 200 - 2 * q };
+    // `q` is 1 to 100, so neither branch can fail or go negative.
+    let scale = if q < 50 {
+        5000u32.checked_div(q).unwrap_or(5000)
+    } else {
+        200u32.saturating_sub(q.saturating_mul(2))
+    };
 
     let mut out = [0u16; 64];
-    for i in 0..64 {
-        if scale == 0 {
-            // Quality 100: finest possible quantization (step = 1).
-            out[i] = 1;
+    for (entry, &step) in out.iter_mut().zip(base) {
+        *entry = if scale == 0 {
+            1
         } else {
-            // Apply the scale and round to the nearest integer.
-            // The +50 before ÷100 provides rounding (equivalent to +0.5 before truncation).
-            let v = ((base[i] as u32 * scale + 50) / 100).clamp(1, 255);
-            out[i] = v as u16;
-        }
+            let scaled = u32::from(step).saturating_mul(scale).saturating_add(50);
+            let value = scaled.checked_div(100).unwrap_or_default().clamp(1, 255);
+            u16::try_from(value).unwrap_or(255)
+        };
     }
     out
 }
@@ -190,7 +194,18 @@ pub fn scale_qtable(base: &[u8; 64], quality: u8) -> [u16; 64] {
 /// continuous coefficient to a grid with spacing `qtable_entry`. Everything
 /// between –qtable_entry/2 and +qtable_entry/2 snaps to zero and disappears.
 pub fn quantize(coeff: f32, qtable_entry: u16) -> i16 {
-    (coeff / qtable_entry as f32).round() as i16
+    to_coefficient((coeff / f32::from(qtable_entry)).round())
+}
+
+/// A rounded coefficient as a 16-bit integer. `as` saturates for floats, and
+/// an 8-bit block's coefficients are within +-1024 anyway.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "float to integer has no checked conversion; `as` saturates (cwe_197_coefficients_saturate_and_never_wrap)"
+)]
+fn to_coefficient(value: f32) -> i16 {
+    value as i16
 }
 
 /// Dequantize a quantized coefficient by multiplying by the table entry.
@@ -200,7 +215,7 @@ pub fn quantize(coeff: f32, qtable_entry: u16) -> i16 {
 /// value. The result won't match the original exactly — that precision was
 /// lost during quantization — but it will be within ±(qtable_entry / 2).
 pub fn dequantize(qcoeff: i16, qtable_entry: u16) -> f32 {
-    qcoeff as f32 * qtable_entry as f32
+    f32::from(qcoeff) * f32::from(qtable_entry)
 }
 
 // ---------------------------------------------------------------------------
@@ -208,8 +223,35 @@ pub fn dequantize(qcoeff: i16, qtable_entry: u16) -> f32 {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used
+)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn izigzag_inverts_zigzag() {
+        for (at, &zigzag) in ZIGZAG.iter().enumerate() {
+            assert_eq!(IZIGZAG[zigzag], at);
+        }
+    }
+
+    #[test]
+    fn cwe_197_coefficients_saturate_and_never_wrap() {
+        // Negative control: the integer cast would wrap.
+        assert_eq!(40_000i32 as i16, -25_536);
+        assert_eq!(quantize(40_000.0, 1), i16::MAX);
+        assert_eq!(quantize(-40_000.0, 1), i16::MIN);
+    }
 
     /// At quality 50 the scale factor is 100, so the table is unchanged.
     #[test]

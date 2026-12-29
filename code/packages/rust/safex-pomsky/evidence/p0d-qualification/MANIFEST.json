@@ -1,0 +1,292 @@
+{
+  "scope": "Inert owned development evidence. No native binaries, runtime dependencies, external execution by package, matching fallback, authority grants, timing or universal safety claims.",
+  "source_test_checkpoint": "8ddc184e0ec0b2176f34145dffcb396c5c05075c",
+  "production_review": "c2c65eb2556c08951c16ba50fb7f92c437690cb8",
+  "complete_BUILD_tests_doctests": 57,
+  "capability": {
+    "package": "PASS 13 files /137179 bytes",
+    "G1_unanalyzed_dependencies": 4,
+    "transitive_certificate": false
+  },
+  "coverage_manifest": "../p0d-source-lines/manifest.json",
+  "unicode_manifest": "../p0d-unicode-reference/MANIFEST.json",
+  "positive_reference_patterns": 33,
+  "positive_scope_cells": 15000,
+  "outside_profile_compiled_controls": 2,
+  "control_matching_queries": 0,
+  "members": {
+    "branch-preflight.json.gz": {
+      "bytes": 963,
+      "sha256": "6ca7cbb96bc93f28a97776aa858740100421f0764afe8e0dc3593c92869a53a2",
+      "original_sha256": "ea645cffb3287176613f20dbaa0cad98e2f2741ac4f3e55cb88b2deec2286e74",
+      "original_bytes": 2624,
+      "source_path": "/workspace/safex-work/pomsky-p0d/branch-preflight.json"
+    },
+    "tests-first-red.log.gz": {
+      "bytes": 1029,
+      "sha256": "b2e2987702927f14f926b2afcb2060cc38e3743914aadace1f4bb7c1b299f7ce",
+      "original_sha256": "eb0c98d1af8806046aad44beb01ee65498532dce497032d4d9e35414d2cca643",
+      "original_bytes": 4505,
+      "source_path": "/workspace/safex-work/pomsky-p0d/tests-first-red.log"
+    },
+    "tests-first-red.json.gz": {
+      "bytes": 482,
+      "sha256": "813b3824d9ef0852cac5019413c190661fb14857c765d61c46760f14d6262999",
+      "original_sha256": "d9fbd580adb03789953d99a186680e05cd9907488a9b82983d97680dc32ccb0b",
+      "original_bytes": 913,
+      "source_path": "/workspace/safex-work/pomsky-p0d/tests-first-red.json"
+    },
+    "initial-choice-tests.log.gz": {
+      "bytes": 344,
+      "sha256": "5ad305fc99468f9901ce7abcf2c214ca94d4294b1c26a19d5ac2451dea7d21e5",
+      "original_sha256": "2927ccfda0776d71f4fef6c75f0b01c54f17ab85d9731c19f3dbbf0ccff7d77b",
+      "original_bytes": 580,
+      "source_path": "/workspace/safex-work/pomsky-p0d/initial-choice-tests.log"
+    },
+    "choice-tests-controls.log.gz": {
+      "bytes": 1641,
+      "sha256": "72b8b119742d6092f0d354ba4db652124e6a872830b3d8875dbdb3fb993f04af",
+      "original_sha256": "39432ff0e5a466eead75c63378eb193e80171756d4c254f3d70f32bf557528f0",
+      "original_bytes": 4395,
+      "source_path": "/workspace/safex-work/pomsky-p0d/choice-tests-controls.log"
+    },
+    "emission-order-red.log.gz": {
+      "bytes": 606,
+      "sha256": "83f30bca54effe653ced180a03ce5af455a262960fc835669f41c6894ab96332",
+      "original_sha256": "39054f3c5c7d46d0da59074dac692861429d9337ed46ce028bac7b2a0b5a2289",
+      "original_bytes": 1222,
+      "source_path": "/workspace/safex-work/pomsky-p0d/emission-order-red.log"
+    },
+    "emission-order-red.json.gz": {
+      "bytes": 488,
+      "sha256": "79852b51884aee50b348e812573e8a6ea0f2cf8715913edfc625496e00281dac",
+      "original_sha256": "f083f500357a098e3cbd230e4c3adca226c1a3dd8961ab2066a195fe67711f6f",
+      "original_bytes": 921,
+      "source_path": "/workspace/safex-work/pomsky-p0d/emission-order-red.json"
+    },
+    "reviewed-fix-tests.log.gz": {
+      "bytes": 1635,
+      "sha256": "81a856b5e8802f71daf87d992b7d4d7a53ef1a851ac37a27617ae8e8f0d8564a",
+      "original_sha256": "c5f6ff7ad7ed91a026fe71a8da2dae75be64d97a92dea5ba296c857d5bead3fd",
+      "original_bytes": 4649,
+      "source_path": "/workspace/safex-work/pomsky-p0d/reviewed-fix-tests.log"
+    },
+    "reviewed-fix-tests.json.gz": {
+      "bytes": 490,
+      "sha256": "939488b71e27a500dc6d8b6d9a194d905236c839792803501f019fdfa2a5dd1d",
+      "original_sha256": "3bffb26d973f936766a9091640abcb297f870b7279f43106938ab80c346d4df9",
+      "original_bytes": 979,
+      "source_path": "/workspace/safex-work/pomsky-p0d/reviewed-fix-tests.json"
+    },
+    "shape-probe.rs.txt.gz": {
+      "bytes": 1121,
+      "sha256": "eba46fc3375d7d3aca26d5a5a86cee39243dc7417e6dc565621ef115376bdc90",
+      "original_sha256": "2eef419e8ec130c19a4c196239db652fb1a67b6d3cbef1e48bb5f6d0d4228d60",
+      "original_bytes": 2419,
+      "source_path": "/workspace/safex-work/pomsky-p0d/shape-probe.rs"
+    },
+    "shape-probe-run.log.gz": {
+      "bytes": 833,
+      "sha256": "f06c8b92c9c851b78c65f7914da2cd6ed1aa5ba3cf0f7009f572d37a4b9d17f3",
+      "original_sha256": "8c75fd2aebe7aaf7a39f84243e6c4a6b0f630437063b3fed8c665d0b9da78713",
+      "original_bytes": 6158,
+      "source_path": "/workspace/safex-work/pomsky-p0d/shape-probe-run.log"
+    },
+    "shape-probe-identity.json.gz": {
+      "bytes": 933,
+      "sha256": "bfbecc0c514b906af8bb902885a70e8c5af5bb326c329ba7252ad2efa5761897",
+      "original_sha256": "2cd044f345d9e3c98c8c8dc0e9d08a4d7d2715206fd0612cd5949bfd87c90a51",
+      "original_bytes": 2021,
+      "source_path": "/workspace/safex-work/pomsky-p0d/shape-probe-identity.json"
+    },
+    "initial-unit-evidence-relocation.json.gz": {
+      "bytes": 1160,
+      "sha256": "b082a614ad2a64a0dd8f016ca3f4f4b3386f85b6aa6a5fa7a859aae00bc59e8b",
+      "original_sha256": "13dd11621a84224970c4a1386ad373eea356456e6dd679648f71207a0116a4ff",
+      "original_bytes": 7602,
+      "source_path": "/workspace/safex-work/pomsky-p0d/initial-unit-evidence-relocation.json"
+    },
+    "completed-own-integration-executable-cleanup.json.gz": {
+      "bytes": 910,
+      "sha256": "2c515d313b4819e0826a40ca92edbddd9e13c6192456cf2c3fa0c7c8022b5c4d",
+      "original_sha256": "f9c32b45599fbece42b867f52af42a64dae842249bed11f069df6312c0bfb4b4",
+      "original_bytes": 2237,
+      "source_path": "/workspace/safex-work/pomsky-p0d/completed-own-integration-executable-cleanup.json"
+    },
+    "run-guarded.py.txt.gz": {
+      "bytes": 926,
+      "sha256": "86dcf88f6541d21e7cfdd15cb0a411109636e9a04a5dab49c4f6c7f0cfba05c2",
+      "original_sha256": "26782797fc1be1b852cd1cb6000a5af0058a429d836e18067c793991d86bd97f",
+      "original_bytes": 1831,
+      "source_path": "/workspace/safex-work/pomsky-p0d/run-guarded.py"
+    },
+    "run-coverage-guard.py.txt.gz": {
+      "bytes": 987,
+      "sha256": "52a6616addac60e1bb034d9e9abc7c05c45bad745ccf1cf9d787cdb0fa3c5b82",
+      "original_sha256": "5c9850b317b2024ee48efbbdd47a24c87ec342aca33c1a7e28aaed9973958ea7",
+      "original_bytes": 1945,
+      "source_path": "/workspace/safex-work/pomsky-p0d/run-coverage-guard.py"
+    },
+    "collect-unit-lines-r2.py.txt.gz": {
+      "bytes": 2043,
+      "sha256": "1e194d8c5ca83868c55dc971356d50e3701bc93ca5e35144bd83b6ffd8eaf4dd",
+      "original_sha256": "909889d58faf970dcc31534e81255711ca9c8caa74c68171c6259655b1ed62e9",
+      "original_bytes": 4804,
+      "source_path": "/workspace/safex-work/pomsky-p0d/collect-unit-lines-r2.py"
+    },
+    "finalize-unit-manifest.py.txt.gz": {
+      "bytes": 760,
+      "sha256": "dfc14ddb5d4b2d7974a3570b6d8355856670c64bd5bf37b94d8f34aa025b26b3",
+      "original_sha256": "cce74c284c44fa502cc18d4e6e4b5bd0d1adc1c359674a3500be19ed835c5382",
+      "original_bytes": 1368,
+      "source_path": "/workspace/safex-work/pomsky-p0d/finalize-unit-manifest.py"
+    },
+    "coverage-unit-r2-build.json.gz": {
+      "bytes": 571,
+      "sha256": "de78fd3bd1ba7b278a2d2801605c6251bbf2b1de8bafb80fb3260dbf09a97115",
+      "original_sha256": "4a8ba20ceb2f61386d892422d5ec4a5de006bc17fee491d0592aafd435cd2f50",
+      "original_bytes": 1119,
+      "source_path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2-build.json"
+    },
+    "coverage-unit-r2-run.json.gz": {
+      "bytes": 478,
+      "sha256": "8050602329032c04445e270123d712ddbda9c8537ffbe08969a322289e284bfe",
+      "original_sha256": "7a4880919257ca67f9a028d5c24c4b49a3f0c6de51f02252ccc69c3a540bb04b",
+      "original_bytes": 805,
+      "source_path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2-run.json"
+    },
+    "independent-source-review.json.gz": {
+      "bytes": 2602,
+      "sha256": "ca26c6d028633b28586eb29b3dd9dad086a57b04121af9dd17f42163f96c45e7",
+      "original_sha256": "89c8fea05e01f1f129dc4bfc72303487c8371860a4f884f4a292b3db8758f495",
+      "original_bytes": 5755,
+      "source_path": "/workspace/safex-research/pomsky-p0d-source-review/source-review-c2c65eb2.json"
+    },
+    "full-build-final.log.gz": {
+      "bytes": 2494,
+      "sha256": "e3ba8298fe5e772be4e36ac819a6a39739d9698c87ae5ee37405090766e9ee92",
+      "original_bytes": 7912,
+      "original_sha256": "f4e9fc1fd3b75ee94e06c724ef78e4c1b0d772bdfe6cd24e713e4259d6d0cde1",
+      "source_path": "/workspace/safex-work/pomsky-p0d/full-build-final.log"
+    },
+    "full-build-final.json.gz": {
+      "bytes": 406,
+      "sha256": "6fa7f5cbbea4d0e7d6e69d98ac27b61651d48455b0976898a2b6fb25856a94e9",
+      "original_bytes": 632,
+      "original_sha256": "cac39d4859175da6f4a52a9ea92468a961d41e7c3b6dc63ba4a1de8e04909c46",
+      "source_path": "/workspace/safex-work/pomsky-p0d/full-build-final.json"
+    },
+    "clippy-test-alias.log.gz": {
+      "bytes": 166,
+      "sha256": "591473f1daab9343f4c2f2382b683db5358b76cf84372e620791fce90ccd00f0",
+      "original_bytes": 190,
+      "original_sha256": "27cf953c4e6781b6b8266deca0a77c5a7a12bce7f6479f146a36c6d1da3f6f84",
+      "source_path": "/workspace/safex-work/pomsky-p0d/clippy-test-alias.log"
+    },
+    "clippy-test-alias.json.gz": {
+      "bytes": 419,
+      "sha256": "0e133383f21eb4826d25de0aa372a0cb06f43b882be389d1e8e421c13927ca40",
+      "original_bytes": 699,
+      "original_sha256": "1146ab6a0e18f7acf14531bb02200c5f064e0f5d553a8a1924b809d07e9a0579",
+      "source_path": "/workspace/safex-work/pomsky-p0d/clippy-test-alias.json"
+    },
+    "shipping-lib-final.log.gz": {
+      "bytes": 165,
+      "sha256": "3cfe26acc6614888e36af23cf9bab3032e00291f7c242a8798d317a31ac334ab",
+      "original_bytes": 190,
+      "original_sha256": "ae9e00f60490d0f58edb19820cbbc192d35f34b1bf3cc6efb9a1efdc52a40a01",
+      "source_path": "/workspace/safex-work/pomsky-p0d/shipping-lib-final.log"
+    },
+    "shipping-lib-final.json.gz": {
+      "bytes": 407,
+      "sha256": "572e74cc613886fdd6be54fef3082014d15bf82e533f5819babb01e18675df21",
+      "original_bytes": 654,
+      "original_sha256": "0e7fb7df91ab3662bdbc6ba585d5a4cbbb9a66851b75360ed8560453cfb800c1",
+      "source_path": "/workspace/safex-work/pomsky-p0d/shipping-lib-final.json"
+    },
+    "fmt-final.log.gz": {
+      "bytes": 20,
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_path": "/workspace/safex-work/pomsky-p0d/fmt-final.log"
+    },
+    "fmt-final.json.gz": {
+      "bytes": 401,
+      "sha256": "91ec18bee6763612c0ad52aa160883ee7e7af1451fc7bb05a20b163f8295149b",
+      "original_bytes": 648,
+      "original_sha256": "8900057761d3367b4a81e508c2d3c320e356f2ef9b9ab59f9ef4e73cdb6f0683",
+      "source_path": "/workspace/safex-work/pomsky-p0d/fmt-final.json"
+    },
+    "dependencies-final.log.gz": {
+      "bytes": 121,
+      "sha256": "ad5cb8fad662ee6653c3c4d0c90ab62be206151bf1a63406c2e797f8f9e4ce03",
+      "original_bytes": 125,
+      "original_sha256": "0254ce810d92551452cd57abc5a27b67b34383f5756adb836fe38dbb6f2116cd",
+      "source_path": "/workspace/safex-work/pomsky-p0d/dependencies-final.log"
+    },
+    "monkey-final.log.gz": {
+      "bytes": 95,
+      "sha256": "f611120a56f416029adf510162e108ae09a1c0f1c4037e60e66a7a0ed75caa29",
+      "original_bytes": 79,
+      "original_sha256": "b29ce86636a0e93c95c45358709730dd1b008668105c26b6515a90775873b469",
+      "source_path": "/workspace/safex-work/pomsky-p0d/monkey-final.log"
+    },
+    "ci-s17-final.log.gz": {
+      "bytes": 73,
+      "sha256": "6a3e611072978ec0254e00974fcfa51b73e09598db52862adb915d8d75043e65",
+      "original_bytes": 57,
+      "original_sha256": "ffcfb84f6ee7d4277cbe4dbe792c3f25254b6f5dccfec890903395ff68c977c7",
+      "source_path": "/workspace/safex-work/pomsky-p0d/ci-s17-final.log"
+    },
+    "lessons-final.log.gz": {
+      "bytes": 66,
+      "sha256": "15b0ad4c9de25967f14317b6f4d545d1a1a30bff129a67a6873b4f928aee327f",
+      "original_bytes": 67,
+      "original_sha256": "5fb01216a9cf794f726148dcd195ea1121348235c1f494b7efc81fff5df8f731",
+      "source_path": "/workspace/safex-work/pomsky-p0d/lessons-final.log"
+    },
+    "coverage-unit-r2-build.log.gz": {
+      "bytes": 2217,
+      "sha256": "5fd90dce1cb80d815a7e8fe742c90b2e678e17c9600397ff3ff2c601afc3df65",
+      "original_bytes": 23518,
+      "original_sha256": "f58de917c3d2f34057859641e5b6429028dbfa6684dfa4639503a0424ed27f4d",
+      "source_path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2-build.log"
+    },
+    "coverage-unit-r2-run.log.gz": {
+      "bytes": 1131,
+      "sha256": "8ef349f5e91d666c85364f8d932cfd6bea4e1b9296462479ebf6032010f43046",
+      "original_bytes": 3107,
+      "original_sha256": "f83dfb8ce68a21802b3033658017cce2dc7dc8ec04be82959839418fd1b5777b",
+      "source_path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2-run.log"
+    },
+    "source-lines-prior-self-entry-manifest.json.gz": {
+      "bytes": 3489,
+      "sha256": "0aaf1521015c1ed4f0b0b06e4000ffaad45b883c49dd3085a2fd7a3fee94b968",
+      "original_bytes": 17722,
+      "original_sha256": "57449f2749c017fbc414c333aa851af28f11990c076b1c708d9cebba66ff8105",
+      "source_path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/collector-produced-v1-manifest.json"
+    },
+    "post-qualification-tool-inventory.json.gz": {
+      "bytes": 675,
+      "sha256": "01ddf6b74d4c345125f405343563fc2475219ddb2f74d2efe4358a1e478ef837",
+      "original_bytes": 1420,
+      "original_sha256": "dc47e02ab982fd90942ae9ecb92287805773bd2678c1d874dedbd0389578d32a",
+      "source_path": "/workspace/safex-work/pomsky-p0d/post-qualification-tool-inventory.json"
+    },
+    "source-preservation.json.gz": {
+      "bytes": 843,
+      "sha256": "8434c4e81cfe842ffc780c7f5b5af4b5093ede863d3280801d9324d487d1deb9",
+      "original_bytes": 2656,
+      "original_sha256": "f873378f8d0bb998dd9a77a0ce3199b950fb6a68d6d1889536e681de09c2f3ca",
+      "source_path": "/workspace/safex-work/pomsky-p0d/source-preservation.json"
+    },
+    "finalize-qualification.py.txt.gz": {
+      "bytes": 2651,
+      "sha256": "1e7ec729012b7aaf74727811f9797be328d5333b2f464d7f83f70900d13a2578",
+      "original_bytes": 7359,
+      "original_sha256": "bbdbc33000e5a8a105cac7543b6d44663be1f606a0a03e183b946341a55c5b60",
+      "source_path": "/workspace/safex-work/pomsky-p0d/finalize-qualification.py"
+    }
+  }
+}

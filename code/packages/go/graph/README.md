@@ -15,6 +15,7 @@ fmt.Println(properties["weight"]) // 300
 path, _ := graph.ShortestPath(g, "London", "Paris")
 bridges := graph.Bridges(g)
 mst, _ := graph.MinimumSpanningTree(g)
+forest, _ := graph.MinimumSpanningForest(g)
 ```
 
 Graph, node, and edge property bags are copied on read. The canonical edge
@@ -26,6 +27,14 @@ labels with embedded NUL bytes.
 same-node query. It returns an error if any weight is negative, NaN, or infinite.
 `AddEdge` retains its existing zero-means-default behavior and permits finite
 negative weights for algorithms such as `MinimumSpanningTree`.
+
+`MinimumSpanningForest` returns deterministic selected edges, sorted connected
+components, and their total weight. It includes isolated nodes, accepts empty
+and disconnected graphs, skips self-loops, and supports finite negative edge
+weights. It rejects non-finite stored edge weights and returns
+`ErrForestWeightOverflow` if adding selected finite weights in deterministic
+selected-edge order produces a non-finite intermediate total, even if later
+cancellation could bring the mathematical sum back into range.
 
 Call `AddEdgeChecked` and `SetEdgePropertyChecked` when an application wants
 mutation-time validation of the effective edge weight. They reject negative,
@@ -66,6 +75,7 @@ go test -run=^$ -fuzz=FuzzConcurrentGraphModelHistories -fuzztime=5s -parallel=1
 go test -run=^$ -fuzz=FuzzEdgeIdentityModel -fuzztime=5s -parallel=1 .
 go test -run=^$ -fuzz=FuzzShortestPathDistanceOverflow -fuzztime=5s -parallel=1 .
 go test -run=^$ -fuzz=FuzzCheckedEdgeMutationClasses -fuzztime=5s -parallel=1 .
+go test -run=^$ -fuzz=FuzzMinimumSpanningForest -fuzztime=300x -parallel=1 .
 go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .
 ```
 
