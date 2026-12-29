@@ -471,8 +471,9 @@ missing or the system is not POSIX; the CI job that runs the suite has both.
 - Modelled whole: arithmetic, arm1-web, busicom, code39, commonmark, crypto,
   electronics-visualizers, engram-docs, eniac, lattice-docs, logic-gates,
   ml-learning, nib-web, transistors, and the scaffold generator's template.
-- Deploy job only, behind a stand-in build: engram, journal, macsyma,
-  mosaic-docs, task-app, unix-history, visicalc.
+- UNRESOLVED, neither proved nor run by the scenarios: engram, journal,
+  macsyma, mosaic-docs, task-app, unix-history, visicalc (see "Jobs a proof may
+  rest on").
 - Not modelled: human-languages-books (release job, job outputs), and the Forme
   workflows blog, root and products.
 
