@@ -175,6 +175,13 @@ MAE to be at least `p95 * (N - k + 1) / N`, allowing the existing 1e-12 °C
 rounding tolerance. Validate this after the existing finite, bias, and paired
 excess checks; impossible p95/MAE pairs are rejected before generation.
 
+Keep the `_bounded` numeric type guard expressible to the project mypy rules:
+accept only values whose exact built-in type is `int` or `float` before the
+existing chained range comparison. This preserves the rejection of booleans,
+subclasses, and foreign values, as well as the existing boundary, NaN,
+infinity, and large-integer comparison behavior. This is a typing-only
+clarification with no intended acceptance or recipe-byte change.
+
 Map selected horizons 3, 12 and 36 to starts 36, 84 and 144. Use the selected
 training candidate bias only to set pulse sign: positive for underprediction
 or zero, negative for overprediction. The stress member has one T5 pulse in
