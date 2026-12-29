@@ -86,65 +86,27 @@ where
 //
 // | value                 | what is reported                              |
 // |-----------------------|-----------------------------------------------|
-// | start page URL        | no user name, password, query or fragment;    |
-// |                       | the scheme alone if it has an `@`             |
-// | `data:` and the like  | the scheme alone                              |
+// | start page URL        | `scheme=http`, `scheme=https` or              |
+// |                       | `scheme=other`, and nothing else              |
 // | subresource URLs      | nothing; the page chose them                  |
 // | errors                | a kind, never the error's own text            |
 // | panics                | that there was one, never its message         |
+//
+// No part of the URL is reported because a URL can carry a password or a
+// token, and telling which characters are secret is not reliable: the fetcher
+// sees a URL that has already been rewritten (its fragment removed, say), so
+// what was a user name can read as a host. A stall is placed by *which* line
+// came last, so the address is not needed.
 
-/// The most characters of a URL that a phase line carries.
-const REPORTED_TEXT_LIMIT: usize = 200;
-
-/// The start page URL with everything that may be private removed.
+/// The scheme of the URL the caller asked for, as one of three fixed words.
 ///
-/// Only `http` and `https` URLs keep more than their scheme, and only when they
-/// contain no `@` at all. An `@` ends a user name and password, but one that was
-/// not percent-encoded can hold `/`, `\`, `?` or `#`, so that the secret reads
-/// as a host and the real host as a path. Rather than guess, the scheme alone
-/// is reported. It is also reported when a colon does not introduce a port.
-fn redacted_url(url: &str) -> String {
-    let url: String = url.chars().filter(|c| !c.is_control()).collect();
-    let Some((scheme, rest)) = url.trim().split_once(':') else {
-        return "url-without-scheme".to_string();
-    };
-    let scheme = scheme.to_ascii_lowercase();
-    let is_scheme = !scheme.is_empty()
-        && scheme
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b));
-    if !is_scheme {
-        return "url-without-scheme".to_string();
+/// The result is `'static`, so no text from the URL can reach a phase line.
+fn scheme_word(start_url: &str) -> &'static str {
+    match start_url.split_once(':') {
+        Some((scheme, _)) if scheme.eq_ignore_ascii_case("http") => "http",
+        Some((scheme, _)) if scheme.eq_ignore_ascii_case("https") => "https",
+        _ => "other",
     }
-    let scheme_only: String = format!("{scheme}:")
-        .chars()
-        .take(REPORTED_TEXT_LIMIT)
-        .collect();
-    if scheme != "http" && scheme != "https" {
-        return scheme_only;
-    }
-    let Some(rest) = rest.strip_prefix("//") else {
-        return scheme_only;
-    };
-    if rest.contains('@') {
-        return scheme_only;
-    }
-    // The host ends at the path, query or fragment, whichever comes first.
-    let (host, path) = rest.split_at(rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len()));
-    // A colon after the host must introduce a port number. If it does not,
-    // this is more likely a password than a host.
-    let after_address = host.rsplit(']').next().unwrap_or_default();
-    let has_plain_port = after_address
-        .split_once(':')
-        .is_none_or(|(_, port)| port.bytes().all(|b| b.is_ascii_digit()));
-    if !has_plain_port {
-        return scheme_only;
-    }
-    let path = path.split(['?', '#']).next().unwrap_or_default();
-    format!("{scheme}://{host}{path}")
-        .chars()
-        .take(REPORTED_TEXT_LIMIT)
-        .collect()
 }
 
 /// The class of a transport error. The message itself can quote a URL or a
@@ -174,6 +136,9 @@ fn fetch_error_kind(message: &str) -> &'static str {
 struct ReportingFetcher<'a> {
     inner: &'a dyn BrowserResourceFetcher,
     report: &'a dyn Fn(&str),
+    /// [`scheme_word`] of the URL the caller passed in, taken before the
+    /// browser core rewrote it.
+    scheme: &'static str,
     /// Set by the first fetch. That one is the document; every later fetch is
     /// for a resource the document named, and is forwarded without a word.
     seen: Cell<bool>,
@@ -182,13 +147,12 @@ struct ReportingFetcher<'a> {
 impl ReportingFetcher<'_> {
     fn observe(
         &self,
-        url: &str,
         fetch: impl FnOnce() -> Result<BrowserFetchResponse, String>,
     ) -> Result<BrowserFetchResponse, String> {
         if self.seen.replace(true) {
             return fetch();
         }
-        (self.report)(&format!("fetch-started {}", redacted_url(url)));
+        (self.report)(&format!("fetch-started scheme={}", self.scheme));
         let result = fetch();
         match &result {
             Ok(response) => (self.report)(&format!(
@@ -204,11 +168,11 @@ impl ReportingFetcher<'_> {
 
 impl BrowserResourceFetcher for ReportingFetcher<'_> {
     fn fetch(&self, url: &str) -> Result<BrowserFetchResponse, String> {
-        self.observe(url, || self.inner.fetch(url))
+        self.observe(|| self.inner.fetch(url))
     }
 
     fn fetch_request(&self, request: &BrowserFetchRequest) -> Result<BrowserFetchResponse, String> {
-        self.observe(&request.url, || self.inner.fetch_request(request))
+        self.observe(|| self.inner.fetch_request(request))
     }
 }
 
@@ -314,6 +278,7 @@ fn execute_initial_navigation(
         &ReportingFetcher {
             inner: fetcher,
             report,
+            scheme: scheme_word(start_url),
             seen: Cell::new(false),
         },
     )?;
@@ -449,7 +414,7 @@ unsafe fn call_phase_callback(callback: PhaseCallback, phase: &str) {
 }
 
 /// Why construction returned an error, without the URL, path or message the
-/// error carries. The URL was already reported, redacted, by `fetch-started`.
+/// error carries. `fetch-started` has already named the URL's scheme.
 #[cfg(any(target_os = "windows", test))]
 fn failure_summary(error: &BrowserCommandError) -> String {
     match error {
@@ -1618,7 +1583,7 @@ mod tests {
             "bookmarks-loaded",
             "text-backend-creating",
             "text-backend-created",
-            "fetch-started http://example.test/",
+            "fetch-started scheme=http",
             "fetch-finished status=200",
             "first-text-measure-started",
             "first-text-measure-returned",
@@ -1655,7 +1620,7 @@ mod tests {
                 "bookmarks-loaded".to_string(),
                 "text-backend-creating".to_string(),
                 "text-backend-created".to_string(),
-                "fetch-started http://example.test/".to_string(),
+                "fetch-started scheme=http".to_string(),
                 format!("fetch-finished status=200 bytes={body}"),
                 "first-text-measure-started".to_string(),
                 "first-text-measure-returned".to_string(),
@@ -1726,7 +1691,7 @@ mod tests {
                 "bookmarks-loaded",
                 "text-backend-creating",
                 "text-backend-created",
-                "fetch-started ftp:",
+                "fetch-started scheme=other",
                 "fetch-failed url",
             ]
         );
@@ -1883,6 +1848,7 @@ mod tests {
             let fetcher = ReportingFetcher {
                 inner: &inner,
                 report: &report,
+                scheme: "http",
                 seen: Cell::new(false),
             };
             let document = "http://example.test/";
@@ -1899,7 +1865,7 @@ mod tests {
             assert_eq!(
                 log.take(),
                 [
-                    "fetch-started http://example.test/".to_string(),
+                    "fetch-started scheme=http".to_string(),
                     format!("fetch-finished status=200 bytes={bytes}"),
                 ]
             );
@@ -1932,43 +1898,70 @@ mod tests {
     }
 
     #[test]
-    fn the_reported_url_has_no_credentials_query_or_fragment() {
-        for (url, reported) in [
-            // Any `@`, wherever it is, leaves only the scheme.
-            ("http://user:pass@host.test/a", "http:"),
-            ("https://user@host.test", "https:"),
-            ("http://user:12/34@host.test/", "http:"),
-            ("http://user:1234\\@host/", "http:"),
-            ("http://token/more@host.test/", "http:"),
-            ("http://host.test/a?mail=a@b.test", "http:"),
-            // A host that is followed by something other than a port number.
-            ("http://user:pass/a", "http:"),
-            ("http://host.test/a?token=1", "http://host.test/a"),
-            ("http://host.test/a#part", "http://host.test/a"),
-            ("http://host.test?token=1", "http://host.test"),
-            ("http://host.test#x/y", "http://host.test"),
-            ("HTTP://host.test:8080/a", "http://host.test:8080/a"),
-            ("http://[::1]:80/a", "http://[::1]:80/a"),
-            ("http://[::1]/a", "http://[::1]/a"),
-            // Unclear where the host starts or ends.
-            ("http://user:pa?ss@host.test/", "http:"),
-            ("http://user:pa/ss@host.test/", "http:"),
-            ("http:user:pass@host.test", "http:"),
-            ("data:text/html,<p>secret</p>", "data:"),
-            ("file:///home/someone/page.html", "file:"),
-            ("about:blank", "about:"),
-            ("no scheme here", "url-without-scheme"),
-            (":nothing", "url-without-scheme"),
-            ("not a/scheme:x", "url-without-scheme"),
-            ("http://host.test/a\r\nb", "http://host.test/ab"),
+    fn only_the_scheme_of_the_start_url_is_named() {
+        for (url, word) in [
+            ("http://host.test/", "http"),
+            ("HTTP://host.test/", "http"),
+            ("https://host.test/", "https"),
+            ("HtTpS://host.test/", "https"),
+            ("httpx://host.test/", "other"),
+            ("data:text/html,secret", "other"),
+            ("no scheme here", "other"),
         ] {
-            assert_eq!(redacted_url(url), reported, "{url}");
+            assert_eq!(scheme_word(url), word, "{url}");
         }
+    }
 
-        let long = format!("http://host.test/{}", "a".repeat(500));
-        assert_eq!(redacted_url(&long), long[..REPORTED_TEXT_LIMIT]);
-        let long_scheme = format!("{}:x", "s".repeat(500));
-        assert_eq!(redacted_url(&long_scheme).len(), REPORTED_TEXT_LIMIT);
+    #[test]
+    fn no_phase_line_repeats_any_part_of_the_start_url() {
+        // The fetcher fails once with a message quoting the URL it was given,
+        // and once succeeds, so both endings of the fetch are covered. The
+        // body length is chosen so that the byte count matches no part of a URL.
+        for url in [
+            "http://user:12#34@host.test/",
+            "http://SECRETTOKEN#@host.test/",
+            "user:pw@host",
+        ] {
+            for succeeds in [false, true] {
+                let log = Log::default();
+                let report = |phase: &str| log.push(phase);
+                construct_reporting(Some(url.to_string()), &report, |url| {
+                    WindowsBrowserHost::new_with_fetcher_and_bookmarks_reporting(
+                        url,
+                        320.0,
+                        180.0,
+                        Box::new(move |fetched: &str| {
+                            if succeeds {
+                                Ok(BrowserFetchResponse::new(
+                                    fetched,
+                                    200,
+                                    Some("text/html".to_string()),
+                                    b"<p>ok</p>".to_vec(),
+                                ))
+                            } else {
+                                Err(format!("cannot fetch {fetched}"))
+                            }
+                        }),
+                        Box::new(MemoryBookmarkRepository::default()),
+                        &report,
+                    )
+                });
+
+                let text = log.take().join("\n");
+                for part in [
+                    "user",
+                    "12",
+                    "34",
+                    "SECRETTOKEN",
+                    "secrettoken",
+                    "pw",
+                    "host",
+                ] {
+                    assert!(!text.contains(part), "{part:?} from {url} in {text}");
+                }
+                assert!(text.contains("new-"), "{text}");
+            }
+        }
     }
 
     #[test]
