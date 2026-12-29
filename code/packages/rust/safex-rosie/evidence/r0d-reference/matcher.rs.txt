@@ -1,0 +1,55 @@
+//! Host-only matching adapter. Never linked into either frontend library.
+//! It evaluates only frozen Rust-flavor outputs from the pinned Pomsky binary;
+//! the parent owns source admission, process limits and byte/provenance checks.
+use std::io::{self, Read, Write};
+
+fn word(input: &mut &[u8]) -> Result<usize, &'static str> {
+    if input.len() < 4 { return Err("truncated integer"); }
+    let n = u32::from_le_bytes(input[..4].try_into().unwrap()) as usize;
+    *input = &input[4..];
+    Ok(n)
+}
+fn string(input: &mut &[u8], limit: usize) -> Result<String, &'static str> {
+    let n = word(input)?;
+    if n > limit || n > input.len() { return Err("input admission"); }
+    let result = std::str::from_utf8(&input[..n]).map_err(|_| "invalid utf8")?.to_owned();
+    *input = &input[n..];
+    Ok(result)
+}
+fn put(out: &mut Vec<u8>, n: usize) { out.extend_from_slice(&(n as u32).to_le_bytes()); }
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut data = Vec::new();
+    io::stdin().take(1_048_577).read_to_end(&mut data)?;
+    if data.len() > 1_048_576 { return Err("aggregate input admission".into()); }
+    let mut input = data.as_slice();
+    let pattern = string(&mut input, 65_536)?;
+    let count = word(&mut input)?;
+    if count > 512 { return Err("text count admission".into()); }
+    let patterns = [format!("\\A(?:{pattern})"), format!("\\A(?:{pattern})\\z"), pattern];
+    let mut out = b"PRX1".to_vec();
+    let compiled: Result<Vec<_>, _> = patterns.iter().map(|p| regex::Regex::new(p)).collect();
+    match compiled {
+        Err(error) => {
+            put(&mut out, 1);
+            let message = error.to_string();
+            if message.len() > 65536 { return Err("error output admission".into()); }
+            put(&mut out, message.len()); out.extend_from_slice(message.as_bytes());
+        }
+        Ok(compiled) => {
+            put(&mut out, 0); put(&mut out, count);
+            for _ in 0..count {
+                let text = string(&mut input, 8192)?;
+                for pattern in &compiled {
+                    if let Some(m) = pattern.find(&text) {
+                        put(&mut out, 1); put(&mut out, m.start()); put(&mut out, m.end());
+                    } else { put(&mut out, 0); }
+                }
+            }
+            if !input.is_empty() { return Err("trailing input".into()); }
+        }
+    }
+    if out.len() > 262144 { return Err("aggregate output admission".into()); }
+    io::stdout().write_all(&out)?;
+    Ok(())
+}

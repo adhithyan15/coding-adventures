@@ -1,12 +1,10 @@
 //! # LLVM generational write barrier — prove `field_store` keeps an old→young
 //! edge alive across a real minor collection (AOT00-T8 follow-up).
 //!
-//! `iir-to-llvm`'s `field_store` now emits an unconditional call to
-//! `@__twig_gc_write_barrier` alongside the store itself (see `lower_field_store`
-//! in `iir-to-llvm/src/lib.rs`). This test drives a real, hand-built IIR module —
-//! compiled, linked, and *run* through `clang` and the actual `gc-core-capi`
-//! collector, exactly like `llvm_gc_completion.rs` — through the exact scenario
-//! the barrier exists for:
+//! The compiler emits the checked field store. That runtime operation
+//! applies the write barrier under the heap lock. This test compiles a small
+//! IIR module with clang and runs it against the actual collector through
+//! a minor collection:
 //!
 //! 0. Attest via `gc_set_auto_minor(1)` — `gc_collect_minor_precise` is a safe
 //!    no-op without this (a later security-review hardening of this same
@@ -55,12 +53,7 @@ fn host_triple() -> String {
         .to_string()
 }
 
-/// The scenario described in the module doc comment, as a single `main`. Both
-/// `alloc`s use the default (kind-0, conservative) layout — `iir-to-llvm`'s
-/// `alloc` op has no way to request a registered kind today — which is exactly
-/// why `minor_finish`'s remembered-parent rescan must (and does, per
-/// `FlatHeap::scan_payload`'s conservative fallback) scan every payload word of
-/// an unregistered-kind old parent, not just declared reference fields.
+/// The old parent and young child both use the movable pair layout.
 fn write_barrier_module() -> IIRModule {
     let main = IIRFunction::new(
         "main",
@@ -134,10 +127,7 @@ fn write_barrier_module() -> IIRModule {
     m
 }
 
-/// Compile `module` to LLVM IR, link only the `gc-core-capi` static archive (as
-/// `llvm_gc_completion.rs` does -- `alloc`/`field_store`/`gc_collect_minor_precise`/
-/// `gc_live_bytes` all resolve from `gc-core-capi`'s `twig_compat` symbols alone),
-/// run it, and return its exit code.
+/// Link the checked field runtime and return the executable's exit code.
 fn run_llvm(module: &IIRModule) -> i32 {
     let cfg = IIRLlvmConfig::new("llvm_gc_write_barrier").with_target(host_triple());
     let ll = lower_iir_to_llvm(module, &cfg).expect("lower hand-built IIR to LLVM");
@@ -152,6 +142,10 @@ fn run_llvm(module: &IIRModule) -> i32 {
         .arg(&ll_path)
         .arg("-x")
         .arg("none")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../twig-aot/runtime/twig_runtime.c"
+        ))
         .args(common::gc_link_args())
         .arg("-o")
         .arg(&exe)

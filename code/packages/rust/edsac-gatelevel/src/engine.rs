@@ -624,6 +624,167 @@ mod tests {
     }
 
     #[test]
+    fn every_17_bit_order_matches_literal_gate_decode_partition() {
+        const LITERAL_OPCODES: [(u8, Opcode); 18] = [
+            (3, Opcode::E),
+            (4, Opcode::R),
+            (5, Opcode::T),
+            (6, Opcode::Y),
+            (7, Opcode::U),
+            (8, Opcode::I),
+            (9, Opcode::O),
+            (12, Opcode::S),
+            (13, Opcode::Z),
+            (17, Opcode::F),
+            (21, Opcode::H),
+            (22, Opcode::N),
+            (25, Opcode::L),
+            (26, Opcode::X),
+            (27, Opcode::G),
+            (28, Opcode::A),
+            (30, Opcode::C),
+            (31, Opcode::V),
+        ];
+        let machine = WorkingMachine {
+            state: edsac_simulator::EdsacSimulator::new().state(),
+        };
+        let mut code_counts = [0_usize; 32];
+        let mut address_counts = [0_usize; 1_024];
+        let mut unknown_orders = 0;
+        let mut disallowed_long_orders = 0;
+        let mut legal_orders = 0;
+        let mut legal_short_orders = 0;
+        let mut legal_long_orders = 0;
+        let mut shift_orders = 0;
+        let mut bit_11_pairs = 0;
+
+        for raw in 0..=ODD_CELL_MASK {
+            let instruction = u128::from(raw);
+            let code = wire_field(instruction, 12, 5) as u8;
+            let expected_code = ((raw >> 12) & 0x1f) as u8;
+            let address = wire_field(instruction, 1, 10) as usize;
+            let length = if bit(instruction, 0) == 0 {
+                Length::Short
+            } else {
+                Length::Long
+            };
+            assert_eq!(code, expected_code, "opcode field for raw order {raw:#07x}");
+            let expected_opcode = LITERAL_OPCODES
+                .iter()
+                .find_map(|&(literal, opcode)| (literal == expected_code).then_some(opcode));
+            let decoded_opcode = decode_opcode(code);
+            assert_eq!(decoded_opcode, expected_opcode, "raw order {raw:#07x}");
+            assert_eq!(
+                address,
+                ((raw >> 1) & 0x03ff) as usize,
+                "raw order {raw:#07x}"
+            );
+            assert_eq!(length == Length::Long, raw & 1 != 0, "raw order {raw:#07x}");
+
+            let expected_requires_short = matches!(expected_code, 3 | 6 | 8 | 9 | 13 | 17 | 27);
+            assert_eq!(
+                decoded_opcode.is_some_and(requires_short),
+                expected_requires_short,
+                "short-only classification for raw order {raw:#07x}"
+            );
+
+            code_counts[expected_code as usize] += 1;
+            address_counts[address] += 1;
+            match decoded_opcode {
+                None => unknown_orders += 1,
+                Some(opcode) if length == Length::Long && requires_short(opcode) => {
+                    disallowed_long_orders += 1;
+                }
+                Some(_) => {
+                    legal_orders += 1;
+                    match length {
+                        Length::Short => legal_short_orders += 1,
+                        Length::Long => legal_long_orders += 1,
+                    }
+                }
+            }
+
+            if matches!(decoded_opcode, Some(Opcode::R) | Some(Opcode::L)) {
+                assert_eq!(
+                    machine.pulse_count(raw),
+                    raw.trailing_zeros() as usize + 1,
+                    "R/L pulse count for raw order {raw:#07x}"
+                );
+                shift_orders += 1;
+            }
+
+            if raw & 0x0800 == 0 {
+                let paired = raw | 0x0800;
+                let paired_opcode = decode_opcode(wire_field(u128::from(paired), 12, 5) as u8);
+                assert_eq!(
+                    paired_opcode, decoded_opcode,
+                    "bit 11 changed opcode for raw order {raw:#07x}"
+                );
+                assert_eq!(
+                    paired_opcode.is_some_and(requires_short),
+                    decoded_opcode.is_some_and(requires_short),
+                    "bit 11 changed length legality for raw order {raw:#07x}"
+                );
+                assert_eq!(
+                    wire_field(u128::from(paired), 1, 10),
+                    address as u128,
+                    "bit 11 changed address for raw order {raw:#07x}"
+                );
+                assert_eq!(
+                    bit(u128::from(paired), 0),
+                    bit(instruction, 0),
+                    "bit 11 changed length for raw order {raw:#07x}"
+                );
+                bit_11_pairs += 1;
+            }
+        }
+
+        assert_eq!(unknown_orders, 57_344);
+        assert_eq!(disallowed_long_orders, 14_336);
+        assert_eq!(legal_orders, 59_392);
+        assert_eq!(legal_short_orders, 36_864);
+        assert_eq!(legal_long_orders, 22_528);
+        assert_eq!(
+            unknown_orders + disallowed_long_orders + legal_orders,
+            131_072
+        );
+        assert_eq!(shift_orders, 8_192);
+        assert_eq!(bit_11_pairs, 65_536);
+        assert!(code_counts.iter().all(|&count| count == 4_096));
+        assert!(address_counts.iter().all(|&count| count == 128));
+
+        let short_e = edsac_simulator::encode_raw_order(Opcode::E as u8, 0, false);
+        let long_e = short_e | 1;
+        let opcode_bit_toggled = short_e | (1 << 16);
+        let is_legal = |raw: u32| {
+            decode_opcode(wire_field(raw.into(), 12, 5) as u8)
+                .is_some_and(|opcode| !(bit(raw.into(), 0) == 1 && requires_short(opcode)))
+        };
+        assert!(is_legal(short_e));
+        assert!(!is_legal(long_e));
+        assert_eq!(
+            decode_opcode(wire_field(short_e.into(), 12, 5) as u8),
+            Some(Opcode::E)
+        );
+        assert_eq!(bit(short_e.into(), 0), 0);
+        assert_eq!(
+            decode_opcode(wire_field(long_e.into(), 12, 5) as u8),
+            Some(Opcode::E)
+        );
+        assert_eq!(bit(long_e.into(), 0), 1);
+        assert!(requires_short(Opcode::E));
+        assert_eq!(
+            decode_opcode(wire_field(opcode_bit_toggled.into(), 12, 5) as u8),
+            None
+        );
+
+        let shift_without_bit_11 = edsac_simulator::encode_raw_order(Opcode::R as u8, 0, false);
+        let shift_with_bit_11 = shift_without_bit_11 | 0x0800;
+        assert_eq!(machine.pulse_count(shift_without_bit_11), 15);
+        assert_eq!(machine.pulse_count(shift_with_bit_11), 12);
+    }
+
+    #[test]
     fn gate_store_mux_and_shift_wires_are_independent_paths() {
         let mut memory = [0_u32; MEMORY_CELLS];
         memory[3] = 0x1_2345;
