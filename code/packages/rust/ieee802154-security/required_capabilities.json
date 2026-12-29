@@ -3,5 +3,5 @@
   "version": 1,
   "package": "rust/ieee802154-security",
   "capabilities": [],
-  "justification": "Pure security metadata computation. No filesystem, network, process, radio, serial, or environment access needed."
+  "justification": "Pure computation. Counter persistence is injected by the caller through FrameCounterStore. No filesystem, network, process, radio, serial, or environment access needed."
 }
