@@ -20,6 +20,7 @@
 //! | `each_poll_sleeps_once_and_stop_between_polls_ends_the_run` | one sleep per slice; `PING` and `STOP` are served between sleeps; nothing sleeps after `STOP` |
 //! | `left_alone_the_run_sleeps_exactly_as_often_as_the_program_says` | slicing changes when the program pauses, not what it does |
 //! | `a_foreground_budget_also_stops_at_the_first_sleep_that_reaches_it` | the same check point in a foreground run |
+//! | `reset_vm_between_polls_ends_the_run` | a `RESET_VM` that releases cleanly ends a background run too: the next poll resumes nothing |
 //!
 //! [`FakeBoard`] counts every HAL call, and these programs make no call but
 //! `time.sleep_ms`, so `hal().calls` is the number of sleeps.
@@ -172,4 +173,29 @@ fn a_foreground_budget_also_stops_at_the_first_sleep_that_reaches_it() {
     assert_eq!(report.status, RunStatus::Halted);
     assert_eq!(report.instructions_executed, executed_after(SLEEPS) + 1);
     assert_eq!(device.hal().calls, SLEEPS);
+}
+
+/// A `RESET_VM` whose release succeeds ends a paused background run, as
+/// `STOP` does: the reset forgets the run's cursor along with its handles,
+/// so the next poll has nothing to resume and the program never sleeps
+/// again.
+#[test]
+fn reset_vm_between_polls_ends_the_run() {
+    let mut device = device();
+    start(&mut device);
+    device.poll_background(1).expect("slice").expect("running");
+    assert_eq!(device.hal().calls, 2);
+
+    let payload = expect_type(
+        &mut device,
+        &request(MessageType::RESET_VM, 60, &[]),
+        MessageType::RESET_VM,
+        "reset between polls",
+    );
+    assert!(payload.is_empty(), "a clean reset is the empty answer");
+    assert!(!device.is_background_running());
+    assert_eq!(device.poll_background(u32::MAX).expect("idle"), None);
+    assert_eq!(device.hal().calls, 2, "nothing sleeps after RESET_VM");
+
+    assert_still_usable(&mut device, "after the reset sleeper");
 }

@@ -3523,6 +3523,10 @@ mod tests {
         Gpio,
         Tcp,
         Udp,
+        Pwm,
+        Dac,
+        /// The LED matrix (its token is 0).
+        Matrix,
     }
 
     struct FakeHal {
@@ -3571,20 +3575,21 @@ mod tests {
     }
 
     impl BoardHal for FakeHal {
-        // BVM22 release operations: recorded, and they always succeed (the
-        // release-failure paths are tested in `tests/release_p10.rs`).
+        // BVM22 release operations: recorded, and they succeed unless
+        // `close_failures` names them (the release-failure paths are tested
+        // fully in `tests/release_p10.rs`).
         const PIN_COUNT: u16 = 256;
         fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
             self.events.push(Event::PwmRelease(pin));
-            Ok(())
+            self.close_result(CloseKind::Pwm, pin.into())
         }
         fn dac_release(&mut self, pin: u16) -> Result<(), HalError> {
             self.events.push(Event::DacRelease(pin));
-            Ok(())
+            self.close_result(CloseKind::Dac, pin.into())
         }
         fn led_matrix_release(&mut self) -> Result<(), HalError> {
             self.events.push(Event::LedMatrixRelease);
-            Ok(())
+            self.close_result(CloseKind::Matrix, 0)
         }
         fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::I2cClose(token));
@@ -4564,6 +4569,9 @@ mod tests {
             CloseKind::Gpio => Event::GpioClose(token),
             CloseKind::Tcp => Event::NetworkTcpClose(token),
             CloseKind::Udp => Event::NetworkUdpClose(token),
+            CloseKind::Pwm => Event::PwmRelease(token as u16),
+            CloseKind::Dac => Event::DacRelease(token as u16),
+            CloseKind::Matrix => Event::LedMatrixRelease,
         }
     }
 
@@ -5327,10 +5335,17 @@ mod tests {
             (CloseKind::Tcp, 21, HalError::BoardFault),
             (CloseKind::Udp, 30, HalError::BoardFault),
             (CloseKind::Udp, 31, HalError::BoardFault),
+            // Every pin-driving record fails too, so the abandon, not the
+            // release, is what clears them.
+            (CloseKind::Pwm, 9, HalError::BoardFault),
+            (CloseKind::Dac, 15, HalError::BoardFault),
+            (CloseKind::Matrix, 0, HalError::BoardFault),
         ];
         runtime.hal_mut().close_failures.extend(failures);
         assert!(runtime.release_all().is_err());
         assert!(runtime.cleanup_pending());
+        assert!(runtime.pwm_driven.contains(9) && runtime.dac_driven.contains(15));
+        assert!(runtime.matrix_driven && runtime.cleanup_generation_bumped);
         runtime.hal_mut().events.clear();
 
         let abandoned = runtime.fault_stop_and_abandon();
@@ -5347,6 +5362,9 @@ mod tests {
         assert_eq!(runtime.hal().events, vec![Event::FaultStop]);
         assert!(!runtime.cleanup_pending());
         assert!(!runtime.holds_resources());
+        assert!(runtime.pwm_driven.is_empty() && runtime.dac_driven.is_empty());
+        assert!(!runtime.matrix_driven);
+        assert!(!runtime.cleanup_generation_bumped);
         assert_eq!(
             runtime.handle_token(gpio, HandleKind::Gpio, 0),
             Err(RuntimeError {
@@ -5358,6 +5376,38 @@ mod tests {
 
         // With nothing held, nothing is abandoned.
         assert!(runtime.fault_stop_and_abandon().is_empty());
+    }
+
+    /// After an abandon, a later failed release must bump the generation of
+    /// what is then open, as the first failed release did: the flag that
+    /// stops a second bump within one pending episode is cleared with it.
+    /// Otherwise a copy of a handle opened after the reset would still name
+    /// its slot while the release is pending.
+    #[test]
+    fn a_failed_release_after_an_abandon_bumps_generations_again() {
+        let mut runtime: Runtime<FakeHal, 4, 4> = Runtime::new(FakeHal::new());
+        runtime.alloc_handle(0, HandleKind::Gpio, 2, 2);
+        runtime
+            .hal_mut()
+            .close_failures
+            .push((CloseKind::Gpio, 2, HalError::BoardFault));
+        assert!(runtime.release_all().is_err());
+        runtime.fault_stop_and_abandon();
+
+        let handle = runtime.alloc_handle(0, HandleKind::Gpio, 3, 3);
+        assert_eq!(runtime.handle_token(handle, HandleKind::Gpio, 0), Ok(3));
+        runtime
+            .hal_mut()
+            .close_failures
+            .push((CloseKind::Gpio, 3, HalError::BoardFault));
+        assert!(runtime.release_all().is_err());
+        assert_eq!(
+            runtime.handle_token(handle, HandleKind::Gpio, 0),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::HandleNotFound,
+            })
+        );
     }
 
     /// A fault-stop hook that reports a release it could not make: the
