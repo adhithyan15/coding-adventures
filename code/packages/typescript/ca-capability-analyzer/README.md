@@ -52,3 +52,33 @@ npx ca-capability-analyzer --dir code/packages/typescript/note-frequency --json
 | `0` | Pass: all detected capabilities are declared, no unexempt CWEs |
 | `1` | Violations found: undeclared capability or unexempt CWE in `--strict` mode |
 | `2` | Error: invalid arguments, file read failure, or malformed JSON |
+
+## Device findings (report-only)
+
+The analyzer also looks for code that reaches a device or browser storage (Spec
+13, "Device categories"). Until slice S5 these findings are printed as
+`NOT PASSED` and the exit status is unchanged; `--device-mode enforce` makes
+them fail.
+
+```text
+navigator.clipboard.writeText(t)     clipboard:write
+window["navigator"]?.serial          serial:read, serial:write
+localStorage.getItem("k")            fs:read:web-storage
+navigator[name], const n = navigator UNRESOLVED
+let ctx: AudioContextLike            nothing (a type is not a use)
+```
+
+Choices where the specification is silent:
+
+- A `navigator` member is followed on any receiver (`deps.navigator`), and so
+  are `AudioContext`, `speechSynthesis` and the storage names: an injected host
+  still reaches the device.
+- `.play()` is flagged only when the receiver looks like a media element (its
+  declared type, how it was made, or a name starting `audio`, `video`, `media`).
+- `if (navigator.clipboard)` and `typeof window` are probes, not access.
+- A declared `web-storage:<name>` covers storage findings with the same action,
+  whatever the store, because the analyzer cannot tell which store is used.
+
+Not seen: a computed `document.createElement(tag)`, `document` passed on as a
+value, runners other than `child_process` (`Bun.spawn`, `Deno.Command`, `execa`)
+unless the method is named like its functions and given a literal program.

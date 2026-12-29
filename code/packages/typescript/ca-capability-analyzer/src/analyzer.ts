@@ -26,12 +26,15 @@ import {
 } from "./rules.js";
 import { loadManifest } from "./manifest.js";
 import { discoverSourceFiles } from "./scanner.js";
+import { scanDevices, type DeviceFinding } from "./device.js";
 
 export const MAX_SOURCE_BYTES = 10_485_760;
 
 export interface FileAnalysisResult {
   readonly capabilities: DetectedCapability[];
   readonly weaknesses: DetectedWeakness[];
+  /** Report-only device findings (Spec 13 S3); kept apart from `capabilities`. */
+  readonly devices: DeviceFinding[];
 }
 
 export function analyzeSource(sourceText: string, filePath: string = "source.ts"): FileAnalysisResult {
@@ -62,6 +65,7 @@ export function analyzeSource(sourceText: string, filePath: string = "source.ts"
   } catch (err) {
     return {
       capabilities: [],
+      devices: [],
       weaknesses: [
         {
           cwe: "CWE-674",
@@ -965,7 +969,7 @@ export function analyzeSource(sourceText: string, filePath: string = "source.ts"
     }
   }
 
-  return { capabilities, weaknesses };
+  return { capabilities, weaknesses, devices: scanDevices(sourceFile, filePath) };
 }
 
 export function analyzePackage(
@@ -983,12 +987,18 @@ export function analyzePackage(
 
   const allCapabilities: DetectedCapability[] = [];
   const allWeaknesses: DetectedWeakness[] = [];
+  const allDevices: DeviceFinding[] = [];
+  const deviceMode = options.deviceMode ?? "report";
+  if (deviceMode !== "report" && deviceMode !== "enforce") {
+    throw new TypeError("deviceMode must be 'report' or 'enforce'");
+  }
 
   for (const file of files) {
     const content = fs.readFileSync(file, "utf-8");
     const res = analyzeSource(content, file);
     allCapabilities.push(...res.capabilities);
     allWeaknesses.push(...res.weaknesses);
+    allDevices.push(...res.devices);
   }
 
   // Cross-reference detected vs declared capabilities
@@ -1031,6 +1041,25 @@ export function analyzePackage(
     }
   }
 
+  // A declared pair covers its findings; UNRESOLVED names no pair. Browser
+  // storage is covered by any declared store with the same action.
+  const declaredList = Array.from(manifest.declaredCapabilities);
+  const openDevices = allDevices.filter((d) => {
+    if (d.capability === null) return true;
+    if (d.capability.endsWith(":web-storage")) {
+      return !declaredList.some((c) => c.startsWith(`${d.capability}:`));
+    }
+    return !manifest.declaredCapabilities.has(d.capability);
+  });
+  if (deviceMode === "enforce") {
+    for (const d of openDevices) {
+      const what = d.capability === null
+        ? "[UNRESOLVED] Device access cannot be ruled out"
+        : `[CAP001] Undeclared capability '${d.capability}'`;
+      violations.push(`${what} at ${path.relative(packageDir, d.file)}:${d.line}:${d.col} (${d.evidence})`);
+    }
+  }
+
   return {
     packageDir,
     packageName: manifest.packageName,
@@ -1041,6 +1070,7 @@ export function analyzePackage(
     detectedWeaknesses: activeWeaknesses,
     exemptWeaknesses,
     violations,
+    deviceFindings: deviceMode === "report" ? openDevices : [],
     ok: violations.length === 0,
   };
 }

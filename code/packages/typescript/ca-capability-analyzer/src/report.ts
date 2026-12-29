@@ -55,8 +55,22 @@ export function formatReportText(result: AnalysisResult, verbose: boolean = fals
     lines.push("");
   }
 
+  const devices = result.deviceFindings ?? [];
+  if (devices.length > 0) {
+    lines.push(`Device findings (${devices.length}), report-only until Spec 13 S5:`);
+    for (const d of devices) {
+      const label = d.capability ?? "UNRESOLVED";
+      lines.push(`  - [NOT PASSED] ${label} ${d.file}:${d.line}:${d.col} -> ${d.evidence}`);
+    }
+    lines.push("");
+  }
+
   lines.push("--------------------------------------------------------------------------------");
-  lines.push(`Verdict: ${result.ok ? "PASS" : "FAIL"}`);
+  let verdict = result.ok ? "PASS" : "FAIL";
+  if (result.ok && devices.length > 0) {
+    verdict = "NOT PASSED (report-only; exit status unchanged)";
+  }
+  lines.push(`Verdict: ${verdict}`);
   lines.push("================================================================================");
 
   return lines.join("\n");

@@ -10,5 +10,6 @@ export * from "./rules.js";
 export * from "./manifest.js";
 export * from "./scanner.js";
 export * from "./analyzer.js";
+export * from "./device.js";
 export * from "./report.js";
 export * from "./cli.js";

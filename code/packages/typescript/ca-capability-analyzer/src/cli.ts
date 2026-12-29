@@ -20,6 +20,7 @@ export function runCli(argv: string[]): number {
   let jsonOutput = false;
   let verbose = false;
   let includeTests = false;
+  let deviceMode: "report" | "enforce" = "report";
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -43,6 +44,14 @@ export function runCli(argv: string[]): number {
       verbose = true;
     } else if (arg === "--include-tests") {
       includeTests = true;
+    } else if (arg === "--device-mode") {
+      i++;
+      const value = argv[i];
+      if (value !== "report" && value !== "enforce") {
+        console.error("Error: --device-mode requires 'report' or 'enforce'");
+        return 2;
+      }
+      deviceMode = value;
     } else if (arg === "--dir") {
       i++;
       if (i >= argv.length || typeof argv[i] !== "string" || argv[i].includes("\0") || argv[i].length === 0) {
@@ -77,6 +86,7 @@ export function runCli(argv: string[]): number {
       strict,
       verbose,
       includeTests,
+      deviceMode,
     });
 
     if (jsonOutput) {
@@ -106,6 +116,7 @@ OPTIONS:
     --json             Output analysis result in JSON format
     --verbose          Show detailed file-by-file evidence
     --include-tests    Include test files in analysis (by default excluded)
+    --device-mode <M>  Device findings: report (default, exit unchanged) or enforce
     -h, --help         Print help information
     -v, --version      Print version information
 

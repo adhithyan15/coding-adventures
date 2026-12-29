@@ -4,6 +4,8 @@
  * Conforms to Spec 13 (Capability Security) and VER15 (Weakness Registry).
  */
 
+import type { DeviceFinding, DeviceMode } from "./device.js";
+
 export type AmbientCapability =
   | "fs:read"
   | "fs:write"
@@ -108,6 +110,8 @@ export interface AnalysisOptions {
   readonly strict?: boolean;
   readonly verbose?: boolean;
   readonly includeTests?: boolean;
+  /** Spec 13 device findings: "report" (default) or "enforce". */
+  readonly deviceMode?: DeviceMode;
 }
 
 export interface AnalysisResult {
@@ -120,5 +124,7 @@ export interface AnalysisResult {
   readonly detectedWeaknesses: DetectedWeakness[];
   readonly exemptWeaknesses: DetectedWeakness[];
   readonly violations: string[];
+  /** Not passed, but ignored by `ok` until Spec 13 S5. */
+  readonly deviceFindings?: DeviceFinding[];
   readonly ok: boolean;
 }
