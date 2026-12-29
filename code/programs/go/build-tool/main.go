@@ -1192,6 +1192,28 @@ func affectedForGraphWithTriggers(
 	return expandAffectedSetWithPrereqs(graph, affected)
 }
 
+// packageImpactForPlatform answers the narrower CI question: which packages
+// changed, depend on changed packages, or directly consume changed repository
+// inputs? Prerequisites added solely to make a fresh BUILD worker runnable are
+// intentionally absent. This is distinct from affectedForGraphWithTriggers,
+// whose result must remain prerequisite-closed for scheduling and hashing.
+func packageImpactForPlatform(
+	graph *directedgraph.Graph,
+	triggers resolver.TestTriggers,
+	changed map[string]bool,
+	consumers map[string]bool,
+	local map[string]bool,
+) map[string]bool {
+	impact := withDevDependents(graph.AffectedNodes(changed), triggers)
+	for name := range consumers {
+		impact[name] = true
+	}
+	for name := range local {
+		impact[name] = true
+	}
+	return impact
+}
+
 // withDevDependents adds, for every package in a build closure, the packages
 // whose Cargo.toml dev-depends on it (resolver.TestTriggers). Their tests
 // link something that changed, so they must re-run.
@@ -2643,9 +2665,18 @@ func emitBuildPlanAgainst(
 	language string,
 ) int {
 	// A language-filtered plan holds only the prerequisite-closed packages of
-	// that language (see plan_language.go).  CI gate verdicts keep judging the
-	// whole change, so remember the unrestricted affected set for them.
+	// that language (see plan_language.go). CI gate verdicts keep judging the
+	// whole change, so remember the unrestricted affected set for default gates.
 	gateAffected := affectedSet
+	// Opt-in gates use source impact: changed roots, downstream dependents,
+	// test-trigger dependents, and direct repository-input/local consumers.
+	// Prerequisites remain in the BUILD plan but do not imply that their own
+	// OS/Forme CI suites need to run. Nil means selection was unavailable and
+	// makes the evaluator run every gate, never silently skip one.
+	var gateImpact map[string]bool
+	if !force && affectedSet != nil && changedFiles != nil {
+		gateImpact = make(map[string]bool)
+	}
 	allPackages := packages
 	var selectedNames map[string]bool
 	// Toolchain flags follow the closed language when one is requested, so a
@@ -2736,6 +2767,11 @@ func emitBuildPlanAgainst(
 		if consumerErr != nil {
 			fmt.Fprintf(os.Stderr, "Error selecting %s repository input consumers: %v\n", goos, consumerErr)
 			return 1
+		}
+		if gateImpact != nil {
+			for name := range packageImpactForPlatform(platformGraph, platformTriggers, platformChanged, platformConsumers, platformLocal) {
+				gateImpact[name] = true
+			}
 		}
 		platformAffected := withPackageLocalChanges(
 			platformGraph,
@@ -2849,7 +2885,7 @@ func emitBuildPlanAgainst(
 			fmt.Fprintf(os.Stderr, "Error loading CI gate registry: %v\n", logtext.Inert(err.Error()))
 			return 1
 		}
-		gateVerdicts, err = cigates.Evaluate(registry, gateAffected, changedFiles, force)
+		gateVerdicts, err = cigates.EvaluateWithImpact(registry, gateAffected, gateImpact, changedFiles, force)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error evaluating CI gate registry: %v\n", logtext.Inert(err.Error()))
 			return 1

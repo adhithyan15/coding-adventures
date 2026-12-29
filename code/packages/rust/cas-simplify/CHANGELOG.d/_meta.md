@@ -1,0 +1,2 @@
+# Changelog — cas-simplify (Rust)
+
