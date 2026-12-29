@@ -116,6 +116,26 @@ in the repo (`build-plan.json`, `.build-cache.json`, the conformance corpus).
   force/self-change fail-open behavior are unchanged; an unavailable impact
   set selects all gates. See [VER-CI-DOCS-SUITE-SELECTOR](VER-CI-DOCS-SUITE-SELECTOR.md).
 
+The `build-linux-os-suites` gate keeps that impact scope for deciding whether
+its Linux package tests run. The delegated Forme cgroup root is also a host
+prerequisite of the affected-package build step, so setup must run when either
+the gate is selected or the current Linux worker's scheduled package closure
+contains `typescript/forme-sandbox-core` or `typescript/forme-sandbox-linux`.
+The existing Windows MSVC setup must likewise run when its existing toolchain
+or OS-suite conditions select it, or the current Windows worker's closure
+contains `typescript/forme-sandbox-windows`.
+
+Read the downloaded build plan before either setup: a Linux PR-shard worker
+reads its indexed `pr_shards` entry; a Windows PR-shard worker reads its
+indexed `windows_pr_shards` entry; a full-build worker reads its indexed
+`shards` entry; an unsharded incremental Linux worker reads `affected_packages`,
+and an unsharded incremental Windows worker reads
+`platform_overrides.windows.affected_packages`. For shard entries,
+`package_names` is the exact package closure executed by that worker. A missing
+or malformed plan or selected shard is an error, not evidence that setup is
+unnecessary. These host setups do not broaden the impact-scoped test gate or
+change their existing privilege and toolchain behavior.
+
 ## Why every gate needs BOTH lists
 
 This is the subtlety that makes a package-only registry wrong.
