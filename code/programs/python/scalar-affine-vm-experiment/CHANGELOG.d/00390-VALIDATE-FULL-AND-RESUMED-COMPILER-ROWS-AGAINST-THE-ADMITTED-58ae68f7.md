@@ -1,0 +1,1 @@
+- Validate full and resumed compiler rows against the admitted final affine graph; keep LOCAL promotion flags false and VM/compiler semantics unchanged.
