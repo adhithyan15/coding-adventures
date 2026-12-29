@@ -26,6 +26,8 @@ use crate::fault::{Extreme, FaultKind};
 use crate::signal::Signal;
 use crate::target::{Effects, I2cTarget, Override};
 
+const CHIP_ID: u8 = 0x6C;
+
 /// What the part is doing in the physical world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Motion {
@@ -249,7 +251,7 @@ impl Lsm6dsox {
         match reg {
             0x0F => {
                 self.effects.chip_id |= self.fault.chip_id.is_some();
-                self.fault.chip_id.unwrap_or(0x6C)
+                self.fault.chip_id.unwrap_or(CHIP_ID)
             }
             0x10 => self.ctrl1,
             0x11 => self.ctrl2,
@@ -335,6 +337,10 @@ impl I2cTarget for Lsm6dsox {
 
     fn register_pointer(&self) -> Option<u8> {
         Some(self.pointer)
+    }
+
+    fn chip_id(&self) -> Option<u8> {
+        Some(CHIP_ID)
     }
 
     fn supports(&self, fault: FaultKind) -> bool {

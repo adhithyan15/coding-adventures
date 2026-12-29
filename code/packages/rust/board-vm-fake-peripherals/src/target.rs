@@ -56,6 +56,11 @@ pub trait I2cTarget {
     fn supports(&self, fault: FaultKind) -> bool {
         matches!(fault, FaultKind::PowerCycle)
     }
+    /// The id the part really answers with, so that a "wrong" id equal to it
+    /// can be refused.
+    fn chip_id(&self) -> Option<u8> {
+        None
+    }
     /// Set (or clear, with the default) the faults for this transaction.
     fn inject(&mut self, _fault: Override) {}
     /// What the injected faults changed since the last call.

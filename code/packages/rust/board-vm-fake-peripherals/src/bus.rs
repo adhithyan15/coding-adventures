@@ -381,6 +381,15 @@ fn check_part_plan(faults: &FaultPlan, part: &dyn I2cTarget) -> Result<(), Attac
         if inside_the_part && !part.supports(rule.kind) {
             return Err(AttachError::UnsupportedFault(rule.kind));
         }
+        // Faults that leave everything as it was.
+        let changes_nothing = match rule.kind {
+            FaultKind::ClockStretch { us_per_byte } => us_per_byte == 0,
+            FaultKind::WrongChipId(id) => part.chip_id() == Some(id),
+            _ => false,
+        };
+        if changes_nothing {
+            return Err(AttachError::EmptyRule);
+        }
     }
     if faults.has_timed_power_cycle() && !part.supports(FaultKind::PowerCycle) {
         return Err(AttachError::UnsupportedPowerCycle);
@@ -902,7 +911,7 @@ impl<'p> FakeBus<'p> {
                 }
                 FaultKind::ClockStretch { us_per_byte } => {
                     plan.stretch_us = plan.stretch_us.saturating_add(us_per_byte);
-                    plan.stretch_rules[rule] = us_per_byte > 0;
+                    plan.stretch_rules[rule] = true;
                 }
                 FaultKind::WrongChipId(id) => {
                     plan.data.chip_id = Some(id);

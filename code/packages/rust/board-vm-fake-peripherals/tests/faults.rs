@@ -445,7 +445,7 @@ fn random_traffic_is_deterministic_and_recovers() {
                     release_after_pulses: Some(1),
                 },
                 4 => FaultKind::ClockStretch {
-                    us_per_byte: draw(2, i, 100) as u32,
+                    us_per_byte: 1 + draw(2, i, 100) as u32,
                 },
                 5 => FaultKind::OutOfRange(Extreme::High),
                 6 => FaultKind::PowerCycle,
@@ -1112,4 +1112,24 @@ fn never_ready_counts_only_what_it_held_back() {
     clock.elapse_us(100_000);
     assert_eq!(reg(&mut bus, BME, 0xF7), 0x80);
     assert_eq!(bus.took_effect(1, BME, 0), 1);
+}
+
+#[test]
+fn a_fault_that_changes_nothing_is_refused() {
+    let clock = VirtualClock::new();
+    let no_stretch = FaultKind::ClockStretch { us_per_byte: 0 };
+    for (part, kind) in [
+        (0, no_stretch),
+        (2, no_stretch),
+        (0, FaultKind::WrongChipId(0x60)),
+        (1, FaultKind::WrongChipId(0x6C)),
+    ] {
+        let refused = attach_with(&clock, nth_part(part), kind);
+        assert_eq!(refused, Err(AttachError::EmptyRule), "{part} {kind:?}");
+    }
+    // Each is wrong for the other part.
+    for (part, id) in [(0, 0x6C), (1, 0x60)] {
+        let kind = FaultKind::WrongChipId(id);
+        assert_eq!(attach_with(&clock, nth_part(part), kind), Ok(()));
+    }
 }

@@ -37,6 +37,8 @@ use crate::fault::{Extreme, FaultKind};
 use crate::signal::Signal;
 use crate::target::{Effects, I2cTarget, Override};
 
+const CHIP_ID: u8 = 0x60;
+
 /// The physical world around the sensor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Environment {
@@ -478,7 +480,7 @@ impl Bme280 {
             },
             0xD0 => {
                 self.effects.chip_id |= self.fault.chip_id.is_some();
-                self.fault.chip_id.unwrap_or(0x60)
+                self.fault.chip_id.unwrap_or(CHIP_ID)
             }
             0xF2 => self.ctrl_hum,
             0xF3 => {
@@ -545,6 +547,10 @@ impl I2cTarget for Bme280 {
 
     fn register_pointer(&self) -> Option<u8> {
         Some(self.pointer)
+    }
+
+    fn chip_id(&self) -> Option<u8> {
+        Some(CHIP_ID)
     }
 
     fn supports(&self, fault: FaultKind) -> bool {
