@@ -721,3 +721,21 @@ fn an_adc_field_of_all_ones_is_malformed() {
         Some(100_000)
     );
 }
+
+/// The part always sends zeros in the low half of 0xF9 and 0xFC: anything
+/// else there is corrupt data, whether or not the tail was lost.
+#[test]
+fn a_set_bit_below_a_twenty_bit_field_is_malformed() {
+    let c = *open_default_calibration();
+    for (register, value) in [(0xF9u8, 0x01), (0xFC, 0x08)] {
+        let mut image = image(&c, 519_888, 415_148, 30_000);
+        image.set(register, value);
+        let (bus, clock) = bench(
+            Part::Scripted(ScriptedPart::Registers(image)),
+            FaultPlan::new(),
+        );
+        let (mut session, mut sensor) = open(&bus, clock);
+        let error = sensor.read(&mut session).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::MalformedReading, "{register:#x}");
+    }
+}
