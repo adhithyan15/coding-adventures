@@ -126,6 +126,7 @@ members = [
     "board-vm-fixed-stream",
     "board-vm-device",
     "board-vm-loopback",
+    "board-vm-qualification-lab",
     "board-vm-ir",
     "board-vm-runtime",
     "board-vm-esp32",
