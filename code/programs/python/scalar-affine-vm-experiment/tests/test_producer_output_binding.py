@@ -1647,6 +1647,9 @@ def installed_controller(
         paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
         origin_specs = [(test, TEST_PATH) for test in TESTS] + [("nn59-instrumented-cli", INSTRUMENT_PATH), ("nn59-local-output-controller", CONTROLLER_PATH)]
         def real_source_identities(selected_context, selected_paths, selected_origins):
+            expected_context = [{"path": p, "sha256": source_hashes[p]} for p in sorted(CONTEXT_SOURCE_PATHS)]
+            if selected_context.get("source_files") != expected_context:
+                raise SourceBindingError("source context inventory differs from selected tree")
             selected_sources = sorted(selected_context["source_files"] + [
                 {"path": path, "sha256": source_hashes[path]}
                 for path in selected_paths

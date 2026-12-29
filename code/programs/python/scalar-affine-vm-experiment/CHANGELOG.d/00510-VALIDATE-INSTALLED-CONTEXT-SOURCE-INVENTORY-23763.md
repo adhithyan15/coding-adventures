@@ -1,0 +1,1 @@
+Validate the default installed context source inventory against the 14 opening selected-source path and digest records before projecting plan identities. Invalid context inventories now refuse under the existing owned-case cleanup.
