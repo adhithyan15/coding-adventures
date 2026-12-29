@@ -7,13 +7,13 @@ DLEXT = RbConfig::CONFIG["DLEXT"]
 EXT_DIR = File.expand_path("ext/board_vm_native", __dir__)
 LIB_DIR = File.expand_path("lib", __dir__)
 CARGO_LIB = case RbConfig::CONFIG["host_os"]
-            when /darwin/
-              "libboard_vm_native.dylib"
-            when /mingw|mswin|cygwin/
-              "board_vm_native.dll"
-            else
-              "libboard_vm_native.so"
-            end
+when /darwin/
+  "libboard_vm_native.dylib"
+when /mingw|mswin|cygwin/
+  "board_vm_native.dll"
+else
+  "libboard_vm_native.so"
+end
 TARGET = "board_vm_native.#{DLEXT}"
 
 def compile_extension(features = [])

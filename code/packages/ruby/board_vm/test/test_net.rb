@@ -127,6 +127,15 @@ class TestPanicNet < Minitest::Test
     Open3.capture3(RbConfig.ruby, "-I", lib, "-e", preamble + script)
   end
 
+  def test_a_panic_at_open_is_not_reported_as_a_bad_argument
+    bvm = CodingAdventures::BoardVM
+    bvm::Native.serial_panic_arm("SimLink#open")
+    error = assert_raises(RuntimeError) { bvm::SimTransport.new("sim://") }
+    assert_match(/\Anative_panic: SimLink#open panicked/, error.message)
+    # The control: a refused endpoint is still a bad argument.
+    assert_raises(ArgumentError) { bvm::SimTransport.new("sim://board nowhere") }
+  end
+
   # A finaliser is called by the collector, from C: ruby-bridge's free
   # function must net it.
   def test_a_panic_while_a_session_is_collected_does_not_abort

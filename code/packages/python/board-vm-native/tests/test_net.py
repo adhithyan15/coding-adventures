@@ -15,11 +15,10 @@ import re
 import threading
 from pathlib import Path
 
-from checks import check
-from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
-
 import board_vm_native as sdk
 from board_vm_native import board_vm_native as native
+from checks import check
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 
 # Found through the package under test, not this file: ``check_controls.py``
 # runs a copy of the suite from a temporary directory.
@@ -122,6 +121,22 @@ class TestPanicNet:
         check(native.hello_wire(1, "net-test", 7)["frame"] == request)
         check(native.decode_response(response)["kind"] == "hello_ack")
         native.sim_close(handle)
+
+    def test_a_panic_at_open_is_not_reported_as_a_bad_argument(self):
+        native.serial_panic_arm("sim_open")
+        try:
+            sdk.SimTransport("sim://")
+        except RuntimeError as error:
+            check(str(error).startswith("native_panic: sim_open panicked"), str(error))
+        else:
+            check(False, "no error")
+        # The control: a refused endpoint is still a bad argument.
+        try:
+            sdk.SimTransport("sim://board nowhere")
+        except ValueError:
+            pass
+        else:
+            check(False, "no error")
 
     def test_a_panic_while_the_interpreter_lock_is_released_takes_it_back(self):
         _raises_panic("without_gil", lambda: native.sim_open("sim://"))

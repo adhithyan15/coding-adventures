@@ -69,6 +69,10 @@ class SimTransport:
         try:
             self._handle = _native.sim_open(endpoint)
         except RuntimeError as error:
+            # A refused endpoint is a bad argument.  A native panic is a fault
+            # of ours, and stays the RuntimeError it was raised as.
+            if str(error).startswith("native_panic:"):
+                raise
             raise ValueError(str(error)) from error
         self.endpoint = endpoint
         self.profile, self.label, self.board_id = _native.sim_describe(self._handle)

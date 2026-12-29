@@ -49,6 +49,10 @@ module CodingAdventures
         begin
           @link.open(endpoint)
         rescue RuntimeError => e
+          # A refused endpoint is a bad argument.  A native panic is a fault
+          # of ours, and stays the RuntimeError it was raised as.
+          raise if e.message.start_with?("native_panic:")
+
           raise ArgumentError, e.message
         end
         @endpoint = endpoint.dup.freeze
