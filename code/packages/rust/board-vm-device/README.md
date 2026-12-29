@@ -39,13 +39,32 @@ bounded instruction slice before returning `RUN_REPORT`. Firmware can call
 `poll_background()` between transport events to continue the active program
 without making the protocol server disappear behind a long-running bytecode loop.
 
-A background slice is one lap. The runtime checks an instruction budget only
-at slice entry and after a taken backward jump, and the device gives every
-slice a budget of 1 (`DEFAULT_BACKGROUND_INSTRUCTION_SLICE`), so a slice runs
-to the first backward jump the program takes, or to the program's end if it
-takes none. It therefore executes at most the program's length in bytes
-(BVM03, "Instruction Budget"). `poll_background` clamps the budget it is
-given to that same 1: a caller cannot ask for more than a lap.
+A background slice is at most one lap and at most one waiting call. The
+runtime checks an instruction budget only at slice entry, after a taken
+backward jump, and when a capability call that may have waited returns
+(every capability except the four `gpio` operations and `time.now_ms`). The
+device gives every slice a budget of 1 (`DEFAULT_BACKGROUND_INSTRUCTION_SLICE`),
+so a slice runs to the first of those the program reaches, or to the
+program's end. It therefore executes at most the program's length in bytes
+and waits at most once (BVM03, "Instruction Budget"). `poll_background`
+clamps the budget it is given to that same 1: a caller cannot ask for more.
+
+`poll_background` is synchronous: while a slice runs, the device serves no
+frame. The one waiting call is therefore the longest the device is away from
+`STOP`, `RESET_VM` and `PING`. A single `time.sleep_ms` is at most 65.535
+seconds; other calls take what the board's HAL allows. A program of nothing
+but sleeps, with no loop, is stopped between any two of them.
+
+### Fuel limits are rounded up to a check point
+
+An admission policy (`DeviceRequestAdmission`) that caps a foreground `RUN` at an
+instruction budget `b` has not capped the run at `b` instructions. The
+runtime stops at the first check point at or after `b`, so the run executes
+at most `b - 1 + L`, where `L` is the program's code length in bytes. `L` is
+at most the device's program capacity (`MAX_PROGRAM_BYTES`), so the excess is
+bounded by a constant of the build. A policy that needs a hard ceiling `c`
+admits budgets up to `c - MAX_PROGRAM_BYTES + 1`, or reads the module's length
+and admits `c - L + 1`.
 
 `STOP`, `RESET_VM`, program replacement, reboot, and reset-before-run propagate
 runtime cleanup failures as error responses. A failed reset does not report

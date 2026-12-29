@@ -305,8 +305,9 @@ pub fn blink_module() -> Vec<u8> {
 
 /// Open pin 2, then loop for ever doing nothing. A run of this program can
 /// only end by its budget, at the loop's backward jump, and it ends holding
-/// the pin: straight-line code such as [`blink_module`] is never stopped
-/// part-way (BVM03, "Instruction Budget").
+/// the pin. (BVM03, "Instruction Budget": a budget stops a run at a taken
+/// backward jump or when a waiting call returns, and this program makes no
+/// waiting call.)
 pub fn held_pin_module() -> Vec<u8> {
     use board_vm_ir::CAP_GPIO_OPEN;
     let code = assemble(&[
