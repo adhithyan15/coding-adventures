@@ -2177,6 +2177,159 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
         self.assertTrue(observed["owned_root_exists"])
 
 
+class InstalledCommandContextBindingTests(unittest.TestCase):
+    """Validate only provider contexts and temporary ordinary input bindings."""
+
+    def _invoke(self, scenario, observed):
+        with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-context-7efab902-") as temporary:
+            root = Path(temporary)
+            inputs = tuple(root / name for name in ("dataset.jsonl", "run-config.json", "graph.json"))
+            for path, raw in zip(inputs, (b"synthetic dataset", b"synthetic config", b"synthetic graph"), strict=True):
+                path.write_bytes(raw)
+            profile = cli_tests.InstalledCliProfile(
+                root / "opaque-python", root, inputs, "a" * 40,
+                "Python 3.13.17", root / "captures",
+            )
+            calls = []
+            owned_root = root / "owned-case"
+            base = {
+                "format": "NN59-context-v1",
+                "source_revision": profile.source_revision,
+                "source_files": [{"path": "synthetic-source.py", "sha256": "b" * 64}],
+                "runtime": "Python 3.13.17",
+                "packages": [{"name": "synthetic-package", "version": "1.0"}],
+                "platform": "linux-synthetic",
+            }
+            provider_rows = []
+
+            class InertOwnedCase:
+                def __init__(self):
+                    self.root = owned_root
+                    self.run_root = self.root / "runs"
+                    self.execution_profile = None
+
+                def setUp(self):
+                    self.root.mkdir()
+                    self.run_root.mkdir()
+                    calls.append("setup")
+
+                def doCleanups(self):
+                    calls.append("cleanup")
+                    import shutil
+                    shutil.rmtree(self.root)
+
+                def tearDown(self):
+                    calls.append("teardown")
+
+            def runtime(_executable, _cwd):
+                return {"version": "3.13.17", "abi": "cpython-313", "platform": "linux",
+                        "path": str(root / "opaque-python"), "sha256": "c" * 64,
+                        "purelib": str(root / "opaque-site")}
+
+            def context_provider(run_id):
+                document = {**base, "run_id": run_id}
+                is_initial = not provider_rows
+                if scenario == "initial_wrong_run_id" and is_initial:
+                    document["run_id"] = "wrong-full-run"
+                elif scenario == "initial_wrong_revision" and is_initial:
+                    document["source_revision"] = "f" * 40
+                elif run_id == "resumed-run" and scenario.startswith("late_"):
+                    field_values = {
+                        "late_revision": ("source_revision", "f" * 40),
+                        "late_source_inventory": ("source_files", [{"path": "other.py", "sha256": "d" * 64}]),
+                        "late_runtime": ("runtime", "Python 3.13.18"),
+                        "late_packages": ("packages", [{"name": "synthetic-package", "version": "2.0"}]),
+                        "late_platform": ("platform", "linux-other"),
+                    }
+                    if scenario == "late_wrong_run_id":
+                        document["run_id"] = "prefix-137"
+                    else:
+                        field, value = field_values[scenario]
+                        document[field] = value
+                serialized = dict(reversed(list(document.items()))) if run_id in {"checkpoint-137", "resumed-run"} else document
+                raw = json.dumps(serialized, separators=(",", ": "), ensure_ascii=False)
+                if run_id == "prefix-137" and scenario == "limit_edge":
+                    raw += " " * (4096 - len(raw.encode("utf-8")))
+                if run_id == "prefix-137" and scenario == "over_limit":
+                    raw += " " * (4097 - len(raw.encode("utf-8")))
+                provider_rows.append((run_id, raw))
+                return raw
+
+            def source_identities(_context, _paths, _origins):
+                return ([{"path": "synthetic-controller-source.py", "sha256": "e" * 64}], [])
+
+            try:
+                result = installed_controller(
+                    profile,
+                    {"artifact_manifest_sha256": "1" * 64, "qualification_sha256": "2" * 64},
+                    source_revision=profile.source_revision,
+                    probe_observer=runtime,
+                    case_factory=lambda _name: InertOwnedCase(),
+                    context_provider=context_provider,
+                    source_identity_provider=source_identities,
+                )
+                observed["returned"] = True
+                observed["plan"] = result[0]
+                observed["capture_callable"] = callable(result[1])
+                observed["capture_close_callable"] = callable(result[1].close)
+            finally:
+                observed["case_calls"] = list(calls)
+                observed["owned_root_exists"] = owned_root.exists()
+                observed["provider_rows"] = list(provider_rows)
+
+    def test_valid_noncompact_contexts_preserve_exact_argv_raw_and_order(self):
+        for scenario in ("stable", "limit_edge"):
+            observed = {}
+            with self.subTest(scenario=scenario):
+                self._invoke(scenario, observed)
+                self.assertTrue(observed["returned"])
+                self.assertTrue(observed["capture_callable"])
+                self.assertTrue(observed["capture_close_callable"])
+                self.assertEqual(observed["case_calls"], ["setup"])
+                self.assertTrue(observed["owned_root_exists"])
+                rows = observed["provider_rows"]
+                self.assertEqual([row[0] for row in rows], ["full-run", "full-run", "checkpoint-137", "prefix-137", "resumed-run"])
+                command_rows = observed["plan"]["commands"][:4]
+                for command, (run_id, raw) in zip(command_rows, rows[1:], strict=True):
+                    flag_index = command["argv"].index("--context-json")
+                    self.assertEqual(command["argv"][flag_index + 1], raw)
+                    expected = dict(observed["plan"]["context"])
+                    expected["run_id"] = run_id
+                    self.assertEqual(json.loads(raw), expected)
+                    self.assertEqual(command["argv"][flag_index:flag_index + 2], ["--context-json", raw])
+                if scenario == "limit_edge":
+                    self.assertEqual(len(rows[3][1].encode("utf-8")), 4096)
+
+    def test_initial_run_id_and_revision_refuse_before_handoff(self):
+        cases = (("initial_wrong_run_id", "full-run context run_id"),
+                 ("initial_wrong_revision", "full-run context source_revision"))
+        for scenario, marker in cases:
+            observed = {}
+            with self.subTest(scenario=scenario), self.assertRaisesRegex(ValueError, marker):
+                self._invoke(scenario, observed)
+            self.assertNotIn("returned", observed)
+            self.assertEqual(observed["case_calls"], ["setup", "cleanup"])
+            self.assertFalse(observed["owned_root_exists"])
+
+    def test_late_command_context_drift_and_limit_refuse_before_handoff(self):
+        cases = (
+            ("late_revision", "differs from admitted full-run context"),
+            ("late_source_inventory", "differs from admitted full-run context"),
+            ("late_runtime", "differs from admitted full-run context"),
+            ("late_packages", "differs from admitted full-run context"),
+            ("late_platform", "differs from admitted full-run context"),
+            ("late_wrong_run_id", "run_id mismatch"),
+            ("over_limit", "4096-byte context limit"),
+        )
+        for scenario, marker in cases:
+            observed = {}
+            with self.subTest(scenario=scenario), self.assertRaisesRegex(ValueError, marker):
+                self._invoke(scenario, observed)
+            self.assertNotIn("returned", observed)
+            self.assertEqual(observed["case_calls"], ["setup", "cleanup"])
+            self.assertFalse(observed["owned_root_exists"])
+
+
 @unittest.skipUnless(
     sys.platform == "linux",
     "installed profile runtime probe requires Linux process-group controls",
