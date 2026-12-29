@@ -2021,11 +2021,13 @@ mod image_source {
             "ofs1: read_volatile(OFS1),",
             "hococr2: read_volatile(HOCOCR2),",
             "hocoutcr: read_volatile(HOCOUTCR),",
+            "locoutcr: read_volatile(LOCOUTCR),",
         ] {
             assert!(code.contains(read), "{read}");
         }
         assert!(code.contains("const HOCOCR2: *const u8 = 0x4001_E000 as *const u8;"));
         assert!(code.contains("const HOCOUTCR: *const u8 = 0x4001_E062 as *const u8;"));
+        assert!(code.contains("const LOCOUTCR: *const u8 = 0x4001_E492 as *const u8;"));
     }
 
     /// Every image runs the C++ constructors before it does anything else

@@ -38,6 +38,8 @@ const SOURCE_CYCLE_TURNS: u32 = 4_000;
 const HOCOCR2: *const u8 = 0x4001_E000 as *const u8;
 /// HOCO user trimming control.
 const HOCOUTCR: *const u8 = 0x4001_E062 as *const u8;
+/// LOCO user trimming control.
+const LOCOUTCR: *const u8 = 0x4001_E492 as *const u8;
 const PRCR: *mut u16 = 0x4001_E3FE as *mut u16;
 const LOCOCR: *mut u8 = 0x4001_E490 as *mut u8;
 /// The key a `PRCR` write needs, and the bit that opens the clock registers.
@@ -54,6 +56,7 @@ pub fn registers() -> ClockRegisters {
             ofs1: read_volatile(OFS1),
             hococr2: read_volatile(HOCOCR2),
             hocoutcr: read_volatile(HOCOUTCR),
+            locoutcr: read_volatile(LOCOUTCR),
         }
     }
 }

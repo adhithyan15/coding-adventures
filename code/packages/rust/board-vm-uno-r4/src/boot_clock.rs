@@ -21,11 +21,15 @@
 //! | `HOCOCR2.HCFRQ1`   | 4       | HOCO is running at 48 MHz              |
 //! | `OFS1.HOCOFRQ1`    | 4       | and reset asked for 48 MHz             |
 //! | `HOCOUTCR`         | 00h     | HOCO is not user-trimmed               |
+//! | `LOCOUTCR`         | 00h     | nor is LOCO, which measures it         |
 //!
 //! `HOCOUTCR`, the HOCO user trim (§8.2.23 p.152), must be 00h, its center.
 //! The manual prohibits anything else while HOCO clocks USB, as it does here,
 //! and a trim moves the frequency by steps too small for the measurement to
 //! see.
+//!
+//! `LOCOUTCR`, the LOCO user trim (§8.2.21 p.151), must be 00h too: LOCO is
+//! what question 2 measures against, and its +-15% is the untrimmed figure.
 //!
 //! `HOCOCR2` is what sets the HOCO's frequency. Reset loads it from `OFS1`,
 //! and software can change it while HOCO is stopped (RA4M1 hardware manual,
@@ -54,8 +58,8 @@
 //!
 //! LOCO is the coarse one: within +-15% (27.8528 to 37.6832 kHz) against
 //! HOCO's +-2% or better (RA4M1 hardware manual, R01UH0887EJ0110 Rev.1.10,
-//! Table 48.22 pp.1340-1341; user trimming, `LOCOUTCR` and `HOCOUTCR`, is
-//! assumed untouched). A good board can therefore read
+//! Table 48.22 pp.1340-1341, without user trim, which question 1 requires).
+//! A good board can therefore read
 //!
 //! ```text
 //!   48 MHz * 0.98 / 1.15 = 40.9 MHz   to   48 MHz * 1.02 / 0.85 = 57.6 MHz
@@ -134,6 +138,7 @@ pub struct ClockRegisters {
     pub ofs1: u32,
     pub hococr2: u8,
     pub hocoutcr: u8,
+    pub locoutcr: u8,
 }
 
 impl ClockRegisters {
@@ -144,6 +149,7 @@ impl ClockRegisters {
         ofs1: 4 << 12,
         hococr2: 4 << 3,
         hocoutcr: 0,
+        locoutcr: 0,
     };
 }
 
@@ -293,6 +299,10 @@ pub enum BootClockFault {
     HocoTrim {
         read: u8,
     },
+    /// `LOCOUTCR`, the LOCO user trim, is not 00h.
+    LocoTrim {
+        read: u8,
+    },
     /// The timer is in use on a count source too slow for the check's waits.
     TimerBusy,
     /// The reference timer did not tick, so nothing was measured.
@@ -314,6 +324,7 @@ impl BootClockFault {
             }
             // 255 values: the probe image reports which.
             Self::HocoTrim { .. } => "boot clock: HOCOUTCR trim is set, expected 00h",
+            Self::LocoTrim { .. } => "boot clock: LOCOUTCR trim is set, expected 00h",
             Self::TimerBusy => "boot clock: AGT0 is in use on a divided count source",
             Self::ReferenceStopped => "boot clock: reference oscillator is stopped",
             Self::CounterStopped => "boot clock: cycle counter is stopped",
@@ -342,6 +353,10 @@ pub fn check_registers(registers: ClockRegisters) -> Result<(), BootClockFault> 
     if registers.hocoutcr != ClockRegisters::EXPECTED.hocoutcr {
         let read = registers.hocoutcr;
         return Err(BootClockFault::HocoTrim { read });
+    }
+    if registers.locoutcr != ClockRegisters::EXPECTED.locoutcr {
+        let read = registers.locoutcr;
+        return Err(BootClockFault::LocoTrim { read });
     }
     Ok(())
 }
@@ -690,6 +705,7 @@ mod tests {
             ofs1: good.ofs1 | 0xFFFF_8FFF,
             hococr2: good.hococr2 | 0xC7,
             hocoutcr: 0,
+            locoutcr: 0,
         };
         assert_eq!(check_registers(noisy), Ok(()));
     }
@@ -754,19 +770,39 @@ mod tests {
         );
     }
 
-    /// Every trim but the center is refused before anything is measured.
+    /// Every trim but the center, of either oscillator, is refused before
+    /// anything is measured or started.
     #[test]
-    fn any_hoco_user_trim_is_refused() {
+    fn any_user_trim_is_refused() {
         for read in 1..=u8::MAX {
-            let mut probe = fake(48_000_000, 32_768);
-            probe.registers.hocoutcr = read;
-            let fault = BootClockFault::HocoTrim { read };
-            assert_eq!(check(&mut probe), Err(fault));
-            assert_eq!(probe.elapsed, 0);
-            assert_eq!(
-                fault.reason(),
-                "boot clock: HOCOUTCR trim is set, expected 00h"
-            );
+            for (fault, registers, name) in [
+                (
+                    BootClockFault::HocoTrim { read },
+                    ClockRegisters {
+                        hocoutcr: read,
+                        ..ClockRegisters::EXPECTED
+                    },
+                    "HOCOUTCR",
+                ),
+                (
+                    BootClockFault::LocoTrim { read },
+                    ClockRegisters {
+                        locoutcr: read,
+                        ..ClockRegisters::EXPECTED
+                    },
+                    "LOCOUTCR",
+                ),
+            ] {
+                let mut probe = fake(48_000_000, 32_768);
+                probe.registers = registers;
+                assert_eq!(check(&mut probe), Err(fault));
+                assert_eq!(probe.elapsed, 0);
+                assert_eq!((probe.started_at, probe.timer_at), (None, None));
+                assert_eq!(
+                    fault.reason(),
+                    std::format!("boot clock: {name} trim is set, expected 00h")
+                );
+            }
         }
     }
 

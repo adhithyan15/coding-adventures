@@ -7,13 +7,13 @@
 //!
 //! ```text
 //! BVMCLK SCKSCR=00 SCKDIVCR=10000100 OFS1=FFFFCFFF HOCOCR2=20
-//! BVMCLK HOCOUTCR=00
+//! BVMCLK HOCOUTCR=00 LOCOUTCR=00
 //! ```
 //!
-//! Two lines, each within 64 bytes: the fifth register does not fit on the
+//! Two lines, each within 64 bytes: the last two registers do not fit on the
 //! first.
 //!
-//! And on the LED, for when no link comes up: the same twenty-two hex digits in
+//! And on the LED, for when no link comes up: the same twenty-four hex digits in
 //! the same order. A digit is that many short flashes, zero is one long one;
 //! a short dark gap separates digits, a long one registers, and the longest
 //! ends the report.
@@ -29,14 +29,15 @@ pub const DIGIT_GAP_MS: u32 = 1_200;
 pub const WORD_GAP_MS: u32 = 2_500;
 pub const END_GAP_MS: u32 = 5_000;
 
-/// The five registers as (name, value, hex digits).
-fn words(registers: ClockRegisters) -> [(&'static str, u32, u32); 5] {
+/// The six registers as (name, value, hex digits).
+fn words(registers: ClockRegisters) -> [(&'static str, u32, u32); 6] {
     [
         ("SCKSCR", u32::from(registers.sckscr), 2),
         ("SCKDIVCR", registers.sckdivcr, 8),
         ("OFS1", registers.ofs1, 8),
         ("HOCOCR2", u32::from(registers.hococr2), 2),
         ("HOCOUTCR", u32::from(registers.hocoutcr), 2),
+        ("LOCOUTCR", u32::from(registers.locoutcr), 2),
     ]
 }
 
@@ -105,16 +106,17 @@ mod tests {
         ofs1: 0xFFFF_CFF3,
         hococr2: 0x28,
         hocoutcr: 0x9C,
+        locoutcr: 0x7F,
     };
 
     #[test]
-    fn the_line_carries_all_five_registers() {
+    fn the_line_carries_all_six_registers() {
         let mut out = [0; REPORT_BYTES];
         let len = report_lines(SEEN, &mut out);
         assert_eq!(
             &out[..len],
             b"BVMCLK SCKSCR=01 SCKDIVCR=10000107 OFS1=FFFFCFF3 HOCOCR2=28\r\n\
-              BVMCLK HOCOUTCR=9C\r\n"
+              BVMCLK HOCOUTCR=9C LOCOUTCR=7F\r\n"
         );
         assert!(
             out[..len]
@@ -141,6 +143,6 @@ mod tests {
             (false, FLASH_GAP_MS | END_GAP_MS) => {}
             other => panic!("{other:?}"),
         });
-        assert_eq!(words, ["01", "10000107", "FFFFCFF3", "28", "9C"]);
+        assert_eq!(words, ["01", "10000107", "FFFFCFF3", "28", "9C", "7F"]);
     }
 }

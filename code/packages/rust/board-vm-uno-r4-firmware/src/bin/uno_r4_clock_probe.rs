@@ -1,8 +1,8 @@
 //! # What clock did the bootloader leave? (#24266, BVM26 board check 11)
 //!
 //! An image with no VM, for a board the boot clock check refuses, or before
-//! trusting the check at all. It reads `SCKSCR`, `SCKDIVCR`, `OFS1`, `HOCOCR2` and
-//! `HOCOUTCR`,
+//! trusting the check at all. It reads `SCKSCR`, `SCKDIVCR`, `OFS1`, `HOCOCR2`,
+//! `HOCOUTCR` and `LOCOUTCR`,
 //! changes none of them, and for ever:
 //!
 //! 1. sends them as two lines at 115200 8N1 on SCI9, the port the ESP32-S3

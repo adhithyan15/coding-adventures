@@ -1654,7 +1654,8 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   `PCKD` 0 (PWM), `FCK` 1, `HOCOCR2.HCFRQ1` 4 = 48 MHz (the frequency in
   force) and `OFS1.HOCOFRQ1` 4 (the one reset loaded), and `HOCOUTCR` 00h,
   no user trim: the manual prohibits anything else while HOCO clocks USB
-  (§8.2.23 p.152), and the measurement cannot see a trim. This is what the
+  (§8.2.23 p.152), and the measurement cannot see a trim. `LOCOUTCR` 00h too
+  (§8.2.21 p.151): LOCO is the measurement's reference. This is what the
   core's `bsp_clock_cfg.h` configures and the images rely on the bootloader
   having left. It then counts `CYCCNT` over 328 ticks (about 10 ms) of AGT0
   clocked from LOCO, starting and ending on a tick edge. A LOCO the
@@ -1677,7 +1678,7 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   write 0 to them first. A forced stop (`TSTOP`), used only if the status
   does not follow, sets the counter to 0xFFFF and clears no flag (§23.2.4
   pp.517-518). The accepted range is **39.3 to 59.9 MHz**: LOCO within +-15%
-  and HOCO within +-2% (Table 48.22 pp.1340-1341; no user trimming) let a
+  and HOCO within +-2% (Table 48.22 pp.1340-1341, untrimmed, as required above) let a
   good board read 40.9 to 57.6 MHz, and the bounds widen that by 4%. `OFS1`
   is at 0x404 and its `HOCOFRQ1` 100b is 48 MHz (§6.2 pp.108-109). The
   measurement catches a wrong source or divider (8, 16, 24, 32 MHz) and a
@@ -1702,8 +1703,8 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   `HOCOCR2.HCFRQ1` and `OFS1.HOCOFRQ1`). If the two HOCO fields disagree the
   reason names both, for example
   `boot clock: HOCOCR2.HCFRQ1 is 5, expected 4 (OFS1.HOCOFRQ1 is 4)`.
-  A user trim is `boot clock: HOCOUTCR trim is set, expected 00h`, without
-  the value (255 of them), which the probe reports. An AGT0 found running,
+  A user trim is `boot clock: HOCOUTCR trim is set, expected 00h` (or
+  `LOCOUTCR`), without the value (255 of them), which the probe reports. An AGT0 found running,
   or in low-power mode, with its count source divided (`CKS` not 000b) is
   left untouched and reported as
   `boot clock: AGT0 is in use on a divided count source`: the check's waits
@@ -1726,8 +1727,8 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   set both. A wrong *source*, or a
   wrong HOCO frequency, is not covered by this and stays a refusal.
 - **The clock probe** (`uno-r4-clock-probe`). No VM and no check: it reads
-  `SCKSCR`, `SCKDIVCR`, `OFS1`, `HOCOCR2` and `HOCOUTCR` and repeats them
-  for ever, as two lines (the fifth does not fit in 64 bytes) at
+  `SCKSCR`, `SCKDIVCR`, `OFS1`, `HOCOCR2`, `HOCOUTCR` and `LOCOUTCR` and repeats them
+  for ever, as two lines (one would pass 64 bytes) at
   115200 baud on SCI9 (the port the USB bridge carries)
   and as blinks of D13 (`clock_report`: each hex digit as that many short
   flashes, 0 as one long one). A wrong PCLKA can garble the line; the blinks
@@ -1802,7 +1803,7 @@ SerialUSB server:
 11. **The boot clock check itself**: a normal boot accepts `RUN`, from a cold
     start and after a reset, and the measured frequency is recorded. A
     `boot clock:` refusal on a good board is recorded with its message.
-    Flash `uno-r4-clock-probe` and record `SCKSCR`, `SCKDIVCR`, `OFS1`, `HOCOCR2` and `HOCOUTCR`,
+    Flash `uno-r4-clock-probe` and record `SCKSCR`, `SCKDIVCR`, `OFS1`, `HOCOCR2`, `HOCOUTCR` and `LOCOUTCR`,
     from the serial line or the blinks, whether or not the check refuses: the
     dividers expected are the core's, not measured bootloader values. Check
     the fault blink's look once, by building with a wrong expectation.
