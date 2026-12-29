@@ -92,12 +92,31 @@ reply delivery, an empty observer, or a missing cursor never proves cleanup.
 The listener and accepted sockets are nonblocking. Reuse
 `DeviceStreamEndpoint` and `DeviceByteStream`: one frame dispatch per poll,
 fixed arrays, read budget `WIRE_BYTES + 1`, decoded payload admission at 256
-bytes, foreground RUN admission at 100,000, and background execution clamped
-to `clamp(request, 1, 13)` immediately (including a requested zero) plus at
-most `min(configured, 13)` per scheduled slice. The configured scheduled
-budget is positive and at most 100,000, defaulting to 13; the maximum combined
-background work is 26. Reports are cumulative, and tests compare per-slice
-deltas before saturation. No wall-time claim follows from instruction counts.
+bytes, foreground RUN admission at 100,000, and background execution in
+slices of one lap. The runtime checks an instruction budget only at slice
+entry and immediately after a taken backward jump (BVM03, "Instruction
+Budget"), and the device gives every background slice a budget of 1, so a
+slice runs from the program's cursor to the first backward jump it takes, or
+to the program's end. A background `RUN` runs one such slice immediately,
+whatever budget it requests (a requested zero included), and each eligible
+poll schedules at most one more, whatever budget is configured. The
+configured scheduled budget must still be positive and at most 100,000, and
+defaults to 1; the device clamps it to 1. A slice executes at most `L`
+instructions, `L` being the program's code length in bytes, so the most
+background work one poll can cause is `2L`: the `RUN` slice and the slice
+scheduled after serving it. Reports are cumulative, and tests compare
+per-slice deltas before saturation. No wall-time claim follows from
+instruction counts.
+
+The tests do not carry these numbers as literals. `tests/owned_lifecycle.rs`
+holds a reference model (`lap_model`) that interprets the fixture module's
+bytes with its own opcode table and the two rules above, sharing no code
+with the runtime, the IR crate or the device. Every per-slice expectation
+(instructions executed, stack depth, virtual time, open handles, the ordered
+board calls, the offset of a scripted write fault, the bytes of the
+`RUN_REPORT` on the wire) is computed from that model. A scripted write
+fault that must land in a scheduled slice is placed by asking the model how
+many writes the earlier slices make.
 
 Retain a synchronous suffix writer. One absolute response deadline spans all
 partial writes; retry only the unwritten suffix. `WouldBlock`/`Interrupted`

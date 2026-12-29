@@ -362,7 +362,7 @@ board-vm serve --demo --once [--bind 127.0.0.1:0]
 ```
 
 `--demo` and `--once` are required. Defaults are bind `127.0.0.1:0`,
-background budget `13`, frame timeout `1000 ms`, idle timeout `30000 ms`, and
+background budget `1` (one lap of the program's loop; BVM03, "Instruction Budget"), frame timeout `1000 ms`, idle timeout `30000 ms`, and
 write timeout `1000 ms`. Bind port `0` is valid and requests an ephemeral
 port. `--bind` accepts only a numeric loopback IPv4 or IPv6 socket address;
 hostnames are rejected before DNS resolution. A non-loopback bind, zero or

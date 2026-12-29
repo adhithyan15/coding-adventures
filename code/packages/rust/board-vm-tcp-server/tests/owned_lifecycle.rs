@@ -47,6 +47,10 @@ struct ScriptedHal {
     inner: FakeHal,
     fail_closes: Rc<Cell<usize>>,
     fail_writes: Rc<Cell<usize>>,
+    /// Writes that succeed before `fail_writes` starts to apply. A slice is
+    /// one lap, so the first slice of a run already writes; a test that
+    /// wants a later slice to fail lets the earlier slices' writes pass.
+    pass_writes: Rc<Cell<usize>>,
     close_attempts: Rc<Cell<usize>>,
     records: Rc<RefCell<Vec<HalRecord>>>,
 }
@@ -69,9 +73,233 @@ impl ScriptedHal {
             inner: FakeHal::new(),
             fail_closes,
             fail_writes,
+            pass_writes: Rc::new(Cell::new(0)),
             close_attempts,
             records,
         }
+    }
+
+    /// Let the first `writes` writes succeed whatever `fail_writes` says.
+    fn passing_writes(self, writes: usize) -> Self {
+        self.pass_writes.set(writes);
+        self
+    }
+}
+
+/// # A reference model of the fixture programs under one-lap slices
+///
+/// The tests below need to know what a background run has done after each
+/// slice: how many instructions, which board calls, how much virtual time,
+/// where a scripted write fault lands. Those numbers used to be typed in by
+/// hand from an interpreter that stopped at exactly its budget. They are now
+/// computed, by this model, from the fixture's bytes and from two rules
+/// stated in the specs, so that no expectation in this file is a copy of
+/// what the server was seen to do:
+///
+/// 1. **Where a slice ends** (BVM03, "Instruction Budget"). The budget is
+///    checked at slice entry and immediately after a taken jump with a
+///    negative offset, and nowhere else. A slice ends at such a jump once it
+///    has executed at least its budget.
+/// 2. **What budget a background slice gets** (`board-vm-device`). Every
+///    background slice, the first one a `RUN` makes included, gets a budget
+///    of [`SLICE_BUDGET`], whatever the request or the server's
+///    configuration asks for.
+///
+/// With a budget of 1, rule 1 reads: a slice runs to the first backward
+/// jump it takes, or to the program's end. That is one lap.
+///
+/// The model is deliberately not the runtime. It decodes the handful of
+/// opcodes the fixtures use with its own table, keeps its own stack, and
+/// knows three capabilities by number. It shares no code with
+/// `board-vm-runtime`, `board-vm-ir` or `board-vm-device`.
+mod lap_model {
+    /// The budget every background slice gets: one lap.
+    pub const SLICE_BUDGET: u32 = 1;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Call {
+        Open { pin: u16 },
+        Write { high: bool },
+        Sleep(u16),
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum End {
+        /// Stopped by its budget at a backward jump; more slices follow.
+        Running,
+        Halted,
+        /// The scripted write failed; `ip` is the offset of its `CALL`.
+        WriteFault {
+            ip: usize,
+        },
+    }
+
+    /// The state of a run at the end of one slice. Counts are cumulative
+    /// over the run, as the run report's are; `calls` are this slice's own.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Slice {
+        pub executed: u32,
+        pub stack_depth: u8,
+        pub elapsed_ms: u32,
+        pub open_handles: u8,
+        pub calls: Vec<Call>,
+        pub end: End,
+    }
+
+    impl Slice {
+        pub fn writes(&self) -> usize {
+            self.calls
+                .iter()
+                .filter(|call| matches!(call, Call::Write { .. }))
+                .count()
+        }
+    }
+
+    /// The code section of a BVM1 module: an 8-byte header, a one-byte code
+    /// length, the code, then the constant count.
+    fn code_of(module: &[u8]) -> &[u8] {
+        assert_eq!(&module[..4], b"BVM1");
+        let len = usize::from(module[8]);
+        assert_eq!(module.len(), 9 + len + 1, "one code section, no constants");
+        &module[9..9 + len]
+    }
+
+    /// Run `module` in the background for at most `slices` slices. The
+    /// `failing_write`-th write of the run (counted from 1) fails.
+    pub fn run(module: &[u8], slices: usize, failing_write: Option<usize>) -> Vec<Slice> {
+        let code = code_of(module);
+        let mut ip = 0usize;
+        let mut stack: Vec<u32> = Vec::new();
+        let (mut executed, mut elapsed_ms, mut open_handles) = (0u32, 0u32, 0u8);
+        let mut writes = 0usize;
+        let mut out = Vec::new();
+        'slices: for _ in 0..slices {
+            let mut in_slice = 0u32;
+            let mut calls = Vec::new();
+            let end = loop {
+                let at = ip;
+                let opcode = code[ip];
+                executed += 1;
+                in_slice += 1;
+                match opcode {
+                    0x00 => break End::Halted,
+                    0x01 => ip += 1,
+                    0x10 | 0x11 => {
+                        stack.push(u32::from(opcode == 0x11));
+                        ip += 1;
+                    }
+                    0x12 => {
+                        stack.push(u32::from(code[ip + 1]));
+                        ip += 2;
+                    }
+                    0x13 => {
+                        stack.push(u32::from(u16::from_le_bytes([code[ip + 1], code[ip + 2]])));
+                        ip += 3;
+                    }
+                    0x20 => {
+                        stack.push(*stack.last().unwrap());
+                        ip += 1;
+                    }
+                    0x30 => {
+                        let offset = isize::from(code[ip + 1] as i8);
+                        ip = (ip as isize + 2 + offset) as usize;
+                        // Rule 1: the only check point inside a slice.
+                        if offset < 0 && in_slice >= SLICE_BUDGET {
+                            break End::Running;
+                        }
+                    }
+                    0x40 => {
+                        match code[ip + 1] {
+                            // gpio.open(pin, mode) -> handle
+                            0x01 => {
+                                let _mode = stack.pop().unwrap();
+                                let pin = stack.pop().unwrap() as u16;
+                                calls.push(Call::Open { pin });
+                                open_handles += 1;
+                                stack.push(1);
+                            }
+                            // gpio.write(handle, level)
+                            0x02 => {
+                                let high = stack.pop().unwrap() != 0;
+                                let _handle = stack.pop().unwrap();
+                                calls.push(Call::Write { high });
+                                writes += 1;
+                                if failing_write == Some(writes) {
+                                    break End::WriteFault { ip: at };
+                                }
+                            }
+                            // time.sleep_ms(duration)
+                            0x10 => {
+                                let duration = stack.pop().unwrap() as u16;
+                                calls.push(Call::Sleep(duration));
+                                elapsed_ms += u32::from(duration);
+                            }
+                            other => panic!("capability {other:#x} is not in the model"),
+                        }
+                        ip += 2;
+                    }
+                    other => panic!("opcode {other:#x} is not in the model"),
+                }
+            };
+            out.push(Slice {
+                executed,
+                stack_depth: stack.len() as u8,
+                elapsed_ms,
+                open_handles,
+                calls,
+                end,
+            });
+            if end != End::Running {
+                break 'slices;
+            }
+        }
+        out
+    }
+}
+
+/// What [`ScriptedHal`] records for the model's calls: opens and writes
+/// (it does not record sleeps), all on token 1.
+fn model_records(slices: &[lap_model::Slice]) -> Vec<HalRecord> {
+    slices
+        .iter()
+        .flat_map(|slice| &slice.calls)
+        .filter_map(|call| match *call {
+            lap_model::Call::Open { pin } => Some(HalRecord::Open { pin, token: 1 }),
+            lap_model::Call::Write { .. } => Some(HalRecord::Write { token: 1 }),
+            lap_model::Call::Sleep(_) => None,
+        })
+        .collect()
+}
+
+/// The model's records followed by `closes` attempts to close token 1.
+fn model_records_then_closes(slices: &[lap_model::Slice], closes: usize) -> Vec<HalRecord> {
+    let mut records = model_records(slices);
+    records.extend(std::iter::repeat_n(HalRecord::Close { token: 1 }, closes));
+    records
+}
+
+/// A background `RUN` served by the server makes two slices in one poll:
+/// the one the `RUN` request itself runs, and the one the poll schedules
+/// after serving it. A write fault scripted for "the scheduled slice" is
+/// therefore the first write after the `RUN` slice's own.
+fn first_write_of_the_scheduled_slice() -> usize {
+    lap_model::run(&BLINK_MODULE, 1, None)[0].writes() + 1
+}
+
+/// The `RUN` slice and the scheduled slice whose first write fails.
+fn model_scheduled_write_fault() -> Vec<lap_model::Slice> {
+    let failing = first_write_of_the_scheduled_slice();
+    let slices = lap_model::run(&BLINK_MODULE, 2, Some(failing));
+    assert_eq!(slices.len(), 2);
+    assert!(matches!(slices[1].end, lap_model::End::WriteFault { .. }));
+    slices
+}
+
+/// The offset a model slice's write fault reports.
+fn fault_ip(slice: &lap_model::Slice) -> usize {
+    match slice.end {
+        lap_model::End::WriteFault { ip } => ip,
+        other => panic!("the model slice did not fault: {other:?}"),
     }
 }
 
@@ -88,7 +316,9 @@ impl BoardHal for ScriptedHal {
     }
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
         self.records.borrow_mut().push(HalRecord::Write { token });
-        if self.fail_writes.get() != 0 {
+        if self.pass_writes.get() != 0 {
+            self.pass_writes.set(self.pass_writes.get() - 1);
+        } else if self.fail_writes.get() != 0 {
             self.fail_writes.set(self.fail_writes.get() - 1);
             return Err(HalError::BoardFault);
         }
@@ -245,7 +475,7 @@ fn accepted_poll_never_schedules_background_and_second_peer_waits() {
     .unwrap();
     let address = server.local_addr().unwrap();
     let first = connect_peer(address);
-    let accepted = server.poll().unwrap();
+    let accepted = poll_until_non_idle(&mut server);
     assert!(matches!(accepted.connection, ConnectionEvent::Accepted(_)));
     assert_eq!(accepted.background, None);
     let _second = connect_peer(address);
@@ -268,7 +498,7 @@ fn literal_ping_is_served_without_background_dispatch() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     let poll = send_raw(&mut server, &mut peer, &PING_RAW);
@@ -311,7 +541,7 @@ fn eof_resets_before_fresh_factory_accept() {
     let address = server.local_addr().unwrap();
     let first = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     first.shutdown(Shutdown::Both).unwrap();
@@ -324,7 +554,7 @@ fn eof_resets_before_fresh_factory_accept() {
     ));
     let second = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     assert_eq!(factory_calls.get(), 2);
@@ -353,7 +583,7 @@ fn clean_eof_with_live_handle_runs_cleanup_before_next_accept() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     upload_blink(&mut server, &mut peer);
@@ -427,13 +657,14 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
                 factory_close_attempts.clone(),
                 factory_records.clone(),
             )
+            .passing_writes(first_write_of_the_scheduled_slice() - 1)
         },
     )
     .unwrap();
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     upload_blink(&mut server, &mut peer);
@@ -457,6 +688,7 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
         }
     };
     let expected_peer = peer.local_addr().unwrap();
+    let model = model_scheduled_write_fault();
     match error {
         TcpServerError::CleanupPending {
             peer: Some(actual_peer),
@@ -468,7 +700,7 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
                         },
                     error:
                         board_vm_device::BackgroundRunError::Runtime(board_vm_runtime::RuntimeError {
-                            ip: 8,
+                            ip,
                             kind: RuntimeErrorKind::BoardFault,
                         }),
                 },
@@ -477,7 +709,12 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
                     ip: 0,
                     kind: RuntimeErrorKind::BoardFault,
                 }),
-        } => assert_eq!(actual_peer, expected_peer),
+        } => {
+            assert_eq!(actual_peer, expected_peer);
+            // The fault is the scheduled slice's first write, where the
+            // model puts it.
+            assert_eq!(ip, fault_ip(&model[1]));
+        }
         other => panic!("unexpected cleanup result: {other:?}"),
     }
     assert!(matches!(
@@ -492,15 +729,9 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
     assert_eq!(close_attempts.get(), attempts_before_shutdown);
     assert!(server.retry_cleanup().is_ok());
     assert_eq!(close_attempts.get(), attempts_before_shutdown + 1);
-    assert_eq!(
-        records.borrow().as_slice(),
-        &[
-            HalRecord::Open { pin: 13, token: 1 },
-            HalRecord::Write { token: 1 },
-            HalRecord::Close { token: 1 },
-            HalRecord::Close { token: 1 },
-        ]
-    );
+    // The model's calls up to the failing write, then the close that failed
+    // and the retry that succeeded.
+    assert_eq!(*records.borrow(), model_records_then_closes(&model, 2));
 }
 
 #[test]
@@ -525,6 +756,7 @@ fn scheduled_background_failure_with_successful_cleanup_allows_fresh_factory_pee
                 factory_close_attempts.clone(),
                 factory_records.clone(),
             )
+            .passing_writes(first_write_of_the_scheduled_slice() - 1)
         },
     )
     .unwrap();
@@ -532,7 +764,7 @@ fn scheduled_background_failure_with_successful_cleanup_allows_fresh_factory_pee
     let mut peer = connect_peer(address);
     let first_peer = peer.local_addr().unwrap();
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     upload_blink(&mut server, &mut peer);
@@ -545,6 +777,7 @@ fn scheduled_background_failure_with_successful_cleanup_allows_fresh_factory_pee
     let mut wire = [0u8; 1024];
     let wire_len = encode_wire_frame(&raw[..run.len], &mut wire).unwrap();
     peer.write_all(&wire[..wire_len]).unwrap();
+    let model = model_scheduled_write_fault();
     let closed = poll_until_non_idle(&mut server);
     match closed.connection {
         ConnectionEvent::Closed {
@@ -557,27 +790,24 @@ fn scheduled_background_failure_with_successful_cleanup_allows_fresh_factory_pee
                         },
                     error:
                         board_vm_device::BackgroundRunError::Runtime(board_vm_runtime::RuntimeError {
-                            ip: 8,
+                            ip,
                             kind: RuntimeErrorKind::BoardFault,
                         }),
                 },
-        } => assert_eq!(closed_peer, first_peer),
+        } => {
+            assert_eq!(closed_peer, first_peer);
+            assert_eq!(ip, fault_ip(&model[1]));
+        }
         other => panic!("unexpected background close: {other:?}"),
     }
     assert_eq!(closed.background, None);
     assert_eq!(close_attempts.get(), 1);
     assert_eq!(factory_calls.get(), 1);
-    assert_eq!(
-        records.borrow().as_slice(),
-        &[
-            HalRecord::Open { pin: 13, token: 1 },
-            HalRecord::Write { token: 1 },
-            HalRecord::Close { token: 1 },
-        ]
-    );
+    // The model's calls up to the failing write, then the one close.
+    assert_eq!(*records.borrow(), model_records_then_closes(&model, 1));
     let next = connect_peer(address);
     let next_peer = next.local_addr().unwrap();
-    let accepted = server.poll().unwrap();
+    let accepted = poll_until_non_idle(&mut server);
     assert!(matches!(accepted.connection, ConnectionEvent::Accepted(peer) if peer == next_peer));
     assert_eq!(factory_calls.get(), 2);
     assert_eq!(accepted.background, None);
@@ -604,6 +834,7 @@ fn queued_peer_waits_for_explicit_retry_before_accept() {
         move || {
             fc.set(fc.get() + 1);
             ScriptedHal::new(cf.clone(), wf.clone(), ca.clone(), rec.clone())
+                .passing_writes(first_write_of_the_scheduled_slice() - 1)
         },
     )
     .unwrap();
@@ -611,7 +842,7 @@ fn queued_peer_waits_for_explicit_retry_before_accept() {
     let mut first = connect_peer(address);
     let first_addr = first.local_addr().unwrap();
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     let error = drive_background_failure(&mut server, &mut first);
@@ -633,7 +864,7 @@ fn queued_peer_waits_for_explicit_retry_before_accept() {
     assert!(server.retry_cleanup().is_ok());
     assert_eq!(close_attempts.get(), 2);
     assert_eq!(factory_calls.get(), 1);
-    let accepted = server.poll().unwrap();
+    let accepted = poll_until_non_idle(&mut server);
     assert!(
         matches!(accepted.connection, ConnectionEvent::Accepted(peer) if peer == queued.local_addr().unwrap())
     );
@@ -657,13 +888,16 @@ fn pending_drop_does_not_implicitly_retry_cleanup() {
         loopback(),
         TcpServerConfig::default().with_background_instruction_budget(3),
         descriptor(),
-        move || ScriptedHal::new(cf.clone(), wf.clone(), ca.clone(), rec.clone()),
+        move || {
+            ScriptedHal::new(cf.clone(), wf.clone(), ca.clone(), rec.clone())
+                .passing_writes(first_write_of_the_scheduled_slice() - 1)
+        },
     )
     .unwrap();
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     let error = drive_background_failure(&mut server, &mut peer);
@@ -757,7 +991,7 @@ mod p1_23_owned_server {
         let mut peer = connect_peer(address);
         let expected_peer = peer.local_addr().unwrap();
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         start_live_handle(&mut server, &mut peer);
@@ -779,15 +1013,11 @@ mod p1_23_owned_server {
         drop(peer);
         drop(server);
         assert_eq!(close_attempts.get(), 3);
+        // `start_live_handle` ran the RUN slice and one scheduled slice;
+        // then two failed closes and the one that succeeded.
         assert_eq!(
-            records.borrow().as_slice(),
-            &[
-                HalRecord::Open { pin: 13, token: 1 },
-                HalRecord::Write { token: 1 },
-                HalRecord::Close { token: 1 },
-                HalRecord::Close { token: 1 },
-                HalRecord::Close { token: 1 },
-            ]
+            *records.borrow(),
+            model_records_then_closes(&lap_model::run(&BLINK_MODULE, 2, None), 3)
         );
     }
 
@@ -812,20 +1042,17 @@ mod p1_23_owned_server {
             let address = server.local_addr().unwrap();
             let mut peer = connect_peer(address);
             assert!(matches!(
-                server.poll().unwrap().connection,
+                poll_until_non_idle(&mut server).connection,
                 ConnectionEvent::Accepted(_)
             ));
             start_live_handle(&mut server, &mut peer);
             drop(peer);
             drop(server);
             assert_eq!(close_attempts.get(), 1);
+            // The RUN slice, one scheduled slice, and the drop's one close.
             assert_eq!(
-                records.borrow().as_slice(),
-                &[
-                    HalRecord::Open { pin: 13, token: 1 },
-                    HalRecord::Write { token: 1 },
-                    HalRecord::Close { token: 1 },
-                ]
+                *records.borrow(),
+                model_records_then_closes(&lap_model::run(&BLINK_MODULE, 2, None), 1)
             );
         }
     }
@@ -849,7 +1076,7 @@ mod p1_23_owned_server {
         let mut refused = connect_peer(address);
         let refused_peer = refused.local_addr().unwrap();
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let refusal = send_raw(&mut server, &mut refused, &ping_257_raw);
@@ -868,7 +1095,7 @@ mod p1_23_owned_server {
 
         let mut control = connect_peer(address);
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let served = send_raw(&mut server, &mut control, &ping_256_raw);
@@ -919,7 +1146,7 @@ mod p1_23_owned_server {
         let mut refused = connect_peer(address);
         let refused_peer = refused.local_addr().unwrap();
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let result = send_raw(&mut server, &mut refused, &RUN_100_001);
@@ -938,7 +1165,7 @@ mod p1_23_owned_server {
 
         let mut admitted = connect_peer(address);
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let served = send_raw(&mut server, &mut admitted, &RUN_100_000);
@@ -1468,161 +1695,114 @@ mod p1_26_instruction_budget {
         (device, report)
     }
 
+    /// The model's calls as the loopback board's observer records them.
+    fn model_events(slices: &[lap_model::Slice]) -> Vec<FakeEvent> {
+        slices
+            .iter()
+            .flat_map(|slice| &slice.calls)
+            .map(|call| match *call {
+                lap_model::Call::Open { pin } => FakeEvent::GpioOpen {
+                    pin,
+                    mode: GpioMode::Output,
+                    token: 1,
+                },
+                lap_model::Call::Write { high } => FakeEvent::GpioWrite {
+                    token: 1,
+                    level: if high { Level::High } else { Level::Low },
+                },
+                lap_model::Call::Sleep(duration) => FakeEvent::SleepMs(duration),
+            })
+            .collect()
+    }
+
+    /// The most one slice may execute: BVM03's bound, `b - 1 + L`, for the
+    /// one-lap budget and this module's code length.
+    fn slice_bound(module: &[u8]) -> u32 {
+        lap_model::SLICE_BUDGET - 1 + u32::from(module[8])
+    }
+
+    #[test]
+    fn the_device_and_the_server_default_to_the_models_budget() {
+        // The model's rule 2, checked against the two constants it stands
+        // for. If either moves, every expectation below must be re-derived.
+        assert_eq!(
+            board_vm_device::DEFAULT_BACKGROUND_INSTRUCTION_SLICE,
+            lap_model::SLICE_BUDGET
+        );
+        assert_eq!(
+            board_vm_tcp_server::DEFAULT_BACKGROUND_INSTRUCTION_SLICE,
+            lap_model::SLICE_BUDGET
+        );
+    }
+
     #[test]
     fn direct_slice_clamp_rows_are_finite_and_hal_observable() {
-        for (requested, expected, expected_events) in [
-            (0, 1, &[][..]),
-            (1, 1, &[][..]),
-            (
-                12,
-                12,
-                &[
-                    FakeEvent::GpioOpen {
-                        pin: 13,
-                        mode: GpioMode::Output,
-                        token: 1,
-                    },
-                    FakeEvent::GpioWrite {
-                        token: 1,
-                        level: Level::High,
-                    },
-                    FakeEvent::SleepMs(250),
-                    FakeEvent::GpioWrite {
-                        token: 1,
-                        level: Level::Low,
-                    },
-                ][..],
-            ),
-            (
-                13,
-                13,
-                &[
-                    FakeEvent::GpioOpen {
-                        pin: 13,
-                        mode: GpioMode::Output,
-                        token: 1,
-                    },
-                    FakeEvent::GpioWrite {
-                        token: 1,
-                        level: Level::High,
-                    },
-                    FakeEvent::SleepMs(250),
-                    FakeEvent::GpioWrite {
-                        token: 1,
-                        level: Level::Low,
-                    },
-                    FakeEvent::SleepMs(250),
-                ][..],
-            ),
-            (
-                14,
-                13,
-                &[
-                    FakeEvent::GpioOpen {
-                        pin: 13,
-                        mode: GpioMode::Output,
-                        token: 1,
-                    },
-                    FakeEvent::GpioWrite {
-                        token: 1,
-                        level: Level::High,
-                    },
-                    FakeEvent::SleepMs(250),
-                    FakeEvent::GpioWrite {
-                        token: 1,
-                        level: Level::Low,
-                    },
-                    FakeEvent::SleepMs(250),
-                ][..],
-            ),
-        ] {
+        // Whatever a background RUN asks for, its first slice gets the one
+        // budget there is. So every row is the model's first slice: the
+        // setup and one lap of the blink loop.
+        let model = lap_model::run(&BLINK_MODULE, 1, None);
+        let slice = &model[0];
+        assert_eq!(slice.end, lap_model::End::Running);
+        // The row is not trivially empty, and it is inside the spec's bound.
+        assert!(slice.writes() > 0);
+        assert!(slice.executed <= slice_bound(&BLINK_MODULE));
+        let expected_events = model_events(&model);
+        for requested in [0, 1, 2, 12, 13, 14, 100_000, u32::MAX] {
             let (mut device, report) = upload_and_run(&BLINK_MODULE, requested);
-            assert_eq!(report.instructions_executed, expected);
-            assert_eq!(report.status, RunStatus::Running);
-            assert_eq!(report.open_handles, u8::from(expected >= 3));
-            assert_eq!(device.hal().events(), expected_events);
-            if expected == 12 {
-                assert_eq!(report.stack_depth, 2);
-                assert_eq!(report.elapsed_ms, 250);
-            }
-            if expected == 13 {
-                assert_eq!(report.stack_depth, 1);
-                assert_eq!(report.elapsed_ms, 500);
-            }
-            if expected <= 1 {
-                assert_eq!(report.stack_depth, 1);
-                assert_eq!(report.elapsed_ms, 0);
-            }
+            assert_eq!(report.instructions_executed, slice.executed, "{requested}");
+            assert_eq!(report.status, RunStatus::Running, "{requested}");
+            assert_eq!(report.open_handles, slice.open_handles, "{requested}");
+            assert_eq!(report.stack_depth, slice.stack_depth, "{requested}");
+            assert_eq!(report.elapsed_ms, slice.elapsed_ms, "{requested}");
             assert_eq!(report.return_count, 0);
+            assert_eq!(device.hal().events(), expected_events.as_slice());
             device.stop_and_reset().unwrap();
-            let mut expected_after = expected_events.to_vec();
-            if expected >= 3 {
-                expected_after.push(FakeEvent::GpioClose { token: 1 });
-            }
+            let mut expected_after = expected_events.clone();
+            expected_after.push(FakeEvent::GpioClose { token: 1 });
             assert_eq!(device.hal().events(), expected_after.as_slice());
         }
     }
 
     #[test]
     fn max_budget_uses_independent_finite_fixture() {
+        // The fixture is the blink module with its backward jump replaced by
+        // NOP and HALT. It never jumps back, so there is no check point after
+        // slice entry: the model's first slice runs it to its HALT, and that
+        // is all of it, on any budget.
         assert_eq!(&FINITE_MODULE[33..], &[0x01, 0x00, 0x00]);
+        let model = lap_model::run(&FINITE_MODULE, 2, None);
+        assert_eq!(model.len(), 1);
+        let slice = &model[0];
+        assert_eq!(slice.end, lap_model::End::Halted);
+        assert!(slice.executed <= slice_bound(&FINITE_MODULE));
+
         let (mut device, report) = upload_and_run(&FINITE_MODULE, u32::MAX);
-        assert_eq!(report.status, RunStatus::Running);
-        assert_eq!(report.instructions_executed, 13);
-        assert_eq!(report.stack_depth, 1);
-        assert_eq!(report.open_handles, 1);
-        assert_eq!(report.elapsed_ms, 500);
-        let halted = device.poll_background(13).unwrap().unwrap();
-        assert_eq!(halted.program_id, DEFAULT_PROGRAM_ID);
-        assert_eq!(halted.status, RunStatus::Halted);
-        assert_eq!(halted.instructions_executed, 15);
-        assert_eq!(halted.stack_depth, 1);
-        assert_eq!(halted.open_handles, 1);
-        assert_eq!(halted.return_value, board_vm_runtime::Value::Unit);
-        device.stop_and_reset().unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(report.instructions_executed, slice.executed);
+        assert_eq!(report.stack_depth, slice.stack_depth);
+        assert_eq!(report.open_handles, slice.open_handles);
+        assert_eq!(report.elapsed_ms, slice.elapsed_ms);
+        // Nothing is left to schedule.
         assert!(!device.is_background_running());
-        assert_eq!(
-            device.hal().events(),
-            [
-                FakeEvent::GpioOpen {
-                    pin: 13,
-                    mode: GpioMode::Output,
-                    token: 1
-                },
-                FakeEvent::GpioWrite {
-                    token: 1,
-                    level: Level::High
-                },
-                FakeEvent::SleepMs(250),
-                FakeEvent::GpioWrite {
-                    token: 1,
-                    level: Level::Low
-                },
-                FakeEvent::SleepMs(250),
-                FakeEvent::GpioClose { token: 1 },
-            ]
-            .as_slice()
-        );
+        assert_eq!(device.poll_background(u32::MAX).unwrap(), None);
+        let mut expected_events = model_events(&model);
+        assert_eq!(device.hal().events(), expected_events.as_slice());
+        device.stop_and_reset().unwrap();
+        expected_events.push(FakeEvent::GpioClose { token: 1 });
+        assert_eq!(device.hal().events(), expected_events.as_slice());
         assert_eq!(board_vm_host::crc32_ieee(&FINITE_MODULE), FINITE_CRC32);
     }
 
     #[test]
     fn server_scheduled_slice_is_one_bounded_step_per_poll() {
-        for (
-            configured,
-            expected_delta,
-            first_total,
-            first_stack,
-            first_elapsed,
-            next_total,
-            next_stack,
-            next_elapsed,
-        ) in [
-            (1, 1, 14, 1, 500, 15, 2, 500),
-            (13, 13, 26, 2, 1000, 39, 1, 1500),
-            (14, 13, 26, 2, 1000, 39, 1, 1500),
-            (100_000, 13, 26, 2, 1000, 39, 1, 1500),
-        ] {
+        // Three slices of the model: the one the RUN request runs, the one
+        // the same poll schedules after serving it, and the next poll's.
+        // The configured budget does not appear in the model, because the
+        // device clamps every background slice to one lap: all four rows
+        // must behave alike.
+        let model = lap_model::run(&BLINK_MODULE, 3, None);
+        assert_eq!(model.len(), 3);
+        for configured in [1, 13, 14, 100_000] {
             let mut server =
                 OwnedBoardVmTcpServer::<'static, FakeHal, _, 1024, 512, 256>::bind_owned(
                     loopback(),
@@ -1651,38 +1831,60 @@ mod p1_26_instruction_budget {
                 }
             );
             peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+            // The RUN_REPORT the peer reads is the model's first slice,
+            // encoded here with the protocol crate's own encoders.
+            let mut header = [0u8; 32];
+            let header_len = board_vm_protocol::encode_run_report_header(
+                &RunReportHeader {
+                    program_id: DEFAULT_PROGRAM_ID,
+                    status: RunStatus::Running,
+                    instructions_executed: model[0].executed,
+                    elapsed_ms: model[0].elapsed_ms,
+                    stack_depth: model[0].stack_depth,
+                    open_handles: model[0].open_handles,
+                    return_count: 0,
+                },
+                &mut header,
+            )
+            .unwrap();
+            let mut expected_raw = [0u8; 64];
+            let expected_raw_len = board_vm_protocol::encode_frame(
+                &board_vm_protocol::Frame {
+                    flags: 0x02,
+                    message_type: board_vm_protocol::MessageType::RUN_REPORT,
+                    request_id: run.request_id,
+                    payload: &header[..header_len],
+                },
+                &mut expected_raw,
+            )
+            .unwrap();
+            let mut expected_wire = [0u8; 64];
+            let expected_wire_len =
+                encode_wire_frame(&expected_raw[..expected_raw_len], &mut expected_wire).unwrap();
+            assert_eq!(expected_wire_len, 24);
             let mut immediate = [0u8; 24];
             peer.read_exact(&mut immediate).unwrap();
-            assert_eq!(
-                immediate,
-                [
-                    0x05, 0x01, 0x02, 0x09, 0x01, 0x03, 0x0E, 0x01, 0x03, 0x01, 0x0D, 0x01, 0x01,
-                    0x03, 0xF4, 0x01, 0x01, 0x03, 0x01, 0x01, 0x03, 0xED, 0x73, 0x00,
-                ]
-            );
+            assert_eq!(immediate, expected_wire[..24]);
+
             let report = poll.background.expect("one scheduled background slice");
-            assert_eq!(report.program_id, DEFAULT_PROGRAM_ID);
-            assert_eq!(report.status, RunStatus::Running);
-            assert_eq!(report.open_handles, 1);
-            assert_eq!(report.instructions_executed, first_total);
-            assert_eq!(report.stack_depth, first_stack);
-            assert_eq!(report.elapsed_ms, first_elapsed);
-            assert_eq!(report.return_value, board_vm_runtime::Value::Unit);
-            assert!(report.instructions_executed <= 26);
             let next = server.poll().unwrap();
             assert_eq!(next.connection, ConnectionEvent::Idle);
             let next_report = next.background.expect("one scheduled slice on Idle");
-            assert_eq!(next_report.program_id, DEFAULT_PROGRAM_ID);
-            assert_eq!(next_report.status, RunStatus::Running);
-            assert_eq!(next_report.open_handles, 1);
-            assert_eq!(next_report.instructions_executed, next_total);
-            assert_eq!(next_report.stack_depth, next_stack);
-            assert_eq!(next_report.elapsed_ms, next_elapsed);
-            assert_eq!(next_report.return_value, board_vm_runtime::Value::Unit);
-            assert_eq!(
-                next_report.instructions_executed - report.instructions_executed,
-                expected_delta
-            );
+            for (actual, slice) in [(&report, &model[1]), (&next_report, &model[2])] {
+                assert_eq!(actual.program_id, DEFAULT_PROGRAM_ID);
+                assert_eq!(actual.status, RunStatus::Running);
+                assert_eq!(slice.end, lap_model::End::Running);
+                assert_eq!(actual.open_handles, slice.open_handles);
+                assert_eq!(actual.instructions_executed, slice.executed);
+                assert_eq!(actual.stack_depth, slice.stack_depth);
+                assert_eq!(actual.elapsed_ms, slice.elapsed_ms);
+                assert_eq!(actual.return_value, board_vm_runtime::Value::Unit);
+            }
+            // One poll, one slice, and a slice is bounded: the step between
+            // two polls is real work and no more than the spec allows.
+            let step = next_report.instructions_executed - report.instructions_executed;
+            assert!(step > 0);
+            assert!(step <= slice_bound(&BLINK_MODULE));
             let expected_peer = peer.local_addr().unwrap();
             peer.shutdown(Shutdown::Write).unwrap();
             let closed = poll_until_non_idle(&mut server);
@@ -1791,17 +1993,28 @@ mod p1_idle_background_failure {
                 response_wire_bytes: 24
             }
         ));
+        // The model: the RUN slice, the slice the Served poll schedules,
+        // and the Idle poll's slice, whose first write is made to fail.
+        let before_idle = lap_model::run(&BLINK_MODULE, 2, None);
+        let failing = before_idle
+            .iter()
+            .map(lap_model::Slice::writes)
+            .sum::<usize>()
+            + 1;
+        let model = lap_model::run(&BLINK_MODULE, 3, Some(failing));
+        assert_eq!(model.len(), 3);
         let first_background = served.background.expect("first scheduled Idle predecessor");
-        assert_eq!(first_background.instructions_executed, 7);
-        assert_eq!(first_background.stack_depth, 2);
-        assert_eq!(first_background.open_handles, 1);
-        assert_eq!(first_background.elapsed_ms, 0);
+        assert_eq!(first_background.instructions_executed, model[1].executed);
+        assert_eq!(first_background.stack_depth, model[1].stack_depth);
+        assert_eq!(first_background.open_handles, model[1].open_handles);
+        assert_eq!(first_background.elapsed_ms, model[1].elapsed_ms);
         drain_responses(&mut peer, 1);
 
         // No bytes are written after the Served poll. The next poll is Idle,
         // but its scheduled slice reaches the deliberately failing write.
         write_failures.set(1);
         let pending = server.poll().unwrap_err();
+        let expected_ip = fault_ip(&model[2]);
         assert!(matches!(
             pending,
             TcpServerError::CleanupPending {
@@ -1810,7 +2023,7 @@ mod p1_idle_background_failure {
                     preceding: board_vm_tcp_server::BackgroundPreceding::Idle,
                     error: board_vm_device::BackgroundRunError::Runtime(
                         board_vm_runtime::RuntimeError {
-                            ip: 17,
+                            ip,
                             kind: RuntimeErrorKind::BoardFault
                         }
                     )
@@ -1819,19 +2032,13 @@ mod p1_idle_background_failure {
                     ip: 0,
                     kind: RuntimeErrorKind::BoardFault
                 })
-            } if peer == expected_peer
+            } if peer == expected_peer && ip == expected_ip
         ));
         assert_eq!(close_attempts.get(), 1);
         let quarantined = records.borrow().clone();
-        assert_eq!(
-            quarantined,
-            vec![
-                HalRecord::Open { pin: 13, token: 1 },
-                HalRecord::Write { token: 1 },
-                HalRecord::Write { token: 1 },
-                HalRecord::Close { token: 1 },
-            ]
-        );
+        // Every call the model makes up to the failing write, then the one
+        // close that failed.
+        assert_eq!(quarantined, model_records_then_closes(&model, 1));
 
         let repeated = server.poll().unwrap_err();
         assert!(matches!(

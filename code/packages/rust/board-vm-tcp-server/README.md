@@ -27,9 +27,10 @@ The default endpoint has fixed 1024-byte wire, 512-byte raw-frame, and
 256-byte payload buffers. Oversized input is consumed through its terminating
 zero without dispatch, one frame is served per poll, payloads above 256 bytes
 and foreground RUN budgets above 100,000 are refused before dispatch, and only
-loopback addresses are bindable. Background work is clamped to the device's
-1..=13 instruction slice; an eligible Idle or Served poll schedules at most one
-configured slice. Accepted and foreground terminal/refused transitions schedule
+loopback addresses are bindable. Background work runs in the device's slices
+of one lap: a slice ends at the first backward jump the program takes, or at
+its end, whatever budget was requested or configured (BVM03, "Instruction
+Budget"). An eligible Idle or Served poll schedules at most one slice. Accepted and foreground terminal/refused transitions schedule
 none; an Idle or Served slice may still produce HAL effects before a background
 error closes the peer or enters CleanupPending.
 
