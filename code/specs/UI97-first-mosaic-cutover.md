@@ -258,8 +258,10 @@ committed as an observation; every other row is automated.
 **The one accepted divergence from P1.** A value whose normalized form is
 longer than 4096 characters is refused by the Rust crate with a typed
 `LabelTooLong` error, where the old page drew it. **Where the limit comes
-from.** Brick 24 added it to bound the work and scene size for untrusted
-input. Real Code 39 scanners read a few dozen characters. **What is
+from.** It is the Rust layout's existing label limit (`MAX_LABEL_SCALARS` in
+`barcode-layout-1d`), which bounds the work and scene size for untrusted
+input. Brick 24 moved the check ahead of any other work, so it holds whether
+or not text is drawn. Real Code 39 scanners read a few dozen characters. **What is
 tested.** The parity corpus (brick 26) asserts both sides at 4097
 characters, and asserts exact equality at 4096. **Who decided.** The owner
 approved keeping the limit on 2026-12-29. The same carve-out applies to P2.
@@ -427,7 +429,7 @@ publishing needs:
 | 21 | `RecordList` | Label and value rows, under contract (UI95 C7) | `mosaic-pkg-toolkit` | S | 10, X5 | switch |
 | 22 | `Picture` component | A framed picture with its caption and text alternative | `mosaic-std-foundation` | S | 11, 13, X5 | switch |
 | 23 | `Surface` | A panel that takes child nodes, under contract (UI95 C2; #14685) | `mosaic-std-foundation`, `mosaicbook-server` | M | 5, X5 | switch |
-| 24 | Inject the text measurer | `barcode-layout-1d` takes its font resolver as a parameter everywhere and no longer depends on `text-native`. The entry point `project_scene_v1_with_resolver_probe` already exists. **The brick confirms a `wasm32-unknown-unknown` build of `code39`** | `code/packages/rust/barcode-layout-1d`, `code39`, their callers | M | — | switch |
+| 24 | Inject the text measurer | `barcode-layout-1d` takes its font resolver as a parameter everywhere and no longer depends on `text-native`. The entry point `project_scene_v1_with_resolver_probe` already exists. It also moves the existing 4096-character label limit ahead of any other work, so the limit holds even when no label is drawn (section 4.1). **The brick confirms a `wasm32-unknown-unknown` build of `code39`** | `code/packages/rust/barcode-layout-1d`, `code39`, their callers | M | — | switch |
 | 25 | `code39` to the bar | The encoder and its layout get a Warrant file, properties, fuzzing and an exhaustive table proof | `code39`, `barcode-layout-1d` | M | 24 | publish |
 | 26 | Parity corpus | P1 and P2: expected scenes and texts generated once from the TypeScript package and committed; the Rust side must equal them, except the values over 4096 characters named in section 4.1 | `code39` tests; a one-off generator kept under `code/specs/data/ui97-parity/` | S | 24 | switch |
 | 27 | A Serde-free core seam | An app core can be written with no Serde: events in and slots out as `bounded-json` values, with a thin adapter to today's runtime kept outside the core | `mosaic-app-runtime` or a small new crate beside it; `bounded-json` | M | — | switch |
