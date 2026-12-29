@@ -109,9 +109,11 @@ native C:
   `serve` answers the BVM20 host commands (`#I`, `#T n`, `#R`) and one more,
   `#X`, which returns to the REPL so the host can upload an edited workload.
 * For Espruino, the same C files form a library (`libs/bvmbench`) with
-  Espruino's wrapper comments for the same functions.
+  Espruino's wrapper comments for the same functions; see
+  [Espruino on the ESP32](#espruino-on-the-esp32) below.
 * The chunks report the build as `mode=mpy_bytecode`, `mpy_native`,
-  `mpy_viper` or `espruino`, with the board name BVM20 uses, so the host
+  `mpy_viper`, `espruino_source`, `espruino_ram` or `espruino_flash`, with
+  the board name BVM20 uses, so the host
   tool, the run-status gate and the analysis treat these as further builds
   of the same run. The host reaches the console at the interpreter's baud
   (board names with `-mpy`, for example `esp32-mpy`) and uploads workloads
@@ -128,6 +130,45 @@ native C:
   every measure, and fails closed unless both runs are complete and clean,
   every trial matched the oracle, and every boot chunk names the same
   board and clock.
+
+### Espruino on the ESP32
+
+Espruino `RELEASE_2V29` has no port for the Raspberry Pi Pico or the RA4M1,
+so it runs on the ESP32 DevKit V1 only. The board file is `ESP32_IDF4`, the
+one that builds with ESP-IDF 4.4.8 (the older `ESP32` board needs IDF 3).
+
+* `interp/espruino/build_espruino.sh` builds from a fresh clone of the
+  pinned source. Changes to Espruino's own configuration: the CPU default is
+  240 MHz instead of 160 MHz (three `sdkconfig` lines, replaced exactly),
+  and the four bench files are compiled `-O2`. The interpreter keeps the
+  build's own settings. So this image is not the official one: it is faster
+  clocked and carries the library.
+* The port reads CCOUNT, drives pins with `gpio_set_level` (as the
+  MicroPython port does), and reads and writes through Espruino's console.
+  Its delay sleeps whole FreeRTOS ticks (the tick is 100 Hz) and spins the
+  rest, so `sleep_ms` is not rounded to 10 ms.
+* Bluetooth and Wi-Fi are on by default in Espruino. No other contender has
+  a radio running, so the sweep switches both off (a setting stored on the
+  board), every boot chunk reports them, and a cell with either on fails.
+* Espruino has one interpreter. Its `"jit"` functions and `E.compiledC` /
+  `"compiled"` functions produce ARM Thumb code, which the ESP32's Xtensa
+  cores cannot run. What does vary is where the source is and what form it
+  takes, so there are three variants: `source` (text in RAM, like code typed
+  at the REPL), `ram` (the same function marked `"ram"`: in RAM with reserved
+  words as one-byte tokens) and `flash` (read in place from flash, like
+  saved code). Each cell's boot chunk reports where the code is (`code=`)
+  and whether it is tokenised (`tokens=`), and a mismatch fails the cell.
+* JavaScript numbers are doubles. `mix` keeps its state in 32 bits with
+  `| 0` and `>>> 0`. Espruino has no `Math.imul`; `state * 1664525 +
+  1013904223` stays below 2^53, so it is exact before being cut to 32 bits.
+* Workloads are uploaded through the REPL (`bvm-bench espruino-put`), which
+  has no machine protocol. Espruino fills its input buffer without a lock,
+  so input can be lost; the host checks the board's CRC-32 of each file and
+  retries, and says when it had to.
+* The same library builds into Espruino for Linux, where
+  `test_espruino_linux.py` runs all nine cells through the host tool's own
+  upload and collect code and checks them against the oracle. That checks
+  the harness, not the ESP32 port, and is never a measurement.
 
 Iteration latency in the interpreters is measured as in BVM20's live mode,
 from saving the edit to the first correct trace: `#X`, upload the edited
@@ -169,7 +210,8 @@ versions"), and pinned:
 ## Status (2026-12-28)
 
 Done: the MicroPython fair tier on all three boards (effect region, call
-region and effect gap). Not yet: Espruino, the quick tier, iteration
+region and effect gap). The Espruino fair tier is built and tested on the
+host, and not yet run on a board. Not yet: the quick tier, iteration
 latency and footprint for the interpreters, and the Python and TypeScript
 SDK paths producing the BVM1 modules (the BVM20 modules are the ones run).
 
@@ -181,6 +223,12 @@ SDK paths producing the BVM1 modules (the BVM20 modules are the ones run).
   source so readers can judge whether one side was written unfairly.
 * MicroPython's `viper` gives up Python semantics for speed; it is reported
   as a variant, not as "MicroPython".
+* Espruino allocates from a fixed pool of small variables and collects
+  garbage when it runs out, so a trial may include a collection; the pool
+  size and free count are in the boot chunk.
+* Espruino reads the source of a function each time it runs it: the speed of
+  a JavaScript workload depends on the length of its names and its comments.
+  The workloads keep comments outside the function bodies.
 * The Uno R4 WiFi MicroPython build is ours, not the project's; a slow
   result there may be our board definition's fault (clock or flash wait
   states set wrongly), so its boot chunk reports the CPU clock it measured

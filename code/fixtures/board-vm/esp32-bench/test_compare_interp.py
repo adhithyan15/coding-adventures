@@ -24,13 +24,23 @@ def sealed(text: str) -> str:
     return f"{text}#SUM {fnv1a(text.encode('latin-1'))}\n"
 
 
-def collect(board: str, mode: str, wl: str, hz: int, trials: int, gap: int) -> str:
+def espruino_boot(mode: str) -> str:
+    """What an Espruino board adds to its boot chunk, when all is well."""
+    variant = mode.removeprefix("espruino_")
+    code = "flash" if variant == "flash" else "ram"
+    return f" impl=espruino ble=0 wifi=0 code={code} tokens={int(variant == 'ram')}"
+
+
+def collect(
+    board: str, mode: str, wl: str, hz: int, trials: int, gap: int, extra: str = ""
+) -> str:
     """A collect file whose every trial follows the oracle, `gap` cycles apart."""
     events, (kind, value) = oracle.expected(wl)
     out = [f"#HOSTMETA board={board} mode={mode} wl={wl} trials={trials}\n"]
     out.append(
         sealed(
-            f"#BVMBOOT board={board} mode={mode} wl={wl} cpu_hz={hz} trace_max=528\n"
+            f"#BVMBOOT board={board} mode={mode} wl={wl} cpu_hz={hz} trace_max=528"
+            f"{extra}\n"
         )
     )
     for t in range(trials):
@@ -56,16 +66,31 @@ def write_runs(root: Path, hz20=240_000_000, hz21=240_000_000, board21="esp32"):
         (run / "meta.json").write_text(json.dumps(meta))
     gaps = {"live": 5000, "embedded": 5000, "native": 60, "handwritten": 60}
     gaps.update({"mpy_bytecode": 1200, "mpy_native": 800, "mpy_viper": 400})
+    mpy = ci.common.modes("micropython")
     for wl in ci.WORKLOADS:
         for m in ci.BVM20_MODES:
             (a / "raw" / f"{m}-{wl}.txt").write_text(
                 collect("esp32", m, wl, hz20, 3, gaps[m])
             )
-        for m in ci.INTERP_MODES:
+        for m in mpy:
             (b / "raw" / f"{m}-{wl}.txt").write_text(
                 collect(board21, m, wl, hz21, 3, gaps[m])
             )
     return a, b
+
+
+def write_espruino_run(root: Path, hz=240_000_000, extra=espruino_boot):
+    c = root / "espruino"
+    (c / "raw").mkdir(parents=True)
+    meta = {"status": "complete", "dirty_files_at_start": 0, "finished": "t"}
+    meta["interpreter"] = "espruino"
+    (c / "meta.json").write_text(json.dumps(meta))
+    for wl in ci.WORKLOADS:
+        for m in ci.common.modes("espruino"):
+            (c / "raw" / f"{m}-{wl}.txt").write_text(
+                collect("esp32", m, wl, hz, 3, 9000, extra(m))
+            )
+    return c
 
 
 class CompareInterp(unittest.TestCase):
@@ -176,6 +201,61 @@ class CompareInterp(unittest.TestCase):
             self.assertEqual(ci.main(["x", str(a), str(b)]), 0)
             (b / "raw" / "mpy_viper-pulse.txt").unlink()
             self.assertEqual(ci.main(["x", str(a), str(b)]), 1)
+
+
+class CompareEspruino(unittest.TestCase):
+    def test_both_interpreters_beside_bvm20(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            rows, problems = ci.compare(a, b, write_espruino_run(Path(d)))
+        self.assertEqual(problems, [])
+        self.assertEqual(len(rows), 30)
+        toggle = {r["mode"]: r for r in rows if r["workload"] == "toggle"}
+        self.assertEqual(toggle["espruino_ram"]["gap_cycles"]["median"], 9000)
+        self.assertGreater(toggle["espruino_source"]["x_native"], 1)
+
+    def test_espruino_alone_compares(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, _ = write_runs(Path(d))
+            rows, problems = ci.compare(a, write_espruino_run(Path(d)))
+        self.assertEqual(problems, [])
+        self.assertEqual(len(rows), 21)
+
+    def test_a_boot_chunk_that_is_not_the_cell_asked_for_is_refused(self):
+        changes = [
+            (" ble=0", " ble=1", "ble=1, not 0"),
+            (" wifi=0", " wifi=1", "wifi=1, not 0"),
+            (" impl=espruino ", " impl=espruino-linux ", "impl=espruino-linux"),
+            (" code=flash", " code=ram", "code=ram, not flash"),
+            (" tokens=1", " tokens=0", "tokens=0, not 1"),
+            (" code=ram", "", "code=?, not ram"),
+        ]
+        for old, new, why in changes:
+            with self.subTest(why), tempfile.TemporaryDirectory() as d:
+                a, _ = write_runs(Path(d))
+                c = write_espruino_run(
+                    Path(d),
+                    extra=lambda m, o=old, n=new: espruino_boot(m).replace(o, n),
+                )
+                _, problems = ci.compare(a, c)
+                self.assertTrue(any(why in p for p in problems), problems)
+
+    def test_espruino_at_160_mhz_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, _ = write_runs(Path(d))
+            _, problems = ci.compare(a, write_espruino_run(Path(d), hz=160_000_000))
+        self.assertTrue(any("different clocks" in p for p in problems))
+
+    def test_a_missing_espruino_cell_and_a_second_run_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, _ = write_runs(Path(d))
+            c = write_espruino_run(Path(d))
+            (c / "raw" / "espruino_flash-mix.txt").unlink()
+            _, problems = ci.compare(a, c, c)
+        self.assertIn(
+            "espruino_flash mix: no traces (espruino_flash-mix.txt)", problems
+        )
+        self.assertIn("espruino: a second run of espruino", problems)
 
 
 def reseal(text: str) -> str:

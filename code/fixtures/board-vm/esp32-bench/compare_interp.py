@@ -1,10 +1,12 @@
 """BVM21: one board's on-board interpreters beside its BVM20 builds.
 
-    python3 compare_interp.py <bvm20-run-dir> <bvm21-run-dir> [--out table.md]
+    python3 compare_interp.py <bvm20-run-dir> <bvm21-run-dir>... [--out table.md]
 
 Reads raw/<mode>-<workload>.txt from the BVM20 run (live, embedded, native,
-handwritten) and raw/<interp-mode>-<workload>.txt from the BVM21 run
-(mpy_bytecode, mpy_native, mpy_viper), and measures every cell with
+handwritten) and raw/<interp-mode>-<workload>.txt from each BVM21 run, one
+per interpreter (its meta.json names it: MicroPython's mpy_bytecode,
+mpy_native, mpy_viper; Espruino's espruino_source, espruino_ram,
+espruino_flash), and measures every cell with
 analyze.analyse_cell, so a number here is defined exactly as in a BVM20
 report: the median effect region (first effect start to last effect end)
 over the trials that matched the oracle, and the median gap between
@@ -18,7 +20,10 @@ listed) unless:
 * every boot chunk names the same board;
 * every boot chunk reports the same CPU clock: a contender run at another
   clock is not comparable, however its ratios come out;
-* both runs recorded themselves (meta.json) as complete, from a tree with
+* every Espruino boot chunk shows the radios off and the workload's code
+  where its variant puts it (interp/sweep_common.py);
+* no two BVM21 runs are of the same interpreter;
+* every run recorded themselves (meta.json) as complete, from a tree with
   no uncommitted bench or crate files.
 
 Ratios are to the ejected build ("native"), as in the BVM20 reports.
@@ -26,14 +31,27 @@ Ratios are to the ejected build ("native"), as in the BVM20 reports.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 from pathlib import Path
 
 import analyze
 
+
+def _load_common():
+    # Loaded from its file, so no import path is changed for anyone else.
+    spec = importlib.util.spec_from_file_location(
+        "sweep_common", Path(__file__).resolve().parent / "interp" / "sweep_common.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+common = _load_common()
+
 BVM20_MODES = ["live", "embedded", "native", "handwritten"]
-INTERP_MODES = ["mpy_bytecode", "mpy_native", "mpy_viper"]
 WORKLOADS = ["mix", "toggle", "pulse"]
 
 
@@ -55,12 +73,32 @@ def run_problems(run: Path) -> list[str]:
     return problems
 
 
-def compare(bvm20: Path, bvm21: Path):
+def interpreter_of(run: Path) -> str:
+    """The interpreter a BVM21 run's record names. Records written before
+    there was a second one name none: they are MicroPython's."""
+    path = run / "meta.json"
+    meta = json.loads(path.read_text()) if path.exists() else {}
+    return meta.get("interpreter", "micropython")
+
+
+def compare(bvm20: Path, *bvm21: Path):
     """(rows, problems): one row per (workload, mode) found."""
     rows, boards, clocks = [], set(), set()
-    problems = run_problems(bvm20) + run_problems(bvm21)
+    problems = run_problems(bvm20)
+    runs = [(bvm20, None, BVM20_MODES)]
+    seen = set()
+    for run in bvm21:
+        problems += run_problems(run)
+        interpreter = interpreter_of(run)
+        if interpreter not in common.INTERPRETERS:
+            problems.append(f"{run.name}: unknown interpreter {interpreter}")
+        elif interpreter in seen:
+            problems.append(f"{run.name}: a second run of {interpreter}")
+        else:
+            seen.add(interpreter)
+            runs.append((run, interpreter, common.modes(interpreter)))
     for wl in WORKLOADS:
-        for run, modes in ((bvm20, BVM20_MODES), (bvm21, INTERP_MODES)):
+        for run, interpreter, modes in runs:
             for mode in modes:
                 path = run / "raw" / f"{mode}-{wl}.txt"
                 if not path.exists():
@@ -77,6 +115,12 @@ def compare(bvm20: Path, bvm21: Path):
                     problems.append(f"{mode} {wl}: {why}")
                     continue
                 boot = cell["boot"]
+                if interpreter == "espruino":
+                    variant = mode.removeprefix("espruino_")
+                    problems += [
+                        f"{mode} {wl}: {why}"
+                        for why in common.espruino_boot_problems(boot, variant)
+                    ]
                 boards.add(boot.get("board"))
                 clocks.add(boot.get("cpu_hz"))
                 bad = cell["requested"] - cell["match"]
@@ -144,10 +188,10 @@ def main(argv: list[str]) -> int:
         i = args.index("--out")
         out = Path(args[i + 1])
         args = args[:i] + args[i + 2 :]
-    if len(args) != 2:
+    if len(args) < 2:
         print(__doc__, file=sys.stderr)
         return 2
-    rows, problems = compare(Path(args[0]), Path(args[1]))
+    rows, problems = compare(*(Path(a) for a in args))
     text = table(rows)
     if problems:
         text += "\nNot comparable:\n\n" + "".join(f"* {p}\n" for p in problems)
