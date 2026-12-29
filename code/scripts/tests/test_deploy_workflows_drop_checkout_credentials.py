@@ -373,7 +373,9 @@ class DeployWorkflowGuardsTests(unittest.TestCase):
         self.check_all(not_main_only, f"add `{MAIN_ONLY}` to the job's `if:`")
 
     def test_every_deploy_job_refuses_a_stale_rerun_first(self) -> None:
-        self.check_all(missing_rerun_check, "copy the step in, straight after the checkout")
+        self.check_all(
+            missing_rerun_check, "copy the step in, straight after the checkout"
+        )
 
     def test_every_job_has_a_time_limit(self) -> None:
         self.check_all(missing_timeout, "add `timeout-minutes:`")
@@ -399,7 +401,11 @@ class StaleRerunStepRunsTests(unittest.TestCase):
             def git(*args: str) -> str:
                 run = subprocess.run(
                     ["git", "-c", "user.name=a", "-c", "user.email=a@x", *args],
-                    env=env, input="", text=True, capture_output=True, check=True,
+                    env=env,
+                    input="",
+                    text=True,
+                    capture_output=True,
+                    check=True,
                 )
                 return run.stdout.strip()
 
@@ -416,7 +422,8 @@ class StaleRerunStepRunsTests(unittest.TestCase):
                     ["bash", "-c", script],
                     cwd=clone,
                     env={**env, "RUN_SHA": sha},
-                    text=True, capture_output=True,
+                    text=True,
+                    capture_output=True,
                     check=False,
                 )
 
@@ -447,7 +454,11 @@ class DeployWorkflowGuardsNegativeControls(unittest.TestCase):
         both = f"github.event_name != 'pull_request' && {MAIN_ONLY}"
         for workflow, old, new in (
             ("deploy-arithmetic.yml", line, ""),
-            ("deploy-arithmetic.yml", line, "    if: github.ref != 'refs/heads/main'\n"),
+            (
+                "deploy-arithmetic.yml",
+                line,
+                "    if: github.ref != 'refs/heads/main'\n",
+            ),
             ("deploy-arithmetic.yml", line, f"    if: {MAIN_ONLY} || always()\n"),
             ("deploy-macsyma.yml", both, "github.event_name != 'pull_request'"),
         ):
@@ -456,7 +467,10 @@ class DeployWorkflowGuardsNegativeControls(unittest.TestCase):
 
     def test_rerun_check(self) -> None:
         for old, new in (
-            ("      - name: Refuse a stale re-run\n", "      - run: true\n      - name: x\n"),
+            (
+                "      - name: Refuse a stale re-run\n",
+                "      - run: true\n      - name: x\n",
+            ),
             ("if: github.run_attempt != '1'", "if: github.run_attempt == '1'"),
             ('[ "$tip" != "$RUN_SHA" ]', "false"),
             ("            exit 1\n          fi\n", "          fi\n"),
@@ -560,9 +574,7 @@ def unserialised(text: str) -> list[str]:
     jobs = jobs_of(text)
     if not writers or len(writers) == len(jobs):
         return []  # nothing publishes, or nothing is built first
-    lines = {
-        line.strip() for line in mapping_at(text, "concurrency", 0).splitlines()
-    }
+    lines = {line.strip() for line in mapping_at(text, "concurrency", 0).splitlines()}
     if not lines:
         return ["no workflow-level concurrency: the build is not ordered"]
     job_lanes = {name: mapping_at(job, "concurrency", 4) for name, job in jobs.items()}
@@ -585,9 +597,7 @@ def unserialised(text: str) -> list[str]:
     problems += [
         f"{name}: not in the shared lane"
         for name in writers
-        if not {l.strip() for l in job_lanes[name].splitlines()}.issuperset(
-            SHARED_LANE
-        )
+        if not {l.strip() for l in job_lanes[name].splitlines()}.issuperset(SHARED_LANE)
     ]
     return problems
 
@@ -647,8 +657,16 @@ class DeployBuildGuardsNegativeControls(unittest.TestCase):
             ),
             ("deploy-macsyma.yml", "\nconcurrency:\n", "\nx-unused:\n"),
             ("deploy-macsyma.yml", "github.ref)", "github.sha)"),
-            ("deploy-unix-history.yml", "cancel-in-progress: false\n\n", "cancel-in-progress: true\n\n"),
-            ("deploy-visicalc.yml", "      group: gh-pages-deployment", "      group: mine"),
+            (
+                "deploy-unix-history.yml",
+                "cancel-in-progress: false\n\n",
+                "cancel-in-progress: true\n\n",
+            ),
+            (
+                "deploy-visicalc.yml",
+                "      group: gh-pages-deployment",
+                "      group: mine",
+            ),
         ):
             with self.subTest(workflow=workflow, new=new):
                 self.assert_caught(unserialised, workflow, old, new)
@@ -706,9 +724,38 @@ SITES = ("blog", "landing-page", "products")
 # spelling of them (`npm in`, `npm clean-install`, `corepack yarn`, a flag that
 # turns scripts back on), so instead: every command that names a package
 # manager must be one of the forms below, word for word.
+#
+# This reads the text of each `run:` step. It is not a shell, and a command it
+# does not recognise as naming a package manager passes. It cannot see:
+#
+#   - what a called program does: a script or Makefile run by a step
+#     (`bash x.sh`, `./x`, `make`), a `package.json` script body, or code given
+#     to another interpreter (`python -c`, `node -e`, a `shell:` override);
+#   - actions (`uses:`) and their inputs;
+#   - a tool name that is never written out: built from pieces (`$a$b`), from
+#     a variable set outside the script (`env:`), encoded, globbed
+#     (`/usr/bin/np?`), brace-expanded (`{npm,install}`), or behind an alias;
+#   - text written to a file or to `$GITHUB_ENV`/`$GITHUB_PATH` and run later.
+#
+#   - the body of a here-document that does not spell a tool's name, even one
+#     that a shell reads.
+#
+# Some forms it does not try to read are reported outright instead: `<<<`,
+# unquoted `$'...'` holding anything but `\n`, `\t` or `\r`, a command held in
+# a variable in a script that names a tool, and a string naming a tool that
+# reaches a shell, `su`, `sudo`, `env` or `eval`.
 PACKAGE_TOOLS = {
-    "npm", "npx", "yarn", "yarnpkg", "pnpm", "pnpx", "bun", "bunx", "corepack",
-    "npm-cli.js", "npx-cli.js",
+    "npm",
+    "npx",
+    "yarn",
+    "yarnpkg",
+    "pnpm",
+    "pnpx",
+    "bun",
+    "bunx",
+    "corepack",
+    "npm-cli.js",
+    "npx-cli.js",
 }
 BOOTSTRAP_FORMS = {
     ("npm", "run", "bootstrap", "--", "--frozen"),
@@ -724,18 +771,36 @@ NPX_FORMS = {
 WRITER_FORMS = {
     ("npm", "run", "deploy"),
     (
-        "node", "$RUNNER_TEMP/npm/package/bin/npm-cli.js", "publish",
-        "./judged/$ARTIFACT_FILE", "--provenance", "--access", "public",
+        "node",
+        "$RUNNER_TEMP/npm/package/bin/npm-cli.js",
+        "publish",
+        "./judged/$ARTIFACT_FILE",
+        "--provenance",
+        "--access",
+        "public",
         "--ignore-scripts",
     ),
 }
 # Scripts a read-only Pages job may run. A script's arguments follow `--`.
 BUILD_SCRIPTS = {
-    "build", "clean", "deploy:dry-run", "deploy:check-plan", "quality:products",
-    "quality:responsive", "report", "check:figures", "check:books",
-    "check:progress", "check:gentle-snapshots", "check:modality",
-    "check:narration", "check:shards", "check:script-owner-evidence",
-    "check:doc-shards", "check:root-slug-splits", "check:assessment-artifacts",
+    "build",
+    "clean",
+    "deploy:dry-run",
+    "deploy:check-plan",
+    "quality:products",
+    "quality:responsive",
+    "report",
+    "check:figures",
+    "check:books",
+    "check:progress",
+    "check:gentle-snapshots",
+    "check:modality",
+    "check:narration",
+    "check:shards",
+    "check:script-owner-evidence",
+    "check:doc-shards",
+    "check:root-slug-splits",
+    "check:assessment-artifacts",
 }
 
 # Any spelling of a `run` key: quoted or not, in a block or a flow mapping.
@@ -743,10 +808,71 @@ RUN_KEY = re.compile(
     r"""(?m)(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)(["']?)run\1[ \t]*:(?=\s|$)"""
 )
 RUN_LINE = re.compile(r"""^([ \t]*(?:-[ \t]+)?)(["']?)run\2[ \t]*:(?:[ \t]+(.*))?$""")
+# A whole quoted YAML scalar, with nothing but a comment after it.
+DOUBLE_QUOTED = re.compile(r""""((?:[^"\\]|\\.)*)"(?:\s+#.*)?""", re.DOTALL)
+SINGLE_QUOTED = re.compile(r"'((?:[^']|'')*)'(?:\s+#.*)?", re.DOTALL)
+YAML_ESCAPE = re.compile(
+    r"\\(?:x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))", re.DOTALL
+)
+YAML_ESCAPES = {
+    "0": "\0",
+    "a": "\a",
+    "b": "\b",
+    "t": "\t",
+    "\t": "\t",
+    "n": "\n",
+    "v": "\v",
+    "f": "\f",
+    "r": "\r",
+    "e": "\x1b",
+    " ": " ",
+    '"': '"',
+    "/": "/",
+    "\\": "\\",
+    "N": "\x85",
+    "_": "\xa0",
+    "L": "\u2028",
+    "P": "\u2029",
+}
+# A value YAML would not hand over as written: an anchor, alias, tag or flow
+# collection.
+YAML_INDIRECT = ("&", "*", "!", "{", "[")
+
+
+def decoded_scalar(text: str) -> str | None:
+    """The value of a plain or quoted YAML scalar, or None if unreadable.
+
+    ``"n\\x70m install"`` reaches the shell as ``npm install``, so the escapes
+    have to be undone before the shell's rules are applied. This test needs
+    only the standard library, hence no YAML parser.
+    """
+
+    def escape(found: re.Match[str]) -> str:
+        code = found[1] or found[2] or found[3]
+        return chr(int(code, 16)) if code else YAML_ESCAPES[found[4]]
+
+    if text.startswith(YAML_INDIRECT):
+        return None
+    if text.startswith("'"):
+        found = SINGLE_QUOTED.fullmatch(text)
+        return found[1].replace("''", "'") if found else None
+    if text.startswith('"'):
+        found = DOUBLE_QUOTED.fullmatch(text)
+        if not found:
+            return None
+        try:
+            return YAML_ESCAPE.sub(escape, found[1])
+        except (KeyError, ValueError, OverflowError):
+            return None
+    return text
 
 
 def run_scripts(job: str) -> list[str]:
-    """The shell text of every ``run:`` in a job, as the shell receives it."""
+    """The shell text of every ``run:`` in a job, as the shell receives it.
+
+    A value that cannot be decoded is left out, so that ``risky_installs``
+    finds fewer scripts than ``run`` keys and reports it.
+    """
     lines = job.splitlines()
     scripts = []
     for number, line in enumerate(lines):
@@ -766,36 +892,94 @@ def run_scripts(job: str) -> list[str]:
         else:
             # Folded (`>`) and plain values join their lines; a blank line
             # stays a line break.
-            if not value.startswith(">"):
+            block = value.startswith(">")
+            if not block:
                 body = f"{value}\n{body}" if body else value
+                if body.startswith('"'):
+                    # A backslash at a line end joins the two lines.
+                    body = re.sub(r"(?<!\\)((?:\\\\)*)\\\n[ \t]*", r"\1", body)
             folded = re.sub(r"(?<!\n)\n(?!\n)", " ", body).strip()
-            if len(folded) > 1 and folded[0] == folded[-1] and folded[0] in "\"'":
-                folded = folded[1:-1]
-            scripts.append(folded)
+            decoded = folded if block else decoded_scalar(folded)
+            if decoded is not None:
+                scripts.append(decoded)
     return scripts
 
 
+TOOL_NAMES = "|".join(re.escape(tool) for tool in sorted(PACKAGE_TOOLS))
+# Programs that run a string, or their input, as a command.
+RUNNERS = {"su", "sudo", "env", "sh", "bash", "dash", "zsh", "eval"}
+# The one `$'...'` that is read: line breaks and tabs cannot spell a tool.
+BLANK_ANSI_C = re.compile(r"\$'((?:\\[ntr])*)'")
+# Words that may stand before the command word of a simple command.
+BEFORE_COMMAND = {
+    "if",
+    "then",
+    "else",
+    "elif",
+    "do",
+    "while",
+    "until",
+    "!",
+    "{",
+    "time",
+    "exec",
+    "command",
+    "builtin",
+    "nohup",
+    "sudo",
+    "env",
+}
+
+
 def names_a_tool(text: str) -> bool:
-    words = "|".join(re.escape(tool) for tool in sorted(PACKAGE_TOOLS))
-    return re.search(rf"(?<![\w.-])(?:{words})(?![\w.-])", text) is not None
+    return re.search(rf"(?<![\w.-])(?:{TOOL_NAMES})(?![\w.-])", text) is not None
 
 
-def shell_commands(script: str) -> list[list[str]]:
+def runs_a_string(words: list[str]) -> bool:
+    return any(w.rsplit("/", 1)[-1] in RUNNERS for w in words)
+
+
+def hands_over_a_tool(word: str) -> bool:
+    """A string naming a tool, or one glued to a flag as in ``-c"yarn"``."""
+    spaced = any(c.isspace() for c in word) and names_a_tool(word)
+    glued = re.match(rf"-[A-Za-z]*(?:{TOOL_NAMES})(?![\w.-])", word)
+    return spaced or glued is not None
+
+
+def command_word(words: list[str]) -> str:
+    """The word that names the program, past assignments and keywords."""
+    prefixed = False
+    for word in words:
+        if word in BEFORE_COMMAND:
+            prefixed = True
+        elif not (
+            re.match(r"[A-Za-z_]\w*\+?=", word) or (prefixed and word.startswith("-"))
+        ):
+            return word
+    return ""
+
+
+def shell_commands(script: str, fed: list[bool] | None = None) -> list[list[str]]:
     """Split a script into simple commands, each a list of unquoted words.
 
     A small reader of the shell's own rules: quotes and backslashes join a
     word, ``#`` starts a comment only where a word could start, ``;``, ``&``,
     ``|``, parentheses and line ends separate commands, and redirections are
-    not arguments. What is inside ``$( )``, backticks, or a string handed to a
-    shell is read as commands too. Anything it cannot follow (an open quote, a
-    here-document naming a package manager) is returned as a command of its
-    own, which no list allows.
+    not arguments. What is inside ``$( )``, ``<( )``, ``>( )``, backticks, or a
+    string handed to a shell is read as commands too. An open quote, a
+    here-document marker it cannot parse, and a here-document naming a package
+    manager are returned as commands of their own, which no list allows. The
+    limits of this reader are listed at the top of this section.
+
+    ``fed`` collects a True if any command that runs its input gets one from a
+    pipe or a redirection.
     """
     commands: list[list[str]] = []
     inner: list[str] = []
     words: list[str] = []
     word: list[str] = []
-    started = redirected = False
+    started = redirected = piped = reading = False
+    fed = [] if fed is None else fed
     heredocs: list[str] = []
     quote = ""
     at = 0
@@ -811,10 +995,15 @@ def shell_commands(script: str) -> list[list[str]]:
         started = False
 
     def end_command() -> None:
+        nonlocal redirected, piped, reading
         end_word()
         if words:
+            if (piped or reading) and runs_a_string(words):
+                fed.append(True)
             commands.append(list(words))
+            piped = False  # a line break after `|` leaves the pipe open
         words.clear()
+        redirected = reading = False
 
     def substitution(opening: int) -> int:
         """Keep the text of ``$( )`` or backticks; return where it ends."""
@@ -843,7 +1032,11 @@ def shell_commands(script: str) -> list[list[str]]:
                 word.append(script[at + 1])
                 started = True
             at += 2
-        elif char == "`" or script.startswith("$(", at):
+        elif (
+            char == "`"
+            or script.startswith("$(", at)
+            or (quote != '"' and script.startswith(("<(", ">("), at))
+        ):
             end = substitution(at)
             word.append(script[at:end])
             started = True
@@ -854,6 +1047,15 @@ def shell_commands(script: str) -> list[list[str]]:
             else:
                 word.append(char)
             at += 1
+        elif script.startswith("$'", at):
+            blank = BLANK_ANSI_C.match(script, at)
+            if blank:
+                word.append(blank[1].encode().decode("unicode_escape"))
+                at = blank.end()
+            else:
+                commands.append(["ansi-c-quote", "npm", script[at : at + 40]])
+                at += 1
+            started = True
         elif char in "\"'":
             quote, started = char, True
             at += 1
@@ -873,12 +1075,22 @@ def shell_commands(script: str) -> list[list[str]]:
                 started = False
             end_word()
             redirected = True
+            reading = reading or char == "<"
             at += 1
             while at < len(script) and script[at] in "<>&|":
                 at += 1
+        elif script.startswith(("||", "&&"), at):
+            end_command()
+            piped = False
+            at += 2
         elif char in ";&|()\n":
             end_command()
             at += 1
+            if char == "|":
+                piped = True
+                at += script.startswith("&", at)  # `|&`
+            elif char in ";&":
+                piped = False
             while char == "\n" and heredocs:
                 ending = heredocs.pop(0)
                 close = re.compile(rf"(?m)^\t*{re.escape(ending)}$").search(script, at)
@@ -896,13 +1108,14 @@ def shell_commands(script: str) -> list[list[str]]:
     end_command()
     if quote:
         commands.append(["unterminated-quote", "npm", script])
-    # `bash -c "..."`, `eval "..."`: a word with spaces handed to a shell.
+    # `bash -c "..."`, `eval "..."`: a word with spaces handed to a shell, or
+    # `echo "..." | bash`: any such word, once a shell reads its input.
     for command in commands:
-        if any(w.rsplit("/", 1)[-1] in {"bash", "sh", "eval", "zsh"} for w in command):
+        if fed or runs_a_string(command):
             inner += [w for w in command if any(c.isspace() for c in w)]
     for text in inner:
         if text != script:
-            commands += shell_commands(text)
+            commands += shell_commands(text, fed)
     return commands
 
 
@@ -940,12 +1153,24 @@ def allowed(words: list[str], writer: bool) -> bool:
 def risky_installs(job: str, writer: bool = False) -> list[str]:
     """Package-manager commands in ``job`` that are not on the list."""
     scripts = run_scripts(job)
-    bad = [
-        " ".join(words)
-        for script in scripts
-        for words in shell_commands(script)
-        if uses_a_tool(words) and not allowed(words, writer)
-    ]
+    bad = []
+    for script in scripts:
+        joined = script.replace("\\\n", "")
+        if "<<<" in joined:
+            bad.append("`<<<` is not read")
+        named = names_a_tool(joined)
+        fed: list[bool] = []
+        commands = shell_commands(script, fed)
+        for words in commands:
+            if (
+                (uses_a_tool(words) and not allowed(words, writer))
+                or (named and command_word(words).startswith(("$", "`")))
+                or (
+                    (fed or runs_a_string(words))
+                    and any(hands_over_a_tool(w) for w in words)
+                )
+            ):
+                bad.append(" ".join(words))
     if len(RUN_KEY.findall(job)) != len(scripts) or re.search(
         r"(?m)\brun[\"']?[ \t]*:[ \t]+\*", job
     ):
@@ -1105,6 +1330,29 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             "echo `npm install`",
             "echo don't\nnpm install",
             "bash <<EOF\nnpm install\nEOF",
+            "cat <(npm install)",
+            "echo x > >(npm install)",
+            "diff <(echo a) <(npm install)",
+            'bash <<<"npm install"',
+            "$'npm' install",
+            "$'\\x6epm' install",
+            "bash -c $'npm\\ninstall'",
+            "echo \"$($'npm' install)\"",
+            "x=npm; $x install",
+            'x=npm; "${x}" install',
+            "x=npm; FOO=1 sudo -E $x install",
+            'su -c "npm install"',
+            'su -c"yarn" root',
+            'env -S "npm install"',
+            'sudo sh -c "npm install"',
+            'dash -c "npm install"',
+            'eval "npm install"',
+            'echo "npm install" | bash',
+            'echo "npm install" |\n  sh',
+            'echo "npm install" | tee log |& sudo bash -e',
+            '(echo "npm install") | zsh',
+            'bash < <(echo "npm install")',
+            "echo 'n\"\"pm install' | bash",
         ):
             for writer in (False, True):
                 with self.subTest(command=command, writer=writer):
@@ -1122,6 +1370,14 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             "quoted key": '      - "run": npm install\n',
             "flow step": "      - {run: npm install}\n",
             "anchor and alias": "      - run: &a echo\n      - run: *a\n",
+            "hex escape": '      - run: "n\\x70m install"\n',
+            "unicode escape": '      - run: "n\\u0070m install"\n',
+            "escape before a comment": '      - run: "n\\x70m install" # x\n',
+            "escaped line break": '      - run: "n\\\n          pm install"\n',
+            "anchored escape": '      - run: &a "n\\x70m install"\n',
+            "tagged escape": '      - run: !!str "n\\x70m install"\n',
+            "unknown escape": '      - run: "echo \\q"\n',
+            "doubled single quote": "      - run: 'n''''pm install'\n",
         }.items():
             with self.subTest(name):
                 self.assertNotEqual(risky_installs(job), [])
@@ -1135,6 +1391,11 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             "npx --no-install tsx route-preservation.ts urls > out.txt",
             "npm ci --ignore-scripts  # not `npm install`",
             'echo "npm has no pending publishers"',
+            'echo "npm has no pending publishers" | tee -a summary.md',
+            'echo "npm has no pending publishers" || bash check.sh',
+            '"$TOOL" --version',
+            "grep -Eq \"^[0-9]+$\" n && grep -Eq '^[0-9]+$' n",
+            'body="$body"$\'\\n\'"more"',
         ):
             for writer in (False, True):
                 with self.subTest(command=command, writer=writer):
@@ -1164,7 +1425,9 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             job = jobs_of(broken)["deploy"]
             with self.subTest(workflow=workflow):
                 self.assertTrue(may_write(code_of(broken), job))
-                self.assertEqual(risky_installs(job, writer=True), ["npm run bootstrap"])
+                self.assertEqual(
+                    risky_installs(job, writer=True), ["npm run bootstrap"]
+                )
 
     def test_which_jobs_count_as_writers(self) -> None:
         def writes(permissions: str) -> bool:
@@ -1178,9 +1441,7 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
         self.assertTrue(writes("permissions:\n  contents: 'write'\n"))
         self.assertTrue(writes('permissions: "write-all"\n'))
         self.assertTrue(writes('permissions: {contents: "write"}\n'))
-        quoted = (
-            'on: push\njobs:\n  a:\n    permissions:\n      contents: "write"\n'
-        )
+        quoted = 'on: push\njobs:\n  a:\n    permissions:\n      contents: "write"\n'
         self.assertEqual(list(writer_jobs(quoted)), ["a"])
         self.assertFalse(writes("permissions:\n  contents: read\n"))
 
@@ -1410,7 +1671,9 @@ class ConcurrencyGroupNameTests(unittest.TestCase):
     def test_no_two_workflows_share_a_group_by_accident(self) -> None:
         texts = self.texts()
         # Guards the reader: it must be seeing the real declarations.
-        self.assertGreaterEqual(sum(bool(declared_groups(t)) for t in texts.values()), 40)
+        self.assertGreaterEqual(
+            sum(bool(declared_groups(t)) for t in texts.values()), 40
+        )
         self.assertEqual(group_collisions(texts), [])
 
     def test_negative_control_the_visicalc_collision(self) -> None:
@@ -1484,6 +1747,7 @@ class ConcurrencyGroupNameTests(unittest.TestCase):
         self.assertEqual(without_comment("x#y"), "x#y")
         self.assertEqual(without_comment('"x # y"'), '"x # y"')
 
+
 # ---------------------------------------------------------------------------
 # A lock file only locks what it names by content
 # ---------------------------------------------------------------------------
@@ -1491,30 +1755,67 @@ class ConcurrencyGroupNameTests(unittest.TestCase):
 # `npm ci` checks a download against the entry's `integrity`. An entry that has
 # only a version is fetched by name and accepted whatever its bytes are, and
 # one of those was the `tsx` that runs beside the write token. So every
-# registry entry, in every lock file a deploy installs from, names the registry
-# it comes from and a sha512 of the tarball.
+# registry entry, in every lock file a deploy installs from, has a sha512 and
+# the registry URL of that very package and version: a correct hash of some
+# other tarball is still the wrong code. A `link` entry installs a directory,
+# which has to be one this test walks.
 
 LOCKED_PROJECTS = [f"code/sites/{site}" for site in SITES] + [
     "code/packages/typescript/forme-cli"
 ]
 
 
-def unverified_entries(lock: dict) -> list[str]:
-    """Registry entries without a registry URL and a sha512 integrity.
+def package_name(key: str, entry: dict, lock: dict) -> str | None:
+    """The package an entry installs, or None for an undeclared alias.
 
-    Keys without ``node_modules/`` are the local packages themselves, and
-    ``link`` entries point at them; neither is downloaded.
+    ``name`` differs from the directory only for ``"x": "npm:y@1"``, so some
+    entry in the same lock file has to have asked for that.
     """
-    return sorted(
-        key
-        for key, entry in lock["packages"].items()
-        if "node_modules/" in key
-        and not entry.get("link")
-        and not (
-            entry.get("resolved", "").startswith("https://registry.npmjs.org/")
-            and entry.get("integrity", "").startswith("sha512-")
+    directory = key.rsplit("node_modules/", 1)[-1]
+    name = entry.get("name", directory)
+    declared = name == directory or any(
+        other.get(field, {}).get(directory, "").startswith(f"npm:{name}@")
+        for other in lock["packages"].values()
+        for field in (
+            "dependencies",
+            "devDependencies",
+            "optionalDependencies",
+            "peerDependencies",
         )
     )
+    return name if declared else None
+
+
+def tarball_url(name: str, version: str) -> str:
+    basename = name.rsplit("/", 1)[-1]
+    release = version.split("+", 1)[0]  # build metadata is not in the file name
+    return f"https://registry.npmjs.org/{name}/-/{basename}-{release}.tgz"
+
+
+def unverified_entries(lock: dict, directory: Path, graph: list[Path]) -> list[str]:
+    """Entries of ``directory``'s lock file that do not pin what they install.
+
+    Keys without ``node_modules/`` are the local packages themselves, which
+    are not downloaded.
+    """
+    version = lock.get("lockfileVersion")
+    if not isinstance(version, int) or version < 3 or "packages" not in lock:
+        return [f"needs lockfileVersion 3 with `packages`, found version {version}"]
+    bad = []
+    for key, entry in lock["packages"].items():
+        if entry.get("link"):
+            target = entry.get("resolved")
+            if target is None or (directory / target).resolve() not in graph:
+                bad.append(key)
+        elif "node_modules/" in key:
+            name = package_name(key, entry, lock)
+            if not (
+                name
+                and entry.get("resolved") == tarball_url(name, entry.get("version", ""))
+                and entry.get("integrity", "").startswith("sha512-")
+            ):
+                bad.append(key)
+    return sorted(bad)
 
 
 class DeployLockFilesPinContentsTests(unittest.TestCase):
@@ -1526,27 +1827,65 @@ class DeployLockFilesPinContentsTests(unittest.TestCase):
                 (directory / "package-lock.json").read_text(encoding="utf-8")
             )
             with self.subTest(package=directory.name):
-                self.assertEqual(unverified_entries(lock)[:5], [])
+                self.assertEqual(unverified_entries(lock, directory, graph)[:5], [])
+
+    def products(self) -> tuple[dict, Path, list[Path]]:
+        directory = (WORKFLOWS.parents[1] / "code/sites/products").resolve()
+        text = (directory / "package-lock.json").read_text(encoding="utf-8")
+        return json.loads(text), directory, graph_of(LOCKED_PROJECTS)
 
     def test_negative_control_a_missing_or_weak_pin(self) -> None:
-        path = WORKFLOWS.parents[1] / "code/sites/products/package-lock.json"
-        lock = json.loads(path.read_text(encoding="utf-8"))
+        lock, directory, graph = self.products()
         key = "node_modules/tsx"
         entry = dict(lock["packages"][key])
-        self.assertEqual(unverified_entries(lock), [])
-        for field, value in (
-            ("resolved", None),
-            ("integrity", None),
-            ("integrity", "sha1-x"),
-            ("resolved", "http://registry.npmjs.org/tsx.tgz"),
-            ("resolved", "https://registry.npmjs.org.example/tsx.tgz"),
+        self.assertEqual(unverified_entries(lock, directory, graph), [])
+        other = lock["packages"]["node_modules/esbuild"]
+        for change in (
+            {"resolved": None},
+            {"integrity": None},
+            {"integrity": "sha1-x"},
+            {"resolved": "http://registry.npmjs.org/tsx.tgz"},
+            {"resolved": "https://registry.npmjs.org.example/tsx.tgz"},
+            # Another package's tarball, with that tarball's own correct hash.
+            {"resolved": other["resolved"], "integrity": other["integrity"]},
+            # The same, with the entry renamed to match, which nothing asked for.
+            {name: other[name] for name in ("resolved", "integrity", "version")}
+            | {"name": "esbuild"},
+            {"version": "0.0.1"},
         ):
-            with self.subTest(field=field, value=value):
-                changed = {k: v for k, v in entry.items() if k != field}
-                if value is not None:
-                    changed[field] = value
-                lock["packages"][key] = changed
-                self.assertEqual(unverified_entries(lock), [key])
+            with self.subTest(change=change):
+                changed = {**entry, **change}
+                lock["packages"][key] = {
+                    k: v for k, v in changed.items() if v is not None
+                }
+                self.assertEqual(unverified_entries(lock, directory, graph), [key])
+
+    def test_scoped_names_and_build_metadata(self) -> None:
+        self.assertEqual(
+            tarball_url("@scope/pkg", "1.2.3+build.4"),
+            "https://registry.npmjs.org/@scope/pkg/-/pkg-1.2.3.tgz",
+        )
+
+    def test_negative_control_a_link_outside_the_graph(self) -> None:
+        lock, directory, graph = self.products()
+        key = next(k for k, v in lock["packages"].items() if v.get("link"))
+        for target in ("../../packages/typescript/not-in-the-graph", "/tmp", None):
+            with self.subTest(target=target):
+                lock["packages"][key] = {"link": True}
+                if target is not None:
+                    lock["packages"][key]["resolved"] = target
+                self.assertEqual(unverified_entries(lock, directory, graph), [key])
+
+    def test_negative_control_an_old_or_partial_lock_file(self) -> None:
+        lock, directory, graph = self.products()
+        for name, changed in {
+            "version 2": {**lock, "lockfileVersion": 2},
+            "no version": {"packages": lock["packages"]},
+            "no packages": {"lockfileVersion": 3},
+        }.items():
+            with self.subTest(name):
+                (problem,) = unverified_entries(changed, directory, graph)
+                self.assertIn("needs lockfileVersion 3", problem)
 
 
 if __name__ == "__main__":
