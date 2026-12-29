@@ -42,10 +42,11 @@ def iterations(name) -> int:
     return {"mix": MIX_ITERATIONS, "toggle": TOGGLE_WRITES, "pulse": PULSES}[name]
 
 
-def mix():
+def mix(count=MIX_ITERATIONS):
+    """mix, run for `count` rounds (the flashed control runs one short)."""
     events = [(OPEN, LED, 1), (OPEN, INPUT, 2)]
     state = 0x1234_5678
-    for _ in range(MIX_ITERATIONS):
+    for _ in range(count):
         level = 1  # pull-up, nothing attached
         events.append((READ, INPUT, level))
         state = (state * 1_664_525 + 1_013_904_223 + level) & MASK

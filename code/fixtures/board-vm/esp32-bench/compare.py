@@ -76,7 +76,8 @@ def load(run: Path) -> dict:
         "run": run,
         "board": board,
         "cpu_hz": int(hz) if hz else None,
-        "commit": meta.get("commit", "?"),
+        # "" if none is recorded, which comparison_problems refuses.
+        "commit": meta.get("commit") or "",
         "by": {(c["mode"], c["workload"]): c for c in cells},
         "footprint": summary.get("footprint", {}),
         "iteration": summary.get("iteration", {}),
@@ -106,12 +107,11 @@ def fidelity(runs: list[dict]) -> list[str]:
     ]
     for r in runs:
         cells = list(r["by"].values())
-        # The pilot's analyzer (4eb80ccfcb7) predates chunk sums: it records
-        # no "requested" or "corrupt", so received trials stand in for both.
-        requested = sum(c.get("requested", c["trials"]) for c in cells)
-        intact = sum(c["trials"] - len(c.get("corrupt", [])) for c in cells)
+        # comparison_problems has refused a cell without these counts.
+        requested = sum(c["requested"] for c in cells)
+        intact = sum(c["trials"] - len(c["corrupt"]) for c in cells)
         match = sum(c["match"] for c in cells)
-        every = all(c["match"] == c.get("requested", c["trials"]) for c in cells)
+        every = all(c["match"] == c["requested"] for c in cells)
         md.append(
             f"| {r['board']} | {r['commit']} | {len(cells)} | {requested} | {intact} | "
             f"{match} | {'yes' if every else '**no**'} |"
@@ -190,9 +190,11 @@ def overhead(runs: list[dict]) -> list[str]:
     md = [
         "## Median gap between consecutive effects (mix)",
         "",
-        "Secondary: mix's gaps are two groups, so this is not a per-operation cost "
-        "(see cycles per iteration). Cycles at each board's own clock, and the same "
-        "in nanoseconds.",
+        (
+            "Secondary: mix's gaps are two groups, so this is not a per-operation "
+            "cost (see cycles per iteration). Cycles at each board's own clock, and "
+            "the same in nanoseconds."
+        ),
         "",
         "| Board | Clock | " + " | ".join(f"{m} cycles | {m} ns" for m in MODES) + " |",
         "| --- | --- |" + " --- | --- |" * len(MODES),
@@ -306,6 +308,18 @@ def comparison_problems(
             images, vary | {"extra_features"}, allow_unknown, board=board
         )
     for r in runs:
+        if not isinstance(r["commit"], str) or not r["commit"]:
+            problems.append(f"{r['run'].name}: meta.json names no commit")
+        # How many trials were asked for, and which arrived damaged, is never
+        # assumed from how many arrived. (The pilot's analyzer, 4eb80ccfcb7,
+        # recorded neither: its summaries are refused.)
+        for key in ("requested", "corrupt"):
+            lacking = [c for c in r["by"].values() if key not in c]
+            if lacking:
+                problems.append(
+                    f"{r['run'].name}: summary.json records no {key!r} for "
+                    f"{len(lacking)} cell(s)"
+                )
         problems += [
             f"{r['run'].name}: {why}"
             for why in analyze.flash_readback_problems(

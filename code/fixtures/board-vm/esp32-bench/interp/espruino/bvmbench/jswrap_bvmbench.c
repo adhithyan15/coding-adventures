@@ -36,6 +36,7 @@
 
 #include "bench_config.h"
 #include "bench_core.h"
+#include "bench_result.h"
 #include "bvm_native.h"
 #include "jswrap_bvmbench.h"
 
@@ -56,9 +57,10 @@ const char *bench_interp_workload_name(void) { return workload_name; }
 /* ----- Calling the workload from the core ---------------------------------- */
 
 /* One trial. The result maps to the trace header the host checks, as in the
-   MicroPython module: returned undefined → halted, unit; returned a number →
-   halted, u32 (its low 32 bits); threw, or returned anything else →
-   faulted. */
+   MicroPython module: returned undefined → halted, unit; returned a number
+   with no fraction in 0 .. 2^32 - 1 → halted, u32; returned anything else →
+   result refused (the range rule, bench_result.h); threw → faulted. A pin or
+   a boolean is not a number here, though Espruino would convert it. */
 bvm_native_result_t bench_workload(void) {
   bvm_native_result_t result = {BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u};
   if (!workload) return result;
@@ -71,11 +73,17 @@ bvm_native_result_t bench_workload(void) {
     execInfo.execute &= (JsExecFlags)~(EXEC_ERROR_MASK | EXEC_CTRL_C_MASK);
   } else if (!returned || jsvIsUndefined(returned)) {
     result.status = BVM_NATIVE_HALTED;
-  } else if (jsvIsNumeric(returned)) {
-    result.status = BVM_NATIVE_HALTED;
-    result.kind = BVM_NATIVE_U32;
-    /* jsvGetInteger keeps the low 32 bits of a float, as >>> 0 does. */
-    result.value = (uint32_t)jsvGetInteger(returned);
+  } else {
+    uint32_t value;
+    if ((jsvIsInt(returned) || jsvIsFloat(returned)) && !jsvIsPin(returned) &&
+        !jsvIsBoolean(returned) &&
+        bench_u32_from_double(jsvGetFloat(returned), &value)) {
+      result.status = BVM_NATIVE_HALTED;
+      result.kind = BVM_NATIVE_U32;
+      result.value = value;
+    } else {
+      result.status = BENCH_STATUS_RESULT_REFUSED;
+    }
   }
   jsvUnLock(returned);
   return result;

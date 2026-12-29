@@ -22,6 +22,7 @@ static uint64_t now_ns(void) {
 }
 uint32_t port_cycles(void) { return (uint32_t)now_ns(); }
 uint32_t port_cpu_hz(void) { return 1000000000u; }
+uint32_t port_core(void) { return 0u; } /* a host test, never a measurement */
 uint32_t port_flash_hz(void) { return 0; } /* no flash bus on the host */
 const char *port_flash_mode(void) { return "unknown"; }
 

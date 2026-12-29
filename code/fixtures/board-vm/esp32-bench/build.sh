@@ -16,6 +16,9 @@
 #   BVM_BENCH_HOSTED_DIR   hosted only: C sources that run the workload
 #                          (BVM21: a WebAssembly runtime and its module)
 #   BVM_BENCH_HOSTED_MODE  hosted only: the mode name its chunks report
+#   BVM_BENCH_DISPATCH     hosted only: a regular expression naming the
+#                          engine's dispatch function, whose placement
+#                          footprint.txt records (placement.py)
 #
 # "hosted" is how BVM21 measures a runtime that runs a compiled-in program
 # (a WebAssembly interpreter, say) with this bench's own port and core, so
@@ -44,6 +47,11 @@
 #                         builds it with CLKDIV 2, so 62.5 MHz); uno_r4: "n/a" (internal flash)
 #   opt_flags, idf_version
 set -euo pipefail
+# Every build runs with the network denied (BVM21a, nonet.sh): each run of
+# this script re-runs itself once through the wrapper, which applies its own
+# sandbox (see nonet.sh for BVM_NONET). If it cannot, nothing is built.
+nonet="$(cd "$(dirname "$0")" && pwd)/nonet.sh"
+[[ ${BVM_NONET:-} == "$$" ]] || exec "$nonet" /bin/bash "$0" "$@"
 
 board=$1 mode=$2 workload=$3 out=$4
 here=$(cd "$(dirname "$0")" && pwd)
@@ -99,6 +107,7 @@ if [[ "$mode" == hosted ]]; then
         echo "BVM_BENCH_HOSTED_MODE $mode_name is a BVM20 mode" >&2; exit 2 ;;
     esac
     [[ -f "$hosted_dir/bench_workload.c" ]] || { echo "$hosted_dir has no bench_workload.c" >&2; exit 2; }
+    dispatch=${BVM_BENCH_DISPATCH:?hosted builds need BVM_BENCH_DISPATCH}
     core_mode=native # to the core, a hosted runtime is a C function per trial
 fi
 case "$board" in esp32) baud=921600 ;; *) baud=115200 ;; esac
@@ -171,6 +180,7 @@ cat > "$stage/bench_config.h" <<CFG
 #define BENCH_BOARD "$board"
 #define BENCH_BAUD $baud
 #define BVM_BENCH_EXTRA_FEATURES_NAME "$extra_features"
+$([[ "$mode" == hosted ]] && echo '#define BVM_BENCH_HOSTED 1')
 $([[ "$w0" == 1 ]] && echo '#define BVM_BENCH_W0 1')
 #endif
 CFG
@@ -254,7 +264,7 @@ esp32)
         "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240,FlashFreq=80,FlashMode=qio" "$ldflags" \
         "-ffile-prefix-map=$tools=/esp32-tools -ffile-prefix-map=$out=/build -ffile-prefix-map=$HOME=/home$hosted_includes"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/xtensa-esp-elf-size"
-    nm="$bin/xtensa-esp-elf-nm"
+    nm="$bin/xtensa-esp-elf-nm" objdump="$bin/xtensa-esp-elf-objdump"
     ;;
 uno_r4)
     data=$(cd "${BVM_UNO_R4_ARDUINO:?}" && pwd)
@@ -275,7 +285,7 @@ uno_r4)
     arduino_compile "$data" "arduino:renesas_uno:unor4wifi" "$ldflags" \
         '-UPROJECT_NAME "-DPROJECT_NAME=\"/build/bvm_bench\""'"$hosted_includes"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/arm-none-eabi-size"
-    nm="$bin/arm-none-eabi-nm"
+    nm="$bin/arm-none-eabi-nm" objdump="$bin/arm-none-eabi-objdump"
     ;;
 pico)
     data=$(cd "${BVM_UNO_R4_ARDUINO:?}" && pwd)
@@ -290,6 +300,7 @@ pico)
     cp "$target/thumbv6m-none-eabi/release/bvm-bench-pico" "$elf"
     "$bin/arm-none-eabi-objcopy" -O binary "$elf" "$image"
     size="$bin/arm-none-eabi-size" nm="$bin/arm-none-eabi-nm"
+    objdump="$bin/arm-none-eabi-objdump"
     ;;
 esac
 
@@ -390,6 +401,17 @@ done
     # kills nm with SIGPIPE, which pipefail turns into a failed build.
     loop=$("$nm" -S "$elf" | awk '$4 ~ /run_code_slice_with_const_pool/ && !seen++ {print $2}')
     if [[ -n "$loop" ]]; then echo "interpreter_loop_bytes=$((16#$loop))"; fi
+    # Where the dispatch loop runs from (placement.py): the engine's in a
+    # hosted image, Board VM's in a live or embedded one. A native or
+    # hand-written image has no loop. A failure here is a failed build.
+    if [[ "$mode" == hosted ]]; then
+        python3 -I "$here/placement.py" "$objdump" "$elf" "$board" "$dispatch"
+    elif [[ "$core_mode" == live || "$mode" == embedded ]]; then
+        python3 -I "$here/placement.py" "$objdump" "$elf" "$board" \
+            run_code_slice_with_const_pool
+    else
+        printf 'dispatch_symbol=none\ndispatch_region=none\n'
+    fi
     if [[ "$mode" == embedded ]]; then
         python3 - "$emit/$workload.bvm" "$image" <<'PY'
 from hashlib import sha256

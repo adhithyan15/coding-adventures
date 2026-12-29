@@ -23,6 +23,8 @@
 #   <wl>/module.wasm      the module (and <wl>/module.aot for wamr_aot)
 #   <wl>/hosted/          what build.sh staged beside the core
 #   <wl>/image/           build.sh's output: image, footprint.txt
+#   control-mix255/       the same three for the flashed control: mix run
+#                         255 times instead of 256 (../controls.py)
 #   runtime-src/          the runtime's tracked sources at the pinned
 #                         commit (git archive), the only copy staged from
 #   images.sha256         SHA-256 of every file ../../flash.sh writes for
@@ -53,14 +55,23 @@
 # release builds) with `#pragma GCC optimize`, so the bench's own files keep
 # the board's flags, exactly as in BVM20's builds.
 set -euo pipefail
+# Every build runs with the network denied (BVM21a, nonet.sh): each run of
+# this script re-runs itself once through the wrapper, which applies its own
+# sandbox (see nonet.sh for BVM_NONET). If it cannot, nothing is built.
+nonet="$(cd "$(dirname "$0")" && pwd)/../../nonet.sh"
+[[ ${BVM_NONET:-} == "$$" ]] || exec "$nonet" /bin/bash "$0" "$@"
 if [[ $# -ne 4 ]]; then
     echo "usage: build_wasm.sh <wasm3|wamr_classic|wamr_fast|wamr_aot> <esp32|pico|uno_r4> <emit-dir> <out-dir>" >&2
     exit 2
 fi
 runtime=$1 board=$2
+# dispatch: the function whose placement is recorded. wasm3 has no one loop:
+# each operation is a function, and ContinueLoopIf is the back edge every
+# iteration of the workloads takes.
 case "$runtime" in
-    wasm3) mode_name=wasm3_interp ;;
-    wamr_classic | wamr_fast | wamr_aot) mode_name=$runtime ;;
+    wasm3) mode_name=wasm3_interp dispatch='^op_ContinueLoopIf(\..*)?$' ;;
+    wamr_classic | wamr_fast | wamr_aot)
+        mode_name=$runtime dispatch='^wasm_interp_call_func_bytecode(\..*)?$' ;;
     *) echo "build_wasm.sh: runtime $runtime is not wasm3, wamr_classic, wamr_fast or wamr_aot" >&2; exit 2 ;;
 esac
 case "$board" in esp32 | pico | uno_r4) ;; *) echo "build_wasm.sh: bad board $board" >&2; exit 2 ;; esac
@@ -84,16 +95,10 @@ wamr_*)
     want=0fa421193212b3fb45c7f59ec53662cc2851fcc7 # tag WAMR-2.4.6
     ;;
 esac
-got=$(git -C "$src" rev-parse HEAD)
-if [[ $got != "$want" ]]; then
-    echo "build_wasm.sh: $src is at $got, not $want" >&2
-    exit 1
-fi
-# A tag's commit is not the whole story: an edited checkout must not pass.
-if [[ -n $(git -C "$src" status --porcelain --untracked-files=no) ]]; then
-    echo "build_wasm.sh: $src has local changes" >&2
-    exit 1
-fi
+# shellcheck source=../hosted_build.sh
+source "$here/../hosted_build.sh"
+hosted_git_source "$src" "$want" || exit 1
+got=$want
 if [[ $runtime == wamr_aot ]]; then
     wamrc=${BVM_WAMRC:?set BVM_WAMRC to wamrc 2.4.6}
     wamrc_version=$("$wamrc" --version 2>&1 | head -1)
@@ -106,52 +111,20 @@ emit=$(cd "$3" && pwd)
 mkdir -p "$4"
 out=$(cd "$4" && pwd)
 # This script deletes and rewrites <wl>/ and its records inside <out-dir>,
-# so it only works in a directory it made itself (marked below) or an empty
-# one, as build.sh does. The listing is assigned on its own line so that
-# set -e stops the script if ls fails.
-marker="$out/.bvm-wasm-build"
-if [[ ! -e "$marker" ]]; then
-    contents=$(ls -A "$out")
-    if [[ -n "$contents" ]]; then
-        echo "$out is not empty and is not a build_wasm.sh output directory; refusing to write there" >&2
-        exit 2
-    fi
-    echo "made by build_wasm.sh; safe for it to rewrite" > "$marker"
-fi
-# No input may sit inside <out-dir>, where this script deletes. Compared by
-# file identity (-ef) all the way up, so symlinks, `..` and the
-# case-insensitive macOS file system cannot hide a match.
-inside_out() {
-    local p
-    p=$(cd -P "$1" && pwd -P)
-    while :; do
-        [[ $p -ef $out ]] && return 0
-        [[ $p == / ]] && return 1
-        p=$(dirname "$p")
-    done
-}
-for input in "$src" "$wasi" "$emit" "$here"; do
-    if inside_out "$input"; then
-        echo "build_wasm.sh: $input is inside $out, where this build deletes" >&2
-        exit 2
-    fi
-done
-rm -rf "$out/toggle" "$out/mix" "$out/pulse" "$out/images.sha256" "$out/firmware.sha256" "$out/build.txt" \
-    "$out/footprint.txt" "$out/runtime-src"
+# so it only works in a directory it made itself or an empty one, and no
+# input may sit inside it (hosted_build.sh).
+hosted_out_dir "$out" .bvm-wasm-build build_wasm.sh || exit 2
+hosted_outside "$out" "$src" "$wasi" "$emit" "$here" || exit 2
+rm -rf "$out/toggle" "$out/mix" "$out/pulse" "$out/control-mix255" "$out/images.sha256" \
+    "$out/firmware.sha256" "$out/build.txt" "$out/footprint.txt" "$out/runtime-src"
 
-# The runtime's sources, exactly as the pinned commit holds them. Replace
-# refs are ignored (GIT_NO_REPLACE_OBJECTS) and no line endings are
-# converted (core.autocrlf=false). The checkout's own .git directory (its
-# config, and attributes in .git/info/attributes) is trusted: it was
-# cloned by us from the project's tag, and git archive still reads it.
+# The runtime's sources, exactly as the pinned commit holds them.
 tree="$out/runtime-src"
-mkdir -p "$tree"
 case "$runtime" in
     wasm3) part=source ;;
     wamr_*) part=core ;;
 esac
-GIT_NO_REPLACE_OBJECTS=1 git -C "$src" -c core.autocrlf=false \
-    archive --format=tar "$want" -- "$part" | tar -x -f - -C "$tree"
+hosted_git_export "$src" "$want" "$tree" "$part" || exit 1
 
 # The image builder. A stand-in (BVM_BENCH_BUILD, for tests) must never
 # pass for a real build: it is announced, recorded without its path, and
@@ -325,10 +298,14 @@ C
     esac
 }
 
-# ----- One image per workload ------------------------------------------------
+# ----- One image per workload, and one for the control -------------------------
 clang="$wasi/bin/clang"
-for wl in toggle mix pulse; do
-    dir="$out/$wl"
+images="toggle mix pulse control-mix255"
+for image in $images; do
+    # The control is mix in every way but the one its name says.
+    wl=$image defines=""
+    [[ $image == control-mix255 ]] && wl=mix defines=-DBVM_MIX_ITERATIONS=255
+    dir="$out/$image"
     mkdir -p "$dir/hosted" "$dir/image"
     # Freestanding wasm32 (no WASI, no C library), MVP features only, no
     # stack (-z stack-size=0) and no initial memory: the workloads keep
@@ -336,15 +313,16 @@ for wl in toggle mix pulse; do
     # sections, which no runtime reads.
     "$clang" --target=wasm32-unknown-unknown -mcpu=mvp -O2 -nostdlib \
         -Wl,--no-entry -Wl,-z,stack-size=0 -Wl,--initial-memory=0 -Wl,--strip-all \
-        -I "$here/workloads" -o "$dir/module.wasm" "$here/workloads/$wl.c"
+        ${defines:+"$defines"} -I "$here/workloads" -o "$dir/module.wasm" "$here/workloads/$wl.c"
     # WAMR's loader writes into the module buffer as it loads; wasm3 only reads.
     writable=""
     [[ $runtime == wamr_* ]] && writable=--writable
     python3 -I "$here/wasm_module.py" header "$dir/module.wasm" "$dir/hosted/bvm_wasm_module.h" $writable
     stage_runtime "$dir/hosted"
     BVM_BENCH_HOSTED_DIR="$dir/hosted" BVM_BENCH_HOSTED_MODE="$mode_name" \
+        BVM_BENCH_DISPATCH="$dispatch" \
         "$builder" "$board" hosted "$wl" "$dir/image" > "$dir/build.log" 2>&1 \
-        || { tail -30 "$dir/build.log" >&2; echo "build_wasm.sh: $board $wl failed" >&2; exit 1; }
+        || { tail -30 "$dir/build.log" >&2; echo "build_wasm.sh: $board $image failed" >&2; exit 1; }
     # Every file flash.sh writes to the board for this image: sweep.py
     # flashes it only if each one still has the hash recorded here.
     case "$board" in
@@ -361,9 +339,9 @@ for wl in toggle mix pulse; do
             echo "build_wasm.sh: no SHA-256 for $dir/image/$f" >&2
             exit 1
         fi
-        echo "$digest  $wl/image/$f" >> "$out/images.sha256"
+        echo "$digest  $image/image/$f" >> "$out/images.sha256"
     done
-    echo "$board $runtime $wl: $(grep -E '^(program_bytes|static_ram_bytes)=' "$dir/image/footprint.txt" | paste -sd' ' -)"
+    echo "$board $runtime $image: $(grep -E '^(program_bytes|static_ram_bytes)=' "$dir/image/footprint.txt" | paste -sd' ' -)"
 done
 if [[ $builder_kind == override ]]; then
     echo "test-stand-in-builder" > "$out/firmware.sha256"
@@ -377,16 +355,16 @@ else
 fi
 
 # ----- How the set was built, for the sweep -----------------------------------
-# One footprint.txt for the set (sweep_common.read_build). The three images
-# must agree on the flash clock, read mode and ESP-IDF release: they are one
+# One footprint.txt for the set (sweep_common.read_build). The images, the
+# control's too, must agree on the flash clock, read mode and ESP-IDF release: they are one
 # engine's figures.
 {
     echo "engine=$runtime"
     echo "opt_flags=runtime:-O$opt,c:-Os"
-    for key in flash_hz flash_mode idf_version; do
+    for key in flash_hz flash_mode idf_version dispatch_region; do
         value=""
-        for wl in toggle mix pulse; do
-            one=$(sed -n "s/^$key=//p" "$out/$wl/image/footprint.txt")
+        for image in $images; do
+            one=$(sed -n "s/^$key=//p" "$out/$image/image/footprint.txt")
             if [[ -z "$one" || ( -n "$value" && "$one" != "$value" ) ]]; then
                 echo "build_wasm.sh: the images do not agree on $key" >&2
                 exit 1
@@ -395,12 +373,14 @@ fi
         done
         echo "$key=$value"
     done
+    # Where the dispatch function is in the mix image, the headline's.
+    grep -E '^dispatch_(symbol|address|section)=' "$out/mix/image/footprint.txt"
     # A Pico image also names its second boot stage and that stage's hash.
     if [[ "$board" == pico ]]; then
         for key in flash_boot2 flash_boot2_sha256; do
             value=""
-            for wl in toggle mix pulse; do
-                one=$(sed -n "s/^$key=//p" "$out/$wl/image/footprint.txt")
+            for image in $images; do
+                one=$(sed -n "s/^$key=//p" "$out/$image/image/footprint.txt")
                 if [[ -z "$one" || ( -n "$value" && "$one" != "$value" ) ]]; then
                     echo "build_wasm.sh: the images do not agree on $key" >&2
                     exit 1
@@ -421,7 +401,7 @@ fi
     echo "wasi_sdk=$wasi_version"
     echo "wasi_clang=$("$clang" --version | head -1)"
     [[ $runtime == wamr_aot ]] && echo "wamrc=$wamrc_version"
-    for wl in toggle mix pulse; do
+    for wl in $images; do
         echo "module_$wl=$(shasum -a 256 < "$out/$wl/module.wasm" | cut -c1-64) $(wc -c < "$out/$wl/module.wasm" | tr -d ' ')"
         grep -E '^(program_bytes|static_ram_bytes|image_bytes|image_sha256)=' "$out/$wl/image/footprint.txt" \
             | sed "s/^/${wl}_/"

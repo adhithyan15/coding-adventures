@@ -45,30 +45,37 @@ Both are built at Board VM's flash clock (80 MHz QIO), not Espruino's stock
 
 ## Running it
 
+The source is Espruino RELEASE_2V29 (commit 6106910b) and the SDK is
+ESP-IDF v4.4.8. The image is built in a new private directory, never a
+predictable `/tmp` path.
+
 ```sh
-# Source: Espruino RELEASE_2V29 (commit 6106910b). SDK: ESP-IDF v4.4.8.
 export BVM_ESPRUINO_DIR=/path/to/espruino
 export IDF_PATH=/path/to/esp-idf-v4.4.8 IDF_TOOLS_PATH=/path/to/espressif-tools
-bvm-bench emit /tmp/bvm-emit
-./build_espruino.sh esp32 /tmp/bvm-emit /tmp/espruino-esp32
+work=$(mktemp -d) && [ -d "$work" ] &&
+    bvm-bench emit "$work/emit" &&
+    ./build_espruino.sh esp32 "$work/emit" "$work/esp32"
 ```
 
 `python` on `PATH` must be the interpreter ESP-IDF's tools were installed
-with. Then, on the board:
+with. Then, on the board (`$work` as above):
 
 ```sh
 export BVM_BENCH_HOST=/path/to/bvm-bench
-BVM_ESP32_TOOLS=/path/to/esptool-dir ./flash_espruino.sh /tmp/espruino-esp32 <port>
-python3 sweep.py <port> 240000000 30 /tmp/espruino-esp32 <new-run-dir>
+BVM_ESP32_TOOLS=/path/to/esptool-dir ./flash_espruino.sh "${work:?}/esp32" <port>
+python3 sweep.py <port> 240000000 30 "${work:?}/esp32" <new-run-dir>
 python3 ../../compare_interp.py <bvm20-run-dir> <new-run-dir> [<micropython-run-dir>]
 ```
 
 ## Testing without a board
 
+`test_workloads.py` needs node.
+
 ```sh
-python3 test_workloads.py                       # needs node
-./build_espruino.sh linux /tmp/bvm-emit /tmp/espruino-linux
-python3 test_espruino_linux.py /tmp/espruino-linux/espruino
+python3 test_workloads.py
+work=$(mktemp -d) && [ -d "$work" ] && bvm-bench emit "$work/emit" &&
+    ./build_espruino.sh linux "$work/emit" "$work/linux" &&
+    python3 test_espruino_linux.py "$work/linux/espruino"
 ```
 
 The host tool's upload is also tested against a fake console with injected
@@ -78,9 +85,72 @@ faults (`../../host/src/espruino_tests.rs`).
 
 Espruino 2v29 pushes serial input into its buffer from a second task, and
 `jshInterruptOff`, which should guard the buffer, is empty on both the ESP32
-and Linux. On the Linux build one upload failed with "Invalid escape
-sequence" while this harness was being written; ten later full runs of the
-nine cells needed no retry, so the cause is read from the source rather than
-reproduced. A lost `\xNN` group would still parse, so
-`bvm-bench espruino-put` checks the board's CRC-32 of every file, tries at
-most three times, and prints how many attempts it took if more than one.
+and Linux. A lost `\xNN` group would still parse, so `bvm-bench espruino-put`
+checks the board's CRC-32 of every file and tries at most three times. It
+always says how many attempts an upload took and how many of them a board
+restart ended; `sweep.py` records both, and the comparison marks a cell that
+needed more than one.
+
+On the Linux build this is a real race that can abort the interpreter,
+confirmed with sanitizers. (On the ESP32 both tasks are pinned to core 0, so
+the same interleaving cannot happen there; see `../../host/src/espruino.rs`.)
+
+### Reproducing the sanitizer reports
+
+From this directory, with `bvm-bench` in `$BVM_BENCH_HOST` and
+`$BVM_ESPRUINO_DIR` set as above. Everything is built in a new private
+directory: `make` runs whatever Makefile it finds, so a predictable `/tmp`
+path would let another local user plant one.
+
+```sh
+here=$PWD
+work=$(mktemp -d) && [ -d "$work" ] && echo "$work" &&
+    "$BVM_BENCH_HOST" emit "$work/emit" &&
+    ./build_espruino.sh linux "$work/emit" "$work/linux" &&
+    for san in address thread; do
+        d="$work/$san"
+        mkdir "$d" && cp -R "$work/linux/espruino-src" "$d/src" &&
+            cp "$work/linux/bvmbench.make" "$d/" &&
+            (cd "$d/src" || exit 1
+                make BOARD=LINUX clean >/dev/null 2>&1
+                mkdir -p bin obj && rm -f bin/espruino &&
+                    CFLAGS="-Wall -fno-strict-aliasing -g -fsanitize=$san -fno-omit-frame-pointer" \
+                    LDFLAGS="-g -fsanitize=$san" \
+                    "$here/../../nonet.sh" make BOARD=LINUX PYTHON=python3 RELEASE=1 SINGLETHREAD=1 \
+                        UNSUPPORTEDMAKE="$d/bvmbench.make" \
+                        ESPRUINO_WRAPPERSOURCES=libs/bvmbench/jswrap_bvmbench.c) ||
+            break
+    done
+ASAN_OPTIONS="log_path=${work:?}/address/report" \
+    python3 test_espruino_linux.py "$work/address/src/bin/espruino"
+TSAN_OPTIONS="log_path=${work:?}/thread/report" \
+    python3 test_espruino_linux.py "$work/thread/src/bin/espruino"
+```
+
+The race does not fire on every run; repeat the last commands until a
+`$work/<sanitizer>/report.<pid>` file holds one. Addresses and process IDs differ each time. The
+AddressSanitizer report starts and ends:
+
+```
+==48618==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x00016bd51080
+WRITE of size 1 at 0x00016bd51080 thread T0
+    #0 jshPopIOEvent jsdevices.c:598
+    #1 jsiIdle jsinteractive.c:2264
+...
+SUMMARY: AddressSanitizer: stack-buffer-overflow jsdevices.c:598 in jshPopIOEvent
+```
+
+ThreadSanitizer reports several races; this is the one behind the overflow:
+
+```
+WARNING: ThreadSanitizer: data race (pid=44069)
+  Read of size 1 at 0x000100e1880c by main thread:
+    #0 jshPopIOEvent jsdevices.c:598
+    #1 jsiIdle jsinteractive.c:2264
+  Previous write of size 1 at 0x000100e1880c by thread T1:
+    #0 jshPushIOCharEvents jsdevices.c:505
+    #1 jshPushIOCharEvent jsdevices.c:524
+    #2 jshInputThread jshardware.c:268
+...
+SUMMARY: ThreadSanitizer: data race jsdevices.c:598 in jshPopIOEvent
+```

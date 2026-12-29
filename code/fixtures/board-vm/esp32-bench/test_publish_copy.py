@@ -10,6 +10,7 @@ output file, plus the logs and records a real run has.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import sys
@@ -118,6 +119,42 @@ class PublishCopyTests(unittest.TestCase):
         boot, _, trials, _ = analyze.parse_collect(dest / "raw/native-toggle.txt")
         self.assertEqual(boot["mac"], "REDACTED")
         self.assertTrue(trials[0]["intact"])
+
+    def test_controls_are_published_redacted_and_still_match_their_record(self):
+        control = collect_file(f"mac={MAC_FLAT}")
+        recorded = hashlib.sha256(control.encode()).hexdigest()
+        for claimed in (recorded, "0" * 64):
+            with self.subTest(claimed=claimed[:4]):
+                meta = {
+                    "board": "esp32",
+                    "controls": {
+                        "mix255": {"raw": "controls/c.txt", "sha256": claimed}
+                    },
+                }
+                run = make_run(
+                    self.root / claimed[:4],
+                    extra_files={
+                        "controls/c.txt": control,
+                        "controls/mix255.py": "def f():\n    pass\n",
+                        "meta.json": json.dumps(meta),
+                    },
+                )
+                dest = self.root / claimed[:4] / "copy"
+                publish_copy.make_copy(run, dest, HOME, HOST)
+                copied = (dest / "controls" / "c.txt").read_bytes()
+                self.assertNotIn(MAC_FLAT.encode(), copied)
+                got = json.loads((dest / "meta.json").read_text())
+                got = got["controls"]["mix255"]["sha256"]
+                if claimed == recorded:
+                    self.assertEqual(got, hashlib.sha256(copied).hexdigest())
+                else:  # a record that never matched is not repaired
+                    self.assertEqual(got, claimed)
+                self.assertTrue((dest / "controls" / "mix255.py").exists())
+
+    def test_an_unexpected_file_among_the_controls_stops_the_copy(self):
+        run = make_run(self.root, extra_files={"controls/x.bin": "x"})
+        with self.assertRaisesRegex(SystemExit, "unexpected file under controls/"):
+            self.publish(run)
 
     def test_logs_and_build_output_are_not_published(self):
         dest = self.publish(make_run(self.root))

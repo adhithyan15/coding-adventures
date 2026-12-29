@@ -42,6 +42,10 @@
  */
 #include <stdint.h>
 
+#include <stddef.h>
+
+#include "bench_port.h"
+#include "bench_result.h"
 #include "bvm_native.h"
 #include "bvm_wasm_config.h" /* the runtime's configuration for this board */
 #include "wasm3/wasm3.h"
@@ -56,6 +60,7 @@ static IM3Environment env;
 static IM3Runtime runtime;
 static IM3Function workload;
 static int load_state; /* 0 not tried, 1 loaded, -1 failed (stays failed) */
+static uint32_t load_cycles; /* the whole of load(), for the run's facts */
 
 /* The text wasm3 returns from a trap. Any non-NULL result is a trap; this
    one says which kind. */
@@ -154,7 +159,11 @@ static int load(void) {
 
 bvm_native_result_t bench_workload(void) {
   bvm_native_result_t result = {BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u};
-  if (load_state == 0) load_state = load() ? 1 : -1;
+  if (load_state == 0) {
+    uint32_t t0 = port_cycles();
+    load_state = load() ? 1 : -1;
+    load_cycles = port_cycles() - t0;
+  }
   if (load_state < 0) return result;
   if (m3_CallV(workload)) return result; /* a trap: faulted */
   if (m3_GetRetCount(workload) == 1) {
@@ -165,4 +174,15 @@ bvm_native_result_t bench_workload(void) {
   }
   result.status = BVM_NATIVE_HALTED;
   return result;
+}
+
+/* The hosted facts (bench_core.h). WebAssembly fixes its own widths, so the
+   boot chunk has nothing to add. */
+size_t bench_hosted_boot_info(char *buf, size_t cap) {
+  (void)buf, (void)cap;
+  return 0;
+}
+
+size_t bench_hosted_run_facts(char *buf, size_t cap) {
+  return bench_load_fact(buf, cap, load_cycles);
 }

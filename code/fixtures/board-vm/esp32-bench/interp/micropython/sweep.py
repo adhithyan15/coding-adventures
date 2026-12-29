@@ -22,7 +22,10 @@ The run records itself in <run-dir>/meta.json (see ../sweep_common.py, which
 every interpreter's sweep shares). compare_interp.py refuses a run that is not
 complete or was made from a dirty tree.
 
-Exits non-zero if any cell fails; the other cells still run.
+Before the cells, the controls of ../controls.py are uploaded and collected
+and each must be refused; if one is not, no cell is measured.
+
+Exits non-zero if any control or cell fails; the other cells still run.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -73,12 +77,24 @@ def boot_feature_problem(path: Path) -> str | None:
 
 
 def run_cell(
-    host, board, port, cpu_hz, trials, raw, workload, variant, build
+    host,
+    board,
+    port,
+    cpu_hz,
+    trials,
+    raw,
+    workload,
+    variant,
+    build,
+    run: Callable = subprocess.run,
+    source: Path | None = None,
+    out: Path | None = None,
 ) -> tuple[str, str] | None:
-    """None on success, else (kind of failure, its full text)."""
+    """None on success, else (kind of failure, its full text). A control
+    passes its own `source` (uploaded as the workload's module) and `out`."""
     main = raw.parent / "main.py"
     main.write_text(main_py(workload, variant, cpu_hz))
-    source = HERE / "workloads" / f"{workload}.py"
+    source = source or HERE / "workloads" / f"{workload}.py"
     put = [
         host,
         "mpy-put",
@@ -88,12 +104,10 @@ def run_cell(
         f"main.py={main}",
     ]
     try:
-        r = subprocess.run(
-            put, capture_output=True, text=True, timeout=120, check=False
-        )
+        r = run(put, capture_output=True, text=True, timeout=120, check=False)
         if r.returncode:
             return "upload failed", r.stderr.strip()[-300:]
-        out = raw / f"mpy_{variant}-{workload}.txt"
+        out = out or raw / f"mpy_{variant}-{workload}.txt"
         collect = [
             host,
             "collect",
@@ -104,9 +118,7 @@ def run_cell(
             str(trials),
             str(out),
         ]
-        r = subprocess.run(
-            collect, capture_output=True, text=True, timeout=600, check=False
-        )
+        r = run(collect, capture_output=True, text=True, timeout=600, check=False)
         if r.returncode:
             return "collect failed", r.stderr.strip()[-300:]
     except subprocess.TimeoutExpired as e:
@@ -114,19 +126,27 @@ def run_cell(
     got = common.boot_cpu_hz(out)
     if got != cpu_hz:
         return f"ran at {got} Hz, not {cpu_hz}", ""
-    problem = boot_feature_problem(out) or common.boot_flash_problem(out, build)
+    problem = (
+        boot_feature_problem(out)
+        or common.boot_flash_problem(out, build)
+        or common.boot_gates_problem(out, "micropython", board)
+    )
     if problem:
         return problem, ""
     return None
 
 
-def main(argv: list[str]) -> int:
+def main(
+    argv: list[str],
+    run: Callable = subprocess.run,
+    environ: Mapping[str, str] = os.environ,
+) -> int:
     if len(argv) != 7:
         print(__doc__, file=sys.stderr)
         return 2
     board, port, cpu_hz, trials = argv[1], argv[2], int(argv[3]), int(argv[4])
     image, run_dir = Path(argv[5]), Path(argv[6])
-    host = os.environ.get("BVM_BENCH_HOST")
+    host = environ.get("BVM_BENCH_HOST")
     if not host:
         print("set BVM_BENCH_HOST to the bvm-bench binary", file=sys.stderr)
         return 2
@@ -144,10 +164,46 @@ def main(argv: list[str]) -> int:
         )
         return 2
     raw = run_dir / "raw"
+    (run_dir / "controls").mkdir()
+    variant0 = common.INTERPRETERS["micropython"][1][0]
+
+    def control(name: str) -> tuple[tuple[str, str] | None, Path]:
+        source = run_dir / "controls" / f"{name}.py"
+        workload = common.controls.CONTROL_WORKLOAD
+        original = (HERE / "workloads" / f"{workload}.py").read_text()
+        source.write_text(common.controls.source_control("micropython", name, original))
+        out = run_dir / "controls" / f"mpy_{variant0}-{workload}-{name}.txt"
+        why = run_cell(
+            host,
+            board,
+            port,
+            cpu_hz,
+            trials,
+            raw,
+            workload,
+            variant0,
+            meta["build"],
+            run,
+            source=source,
+            out=out,
+        )
+        return why, out
+
+    if common.run_controls(run_dir, meta, control):
+        return 1
 
     def cell(workload: str, variant: str) -> tuple[str, str] | None:
         return run_cell(
-            host, board, port, cpu_hz, trials, raw, workload, variant, meta["build"]
+            host,
+            board,
+            port,
+            cpu_hz,
+            trials,
+            raw,
+            workload,
+            variant,
+            meta["build"],
+            run,
         )
 
     return common.run_cells(run_dir, meta, cell)

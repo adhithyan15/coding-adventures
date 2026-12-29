@@ -23,8 +23,7 @@ from pathlib import Path
 
 import analyze
 import compare
-import compare_interp
-from test_compare_interp import sealed, write_runs
+from test_compare_interp import compare_main, compare_runs, sealed, write_runs
 
 HERE = Path(__file__).resolve().parent
 FLASH_FIELDS = {"flash_hz": "80000000", "flash_mode": "qio"}
@@ -59,6 +58,11 @@ def fake_toolchain(root: Path) -> dict[str, str]:
         'else echo ".text 10 268435456"; fi\n',
     )
     script(gcc / "arm-none-eabi-nm", ":\n")
+    # What placement.py reads: the live image's interpreter loop, in RAM.
+    script(
+        gcc / "arm-none-eabi-objdump",
+        'printf "20000000 g     F .data\\t00000400 run_code_slice_with_const_pool\\n"\n',
+    )
     env = dict(os.environ)
     env.update(
         PATH=f"{path}:{env['PATH']}",
@@ -110,6 +114,9 @@ class Build(unittest.TestCase):
                 out = Path(d) / "out"
                 r = build(fake_toolchain(Path(d)), "live", out, features)
                 self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(
+                    "\ndispatch_region=ram\n", (out / "footprint.txt").read_text()
+                )
                 self.assertIn(
                     f"\nextra_features={recorded}\n",
                     (out / "footprint.txt").read_text(),
@@ -170,6 +177,7 @@ class Comparisons(unittest.TestCase):
                     "footprint": {"live": {"extra_features": features, **FLASH_FIELDS}},
                 }
                 (run / "summary.json").write_text(json.dumps(summary))
+                (run / "meta.json").write_text(json.dumps({"commit": "c0"}))
                 runs.append(str(run))
             err = io.StringIO()
             with (
@@ -191,10 +199,8 @@ class Comparisons(unittest.TestCase):
             end = text.index("#BVMTRACE")
             line = text[start:end].split("\n")[0] + " extra_features=small-endpoint\n"
             path.write_text(text[:start] + sealed(line) + text[end:])
-            _, problems = compare_interp.compare(a, b)
-            _, varied = compare_interp.compare(
-                a, b, vary=frozenset({"extra_features"})
-            )
+            _, problems = compare_runs(a, b)
+            _, varied = compare_runs(a, b, vary=frozenset({"extra_features"}))
         self.assertTrue(any("extra_features" in p for p in problems), problems)
         self.assertEqual(varied, [])
 
@@ -223,6 +229,7 @@ class Comparisons(unittest.TestCase):
                     "footprint": {"live": {"extra_features": features, **FLASH_FIELDS}},
                 }
                 (run / "summary.json").write_text(json.dumps(summary))
+                (run / "meta.json").write_text(json.dumps({"commit": "c0"}))
                 runs.append(str(run))
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
@@ -264,7 +271,7 @@ class Comparisons(unittest.TestCase):
             a, b = write_runs(Path(d))
             out = Path(d) / "t.md"
             with contextlib.redirect_stdout(io.StringIO()):
-                compare_interp.main(
+                compare_main(
                     [
                         "x",
                         str(a),

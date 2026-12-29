@@ -26,8 +26,22 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../test_measurement.py
   python3 ../interp/wasm/test_sweep.py
   python3 ../interp/espruino/test_workloads.py
+  # The Espruino harness under the real interpreter (about 3 minutes); needs
+  # its Linux build: interp/espruino/build_espruino.sh linux <emit> <out>.
+  python3 -I ../interp/espruino/test_espruino_linux.py \
+    "${BVM_ESPRUINO_LINUX:?set it to the Espruino Linux binary; see check.sh}"
+  # The network-denied build wrapper (macOS; needs cmake: BVM_CMAKE or PATH).
+  python3 ../test_nonet.py
+  python3 ../test_placement.py
+  python3 -I ../interp/test_controls.py
+  python3 -I ../interp/test_hosted_sweep.py
+  python3 -I ../interp/test_hosted_build.py
+  python3 -I ../interp/test_script_module.py
+  python3 -I ../interp/micropython/test_sweep.py
   cc -std=c99 -Wall -Wextra -Werror -I.. ../test_bench_flash.c -o target/test_bench_flash
   target/test_bench_flash
+  cc -std=c99 -Wall -Wextra -Werror -I.. ../test_bench_result.c -lm -o target/test_bench_result
+  target/test_bench_result
   # The Pico port's flash decoding, a pure module of a no_std binary.
   rustc --edition 2021 --test ../boards/pico/src/flash.rs -o target/test_pico_flash
   target/test_pico_flash -q

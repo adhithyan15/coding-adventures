@@ -23,10 +23,19 @@ HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("wasm_sweep", HERE / "sweep.py")
 sweep = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sweep)
+spec = importlib.util.spec_from_file_location(
+    "control_fixtures", HERE.parent / "control_fixtures.py"
+)
+fixtures = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixtures)
 
 BOOT = (
-    "#BVMBOOT board=uno_r4 mode=wasm3_interp wl={wl} cpu_hz={hz}"
+    "#BVMBOOT board=uno_r4 mode=wasm3_interp wl={wl} cpu_hz={hz} core={core}"
     "{flash}{extra}\n#SUM 1\n"
+)
+# What a hosted build sends after its trials.
+FACTS = fixtures.sealed(
+    "#BVMFACTS board=uno_r4 mode=wasm3_interp wl=x load_cycles=5000\n"
 )
 FLASH = " flash_hz=unknown flash_mode=unknown"
 BUILD = {"engine": "wasm3", "flash_hz": "unknown", "flash_mode": "unknown"}
@@ -35,9 +44,11 @@ BUILD = {"engine": "wasm3", "flash_hz": "unknown", "flash_mode": "unknown"}
 class FakeRun:
     """Stands in for subprocess.run: records commands, writes outputs."""
 
-    def __init__(self, hz=48000000, after="", fail=None, flash=FLASH):
+    def __init__(
+        self, hz=48000000, after="", fail=None, flash=FLASH, core=1, facts=FACTS
+    ):
         self.hz, self.after, self.fail, self.commands = hz, after, fail, []
-        self.flash = flash
+        self.flash, self.core, self.facts = flash, core, facts
 
     def __call__(self, command, **_):
         self.commands.append(command)
@@ -45,12 +56,34 @@ class FakeRun:
         if verb == self.fail:
             return subprocess.CompletedProcess(command, 1, "", f"{verb} broke")
         if verb == "collect":
-            Path(command[-1]).write_text(
-                BOOT.format(wl=command[5], hz=self.hz, flash=self.flash, extra="")
+            boot = BOOT.format(
+                wl=command[5],
+                hz=self.hz,
+                core=self.core,
+                flash=self.flash,
+                extra="",
             )
+            out = Path(command[-1])
+            if out.parent.name == "controls":
+                text = fixtures.control_collect(
+                    "mix255",
+                    "uno_r4",
+                    "wasm3_interp",
+                    int(command[-2]),
+                    boot.partition("\n")[0],
+                )
+            else:
+                text = boot
+            out.write_text(text + self.facts)
         if verb == "info":
             Path(command[-1]).write_text(
-                BOOT.format(wl="x", hz=self.hz, flash=self.flash, extra=self.after)
+                BOOT.format(
+                    wl="x",
+                    hz=self.hz,
+                    core=self.core,
+                    flash=self.flash,
+                    extra=self.after,
+                )
             )
         return subprocess.CompletedProcess(command, 0, "", "")
 
@@ -66,7 +99,7 @@ class TestSweep(unittest.TestCase):
         # Every file any board's flash.sh writes, for every workload.
         files = sorted({f for fs in sweep.FLASHED_FILES.values() for f in fs})
         lines = []
-        for wl in ("toggle", "mix", "pulse"):
+        for wl in ("toggle", "mix", "pulse", "control-mix255"):
             image = self.images / wl / "image"
             image.mkdir(parents=True)
             for f in files:
@@ -80,7 +113,7 @@ class TestSweep(unittest.TestCase):
         )
         (self.images / "footprint.txt").write_text(
             "engine=wasm3\nopt_flags=runtime:-O3\nidf_version=none\n"
-            "flash_hz=unknown\nflash_mode=unknown\n"
+            "flash_hz=unknown\nflash_mode=unknown\ndispatch_region=flash\n"
         )
         (self.run_dir / "raw").mkdir(parents=True)
         (self.run_dir / "after").mkdir()
@@ -171,6 +204,56 @@ class TestSweep(unittest.TestCase):
             with self.subTest(after=after):
                 why = self.cell(FakeRun(after=after))
                 self.assertIn("no readable", why[0])
+
+    def test_a_boot_line_on_another_core_fails_the_cell(self):
+        run = FakeRun(hz=240000000, core=0)
+        why = self.cell(run, board="esp32", hz=240000000)
+        self.assertIn("core=0, not 1", why[0])
+
+    def test_no_intact_load_cycles_fails_the_cell(self):
+        for facts in ("", FACTS.replace("5000", "5001")):
+            with self.subTest(facts=facts):
+                run = FakeRun(after=GOOD_AFTER, facts=facts)
+                self.assertIn("load_cycles", self.cell(run)[0])
+
+    def test_a_run_records_its_refused_control(self):
+        code, meta = self.run_main(FakeRun(after=GOOD_AFTER))
+        self.assertEqual((code, meta["status"]), (0, "complete"), meta.get("failures"))
+        record = meta["controls"]["mix255"]
+        self.assertEqual((record["trials"], record["refused"]), (2, 2))
+        self.assertEqual(record["raw"], "controls/wasm3_interp-mix-mix255.txt")
+
+    def test_a_control_that_is_not_refused_stops_the_run(self):
+        # A board that runs mix's 256 rounds when flashed with the control.
+        good = FakeRun(after=GOOD_AFTER)
+
+        def run(command, **kwargs):
+            result = good(command, **kwargs)
+            if command[-1].endswith("-mix255.txt"):
+                path = Path(command[-1])
+                text = fixtures.control_collect(
+                    "mix255", "uno_r4", "wasm3_interp", 2, "#BVMBOOT core=1"
+                )
+                _, ret = fixtures.oracle.expected("mix")
+                short = fixtures.oracle.mix(255)[1]
+                blocks = text.replace(f"value={short[1]} ", f"value={ret[1]} ")
+                path.write_text(
+                    BOOT.format(wl="mix", hz=48000000, core=1, flash=FLASH, extra="")
+                    + "".join(
+                        fixtures.sealed(b[: b.index("#SUM ")])
+                        for b in (
+                            "#BVMTRACE" + x for x in blocks.split("#BVMTRACE")[1:]
+                        )
+                    )
+                    + FACTS
+                )
+            return result
+
+        code, meta = self.run_main(run)
+        self.assertEqual((code, meta["status"]), (1, "failed"))
+        self.assertEqual(meta["failures"], ["control mix255: control not refused"])
+        self.assertEqual(meta["controls"], {})
+        self.assertEqual([c[1] for c in good.commands[1:]], ["collect", "info"])
 
     def test_a_failed_command_fails_the_cell(self):
         for verb in ("flash.sh", "collect", "info"):

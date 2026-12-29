@@ -211,6 +211,32 @@ board's BVM20 run:
 python3 compare_interp.py <bvm20-run-dir> <bvm21-run-dir>... [--out table.md]
 ```
 
+A mode's rows are printed only if, for all three workloads, the SHA-256 of
+what the board did (statuses, results and effects, no timestamps) equals that
+of the BVM20 run's live cell and of the oracle
+([BVM21a](../../../specs/BVM21a-four-more-engines.md)). The output names the
+BVM20 run it used by its commit and the SHA-256 of its `meta.json` and raw
+files. Both runs need boot lines that name the core, a complete record from a
+clean tree, and every sweep needs its flashed controls (`interp/controls.py`)
+refused. The BVM20 run given must be its `publish_copy.py` copy, whose hashes
+can be printed, and every cell needs 30 trials. An Espruino run also records
+what each upload took (attempts, and how many a board restart ended), which
+the comparison prints. To look at anything else,
+pass `--not-for-publication`: every row then says so.
+
+## Building with the network denied
+
+Every build script re-runs itself under `nonet.sh`, which puts it in a macOS
+`sandbox-exec` profile with `(deny network*)`, and exits (status 97) if the
+sandbox cannot be set up or does not refuse a connection. So a build never
+downloads: every toolchain, source and component must already be on disk.
+It applies its own profile even inside another sandbox, which macOS allows
+only when the two are identical: a build started from a tool that sandboxes
+differently is refused, so run it outside. `test_nonet.py` shows the same
+commands connecting outside it. Limits:
+`sandbox-exec` is deprecated by Apple, a process can still ask a system
+service over Mach IPC to fetch for it, and on Linux it refuses to run.
+
 ## Wire format
 
 Everything the board sends is a chunk ending in one 0x00 byte: either a
@@ -258,28 +284,37 @@ Requirements:
   brings its Arm GCC, OpenOCD and bossac;
 * Python 3 with no packages (the recorded runs used 3.13).
 
+`BVM_ESP32_TOOLS` holds `export-esp.sh` and `arduino-data`;
+`BVM_UNO_R4_ARDUINO` is an Arduino data directory with `renesas_uno`
+installed. `check.sh` runs every hardware-free check (formatting, lints, tests
+of the host tool and the qualification lab, the C core against the oracle,
+every firmware mode and board). The build tool has no lane for
+`code/fixtures`, so that script is how they are checked: run it before a run
+and before a push.
+
+The simulated stage needs no board. It works in a new private directory: what
+is built from, or flashed out of, a predictable `/tmp` path could have been put
+there by another local user. Its last command tests the bench core's text
+protocol on a fake port; with a second argument, the core's output must also
+equal that core's byte for byte (for example the core at the commit a
+published run used).
+
+The device stage takes one board at a time. Commit first: a run records the
+commit and the number of uncommitted files when it starts.
+
 ```bash
-export BVM_ESP32_TOOLS=/path/to/esp32-tools        # export-esp.sh + arduino-data
-export BVM_UNO_R4_ARDUINO=/path/to/arduino-data    # with renesas_uno installed
+export BVM_ESP32_TOOLS=/path/to/esp32-tools
+export BVM_UNO_R4_ARDUINO=/path/to/arduino-data
 export BVM_ARDUINO_CLI=/path/to/arduino-cli
 cargo +1.100.0 build --locked --offline --release --manifest-path host/Cargo.toml
 export BVM_BENCH_HOST=$CARGO_TARGET_DIR/release/bvm-bench
 
-# Every hardware-free check (formatting, lints, tests of the host tool and
-# the qualification lab, the C core against the oracle, every firmware
-# mode/board combination). The build tool has no lane for code/fixtures, so
-# this script is how they are checked: run it before a run and before a push.
 ./check.sh
-# Simulated stage: no board needed.
-$BVM_BENCH_HOST emit /tmp/bvm-emit
-python3 check_host.py /tmp/bvm-emit
-# The bench core's text protocol on a fake port; with a second argument, the
-# core's output must also equal that core's byte for byte (for example the
-# core at the commit a published run used).
-python3 test_core.py /tmp/bvm-emit
+work=$(mktemp -d) && [ -d "$work" ] &&
+    $BVM_BENCH_HOST emit "$work/emit" &&
+    python3 check_host.py "$work/emit" &&
+    python3 test_core.py "$work/emit"
 
-# Device stage, one board at a time. Commit first: the run records the
-# commit and the number of uncommitted files when it starts.
 python3 bench.py esp32  /dev/cu.usbserial-0001 runs/esp32  --trials 30 --edits 10
 python3 bench.py uno_r4 usb:2341:1002          runs/uno_r4
 python3 bench.py pico   usb:2e8a:000a          runs/pico

@@ -33,6 +33,8 @@ import w0_summary
 from test_compare_interp import (
     build_record,
     collect,
+    compare_main,
+    compare_runs,
     reseal,
     write_espruino_run,
     write_runs,
@@ -164,7 +166,7 @@ class FlashRules(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
             set_flash(b, " flash_mode=qio", "", "mpy_viper-mix.txt")
-            _, problems = compare_interp.compare(a, b)
+            _, problems = compare_runs(a, b)
         self.assertIn(
             "no flash_mode recorded (mpy_viper mix); not comparable", problems
         )
@@ -172,7 +174,9 @@ class FlashRules(unittest.TestCase):
     def test_a_declared_difference_is_allowed_and_only_that_one(self):
         self.assertEqual(self.problems(FAST, SLOW, ("flash_hz", "flash_mode")), [])
         left = self.problems(FAST, SLOW, ("flash_hz",))
-        self.assertEqual([p.split(" (")[0] for p in left], ["images differ in flash_mode"])
+        self.assertEqual(
+            [p.split(" (")[0] for p in left], ["images differ in flash_mode"]
+        )
 
     def test_a_missing_clock_is_refused_whatever_is_declared(self):
         for vary, allow in (((), False), (("flash_hz", "flash_mode"), True)):
@@ -183,9 +187,7 @@ class FlashRules(unittest.TestCase):
     def test_text_that_is_not_a_clock_is_refused(self):
         for bad in ("", "0", "80MHz", "²", "9" * 11):
             with self.subTest(bad):
-                problems = self.problems(
-                    FAST, {**FAST, "flash_hz": bad}, ("flash_hz",)
-                )
+                problems = self.problems(FAST, {**FAST, "flash_hz": bad}, ("flash_hz",))
                 self.assertTrue(any("unreadable flash_hz" in p for p in problems))
 
     def test_unknown_is_compared_only_on_request(self):
@@ -204,9 +206,7 @@ class FlashRules(unittest.TestCase):
             "reads 40000000",
             problems,
         )
-        self.assertEqual(
-            analyze.flash_readback_problems(cells, {"live": SLOW}), []
-        )
+        self.assertEqual(analyze.flash_readback_problems(cells, {"live": SLOW}), [])
 
     def test_not_applicable_equals_only_itself_and_needs_no_flag(self):
         none = {"flash_hz": "n/a", "flash_mode": "n/a"}
@@ -226,24 +226,44 @@ class FlashRules(unittest.TestCase):
             analyze.flash_readback_problems(cells, {"native-mix": FAST}), []
         )
 
-    def test_pico_images_must_name_one_boot_stage(self):
+    def test_pico_images_must_name_their_boot_stage_and_agree_on_the_ssi(self):
         one = {**FAST, "flash_boot2": "w25q080", "flash_boot2_sha256": "a" * 64}
         other = {**one, "flash_boot2_sha256": "b" * 64}
-        boot = {**FAST, "cpu_hz": "125000000", "board": "pico"}
+        ssi = {
+            "ssi_baudr": "2",
+            "ssi_ctrlr0": "6225920",
+            "ssi_spi_ctrlr0": "536871448",
+            "xip_ctrl": "1",
+        }
+        boot = {**FAST, **ssi, "cpu_hz": "125000000", "board": "pico"}
 
         def of(*records, vary=(), board="pico"):
             images = [(f"r{i}", r) for i, r in enumerate(records)]
             return analyze.image_problems(images, frozenset(vary), False, board=board)
 
         self.assertEqual(of(one, one, boot), [])
-        self.assertIn("differ in flash_boot2_sha256", " ".join(of(one, other)))
-        self.assertEqual(of(one, other, vary=("flash_boot2_sha256",)), [])
+        self.assertEqual(tuple(ssi), analyze.XIP_REGISTERS)
+        # With no boot record there are no registers to agree: refused.
+        for images in ((), (one, one)):
+            self.assertIn("no boot record with the Pico's XIP", " ".join(of(*images)))
+        # The stage's hash is recorded, not compared (BVM21a); the four
+        # registers it leaves behind, and the cache's, are.
+        self.assertEqual(of(one, other, boot), [])
+        for field in ssi:
+            with self.subTest(field):
+                self.assertIn(
+                    f"differ in {field}", " ".join(of(boot, {**boot, field: "4"}))
+                )
+                without = {k: v for k, v in boot.items() if k != field}
+                self.assertIn(
+                    f"no {field} on the boot line (r1)", " ".join(of(boot, without))
+                )
+                self.assertIn(
+                    f"unreadable {field}", " ".join(of({**boot, field: "0x4"}))
+                )
         # Missing is refused on a Pico, declared or not, and wherever a stage
         # is named without its hash; a boot line never has one.
-        for vary in ((), ("flash_boot2_sha256",)):
-            self.assertIn(
-                "no flash_boot2_sha256 recorded (r1)", " ".join(of(one, FAST, vary=vary))
-            )
+        self.assertIn("no flash_boot2_sha256 recorded (r1)", " ".join(of(one, FAST)))
         named = {**FAST, "flash_boot2": "w25q080"}
         self.assertIn("no flash_boot2_sha256", " ".join(of(named, board=None)))
         self.assertIn(
@@ -281,10 +301,10 @@ class Interpreters(unittest.TestCase):
             meta = json.loads((b / "meta.json").read_text())
             meta["build"] = build_record("micropython", flash_hz="40000000")
             (b / "meta.json").write_text(json.dumps(meta))
-            _, problems = compare_interp.compare(a, b)
+            _, problems = compare_runs(a, b)
             out = Path(d) / "t.md"
             with contextlib.redirect_stdout(io.StringIO()):
-                code = compare_interp.main(
+                code = compare_main(
                     ["x", str(a), str(b), "--variable", "flash_hz", "--out", str(out)]
                 )
             text = out.read_text()
@@ -301,7 +321,7 @@ class Interpreters(unittest.TestCase):
             a, b = write_runs(Path(d))
             # The boards read 40 MHz; the run's record says it built 80.
             set_flash(b, "flash_hz=80000000", "flash_hz=40000000")
-            _, problems = compare_interp.compare(a, b, vary=frozenset({"flash_hz"}))
+            _, problems = compare_runs(a, b, vary=frozenset({"flash_hz"}))
         self.assertIn(
             "mpy_viper mix: the image was built with flash_hz=80000000 but the "
             "board reads 40000000",
@@ -310,7 +330,7 @@ class Interpreters(unittest.TestCase):
 
     def test_ratios_are_net_of_the_hooks_with_gross_beside(self):
         with tempfile.TemporaryDirectory() as d:
-            rows, problems = compare_interp.compare(*write_runs(Path(d)))
+            rows, problems = compare_runs(*write_runs(Path(d)))
         self.assertEqual(problems, [])
         by = {(r["workload"], r["mode"]): r for r in rows}
         mine, base = by[("mix", "mpy_viper")], by[("mix", "native")]
@@ -330,7 +350,7 @@ class Interpreters(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
             set_flash(b, " flash_hz=80000000", "", "mpy_viper-mix.txt")
-            _, problems = compare_interp.compare(
+            _, problems = compare_runs(
                 a, b, vary=frozenset({"flash_hz"}), allow_unknown=True
             )
         self.assertIn("no flash_hz recorded (mpy_viper mix); not comparable", problems)
@@ -342,7 +362,7 @@ class Interpreters(unittest.TestCase):
             del meta["build"]
             (b / "meta.json").write_text(json.dumps(meta))
             (a / "raw" / "footprint-live.txt").unlink()
-            _, problems = compare_interp.compare(a, b)
+            _, problems = compare_runs(a, b)
         self.assertIn("bvm21: no build record (flags, IDF, flash clock)", problems)
         self.assertIn("bvm20: no footprint for live", problems)
 
@@ -351,7 +371,7 @@ class Interpreters(unittest.TestCase):
             a, _ = write_runs(Path(d))
             stock = write_espruino_run(Path(d))
             fast = write_espruino_run(Path(d), engine="espruino_o2")
-            rows, problems = compare_interp.compare(a, stock, fast)
+            rows, problems = compare_runs(a, stock, fast)
             table = compare_interp.build_table(compare_interp.builds(a, stock, fast))
         self.assertEqual(problems, [])
         modes = {r["mode"] for r in rows}
@@ -362,7 +382,7 @@ class Interpreters(unittest.TestCase):
 
     def test_the_table_leads_with_cycles_per_iteration(self):
         with tempfile.TemporaryDirectory() as d:
-            rows, _ = compare_interp.compare(*write_runs(Path(d)))
+            rows, _ = compare_runs(*write_runs(Path(d)))
         text = compare_interp.table(rows)
         self.assertLess(text.index("Cycles per iteration"), text.index("Gap, cycles"))
 
@@ -371,8 +391,14 @@ class AcrossBoards(unittest.TestCase):
     def run_dir(self, root: Path, name: str, board: str, flash: dict) -> str:
         run = root / name
         run.mkdir()
-        (run / "meta.json").write_text(json.dumps({"board": board}))
-        summary = {"cells": [], "footprint": {"live": flash}}
+        (run / "meta.json").write_text(json.dumps({"board": board, "commit": "c0"}))
+        boot = {**flash, "cpu_hz": "240000000", "board": board}
+        if board == "pico":
+            boot.update(dict.fromkeys(analyze.XIP_REGISTERS, "1"))
+        cell = {"mode": "live", "workload": "mix", "boot": boot, "boots": [boot]}
+        cell.update(trials=1, match=1, effect_region_us=None, call_us=None)
+        cell.update(requested=1, corrupt=[])
+        summary = {"cells": [cell], "footprint": {"live": flash}}
         (run / "summary.json").write_text(json.dumps(summary))
         return str(run)
 
@@ -410,7 +436,8 @@ class AcrossBoards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             run = Path(d) / "a"
             run.mkdir()
-            (run / "meta.json").write_text(json.dumps({"board": "esp32"}))
+            meta = {"board": "esp32", "commit": "c0"}
+            (run / "meta.json").write_text(json.dumps(meta))
             boot = {**FAST, "cpu_hz": "240000000", "board": "esp32"}
             cell = {"mode": "native", "workload": "mix", "boot": boot, "boots": [boot]}
             summary = {"cells": [cell], "footprint": {}}
@@ -425,8 +452,10 @@ class BoardText(unittest.TestCase):
     clipboard), U+009B (the one-byte CSI) and DEL."""
 
     BAD = "\x1b]52;c;aGk=\x07\x9b2J\x7f"
-    LINE = b"#BVMBOOT cpu_hz=1 flash_hz=80000000" + BAD.encode("latin-1") + (
-        b" flash_mode=qio k" + BAD.encode("latin-1") + b"=1"
+    LINE = (
+        b"#BVMBOOT cpu_hz=1 flash_hz=80000000"
+        + BAD.encode("latin-1")
+        + (b" flash_mode=qio k" + BAD.encode("latin-1") + b"=1")
     )
 
     def assert_safe(self, text):
@@ -456,9 +485,7 @@ class BoardText(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 # A host tool's error text, quoting the board.
-                common.run_cells(
-                    Path(d), meta, lambda *_: ("upload failed", self.BAD)
-                )
+                common.run_cells(Path(d), meta, lambda *_: ("upload failed", self.BAD))
             self.assert_safe(out.getvalue())
 
     def test_a_summary_and_a_w0_log_are_escaped(self):
@@ -480,7 +507,9 @@ class BuildFacts(unittest.TestCase):
             foot = Path(d) / "footprint.txt"
             full = "".join(f"{k}=x\n" for k in common.BUILD_KEYS)
             foot.write_text(full)
-            self.assertEqual(sorted(common.read_build(Path(d))), sorted(common.BUILD_KEYS))
+            self.assertEqual(
+                sorted(common.read_build(Path(d))), sorted(common.BUILD_KEYS)
+            )
             for key in common.BUILD_KEYS:
                 foot.write_text(full.replace(f"{key}=x\n", ""))
                 with self.assertRaisesRegex(ValueError, key):

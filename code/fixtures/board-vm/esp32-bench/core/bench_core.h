@@ -24,6 +24,45 @@ int bench_core_exit_requested(void);
 const char *bench_interp_mode_name(void);
 const char *bench_interp_workload_name(void);
 
+/*
+ * Interpreter builds whose language cannot be called from C (AtomVM's NIFs
+ * cannot call Erlang): the language drives the trials itself (BVM21a,
+ * "Calling the workload"). It loops on bench_core_poll(); for each trial of
+ * a "#T n" it calls bench_trial_begin(), runs the workload, then
+ * bench_trial_end() with the result; after the last, bench_core_done().
+ *
+ *   n = bench_core_poll();          answers #I, #R, #B, #X in place
+ *   repeat n times:
+ *       bench_trial_begin();        clears the trace, reads the counter
+ *       ... the workload ...
+ *       bench_trial_end(s, k, v);   reads the counter, sends the trace
+ *   bench_core_done();              sends #BVMDONE
+ *
+ * bench_core_poll() returns 0 when no trials are asked for. It consumes
+ * whatever serial bytes are waiting and runs no workload itself. A
+ * "#T 0" is answered with #BVMDONE at once, as the firmware builds do. A
+ * bench_trial_end() without a begin sends nothing, so a driver bug shows as
+ * a missing trial, never as a trace with made-up times.
+ */
+uint32_t bench_core_poll(void);
+void bench_trial_begin(void);
+void bench_trial_end(uint8_t status, uint8_t kind, uint32_t value);
+void bench_core_done(void);
+
+/*
+ * Hosted builds only (build.sh <board> hosted, which defines
+ * BVM_BENCH_HOSTED): what only the engine's glue knows, written into buf as
+ * " key=value" words. Both return the bytes written, at most cap.
+ *
+ *   boot   on the boot chunk: the integer width and the like. Must not load
+ *          the engine: it is asked before any trial.
+ *   run    after the trials of a "#T", in a "#BVMFACTS" chunk:
+ *          load_cycles=<cycles to create the engine and load the program>,
+ *          heap use.
+ */
+size_t bench_hosted_boot_info(char *buf, size_t cap);
+size_t bench_hosted_run_facts(char *buf, size_t cap);
+
 #ifdef __cplusplus
 }
 #endif

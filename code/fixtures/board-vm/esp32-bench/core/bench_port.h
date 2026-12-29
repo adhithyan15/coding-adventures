@@ -22,6 +22,12 @@ extern "C" {
 uint32_t port_cycles(void);
 uint32_t port_cpu_hz(void);
 
+/* The CPU core the caller is running on, from the chip (0 on a single-core
+ * part). The ESP32's cycle counter is per core and the two cores do not do
+ * the same background work, so every boot chunk says which one the bench
+ * runs on and the comparison holds engines to Board VM's (BVM21a). */
+uint32_t port_core(void);
+
 /* The clock and read mode of the bus code is fetched from flash on, as read
  * from the controller. 0 and "unknown" where there is a setting that could
  * not be read. BENCH_FLASH_NOT_APPLICABLE and "n/a" where there is no such

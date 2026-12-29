@@ -30,7 +30,9 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::espruino::{crc32, disable_radios, put_files, valid_name, write_statement, BOOT_FILE};
+use crate::espruino::{
+    crc32, disable_radios, put_files, valid_name, write_statement, Upload, BOOT_FILE,
+};
 use crate::fake::FakeClock;
 use crate::link::{ByteLink, Clock};
 
@@ -283,7 +285,7 @@ fn setup(faults: Faults) -> (FakeConsole, Rc<FakeClock>) {
 const TIMEOUT: Duration = Duration::from_secs(3);
 const FILES: [(&str, &[u8]); 2] = [(".bootcde", b"serve()\n"), ("mix.js", b"var x;\n")];
 
-fn put(console: &FakeConsole, clock: &FakeClock) -> io::Result<u32> {
+fn put(console: &FakeConsole, clock: &FakeClock) -> io::Result<Upload> {
     let mut link = console.clone();
     put_files(&mut link, clock, &FILES, TIMEOUT)
 }
@@ -384,26 +386,39 @@ fn a_board_that_never_stops_printing_is_cut_off() {
 }
 
 /// A fault that strikes once mid-upload: the second attempt succeeds, and
-/// the caller learns there were two.
+/// the caller learns there were two, and whether the board restarted.
 #[test]
 fn a_passing_fault_mid_upload_is_retried() {
-    for faults in [
-        Faults {
-            reset_at: Some(2),
-            ..Faults::default()
-        },
-        Faults {
-            raise_at: Some(2),
-            ..Faults::default()
-        },
+    for (faults, restarts) in [
+        (
+            Faults {
+                reset_at: Some(2),
+                ..Faults::default()
+            },
+            1,
+        ),
+        (
+            Faults {
+                raise_at: Some(2),
+                ..Faults::default()
+            },
+            0,
+        ),
         // Silent loss: every statement succeeds; only the checksum knows.
-        Faults {
-            lose_at: Some(1),
-            ..Faults::default()
-        },
+        (
+            Faults {
+                lose_at: Some(1),
+                ..Faults::default()
+            },
+            0,
+        ),
     ] {
         let (console, clock) = setup(faults);
-        assert_eq!(put(&console, &clock).unwrap(), 2);
+        let want = Upload {
+            attempts: 2,
+            restarts,
+        };
+        assert_eq!(put(&console, &clock).unwrap(), want);
         assert_uploaded(&console);
     }
 }
@@ -461,7 +476,11 @@ fn a_lasting_fault_fails_and_a_later_upload_recovers() {
             s.hung = false;
             s.line.clear();
         }
-        assert_eq!(put(&console, &clock).unwrap(), 1);
+        let want = Upload {
+            attempts: 1,
+            restarts: 0,
+        };
+        assert_eq!(put(&console, &clock).unwrap(), want);
         assert_uploaded(&console);
     }
 }

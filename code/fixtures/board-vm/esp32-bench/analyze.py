@@ -40,14 +40,27 @@ controller to read) only with --allow-unknown-flash-hz.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import statistics
 import sys
 from itertools import pairwise
 from pathlib import Path
 
-import oracle
-from board_text import printable
+
+def _sibling(name: str):
+    """A module beside this one, loaded by its path, so that this file can be
+    loaded the same way (the sweeps do) with no change to the import path."""
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).resolve().parent / f"{name}.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+oracle = _sibling("oracle")
+printable = _sibling("board_text").printable
 
 MODES = ["live", "embedded", "native", "handwritten"]
 WORKLOADS = ["mix", "toggle", "pulse"]
@@ -57,10 +70,10 @@ EFFECT_KINDS = {1, 2, 3, 4, 5}
 def fields(line: str) -> dict[str, str]:
     """The key=value words of a line, keys and values escaped (board_text):
     this is where board text is parsed, and these values get printed."""
-    return dict(
-        (printable(k), printable(v))
+    return {
+        printable(k): printable(v)
         for k, v in (p.split("=", 1) for p in line.split()[1:] if "=" in p)
-    )
+    }
 
 
 def is_number(text: str) -> bool:
@@ -149,6 +162,40 @@ def parse_collect(path: Path, require_sums: bool = True):
     return boot, meta, trials, boots
 
 
+def parse_facts(path: Path) -> list[dict[str, str]]:
+    """The fields of every "#BVMFACTS" chunk whose own sum verifies: what a
+    hosted build reports after its trials (load_cycles). A damaged chunk is
+    not used, as a damaged boot chunk is not."""
+    facts, pending = [], None
+    chunk = bytearray()
+    for raw in path.read_bytes().split(b"\n")[:-1]:
+        line = raw.decode("latin-1")
+        if line.startswith("#HOST"):
+            continue
+        if line.startswith("#SUM "):
+            if (
+                pending is not None
+                and is_number(line[5:])
+                and int(line[5:]) == fnv1a(bytes(chunk))
+            ):
+                facts.append(pending)
+            pending = None
+            chunk.clear()
+            continue
+        chunk += raw + b"\n"
+        if line.startswith("#BVMFACTS "):
+            pending = fields(line)
+    return facts
+
+
+def load_cycles(path: Path) -> int | None:
+    """The load_cycles of a collect file's last intact facts chunk."""
+    for facts in reversed(parse_facts(path)):
+        value = facts.get("load_cycles", "")
+        return int(value) if is_number(value) else None
+    return None
+
+
 def cyc(a: int, b: int) -> int:
     return (b - a) & 0xFFFF_FFFF
 
@@ -216,7 +263,10 @@ def value_mismatch(field: str, labelled: list[tuple[str, str]]) -> str | None:
 
 
 # The fields a comparison may declare as its variable.
-VARIABLES = ("extra_features", "flash_hz", "flash_mode", "flash_boot2_sha256")
+VARIABLES = ("extra_features", "flash_hz", "flash_mode")
+# The XIP controller's three registers on a Pico's boot line.
+# The Pico's registers that decide how flash is read and cached.
+XIP_REGISTERS = ("ssi_baudr", "ssi_ctrlr0", "ssi_spi_ctrlr0", "xip_ctrl")
 FLASH_FIELDS = ("flash_hz", "flash_mode")
 ALLOW_UNKNOWN = "--allow-unknown-flash-hz"
 
@@ -277,15 +327,49 @@ def image_problems(
                 f"{field}=unknown ({', '.join(unknown)}): pass {ALLOW_UNKNOWN} "
                 "to compare unknown with unknown"
             )
-    return problems + boot2_problems(images, vary, board)
+    return (
+        problems + ssi_problems(images, board) + boot2_problems(images, board)
+    )
 
 
-def boot2_problems(
-    images: list[tuple[str, dict]], vary: frozenset, board: str | None
-) -> list[str]:
-    """RP2040 images must boot with the same second stage: it sets how flash
-    is read. Build records carry its hash; boot lines cannot (they are the
-    records with a CPU clock). On a Pico every build record must have one."""
+def ssi_problems(images: list[tuple[str, dict]], board: str | None) -> list[str]:
+    """On a Pico, every boot line must carry XIP_REGISTERS and they must all
+    be equal: they, not the second stage's bytes, decide how flash is read and
+    whether it is cached (BVM21a). Boot lines are the records with a CPU
+    clock, and with none there is nothing to hold equal, so that is refused
+    too. Nothing may be declared away: a difference is a different machine.
+    """
+    if board != "pico":
+        return []
+    problems = []
+    boots = [(w, r) for w, r in images if "cpu_hz" in r]
+    if not boots:
+        return ["no boot record with the Pico's XIP registers; not comparable"]
+    for field in XIP_REGISTERS:
+        missing = sorted({w for w, r in boots if field not in r})
+        if missing:
+            problems.append(
+                f"no {field} on the boot line ({', '.join(missing)}); not comparable"
+            )
+        bad = sorted(
+            {w for w, r in boots if field in r and not is_number(r[field])}
+        )
+        if bad:
+            problems.append(f"unreadable {field} ({', '.join(bad)}); not comparable")
+        mismatch = value_mismatch(
+            field, [(w, r[field]) for w, r in boots if field in r]
+        )
+        if mismatch:
+            problems.append(mismatch)
+    return problems
+
+
+def boot2_problems(images: list[tuple[str, dict]], board: str | None) -> list[str]:
+    """RP2040 build records must say which second stage they booted with: the
+    SHA-256 of the image's first 256 bytes. It is recorded, not compared
+    (Board VM's Rust port and pico-sdk bring their own blocks, which may
+    program the flash identically; ssi_problems gates what they leave behind).
+    Boot lines cannot carry it (they are the records with a CPU clock)."""
     builds_ = [
         (w, r) for w, r in images if "cpu_hz" not in r and "cpu_mhz" not in r
     ]
@@ -312,10 +396,6 @@ def boot2_problems(
         problems.append(
             f"unreadable flash_boot2_sha256 ({', '.join(bad)}); not comparable"
         )
-    if "flash_boot2_sha256" not in vary:
-        mismatch = value_mismatch("flash_boot2_sha256", have)
-        if mismatch:
-            problems.append(mismatch)
     return problems
 
 
@@ -332,9 +412,6 @@ def variable_note(
             continue
         by: dict[str, set[str]] = {}
         for what, record in images:
-            # Only build records have a boot stage's hash to name.
-            if field == "flash_boot2_sha256" and field not in record:
-                continue
             value = (
                 extra_features(record)
                 if field == "extra_features"
@@ -444,12 +521,19 @@ def analyse_cell(
     wl: str,
     require_sums: bool = True,
     iterations: int | None = None,
+    hosted: bool | None = None,
 ):
+    """One cell's measures. `hosted` says the engine is created and the
+    program loaded inside the first trial (BVM21a), so its call region is
+    left out of the call figures (n = one fewer). None reads it from the
+    file: only a hosted build sends a "#BVMFACTS" chunk."""
     boot, meta, trials, boots = parse_collect(path, require_sums)
     if boot is None:
         raise SystemExit(f"{path}: no intact #BVMBOOT chunk, so no clock to time it by")
     # Cycles per microsecond, from the clock the board reports at boot.
     mhz = int(boot["cpu_hz"]) / 1e6 if "cpu_hz" in boot else int(boot["cpu_mhz"])
+    if hosted is None:
+        hosted = b"\n#BVMFACTS " in path.read_bytes()
     want_events, want_ret = oracle.expected(wl)
     if iterations is None:
         iterations = oracle.iterations(wl)
@@ -457,7 +541,12 @@ def analyse_cell(
     good, bad, calls, regions, gaps, hosts, wakes = 0, [], [], [], [], [], []
     calls_net, regions_net = [], []
     corrupt = [i for i, t in enumerate(trials) if not t["intact"]]
-    requested = int(meta.get("trials", len(trials)))
+    # How many trials were asked for comes from the host's own line, never
+    # from how many turned up: a cut-off file would then count as complete.
+    asked = meta.get("trials", "")
+    if not is_number(asked) or int(asked) <= 0:
+        raise SystemExit(f"{path}: no number of trials asked for (#HOSTMETA trials=)")
+    requested = int(asked)
     for i, t in enumerate(trials):
         if not t["intact"]:
             continue  # counted under "corrupt", never as a match or mismatch
@@ -483,8 +572,9 @@ def analyse_cell(
             continue
         good += 1
         call = int(t["hdr"]["call"])
-        calls.append(call / mhz)
-        calls_net.append((call - in_hook_cycles(t["events"])) / mhz)
+        if not (hosted and i == 0):
+            calls.append(call / mhz)
+            calls_net.append((call - in_hook_cycles(t["events"])) / mhz)
         start, end = effects[0][3], effects[-1][4]
         region = cyc(start, end)
         net = region - in_hook_cycles(t["events"], start, end)
@@ -518,6 +608,7 @@ def analyse_cell(
         "cycles_per_iteration_net": summarize(per_iter_net),
         "host_round_trip_us": summarize(hosts),
         "transition_gap_us": summarize(wakes),
+        "load_cycles": load_cycles(path),
         "boot": boot,
         "boots": boots,
     }
@@ -531,6 +622,11 @@ TEXT_KEYS = (
     "flash_clkdiv",
     "flash_boot2",
     "flash_boot2_sha256",
+    "dispatch_symbol",
+    "dispatch_address",
+    "dispatch_section",
+    "dispatch_region",
+    "managed_components",
     "idf_version",
     "flash_hz",
     "flash_mode",
@@ -626,13 +722,17 @@ def run_problems(
         )
     else:
         meta = json.loads(meta_path.read_text())
-        status = meta.get("status", "complete" if "finished" in meta else "unfinished")
+        # Nothing absent is assumed to be well ("finished" says nothing
+        # about success).
+        status = meta.get("status", "not recorded")
         if status != "complete":
             problems.append(
                 f"run status is {status}: {meta.get('failure', 'no reason recorded')}"
             )
-        dirty = meta.get("dirty_files_at_start", 0)
-        if dirty:
+        dirty = meta.get("dirty_files_at_start")
+        if type(dirty) is not int:
+            problems.append("meta.json records no dirty_files_at_start")
+        elif dirty:
             files = ", ".join(meta.get("dirty_at_start", [])) or "not recorded"
             problems.append(
                 f"built from a tree with {dirty} uncommitted file(s): {files}"
@@ -921,8 +1021,10 @@ def main() -> int:
         "",
         "## Flash clock and build flags",
         "",
-        "Flash clock and read mode as the board read them back; flags and IDF as "
-        "the build recorded them.",
+        (
+            "Flash clock and read mode as the board read them back; flags and IDF "
+            "as the build recorded them."
+        ),
         "",
         "| Build | flash_hz | flash_mode | Optimisation flags | ESP-IDF |",
         "| --- | --- | --- | --- | --- |",

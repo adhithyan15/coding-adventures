@@ -13,6 +13,7 @@
  * starts with "#BVM" and ends with a "#SUM <fnv1a32>" line (see out_end_chunk). Host commands are text lines starting with '#':
  *
  *   #I        reply with a #BVMBOOT chunk describing board, build and mode
+ *             (hosted builds also send a #BVMFACTS chunk after the trials)
  *   #T <n>    run the workload n times (not in live mode): one #BVMTRACE
  *             chunk per run, then #BVMDONE; a count that is not 1 to 5
  *             plain digits, or is over BENCH_MAX_TRIALS, gets #BVMERR
@@ -257,6 +258,13 @@ static void emit_boot(void) {
   }
   out_str(" flash_mode=");
   out_str(port_flash_mode());
+  out_kv("core", port_core());
+#ifdef BVM_BENCH_HOSTED
+  char hosted[96];
+  size_t h = bench_hosted_boot_info(hosted, sizeof hosted - 1);
+  hosted[h] = 0;
+  out_str(hosted);
+#endif
   out_kv("trace_max", BENCH_TRACE_MAX);
 #ifdef BVM_BENCH_EXTRA_FEATURES_NAME
   /* build.sh: firmware features added beyond the mode's own, or "none". */
@@ -337,6 +345,15 @@ static int32_t parse_trial_count(const char *s) {
 
 static void run_trials(uint32_t n);
 
+#if BVM_BENCH_MODE == BVM_MODE_INTERP
+/* The split trial (see bench_core.h): while bench_core_poll() reads, a "#T"
+   is only remembered here for the language to run. */
+static int polling;
+static uint32_t pending_trials;
+static uint32_t split_trial, split_t0;
+static int split_open;
+#endif
+
 #ifdef BVM_BENCH_W0
 /* BVM27 W0 (measurement builds only, see bench_w0.c): a "#M ..." command is
    only remembered here. It arrives from inside the VM's endpoint, which is in
@@ -368,6 +385,12 @@ static void handle_command(const char *line) {
         out_str("#BVMERR bad trial count\n");
         out_end_chunk();
       } else {
+#if BVM_BENCH_MODE == BVM_MODE_INTERP
+        if (polling && n > 0) {
+          pending_trials = (uint32_t)n;
+          break;
+        }
+#endif
         run_trials((uint32_t)n);
       }
       break;
@@ -530,6 +553,25 @@ int32_t bench_serial_write(const uint8_t *bytes, size_t len) {
   return 0;
 }
 
+/* What ends the answer to a "#T": a hosted build's facts about the run,
+   then #BVMDONE. */
+static void end_of_trials(void) {
+#ifdef BVM_BENCH_HOSTED
+  char facts[128];
+  size_t n = bench_hosted_run_facts(facts, sizeof facts - 1);
+  facts[n] = 0;
+  out_str("#BVMFACTS board=" BENCH_BOARD " mode=");
+  out_str(MODE_NAME);
+  out_str(" wl=");
+  out_str(WORKLOAD_NAME);
+  out_str(facts);
+  out_byte('\n');
+  out_end_chunk();
+#endif
+  out_str("#BVMDONE\n");
+  out_end_chunk();
+}
+
 static void run_trials(uint32_t n) {
   for (uint32_t trial = 0; trial < n; trial++) {
     bench_result_t r = {1, 0, 0, 0};
@@ -554,9 +596,40 @@ static void run_trials(uint32_t n) {
     emit_trial(trial, r.status, r.kind, r.value, r.instructions, t1 - t0);
     port_delay_ms(20);
   }
-  out_str("#BVMDONE\n");
-  out_end_chunk();
+  end_of_trials();
 }
+
+#if BVM_BENCH_MODE == BVM_MODE_INTERP
+uint32_t bench_core_poll(void) {
+  int b;
+  polling = 1;
+  while (!pending_trials && !exit_requested && (b = port_serial_read()) >= 0) {
+    if (b == '#') read_command(read_wait(100));
+  }
+  polling = 0;
+  uint32_t n = pending_trials;
+  pending_trials = 0;
+  if (n) split_trial = 0;
+  return n;
+}
+
+void bench_trial_begin(void) {
+  event_count = 0;
+  event_overflow = 0;
+  split_open = 1;
+  split_t0 = port_cycles(); /* last, so only the workload follows */
+}
+
+void bench_trial_end(uint8_t status, uint8_t kind, uint32_t value) {
+  uint32_t t1 = port_cycles(); /* first, as in run_trials */
+  if (!split_open) return;
+  split_open = 0;
+  emit_trial(split_trial++, status, kind, value, 0, t1 - split_t0);
+  port_delay_ms(20);
+}
+
+void bench_core_done(void) { end_of_trials(); }
+#endif
 
 void bench_core_setup(void) {
 #if BVM_BENCH_MODE == BVM_MODE_EMBEDDED
