@@ -12,11 +12,15 @@ package hasher
 //	code/programs/awk/<name>   awk/programs/... an AWK program
 //	code/fixtures/...          unknown/<name>   checked test data with a BUILD
 //
-// Build output directories and symbolic links are skipped, as everywhere.
+// Build output directories are skipped, as everywhere. A symbolic link is
+// refused: skipping it would leave what it names out of the hash.
 // Any other unclassified package is still refused: an unknown language must
 // stop the build, never hash as nothing.
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -37,6 +41,34 @@ func wholeDirectoryRoot(pkg discovery.Package) (string, bool, error) {
 		return repositoryRelativeFixtureRoot(pkg.Path)
 	}
 	return "", false, nil
+}
+
+// refuseLinks fails on a symbolic link or other reparse point below root.
+// The walk skips them, so in a package hashed whole a change behind one would
+// not change the hash. Build-output directories are not inputs either way.
+func refuseLinks(root string) error {
+	return filepath.WalkDir(filepath.Clean(root), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == filepath.Clean(root) {
+			return nil
+		}
+		if containsString(languageSourceInputRegistry.UniversalInputs.GeneratedDirectoryComponents, entry.Name()) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil // a linked build output directory
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || hasWindowsReparsePoint(info) {
+			return errors.New("a package hashed whole cannot hold a symbolic link")
+		}
+		return nil
+	})
 }
 
 // repositoryRelativeFixtureRoot accepts only a directory below code/fixtures

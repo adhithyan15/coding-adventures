@@ -61,6 +61,35 @@ func TestAwkAndFixturePackagesHashEveryFile(t *testing.T) {
 	}
 }
 
+// A link is refused rather than skipped.
+func TestWholeDirectoryPackagesRefuseSymlinks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pkg := wholeDirectoryPackage(t, root, "code/fixtures/area/demo", "unknown", "unknown/demo")
+	writeWhole(t, root, "elsewhere/data", "x")
+	// Control: a linked build output directory is not an input.
+	if err := os.Symlink(filepath.Join(root, "elsewhere"), filepath.Join(pkg.Path, "target")); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	if _, err := HashPackage(pkg); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"elsewhere", "elsewhere/data"} {
+		link := filepath.Join(pkg.Path, "linked")
+		if err := os.Symlink(filepath.Join(root, filepath.FromSlash(target)), link); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := HashPackage(pkg); err == nil {
+			t.Fatalf("a link to %s hashed to %s", target, got)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // The negative control: anything else unclassified is still refused.
 func TestUnclassifiedPackagesAreStillRefused(t *testing.T) {
 	root := t.TempDir()
