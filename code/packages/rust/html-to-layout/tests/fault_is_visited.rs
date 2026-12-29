@@ -6,9 +6,24 @@
 //! that ask are the default link colour and a `:visited` selector, and the
 //! two scenarios below reach the first alone and then both.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
-#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used, clippy::cast_precision_loss)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice
+)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+#![allow(
+    clippy::let_underscore_must_use,
+    clippy::integer_division_remainder_used,
+    clippy::cast_precision_loss
+)]
 
 mod common;
 
@@ -33,7 +48,12 @@ enum Fault {
     Reenter,
 }
 
-const FAULTS: [Fault; 4] = [Fault::Panic, Fault::AlwaysYes, Fault::AlwaysNo, Fault::Reenter];
+const FAULTS: [Fault; 4] = [
+    Fault::Panic,
+    Fault::AlwaysYes,
+    Fault::AlwaysNo,
+    Fault::Reenter,
+];
 
 #[derive(Clone, Copy)]
 enum Plan {
@@ -76,11 +96,8 @@ fn run(page: &BrowserRenderTree, context: &HtmlStyleContext, plan: Plan) -> Run 
             Some(Fault::AlwaysYes) => true,
             Some(Fault::AlwaysNo) => false,
             Some(Fault::Reenter) => {
-                let inner = html_render_tree_to_layout_with_style_context(
-                    page,
-                    context,
-                    &|_: &str| false,
-                );
+                let inner =
+                    html_render_tree_to_layout_with_style_context(page, context, &|_: &str| false);
                 assert!(!inner.children.is_empty());
                 url.ends_with("/a")
             }

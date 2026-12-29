@@ -9,6 +9,10 @@ The bridge loads the shared versioned bookmark catalog from
 `%LOCALAPPDATA%\Venture\bookmarks.json` and persists generated chrome toggle
 commands atomically. Set `VENTURE_BOOKMARKS_PATH` to use an isolated profile.
 
+Only the exported C ABI looks for that file. Rust callers pass
+`WindowsBrowserHost::new` a function that opens the bookmark store, so tests use
+a store in memory and read nothing from the machine.
+
 It does not create browser chrome or a handwritten Win32 window. The shared
 `programs/mosaic/venture-browser` MIL/MLL/MSL package emits the WinUI controls
 and installs its package-owned `host/xaml/MosaicHost.cs` adapter into the

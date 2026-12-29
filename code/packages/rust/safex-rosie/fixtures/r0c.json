@@ -50,7 +50,7 @@
   "grammars": [
     {
       "path": "code/grammars/rosie/rosie.tokens",
-      "sha256": "44513d841d874b5be2fea768d3c69a8d4ef125f6272f2232b2f2986b8b5c5690"
+      "sha256": "fc834bebc08c2dc1bc96bd222243b2f674b23428e1812f13f96887824b20bb2e"
     },
     {
       "path": "code/grammars/rosie/rosie.grammar",
