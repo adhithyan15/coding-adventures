@@ -7,6 +7,9 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+# The live RESET closure: the root crate and every local crate it reaches,
+# dev-dependencies included. Exact on purpose; a new crate needs a reviewed pin.
+CLOSURE_SIZE = 11
 IDENTITY_KEYS = frozenset({"path", "mode", "git_blob_oid", "sha256", "bytes"})
 PROJECTION_KEYS = frozenset({
     "root_package", "root_version", "resolver", "workspace_manifest_sha256",
@@ -100,7 +103,8 @@ def build_projection(*, root_package: str, root_version: str, resolver: str,
 
 def validate_projection(projection: Any, *, expected_packages: list[tuple[str, str]],
                         expected_manifest_sha256: dict[str, str], expected_root_version: str,
-                        expected_cargo_config_path: str) -> None:
+                        expected_cargo_config_path: str,
+                        closure_size: int = CLOSURE_SIZE) -> None:
     _require(isinstance(projection, dict) and set(projection) == PROJECTION_KEYS, "projection keys differ")
     _require(projection["root_package"] == "board-vm-client", "unexpected RESET root package")
     _string(projection["root_version"], "root version")
@@ -110,7 +114,7 @@ def validate_projection(projection: Any, *, expected_packages: list[tuple[str, s
         _digest(projection[field], _SHA256, field)
     _path(projection["cargo_config_path"])
     _require(projection["cargo_config_path"] == expected_cargo_config_path, "Cargo config path differs")
-    _require(isinstance(expected_packages, list) and len(expected_packages) == 10, "expected RESET closure must contain ten packages")
+    _require(isinstance(expected_packages, list) and len(expected_packages) == closure_size, "expected RESET closure has the wrong number of packages")
     packages = projection["packages"]
     _require(isinstance(packages, list) and len(packages) == len(expected_packages), "selected package count differs")
     _require(isinstance(expected_manifest_sha256, dict) and set(expected_manifest_sha256) == {name for name, _ in expected_packages}, "expected manifest identities differ")

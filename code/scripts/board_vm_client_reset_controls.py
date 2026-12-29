@@ -50,6 +50,7 @@ LOCAL_CLOSURE = {
     "board-vm-device": ("0.1.0", "board-vm-device"),
     "board-vm-host": ("0.1.0", "board-vm-host"),
     "board-vm-ir": ("0.1.0", "board-vm-ir"),
+    "board-vm-link-faults": ("0.1.0", "board-vm-link-faults"),
     "board-vm-loopback": ("0.1.0", "board-vm-loopback"),
     "board-vm-protocol": ("0.1.0", "board-vm-protocol"),
     "board-vm-runtime": ("0.1.0", "board-vm-runtime"),

@@ -10,14 +10,18 @@ SCRIPT=Path(__file__).resolve().parents[1]/"board_vm_client_reset_controls.py"
 FIXTURE=Path(__file__).resolve().parent/"fixtures/board-vm-client-reset-metadata-v1.json"
 SPEC=importlib.util.spec_from_file_location("board_vm_client_reset_controls_metadata_test",SCRIPT)
 CONTROLLER=importlib.util.module_from_spec(SPEC); assert SPEC.loader is not None; SPEC.loader.exec_module(CONTROLLER)
-PACKAGE_DIRS={"board-vm-client":"board-vm-client","board-vm-device":"board-vm-device","board-vm-host":"board-vm-host","board-vm-ir":"board-vm-ir","board-vm-loopback":"board-vm-loopback","board-vm-protocol":"board-vm-protocol","board-vm-runtime":"board-vm-runtime","coding_adventures_sha256":"sha256","coding_adventures_test_bootstrap":"test-bootstrap","coding_adventures_zeroize":"zeroize"}
+PACKAGE_DIRS={"board-vm-client":"board-vm-client","board-vm-device":"board-vm-device","board-vm-host":"board-vm-host","board-vm-ir":"board-vm-ir","board-vm-link-faults":"board-vm-link-faults","board-vm-loopback":"board-vm-loopback","board-vm-protocol":"board-vm-protocol","board-vm-runtime":"board-vm-runtime","coding_adventures_sha256":"sha256","coding_adventures_test_bootstrap":"test-bootstrap","coding_adventures_zeroize":"zeroize"}
 WORKSPACE_PATH="code/packages/rust/Cargo.toml"; LOCK_PATH="code/packages/rust/Cargo.lock"; CONFIG_PATH="code/packages/rust/.cargo/config.toml"
+# The live closure is the frozen historical one plus the test-only link fakes.
+# The historical replay keeps its own ten packages.
+ADDED_SINCE_FIXTURE=[("board-vm-link-faults","0.1.0")]
+def live_packages(fixture): return sorted([tuple(row) for row in fixture["packages"]]+ADDED_SINCE_FIXTURE)
 def sha(data): return hashlib.sha256(data).hexdigest()
 def independent_live_projection(fixture):
     """Independently derive current workspace, selected manifests, lock edges, and config."""
     workspace_bytes=CONTROLLER.committed_file_bytes(WORKSPACE_PATH); lock_bytes=CONTROLLER.committed_file_bytes(LOCK_PATH); config_bytes=CONTROLLER.committed_file_bytes(CONFIG_PATH)
     workspace=tomllib.loads(workspace_bytes.decode()); root_path="code/packages/rust/board-vm-client/Cargo.toml"; root_bytes=CONTROLLER.committed_file_bytes(root_path); root=tomllib.loads(root_bytes.decode())
-    identities=[tuple(row) for row in fixture["packages"]]; packages=[]; hashes={}; edges=[]
+    identities=live_packages(fixture); packages=[]; hashes={}; edges=[]
     kinds=(("normal","dependencies"),("dev","dev-dependencies"),("build","build-dependencies"))
     for name,version in identities:
         path=f"code/packages/rust/{PACKAGE_DIRS[name]}/Cargo.toml"; raw=CONTROLLER.committed_file_bytes(path); doc=tomllib.loads(raw.decode()); pkg=doc["package"]
@@ -71,12 +75,12 @@ class ResetMetadataTests(unittest.TestCase):
         finally: CONTROLLER.git_command=original;CONTROLLER.SOURCE_COMMIT=old
     def test_historical_projection_replays_full_literal_and_digest(self):
         proj=self.fixture["projection"]; expected=[tuple(r) for r in self.fixture["packages"]]; hashes={r["name"]:r["manifest_sha256"] for r in proj["packages"]}
-        self.helper.validate_projection(proj,expected_packages=expected,expected_manifest_sha256=hashes,expected_root_version=proj["root_version"],expected_cargo_config_path=proj["cargo_config_path"])
+        self.helper.validate_projection(proj,expected_packages=expected,expected_manifest_sha256=hashes,expected_root_version=proj["root_version"],expected_cargo_config_path=proj["cargo_config_path"],closure_size=10)
         self.assertEqual(self.fixture["projection_sha256"],"b4ff22cc07b62488bdf71a7b06ae399ad6b37b62cd7ff6e29333dab6550f3d80")
         self.assertEqual(self.helper.projection_sha256(proj),self.fixture["projection_sha256"])
     def test_live_projection_matches_independent_current_authorities(self):
         expected,hashes=independent_live_projection(self.fixture); current=CONTROLLER.selected_manifest_projection()[-1]; self.assertEqual(current,expected)
-        self.helper.validate_projection(current,expected_packages=[tuple(r) for r in self.fixture["packages"]],expected_manifest_sha256=hashes,expected_root_version=expected["root_version"],expected_cargo_config_path=CONFIG_PATH)
+        self.helper.validate_projection(current,expected_packages=live_packages(self.fixture),expected_manifest_sha256=hashes,expected_root_version=expected["root_version"],expected_cargo_config_path=CONFIG_PATH)
         digest=hashlib.sha256(json.dumps(expected,sort_keys=True).encode("utf-8")).hexdigest();self.assertEqual(self.helper.projection_sha256(current),digest)
     def test_controller_receipt_digest_matches_independent_canonical_json(self):
         expected,_=independent_live_projection(self.fixture); receipt={};CONTROLLER.record_selected_projection_receipt(receipt,expected)
@@ -84,7 +88,7 @@ class ResetMetadataTests(unittest.TestCase):
         self.assertEqual(receipt["canonical_selected_projection"], expected)
         self.assertEqual(receipt["canonical_selected_projection_sha256"], digest, "controller receipt digest must use sorted-key JSON")
     def test_projection_rejects_closed_schema_type_order_and_wrong_crate(self):
-        proj,hashes=independent_live_projection(self.fixture); kwargs={"expected_packages": [tuple(r) for r in self.fixture["packages"]], "expected_manifest_sha256": hashes, "expected_root_version": proj["root_version"], "expected_cargo_config_path": CONFIG_PATH}
+        proj,hashes=independent_live_projection(self.fixture); kwargs={"expected_packages": live_packages(self.fixture), "expected_manifest_sha256": hashes, "expected_root_version": proj["root_version"], "expected_cargo_config_path": CONFIG_PATH}
         self.helper.validate_projection(proj,**kwargs);cases=[]
         def changed(fn): q=copy.deepcopy(proj);fn(q);cases.append(q)
         changed(lambda x:x.__setitem__("unreviewed",True));changed(lambda x:x.pop("edges"));changed(lambda x:x.__setitem__("root_package","board-vm-host"));changed(lambda x:x.__setitem__("resolver",2))
@@ -95,10 +99,20 @@ class ResetMetadataTests(unittest.TestCase):
                 self.helper.validate_projection(candidate,**kwargs)
     def test_stale_selected_manifest_digest_is_rejected(self):
         proj,hashes=independent_live_projection(self.fixture);wrong=copy.deepcopy(proj);wrong["packages"][0]["manifest_sha256"]=hashes[wrong["packages"][1]["name"]]
-        kwargs={"expected_packages": [tuple(r) for r in self.fixture["packages"]], "expected_manifest_sha256": hashes, "expected_root_version": proj["root_version"], "expected_cargo_config_path": CONFIG_PATH}
+        kwargs={"expected_packages": live_packages(self.fixture), "expected_manifest_sha256": hashes, "expected_root_version": proj["root_version"], "expected_cargo_config_path": CONFIG_PATH}
         with self.assertRaisesRegex(ValueError,"manifest postimage"):self.helper.validate_projection(wrong,**kwargs)
     def test_adjacent_duplicate_edge_is_rejected(self):
         proj,hashes=independent_live_projection(self.fixture);dup=copy.deepcopy(proj);dup["edges"].insert(1,copy.deepcopy(dup["edges"][0]));self.assertEqual(dup["edges"][0],dup["edges"][1])
-        kwargs={"expected_packages": [tuple(r) for r in self.fixture["packages"]], "expected_manifest_sha256": hashes, "expected_root_version": proj["root_version"], "expected_cargo_config_path": CONFIG_PATH}
+        kwargs={"expected_packages": live_packages(self.fixture), "expected_manifest_sha256": hashes, "expected_root_version": proj["root_version"], "expected_cargo_config_path": CONFIG_PATH}
         with self.assertRaisesRegex(ValueError,"uniqueness"):self.helper.validate_projection(dup,**kwargs)
+    def test_one_extra_unlisted_crate_is_rejected(self):
+        proj,hashes=independent_live_projection(self.fixture)
+        listed=live_packages(self.fixture); extra=copy.deepcopy(proj)
+        extra["packages"].append({"name":"zz-unlisted","version":"0.1.0","manifest_sha256":"0"*64,"features":[]})
+        kwargs={"expected_manifest_sha256": hashes, "expected_root_version": proj["root_version"], "expected_cargo_config_path": CONFIG_PATH}
+        # In the projection but not in the pins.
+        with self.assertRaisesRegex(ValueError,"package count"): self.helper.validate_projection(extra,expected_packages=listed,**kwargs)
+        # In the projection and the expected list: the pinned size still refuses it.
+        with self.assertRaisesRegex(ValueError,"wrong number of packages"):
+            self.helper.validate_projection(extra,expected_packages=listed+[("zz-unlisted","0.1.0")],**kwargs)
 if __name__=="__main__": unittest.main()

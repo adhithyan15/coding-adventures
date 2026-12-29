@@ -239,6 +239,7 @@ class ResetControlSourceTests(unittest.TestCase):
             ("board-vm-device", "0.1.0"),
             ("board-vm-host", "0.1.0"),
             ("board-vm-ir", "0.1.0"),
+            ("board-vm-link-faults", "0.1.0"),
             ("board-vm-loopback", "0.1.0"),
             ("board-vm-protocol", "0.1.0"),
             ("board-vm-runtime", "0.1.0"),
