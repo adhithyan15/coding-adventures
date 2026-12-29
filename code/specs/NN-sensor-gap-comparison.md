@@ -167,6 +167,14 @@ validation ordering, and selection against the recorded complete summaries.
 An honestly failed, missing or nonpositive result returns no recipe. Invalid
 or inconsistent evidence is rejected before calling the generator.
 
+For complete coverage, each role's sample count is `N = 3 * expected_per_seed`
+because the fixed diagnostic has three seeds. The nearest-rank p95 index is
+`k = (19 * N + 19) // 20`; therefore at least `N - k + 1` absolute-error
+samples are greater than or equal to p95. Require both candidate and simple
+MAE to be at least `p95 * (N - k + 1) / N`, allowing the existing 1e-12 °C
+rounding tolerance. Validate this after the existing finite, bias, and paired
+excess checks; impossible p95/MAE pairs are rejected before generation.
+
 Map selected horizons 3, 12 and 36 to starts 36, 84 and 144. Use the selected
 training candidate bias only to set pulse sign: positive for underprediction
 or zero, negative for overprediction. The stress member has one T5 pulse in
