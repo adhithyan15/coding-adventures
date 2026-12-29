@@ -1,6 +1,8 @@
 # needs-toolchain: python
 cargo test --locked -q -p adj-lang --lib --test formula_source_map
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check adj-lang
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/adj-lang
 set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --locked -q -p adj-lang --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=flip-result-bit&& set WARRANT_EVIDENCE_FILTER=/exhaustive/&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p adj-lang --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=drop-last-result-byte&& set WARRANT_EVIDENCE_FILTER=/exhaustive/&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p adj-lang --test warrant_evidence

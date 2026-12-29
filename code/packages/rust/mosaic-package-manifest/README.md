@@ -18,6 +18,7 @@ It answers with core sections plus optional package resources:
 | `[app]`          | optional paired initial desktop-window width and height                 |
 | `[host_assets]`  | optional per-backend files copied into generated project shells          |
 | `[kernel]`       | `version = "1"` — primitive-kernel ABI this package targets             |
+| `[contracts]`    | `warrant = "1"`, `missing = [...]` — Warrant contract adoption (UI95 §7.1) |
 
 It also has `[host_effects]` (per-backend effect handlers, UI47).
 

@@ -1487,13 +1487,48 @@ func TestGenerateCommonFiles(t *testing.T) {
 		t.Error("README missing layer info")
 	}
 
-	// CHANGELOG exists
-	changelog, err := os.ReadFile(filepath.Join(tmpDir, "CHANGELOG.md"))
-	if err != nil {
-		t.Fatalf("cannot read CHANGELOG.md: %v", err)
+	// The changelog is sharded: _meta.md plus one ranked entry, and no
+	// monolithic CHANGELOG.md.
+	if _, err := os.Stat(filepath.Join(tmpDir, "CHANGELOG.md")); !os.IsNotExist(err) {
+		t.Error("a monolithic CHANGELOG.md was written")
 	}
-	if !strings.Contains(string(changelog), "0.1.0") {
-		t.Error("CHANGELOG missing version")
+	entries, err := os.ReadDir(filepath.Join(tmpDir, "CHANGELOG.d"))
+	if err != nil {
+		t.Fatalf("cannot read CHANGELOG.d: %v", err)
+	}
+	if len(entries) != 2 || entries[1].Name() != "_meta.md" {
+		t.Fatalf("want one entry and _meta.md, got %v", entries)
+	}
+	meta, err := os.ReadFile(filepath.Join(tmpDir, "CHANGELOG.d", "_meta.md"))
+	if err != nil || !strings.HasPrefix(string(meta), "# Changelog\n") {
+		t.Errorf("bad _meta.md: %q, %v", meta, err)
+	}
+	shard, err := os.ReadFile(filepath.Join(tmpDir, "CHANGELOG.d", entries[0].Name()))
+	if err != nil {
+		t.Fatalf("cannot read the first shard: %v", err)
+	}
+	heading, _, _ := strings.Cut(string(shard), "\n")
+	if !strings.HasPrefix(heading, "## [0.1.0] - ") {
+		t.Errorf("shard must start with its version heading, got %q", heading)
+	}
+	if want := changelogShardName(10, heading); entries[0].Name() != want {
+		t.Errorf("shard name = %q, want %q", entries[0].Name(), want)
+	}
+}
+
+// The expected names were produced by docShardFilename in doc-shard.ts, so
+// the two implementations cannot drift unnoticed.
+func TestChangelogShardName(t *testing.T) {
+	cases := map[string]string{
+		"## [0.1.0] - 2026-03-21":         "00010-0-1-0-2026-03-21-01c1b1b7.md",
+		"## 0.1.0":                        "00010-0-1-0-459d14ca.md",
+		"## " + strings.Repeat("ab ", 30): "00010-" + strings.Repeat("AB-", 19) + "AB-7ca27d62.md",
+		"## ":                             "00010-SECTION-3237711d.md",
+	}
+	for heading, want := range cases {
+		if got := changelogShardName(10, heading); got != want {
+			t.Errorf("changelogShardName(10, %q) = %q, want %q", heading, got, want)
+		}
 	}
 }
 

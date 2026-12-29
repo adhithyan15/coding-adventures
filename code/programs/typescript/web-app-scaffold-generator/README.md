@@ -27,7 +27,7 @@ Creates a browser-first Vite + React app with:
 - `src/content.ts` (pure page data) with `tests/content.test.ts`, run by Node's
   built-in test runner through `@coding-adventures/test-bootstrap`
   (`tests/resolve-ts.mjs` is generated too); no Vitest, Jest or jsdom
-- `BUILD`, `BUILD_windows`, `README.md`, `CHANGELOG.md`, and
+- `BUILD`, `BUILD_windows`, `README.md`, `CHANGELOG.d/`, and
   `required_capabilities.json`
 - `.github/workflows/deploy-<slug>.yml`
 

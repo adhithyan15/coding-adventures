@@ -699,7 +699,7 @@ module CodingAdventures
       gemspec += "  spec.homepage      = \"https://github.com/adhithyan15/coding-adventures\"\n"
       gemspec += "  spec.license       = \"MIT\"\n"
       gemspec += "  spec.required_ruby_version = \">= 3.3.0\"\n\n"
-      gemspec += "  spec.files         = Dir[\"lib/**/*.rb\", \"README.md\", \"CHANGELOG.md\"]\n"
+      gemspec += "  spec.files         = Dir[\"lib/**/*.rb\", \"README.md\", \"CHANGELOG.d/*.md\"]\n"
       gemspec += "  spec.require_paths = [\"lib\"]\n\n"
       gemspec += "  spec.metadata = {\n"
       gemspec += "    \"source_code_uri\"        => \"https://github.com/adhithyan15/coding-adventures\",\n"
@@ -1312,10 +1312,10 @@ module CodingAdventures
     end
 
     # =====================================================================
-    # Common Files (README.md, CHANGELOG.md)
+    # Common Files (README.md, CHANGELOG.d/)
     # =====================================================================
 
-    # Generate README.md and CHANGELOG.md for any language.
+    # Generate README.md and the sharded CHANGELOG.d/ for any language.
     #
     # @param target_dir [String] path where files will be written
     # @param pkg_name [String] kebab-case package name
@@ -1326,12 +1326,19 @@ module CodingAdventures
     def self.generate_common_files(target_dir, pkg_name, description, lang, layer, direct_deps)
       today = Date.today.iso8601
 
-      changelog = <<~MD
+      # The changelog is sharded from the first commit: the preamble in _meta.md
+      # and one file per entry (CI-S20). The heading carries no date, so the
+      # shard name (rank, slug, SHA-256 of the heading) is a constant.
+      changelog_meta = <<~MD
         # Changelog
 
         All notable changes to this package will be documented in this file.
 
-        ## [0.1.0] - #{today}
+      MD
+      changelog = <<~MD
+        ## [0.1.0]
+
+        Released #{today}.
 
         ### Added
 
@@ -1349,7 +1356,8 @@ module CodingAdventures
       readme += "\n## Development\n\n```bash\n# Run tests\nbash BUILD\n```\n"
 
       write_file(File.join(target_dir, "README.md"), readme)
-      write_file(File.join(target_dir, "CHANGELOG.md"), changelog)
+      write_file(File.join(target_dir, "CHANGELOG.d", "_meta.md"), changelog_meta)
+      write_file(File.join(target_dir, "CHANGELOG.d", "00010-0-1-0-3ba7e5b6.md"), changelog)
     end
 
     # =====================================================================
