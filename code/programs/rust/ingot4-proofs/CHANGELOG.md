@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased (#22657: `check-flatten` parser hardening, follow-up to A4 #22635 and A5 #22658)
+
+- `check-flatten` now binds or refuses every `hnlf-sha256:` on a `claim` or `mutation` line. An identity under a key other than
+  `netlist` or `module-sha` (claim) or `netlist` (mutation) is refused, naming the line kind and the key; a misspelled key such as
+  `module-sha:` used to be skipped, so its identity was never held against a checked netlist. The identities written on a line
+  must also be as many as the identities read, which refuses a second one glued onto a good value.
+- A claim line may omit `module-sha` only in the receipt the caller expects to be the boundary receipt (and that has the
+  `hw-boundary 1` header). Writing that header no longer earns another receipt the relaxation.
+- API: `flatcheck::RECEIPTS` pairs each path with a `flatcheck::ReceiptKind`; `flatcheck::citations` and `cli::run_flatten` take
+  the kind.
+- `tests/flatten.rs`: negative tests per line kind, and the derived citation count is pinned to 8 (was `<= 12`).
+- `required_capabilities.json`: each capability's justification lists every verb that uses it. No capability is added or removed.
+- No byte of `receipts/` or `evidence/` changes.
+
 ## Unreleased (A5 part 1, #22228)
 
 - `gen-boundary` and `check-boundary` verbs, `src/boundary.rs` and `receipts/boundary.txt`: `hw_proof::check_boundary` (one clock, asynchronous

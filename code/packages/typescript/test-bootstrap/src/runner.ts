@@ -1,8 +1,8 @@
 /**
- * Level 1 test-definition API on top of `node:test`.
+ * Level 1 test-definition API on top of an injected test host.
  *
- * `describe` / `it` / `test` are node's own, wrapped so that they also offer
- * the Vitest/Jest conveniences real suites use:
+ * `describe` / `it` / `test` are the host's own (node:test, in runner.host.ts),
+ * wrapped so that they also offer the Vitest/Jest conveniences real suites use:
  *
  *   it.each(rows)(title, fn)       parameterised tests (array rows, object rows,
  *   it.each`table`(title, fn)      tagged-template tables); also on test/describe
@@ -10,9 +10,16 @@
  *   it.runIf(cond)(title, fn)      (TAP "# SKIP"), never silently passed
  *   it(title, fn, timeoutMs)       Vitest-style timeout argument
  *
- * `it.skip`, `it.only` and `it.todo` are node's.
+ * `it.skip`, `it.only` and `it.todo` are the host's.
+ *
+ * A `describe` body that throws (or rejects) fails the run.  node:test alone
+ * only prints `not ok` for the suite, counts no failed test, and exits 0 when
+ * the throw came before the first test was registered, so a missing fixture
+ * silently drops a whole suite.  The wrapper catches the throw and registers a
+ * failing test in that suite (TF01a section 8.5).
+ *
+ * This file imports no host module: `createRunner` receives the host.
  */
-import nodeTest from "node:test";
 import { formatTitle, templateRows } from "./each.js";
 import { fn, spyOn, vi } from "./mock.js";
 import { guardDescribeBody, guardHookBody, guardTestBody, neverPass } from "./sabotage.js";
@@ -50,6 +57,24 @@ function guard(kind: Kind, body: Body | undefined, optedOut: boolean): Body | un
   return guardTestBody(body ?? (() => {}), optedOut) as Body;
 }
 
+/** The name of the test that stands for a `describe` body that threw. */
+export const DESCRIBE_THREW = "describe body threw";
+
+/** Register, inside the suite being built, the failure its body caused. */
+type SuiteFailure = (error: unknown) => void;
+
+function failOnThrow(body: Body, failed: SuiteFailure): Body {
+  return function (this: unknown, ...args: unknown[]): void | Promise<void> {
+    try {
+      const result = body.apply(this, args);
+      if (typeof (result as PromiseLike<void> | undefined)?.then !== "function") return result;
+      return (result as Promise<void>).then(undefined, failed);
+    } catch (error) {
+      failed(error);
+    }
+  };
+}
+
 /** node:test treats any `todo`/`skip` value but these two as set. */
 const isSet = (flag: unknown): boolean => flag !== undefined && flag !== false;
 
@@ -60,9 +85,11 @@ function invoke(
   a?: Body | TestOptions,
   b?: Body | Third,
   declaredOut = false, // defined through `.skip` or `.todo`
+  failed?: SuiteFailure, // given for a suite only
 ): void {
   const [opts, given] = normalise(a, b);
-  const body = guard(kind, given, declaredOut || isSet(opts.todo) || isSet(opts.skip));
+  const guarded = guard(kind, given, declaredOut || isSet(opts.todo) || isSet(opts.skip));
+  const body = failed !== undefined && guarded !== undefined ? failOnThrow(guarded, failed) : guarded;
   if (body === undefined) base(name, opts);
   else base(name, opts, body);
 }
@@ -86,11 +113,11 @@ export interface Definer {
   };
 }
 
-function wrap(kind: Kind, node: Base & { skip: Base; only: Base; todo: Base }): Definer {
-  const define = ((name, a, b) => invoke(kind, node, name, a, b)) as Definer;
-  define.skip = (name, a, b) => invoke(kind, node.skip, name, a, b, true);
-  define.only = (name, a, b) => invoke(kind, node.only, name, a, b);
-  define.todo = (name, a, b) => invoke(kind, node.todo, name, a, b, true);
+function wrap(kind: Kind, node: HostDefiner, failed?: SuiteFailure): Definer {
+  const define = ((name, a, b) => invoke(kind, node, name, a, b, false, failed)) as Definer;
+  define.skip = (name, a, b) => invoke(kind, node.skip, name, a, b, true, failed);
+  define.only = (name, a, b) => invoke(kind, node.only, name, a, b, false, failed);
+  define.todo = (name, a, b) => invoke(kind, node.todo, name, a, b, true, failed);
   define.skipIf = (cond) => (cond ? define.skip : define);
   define.runIf = (cond) => (cond ? define : define.skip);
   define.each = ((tableOrStrings: readonly unknown[] | TemplateStringsArray, ...values: unknown[]): EachFn => {
@@ -101,29 +128,72 @@ function wrap(kind: Kind, node: Base & { skip: Base; only: Base; todo: Base }): 
     return (name, body, third) => {
       rows.forEach((row, i) => {
         const args = Array.isArray(row) ? row : [row];
-        invoke(kind, node, formatTitle(name, row, i), () => body(...args), third);
+        invoke(kind, node, formatTitle(name, row, i), () => body(...args), third, false, failed);
       });
     };
   }) as Definer["each"];
   return define;
 }
 
-export const describe: Definer = wrap("suite", nodeTest.describe as unknown as Parameters<typeof wrap>[1]);
-export const it: Definer = wrap("test", nodeTest.it as unknown as Parameters<typeof wrap>[1]);
-export const test: Definer = wrap("test", nodeTest.test as unknown as Parameters<typeof wrap>[1]);
-// Hooks go straight to node:test in normal mode.  Under `never-pass` the body is
-// wrapped so that an assertion used as a setup check does not fail every test
-// beside it.  The mode is asked at registration, not at import.
-function hook<H extends (fn: () => void | Promise<void>) => void>(register: H): H {
-  const registerWith = register as unknown as (...args: unknown[]) => void;
-  const wrapped = (body: Body, ...rest: unknown[]): void =>
-    registerWith(neverPass() ? guardHookBody(body) : body, ...rest);
-  return wrapped as unknown as H;
+/** A definition function of the host, with its three variants. */
+export type HostDefiner = Base & { skip: Base; only: Base; todo: Base };
+
+export interface HookOptions {
+  timeout?: number;
+  signal?: AbortSignal;
+}
+/**
+ * A hook may return anything (`afterEach(() => Object.assign(limits, saved))`)
+ * and may take node's `(context, done)`, so its type is as wide as node's.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type HookBody = (...args: any[]) => unknown;
+export type Hook = (fn: HookBody, options?: HookOptions) => void;
+
+/** Everything the runner needs from a test framework (node:test has it all). */
+export interface TestHost {
+  describe: HostDefiner;
+  it: HostDefiner;
+  test: HostDefiner;
+  beforeEach: Hook;
+  afterEach: Hook;
+  before: Hook;
+  after: Hook;
 }
 
-export const beforeEach = hook(nodeTest.beforeEach);
-export const afterEach = hook(nodeTest.afterEach);
-export const before = hook(nodeTest.before);
-export const after = hook(nodeTest.after);
-export const beforeAll = before;
-export const afterAll = after;
+export interface Runner {
+  describe: Definer;
+  it: Definer;
+  test: Definer;
+  beforeEach: Hook;
+  afterEach: Hook;
+  before: Hook;
+  after: Hook;
+}
+
+// Hooks go straight to the host in normal mode.  Under `never-pass` the body is
+// wrapped so that an assertion used as a setup check does not fail every test
+// beside it.  The mode is asked at registration, not at construction.
+function hook(register: Hook): Hook {
+  const registerWith = register as unknown as (...args: unknown[]) => void;
+  return (body, ...rest) => registerWith(neverPass() ? (guardHookBody(body) as HookBody) : body, ...rest);
+}
+
+/** Build the test-definition API on the host that the caller provides. */
+export function createRunner(host: TestHost): Runner {
+  // Unguarded on purpose: under `never-pass` it fails with no marker, which a
+  // judge counts against the suite.  `only` keeps it under `--test-only`.
+  const failed: SuiteFailure = (error) =>
+    void host.it(DESCRIBE_THREW, { only: true }, () => {
+      throw error instanceof Error ? error : new Error("a describe body threw a non-Error", { cause: error });
+    });
+  return {
+    describe: wrap("suite", host.describe, failed),
+    it: wrap("test", host.it),
+    test: wrap("test", host.test),
+    beforeEach: hook(host.beforeEach),
+    afterEach: hook(host.afterEach),
+    before: hook(host.before),
+    after: hook(host.after),
+  };
+}

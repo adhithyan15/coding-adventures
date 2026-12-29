@@ -7,7 +7,7 @@ export * from "./prng.js";
 export * from "./tfv.js";
 export * from "./harness.js";
 export * from "./matchers.js";
-export * from "./runner.js";
+export * from "./runner.host.js";
 export * from "./corpus.js";
 export * from "./cli_builder.js";
 export * from "./cli_spec.js";

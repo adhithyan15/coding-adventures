@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "scope": "Reference post-match scalar advancement; functional qualification only",
+  "base_public_commit": "b8e7afb3ad80a6f518ae0f425c821331034708bf",
+  "source_blobs": {
+    "src/checked.rs": "0a466aada2bc9ce581f55fcfd6e71a4d9f7a4b3a",
+    "src/vm.rs": "d1ce938eff7ac1c5608f1bd56a25d1f6bd0893f5",
+    "src/checked/deferred_peek_tests.rs": "b6bd7fe6a1df5b83dfe59c9a58dc828150b64ff7"
+  },
+  "qualification": {
+    "phase_continuation": true,
+    "single_full_BUILD_run_at_final": false,
+    "earlier_trace_full_units": 179,
+    "earlier_trace_integration_binaries": 22,
+    "earlier_trace_doctests": 14,
+    "later_trace_all_targets_compile": "passed",
+    "later_trace_focused_controls": 9,
+    "later_nontrace_full_units": 178,
+    "later_nontrace_fuzz_passed": 11,
+    "existing_nontrace_fuzz_ignored": 5,
+    "reason": "Two test-only Vec<u8> annotations fix nontrace inference. Under trace the exact type was already fixed by Meters.trace and Observed.trace; all production inputs remain identical.",
+    "merged_rosie_frontend": {
+      "passed": 48,
+      "suites": 9,
+      "ignored": 0
+    },
+    "fmt": "passed",
+    "all_target_trace_clippy": "passed",
+    "shipping_libraries_passed": [
+      "safex-vm",
+      "safex-lang",
+      "safex-regex",
+      "safex-pomsky",
+      "safex-rosie"
+    ],
+    "cargo_policy": {
+      "approved_names": 71,
+      "manifests": 1898
+    },
+    "ci_s17_inherited_findings": 7,
+    "monkey_policy_findings": 0,
+    "earlier_trace_test_blob": "76ff30184e5fd076b6acd819ea5b6843bde727d2"
+  },
+  "unit_coverage": {
+    "listed": 179,
+    "selected": 177,
+    "unchanged_expensive_tests_filtered": 2,
+    "llvm_file_lines": {
+      "src/checked.rs": {
+        "covered": 670,
+        "total": 724
+      },
+      "src/vm.rs": {
+        "covered": 828,
+        "total": 846
+      }
+    },
+    "unique_annotated_rows": {
+      "src/checked.rs": {
+        "covered": 644,
+        "total": 696
+      },
+      "src/vm.rs": {
+        "covered": 586,
+        "total": 604
+      },
+      "all_source_before_inline_test_modules": {
+        "covered": 6606,
+        "total": 7102
+      }
+    },
+    "scope": "Native unit-only diagnostic; interleaved cfg(test) hooks remain included. LLVM file metrics and unique annotated rows use different counting scopes; neither is branch or MC/DC coverage.",
+    "shipping_mapping_gap": "The cfg(not(test)) scalar_step expression and shipping-only callsite have no unit LLVM mapping. Integration tests exercise shipping code without a shipping line-coverage percentage."
+  },
+  "additional_lexical_analysis": {
+    "baseline_status": "failed",
+    "current_status": "failed",
+    "findings_each": 32,
+    "same_findings_after_source_coordinate_normalization": true,
+    "scope": "Existing analysis gaps remain; this is neither a waiver nor a clean capability certificate."
+  },
+  "performance_measurements": false
+}

@@ -53,12 +53,41 @@ A `ts-node-test` action passes only if all of this holds:
   uses `.skip` or `.todo` or asks which mode it is in.
 
 The 95/95 gate counts lines, branches and functions as Node reports them (every
-function must be called), so it catches missing tests but not code deliberately
-hidden on a line inside a called function; a range-based judge using raw V8
-coverage is tracked as follow-up work.
+function must be called). Those counts do not grow with the amount of code, so
+the range judge below stands beside it.
 
 `controls_test.go` plants each fault; `../../../programs/go/kiln/pilotcmd_test.go`
 plants the main ones against the real runtime.
+
+## The range judge
+
+A large block that never runs, written on one line of a called function, is one
+covered line and one branch. So a `ts-node-test` action must also pass the
+range judge (KILN22 section 4.5), which only ever adds failures:
+
+```text
+NODE_V8_COVERAGE     the runtime's raw block ranges       v8ranges.go
+  -> offsets in the compiled .js (UTF-16 code units)
+  -> the compiler's .js.map                               sourcemap.go
+  -> positions in the .ts source, and the verdict         rangejudge.go
+```
+
+A *position* is a distinct line and column of the source that the map names,
+one for each piece of syntax, so layout, comments and types do not change the
+count. "Covered" means **V8 reports it as executed**, which is not always that
+it ran. For every source but `src/index.ts`:
+
+- at least 95% of positions are covered (`range-coverage`), where unexecuted
+  generated code with no mapping counts as positions that are not;
+- every function was called (`range-uncalled-function`);
+- it was loaded, and has code to measure (`range-not-measured`);
+- the raw coverage, the compiled file and its map are there, consistent and
+  within their limits (`range-unreadable`).
+
+The compiled files and maps are captured after the compile and before the
+tests, and may not change after (`built-file-changed`).
+`rangejudge_test.go` holds the planted controls, over output of the real
+compiler and runtime in `testdata/range/` (`generate.sh` there remakes it).
 
 ## What is shipped is what is measured
 
@@ -95,13 +124,32 @@ The runtime credits coverage through a script's source map, so only the
 compiler may write one. Every configuration a test action compiles with has
 `sourceMap: true`, itself or by what it extends (the nearest setting wins), and
 no file under `src/` or `tests/` contains `sourceMappingURL` or `sourceURL`
-anywhere (`source-map-comment`). The pack does not read the compiled output, so
-it does not check the map comment the compiler wrote.
+anywhere (`source-map-comment`). The range judge reads the compiled output and
+its map: the map is version 3, of exactly the one source, and the output ends by
+naming it.
 
 ## Configurations and manifests
 
 One strict reader (`strict.go`) reads them all: keys are exact, a repeated key
-or a known key in another case is refused. A `tsconfig` may hold only the keys
+or a known key in another case is refused.
+
+A manifest may have only these fields (`manifestKeys`): the descriptive ones,
+`scripts`, `bin`, `files`, `exports`, `imports`, and `dependencies`,
+`devDependencies`, `optionalDependencies`, `peerDependencies` and `overrides`.
+Any other, `acceptDependencies`, `workspaces`, `bundleDependencies` and
+`peerDependenciesMeta` among them, is refused. Every dependency name and
+override key is a lower-case ASCII package name, since the package manager
+folds case. `dependencies` and `devDependencies` may not take one name from two
+places, and no other field may give a `file:` dependency a different spec.
+
+Every other spec, in all four fields and in `overrides`, is a version or a range
+of versions (`versionRange`). URLs, git addresses, `npm:` aliases,
+`workspace:`, `link:`, local paths and archives, dist-tags and the empty spec
+are refused: `npm ci` follows such a spec instead of the lockfile when the
+version it finds matches. The lockfile's own entries are held to the same rule,
+since it follows their specs too.
+
+A `tsconfig` may hold only the keys
 `$schema`, `extends`, `files`, `include`, `exclude`, `references` and
 `compilerOptions` (the three lists empty), and is `strict` itself or by what it
 extends. The compiler options taken:
@@ -128,7 +176,16 @@ package may have no `.npmrc` or `npm-shrinkwrap.json`. The lockfile is version
 3, every package in it has one `sha512-` integrity and the registry's own
 address for its name and version
 (`https://registry.npmjs.org/<name>/-/<base>-<version>.tgz`; aliases are
-refused), and a link goes only to a declared sibling.
+refused).
+
+The lockfile is what the install does, so it is checked for the outcome, not
+only the manifest. Each `file:` dependency of the manifest beside it is
+`node_modules/<name>`, exactly `{"resolved": "<its directory>", "link": true}`.
+Any other entry installed under that name, at any depth and in any letter case,
+is refused, and so is any other link. A sibling's lockfile is held to its own
+`file:` dependencies and may not give the built package's names to anything
+else. A sibling's own entry (`../<dir>`) may hold no address, other name or
+link, and no installed name part ends in `.` or `~`.
 
 ## Never-pass
 
@@ -141,7 +198,20 @@ rule runs it yet: the test library's preload is not on the main branch.
 - A test can print an asserted marker itself, detect the sabotage mode from
   error messages, or assert something trivial.
 - Code started by a test could overwrite the coverage file after the runner
-  writes it.
+  writes it, or forge a raw coverage file. The range judge only adds failures,
+  so that brings the verdict no lower than the line and branch floors give.
+- V8 has no counter for some skipped code, so it reads as covered: the rest of
+  a block after anything that throws, the unneeded right side of `??=`, `||=`
+  and `&&=`, an unused default of a parameter or destructuring, arguments after
+  one that throws, the update of a loop that always leaves from its body or
+  never runs it, and the condition of a `do`-`while` that the body always
+  leaves.
+  The amount is **not bounded** by the 95% threshold. The tracer slice is the
+  place to close it; the `gaps` fixture pins it. The fixtures change only when
+  `testdata/range/generate.sh` is run; a test fails if they were not made by
+  the pinned Node, so run it whenever the pin moves.
+- Under 5% of a file may stay unexecuted, and added covered code raises the
+  share. A long literal is one position.
 - The checks on sources are textual. A directive or loader name assembled at
   run time (for instance a `sourceURL` inside a string given to `eval`) is not
   seen: coverage is reported by the process under test.
@@ -153,3 +223,29 @@ rule runs it yet: the test library's preload is not on the main branch.
 `Reader`, `Lister` and `TestRunResult` are hand-written mirrors of the planned
 VER38 Warrant host contracts `host-text-read`, `host-entry-list` and the result
 of `host-test-run`, to be replaced by generated interfaces.
+
+## Several test actions, and Warrant names
+
+A package may split its tests over several `ts-node-test` actions (unit,
+property, fuzz, bounds). Each is judged on its own coverage. A `*.test.ts` file
+on disk that no action runs is still `test-file-undeclared`.
+
+An action that declares a `.warrant` file is held to it (`warrant-names`):
+`unit` has one test `warrant example <name>` per `example` block, `property`
+one `warrant claim <name>` per `claim`, and no others, except a test whose
+declared name the owner file retires (`Action.RetiredTests`), so that a block is
+removed first and its test second (KILN22 section 5.1).
+
+It fails closed. A block opening must be indented, `example name:` or
+`claim name:`, with nothing but a `--` comment after the colon; any other line that starts with
+either word, in any case, fails, as does a block or test name used twice.
+Before any `--`, a line that is not a comment may hold only printable ASCII,
+spaces and tabs, so a header cannot be disguised. A file reports at most 50
+failures and then how many more. Only an action that
+declares the file may have a `warrant ...` test, and once the package has one,
+`unit` and `property` must declare it. The check compares
+names only; it cannot tell whether a test's body says what its block says.
+
+`CoversContract` answers the pilot gate's narrower question for one copy of a
+contract: does every block have its declared test? The gate asks it of base's
+copy and of the head's (KILN22 section 5.1).

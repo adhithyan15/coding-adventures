@@ -1,0 +1,28 @@
+"""Read-only current-reviewed-head leaf checks; no merges or branch mutation."""
+import argparse,json,subprocess,time
+from pathlib import Path
+R='repos/adhithyan15/coding-adventures/';H='0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051';O=Path(__file__).parent
+
+def api(path):return json.loads(subprocess.check_output(['gh','api',R+path]))
+def pages(path,key):
+ out=[]
+ for page in range(1,21):
+  d=api(path+f'&page={page}');items=d[key];out.extend(items)
+  if len(items)<100:return out
+ raise RuntimeError('leaf page cap; never report incomplete checks')
+def observe():
+ p=api('pulls/24005');assert p['head']['sha']==H and p['base']['ref']=='main'
+ checks=pages('commits/'+H+'/check-runs?filter=latest&per_page=100','check_runs')
+ status=api('commits/'+H+'/status?per_page=100');assert status['total_count']<=100,'status pagination needed'
+ assert all(c['head_sha']==H for c in checks)
+ d={'parent':24005,'head':H,'state':p['state'],'merged':p['merged'],'merged_at':p['merged_at'],'merge_commit_sha':p['merge_commit_sha'],'checks':[{'id':c['id'],'name':c['name'],'status':c['status'],'conclusion':c['conclusion'],'check_suite_id':c['check_suite']['id'],'html_url':c['html_url']} for c in checks],'combined_status':status['state'],'statuses':[{'context':s['context'],'state':s['state'],'target_url':s['target_url']} for s in status['statuses']],'scope':'Current-head latest leaf observations only; workflow presence or successful leaves never establish actual merge.'}
+ (O/'current-head-leaf-checks.json').write_text(json.dumps(d,indent=2)+'\n')
+ with (O/'leaf-observations.jsonl').open('a') as f:f.write(json.dumps(d,separators=(',',':'))+'\n')
+ print(json.dumps({'state':d['state'],'merged':d['merged'],'checks':len(checks),'nonpassing':[c for c in d['checks'] if c['status']!='completed' or c['conclusion'] not in ('success','skipped','neutral')],'combined_status':d['combined_status'],'status_count':len(d['statuses'])}),flush=True)
+ return d
+if __name__=='__main__':
+ p=argparse.ArgumentParser();p.add_argument('--watch',action='store_true');p.add_argument('--polls',type=int,default=120);a=p.parse_args();assert 1<=a.polls<=240
+ for n in range(a.polls if a.watch else 1):
+  d=observe()
+  if d['merged'] or d['state']=='closed':break
+  if a.watch and n+1<a.polls:time.sleep(60)

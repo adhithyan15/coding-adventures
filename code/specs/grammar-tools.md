@@ -29,6 +29,9 @@ lattice.grammar ──parse──►  ParserGrammar ──►  GrammarParser
 
 ## File Formats
 
+For a paired example and an authoring checklist, see the
+[grammar authoring guide](../grammars/README.md).
+
 ### `.tokens` files
 
 Each non-blank, non-comment (`#`) line has one of the forms below.
@@ -85,10 +88,10 @@ global `skip:` patterns) are tried.
 
 ### `.grammar` files
 
-Each non-blank, non-comment line defines one EBNF rule:
+A `.grammar` file contains EBNF rules. End each rule with a semicolon.
 
 ```
-rule_name = body
+rule_name = body ;
 ```
 
 **Body operators** (precedence low to high):

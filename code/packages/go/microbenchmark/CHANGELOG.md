@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The BUILD fuzz passes are bounded by executions, not by a clock (#22702):
+  `FuzzAnalyzeSinglePair` 400000x, `FuzzAnalyzePairSetInvariants` 350000x.
+  Under Go 1.26.1 a `-fuzztime` duration that expires can fail the run with
+  `context deadline exceeded` and no failing input. A failing input still
+  fails the build.
 - Windows runs `go test -race` again, as the Unix `BUILD` does. MB09 removed
   `-race` from `BUILD_windows` after a TSan `VirtualAlloc` error 87 that
   appeared while CI's build PATH made Ruby's MSYS2 UCRT64 gcc the cgo

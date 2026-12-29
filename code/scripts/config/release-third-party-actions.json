@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "actions": [
+    {
+      "action": "dtolnay/rust-toolchain",
+      "justification": "Selects the pinned Rust toolchain before building shipped binaries. Follow-up: a first-party rustup script.",
+      "workflows": [
+        "deploy-engram.yml",
+        "deploy-journal.yml",
+        "deploy-ml-learning.yml",
+        "deploy-mosaic-docs.yml",
+        "deploy-task-app.yml",
+        "deploy-visicalc.yml",
+        "release-engram.yml",
+        "release-journal.yml",
+        "release-task-app.yml",
+        "release-twig-vscode.yml",
+        "release-venture.yml",
+        "release-visicalc.yml"
+      ]
+    },
+    {
+      "action": "gradle/actions/setup-gradle",
+      "justification": "Provisions the pinned Gradle for Android and Compose release builds. Follow-up: a checksum-verified download script.",
+      "workflows": [
+        "release-engram.yml",
+        "release-journal.yml",
+        "release-task-app.yml"
+      ]
+    },
+    {
+      "action": "jurplel/install-qt-action",
+      "justification": "Installs Qt for the Qt release payloads. Follow-up: a checksum-verified install from the official Qt mirror.",
+      "workflows": [
+        "release-journal.yml",
+        "release-task-app.yml"
+      ]
+    },
+    {
+      "action": "pyo3/maturin-action",
+      "justification": "Builds native Python wheels and sdists, only in publish.yml's read-only build jobs (no token, no secrets). It builds Linux wheels in a manylinux container, which pip-installed maturin on the runner does not. Follow-up: a digest-pinned manylinux image running a hash-pinned maturin.",
+      "workflows": [
+        "publish.yml"
+      ]
+    },
+    {
+      "action": "ruby/setup-ruby",
+      "justification": "Installs the pinned Ruby: in publish.yml only for the read-only build-ruby job (the publish job uses the runner's own gem), and in a site deploy. Follow-up: a first-party checksum-verified install.",
+      "workflows": [
+        "deploy-ml-learning.yml",
+        "publish.yml"
+      ]
+    },
+    {
+      "action": "subosito/flutter-action",
+      "justification": "Installs the pinned Flutter SDK for release payloads. Follow-up: a checksum-verified SDK download script.",
+      "workflows": [
+        "release-engram.yml",
+        "release-task-app.yml"
+      ]
+    }
+  ]
+}

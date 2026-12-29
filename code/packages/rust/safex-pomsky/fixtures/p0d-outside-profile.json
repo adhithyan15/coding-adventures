@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "profile": "pomsky-unequal-byte-width-outside-profile-controls",
+  "pattern_count": 2,
+  "matching_queries": 0,
+  "patterns": [
+    {
+      "id": "unequal-byte-equal-scalar",
+      "source": "(\"\u00e9\" | \"a\")",
+      "model": {
+        "choice": [
+          {
+            "literal": "\u00e9"
+          },
+          {
+            "literal": "a"
+          }
+        ]
+      },
+      "classification": "upstream compiler and generated regex accepted; outside fixed-byte-width profile; no matching query",
+      "compiled": true
+    },
+    {
+      "id": "unequal-byte-supplementary",
+      "source": "(\"\ud83d\ude42\" | \"ab\")",
+      "model": {
+        "choice": [
+          {
+            "literal": "\ud83d\ude42"
+          },
+          {
+            "literal": "ab"
+          }
+        ]
+      },
+      "classification": "upstream compiler and generated regex accepted; outside fixed-byte-width profile; no matching query",
+      "compiled": true
+    }
+  ]
+}

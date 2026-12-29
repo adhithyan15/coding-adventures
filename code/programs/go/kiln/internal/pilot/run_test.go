@@ -529,3 +529,67 @@ func TestCanonicalEscapes(t *testing.T) {
 		}
 	}
 }
+
+// The range judge's inputs (KILN22 section 4.5): built files as they were
+// before the last step, the raw coverage it wrote, and its own environment.
+func TestBuiltFilesAreCapturedBeforeTheLastStep(t *testing.T) {
+	var got kp.TestRunResult
+	pack := fakePack{
+		change: func(f *kp.Fragment) {
+			a := &f.Actions[1]
+			a.Argv = [][]string{{"run", "compile"}, {"run", "tests"}}
+			a.LastEnv = []kp.Env{{Name: "RAW", Value: "{tmp}/raw"}}
+			a.RangeDir, a.BuiltFiles = "raw", []string{"out/js", "out/absent"}
+		},
+		judge: func(a kp.Action, r kp.TestRunResult, _ kp.Reader, _ kp.Lister, _ *kp.Verdict) {
+			if a.Name == "test" {
+				got = r
+			}
+		},
+	}
+	for name, rewrite := range map[string]bool{"left alone": false, "rewritten by the tests": true} {
+		w := newWorld(actions(), pack)
+		w.runner.act["test"] = func(d *memDir, c Command) (Output, error) {
+			env := strings.Join(c.Env, "\n")
+			if c.Argv[len(c.Argv)-1] == "compile" {
+				if strings.Contains(env, "RAW=") {
+					t.Error("the compile step got the last step's environment")
+				}
+				d.put(root+"out/js", "built")
+				return Output{}, nil
+			}
+			if !strings.Contains(env, "RAW=/tmp/t/raw") {
+				t.Error(env)
+			}
+			d.data["tmp/raw"] = "ranges"
+			if rewrite {
+				d.put(root+"out/js", "other")
+			}
+			return Output{}, nil
+		}
+		r, err := w.run()
+		if err != nil || string(got.Built["out/js"]) != "built" || len(got.Built) != 1 || got.WorkDir == "" ||
+			len(got.Ranges) != 1 || string(got.Ranges[0]) != "ranges" {
+			t.Fatal(name, got, err)
+		}
+		if strings.Contains(codes(r), "built-file-changed") != rewrite {
+			t.Error(name, codes(r))
+		}
+	}
+}
+
+func TestUnreadableRawCoverageReachesTheJudgeAsNone(t *testing.T) {
+	var got kp.TestRunResult
+	w := newWorld(actions(), fakePack{
+		change: func(f *kp.Fragment) { f.Actions[1].RangeDir = "raw" },
+		judge: func(a kp.Action, r kp.TestRunResult, _ kp.Reader, _ kp.Lister, _ *kp.Verdict) {
+			if a.Name == "test" {
+				got = r
+			}
+		},
+	})
+	w.trees.fail["test"] = map[string]error{"readtmpdir": errors.New("too many")}
+	if _, err := w.run(); err != nil || got.Ranges != nil || !strings.Contains(strings.Join(w.report.problems, "\n"), "raw coverage: too many") {
+		t.Fatal(got.Ranges, err, w.report.problems)
+	}
+}

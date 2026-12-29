@@ -314,7 +314,7 @@ func TestGameClockInputsSelectRustConsumerAndGlobalWarrantChecker(t *testing.T) 
 			t.Fatalf("Rust-only input %s selected %v, err %v; want rust/game-clock", input, selected, err)
 		}
 	}
-	if got, err := repositoryInputConsumersForChange([]string{"code/specs/wasm-leb128.warrant"}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/wasm-leb128": true, "rust/warrant-grammar": true, "python/warrant-oracle": true, "rust/warrant-corpus-gen": true}) {
+	if got, err := repositoryInputConsumersForChange([]string{"code/specs/wasm-leb128.warrant"}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/wasm-leb128": true, "rust/warrant-grammar": true, "python/warrant-oracle": true, "rust/warrant-corpus-gen": true, "rust/ca-assurance-report": true}) {
 		t.Fatalf("other Warrant consumers selection got %v, err %v", got, err)
 	}
 	for path, want := range map[string]bool{
@@ -3493,6 +3493,11 @@ func TestHashFunctionsV1GraphExportsExactRepositoryInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The export keys the Rust crate on the document its bindings name (#22593).
+	bindings := filepath.Join(packages[0].Path, "evidence.bindings")
+	if err := os.WriteFile(bindings, []byte("spec code/specs/hash-functions.warrant\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	graph, err := buildKilnLegacyGraph(packages, root)
 	if err != nil {
 		t.Fatal(err)
@@ -3706,6 +3711,8 @@ func mosaicGuardWorld(t *testing.T) (string, []discovery.Package) {
 			"mosaic-package-manifest = { path = \"../mosaic-package-manifest\" }\n",
 		"code/packages/rust/mosaic-package-artifact-builder/Cargo.toml": "[package]\nname = \"mosaic-package-artifact-builder\"\n\n[dependencies]\n" +
 			"mosaic-package-resolver = { path = \"../mosaic-package-resolver\" }\n",
+		"code/packages/rust/mosaic-warrant-gate/Cargo.toml": "[package]\nname = \"mosaic-warrant-gate\"\n\n[dependencies]\n" +
+			"mosaic-package-manifest = { path = \"../mosaic-package-manifest\" }\n",
 		"code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml": "[package]\nname = \"mosaic-pkg-toolkit\"\nversion = \"0.16.0\"\n",
 		"code/programs/mosaic/task-app/mosaic-package.toml":           "[package]\nname = \"task-app\"\n\n[dependencies]\nmosaic-pkg-toolkit = \"0.16.0\"\n",
 	}
@@ -3713,6 +3720,7 @@ func mosaicGuardWorld(t *testing.T) (string, []discovery.Package) {
 		{Name: "rust/mosaic-package-manifest", Path: filepath.Join(root, "code/packages/rust/mosaic-package-manifest"), Language: "rust"},
 		{Name: "rust/mosaic-package-resolver", Path: filepath.Join(root, "code/packages/rust/mosaic-package-resolver"), Language: "rust"},
 		{Name: "rust/mosaic-package-artifact-builder", Path: filepath.Join(root, "code/packages/rust/mosaic-package-artifact-builder"), Language: "rust"},
+		{Name: "rust/mosaic-warrant-gate", Path: filepath.Join(root, "code/packages/rust/mosaic-warrant-gate"), Language: "rust"},
 		{Name: "mosaic/mosaic-pkg-toolkit", Path: filepath.Join(root, "code/packages/mosaic/mosaic-pkg-toolkit"), Language: "mosaic"},
 		{Name: "mosaic/programs/task-app", Path: filepath.Join(root, "code/programs/mosaic/task-app"), Language: "mosaic"},
 	}
@@ -3758,6 +3766,7 @@ func TestRepositoryInputConsumersPlan(t *testing.T) {
 			want: []string{
 				"mosaic/mosaic-pkg-toolkit", "mosaic/programs/task-app",
 				"rust/mosaic-package-manifest", "rust/mosaic-package-resolver",
+				"rust/mosaic-warrant-gate",
 			},
 		},
 		{
@@ -4908,5 +4917,70 @@ func TestWarrantLayoutFixtureSelectsBothFrontEnds(t *testing.T) {
 		if got := isWarrantLayoutFixture(changed); got != shouldMatch {
 			t.Errorf("isWarrantLayoutFixture(%q) = %v, want %v", changed, got, shouldMatch)
 		}
+	}
+}
+
+// TestMosaicPilotContractInputsSelectTheContractGate: a change to a pilot
+// contract or to a piloted component re-runs the gate.
+func TestMosaicPilotContractInputsSelectTheContractGate(t *testing.T) {
+	root := toolchainFixtureRepoRoot(t)
+	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const src = "code/packages/mosaic/mosaic-pkg-toolkit/src/"
+	inputs := []string{
+		"code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml",
+		"code/specs/contracts/mosaic-pilot-button/mosaic-pilot-button.warrant",
+		"code/specs/contracts/mosaic-pilot-new/anything",
+		src + "Button.mil",
+		src + "SegmentedControl.dark.msl",
+		src + "Accordion.high-contrast.msl",
+		src + "Accordion.hostile.json",
+	}
+	for _, path := range inputs {
+		got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+		if err != nil || !got["rust/mosaic-warrant-gate"] {
+			t.Errorf("%s: gate not selected, err %v", path, err)
+		}
+	}
+	for _, path := range []string{
+		src + "ButtonGroup.mil",
+		src + "Card.mil",
+		"code/specs/contracts/mosaic-component-pilots/README.md",
+	} {
+		if isMosaicPilotContractInput(path) {
+			t.Errorf("%s must not be an input", path)
+		}
+	}
+}
+
+// TestCIReconcilesComponentContractsOnFullMainBuilds pins the UI95 7.2 step:
+// the gate's BUILD only samples the typo walk, so losing this step would leave
+// the exhaustive walk and the whole-repository pass never running.
+func TestCIReconcilesComponentContractsOnFullMainBuilds(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(toolchainFixtureRepoRoot(t), ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := strings.ReplaceAll(string(content), "\r\n", "\n")
+	_, step, found := strings.Cut(workflow, "      - name: Reconcile component contracts\n")
+	if !found {
+		t.Fatal("ci.yml has no step `Reconcile component contracts`")
+	}
+	step, _, _ = strings.Cut(step, "\n      - name: ")
+	cargo := "--locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile ."
+	for _, want := range []string{
+		"        if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}\n",
+		"        timeout-minutes: 20\n",
+		"cargo run " + cargo + "\n",
+		"cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored",
+	} {
+		if !strings.Contains(step+"\n", want) {
+			t.Errorf("the step lacks %q", want)
+		}
+	}
+	if strings.Contains(step, "continue-on-error") {
+		t.Error("a failure of the step must fail the job")
 	}
 }

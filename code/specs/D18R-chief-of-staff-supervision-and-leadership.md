@@ -268,7 +268,49 @@ outage failed every host with no signal at all. So:
   broken and the last one alternating) stays in force, with per-host events
   held, until that changes.
 
-**R3 — restarting an agent host re-verifies the package.** `spawn_verified`
+**R2d — an operator can repair a corrupt record, and nothing else can be harmed
+by the repair.** R2a keeps a corrupt record from stopping the daemon and R2c
+reports it, but every ordinary operation on a record has to decode it first:
+`register` (which reads the existing record on conflict), `set_desired_state`,
+`reload` and `deregister` all fail on it, and the strict listing failed
+altogether. So:
+
+- **Seeing it.** `list_hosts` (`agents` on the command line) lists every record.
+  A corrupt one appears as `host_name` (null when its key is unusable),
+  `corrupt: true`, the same bounded and sanitised diagnostic as R2c, and the
+  record's storage `revision`. Never its bytes or an unusable key.
+- **Two explicit repairs.** `deregister_corrupt_host(name, revision)` removes
+  the record (`deregister HOST --corrupt-revision REV`).
+  `replace_corrupt_host(registration, desired_state, revision)` overwrites it
+  (`register ... --replace-corrupt REV`). Each is authorized as its own
+  operation. `register` and `deregister` without a revision are unchanged and
+  still refuse a corrupt record.
+- **Why replace is explicit.** A `register` that silently overwrote whatever it
+  could not decode would discard a record on the strength of this binary's
+  inability to read it, which includes a record written by a newer version
+  before a downgrade. Naming the revision is the operator saying which bytes
+  they looked at and mean to discard.
+- **Fail closed.** The record is read first. If it is missing the repair is
+  `not found`; if its revision differs from the one named, or it decodes, the
+  repair is refused with `conflict` before anything is stopped or written. The
+  delete or write then carries the revision, so a writer that gets in between
+  wins. A valid record can therefore never be removed or replaced by a repair.
+- **No orphaned process.** Both repairs ask the supervisor to stop whatever runs
+  under the name, and while it has not been reaped they fail with `conflict` and
+  leave the record. The operator repeats the command; the repeat is also what
+  reaps the exit or enforces the graceful-stop timeout, because the reconciler
+  never inspects a corrupt host. Desired state is not consulted: it is part of
+  what cannot be read.
+- **What is lost.** A replacement starts from nothing: observation, restart
+  ledger and quarantine are reset.
+- **History.** A repair forgets the host's backoff. Reporting deduplication
+  needs no separate action: the next scheduled tick reports the replaced host as
+  recovered, or drops the deregistered one.
+- **Not covered.** A record whose key is not a valid host name cannot be
+  addressed by either operation and needs repair in the store itself, as does
+  damage that makes the storage backend fail the whole listing.
+
+**R3 — restarting an agent host re-verifies the package.** Every launch
 already checks the signature and re-checks `package.digest()` against
 `registration.package_hash()`. A restart is a spawn and takes the same path. A
 restart that trusted the previous verification would let an attacker who can
@@ -305,13 +347,15 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
 - **Pump.** Each owned instance has its own *host-request pump*, a thread
   started with the instance and ended with it. It alone reads the instance's
   record queue, authenticates each frame, applies the per-host request budget
-  and hands the request to the broker relay or the dispatch worker. Request
+  and hands the request to the broker relay or the dispatch worker. It reads
+  no faster than the host's frame budget allows (see **Frame budget**). Request
   service no longer depends on the reconcile cadence. The pump never takes the
   daemon's control-plane lock and never waits on a dispatcher.
 - **No waiting under the control-plane lock** (issue 22138). The daemon calls
   the supervisor with that lock held, and every API request and tick needs it,
   so neither `start` nor `stop` waits for a host.
-  - `start` spawns the process and returns with the instance `Starting`. The
+  - `start` returns with the instance `Starting`, before any process exists
+    (**Nor for the package**, below). The launch spawns the process. The
     pump does the secure bootstrap: it sends the offer, reads the hello, and
     sends package trust and launch bindings. A host that has not said Ready by
     the bootstrap timeout, measured from the spawn, is ended by the next
@@ -332,27 +376,127 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   - Daemon shutdown drops the supervisor, which kills and reaps every host,
     `Starting` and `Stopping` ones included.
 
-- **Nor for a broker** (issue 22645). `start` starts the agent's broker
-  (P2.6d-2b), spawns the host and returns. The host needs nothing from the
-  broker's Ready, so both processes start at once; what is kept is that the
-  host is *offered* nothing until the broker is verified.
-  - The broker's relay thread sends Bootstrap, waits for Ready and applies
-    the whole Ready check before it relays anything. The host's pump waits for
-    that verdict before it sends the offer, so no package trust, launch binding
-    or request passes to a host whose broker is unverified.
-  - The broker's deadline is its ready timeout, never later than the host's
-    bootstrap deadline.
-  - A broker that misses it, sends anything but a passing Ready, or exits is a
-    launch failure: the next `refresh` kills and reaps host and broker and
-    returns `BrokerLaunch`, classed `start` like any other. Until that refresh
-    a refused broker still runs, as after any other relay fault.
-  - A broker that cannot be started at all (key file, secret directory,
-    confinement, spawn) still fails `start` itself, before a host exists.
-  - `stop` and daemon shutdown end both processes at once during this phase.
+- **Nor for the package** (issue 22681). Verifying a package reads and hashes
+  every file in it, so its cost grows with the package and the storage's
+  speed. The first `start` hands that to a preparation thread and returns. No
+  process exists yet: `inspect` reports the host `Starting` with no process id.
+  The reconciler answers that observation by calling `start` again, on each
+  tick, for as long as the host is wanted and not in quarantine. It charges
+  nothing to the restart window: the first call's claim already paid. The call
+  that finds the verdict **commits** the launch under the lock.
+  - **`inspect` never commits.** Queries, `health_check`, `reload`,
+    `deregister`, and the tick for a host the operator has since stopped, all
+    `inspect` first. None of them can launch anything.
+  - **What the preparation thread does** only reads: the package (signature,
+    digest against the registration, manifest, tier ceiling) and the immutable
+    keyring. It reads no durable state, so an unwanted result is simply
+    dropped.
+  - **What the commit does, under the lock**, in one critical section: resolve
+    the launch and pipeline bindings, check for a live broker, spawn the host,
+    hand the broker's launch to its relay thread, and start the pump.
+    Bindings stay here because the lock is what orders them against `wire` and
+    `unwire`; reading them early would need the same read again to revalidate.
+    The spawn stays here because it must follow those checks with nothing in
+    between. It waits on nothing but, briefly, the process-wide spawn lock.
+  - **Revalidation.** A verdict is used only for the exact registration it was
+    asked for, and only if nobody stopped the host meanwhile; otherwise the
+    package is verified afresh. A host has at most one preparation thread,
+    however often it is stopped and started while its storage is slow. A
+    second `start` while one runs does nothing more, and a different package
+    hash is refused (`ActivePackageMismatch`), as for a running host.
+  - **A package changed after its verification** does not pass: the host
+    verifies it again itself and must report the registered digest before it
+    is Ready (D18S). The bytes that may run are the same as before; only the
+    time between the two checks is longer.
+  - A verification, gate refusal or binding failure is returned by the
+    committing `start`, so it is classed `start` and recorded exactly as
+    before. It now arrives one or more ticks after the claim, and a launch
+    takes at least one tick longer.
+  - **At most four packages are verified at once** by default
+    (`DEFAULT_MAX_CONCURRENT_VERIFICATIONS`,
+    `with_max_concurrent_verifications`). A verification holds its whole
+    package in memory, and at daemon start every wanted host asks at once. A
+    host waiting for a slot is reported as any host being prepared, and slots
+    go to the oldest request. A withdrawn request is removed as soon as it has
+    no thread running.
+  - There is no deadline on the verification itself, and a thread blocked in a
+    read cannot be cancelled. A verification that never returns (a FIFO in
+    place of `PUBKEY_ID` or `SIGNATURE`, a dead mount) leaves its host
+    `Starting`. Stopping the host withdraws the request, but **the name cannot
+    be started again until the daemon restarts**, because its thread is still
+    running. It also keeps its verification slot: as many stuck packages as
+    there are slots stop every later launch. The remedy is to remove the FIFO
+    or repair the mount, then restart the daemon.
+
+- **Nor for a broker** (issues 22645 and 22659). The commit spawns the host and
+  hands the broker's launch (P2.6d-2b) to the broker's relay thread, then
+  returns. The host needs nothing from the broker's Ready, so the two proceed
+  at once; what is kept is that the host is *offered* nothing until the broker
+  is verified.
+  - **What still runs under the lock** is what reads or changes state the lock
+    protects: resolving the binding, refusing a second live broker for the
+    agent *or for any channel it may write*, and the in-memory check that every
+    bound channel has a key declared.
+  - **What runs on the relay thread**, one step after another: abandoning the
+    previous broker's reservations (issue 22681), the secret directory check, opening the key files, hashing the broker binary through
+    its open descriptor, preparing its confinement, executing that
+    descriptor, Bootstrap, and the whole Ready check. The disk work costs time
+    in proportion to the binary's size and the storage's speed, and none of it
+    needs the lock. The hash and the exec are still adjacent steps of one
+    thread, so moving them opens no new window between check and use (D18S).
+  - **Why the abandon may run there.** A reservation may be given back only
+    once no earlier broker can commit it, and never one a newer broker has
+    made. The check under the lock establishes the first, and doubles as a
+    claim for the second: until this relay thread finishes, no other broker is
+    launched for the same agent or for a channel this one may write, so none
+    can reserve there. Channels are compared, not only agents, because a
+    rewire can hand a channel to another agent while the old thread is still
+    about to abandon on it. The claim is kept even after the host's entry is
+    replaced. The abandon happens before the broker exists, so before it can
+    reserve.
+  - The host's pump waits for that verdict before it sends the offer, so no
+    package trust, launch binding or request passes to a host whose broker is
+    unverified.
+  - The broker's deadline is its ready timeout, counted from its start, never
+    later than the host's bootstrap deadline. That host deadline is counted
+    from the host's spawn, so it now also covers verifying the broker: a
+    broker whose storage stalls is bounded by it.
+  - A broker that cannot be started (reservations, secret directory, key file, binary,
+    confinement, spawn), misses its deadline, sends anything but a passing
+    Ready, or exits is a launch failure: the next `refresh` kills and reaps
+    host and broker and returns `BrokerLaunch`, classed `start` like any
+    other. Until that refresh a refused broker still runs, as after any other
+    relay fault. `start` itself still fails for a broker whose channel has no
+    key declared.
+  - `stop` and daemon shutdown end both processes at once during this phase. A
+    broker not started yet is cancelled: nothing waits for its thread, the
+    thread ends whatever it starts before any Bootstrap, and until it finishes
+    the agent gets no other broker (`BrokerBusy`).
 - **Short joins that remain.** Ending a host joins its reader and pump
   (`READER_JOIN_DEADLINE`, 2 s each) and stops its broker's relay (2 s), after
   the processes are killed, so they normally finish in milliseconds. A thread
   still running at its bound is left behind.
+- **Frame budget** (issue 22506). The request budget bounds what a host is
+  *served*, not what it costs to listen to it: heartbeats were not charged, and
+  an over-budget request was still decrypted, refused and encrypted again, as
+  fast as the host could write. So every frame the pump reads, of any kind, is
+  also charged to a second token bucket, before it is decrypted (its kind is
+  not known until then). The default is a burst of 256 frames, refilled at 128
+  a second, on the supervisor's clock: twice the request budget, and far above
+  a legitimate host (idle, about five frames a second). A frame over it is not
+  refused and its host is not ended. The pump holds it and waits, through an
+  injected pacer, until a token is there. The bounded queue fills, the reader
+  blocks, the pipe fills and the host's own write blocks.
+  - The wait is taken in slices no longer than the stop flag's poll, so
+    stopping the pump does not wait for a token. Once the host is gone the
+    pump reads what is left unpaced, so ending a host is not held up.
+  - It cannot deadlock against the supervisor's writes, which are only queued
+    to the writer thread, and no deadline depends on the pump: `refresh` ends
+    a host by killing it.
+  - The handshake's one record (the hello) is not charged.
+  - The budget counts frames, not bytes. A host sending frames of the maximum
+    size is bounded to the frame rate, not to a byte rate.
+  - The supervisor counts each host's paced frames, for the audit record.
 - **Bounds preserved.** Record size, queue capacity, the request budget, one
   outstanding request per host and per-host ordering are unchanged: the pump is
   one thread per host reading one FIFO queue, and the request budget is owned
@@ -367,8 +511,9 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   left reported alive.
 - **Liveness.** The supervisor reports as a host's last heartbeat the latest of
   its last heartbeat and its last authenticated frame (a request is proof of
-  life), and *now* while a request of that host is in flight. A host waiting for
-  its answer is blocked on the supervisor, not hung. The supervisor also stamps
+  life), and *now* while a request of that host is in flight, up to a bound
+  (below). A host waiting for its answer is blocked on the supervisor, not hung.
+  The supervisor also stamps
   its own clock when it answers, and counts that "last answered" time: otherwise
   liveness would fall back to the request's arrival as soon as the answer was
   sent, and a tick before the host's next frame would stop a healthy host after
@@ -377,11 +522,21 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   tick, a liveness stamp may be a little later than the tick's own clock
   reading, so the reconciler tolerates a heartbeat ahead of `now` by up to the
   maximum heartbeat age (more than that is still a `FutureObservation`).
-- **Residual risk.** An in-flight request counts as liveness only for as long
-  as it is unanswered, which the dispatcher's own timeouts bound. A request an
-  external adapter never answers (the manual `pending_data_plane_request`
-  path, tests only) would keep a host alive; production always has a
-  dispatcher.
+- **In-flight bound** (issue 22506). A request counts as *now* only for
+  `max_in_flight` after it arrived, on the supervisor's clock. The
+  dispatcher's own timeouts are not enough: the Ollama timeout applies to each
+  socket step, not to the whole request, so a wedged or trickling dispatch kept
+  its host `Running` for good. Past the bound the reading stays at the arrival
+  plus `max_in_flight` (beside the other readings), so the host ages and goes
+  stale through the ordinary check; there is no separate kill. The default is
+  15 minutes: three times the five minutes an operator may give one Ollama
+  socket step (connect, write and the unstreamed reply), and far above any tool
+  call.
+- **Residual risk.** A dispatch that never returns still occupies its host's
+  dispatch worker after the host is ended, so that host's restart is refused
+  (`DispatchBusy`) until it returns. A tool call does not do this: the
+  dispatch worker waits for it no longer than the tool's deadline (D18S P2.6d-4
+  "Tool deadlines"), though the abandoned handler may keep its tool worker.
 
 ---
 

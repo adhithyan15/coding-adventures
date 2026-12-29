@@ -14,7 +14,9 @@ fn tree(source: &str) -> Vec<String> {
 fn assert_no_img(source: &str) {
     let lines = tree(source);
     assert!(
-        !lines.iter().any(|line| line.trim_start_matches(['|', ' ']) == "<img>"),
+        !lines
+            .iter()
+            .any(|line| line.trim_start_matches(['|', ' ']) == "<img>"),
         "{source:?} produced an <img>:\n{}",
         lines.join("\n")
     );
@@ -30,7 +32,9 @@ fn a_non_letter_after_less_than_solidus_is_text() {
         assert_no_img(&source);
         let lines = tree(&source);
         assert!(
-            lines.iter().any(|line| line.trim_start_matches(['|', ' ']) == "\"</\""),
+            lines
+                .iter()
+                .any(|line| line.trim_start_matches(['|', ' ']) == "\"</\""),
             "{element}: expected the text \"</\":\n{}",
             lines.join("\n")
         );
@@ -60,7 +64,15 @@ fn a_data_state_end_tag_keeps_its_quoted_attributes_together() {
 #[test]
 fn text_before_a_script_end_tag_with_attributes_stays_before_it() {
     let lines = tree("<script>alpha</script x=1>tail");
-    let script = lines.iter().position(|line| line.ends_with("<script>")).unwrap();
-    assert_eq!(lines[script + 1].trim_start_matches(['|', ' ']), "\"alpha\"");
-    assert!(lines.iter().any(|line| line.trim_start_matches(['|', ' ']) == "\"tail\""));
+    let script = lines
+        .iter()
+        .position(|line| line.ends_with("<script>"))
+        .unwrap();
+    assert_eq!(
+        lines[script + 1].trim_start_matches(['|', ' ']),
+        "\"alpha\""
+    );
+    assert!(lines
+        .iter()
+        .any(|line| line.trim_start_matches(['|', ' ']) == "\"tail\""));
 }

@@ -51,6 +51,9 @@ type ActionReport struct {
 	Coverage []kp.Coverage `json:"coverage"`
 	// Inputs are the SHA-256 of the staged bytes, which is what ran.
 	Inputs map[string]string `json:"inputs"`
+	// Outputs are the SHA-256 of the files a compile action (one with no
+	// tests) made, by repository path, for comparing with the older build.
+	Outputs map[string]string `json:"outputs,omitempty"`
 }
 
 // Report is kiln-pilot-report/1.  Passed is true only if every action passed.
@@ -93,10 +96,15 @@ func Run(ctx context.Context, c Config) (Report, error) {
 		return Report{}, err
 	}
 	report.Tools, report.ToolRoots = t.versions, t.roots
+	retired, err := retiredTests(c, p.tracked)
+	if err != nil {
+		return Report{}, err
+	}
 	done := map[string]stagedRun{}
 	status := map[string]string{}
 	for _, name := range p.order {
 		a := p.actions[name]
+		a.RetiredTests = retired
 		ar := ActionReport{Name: name, Rule: a.Rule, Status: NotRun}
 		ready := true
 		for _, u := range a.Uses {
@@ -113,6 +121,12 @@ func Run(ctx context.Context, c Config) (Report, error) {
 			done[name] = run
 			ar.Inputs = run.inputs
 			ar.Failures, ar.Tests, ar.Coverage = run.verdict.Failures, run.verdict.Tests, run.verdict.Coverage
+			if a.Kind == kp.Exec && len(a.Tests) == 0 {
+				ar.Outputs = map[string]string{}
+				for _, o := range run.outputs {
+					ar.Outputs[o] = run.after[o].Sum
+				}
+			}
 			ar.Status = Failed
 			if run.verdict.Passed && len(run.verdict.Failures) == 0 {
 				ar.Status = Passed
@@ -134,7 +148,8 @@ func Run(ctx context.Context, c Config) (Report, error) {
 func tell(r HostReport, a ActionReport, steps []Output) {
 	_ = r.Info("action " + a.Name + ": " + a.Status + " (" + strconv.Itoa(len(a.Tests)) + " tests)")
 	for _, c := range a.Coverage {
-		_ = r.Info("  coverage " + c.File + ": line " + percent(c.Line) + " branch " + percent(c.Branch))
+		_ = r.Info("  coverage " + c.File + ": line " + percent(c.Line) + " branch " + percent(c.Branch) +
+			" range " + percent(c.Range))
 	}
 	if a.Status == Passed {
 		return

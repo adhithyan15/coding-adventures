@@ -83,6 +83,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -183,7 +184,11 @@ func buildKilnLegacyGraph(packages []discovery.Package, repoRoot string) (*kilnL
 		}
 	}
 
-	inputsByPackage := repositoryInputsByPackage()
+	consumers, err := bindWarrantEvidenceRows(repositoryInputConsumers, checkoutReader(repoRoot))
+	if err != nil {
+		return nil, errors.Join(errors.New("repository input consumers"), err)
+	}
+	inputsByPackage := repositoryInputsByPackageFrom(consumers)
 	out := &kilnLegacyGraph{Schema: kilnGraphSchema, Packages: make([]kilnLegacyPackage, 0, len(packages))}
 	for _, pkg := range packages {
 		rel, err := filepath.Rel(repoRoot, pkg.Path)
@@ -362,7 +367,8 @@ func emitKilnLegacyGraph(packages []discovery.Package, repoRoot, outputPath stri
 	graph, err := buildKilnLegacyGraph(packages, repoRoot)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error building Kiln legacy graph: %v\n", logtext.Inert(err.Error()))
-		return 1
+		_, exitCode := formatResolverError(err)
+		return exitCode
 	}
 	data, err := marshalKilnLegacyGraph(graph)
 	if err != nil {
