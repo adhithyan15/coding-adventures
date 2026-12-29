@@ -25,7 +25,9 @@ use board_vm_fake_peripherals::{AttachError, FaultPlan, Input, Level};
 use board_vm_pico::PicoBoard;
 use board_vm_protocol::{CapabilityDescriptor, Frame, RunRequest};
 use board_vm_runtime::BoardHal;
-use board_vm_uno_r4::{uno_r4_device_descriptor_for_capabilities, UnoR4Board, UNO_R4_WIFI};
+use board_vm_uno_r4::{
+    uno_r4_device_descriptor_for_capabilities, wifi_firmware, UnoR4Board, UNO_R4_WIFI,
+};
 
 use crate::backend::{Backend, Event};
 use crate::{Bus, BusConfig, SharedClock};
@@ -147,8 +149,15 @@ impl DeviceByteStream for Link {
     }
 }
 
-/// The buffers every port's server uses.
-type Endpoint = DeviceStreamEndpoint<Link, 1024, 512, 256>;
+/// The buffers of the Uno R4 WiFi firmware's server, so that a change there
+/// changes this board. The other ports have no server to mirror and get the
+/// same.
+type Endpoint = DeviceStreamEndpoint<
+    Link,
+    { wifi_firmware::SERVER_WIRE_BYTES },
+    { wifi_firmware::SERVER_RAW_BYTES },
+    { wifi_firmware::SERVER_PAYLOAD_BYTES },
+>;
 
 struct BudgetCap {
     max_budget: u32,

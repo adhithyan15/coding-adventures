@@ -1,10 +1,11 @@
 use board_vm_device::{BoardVmDevice, DeviceStreamEndpoint, DeviceStreamError, DeviceStreamPoll};
 use board_vm_runtime::BoardHal;
+use board_vm_uno_r4::wifi_firmware;
 use board_vm_usb_cdc::{BlockingUsbCdc, UsbCdcByteStream};
 
-pub const SERIAL_USB_WIRE_BYTES: usize = 1024;
-pub const SERIAL_USB_RAW_BYTES: usize = 512;
-pub const SERIAL_USB_PAYLOAD_BYTES: usize = 256;
+pub const SERIAL_USB_WIRE_BYTES: usize = wifi_firmware::SERVER_WIRE_BYTES;
+pub const SERIAL_USB_RAW_BYTES: usize = wifi_firmware::SERVER_RAW_BYTES;
+pub const SERIAL_USB_PAYLOAD_BYTES: usize = wifi_firmware::SERVER_PAYLOAD_BYTES;
 
 pub type SerialUsbEndpoint<C> = DeviceStreamEndpoint<
     UsbCdcByteStream<C>,

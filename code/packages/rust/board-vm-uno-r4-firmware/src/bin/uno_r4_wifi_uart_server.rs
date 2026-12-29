@@ -6,7 +6,7 @@ mod firmware {
     use board_vm_device::DeviceStreamEndpoint;
     use board_vm_runtime::Level;
     use board_vm_uart::UartByteStream;
-    use board_vm_uno_r4::UnoR4Board;
+    use board_vm_uno_r4::{wifi_firmware, UnoR4Board};
     use board_vm_uno_r4_firmware::uno_r4_wifi_backend::UnoR4WifiLedBackend;
     use board_vm_uno_r4_uart::UnoR4WifiSerialUart;
     use panic_halt as _;
@@ -28,7 +28,12 @@ mod firmware {
         // board's built-in USB port is Arduino SerialUSB and needs a separate
         // USB CDC transport backend.
         let stream = UartByteStream::new(uart);
-        let mut endpoint = DeviceStreamEndpoint::<_, 1024, 512, 256>::new(stream);
+        let mut endpoint = DeviceStreamEndpoint::<
+            _,
+            { wifi_firmware::SERVER_WIRE_BYTES },
+            { wifi_firmware::SERVER_RAW_BYTES },
+            { wifi_firmware::SERVER_PAYLOAD_BYTES },
+        >::new(stream);
 
         loop {
             if endpoint.serve_one(&mut device).is_err() {

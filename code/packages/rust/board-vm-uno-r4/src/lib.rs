@@ -1009,6 +1009,13 @@ pub mod wifi_firmware {
 
     use super::{UNO_R4_HEADER_I2C_BUS, UNO_R4_ONBOARD_LED_PIN, UNO_R4_QWIIC_I2C_BUS};
 
+    /// The buffers of the firmware's servers: a wire frame, the decoded frame
+    /// and the reply payload. The reply's size is what caps an upload chunk.
+    /// The virtual board takes its sizes from here.
+    pub const SERVER_WIRE_BYTES: usize = 1024;
+    pub const SERVER_RAW_BYTES: usize = 512;
+    pub const SERVER_PAYLOAD_BYTES: usize = 256;
+
     /// Today only D13, the LED, can be opened as GPIO, and only as an output.
     pub fn gpio_configure(pin: u8, mode: GpioMode) -> Result<(), HalError> {
         if pin == UNO_R4_ONBOARD_LED_PIN && mode == GpioMode::Output {

@@ -38,7 +38,7 @@ sources, set fault plans, and look at what a pin is doing.
 
 | Behaviour | Where it comes from |
 | --- | --- |
-| a module over 248 bytes is refused | the 256-byte reply buffer |
+| a module over 248 bytes is refused | the reply buffer, `wifi_firmware::SERVER_PAYLOAD_BYTES` |
 | `uno-r4-wifi` does GPIO on D13 only, reads it as low, and refuses the Qwiic bus | `board_vm_uno_r4::wifi_firmware`, which the firmware calls |
 | `uno-r4-wifi` answers `CAPS_QUERY` with a board fault | its capability list does not fit the reply buffer |
 | a failed I2C call is `invalid program` (`unsupported_mode`) | the firmware's `Wire` mapping |

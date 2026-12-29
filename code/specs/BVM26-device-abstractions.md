@@ -1486,8 +1486,14 @@ by BVM22's table and not by today's accident.
   bus 0 or another profile on `uno-r4-wifi`**.
 - The Uno R4 WiFi's `CAPS_QUERY` report does not fit the firmware's 256-byte
   payload buffer, so it is answered with a board fault, here as there.
-- The ESP32 and Pico ports have no hardware backend in this repository, so
-  their profiles are held only to the HAL adapters' pin tables.
+- **The `esp32`, `pico` and `pico-w` profiles are bounded by the HAL pin
+  tables only**, because no real ESP32 or Pico backend exists to mirror
+  (#24249).
+- The server's buffer sizes are `board_vm_uno_r4::wifi_firmware::SERVER_*`,
+  which the firmware and the virtual board both use.
+- **F2d:** Elixir's `Sim.new` defaults to `esp32` until BVM22 3.4 (which
+  removes `CAPS_QUERY`, #24245) and 3.6 land, then switches to
+  `uno-r4-wifi`.
 - A peripheral with no fake (DAC, SPI, UART, LED matrix, storage) is not
   offered.
 - A stuck bus or pin hangs the board until it is restarted: no reply, no
