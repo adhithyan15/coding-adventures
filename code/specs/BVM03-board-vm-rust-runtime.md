@@ -98,6 +98,16 @@ local_bytes: [ByteBuffer; MAX_LOCALS]
 The frame and program buffers belong to the device layer (`board-vm-device`),
 not to the runtime.
 
+**Amended for [BVM27](BVM27-live-control.md).** The device's program buffer
+becomes the **program arena**: one byte array per port, sized in that port's
+`PORT_LIMITS`, that holds the loaded program, a staging upload beside it
+while one is in progress, and later several programs (BVM27 1.4). The device
+also holds the staging state (program id, declared length and CRC, bytes
+received, the last accepted chunk), the slot table, and the **last-run
+record** that `RUN_STATUS` reports (BVM27 2.3). None of it is the runtime's.
+Today's device has one `program: [u8; MAX_PROGRAM_BYTES]` and no staging
+state; W3 and W5 replace it.
+
 The order is fixed because it is part of the interpreter's speed: the fields
 the dispatch loop touches on every instruction come first and the 36-byte
 side-table entries last. Left to the compiler, `stack_len` was placed after
@@ -491,6 +501,14 @@ When a program ends:
 - Stored programs keep handles until they halt, fault, or are stopped.
 - `RESET_VM` closes all handles.
 
+A **live device does not load** a module flagged
+`FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES` ([BVM27](BVM27-live-control.md)
+1.9). Such a module needs an entry depth of 1; a commit releases everything
+and empties the stack, so on a live device it could only be refused at every
+`RUN`. The board refuses it at `PROGRAM_END` with `InvalidProgram`, and the
+host's admission refuses it before upload. The flag stays meaningful to a
+`Runtime` used directly.
+
 `RESET_VM` is fallible. It clears interpreter execution state and attempts to
 close every runtime-owned GPIO, TCP, and UDP resource. A successful HAL close
 releases that resource and invalidates its portable handle. If a close returns
@@ -522,40 +540,66 @@ advertise the same effective capacity.
 
 ## Main Loop
 
-The firmware main loop is transport-driven:
+The firmware main loop is transport-driven, and it is the same loop on every
+port ([BVM27](BVM27-live-control.md) 2.1):
 
 ```
-loop:
-  poll transport for complete frame
-  if frame available:
-    decode protocol frame and validate CRC
-    admit only a nonzero-ID host request before dispatch
-    dispatch message
-    send response
+firmware loop:
+  loop:
+    endpoint.poll(&mut device)        # the only entry point
+    port housekeeping (LED matrix refresh, watchdog service)
 
-  if background program is running:
-    run a small instruction slice
-    process yielded sleeps/events
+endpoint.poll:
+  1. read the bytes that are ready, stopping at the first frame delimiter
+     and after at most wire_bytes bytes; if a frame is complete:
+       decode it and validate its CRC
+       admit only a nonzero-ID host request before dispatch
+       dispatch it and write its response
+  2. if a run exists, run one slice;
+     if the run ended and a RUN request is waiting for it, write its report
 ```
 
-Boards without background execution can run only foreground programs and return
-`UnsupportedCapability` or `BoardBusy` for background requests. The board
-request admission check rejects zero request IDs, response-direction flags, and
-known board-to-host message tags before command dispatch, with no response frame
-and no protocol or VM state changes.
+**Step 2 happens in every poll, whatever step 1 returned**: no byte, a
+frame, a malformed frame, a read error or a failed write. `poll` returns
+what happened for the firmware to count or show; it never returns before the
+slice. A foreground `RUN` creates the run and returns to the loop, so the
+board reads its transport between slices of a foreground run exactly as it
+does for a background one, and `STOP` is served in both.
 
-The generic `DeviceStreamEndpoint` owns a fixed-capacity wire buffer and retains
-an incomplete zero-terminated COBS frame between calls. `serve_available()`
-reads only through the transport's `try_read_byte()` method. A transport adapter
-must implement that method as a genuinely nonblocking poll to provide the
-nonblocking guarantee; the trait's compatibility default delegates to
-`read_byte()` and may block. The adapter's `write_all()` and `flush()` must also
-have bounded behavior for the full call to return promptly. With such an
-adapter, `serve_available()` returns `Idle` when no byte is ready or when the
-available bytes end before a frame delimiter, preserving partial bytes for the
-next poll. It dispatches at most one complete frame per call, so a continuously
-ready transport cannot starve the firmware loop. `serve_one()` remains blocking
-and can resume a frame started by `serve_available()`.
+A board whose `PORT_LIMITS.background_runs` is false does not advertise the
+`background_runs` feature (BVM22 bit 21) and answers a `RUN` with the
+`background_run` flag with `UnsupportedCapability`. While a foreground run
+is in flight every request except the control requests is answered `Busy`
+(BVM01). The board request admission check rejects zero request IDs,
+response-direction flags, and known board-to-host message tags before
+command dispatch, with no response frame and no protocol or VM state
+changes.
+
+The generic `DeviceStreamEndpoint` owns a fixed-capacity wire buffer and
+retains an incomplete zero-terminated COBS frame between calls. It reads
+only through the transport's `try_read_byte()`, which does not wait; there
+is no blocking read. `poll` returns with nothing dispatched when no byte is
+ready or when the available bytes end before a frame delimiter, preserving
+partial bytes for the next poll. It dispatches at most one complete frame
+per call, so a continuously ready transport cannot starve the run or the
+firmware loop.
+
+`serve_one`, `serve_available`, `poll_background`, the transport's
+`read_byte` and the blocking default body of `try_read_byte` are **removed**
+(they exist in `board-vm-device` at the time of this amendment; BVM27's W5
+deletes them). A firmware loop cannot serve without also driving runs, and
+cannot block in a read.
+
+The transport contract covers both directions (BVM27 2.3, checked on
+hardware by BVM14):
+
+| | Rule |
+| --- | --- |
+| Read | `try_read_byte` does not wait. An error is "no byte" for this poll |
+| Write | `write_all` and `flush` return within the port's `write_deadline_ms`, written or not. Past the deadline the rest of the response is dropped and counted, and the loop goes on. If part of the frame was written, the endpoint writes one `0x00` delimiter before its next response |
+| Disconnect | Reads and writes fail at once; runs continue |
+| Flood | Bytes without end are read a bounded number per poll; runs continue; memory is fixed |
+| Unread bytes | The transport holds `rx_buffer_bytes` and then does what the port's `rx_overflow` says |
 
 The receive buffer is bounded by its compile-time capacity, including the
 terminating zero. A frame that cannot fit returns `IncomingWireFrameTooLarge`
@@ -619,6 +663,18 @@ capability costs one comparison, never the bound.
 A call that fails ends the slice with its error, as before; it is not a
 check point.
 
+**The wall quantum ([BVM27](BVM27-live-control.md) 2.2).** A slice is given
+two limits by its caller: an instruction limit and a wall-time limit. Check
+point 3 also ends a slice whose wall limit has passed: after a waiting call
+returns, the slice ends if the instructions it has executed are at least
+its instruction limit, **or** `now_ms - slice_start >= wall_ms`. That is one
+clock read, one subtraction and one comparison per waiting call; check
+point 2 is unchanged and a pin loop pays nothing per lap.
+
+Slice entry does two things, in this order: it first **continues an owed
+sleep** (below, "The wall-time bound"), ending the slice at once if the
+sleep is still not complete; then it tests a zero instruction limit.
+
 The test is the sign of the offset, not the target. Offset `-1` targets the
 jump's own operand byte, which is ahead of where the jump started, but it is
 treated as backward like every other negative offset: one comparison against
@@ -670,6 +726,38 @@ call in all.
 So the time a budget-1 slice takes is at most the time of `L` instructions
 of pure dispatch plus the longest single capability call. What one call can
 take is the second half of the bound, and it has two parts.
+
+**Amended for [BVM27](BVM27-live-control.md) 2.2: a sleep yields.** The
+65.535 s term below is what one capability call may sleep **in total**; it
+is no longer what one slice may take. `time.sleep_ms(d)` with
+`d <= poll_interval_ms` is one HAL sleep. A longer sleep is an **owed
+sleep**, kept in the run cursor (the clock when the call began, `d`, the
+call's offset): each slice sleeps at most one `poll_interval_ms` of it and
+ends, and the next slice continues it, until the board's clock says `d` has
+passed. So for a slice that ends in `time.sleep_ms`, the sleeping part of
+the bound becomes `poll_interval_ms`. BVM27 2.5 states the stop bound for
+each port, with `W` the longest waiting call of that port; this document's
+table below remains the audit of what one capability call may do.
+
+BVM27 makes `time.sleep_ms` yield and nothing else. The backoff sleeps
+inside the two DNS retry calls are **not** split: such a call can still
+hold a slice for up to 65.535 s plus its reads, and that time is part of
+`W` for a port that advertises those calls. A port cannot be qualified for
+a `stop_latency_ms` smaller than its `W`, so a port that offers the DNS
+retry calls must either state that latency or have the backoff made to
+yield first. This is an open item against BVM27, not a settled design.
+
+Because an owed sleep completes only when the clock says so, a clock that
+does not move would hold a run for ever. A run therefore faults with
+`ClockStuck` (reported as `BoardFault`, "board clock is not advancing", and
+released as any fault) when, while the clock reading does not change, it
+either requests more than `2 * poll_interval_ms` of sleep from the HAL, in
+sleeps of any length, or executes more than the port's
+`STUCK_CLOCK_INSTRUCTIONS` instructions. The second test needs no sleep: no
+program executes more than the port's `peak_instructions_per_second`, so
+that many instructions without a tick mean the clock has stopped. The
+cursor words, the wrapping instruction counter the test reads and
+`read_clock()`, the one path to the clock, are specified in BVM27 2.2.
 
 **What the runtime bounds: sleeping.** No capability call sleeps for more
 than 65.535 seconds in total (`MAX_CALL_SLEEP_MS`). `time.sleep_ms` takes a
@@ -736,9 +824,14 @@ Consequences a caller can rely on:
 - **`BudgetExceeded` means the budget was reached.** It is never reported
   with fewer than `b` executed instructions, and it is the same status and
   the same protocol mapping as before.
-- **Determinism.** Where a slice stops depends only on the code, the budget,
-  the starting cursor and what the board returns. Two runs of the same program
-  on the same inputs stop at the same instruction.
+- **Determinism.** Where a slice stops depends only on the code, the two
+  limits, the starting cursor and what the board returns, its clock
+  included. Stated for the **run**, which is what a host observes: two runs
+  of the same program with the same budgets on the same inputs execute the
+  same instructions and end the same way, however the run was cut into
+  slices, and their HAL traces are equal **modulo sleep splitting** (one
+  `sleep_ms(d)` and the quanta that add up to it are the same event). This
+  is BVM27's property L5.
 - **Straight-line code that only computes is not interrupted.** A program,
   or the rest of one, with no backward jump left to take and no waiting call
   left to make runs to its end even if that is more than `b` instructions,
@@ -749,30 +842,22 @@ Consequences a caller can rely on:
   run `b` instructions has granted up to `b - 1 + L`. An admission policy
   that needs a hard ceiling `c` must grant `b = c - L + 1` (and refuse when
   that is not positive), or state its limit as rounded.
-- **Background slices.** `run_module_slice` and `run_admitted_module_slice`
-  yield within `b - 1 + L` instructions of their slice budget `b`, and after
-  at most one waiting call once `b` is reached. `L` is at most the board's
-  program capacity.
-- **A budget of 1 is at most one lap.** With `b = 1` the first check point a
-  slice reaches after executing anything ends it, so the slice runs from its
-  cursor to the first backward jump the program takes or the first waiting
-  call that returns, whichever comes first. A loop that makes no waiting
-  call runs one lap per slice; a loop that sleeps twice per lap, like blink,
-  takes three slices per lap: up to each sleep, and then the jump that
-  closes the lap by itself (blink's slices are 8 instructions, then 5, 1,
-  5, 5, 1, and so on). A program that does neither runs to its end.
-  Such a slice executes at most `L` instructions and waits at most once. This
-  is the smallest slice there is, and it is what a device gives background
-  work:
-  `board-vm-device`'s `DEFAULT_BACKGROUND_INSTRUCTION_SLICE` is 1, and
-  `poll_background` clamps any larger request to it. The reason is latency.
-  A budget `b > 1` runs two laps of any loop that is `b - 1` instructions
-  long, and the laps' sleeps with them; the earlier default of 13 ran two
-  laps of the 11-instruction blink loop, about a second, between two looks
-  at the transport. A budget-1 slice is the least a slice can do, so it is
-  the most often a device can return to its host. The cost is throughput for programs
-  with very short laps, which do little work per poll; a board that wants
-  to trade the other way raises the constant.
+- **Slices ([BVM27](BVM27-live-control.md) 2.2).** Every run, foreground or
+  background, is executed in slices. The device gives each slice
+  `min(slice_instructions, instructions left in the run's budget)` and
+  `min(poll_interval_ms, time left in the run's budget)`; a slice yields
+  within `b - 1 + L` instructions of its instruction limit `b`, and after
+  at most one waiting call or one sleep quantum once a limit is reached.
+  `slice_instructions` and `poll_interval_ms` are per port, in
+  `PORT_LIMITS`: the first is the smallest power of two that keeps the cost
+  of leaving and entering the interpreter at or under 5% of a slice of an
+  arithmetic loop, as measured on each board (2,048 on the ESP32, 1,024 on
+  the Pico and the Uno R4; BVM27 2.5). This replaces the device's
+  budget-1 background slice (`DEFAULT_BACKGROUND_INSTRUCTION_SLICE = 1` and
+  the clamp in `poll_background`, both removed by W5): with sleeps yielding
+  and the wall quantum at check point 3, a larger instruction limit no
+  longer runs a second lap's sleep between two looks at the transport, so
+  latency no longer has to be bought with a one-lap slice.
 
 ### The count stays exact
 
@@ -789,7 +874,10 @@ index needs memory in proportion to the program, which a board with no heap
 and a 1 KB stack does not have.
 
 Each slice starts with an independent budget; it is never derived from the
-cumulative cursor total. This keeps a caller-seeded or long-lived cursor from
+cumulative cursor total. That holds for the runtime. The **device** chooses
+each slice's limit from what is left of the run's budget (BVM27 2.2), which
+it tracks itself, so the run as a whole is limited while every slice's
+bound above still holds. This keeps a caller-seeded or long-lived cursor from
 changing the amount of work allowed in the current slice. The cumulative
 count saturates at `u32::MAX` rather than wrapping or panicking; saturation
 does not replenish or reduce the current slice's budget, and the bound above
@@ -910,6 +998,18 @@ If a target has a native backend:
    lowered program entrypoint, but may omit the interpreter loop and bytecode
    decoder.
 
+**How an ejected image is stopped** is [BVM27](BVM27-live-control.md)
+section 3. In short: stop is defined once (between two slices the stop
+source said stop; the run is discarded there and everything is released),
+and what differs between deployments is the stop source. The embedded
+firmware runs the same slice engine through `EmbeddedRunner`, which takes
+its `StopSource` as a parameter with no default; an image that cannot be
+stopped passes the named type `NeverStops` and its eject report says so.
+After a stop it releases through `release_all` and, if that fails, calls
+the port's `fault_stop` hook. Native C emits stop points only with the
+ejector option `stop_points`; a stopped native function has released
+nothing, so the firmware around it must call `fault_stop`.
+
 AOT eject must preserve bytecode semantics. If a target lacks AOT support, or
 if validation cannot prove the selected module is supported by that backend,
 the host must use stored bytecode or embedded-bytecode firmware instead.
@@ -948,6 +1048,24 @@ where
 The exact const-generic syntax may change during implementation if stable Rust
 or embedded targets make another shape cleaner.
 
+**Amended for [BVM27](BVM27-live-control.md).** The slice entry points
+(`run_module_slice` and `run_admitted_module_slice` in today's
+`board-vm-runtime`) take the two slice limits, instructions and wall
+milliseconds, instead of one instruction budget. `RunCursor`, which today is
+`ip`, `instructions_executed` and `return_value`, also carries the owed
+sleep and the three stuck-clock words. The runtime gains one wrapping `u32`
+instruction counter beside the saturating count of the report, and the HAL
+gains the required method `executed(counter: u32)`, which a firmware HAL
+implements with an explicit empty body and a counted fake clock uses to
+advance (BVM27 1.8, 2.2). Two types are added for images with no protocol
+endpoint:
+
+```rust
+pub trait StopSource { fn stop_requested(&mut self) -> bool; }
+
+EmbeddedRunner::new(runtime, module, stop_source, limits)
+```
+
 ## Test Strategy
 
 - Unit test VM execution with fake GPIO and fake clock.
@@ -957,6 +1075,14 @@ or embedded targets make another shape cleaner.
 - Protocol integration test with in-memory transport.
 - Recovery test: bad stored program can be bypassed during host grace period.
 - Board smoke test: blink onboard LED.
+- The properties of [BVM27](BVM27-live-control.md) 4.2 that are about the
+  run engine: L5 (slicing independence), L6 (stop is bounded by the
+  formula), L7 (a sleep lasts what was asked on a clock that advances), L8
+  (a background run's trace equals the foreground trace), L10 (budgets),
+  L13 to L15 (entry depth, and release at a commit and nowhere else in an
+  upload), L16 and L17 (`RUN` runs once; the last-run record), L18 (no poll
+  blocks), and L23 and L24 (a stopped clock is found without a sleep, and
+  nothing about time depends on the saturating count).
 
 ## Deterministic Runtime Validation Scope
 
