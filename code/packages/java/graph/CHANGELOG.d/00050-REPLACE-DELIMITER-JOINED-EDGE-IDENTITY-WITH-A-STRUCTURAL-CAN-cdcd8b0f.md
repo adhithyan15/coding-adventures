@@ -1,0 +1,1 @@
+- Replace delimiter-joined edge identity with a structural canonical pair so Java graph edges with NUL-containing labels keep separate properties, weights, removals, and enumeration
