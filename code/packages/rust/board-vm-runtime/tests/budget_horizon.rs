@@ -1,10 +1,16 @@
 //! # The instruction budget, checked only where a program can go backwards
 //!
 //! The runtime does not compare its budget before every instruction. It
-//! counts every instruction (one add) and checks the budget at two kinds of
-//! *check point*: slice entry, and immediately after a taken jump with a
-//! negative offset (BVM03, "Instruction Budget"). That is cheaper, and it is
-//! only acceptable if three promises still hold. This file tests them.
+//! counts every instruction (one add) and checks the budget at three kinds
+//! of *check point*: slice entry, immediately after a taken jump with a
+//! negative offset, and when a capability call that may have waited returns
+//! (BVM03, "Instruction Budget"). That is cheaper, and it is only acceptable
+//! if three promises still hold. This file tests them.
+//!
+//! The third check point is not needed for any of the three: it only ever
+//! stops a slice sooner. It bounds time, not instructions (a slice makes at
+//! most one waiting call once its budget is reached), and the oracles here
+//! include it because they predict exactly where a slice stops.
 //!
 //! 1. **The bound.** With `L` the code length in bytes and `b` the slice
 //!    budget, a slice executes `0` instructions when `b = 0` and at most
@@ -21,7 +27,7 @@
 //! | Test | Programs | Oracle |
 //! |------|----------|--------|
 //! | `the_runtime_stops_where_a_reference_interpreter_stops` | seeded random, with loops, branches and errors | [`Reference`], a plain interpreter that counts one per instruction |
-//! | `counted_loops_stop_at_the_first_lap_end_that_reaches_the_budget` | loops that end by themselves | arithmetic on the loop's layout |
+//! | `counted_loops_stop_at_the_first_check_point_that_reaches_the_budget` | loops that end by themselves | arithmetic on the loop's layout |
 //! | `a_program_that_loops_for_ever_always_ends_in_budget_exceeded` | loops that never end | arithmetic on the loop's layout |
 //! | `random_bytes_never_panic_and_never_pass_the_bound` | uniformly random bytes | the bound itself |
 //! | `the_bound_is_reached_exactly` | two hand-made worst cases | the bound itself |
@@ -35,31 +41,40 @@
 //! removed (`jump` in `src/lib.rs` made to return `Ok(false)`), which leaves
 //! only the check at slice entry:
 //!
-//! * `counted_loops_...` fails at its first case, on the bound: a 4-lap loop
-//!   of 24 bytes resumed with a budget of 1 runs to its end, "budget 1, code
-//!   length 24, executed 47: past the bound".
-//! * `a_program_that_loops_for_ever_...` fails at its first case, on the
-//!   board's watchdog: [`CountingHal`] panics once a run has made more calls
-//!   than any correct run could (each lap of those programs makes one call),
-//!   "watchdog: 3 board calls, more than any budgeted run can make".
-//!
-//! * `the_bound_is_reached_exactly`, `the_runtime_stops_where_...` and
-//!   `random_bytes_...` contain loops that make no board call, which the
-//!   board's watchdog cannot see: on the broken runtime they spin. They run
-//!   under [`must_finish`], a second watchdog that fails the test when its
-//!   body is still running after [`PATIENCE`], "watchdog: still running
-//!   after 120s". (Before that watchdog existed, `the_bound_is_reached_exactly`
-//!   hung the whole test run.)
-//!
-//! * `a_budget_stop_inside_a_loop_...` fails on the board's watchdog and
-//!   `the_largest_budget_...` on its expected stop.
+//! * `counted_loops_...` and `a_program_that_loops_for_ever_...` fail at
+//!   their first case, on the expected stop: the slice runs past the lap
+//!   end where it should have stopped and on to the next sleep (the loops'
+//!   laps sleep, and the sleep's check point is still there), "left:
+//!   (Budget, 9), right: (Budget, 7)".
+//! * `the_runtime_stops_where_...` fails at its first case, on the bound:
+//!   "budget 16, code length 24, executed 41: past the bound".
+//! * `a_budget_stop_inside_a_loop_...` fails on the board's watchdog:
+//!   [`CountingHal`] panics once a run has made more calls than any correct
+//!   run could, "watchdog: 101 board calls, more than any budgeted run can
+//!   make". Its loop only writes a pin, which is not a check point.
+//! * `the_largest_budget_...` fails on its expected stop.
+//! * `the_bound_is_reached_exactly` and `random_bytes_...` contain loops
+//!   that make no board call, which the board's watchdog cannot see: on the
+//!   broken runtime they spin. They run under [`must_finish`], a second
+//!   watchdog that fails the test when its body is still running after
+//!   [`PATIENCE`], "watchdog: still running after 120s". (Before that
+//!   watchdog existed, `the_bound_is_reached_exactly` hung the whole test
+//!   run.)
 //!
 //! So all seven tests fail on the broken runtime and none hangs. A test that
 //! hangs reports nothing, which is why every test here whose programs can
 //! loop has one of the two watchdogs.
+//!
+//! A second control removes the other check point instead (the one after a
+//! waiting call, `call_is_check_point` made to return `false`). The three
+//! tests whose programs sleep fail on their expected stop
+//! (`counted_loops_...`, `a_program_that_loops_for_ever_...` and
+//! `the_runtime_stops_where_...`); the other four pass, as they must: the
+//! bound and termination do not depend on that check point.
 
 use board_vm_ir::{
-    decode_next, encode_op, CapabilitySet, Op, CAP_GPIO_OPEN, CAP_TIME_SLEEP_MS, MAX_LOCALS,
+    decode_next, encode_op, CapabilitySet, Op, CAP_GPIO_OPEN, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
+    MAX_LOCALS,
 };
 use board_vm_runtime::{
     BoardHal, GpioMode, HalError, Level, RunCursor, RunStatus, Runtime, RuntimeErrorKind,
@@ -269,13 +284,29 @@ fn checked_slice(
 // The reference interpreter
 // ---------------------------------------------------------------------------
 
-/// A value as far as control flow can tell values apart. Integer widths do
-/// not matter to any instruction the generator emits.
+/// A value as far as the generated programs can tell values apart. The
+/// arithmetic takes an integer of any width; `time.sleep_ms` takes only one
+/// that was pushed as a `u8` or `u16`, so the reference keeps that one bit
+/// of the width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Val {
     Unit,
     Bool(bool),
+    /// Pushed by `PUSH_U8` or `PUSH_U16`.
+    Small(u32),
+    /// A `u32`: pushed by `PUSH_U32`, computed, or read from the clock.
     Int(u32),
+}
+
+/// What the test board's clock reads (`CountingHal::now_ms`).
+const CLOCK_READS: u32 = 7;
+
+/// BVM03's table of capabilities that return at once, by number: the four
+/// pin operations and `time.now_ms`. Every other capability may wait, and
+/// its return is a check point. Written out here from the specification
+/// rather than imported, so that the runtime's own list is what is tested.
+fn may_wait(capability_id: u16) -> bool {
+    !matches!(capability_id, 0x01..=0x04 | 0x11)
 }
 
 /// A deliberately plain interpreter for the instructions [`random_program`]
@@ -288,6 +319,8 @@ enum Val {
 ///   each instruction:   executed += 1, then run it
 ///   after a taken jump  whose target is below the
 ///   jump's next_ip:     executed >= budget             -> stop (Budget)
+///   after a call that   may wait, with code left:
+///                       executed >= budget             -> stop (Budget)
 /// ```
 ///
 /// "Target below `next_ip`" is the same set of jumps as "negative offset",
@@ -321,8 +354,21 @@ impl Reference {
 
     fn pop_int(&mut self) -> Result<u32, RuntimeErrorKind> {
         match self.pop()? {
-            Val::Int(value) => Ok(value),
+            Val::Int(value) | Val::Small(value) => Ok(value),
             _ => Err(RuntimeErrorKind::TypeMismatch),
+        }
+    }
+
+    /// The two capabilities the generator emits. `time.sleep_ms` takes a
+    /// small integer and returns nothing; `time.now_ms` pushes the clock.
+    fn call(&mut self, capability_id: u16) -> Result<(), RuntimeErrorKind> {
+        match capability_id {
+            CAP_TIME_SLEEP_MS => match self.pop()? {
+                Val::Small(_) => Ok(()),
+                _ => Err(RuntimeErrorKind::TypeMismatch),
+            },
+            CAP_TIME_NOW_MS => self.push(Val::Int(CLOCK_READS)),
+            other => panic!("the reference does not cover capability {other:#x}"),
         }
     }
 
@@ -364,8 +410,8 @@ impl Reference {
             Op::Nop => Ok(()),
             Op::PushFalse => self.push(Val::Bool(false)),
             Op::PushTrue => self.push(Val::Bool(true)),
-            Op::PushU8(value) => self.push(int(u32::from(value))),
-            Op::PushU16(value) => self.push(int(u32::from(value))),
+            Op::PushU8(value) => self.push(Val::Small(u32::from(value))),
+            Op::PushU16(value) => self.push(Val::Small(u32::from(value))),
             Op::PushU32(value) => self.push(int(value)),
             Op::Dup => match self.stack.last().copied() {
                 None => Err(RuntimeErrorKind::StackUnderflow),
@@ -431,6 +477,8 @@ impl Reference {
             Op::BoolToU32 => self
                 .pop_bool()
                 .and_then(|value| self.push(int(u32::from(value)))),
+            Op::CallU8(capability_id) => self.call(u16::from(capability_id)),
+            Op::CallU16(capability_id) => self.call(capability_id),
             Op::ReturnTop => match self.pop() {
                 Ok(_) => return Err(None),
                 Err(kind) => Err(kind),
@@ -459,7 +507,16 @@ impl Reference {
             executed += 1;
             self.ip = next_ip;
             match self.step(op, next_ip, code.len()) {
-                Ok(None) => {}
+                Ok(None) => {
+                    let waited = match op {
+                        Op::CallU8(capability_id) => may_wait(u16::from(capability_id)),
+                        Op::CallU16(capability_id) => may_wait(capability_id),
+                        _ => false,
+                    };
+                    if waited && next_ip < code.len() && executed >= budget {
+                        return (Ended::Budget, executed);
+                    }
+                }
                 Ok(Some(target)) => {
                     self.ip = target;
                     if target < next_ip && executed >= budget {
@@ -488,7 +545,7 @@ fn random_program(rng: &mut Rng) -> Vec<u8> {
     let phrases = 1 + rng.below(10);
     for _ in 0..phrases {
         let local = rng.below(3) as u8;
-        match rng.below(16) {
+        match rng.below(19) {
             0 => ops.push(Op::Nop),
             1 => ops.extend([Op::PushU8(rng.below(4) as u8), Op::Drop]),
             2 => ops.extend([Op::PushU8(rng.below(5) as u8), Op::LocalSet(local)]),
@@ -515,8 +572,15 @@ fn random_program(rng: &mut Rng) -> Vec<u8> {
             ]),
             11 => ops.extend([Op::PushU16(300), Op::PushU32(7), Op::XorU32, Op::Drop]),
             12 => ops.push(Op::Halt),
+            // A call that may wait: a check point when it returns.
+            13 | 14 => ops.extend([
+                Op::PushU16(rng.below(3) as u16),
+                Op::CallU8(CAP_TIME_SLEEP_MS as u8),
+            ]),
+            // A call that returns at once: not a check point.
+            15 => ops.extend([Op::CallU8(CAP_TIME_NOW_MS as u8), Op::Drop]),
             // Raw instructions: these are what go wrong.
-            _ => ops.push(match rng.below(16) {
+            _ => ops.push(match rng.below(19) {
                 0 => Op::Drop,
                 1 => Op::Dup,
                 2 => Op::Over,
@@ -532,6 +596,10 @@ fn random_program(rng: &mut Rng) -> Vec<u8> {
                 12 => Op::ShlU32,
                 13 => Op::AndU32,
                 14 => Op::OrU32,
+                // Calls with whatever is on the stack, or nothing.
+                15 => Op::CallU8(CAP_TIME_SLEEP_MS as u8),
+                16 => Op::CallU16(CAP_TIME_SLEEP_MS),
+                17 => Op::CallU16(CAP_TIME_NOW_MS),
                 _ => Op::ShrU32,
             }),
         }
@@ -581,7 +649,9 @@ fn the_runtime_stops_where_a_reference_interpreter_stops_body() {
     let mut seen = [0usize; 4];
     for case in 0..40_000 {
         let code = random_program(&mut rng);
-        let mut runtime = vm(0);
+        // These programs sleep in loops; the bound is their watchdog, and
+        // `must_finish` is the test's.
+        let mut runtime = vm(u32::MAX);
         let mut cursor = RunCursor::new();
         let mut reference = Reference::new();
         let mut total = 0u32;
@@ -638,19 +708,32 @@ fn the_runtime_stops_where_a_reference_interpreter_stops_body() {
 // ---------------------------------------------------------------------------
 
 /// A loop body that leaves the stack as it found it, cannot fail, and makes
-/// exactly one board call (the watchdog's tick). Returns the instructions.
+/// exactly one counted board call (the watchdog's tick). Returns the
+/// instructions.
+///
+/// The tick is `time.sleep_ms`, a call that may wait, so its return is a
+/// check point: the body always starts with the two instructions of
+/// [`TICK`], and a slice can stop after them. The filler may read the clock
+/// (`time.now_ms`, which returns at once and is not a check point; the test
+/// board does not count it either).
 fn neutral_body(rng: &mut Rng) -> Vec<Op> {
-    let mut body = vec![Op::PushU16(1), Op::CallU8(CAP_TIME_SLEEP_MS as u8)];
+    let mut body = TICK.to_vec();
     for _ in 0..rng.below(8) {
-        match rng.below(4) {
+        match rng.below(5) {
             0 => body.push(Op::Nop),
             1 => body.extend([Op::PushU8(3), Op::Drop]),
             2 => body.extend([Op::PushU32(9), Op::LocalSet(2)]),
+            3 => body.extend([Op::CallU8(CAP_TIME_NOW_MS as u8), Op::Drop]),
             _ => body.extend([Op::LocalGet(2), Op::Drop]),
         }
     }
     body
 }
+
+/// The watchdog's tick: sleep one millisecond.
+const TICK: [Op; 2] = [Op::PushU16(1), Op::CallU8(CAP_TIME_SLEEP_MS as u8)];
+/// Instructions in [`TICK`]: a lap's call returns this many into the lap.
+const TICK_LEN: u32 = 2;
 
 /// The offset for a two-byte jump placed right after `body` that returns to
 /// the body's first instruction.
@@ -658,30 +741,69 @@ fn back_over(body: &[Op]) -> i8 {
     -((assemble(body).len() + 2) as i8)
 }
 
-/// What a budget must do to a program whose only taken backward jumps are at
-/// the instruction counts in `lap_ends` and which ends by itself after
-/// `total` instructions (`None`: it never ends).
+/// What a slice must do to a program whose check points (taken backward
+/// jumps and returns of waiting calls) fall at the cumulative instruction
+/// counts in `points`, in rising order, and which ends by itself after
+/// `total` instructions (`None`: it never ends). The slice starts with
+/// `start` instructions already executed. Returns how the slice ends and the
+/// cumulative count it ends at.
+///
+/// ```text
+///   budget 0                                  -> stop at once
+///   first point p with p - start >= budget    -> stop there
+///   no such point                             -> run to the end
+/// ```
 fn expected_stop(
+    start: u32,
     budget: u32,
-    lap_ends: impl Iterator<Item = u32>,
+    points: impl Iterator<Item = u32>,
     total: Option<u32>,
 ) -> (Ended, u32) {
     if budget == 0 {
-        return (Ended::Budget, 0);
+        return (Ended::Budget, start);
     }
-    for end in lap_ends {
-        if end >= budget {
-            return (Ended::Budget, end);
+    for point in points {
+        if point > start && point - start >= budget {
+            return (Ended::Budget, point);
         }
     }
     (
         Ended::Halted,
-        total.expect("an endless loop always has another lap end"),
+        total.expect("an endless loop always has another check point"),
     )
 }
 
+/// The check points of a loop whose laps are `lap_len` instructions long,
+/// start with [`TICK`] and end in a taken backward jump, after `setup_len`
+/// instructions of setup: for lap `n` (from 1), the tick's return and then
+/// the lap's end.
+///
+/// ```text
+///   setup | tick . . . . jump | tick . . . . jump | ...
+///              ^            ^      ^            ^
+/// ```
+fn loop_points(setup_len: u32, lap_len: u32) -> impl Iterator<Item = (u32, Point)> {
+    (1u32..).flat_map(move |n| {
+        let lap_start = setup_len + (n - 1) * lap_len;
+        [
+            (lap_start + TICK_LEN, Point::Tick),
+            (lap_start + lap_len, Point::LapEnd),
+        ]
+    })
+}
+
+/// Which kind of check point a slice stopped at; it decides where the
+/// cursor is left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Point {
+    /// After the tick's call: the cursor is past [`TICK`].
+    Tick,
+    /// After the backward jump: the cursor is at the top of the lap.
+    LapEnd,
+}
+
 #[test]
-fn counted_loops_stop_at_the_first_lap_end_that_reaches_the_budget() {
+fn counted_loops_stop_at_the_first_check_point_that_reaches_the_budget() {
     const SEED: u64 = 0x00C0_0417_ED00_0001;
     let mut rng = Rng(SEED);
     let mut past_budget = 0;
@@ -699,31 +821,56 @@ fn counted_loops_stop_at_the_first_lap_end_that_reaches_the_budget() {
         ops.push(Op::Halt);
         let code = assemble(&ops);
 
-        // The jump is taken at the end of every lap but the last.
+        // Every lap's tick is a check point; the jump is taken, and is one,
+        // at the end of every lap but the last.
         let total = 2 + laps * lap_len + 1;
-        let lap_ends = || (1..laps).map(move |n| 2 + n * lap_len);
+        let last_lap_end = 2 + laps * lap_len;
+        let points = || {
+            loop_points(2, lap_len)
+                .take_while(move |&(at, _)| at < last_lap_end)
+                .collect::<Vec<_>>()
+        };
+        let top_of_lap = assemble(&setup).len();
+        let after_tick = top_of_lap + assemble(&TICK).len();
+        // Where the cursor must be after a stop at cumulative count `at`.
+        let ip_at = |at: u32| {
+            let &(_, point) = points()
+                .iter()
+                .find(|&&(p, _)| p == at)
+                .expect("a stop is at a check point");
+            match point {
+                Point::Tick => after_tick,
+                Point::LapEnd => top_of_lap,
+            }
+        };
+        let counts = || points().into_iter().map(|(at, _)| at);
 
         for budget in 0..=total + 2 {
             let context = || format!("seed {SEED:#x} case {case} budget {budget}: {ops:?}");
             let mut runtime = vm(laps);
             let mut cursor = RunCursor::new();
             let got = checked_slice(&mut runtime, &code, &mut cursor, budget, &context);
-            let expected = expected_stop(budget, lap_ends(), Some(total));
+            let expected = expected_stop(0, budget, counts(), Some(total));
             assert_eq!(got, expected, "{}", context());
             if got.0 == Ended::Budget && budget > 0 {
-                // Paused at the top of the lap, ready to resume.
-                assert_eq!(cursor.ip, assemble(&setup).len(), "{}", context());
+                // Paused just past the check point, ready to resume.
+                assert_eq!(cursor.ip, ip_at(got.1), "{}", context());
                 past_budget += usize::from(got.1 > budget);
             }
 
-            // Resumed with one unit of budget at a time, the run still makes
-            // exactly the same number of laps and ends with the exact total.
-            let mut slices = 0;
+            // Resumed with one unit of budget at a time, the run stops at
+            // every check point that is left, in order, makes exactly the
+            // same number of laps and ends with the exact total.
             let mut ended = got.0;
             while ended == Ended::Budget {
-                ended = checked_slice(&mut runtime, &code, &mut cursor, 1, &context).0;
-                slices += 1;
-                assert!(slices <= laps + 1, "{}: resumed too many times", context());
+                let at = cursor.instructions_executed;
+                let (wanted, wanted_at) = expected_stop(at, 1, counts(), Some(total));
+                let (now, executed) = checked_slice(&mut runtime, &code, &mut cursor, 1, &context);
+                assert_eq!((now, at + executed), (wanted, wanted_at), "{}", context());
+                if now == Ended::Budget {
+                    assert_eq!(cursor.ip, ip_at(wanted_at), "{}", context());
+                }
+                ended = now;
             }
             assert_eq!(ended, Ended::Halted, "{}", context());
             assert_eq!(cursor.instructions_executed, total, "{}", context());
@@ -772,8 +919,13 @@ fn a_program_that_loops_for_ever_always_ends_in_budget_exceeded() {
             let mut runtime = vm(most_laps);
             let mut cursor = RunCursor::new();
             let got = checked_slice(&mut runtime, &code, &mut cursor, budget, &context);
-            let lap_ends = (1..).map(|n| setup_len + n * lap_len);
-            assert_eq!(got, expected_stop(budget, lap_ends, None), "{}", context());
+            let points = || loop_points(setup_len, lap_len).map(|(at, _)| at);
+            assert_eq!(
+                got,
+                expected_stop(0, budget, points(), None),
+                "{}",
+                context()
+            );
             assert_eq!(got.0, Ended::Budget, "{}", context());
 
             // And again when resumed: it never gets away.
@@ -783,16 +935,16 @@ fn a_program_that_loops_for_ever_always_ends_in_budget_exceeded() {
                 let (ended, executed) =
                     checked_slice(&mut runtime, &code, &mut cursor, budget, &context);
                 assert_eq!(ended, Ended::Budget, "{}", context());
-                if budget > 0 {
-                    // From the top of a lap: the fewest whole laps that
-                    // reach the budget.
-                    assert_eq!(
-                        executed,
-                        budget.div_ceil(lap_len) * lap_len,
-                        "{}",
-                        context()
-                    );
-                }
+                // From wherever the last slice stopped: on to the first
+                // check point that reaches the budget again.
+                let after = cursor.instructions_executed;
+                let before = after - executed;
+                assert_eq!(
+                    (ended, after),
+                    expected_stop(before, budget, points(), None),
+                    "{}",
+                    context()
+                );
             }
         }
     }
@@ -899,7 +1051,7 @@ fn random_bytes(rng: &mut Rng) -> Vec<u8> {
         for _ in 0..rng.below(4) {
             let at = rng.below(code.len() as u64) as usize;
             code[at] = match rng.below(4) {
-                // A capability call, which random programs never contain.
+                // A capability call, to whatever the next byte names.
                 0 => 0x40,
                 1 => rng.below(8) as u8,
                 2 => (256 - 1 - rng.below(12)) as u8,

@@ -19,11 +19,16 @@ Because portable handle indices and open counts are `u8`, the usable table is
 capped at 255 entries even when a larger const-generic array is supplied.
 
 Each slice enforces its own instruction budget, at check points instead of
-before every instruction: at slice entry, and after every taken jump with a
-negative offset, which is the only way a program can repeat itself. With `L`
-the code length in bytes, a slice with budget `b >= 1` executes at most
-`b - 1 + L` instructions (and none when `b` is 0); a program that loops for
-ever always ends in `BudgetExceeded`; straight-line code is not interrupted.
+before every instruction: at slice entry, after every taken jump with a
+negative offset, which is the only way a program can repeat itself, and when
+a capability call that may have waited returns (every capability but the four
+`gpio` operations and `time.now_ms`). With `L` the code length in bytes, a
+slice with budget `b >= 1` executes at most `b - 1 + L` instructions (and
+none when `b` is 0) and makes at most one waiting call after its budget is
+reached; a program that loops for ever always ends in `BudgetExceeded`;
+straight-line code that only computes is not interrupted. A caller that
+grants a run `b` instructions has therefore granted up to `b - 1 + L`: a fuel
+limit is rounded up to a check point.
 The reported `instructions_executed` is still the exact count. BVM03,
 "Instruction Budget", has the rule, the proof and the measurements.
 

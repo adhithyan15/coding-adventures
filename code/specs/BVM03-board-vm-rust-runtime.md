@@ -678,7 +678,9 @@ Consequences a caller can rely on:
   cursor to the first backward jump the program takes or the first waiting
   call that returns, whichever comes first. A loop that makes no waiting
   call runs one lap per slice; a loop that sleeps twice per lap, like blink,
-  takes two slices per lap. A program that does neither runs to its end.
+  takes three slices per lap: up to each sleep, and then the jump that
+  closes the lap by itself (blink's slices are 8 instructions, then 5, 1,
+  5, 5, 1, and so on). A program that does neither runs to its end.
   Such a slice executes at most `L` instructions and waits at most once. This
   is the smallest slice there is, and it is what a device gives background
   work:
@@ -760,6 +762,13 @@ its change is not a layout accident of the kind the benchmark has seen
 before. MicroPython v1.29.0 bytecode on the same ESP32 measures 1,262 on
 `toggle` and 3,285 on `mix`: this change closes about half of the `toggle`
 gap and does not close it.
+
+Both tables were measured before the check point after a waiting call
+existed. That check adds one test to the loop after each `CALL` (two per lap
+of `toggle`), not to every instruction, but it changes the loop's machine
+code, and this section's own rule applies: the tables describe commit
+`374cc358ce` and must be measured again before they are quoted for a later
+runtime.
 
 Stored programs that are intended to run forever must either:
 
@@ -899,21 +908,32 @@ The package-level validation record includes these concrete domains:
   every test is also checked against the bound: no more than `b - 1 + L`
   instructions, and never `BudgetExceeded` below `b`. Loops that end by
   themselves and loops that never end are generated with a known layout and
-  must stop at the lap end that arithmetic on the layout predicts; the
-  endless ones must always end in `BudgetExceeded`. A last generator feeds
+  must stop at the check point (a sleep's return or a lap's end) that
+  arithmetic on the layout predicts, on the first slice and on every
+  resumed one; the endless ones must always end in `BudgetExceeded`. The
+  random programs sleep and read the clock, so the reference's table of
+  capabilities that return at once, written out by number from this
+  specification, is compared with the runtime's on every call; a unit test
+  compares the two tables over all 65,536 capability ids. A straight line
+  of forty 65.5-second sleeps must yield after each sleep on a budget of 1. A last generator feeds
   random bytes (not valid programs) and requires no panic, the bound, and
   the same stopping points when the run is repeated. These are seeded pseudo-random tests, repeatable from the
   seed; they are not coverage-guided fuzzing.
   Negative control: with the check at the backward jump removed from the
-  runtime, the counted-loop test fails at its first case on the bound
-  ("budget 1, code length 24, executed 47: past the bound"), and the
-  endless-loop test fails at its first case on its board watchdog (each lap
-  makes one board call, and the test board panics after more calls than a
-  budgeted run can make). A loop that makes no board call is invisible to
-  that watchdog, so the tests that contain such loops run their body on a
-  thread and fail when it is still running after two minutes (hundreds of
-  times what it needs). With both watchdogs all seven tests of the file fail
-  on that broken runtime and none hangs.
+  runtime, the counted-loop and endless-loop tests fail at their first case
+  on the expected stop (the slice runs past the lap end to the next sleep),
+  the reference comparison fails on the bound ("budget 16, code length 24,
+  executed 41: past the bound"), and the pin-writing loop fails on its
+  board watchdog (the test board panics after more calls than a budgeted
+  run can make). A loop that makes no board call is invisible to that
+  watchdog, so the tests that contain such loops run their body on a thread
+  and fail when it is still running after two minutes (hundreds of times
+  what it needs). With both watchdogs all seven tests of the file fail on
+  that broken runtime and none hangs. Second control: with the check after
+  a waiting call removed instead, seven tests fail across the crate (the
+  three of that file whose programs sleep, the straight-line sleep test,
+  and three that state where blink stops), and the bound and termination
+  tests pass, as they must.
 - **Instruction decoding:** independently enumerate the declared opcode-byte
   set and the reserved bytes. For each instruction form with operands, check
   every strict truncated prefix and the complete encoding; exercise signed
@@ -996,9 +1016,9 @@ The package-level validation record includes these concrete domains:
 
   | | default | `meter-in-memory` |
   | --- | --- | --- |
-  | lines executed by at least one test | 4,081 of 4,108 (99.34%) | 4,084 of 4,108 (99.42%) |
-  | of which production code, before the test module | 1,694 of 1,711 (99.01%) | 1,697 of 1,711 (99.18%) |
-  | `llvm-cov`'s summary figure | 3,897 of 4,108 (94.86%) | 3,900 of 4,108 (94.94%) |
+  | lines executed by at least one test | 4,161 of 4,185 (99.43%) | 4,164 of 4,185 (99.50%) |
+  | of which production code, before the test module | 1,712 of 1,729 (99.02%) | 1,715 of 1,729 (99.19%) |
+  | `llvm-cov`'s summary figure | 3,977 of 4,185 (95.03%) | 3,980 of 4,185 (95.10%) |
 
   The summary figure is lower for a reason that has nothing to do with what
   the tests run. `Runtime<H, STACK, HANDLES>` is generic, the tests use 26

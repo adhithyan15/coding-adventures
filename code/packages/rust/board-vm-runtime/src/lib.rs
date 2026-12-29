@@ -813,7 +813,7 @@ where
         meter: &mut BudgetMeter,
         return_value: &mut Value,
     ) -> Result<RunStatus, RuntimeError> {
-        // Check point 1 of 2: slice entry. Nothing has run yet, so this stops
+        // Check point 1 of 3: slice entry. Nothing has run yet, so this stops
         // only a zero budget, which must execute nothing.
         if *ip < code.len() && meter.budget_is_spent() {
             return Ok(RunStatus::BudgetExceeded);
@@ -878,7 +878,7 @@ where
                 }
                 Op::Swap => self.swap(instruction_ip)?,
                 Op::Over => self.copy_to_top(2, instruction_ip)?,
-                // Check point 2 of 2: a jump that was taken and went
+                // Check point 2 of 3: a jump that was taken and went
                 // backwards. These three arms are the only places the loop
                 // can move to a lower offset, so they are the only places a
                 // program can repeat itself. `jump` reports whether the
@@ -903,8 +903,26 @@ where
                         return Ok(RunStatus::BudgetExceeded);
                     }
                 }
-                Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
-                Op::CallU16(capability_id) => self.call(capability_id, instruction_ip)?,
+                // Check point 3 of 3: the return of a capability call that
+                // may have waited. A backward jump bounds how often a
+                // program can repeat itself; it does not bound how long a
+                // straight line of calls can take. `PUSH 65535; DUP; CALL
+                // time.sleep_ms; DUP; CALL time.sleep_ms; ...` never jumps
+                // back and sleeps for 65 seconds every three bytes. So a
+                // slice whose budget is spent also ends when such a call
+                // returns, provided there is more of the program to run.
+                Op::CallU8(capability_id) => {
+                    self.call(capability_id as u16, instruction_ip)?;
+                    if call_is_check_point(capability_id as u16, *ip, code.len(), meter) {
+                        return Ok(RunStatus::BudgetExceeded);
+                    }
+                }
+                Op::CallU16(capability_id) => {
+                    self.call(capability_id, instruction_ip)?;
+                    if call_is_check_point(capability_id, *ip, code.len(), meter) {
+                        return Ok(RunStatus::BudgetExceeded);
+                    }
+                }
                 Op::LocalGet(index) => self.local_get(index, instruction_ip)?,
                 Op::LocalSet(index) => self.local_set(index, instruction_ip)?,
                 Op::AddU32 => self.binary_u32(instruction_ip, u32::wrapping_add)?,
@@ -2407,9 +2425,10 @@ fn require_dns_range(
 ///
 /// * per instruction, one add: `block` counts the instructions executed since
 ///   the last check point;
-/// * at a check point (slice entry, and after every taken backward jump), the
-///   block is charged against `remaining`. If it does not fit, the budget is
-///   spent and the slice stops.
+/// * at a check point (slice entry, after every taken backward jump, and
+///   when a capability call that may have waited returns), the block is
+///   charged against `remaining`. If it does not fit, the budget is spent
+///   and the slice stops.
 ///
 /// ```text
 ///   check          check                    check
@@ -2425,6 +2444,8 @@ fn require_dns_range(
 /// a block never holds more than `code.len()` instructions, a slice with
 /// budget `b >= 1` executes at most `b - 1 + code.len()`, and a program that
 /// loops for ever passes a check point on every lap and is always stopped.
+/// The check point after a waiting call only ever ends a block sooner; it is
+/// there to bound time, not instructions (see [`call_is_check_point`]).
 ///
 /// The count stays exact: nothing is estimated. Every decoded instruction is
 /// added once, and the total is the charged blocks plus the block in
@@ -2518,6 +2539,12 @@ impl BudgetMeter {
     /// takes the meter's address, and a value whose address is taken lives in
     /// memory for the whole loop instead of in a register. See
     /// [`COUNT_BEFORE_DECODE`] for why that is sometimes the faster loop.
+    ///
+    /// With `hot-path-in-ram` the dispatch loop and `call` are placed in RAM
+    /// and this function is not, so on such a build it runs from flash. That
+    /// is deliberate: it runs once per slice, when the loop has already been
+    /// left, never per instruction, so where it lives cannot be measured in
+    /// a lap; and RAM placed code is paid for in a board's scarcest memory.
     #[cfg_attr(feature = "meter-in-memory", inline(never))]
     #[cfg_attr(not(feature = "meter-in-memory"), inline(always))]
     fn add_executed_to(&self, total: u32) -> u32 {
@@ -2543,6 +2570,46 @@ impl BudgetMeter {
 ///
 /// A jump whose target is out of range is an error, as before, and leaves
 /// `ip` after the jump.
+/// Does a capability return at once, without waiting for anything?
+///
+/// These five do: the pin operations read or write a register, and
+/// `time.now_ms` reads a counter. They are what a tight loop is made of, and
+/// a loop is already bounded by its backward jump.
+///
+/// Every other capability is treated as one that may wait: a sleep, a bus
+/// transfer, a socket, a flash write, a conversion. The list is the short
+/// one on purpose. A capability added later is a check point until someone
+/// shows that it never waits, so forgetting to classify one costs a little
+/// time and never a bound.
+#[inline(always)]
+const fn returns_at_once(capability_id: u16) -> bool {
+    matches!(
+        capability_id,
+        CAP_GPIO_OPEN | CAP_GPIO_WRITE | CAP_GPIO_READ | CAP_GPIO_CLOSE | CAP_TIME_NOW_MS
+    )
+}
+
+/// The check point after a capability call (see the `CALL` arms of the
+/// dispatch loop). The slice ends here when all three hold:
+///
+/// | Condition | Why |
+/// |-----------|-----|
+/// | the capability may have waited | pin loops keep their one check per lap |
+/// | the budget is spent | a slice with budget left runs on |
+/// | the program has not ended | a run that has finished reports `Halted`, not a pause before nothing |
+///
+/// The capability is tested first: for the five that return at once this
+/// function costs one comparison and never touches the meter.
+#[inline(always)]
+fn call_is_check_point(
+    capability_id: u16,
+    next_ip: usize,
+    code_len: usize,
+    meter: &mut BudgetMeter,
+) -> bool {
+    !returns_at_once(capability_id) && next_ip < code_len && meter.budget_is_spent()
+}
+
 #[inline(always)]
 fn jump(
     ip: &mut usize,
@@ -3666,38 +3733,151 @@ mod tests {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
         let mut cursor = RunCursor::new();
 
-        // BLINK_CODE is 3 instructions of setup and an 11-instruction lap
-        // that ends in a backward jump to offset 6. A slice stops at the
-        // first lap end at which it has executed at least its budget.
-        let lap = [
-            Event::Write(13, Level::High),
-            Event::Sleep(250),
-            Event::Write(13, Level::Low),
-            Event::Sleep(250),
-        ];
+        // BLINK_CODE is 3 instructions of setup and an 11-instruction lap:
+        //
+        //   offset  0  PUSH 13; PUSH 1; CALL gpio.open        (3)
+        //   offset  6  DUP; TRUE;  CALL gpio.write
+        //          10  PUSH 250; CALL time.sleep_ms           <- returns at 15
+        //          15  DUP; FALSE; CALL gpio.write
+        //          19  PUSH 250; CALL time.sleep_ms           <- returns at 24
+        //          24  JUMP to 6                              <- lap end
+        //
+        // A slice stops at the first check point at which it has executed
+        // at least its budget: a sleep's return or the lap's end. Counted
+        // from the start of the run the check points are at 8, 13, 14, then
+        // 19, 24, 25, then 30, 35, 36, and so on.
+        let high = [Event::Write(13, Level::High), Event::Sleep(250)];
+        let low = [Event::Write(13, Level::Low), Event::Sleep(250)];
 
-        // Budget 3 is spent inside the first lap; the lap is finished.
+        // Budget 3 is spent by the setup; the slice runs on to the first
+        // sleep and stops when it returns.
         let first = runtime.run_code_slice(BLINK_CODE, &mut cursor, 3).unwrap();
         assert_eq!(first.status, RunStatus::BudgetExceeded);
-        assert_eq!(first.instructions_executed, 3 + 11);
-        assert_eq!(cursor.ip, 6);
+        assert_eq!(first.instructions_executed, 8);
+        assert_eq!(cursor.ip, 15);
         assert_eq!(runtime.hal().events[0], Event::Open(13, GpioMode::Output));
-        assert_eq!(&runtime.hal().events[1..], &lap);
+        assert_eq!(&runtime.hal().events[1..], &high);
 
-        // Budget 10: one lap is 11, which reaches it.
+        // Budget 10 from 8: 13 and 14 fall short, 19 (11 more) reaches it.
         let second = runtime.run_code_slice(BLINK_CODE, &mut cursor, 10).unwrap();
         assert_eq!(second.status, RunStatus::BudgetExceeded);
-        assert_eq!(second.instructions_executed, 14 + 11);
-        assert_eq!(cursor.ip, 6);
-        assert_eq!(&runtime.hal().events[5..], &lap);
+        assert_eq!(second.instructions_executed, 19);
+        assert_eq!(cursor.ip, 15);
+        assert_eq!(&runtime.hal().events[3..5], &low);
+        assert_eq!(&runtime.hal().events[5..], &high);
 
-        // Budget 12: one lap (11) does not reach it, so a second lap runs.
+        // Budget 12 from 19: 24, 25 and 30 fall short, 35 (16 more)
+        // reaches it, at the return of the third lap's second sleep.
         let third = runtime.run_code_slice(BLINK_CODE, &mut cursor, 12).unwrap();
         assert_eq!(third.status, RunStatus::BudgetExceeded);
-        assert_eq!(third.instructions_executed, 25 + 22);
+        assert_eq!(third.instructions_executed, 35);
+        assert_eq!(cursor.ip, 24);
+        assert_eq!(&runtime.hal().events[7..9], &low);
+        assert_eq!(&runtime.hal().events[9..11], &high);
+        assert_eq!(&runtime.hal().events[11..], &low);
+
+        // Budget 1 from there is the jump alone: the lap's end.
+        let fourth = runtime.run_code_slice(BLINK_CODE, &mut cursor, 1).unwrap();
+        assert_eq!(fourth.status, RunStatus::BudgetExceeded);
+        assert_eq!(fourth.instructions_executed, 36);
         assert_eq!(cursor.ip, 6);
-        assert_eq!(&runtime.hal().events[9..13], &lap);
-        assert_eq!(&runtime.hal().events[13..], &lap);
+        assert_eq!(runtime.hal().events.len(), 13);
+    }
+
+    /// The reason a waiting call is a check point. A program with no
+    /// backward jump is one block of pure dispatch as far as the jump check
+    /// can tell, but its sleeps are wall time: without this check point a
+    /// background slice of it is the whole program, and the device that
+    /// polls it answers nothing until the last sleep returns.
+    #[test]
+    fn a_straight_line_of_sleeps_yields_after_each_sleep_once_the_budget_is_reached() {
+        // PUSH_U16 65535, then DUP; CALL time.sleep_ms forty times, then
+        // DROP: 65.5 seconds every three bytes and no jump anywhere.
+        const SLEEPS: usize = 40;
+        let mut code = vec![0x13, 0xff, 0xff];
+        for _ in 0..SLEEPS {
+            code.extend([0x20, 0x40, CAP_TIME_SLEEP_MS as u8]);
+        }
+        code.push(0x21);
+
+        // The smallest budget: one sleep per slice.
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+        for slice in 1..=SLEEPS {
+            let report = runtime.run_code_slice(&code, &mut cursor, 1).unwrap();
+            assert_eq!(report.status, RunStatus::BudgetExceeded, "slice {slice}");
+            // The push, then two instructions per sleep.
+            assert_eq!(report.instructions_executed as usize, 1 + 2 * slice);
+            assert_eq!(cursor.ip, 3 + 3 * slice, "slice {slice}");
+            assert_eq!(
+                runtime.hal().events,
+                vec![Event::Sleep(u16::MAX); slice],
+                "slice {slice}"
+            );
+        }
+        // After the last sleep only the DROP is left; nothing waits.
+        let last = runtime.run_code_slice(&code, &mut cursor, 1).unwrap();
+        assert_eq!(last.status, RunStatus::Halted);
+        assert_eq!(last.instructions_executed as usize, 1 + 2 * SLEEPS + 1);
+        assert_eq!(runtime.hal().events.len(), SLEEPS);
+
+        // A larger budget: no stop before it is reached, then the first
+        // sleep to return ends the slice. Budget 6 is reached during the
+        // third sleep's pair (1 + 2 + 2 = 5 after two sleeps, 7 after
+        // three).
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let report = runtime.run_code(&code, 6).unwrap();
+        assert_eq!(report.status, RunStatus::BudgetExceeded);
+        assert_eq!(report.instructions_executed, 7);
+        assert_eq!(runtime.hal().events.len(), 3);
+
+        // A sleep that is the program's last instruction ends the program,
+        // not the slice: there is nothing left to come back for.
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let report = runtime
+            .run_code(&[0x12, 0x05, 0x40, CAP_TIME_SLEEP_MS as u8], 1)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(report.instructions_executed, 2);
+
+        // A sleep that fails is its error, as before, not a pause.
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        runtime.hal_mut().sleep_failures_remaining = 1;
+        let error = runtime.run_code(&code, 1).unwrap_err();
+        assert_eq!(error.ip, 4);
+    }
+
+    /// Which capabilities are check points, checked against BVM03's table
+    /// written out by number: the four pin operations and `time.now_ms`
+    /// return at once; every other id, including ones no board defines yet,
+    /// may wait.
+    #[test]
+    fn only_the_pin_operations_and_the_clock_return_at_once() {
+        for id in 0..=u16::MAX {
+            let at_once = matches!(id, 0x01 | 0x02 | 0x03 | 0x04 | 0x11);
+            assert_eq!(returns_at_once(id), at_once, "capability {id:#x}");
+        }
+    }
+
+    /// A loop of calls that return at once keeps its one check per lap: the
+    /// call check point does not cut a tight pin loop into pieces.
+    #[test]
+    fn a_pin_loop_is_only_stopped_where_it_closes() {
+        // open(13, output); loop { DUP; TRUE; write; now_ms; DROP }
+        let code = [
+            0x12, 0x0d, 0x12, 0x01, 0x40, 0x01, // setup, 3 instructions
+            0x20, 0x11, 0x40, 0x02, 0x40, 0x11, 0x21, // lap body, 5
+            0x30, 0xf7, // back to offset 6
+        ];
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+        let first = runtime.run_code_slice(&code, &mut cursor, 1).unwrap();
+        assert_eq!(first.status, RunStatus::BudgetExceeded);
+        assert_eq!(first.instructions_executed, 3 + 6);
+        assert_eq!(cursor.ip, 6);
+        let second = runtime.run_code_slice(&code, &mut cursor, 1).unwrap();
+        assert_eq!(second.instructions_executed, 3 + 6 + 6);
+        assert_eq!(cursor.ip, 6);
     }
 
     #[test]
@@ -3961,7 +4141,8 @@ mod tests {
         assert_eq!(cursor.ip, 0);
         assert_eq!(cursor.instructions_executed, u32::MAX);
 
-        // Straight-line code is not interrupted, saturated total or not.
+        // Straight-line code that makes no waiting call is not interrupted,
+        // saturated total or not.
         let mut cursor = RunCursor {
             ip: 0,
             instructions_executed: u32::MAX,
@@ -4020,8 +4201,9 @@ mod tests {
         let first = runtime.run_code_slice(BLINK_CODE, &mut cursor, 3).unwrap();
         assert_eq!(first.status, RunStatus::BudgetExceeded);
         assert_eq!(cursor.instructions_executed, u32::MAX);
-        // Setup and one whole lap: open, then two writes and two sleeps.
-        assert_eq!(runtime.hal().events.len(), 5);
+        // Setup and the lap's first half: open, a write, and the sleep
+        // whose return ends the slice.
+        assert_eq!(runtime.hal().events.len(), 3);
         assert_eq!(runtime.hal().events[0], Event::Open(13, GpioMode::Output));
 
         let second = runtime.run_code_slice(BLINK_CODE, &mut cursor, 10).unwrap();

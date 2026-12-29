@@ -182,8 +182,8 @@ fn a_budget_reached_exactly_at_a_backward_jump_stops_there() {
 #[test]
 fn straight_line_code_is_not_paused_by_its_budget() {
     let ops = [Op::PushU8(1), Op::Drop, Op::PushU8(2), Op::Drop, Op::Halt];
-    // Five instructions on a budget of three: there is no backward jump, so
-    // there is no check point after slice entry.
+    // Five instructions on a budget of three: there is no backward jump and
+    // no capability call, so there is no check point after slice entry.
     assert_eq!(run(&ops, 3), exit(Ok(RunStatus::Halted), 7, 5, 0));
     assert_eq!(run(&ops, 1), exit(Ok(RunStatus::Halted), 7, 5, 0));
 }

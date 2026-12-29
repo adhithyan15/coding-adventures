@@ -215,8 +215,9 @@ fn blink() -> Vec<Op> {
 }
 
 /// Blink as a counted loop: open, then `LAPS` times (high, sleep, low,
-/// sleep), then close. Each lap but the last ends in a taken backward jump,
-/// which is where an instruction budget can stop a run.
+/// sleep), then close. An instruction budget can stop a run at three places
+/// in a lap: when each of its two sleeps returns, and after the backward
+/// jump that ends every lap but the last.
 fn looped_blink() -> Vec<Op> {
     let mut body = Vec::new();
     for level in [Op::PushTrue, Op::PushFalse] {
@@ -240,6 +241,9 @@ fn looped_blink() -> Vec<Op> {
 /// How [`looped_blink`] is laid out, in instructions.
 const LAPS: u32 = 3;
 const LAP_INSTRUCTIONS: u32 = 17;
+/// A lap's two sleeps return after this many of its instructions: each half
+/// is `DUP, level, write, PUSH, sleep`.
+const SLEEP_RETURNS: [u32; 2] = [5, 10];
 
 /// Two pins held in locals: copy one input level to the other output.
 fn copy_pin() -> Vec<Op> {
@@ -461,24 +465,30 @@ fn every_instruction_budget_stops_cleanly_with_a_trace_prefix() {
     reset(&mut vm, "golden");
 
     // Where a budget can stop this program, worked out from its layout and
-    // not from the runtime: after the backward jump that ends each lap but
-    // the last (the last lap's jump is not taken).
+    // not from the runtime: when a sleep returns (a call that may wait), and
+    // after the backward jump that ends each lap but the last (the last
+    // lap's jump is not taken).
     let setup = open(2).len() as u32 + 2;
     assert_eq!(total, setup + LAPS * LAP_INSTRUCTIONS + 2);
-    let lap_ends: Vec<u32> = (1..LAPS)
-        .map(|lap| setup + lap * LAP_INSTRUCTIONS)
-        .collect();
+    let mut check_points: Vec<u32> = Vec::new();
+    for lap in 0..LAPS {
+        let lap_start = setup + lap * LAP_INSTRUCTIONS;
+        check_points.extend(SLEEP_RETURNS.map(|at| lap_start + at));
+        if lap + 1 < LAPS {
+            check_points.push(lap_start + LAP_INSTRUCTIONS);
+        }
+    }
 
     for budget in 0..=total + 2 {
         vm.hal_mut().recover();
         let report = vm.run_code(&code, budget).unwrap();
         // A zero budget runs nothing. Otherwise the run stops at the first
-        // lap end at which it has executed at least its budget, and if there
-        // is none it runs to its end.
+        // check point at which it has executed at least its budget, and if
+        // there is none it runs to its end.
         let (status, executed) = if budget == 0 {
             (RunStatus::BudgetExceeded, 0)
         } else {
-            match lap_ends.iter().find(|&&end| end >= budget) {
+            match check_points.iter().find(|&&end| end >= budget) {
                 Some(&end) => (RunStatus::BudgetExceeded, end),
                 None => (RunStatus::Halted, total),
             }
@@ -490,18 +500,26 @@ fn every_instruction_budget_stops_cleanly_with_a_trace_prefix() {
         reset(&mut vm, "budget");
     }
 
-    // The unrolled blink has no backward jump: no budget but zero stops it.
+    // The unrolled blink has no backward jump, but it sleeps four times,
+    // and a budget stops it when a sleep returns: every five instructions
+    // after the three of setup. Past the last sleep nothing can stop it.
     let straight = assemble(&blink());
     let whole = vm
         .run_code(&straight, BUDGET)
         .unwrap()
         .instructions_executed;
     reset(&mut vm, "straight golden");
+    let sleeps = [3 + 5, 3 + 10, 3 + 15, 3 + 20];
+    assert_eq!(whole, 3 + 20 + 2);
     for budget in 1..whole {
         vm.hal_mut().recover();
         let report = vm.run_code(&straight, budget).unwrap();
-        assert_eq!(report.status, RunStatus::Halted, "straight {budget}");
-        assert_eq!(report.instructions_executed, whole, "straight {budget}");
+        let (status, executed) = match sleeps.iter().find(|&&at| at >= budget) {
+            Some(&at) => (RunStatus::BudgetExceeded, at),
+            None => (RunStatus::Halted, whole),
+        };
+        assert_eq!(report.status, status, "straight {budget}");
+        assert_eq!(report.instructions_executed, executed, "straight {budget}");
         reset(&mut vm, "straight");
     }
 
@@ -562,7 +580,10 @@ fn a_fault_inside_a_loop_is_the_same_fault_however_the_run_is_sliced() {
                 Err(error) => break error,
             }
             slices += 1;
-            assert!(slices <= 4, "step {step}: the fault never arrived");
+            // Four check points come before the failing write (two sleeps
+            // and the end of lap one, then lap two's first sleep), and a
+            // zero budget adds one slice that runs nothing.
+            assert!(slices <= 5, "step {step}: the fault never arrived");
         };
         assert_eq!(sliced, error, "step {step}");
         assert_eq!(cursor, whole, "step {step}");
