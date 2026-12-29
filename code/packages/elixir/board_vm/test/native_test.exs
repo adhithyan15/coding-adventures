@@ -226,12 +226,9 @@ defmodule CodingAdventures.BoardVm.NativeTest do
       assert dirty > 5 * normal, "normal #{normal}, dirty #{dirty}"
     end
 
-    test "negative control: Elixir work of similar length is normal-scheduler time" do
-      {normal, dirty} = measure(fn -> Enum.reduce(1..10_000_000, 0, &(&1 + &2)) end)
-      assert normal > 5 * dirty, "normal #{normal}, dirty #{dirty}"
-    end
-
-    test "while a board runs, other processes keep being scheduled" do
+    # A program that never ends, loaded into a board, and the frame that runs
+    # it: the whole run then happens inside one `Sim.exchange`.
+    defp spinning_board do
       {:ok, spin} = Asm.assemble([{:label, :top}, :nop, {:jump, :top}], max_stack: 1, flags: 1)
       sim = Sim.new(max_instruction_budget: 100_000_000)
       s = Session.new()
@@ -240,14 +237,127 @@ defmodule CodingAdventures.BoardVm.NativeTest do
       {:ok, done, s} = Session.request(s, {:program_end, 1})
       {:ok, _} = Sim.exchange(sim, [begin.wire, chunk.wire, done.wire])
       {:ok, run, _} = Session.request(s, {:run, 1, 0x01, 60_000_000, 0})
+      {sim, run.wire}
+    end
 
-      runner = Task.async(fn -> Sim.exchange(sim, run.wire) end)
+    defp assert_budget_exceeded(reply) do
+      assert {:ok, %{body: {:run_report, %{status: :budget_exceeded}}}} = Session.decode(reply)
+    end
+
+    test "a run inside Sim.exchange is dirty-scheduler time" do
+      {sim, run} = spinning_board()
+
+      {normal, dirty} =
+        measure(fn ->
+          assert {:ok, %{reply: reply}} = Sim.exchange(sim, run)
+          assert_budget_exceeded(reply)
+        end)
+
+      assert dirty > 5 * normal, "normal #{normal}, dirty #{dirty}"
+    end
+
+    test "negative control: a NIF that is not dirty is normal-scheduler time" do
+      {normal, dirty} =
+        measure(fn ->
+          Enum.each(1..200_000, fn _ -> {:ok, _} = Native.encode_frame(0, 1, 1, "ping") end)
+        end)
+
+      assert normal > 5 * dirty, "normal #{normal}, dirty #{dirty}"
+    end
+
+    # The NIF's scheduling table (`FUNCS` in the Rust crate), written out. The
+    # wall-time ratio above needs a call that does real work; most dirty calls
+    # are too short for it (the hand-over costs the normal schedulers as much
+    # as the call). So each is traced instead: a process that enters a dirty
+    # NIF is scheduled in, at that function, on scheduler 0, and one that
+    # calls a normal NIF never is. Neither load nor the arguments matter.
+    @scheduling %{
+      {:assemble, 6} => :dirty,
+      {:validate, 3} => :dirty,
+      {:decode_module, 1} => :dirty,
+      {:stack_effect, 1} => :normal,
+      {:encode_request, 2} => :dirty,
+      {:decode_response, 1} => :dirty,
+      {:encode_frame, 4} => :normal,
+      {:sim_new, 1} => :dirty,
+      {:sim_exchange, 2} => :dirty,
+      {:sim_poll, 2} => :dirty,
+      {:sim_set_input, 3} => :dirty,
+      {:sim_hung, 1} => :dirty,
+      {:sim_restart, 1} => :dirty,
+      {:serial_open, 2} => :dirty,
+      {:serial_clear_input, 1} => :dirty,
+      {:serial_write, 3} => :dirty,
+      {:serial_read, 3} => :dirty,
+      {:serial_close, 1} => :dirty,
+      {:panic_probe, 0} => :normal,
+      {:sim_poison_probe, 1} => :dirty
+    }
+
+    # Call one NIF with `nil` for every argument, in a traced process. The
+    # call is refused (nothing is opened, locked or poisoned), after the BEAM
+    # has already chosen its scheduler.
+    defp scheduled_on(name, arity) do
+      pid =
+        spawn(fn ->
+          receive do
+            :go ->
+              try do
+                apply(Native, name, List.duplicate(nil, arity))
+              rescue
+                ArgumentError -> :refused
+              end
+          end
+        end)
+
+      monitor = Process.monitor(pid)
+      :erlang.trace(pid, true, [:running, :scheduler_id])
+      send(pid, :go)
+      assert_receive {:DOWN, ^monitor, :process, ^pid, :normal}, 10_000
+      delivered = :erlang.trace_delivered(pid)
+      assert_receive {:trace_delivered, ^pid, ^delivered}, 10_000
+      if entered_dirty?(pid, {Native, name, arity}, false), do: :dirty, else: :normal
+    end
+
+    defp entered_dirty?(pid, mfa, seen) do
+      receive do
+        {:trace, ^pid, :in, ^mfa, 0} -> entered_dirty?(pid, mfa, true)
+        {:trace, ^pid, :in, 0, ^mfa} -> entered_dirty?(pid, mfa, true)
+        {:trace, ^pid, _, _, _} -> entered_dirty?(pid, mfa, seen)
+      after
+        0 -> seen
+      end
+    end
+
+    test "every NIF is listed in the scheduling table" do
+      exported = Native.module_info(:exports) -- [load_nif: 0, module_info: 0, module_info: 1]
+      exported = Enum.reject(exported, fn {name, _} -> name == :__info__ end)
+      assert Enum.sort(exported) == @scheduling |> Map.keys() |> Enum.sort()
+    end
+
+    test "each NIF runs on the scheduler the table says (a lost dirty flag fails)" do
+      actual =
+        Map.new(@scheduling, fn {{name, arity} = f, _} -> {f, scheduled_on(name, arity)} end)
+
+      assert actual == @scheduling
+    end
+
+    test "negative control: Elixir work of similar length is normal-scheduler time" do
+      {normal, dirty} = measure(fn -> Enum.reduce(1..10_000_000, 0, &(&1 + &2)) end)
+      assert normal > 5 * dirty, "normal #{normal}, dirty #{dirty}"
+    end
+
+    # Liveness only: with several normal schedulers one busy one would not
+    # stop this ticker. Which scheduler the run is on is measured above.
+    test "while a board runs, other processes keep being scheduled" do
+      {sim, run} = spinning_board()
+
+      runner = Task.async(fn -> Sim.exchange(sim, run) end)
 
       # A ticker on the normal schedulers: its gaps stay small while the run
-      # (hundreds of milliseconds) holds a dirty scheduler. Not every gap: the
-      # operating system may preempt the whole VM on a loaded machine (180 ms
-      # seen at a load average of 100). Which scheduler the run is on is what
-      # the wall-time tests above measure.
+      # holds a dirty scheduler. Not every gap: the operating system may
+      # preempt the whole VM on a loaded machine (180 ms seen at a load
+      # average of 100).
       gaps =
         for _ <- 1..40 do
           t0 = System.monotonic_time(:millisecond)
@@ -256,7 +366,7 @@ defmodule CodingAdventures.BoardVm.NativeTest do
         end
 
       assert {:ok, %{reply: reply}} = Task.await(runner, 30_000)
-      assert {:ok, %{body: {:run_report, %{status: :budget_exceeded}}}} = Session.decode(reply)
+      assert_budget_exceeded(reply)
       assert Enum.count(gaps, &(&1 < 100)) >= 30, inspect(gaps)
     end
   end
