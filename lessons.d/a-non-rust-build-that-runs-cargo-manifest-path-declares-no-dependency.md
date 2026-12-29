@@ -19,7 +19,12 @@ the tests that would have failed never ran.
 **The fix.** The build tool now infers the edge from the package's own
 `Cargo.toml` paths and its BUILD's cargo commands, and refuses a declared name
 that matches nothing. Declare `# build-tool: deps=rust/<crate>` only for what
-inference cannot see: cargo run from a script, or a path held in a variable.
+inference cannot see: cargo run from a script.
+
+The first version of the inference still dropped edges without a word: a `-p`
+naming an excluded crate, and a path through `$REPO_ROOT`, matched nothing and
+added nothing. Inference that skips what it does not understand has the same
+failure as the missing line. It now refuses.
 
 **Do differently.** When a gap is found in one package, search for its shape
 across the repository before fixing that one. To check an edge, commit a
