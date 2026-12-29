@@ -1520,7 +1520,7 @@ fn bluetooth_discovered_devices_from_rb(
 ) -> Result<Vec<LanguageBluetoothDiscoveredDevice>, Stop> {
     let entries = net::elements(devices_val, "devices must be an Array")?;
     let mut devices = Vec::with_capacity(entries.len());
-    for device in entries {
+    for device in entries.iter() {
         let id = rb_hash_optional_str(device, "id")?
             .ok_or_else(|| arg_error("Bluetooth discovered device id must be a String"))?;
         devices.push(LanguageBluetoothDiscoveredDevice {
@@ -1557,7 +1557,7 @@ fn rb_hash_bool(hash: VALUE, key: &str) -> Result<bool, Stop> {
 /// The Strings of an Array; what is not UTF-8 is left out.
 fn rb_strings(value: VALUE) -> Result<Vec<String>, Stop> {
     let mut strings = Vec::new();
-    for entry in net::elements(value, "an Array of Strings is expected")? {
+    for entry in net::elements(value, "an Array of Strings is expected")?.iter() {
         strings.extend(net::optional_text(entry)?);
     }
     Ok(strings)
@@ -1576,10 +1576,9 @@ fn rb_hash_vec_u8(hash: VALUE, key: &str) -> Result<Vec<u8>, Stop> {
     if value == ruby_bridge::nil_value() {
         return Ok(Vec::new());
     }
-    net::elements(value, "an Array of Integers is expected")?
-        .into_iter()
-        .map(|entry| rb_u8(entry, key))
-        .collect()
+    let entries = net::elements(value, "an Array of Integers is expected")?;
+    let values = entries.iter().map(|entry| rb_u8(entry, key)).collect();
+    values
 }
 
 fn esp_upload_options_to_rb(options: &LanguageEspUploadOptions) -> VALUE {

@@ -28,16 +28,18 @@ use board_vm_language_core::{
     LanguageTargetInfo, LanguageWirelessInterface,
 };
 use lua_bridge::{
-    get_str, luaL_Reg, lua_Integer, lua_State, lua_createtable, lua_gettop, lua_pop,
-    lua_pushboolean, lua_pushinteger, lua_pushlstring, lua_pushnil, lua_rawgeti, lua_rawlen,
-    lua_rawseti, lua_setfield, lua_toboolean, lua_tointegerx, lua_tolstring, lua_type, push_str,
-    register_lib, LUA_TNIL, LUA_TTABLE,
+    get_str, luaL_Reg, lua_Integer, lua_State, lua_createtable, lua_getmetatable, lua_gettop,
+    lua_insert, lua_pop, lua_pushboolean, lua_pushinteger, lua_pushlstring, lua_pushnil,
+    lua_pushstring, lua_rawgeti, lua_rawlen, lua_rawseti, lua_toboolean, lua_tointegerx,
+    lua_tolstring, lua_type, push_str, register_lib, LUA_TNIL, LUA_TTABLE,
 };
 use net::Raise;
 
 extern "C" {
     /// `t[k]` without metamethods: the key is popped and the value pushed.
     fn lua_rawget(L: *mut lua_State, index: c_int) -> c_int;
+    /// `t[k] = v` without metamethods: the key and the value are popped.
+    fn lua_rawset(L: *mut lua_State, index: c_int);
 }
 
 /// The argument at `index` as an integer (or a string that reads as one).
@@ -81,6 +83,25 @@ unsafe fn check_text(L: *mut lua_State, index: c_int, message: &str) -> Result<S
     get_str(L, index).ok_or_else(|| Raise(message.to_owned()))
 }
 
+/// Refuse a table that has a metatable. Fields are read raw, so what
+/// `__index` would supply would be silently missed.
+unsafe fn check_plain(L: *mut lua_State, index: c_int, name: &str) -> Result<(), Raise> {
+    if lua_getmetatable(L, index) == 0 {
+        return Ok(());
+    }
+    lua_pop(L, 1);
+    Err(Raise(format!(
+        "{name}: a plain table is expected, not one with a metatable"
+    )))
+}
+
+/// `t[key] = v` for the value on top of the stack and the table below it.
+unsafe fn raw_set_field(L: *mut lua_State, key: *const c_char) {
+    lua_pushstring(L, key);
+    lua_insert(L, -2);
+    lua_rawset(L, -3);
+}
+
 /// Push `table[key]`, for the table at the absolute `index`.
 unsafe fn push_field(L: *mut lua_State, index: c_int, key: &str) {
     push_str(L, key);
@@ -94,31 +115,31 @@ unsafe fn push_bytes(L: *mut lua_State, bytes: &[u8]) {
 unsafe fn set_int(L: *mut lua_State, key: &str, value: u64) {
     let key = CString::new(key).unwrap();
     lua_pushinteger(L, value as lua_Integer);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn set_str(L: *mut lua_State, key: &str, value: &str) {
     let key = CString::new(key).unwrap();
     push_str(L, value);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn set_bool(L: *mut lua_State, key: &str, value: bool) {
     let key = CString::new(key).unwrap();
     lua_pushboolean(L, i32::from(value));
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn set_bytes(L: *mut lua_State, key: &str, value: &[u8]) {
     let key = CString::new(key).unwrap();
     push_bytes(L, value);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn set_nil(L: *mut lua_State, key: &str) {
     let key = CString::new(key).unwrap();
     lua_pushnil(L);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn read_string_table(
@@ -130,6 +151,7 @@ unsafe fn read_string_table(
         return Err(Raise(format!("{name} must be a table of strings")));
     }
     let index = absolute_index(L, index);
+    check_plain(L, index, name)?;
     let len = lua_rawlen(L, index);
     let mut values = Vec::with_capacity(len as usize);
     for i in 1..=len {
@@ -203,6 +225,7 @@ unsafe fn read_u8_array_field(
     if lua_type(L, -1) != LUA_TTABLE {
         return Err(Raise(format!("{key} must be a table of integers")));
     }
+    check_plain(L, -1, key)?;
 
     let len = lua_rawlen(L, -1);
     let mut values = Vec::with_capacity(len as usize);
@@ -229,6 +252,7 @@ unsafe fn read_bluetooth_discovered_devices(
     }
 
     let table_index = absolute_index(L, index);
+    check_plain(L, table_index, "devices")?;
     let len = lua_rawlen(L, table_index);
     let mut devices = Vec::with_capacity(len as usize);
     for i in 1..=len {
@@ -236,6 +260,7 @@ unsafe fn read_bluetooth_discovered_devices(
         if lua_type(L, -1) != LUA_TTABLE {
             return Err(Raise(format!("devices[{i}] must be a table")));
         }
+        check_plain(L, -1, "a device")?;
         let id = read_optional_string_field(L, -1, "id")?
             .ok_or_else(|| Raise(format!("devices[{i}].id must be a string")))?;
         devices.push(LanguageBluetoothDiscoveredDevice {
@@ -328,7 +353,7 @@ unsafe fn push_network_interface(L: *mut lua_State, interface: &LanguageNetworkI
         push_str(L, network_protocol_name(*protocol));
         lua_rawseti(L, -2, (index + 1) as lua_Integer);
     }
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     set_int(L, "max_sockets", interface.max_sockets as u64);
     set_str(L, "notes", &interface.notes);
@@ -372,7 +397,7 @@ unsafe fn push_optional_str(L: *mut lua_State, key: &str, value: Option<&str>) {
         Some(value) => push_str(L, value),
         None => lua_pushnil(L),
     }
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn push_optional_int(L: *mut lua_State, key: &str, value: Option<u8>) {
@@ -381,7 +406,7 @@ unsafe fn push_optional_int(L: *mut lua_State, key: &str, value: Option<u8>) {
         Some(value) => lua_pushinteger(L, value as lua_Integer),
         None => lua_pushnil(L),
     }
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn push_bluetooth_endpoint(L: *mut lua_State, endpoint: &LanguageBluetoothEndpoint) {
@@ -420,7 +445,7 @@ unsafe fn push_bluetooth_backend_open_plan(
     lua_bridge::lua_newtable(L);
     let key = CString::new("endpoint").unwrap();
     push_bluetooth_endpoint(L, &plan.endpoint);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
     set_str(L, "backend", &plan.backend);
     set_str(L, "status", &plan.status);
     push_optional_str(L, "stream_path", plan.stream_path.as_deref());
@@ -435,7 +460,7 @@ unsafe fn push_bluetooth_endpoint_candidate(
     lua_bridge::lua_newtable(L);
     let key = CString::new("endpoint").unwrap();
     push_bluetooth_endpoint(L, &candidate.endpoint);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
     set_str(L, "device", &candidate.device);
     set_str(L, "display_name", &candidate.display_name);
     set_bool(L, "paired", candidate.paired);
@@ -465,15 +490,15 @@ unsafe fn push_bluetooth_discovered_device(
 
     let key = CString::new("service_uuids").unwrap();
     push_string_array(L, &device.service_uuids);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("characteristic_uuids").unwrap();
     push_string_array(L, &device.characteristic_uuids);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("board_vm_rfcomm_channels").unwrap();
     push_u8_array(L, &device.board_vm_rfcomm_channels);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn push_bluetooth_discovered_devices(
@@ -506,39 +531,39 @@ unsafe fn push_target(L: *mut lua_State, target: &LanguageTargetInfo) {
 
     let key = CString::new("digital_pins").unwrap();
     push_digital_pins(L, &target.digital_pins);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("i2c_buses").unwrap();
     push_i2c_buses(L, &target.i2c_buses);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("spi_buses").unwrap();
     push_spi_buses(L, &target.spi_buses);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("onboard_led").unwrap();
     push_onboard_led(L, target.onboard_led);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("led_matrix").unwrap();
     push_led_matrix(L, target.led_matrix);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("wireless").unwrap();
     push_wireless_interfaces(L, &target.wireless);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("network_interfaces").unwrap();
     push_network_interfaces(L, &target.network_interfaces);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("connection_options").unwrap();
     push_connection_options(L, &target.connection_options);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("capabilities").unwrap();
     push_string_array(L, &target.capabilities);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn push_digital_pins(L: *mut lua_State, pins: &[LanguageDigitalPin]) {
@@ -652,11 +677,11 @@ unsafe fn push_device(L: *mut lua_State, device: &LanguageHostDevice) {
     } else {
         lua_pushnil(L);
     }
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 
     let key = CString::new("tags").unwrap();
     push_string_array(L, &device.tags);
-    lua_setfield(L, -2, key.as_ptr());
+    raw_set_field(L, key.as_ptr());
 }
 
 unsafe fn push_devices(L: *mut lua_State, devices: &[LanguageHostDevice]) {

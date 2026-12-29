@@ -53,6 +53,7 @@ extern "C" {
     fn rb_string_value_cstr(value: *mut VALUE) -> *const c_char;
     fn rb_string_value_ptr(value: *mut VALUE) -> *const c_char;
     fn rb_check_array_type(value: VALUE) -> VALUE;
+    fn rb_ary_dup(array: VALUE) -> VALUE;
 }
 
 /// Why a call gives no value. Holding one is safe: only [`run`] acts on it.
@@ -187,18 +188,50 @@ pub(crate) fn bytes(value: VALUE, message: &str) -> Result<Vec<u8>, Stop> {
     protect(|| ruby_bridge::bytes_from_rb(value))?.ok_or_else(|| arg_error(message))
 }
 
+/// A private copy of an Array, read one element at a time.
+///
+/// Reading an element runs Ruby (`to_str`, `[]`), which can change the
+/// caller's Array and collect what was taken out. Ruby's collector does not
+/// see a Rust `Vec`, so the elements are not copied into one: they stay in
+/// this copy, which no Ruby code holds, and the copy stays on the stack, where
+/// the collector looks, until this is dropped.
+pub(crate) struct Elements {
+    array: VALUE,
+    len: usize,
+}
+
+impl Elements {
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = VALUE> + '_ {
+        (0..self.len).map(|index| ruby_bridge::array_entry(self.array, index))
+    }
+}
+
+impl Drop for Elements {
+    fn drop(&mut self) {
+        // As C's `RB_GC_GUARD`: a volatile read, so that the compiler cannot
+        // let go of the VALUE before this point.
+        // SAFETY: a reference to a field is valid for a read.
+        unsafe {
+            std::ptr::read_volatile(&self.array);
+        }
+    }
+}
+
 /// The elements of an Array, or of what converts to one with `to_ary`.
-pub(crate) fn elements(value: VALUE, message: &str) -> Result<Vec<VALUE>, Stop> {
+pub(crate) fn elements(value: VALUE, message: &str) -> Result<Elements, Stop> {
     // SAFETY: returns the Array, or nil for what is none; may raise.
     let array = protect(|| unsafe { rb_check_array_type(value) })?;
     if array == ruby_bridge::nil_value() {
         return Err(arg_error(message));
     }
+    // SAFETY: an Array; allocating the copy may raise.
+    let array = protect(|| unsafe { rb_ary_dup(array) })?;
     let len = protect(|| ruby_bridge::array_len(array))?;
-    // The VALUEs stay reachable through `array`, which is on the stack.
-    Ok((0..len)
-        .map(|index| ruby_bridge::array_entry(array, index))
-        .collect())
+    Ok(Elements { array, len })
 }
 
 /// Resume a jump, or raise. Nothing that needs dropping may be alive.

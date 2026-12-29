@@ -31,7 +31,9 @@
 //! those values. So no body raises: it returns [`Raise`], its values are
 //! dropped as it returns, and [`run`] raises with nothing left alive. The
 //! same goes for what raises from inside Lua's API: bodies use neither
-//! `luaL_check*` nor `lua_getfield` (which runs `__index`).
+//! `luaL_check*`, nor anything that runs a metamethod (`lua_getfield`,
+//! `lua_setfield`, `lua_compare`, `luaL_tolstring`, ...): tables are read and
+//! built raw, and a table argument with a metatable is refused.
 //! `tests/test_net.lua` refuses all of these outside this file.
 //!
 //! What is left: a push can raise when Lua cannot allocate, which no caller's

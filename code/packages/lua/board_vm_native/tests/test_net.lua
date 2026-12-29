@@ -143,6 +143,8 @@ describe("the panic net", function()
         "lua_error", "raise_error", "luaL_error", "luaL_argerror", "luaL_check%w+",
         "luaL_opt%w+", "lua_getfield", "lua_gettable", "lua_geti", "lua_getglobal",
         "lua_call", "lua_next", "lua_len", "lua_concat", "lua_arith",
+        "lua_compare", "lua_setfield", "lua_settable", "lua_seti", "lua_setglobal",
+        "luaL_tolstring",
     }
 
     local function raising_calls(code)
@@ -198,6 +200,35 @@ describe("the panic net", function()
             local grown = resident_kib() - before
             assert.is_true(grown < 40 * 1024, name .. ": " .. grown .. " KiB grown")
         end
+    end)
+
+    -- Fields are read raw. A proxy would be read as empty, so it is refused.
+    it("refuses a table with a metatable", function()
+        local function proxy(fields)
+            return setmetatable({}, { __index = fields })
+        end
+        local candidates = native.bluetooth_endpoint_candidates
+        local calls = {
+            ["the paths"] = function() return native.classify_devices(proxy({ "/dev/cu.a" })) end,
+            ["the devices"] = function() return candidates(proxy({ { id = "a" } })) end,
+            ["a device"] = function() return candidates({ proxy({ id = "a" }) }) end,
+            ["a string list"] = function()
+                return candidates({ { id = "a", service_uuids = proxy({ "u" }) } })
+            end,
+            ["a byte list"] = function()
+                return candidates({ { id = "a", board_vm_rfcomm_channels = proxy({ 1 }) } })
+            end,
+        }
+        for name, call in pairs(calls) do
+            local ok, message = pcall(call)
+            assert.is_false(ok, name)
+            assert.truthy(tostring(message):find("a plain table is expected", 1, true), name)
+        end
+        -- The control: the same as plain tables are taken.
+        assert.is_table(native.classify_devices({ "/dev/cu.a" }))
+        assert.is_table(candidates({
+            { id = "a", service_uuids = { "u" }, board_vm_rfcomm_channels = { 1 } },
+        }))
     end)
 
     it("sees a function made outside the net", function()

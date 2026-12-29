@@ -49,6 +49,9 @@ implemented; the module will not silently fall back to serial for those paths.
 
 ## A native failure is a Lua error
 
+Table arguments are read raw, and must be plain tables: one with a metatable
+is refused, since what `__index` would supply would be missed.
+
 Only PUC Lua (the reference implementation) is supported. LuaJIT raises errors
 by unwinding with foreign exceptions on several platforms, which aborts the
 process when it reaches the `catch_unwind` around each function.

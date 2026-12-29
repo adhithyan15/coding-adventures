@@ -158,12 +158,18 @@ class TestPanicNet < Minitest::Test
     out, err, status = in_a_child(<<~RUBY)
       require "pty"
       Interrupted = Class.new(StandardError)
-      _board, line = PTY.open # nothing answers, so opening waits its timeout
+      board, line = PTY.open # nothing answers, so opening waits its timeout
       native.serial_panic_arm("after_without_gvl")
       caller = Thread.current
-      interrupter = Thread.new { sleep 0.2; caller.raise(Interrupted, "stop") }
+      # What the board reads was sent from inside the open, with Ruby's lock
+      # released: the interrupt cannot land before the call, however late
+      # either thread runs. The long timeout keeps it from landing after.
+      interrupter = Thread.new do
+        board.readpartial(1)
+        caller.raise(Interrupted, "stop")
+      end
       begin
-        native::SerialLink.new.open(line.path, 115_200, 1_000, "", 0, true)
+        native::SerialLink.new.open(line.path, 115_200, 5_000, "", 0, true)
       rescue Interrupted
         puts "interrupted"
       end
@@ -178,8 +184,9 @@ class TestPanicNet < Minitest::Test
   # leaks it, and the caller chooses its size. So only net.rs raises, or calls
   # what raises from inside (ruby-bridge's conversions among them).
   RAISING = /\b(rb_raise|rb_exc_raise|rb_jump_tag|rb_num2\w+|rb_string_value\w*|
-    rb_funcall\w*|rb_check_\w+|rb_convert_\w+|str_from_rb|bytes_from_rb|
-    vec_str_from_rb|f64_from_rb|array_len|raise_\w+)\b/x
+    rb_funcall\w*|rb_check_\w+|rb_convert_\w+|rb_hash_aref|rb_hash_lookup\w*|
+    rb_ary_\w+|str_from_rb|bytes_from_rb|vec_str_from_rb|f64_from_rb|array_len|
+    raise_\w+)\b/x
 
   def raising_calls(code)
     code.gsub(%r{//[^\n]*}, "").scan(RAISING).flatten.uniq
@@ -200,10 +207,10 @@ class TestPanicNet < Minitest::Test
   # Each call is refused while the body holds a copy of 64 KiB the caller
   # chose. A jump over it would lose it every time: 2000 calls, 128 MiB each.
   REJECTED = {
-    "a later argument out of range" => 's.spi_transfer_module(1, big, 999, 8)',
-    "a later argument of another kind" => 's.raw_module(0, 8, big, 1)',
-    "the library's own refusal" => 's.spi_transfer_module(1, big, 1, 8)',
-    "a later element of another kind" => 'native.classify_devices([big, 5])',
+    "a later argument out of range" => "s.spi_transfer_module(1, big, 999, 8)",
+    "a later argument of another kind" => "s.raw_module(0, 8, big, 1)",
+    "the library's own refusal" => "s.spi_transfer_module(1, big, 1, 8)",
+    "a later element of another kind" => "native.classify_devices([big, 5])",
     "a later hash value of another kind" => 'native.bluetooth_endpoint_candidates([{"id" => big, "name" => 5}])'
   }.freeze
 
@@ -237,6 +244,23 @@ class TestPanicNet < Minitest::Test
     assert_raises(ArgumentError) { CodingAdventures::BoardVM::Native.classify_devices("abc") }
   end
 
+  # An element's `to_str` is Ruby code: it may empty the Array being read,
+  # and collect. What is still to be converted must survive that.
+  def test_an_array_emptied_while_it_is_read_is_still_read_whole
+    paths = []
+    emptying = Object.new
+    emptying.define_singleton_method(:to_str) do
+      paths.clear
+      GC.start
+      "/dev/cu.usbmodem1111"
+    end
+    paths << emptying << "/dev/cu.usbmodem#{"2" * 100}"
+    found = CodingAdventures::BoardVM::Native.classify_devices(paths).inspect
+    assert_includes found, "/dev/cu.usbmodem1111"
+    assert_includes found, "/dev/cu.usbmodem#{"2" * 100}"
+    assert_empty paths # the control: it really was emptied
+  end
+
   # ruby-bridge's C functions are entered by Ruby too. It has one.
   def test_the_bridge_nets_its_finaliser
     bridge = File.read(File.expand_path("../../../rust/ruby-bridge/src/lib.rs", __dir__), encoding: "UTF-8")
@@ -253,7 +277,7 @@ class TestPanicNet < Minitest::Test
 
   # Source that makes a method Ruby can call without net.rs.
   def around_the_net(sources)
-    sources.sort.reject { |name, _| name == "net.rs" }.flat_map do |name, text|
+    sources.except("net.rs").sort.flat_map do |name, text|
       code = text.gsub(%r{//[^\n]*}, "")
       functions = code.scan(/extern\s+"[^"]*"\s+fn\s+(\w+)/).flatten - ALLOWED_C_FUNCTIONS
       defines = code.scan(
