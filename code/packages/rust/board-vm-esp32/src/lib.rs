@@ -1,10 +1,22 @@
 #![no_std]
 
-use board_vm_device::{
-    BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
+mod backend;
+
+pub use backend::{
+    Absent, AdcSlot, Esp32AdcBackend, Esp32Backend, Esp32I2cBackend, Esp32PwmBackend, I2cSlot,
+    Present, PwmSlot,
 };
-use board_vm_ir::FeatureSet;
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
+
+use board_vm_device::{
+    BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES,
+    BLINK_MVP_WITH_ADC_CAPABILITIES, BLINK_MVP_WITH_I2C_ADC_CAPABILITIES,
+    BLINK_MVP_WITH_I2C_CAPABILITIES, BLINK_MVP_WITH_I2C_PWM_ADC_CAPABILITIES,
+    BLINK_MVP_WITH_I2C_PWM_CAPABILITIES, BLINK_MVP_WITH_PWM_AND_ADC_CAPABILITIES,
+    BLINK_MVP_WITH_PWM_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
+};
+use board_vm_ir::{Feature, FeatureSet};
+use board_vm_protocol::CapabilityDescriptor;
+use board_vm_runtime::{BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level};
 
 pub const ESP32_CLOCK_HZ: u32 = 240_000_000;
 pub const ESP32_FLASH_BYTES: u32 = 4 * 1024 * 1024;
@@ -58,6 +70,8 @@ pub struct DigitalPinDescriptor {
     pub supports_pullup: bool,
     pub supports_pulldown: bool,
     pub supports_adc: bool,
+    /// Every pin that can drive can carry an LEDC PWM signal.
+    pub supports_pwm: bool,
     pub supports_touch: bool,
     pub boot_strap: bool,
     pub notes: &'static str,
@@ -74,21 +88,34 @@ impl DigitalPinDescriptor {
     }
 }
 
+/// The DevKit V1's pins (BVM28, "Pin table").
+///
+/// | GPIO | modes | why |
+/// | --- | --- | --- |
+/// | 4, 13, 14, 16-19, 23, 25-27 | in, out, pulls, PWM | |
+/// | 21, 22 | the same, and I2C bus 0 | one owner at a time |
+/// | 32, 33 | the same, and ADC | ADC1 |
+/// | 34, 35, 36, 39 | input, ADC | input only, no internal pulls |
+/// | 2 | output, PWM | the LED; a strapping pin, so never an input or pulled |
+/// | 0, 5, 12, 15 | none | strapping pins |
+/// | 1, 3 | none | UART0, the host link |
+/// | 6-11 | none | the module's flash |
+///
+/// ADC is offered on ADC1 only: ADC2 cannot be read while Wi-Fi runs, and
+/// one table serves images with and without a radio.
 pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
     pin(
         0,
         "GPIO0/BOOT",
-        true,
-        true,
-        true,
-        true,
+        false,
+        false,
+        false,
+        false,
+        false,
         false,
         true,
-        true,
-        "boot strap; avoid changing during reset",
+        "strapping pin: no mode, so no program can disturb how the module boots",
     ),
-    // No mode: UART0 carries the live image's link (BVM22, "Transport
-    // pins have no mode"). A program that drove it would cut the host off.
     pin(
         1,
         "GPIO1/TX0",
@@ -104,17 +131,15 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
     pin(
         2,
         "GPIO2/LED",
-        true,
-        true,
-        true,
-        true,
         false,
         true,
+        false,
+        false,
+        false,
+        false,
         true,
-        "common onboard LED; boot strap on many modules",
+        "on-board LED; output only: a strapping pin, which must be low or floating at boot",
     ),
-    // No mode: UART0 carries the live image's link (BVM22, "Transport
-    // pins have no mode"). A program that drove it would cut the host off.
     pin(
         3,
         "GPIO3/RX0",
@@ -142,26 +167,26 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
     pin(
         5,
         "GPIO5",
-        true,
-        true,
-        true,
-        true,
+        false,
+        false,
+        false,
+        false,
         false,
         false,
         true,
-        "GPIO / common SPI CS; boot strap",
+        "strapping pin: no mode, so no program can disturb how the module boots",
     ),
     pin(
         12,
         "GPIO12",
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
         true,
-        true,
-        true,
-        true,
-        true,
-        true,
-        true,
-        "ADC2 / touch; boot strap",
+        "strapping pin: no mode; an external pull-up here at reset stops the module booting",
     ),
     pin(
         13,
@@ -170,10 +195,10 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         true,
         true,
-        true,
+        false,
         true,
         false,
-        "ADC2 / touch",
+        "touch; ADC2 is not offered",
     ),
     pin(
         14,
@@ -182,28 +207,46 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         true,
         true,
-        true,
+        false,
         true,
         false,
-        "ADC2 / touch",
+        "touch; ADC2 is not offered; toggles briefly during boot",
     ),
     pin(
         15,
         "GPIO15",
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
         true,
-        true,
-        true,
-        true,
-        true,
-        true,
-        true,
-        "ADC2 / touch; boot strap",
+        "strapping pin: no mode, so no program can disturb how the module boots",
     ),
     pin(
-        16, "GPIO16", true, true, true, true, false, false, false, "GPIO",
+        16,
+        "GPIO16",
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        "GPIO",
     ),
     pin(
-        17, "GPIO17", true, true, true, true, false, false, false, "GPIO",
+        17,
+        "GPIO17",
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        "GPIO",
     ),
     pin(
         18,
@@ -272,10 +315,10 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         true,
         true,
-        true,
         false,
         false,
-        "ADC2 / DAC1",
+        false,
+        "DAC1; ADC2 is not offered",
     ),
     pin(
         26,
@@ -284,10 +327,10 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         true,
         true,
-        true,
         false,
         false,
-        "ADC2 / DAC2",
+        false,
+        "DAC2; ADC2 is not offered",
     ),
     pin(
         27,
@@ -296,10 +339,10 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         true,
         true,
-        true,
+        false,
         true,
         false,
-        "ADC2 / touch",
+        "touch; ADC2 is not offered",
     ),
     pin(
         32,
@@ -335,7 +378,7 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         false,
         false,
-        "input-only; no internal pulls",
+        "input-only; no internal pulls; ADC1",
     ),
     pin(
         35,
@@ -347,7 +390,7 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         false,
         false,
-        "input-only; no internal pulls",
+        "input-only; no internal pulls; ADC1",
     ),
     pin(
         36,
@@ -359,7 +402,7 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         false,
         false,
-        "input-only; no internal pulls",
+        "input-only; no internal pulls; ADC1",
     ),
     pin(
         39,
@@ -371,7 +414,7 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         false,
         false,
-        "input-only; no internal pulls",
+        "input-only; no internal pulls; ADC1",
     ),
     pin(
         6,
@@ -423,6 +466,7 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
     ),
 ];
 
+
 /// How many pin numbers the DevKit V1's pin table spans: its highest GPIO
 /// number plus one (GPIO39, so 40). BVM22 calls this `PIN_COUNT`.
 ///
@@ -469,24 +513,21 @@ pub const ESP32_DEVKIT_V1: TargetDescriptor = TargetDescriptor {
     digital_pins: &ESP32_DEVKIT_V1_DIGITAL_PINS,
 };
 
-pub trait Esp32Backend {
-    fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError>;
-    fn write_gpio(&mut self, pin: u8, level: Level) -> Result<(), HalError>;
-    fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError>;
-    fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
-    fn now_ms(&self) -> u32;
-
-    /// Return `pin` to the safe state (BVM22, "The safe state"): undriven,
-    /// which on the ESP32 is input with no pull, output disabled and the GPIO
-    /// matrix detached from any peripheral. Called for a closed GPIO handle,
-    /// for a `configure_gpio` that failed part way, and by the fault-stop
-    /// hook. Releasing a pin that was never driven is harmless.
-    ///
-    /// There is deliberately no default: a backend that forgot it would
-    /// leave every closed pin driven, which is the bug this replaces, so a
-    /// backend without it does not compile.
-    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError>;
+/// One I²C bus and the pins it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct I2cBusDescriptor {
+    pub bus: u8,
+    pub name: &'static str,
+    pub sda_pin: u8,
+    pub scl_pin: u8,
 }
+
+pub const ESP32_DEVKIT_V1_I2C_BUSES: [I2cBusDescriptor; 1] = [I2cBusDescriptor {
+    bus: 0,
+    name: "I2C0",
+    sda_pin: 21,
+    scl_pin: 22,
+}];
 
 /// The pins the live image's link uses: UART0, the DevKit's USB-to-serial
 /// console. The table gives them no mode, so no program can open them and
@@ -550,8 +591,25 @@ where
     }
 
     pub fn into_device(self, board_nonce: u32) -> Esp32Device<B> {
-        let descriptor = esp32_device_descriptor(&ESP32_DEVKIT_V1, board_nonce);
+        let descriptor = esp32_device_descriptor_for_features(
+            &ESP32_DEVKIT_V1,
+            board_nonce,
+            <Self as BoardHal>::FEATURES,
+        );
         BoardVmDevice::new(descriptor, self)
+    }
+
+    /// An open that fails returns no token, so the runtime can never close
+    /// it: each open releases what it may have attached before it returns the
+    /// error (BVM22, "a failing open leaves nothing attached"). If that
+    /// release fails too, something may be driven that nothing records: stop
+    /// every pin and report a board fault.
+    fn failed_open(&mut self, error: HalError, released: Result<(), HalError>) -> HalError {
+        if released.is_err() {
+            self.fault_stop();
+            return HalError::BoardFault;
+        }
+        error
     }
 }
 
@@ -559,37 +617,44 @@ impl<B> BoardHal for Esp32Board<B>
 where
     B: Esp32Backend,
 {
-    const FEATURES: FeatureSet = FeatureSet::blink_mvp();
+    /// GPIO and time on every image; I²C, ADC and PWM when the backend's
+    /// slot is [`Present`].
+    const FEATURES: FeatureSet = {
+        let mut set = FeatureSet::blink_mvp();
+        if <B::I2c as I2cSlot<B>>::PRESENT {
+            set = set.with(Feature::I2c);
+        }
+        if <B::Adc as AdcSlot<B>>::PRESENT {
+            set = set.with(Feature::Adc);
+        }
+        if <B::Pwm as PwmSlot<B>>::PRESENT {
+            set = set.with(Feature::Pwm);
+        }
+        set
+    };
 
     // Every method below that takes a pin, or a token that stands for one,
     // checks it against the pin table before the backend hears of it:
     //
-    // | call         | refused with      | when                                  |
-    // |--------------|-------------------|---------------------------------------|
-    // | `gpio_open`  | `InvalidPin`      | no such pin in the table              |
-    // |              | `UnsupportedMode` | the pin does not offer the mode (a    |
-    // |              |                   | reserved flash pin offers none)       |
-    // | `gpio_write` | `InvalidPin`      | the token is not a pin number (above  |
-    // | `gpio_read`  |                   | `u16`, or not in the table)           |
-    // |              | `UnsupportedMode` | the pin cannot drive / cannot read    |
+    // | call                 | refused with      | when                           |
+    // |----------------------|-------------------|--------------------------------|
+    // | `gpio_open`          | `InvalidPin`      | no such pin in the table       |
+    // |                      | `UnsupportedMode` | the pin does not offer the mode |
+    // | `gpio_write`, `read` | `InvalidPin`      | the token is not a pin number  |
+    // |                      | `UnsupportedMode` | the pin cannot drive / read    |
+    // | `pwm_write`,         | `InvalidPin`      | no such pin                    |
+    // | `adc_read`           | `UnsupportedMode` | the pin does not offer it      |
+    // | `i2c_open`, I2C by   | `InvalidPin`      | no such bus, or an address     |
+    // | token                |                   | above `0x7f`                   |
     //
-    // PWM, ADC, DAC and the buses are not implemented on this board: the
-    // trait's defaults refuse them with `UnsupportedMode` without touching
-    // anything.
+    // A token is never masked: a token the board did not issue is refused,
+    // not read as whichever pin or bus its low bits name. An absent feature
+    // answers `UnsupportedMode` from its slot, after these checks.
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let pin = normalize_digital_pin(pin, mode)?;
         if let Err(error) = self.backend.configure_gpio(pin, mode) {
-            // An open that fails returns no token, so the runtime can never
-            // close it: the HAL must leave the pin as it found it (BVM22,
-            // "a failing open leaves nothing attached"). If even that
-            // release fails, the pin may be driven and nothing records it:
-            // stop every pin and report a board fault (the run then faults
-            // and releases the rest).
-            if self.backend.release_gpio(pin).is_err() {
-                self.fault_stop();
-                return Err(HalError::BoardFault);
-            }
-            return Err(error);
+            let released = self.backend.release_gpio(pin);
+            return Err(self.failed_open(error, released));
         }
         Ok(pin as u32)
     }
@@ -631,23 +696,79 @@ where
         self.backend.now_ms()
     }
 
+    fn pwm_write(&mut self, pin: u16, duty: u16) -> Result<(), HalError> {
+        let pin = normalize_pwm_pin(pin)?;
+        <B::Pwm>::write_pwm(&mut self.backend, pin, duty)
+    }
+
+    fn adc_read(&mut self, pin: u16) -> Result<u16, HalError> {
+        let pin = normalize_adc_pin(pin)?;
+        <B::Adc>::read_adc(&mut self.backend, pin)
+    }
+
+    fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
+        let bus = i2c_bus(bus)?.bus;
+        if let Err(error) = <B::I2c>::open_i2c(&mut self.backend, bus) {
+            let released = <B::I2c>::close_i2c(&mut self.backend, bus);
+            return Err(self.failed_open(error, released));
+        }
+        Ok(u32::from(bus))
+    }
+
+    fn i2c_write_u8(&mut self, token: u32, address: u16, byte: u8) -> Result<(), HalError> {
+        let bus = token_i2c_bus(token)?;
+        check_i2c_address(address)?;
+        <B::I2c>::write_i2c_u8(&mut self.backend, bus, address, byte)
+    }
+
+    fn i2c_write(&mut self, token: u32, address: u16, bytes: &[u8]) -> Result<(), HalError> {
+        let bus = token_i2c_bus(token)?;
+        check_i2c_address(address)?;
+        <B::I2c>::write_i2c(&mut self.backend, bus, address, bytes)
+    }
+
+    fn i2c_read_u8(&mut self, token: u32, address: u16) -> Result<u8, HalError> {
+        let bus = token_i2c_bus(token)?;
+        check_i2c_address(address)?;
+        <B::I2c>::read_i2c_u8(&mut self.backend, bus, address)
+    }
+
+    fn i2c_read(&mut self, token: u32, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
+        let bus = token_i2c_bus(token)?;
+        check_i2c_address(address)?;
+        <B::I2c>::read_i2c(&mut self.backend, bus, address, len)
+    }
+
+    fn i2c_transfer(
+        &mut self,
+        token: u32,
+        address: u16,
+        write_bytes: &[u8],
+        read_len: u8,
+    ) -> Result<ByteBuffer, HalError> {
+        let bus = token_i2c_bus(token)?;
+        check_i2c_address(address)?;
+        <B::I2c>::transfer_i2c(&mut self.backend, bus, address, write_bytes, read_len)
+    }
+
     // ## Release (BVM22, "Run-time faults and release")
     //
     // The runtime calls these from `release_all`. The trait gives them no
     // defaults, so every port states what each one does; a later step
     // generates the arms from the `features!` set.
     //
-    // This board offers PWM, DAC, the LED matrix and the buses to nobody:
-    // `FEATURES` leaves them out, and the trait's `pwm_write`,
-    // `dac_write_u12`, `led_matrix_frame` and `*_open` refuse without
-    // touching a register. So none of them can be driving or open, and each
-    // release below has nothing to undo. (The runtime may still call
-    // `pwm_release` for a pin whose `pwm_write` it recorded and the HAL
-    // then refused: recording happens before the call.)
+    // PWM and I²C release through their slots, so an image without the
+    // feature answers `Ok` and touches nothing. DAC, the LED matrix, SPI,
+    // UART and CAN are offered by no ESP32 image, so their releases have
+    // nothing to undo. (The runtime may call `pwm_release` for a pin whose
+    // `pwm_write` it recorded and the HAL then refused.)
     const PIN_COUNT: u16 = ESP32_DEVKIT_V1_PIN_COUNT;
 
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
+    fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
+        match normalize_pwm_pin(pin) {
+            Ok(pin) => <B::Pwm>::release_pwm(&mut self.backend, pin),
+            Err(_) => Ok(()),
+        }
     }
 
     fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
@@ -658,8 +779,9 @@ where
         Ok(())
     }
 
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
+    fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
+        let bus = token_i2c_bus(token)?;
+        <B::I2c>::close_i2c(&mut self.backend, bus)
     }
 
     fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
@@ -675,9 +797,9 @@ where
     }
 
     /// Undrive every pin a program could drive: each pin in the table that
-    /// has a mode. Reserved pins (the flash pins and the transport's, which
-    /// have no mode) are never touched. A pin whose release fails is left,
-    /// the rest are still released, and the answer is `false`.
+    /// has a mode, then each PWM channel, then each bus. Pins with no mode
+    /// (flash, transport, strapping) are never touched. A release that fails
+    /// is left, the rest are still attempted, and the answer is `false`.
     fn fault_stop(&mut self) -> bool {
         let mut all_released = true;
         for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS.iter() {
@@ -686,12 +808,28 @@ where
                 all_released &= self.backend.release_gpio(descriptor.gpio).is_ok();
             }
         }
+        for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS.iter() {
+            if descriptor.supports_pwm {
+                all_released &=
+                    <B::Pwm>::release_pwm(&mut self.backend, descriptor.gpio).is_ok();
+            }
+        }
+        for bus in ESP32_DEVKIT_V1_I2C_BUSES.iter() {
+            all_released &= <B::I2c>::close_i2c(&mut self.backend, bus.bus).is_ok();
+        }
         all_released
     }
 
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
+    /// SDA and SCL of each I²C bus, so the runtime keeps one owner per pin
+    /// (BVM22): a GPIO handle on GPIO21 while bus 0 is open is refused, and
+    /// so is the reverse.
+    fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines {
+        match (kind, i2c_bus(bus)) {
+            (BusKind::I2c, Ok(found)) => {
+                BusLines::new(&[u16::from(found.sda_pin), u16::from(found.scl_pin)])
+            }
+            _ => BusLines::NONE,
+        }
     }
 }
 
@@ -702,6 +840,46 @@ where
 fn token_pin(token: u32) -> Result<&'static DigitalPinDescriptor, HalError> {
     let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
     digital_pin(pin).ok_or(HalError::InvalidPin)
+}
+
+/// The I²C bus numbered `bus`, or `InvalidPin`.
+fn i2c_bus(bus: u16) -> Result<&'static I2cBusDescriptor, HalError> {
+    ESP32_DEVKIT_V1_I2C_BUSES
+        .iter()
+        .find(|descriptor| u16::from(descriptor.bus) == bus)
+        .ok_or(HalError::InvalidPin)
+}
+
+/// The bus an I²C token stands for: the bus number, narrowed exactly.
+fn token_i2c_bus(token: u32) -> Result<u8, HalError> {
+    let bus = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+    Ok(i2c_bus(bus)?.bus)
+}
+
+fn check_i2c_address(address: u16) -> Result<(), HalError> {
+    if address <= 0x7f {
+        Ok(())
+    } else {
+        Err(HalError::InvalidPin)
+    }
+}
+
+fn normalize_pwm_pin(pin: u16) -> Result<u8, HalError> {
+    let descriptor = digital_pin(pin).ok_or(HalError::InvalidPin)?;
+    if descriptor.supports_pwm {
+        Ok(descriptor.gpio)
+    } else {
+        Err(HalError::UnsupportedMode)
+    }
+}
+
+fn normalize_adc_pin(pin: u16) -> Result<u8, HalError> {
+    let descriptor = digital_pin(pin).ok_or(HalError::InvalidPin)?;
+    if descriptor.supports_adc {
+        Ok(descriptor.gpio)
+    } else {
+        Err(HalError::UnsupportedMode)
+    }
 }
 
 /// The DevKit V1 pin numbered `pin`, from the compile-time table.
@@ -717,17 +895,47 @@ pub fn is_valid_digital_pin(pin: u16, mode: GpioMode) -> bool {
         .unwrap_or(false)
 }
 
+/// The descriptor of a GPIO-and-time image.
 pub const fn esp32_device_descriptor(
     target: &'static TargetDescriptor,
     board_nonce: u32,
 ) -> DeviceDescriptor<'static> {
+    esp32_device_descriptor_for_features(target, board_nonce, FeatureSet::blink_mvp())
+}
+
+/// The descriptor for an image with `features`: a board advertises only what
+/// its HAL runs. Every table starts with the GPIO and time calls, so a set
+/// without them is refused at compile time where the call is `const`.
+pub const fn esp32_device_descriptor_for_features(
+    target: &'static TargetDescriptor,
+    board_nonce: u32,
+    features: FeatureSet,
+) -> DeviceDescriptor<'static> {
+    assert!(
+        features.contains(Feature::Gpio) && features.contains(Feature::Time),
+        "an ESP32 descriptor needs gpio and time"
+    );
+    let capabilities: &'static [CapabilityDescriptor<'static>] = match (
+        features.contains(Feature::I2c),
+        features.contains(Feature::Pwm),
+        features.contains(Feature::Adc),
+    ) {
+        (false, false, false) => &BLINK_MVP_CAPABILITIES,
+        (false, true, false) => &BLINK_MVP_WITH_PWM_CAPABILITIES,
+        (false, false, true) => &BLINK_MVP_WITH_ADC_CAPABILITIES,
+        (false, true, true) => &BLINK_MVP_WITH_PWM_AND_ADC_CAPABILITIES,
+        (true, false, false) => &BLINK_MVP_WITH_I2C_CAPABILITIES,
+        (true, true, false) => &BLINK_MVP_WITH_I2C_PWM_CAPABILITIES,
+        (true, false, true) => &BLINK_MVP_WITH_I2C_ADC_CAPABILITIES,
+        (true, true, true) => &BLINK_MVP_WITH_I2C_PWM_ADC_CAPABILITIES,
+    };
     DeviceDescriptor {
         board_id: target.board_id,
         runtime_id: ESP32_VM_RUNTIME_ID,
         board_nonce,
         max_frame_payload: DEFAULT_MAX_FRAME_PAYLOAD,
         supports_store_program: false,
-        capabilities: &BLINK_MVP_CAPABILITIES,
+        capabilities,
     }
 }
 
@@ -762,6 +970,7 @@ const fn pin(
         supports_pullup,
         supports_pulldown,
         supports_adc,
+        supports_pwm: supports_output,
         supports_touch,
         boot_strap,
         notes,
@@ -812,6 +1021,10 @@ mod tests {
     }
 
     impl Esp32Backend for FakeBackend {
+        type I2c = Absent;
+        type Adc = Absent;
+        type Pwm = Absent;
+
         fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
             self.events.push(Event::Configure(pin, mode));
             Ok(())

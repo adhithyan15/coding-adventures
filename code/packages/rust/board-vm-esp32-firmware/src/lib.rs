@@ -52,18 +52,24 @@ extern crate std;
 mod tests {
     use super::*;
     use board_vm_device::DeviceByteStream;
-    use board_vm_esp32::Esp32Backend;
+    use board_vm_esp32::{
+        Esp32AdcBackend, Esp32Backend, Esp32I2cBackend, Esp32PwmBackend, Present,
+    };
     use board_vm_protocol::{
-        decode_frame, decode_hello_ack, decode_wire_frame, encode_frame, encode_hello,
+        decode_caps_report_header, decode_frame, decode_hello_ack, decode_wire_frame, encode_frame, encode_hello,
         encode_wire_frame, Frame, Hello, MessageType, FLAG_RESPONSE_REQUIRED,
     };
-    use board_vm_runtime::{GpioMode, HalError, Level};
+    use board_vm_runtime::{ByteBuffer, GpioMode, HalError, Level};
     use std::vec::Vec;
 
     #[derive(Default)]
     struct FakeBackend;
 
     impl Esp32Backend for FakeBackend {
+        type I2c = board_vm_esp32::Absent;
+        type Adc = board_vm_esp32::Absent;
+        type Pwm = board_vm_esp32::Absent;
+
         fn configure_gpio(&mut self, _pin: u8, _mode: GpioMode) -> Result<(), HalError> {
             Ok(())
         }
@@ -159,6 +165,116 @@ mod tests {
             serve_esp32_available(&mut endpoint, &mut device),
             Ok(DeviceStreamPoll::Idle)
         );
+    }
+
+    /// A board with I2C, ADC and PWM advertises the longest table an ESP32
+    /// image can have, and the report must still fit this server's buffers
+    /// and one protocol frame.
+    #[test]
+    fn the_largest_capability_report_fits_the_endpoint() {
+        let mut raw = [0u8; 32];
+        let raw_len = encode_frame(
+            &Frame {
+                flags: FLAG_RESPONSE_REQUIRED,
+                message_type: MessageType::CAPS_QUERY,
+                request_id: 8,
+                payload: &[],
+            },
+            &mut raw,
+        )
+        .unwrap();
+        let mut wire = [0u8; 48];
+        let wire_len = encode_wire_frame(&raw[..raw_len], &mut wire).unwrap();
+
+        let mut endpoint = esp32_endpoint(ScriptedStream::with_read(&wire[..wire_len]));
+        let mut device = devkit_v1_server(Full, ESP32_DEFAULT_BOARD_NONCE);
+        serve_esp32_once(&mut endpoint, &mut device).unwrap();
+
+        let written = endpoint.into_inner().written;
+        let mut raw = [0u8; 512];
+        let raw_len = decode_wire_frame(&written, &mut raw).unwrap();
+        let frame = decode_frame(&raw[..raw_len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::CAPS_REPORT);
+        assert!(
+            frame.payload.len() <= usize::from(board_vm_device::DEFAULT_MAX_FRAME_PAYLOAD),
+            "{} bytes",
+            frame.payload.len()
+        );
+        let (header, _) = decode_caps_report_header(frame.payload).unwrap();
+        assert_eq!(header.capability_count, 15);
+    }
+
+    /// Every slot filled; nothing is called by these tests but the clock.
+    struct Full;
+
+    impl Esp32Backend for Full {
+        type I2c = Present;
+        type Adc = Present;
+        type Pwm = Present;
+
+        fn configure_gpio(&mut self, _: u8, _: GpioMode) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn write_gpio(&mut self, _: u8, _: Level) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn read_gpio(&mut self, _: u8) -> Result<Level, HalError> {
+            Ok(Level::Low)
+        }
+        fn sleep_ms(&mut self, _: u16) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn now_ms(&self) -> u32 {
+            0
+        }
+        fn release_gpio(&mut self, _: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+    }
+
+    impl Esp32PwmBackend for Full {
+        fn write_pwm(&mut self, _: u8, _: u16) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn release_pwm(&mut self, _: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+    }
+
+    impl Esp32AdcBackend for Full {
+        fn read_adc(&mut self, _: u8) -> Result<u16, HalError> {
+            Ok(0)
+        }
+    }
+
+    impl Esp32I2cBackend for Full {
+        fn open_i2c(&mut self, _: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn write_i2c_u8(&mut self, _: u8, _: u16, _: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn write_i2c(&mut self, _: u8, _: u16, _: &[u8]) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn read_i2c_u8(&mut self, _: u8, _: u16) -> Result<u8, HalError> {
+            Ok(0)
+        }
+        fn read_i2c(&mut self, _: u8, _: u16, _: u8) -> Result<ByteBuffer, HalError> {
+            Ok(ByteBuffer::empty())
+        }
+        fn transfer_i2c(
+            &mut self,
+            _: u8,
+            _: u16,
+            _: &[u8],
+            _: u8,
+        ) -> Result<ByteBuffer, HalError> {
+            Ok(ByteBuffer::empty())
+        }
+        fn close_i2c(&mut self, _: u8) -> Result<(), HalError> {
+            Ok(())
+        }
     }
 
     fn hello_wire_request() -> Vec<u8> {

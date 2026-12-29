@@ -14,17 +14,20 @@
 //!   anything else         ->  the expected error, and no backend call
 //! ```
 //!
-//! The DevKit V1 table reserves the module-flash pins it lists (GPIO6 to 8
-//! and 11: no mode) and makes GPIO34, 35, 36 and 39 input-only with no
-//! pulls; GPIO9, 10, 20, 24, 28 to 31, 37 and 38 are not in it.
-//! The calls this port does not implement (PWM, ADC, DAC, every bus) are
-//! refused for every pin and bus without a backend call.
+//! Which pins have which use is BVM28's pin table: the strapping pins, the
+//! host link's and the flash pins have no mode; 34, 35, 36 and 39 are inputs
+//! only; ADC is on ADC1 pins only.
+//!
+//! The same oracle runs twice: over a board whose backend has I2C, ADC and
+//! PWM, and over one whose backend has none of them, where every such call is
+//! refused and the backend hears nothing.
 
 use board_vm_esp32::{
-    DigitalPinDescriptor, Esp32Backend, Esp32Board, ESP32_DEVKIT_V1_DIGITAL_PINS,
+    Absent, DigitalPinDescriptor, Esp32AdcBackend, Esp32Backend, Esp32Board, Esp32I2cBackend,
+    Esp32PwmBackend, Present, ESP32_DEVKIT_V1_DIGITAL_PINS, ESP32_DEVKIT_V1_I2C_BUSES,
     ESP32_DEVKIT_V1_PIN_COUNT,
 };
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
+use board_vm_runtime::{BoardHal, BusKind, ByteBuffer, GpioMode, HalError, Level};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Touch {
@@ -32,34 +35,116 @@ enum Touch {
     Write(u32),
     Read(u32),
     Release(u8),
+    Pwm(u8, u16),
+    ReleasePwm(u8),
+    Adc(u8),
+    I2cOpen(u8),
+    I2c(&'static str, u8, u16),
+    I2cClose(u8),
 }
 
+/// A backend with no optional feature.
 #[derive(Default)]
 struct Recorder {
     touches: Vec<Touch>,
 }
 
-impl Esp32Backend for Recorder {
-    fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
-        self.touches.push(Touch::Configure(pin, mode));
+/// A backend with every optional feature. It never fails, so any error a call
+/// returns came from the board's own checks.
+#[derive(Default)]
+struct Full {
+    touches: Vec<Touch>,
+}
+
+macro_rules! recording_gpio {
+    ($type:ty, $slot:ident) => {
+        impl Esp32Backend for $type {
+            type I2c = $slot;
+            type Adc = $slot;
+            type Pwm = $slot;
+            fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
+                self.touches.push(Touch::Configure(pin, mode));
+                Ok(())
+            }
+            fn write_gpio(&mut self, pin: u8, _level: Level) -> Result<(), HalError> {
+                self.touches.push(Touch::Write(u32::from(pin)));
+                Ok(())
+            }
+            fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError> {
+                self.touches.push(Touch::Read(u32::from(pin)));
+                Ok(Level::Low)
+            }
+            fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+                Ok(())
+            }
+            fn now_ms(&self) -> u32 {
+                0
+            }
+            fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+                self.touches.push(Touch::Release(pin));
+                Ok(())
+            }
+        }
+    };
+}
+recording_gpio!(Recorder, Absent);
+recording_gpio!(Full, Present);
+
+impl Esp32PwmBackend for Full {
+    fn write_pwm(&mut self, pin: u8, duty: u16) -> Result<(), HalError> {
+        self.touches.push(Touch::Pwm(pin, duty));
         Ok(())
     }
-    fn write_gpio(&mut self, pin: u8, _level: Level) -> Result<(), HalError> {
-        self.touches.push(Touch::Write(u32::from(pin)));
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::ReleasePwm(pin));
         Ok(())
     }
-    fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError> {
-        self.touches.push(Touch::Read(u32::from(pin)));
-        Ok(Level::Low)
+}
+
+impl Esp32AdcBackend for Full {
+    fn read_adc(&mut self, pin: u8) -> Result<u16, HalError> {
+        self.touches.push(Touch::Adc(pin));
+        Ok(0)
     }
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+}
+
+impl Full {
+    fn i2c(&mut self, what: &'static str, bus: u8, address: u16) -> Result<(), HalError> {
+        self.touches.push(Touch::I2c(what, bus, address));
         Ok(())
     }
-    fn now_ms(&self) -> u32 {
-        0
+}
+
+impl Esp32I2cBackend for Full {
+    fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::I2cOpen(bus));
+        Ok(())
     }
-    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
-        self.touches.push(Touch::Release(pin));
+    fn write_i2c_u8(&mut self, bus: u8, address: u16, _: u8) -> Result<(), HalError> {
+        self.i2c("write_u8", bus, address)
+    }
+    fn write_i2c(&mut self, bus: u8, address: u16, _: &[u8]) -> Result<(), HalError> {
+        self.i2c("write", bus, address)
+    }
+    fn read_i2c_u8(&mut self, bus: u8, address: u16) -> Result<u8, HalError> {
+        self.i2c("read_u8", bus, address).map(|()| 0)
+    }
+    fn read_i2c(&mut self, bus: u8, address: u16, _: u8) -> Result<ByteBuffer, HalError> {
+        self.i2c("read", bus, address)?;
+        ByteBuffer::from_slice(&[0]).map_err(|_| HalError::BoardFault)
+    }
+    fn transfer_i2c(
+        &mut self,
+        bus: u8,
+        address: u16,
+        _: &[u8],
+        _: u8,
+    ) -> Result<ByteBuffer, HalError> {
+        self.i2c("transfer", bus, address)?;
+        ByteBuffer::from_slice(&[0]).map_err(|_| HalError::BoardFault)
+    }
+    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::I2cClose(bus));
         Ok(())
     }
 }
@@ -210,7 +295,8 @@ fn p12_every_gpio_call_answers_from_the_pin_table() {
                 }
             }
             if let Ok(pin) = u16::try_from(value) {
-                // Not implemented on this port: refused, nothing touched.
+                // Refused by an image without the feature, and by every
+                // image for DAC, SPI, UART and CAN: nothing touched.
                 board.backend_mut().touches.clear();
                 assert!(board.pwm_write(pin, 1).is_err());
                 assert!(board.adc_read(pin).is_err());
@@ -222,7 +308,133 @@ fn p12_every_gpio_call_answers_from_the_pin_table() {
                 assert!(board.backend().touches.is_empty());
             }
         }
-        assert!(allowed > 40, "only {allowed} allowed opens");
+        assert!(allowed > 50, "only {allowed} allowed opens");
         assert!(refused > 200_000, "only {refused} refused opens");
     }
+}
+
+/// Run `call` from an empty record and require exactly what the table says.
+fn expect<T: core::fmt::Debug>(
+    board: &mut Esp32Board<Full>,
+    what: &str,
+    expected: Result<Touch, HalError>,
+    call: impl FnOnce(&mut Esp32Board<Full>) -> Result<T, HalError>,
+) {
+    board.backend_mut().touches.clear();
+    let answer = call(board);
+    let touched = core::mem::take(&mut board.backend_mut().touches);
+    match expected {
+        Ok(touch) => {
+            assert!(answer.is_ok(), "{what} = {answer:?}");
+            assert_eq!(touched, vec![touch], "{what}");
+        }
+        Err(error) => {
+            assert_eq!(answer.err(), Some(error), "{what}");
+            assert!(touched.is_empty(), "{what} touched {touched:?}");
+        }
+    }
+}
+
+#[test]
+fn p12_pwm_and_adc_answer_from_the_pin_table() {
+    let mut board = Esp32Board::devkit_v1(Full::default());
+    for pin in 0..=u16::MAX {
+        let value = u32::from(pin);
+        let pwm = pin_answer(value, |d| d.supports_pwm);
+        expect(&mut board, "pwm_write", pwm.map(|p| Touch::Pwm(p, 7)), |b| {
+            b.pwm_write(pin, 7)
+        });
+        let adc = pin_answer(value, |d| d.supports_adc);
+        expect(&mut board, "adc_read", adc.map(Touch::Adc), |b| b.adc_read(pin));
+
+        // Releasing a pin that cannot carry PWM is Ok and touches nothing.
+        board.backend_mut().touches.clear();
+        assert_eq!(board.pwm_release(pin), Ok(()), "pwm_release({pin})");
+        let expected: Vec<Touch> = pwm.ok().map(Touch::ReleasePwm).into_iter().collect();
+        assert_eq!(board.backend().touches, expected, "pwm_release({pin})");
+
+        for other in ["dac", "spi", "uart", "can"] {
+            board.backend_mut().touches.clear();
+            let refused = match other {
+                "dac" => board.dac_write_u12(pin, 1).is_err(),
+                "spi" => board.spi_open(pin).is_err(),
+                "uart" => board.uart_open(pin).is_err(),
+                _ => board.can_open(pin).is_err(),
+            };
+            assert!(refused && board.backend().touches.is_empty(), "{other} {pin}");
+        }
+    }
+}
+
+fn listed_bus(value: u32) -> Result<u8, HalError> {
+    ESP32_DEVKIT_V1_I2C_BUSES
+        .iter()
+        .find(|bus| u32::from(bus.bus) == value)
+        .map(|bus| bus.bus)
+        .ok_or(HalError::InvalidPin)
+}
+
+#[test]
+fn p12_i2c_answers_from_the_bus_list() {
+    let mut board = Esp32Board::devkit_v1(Full::default());
+    for value in tokens() {
+        let bus = listed_bus(value);
+        if let Ok(number) = u16::try_from(value) {
+            expect(&mut board, "i2c_open", bus.map(Touch::I2cOpen), |b| {
+                b.i2c_open(number)
+            });
+            let lines = board.bus_lines(BusKind::I2c, number);
+            match bus {
+                Ok(_) => assert_eq!(lines.pins(), [21, 22]),
+                Err(_) => assert!(lines.pins().is_empty(), "bus {number}"),
+            }
+        }
+        let t = value;
+        let touch = |what| bus.map(|bus| Touch::I2c(what, bus, 0x76));
+        expect(&mut board, "write_u8", touch("write_u8"), |b| {
+            b.i2c_write_u8(t, 0x76, 1)
+        });
+        expect(&mut board, "write", touch("write"), |b| {
+            b.i2c_write(t, 0x76, &[1])
+        });
+        expect(&mut board, "read_u8", touch("read_u8"), |b| {
+            b.i2c_read_u8(t, 0x76)
+        });
+        expect(&mut board, "read", touch("read"), |b| b.i2c_read(t, 0x76, 1));
+        expect(&mut board, "transfer", touch("transfer"), |b| {
+            b.i2c_transfer(t, 0x76, &[1], 1)
+        });
+        expect(&mut board, "close", bus.map(Touch::I2cClose), |b| b.i2c_close(t));
+    }
+    // Addresses are seven bits: anything above is refused untouched.
+    for address in 0..=u16::MAX {
+        let expected = if address <= 0x7f {
+            Ok(Touch::I2c("write", 0, address))
+        } else {
+            Err(HalError::InvalidPin)
+        };
+        expect(&mut board, "address", expected, |b| {
+            b.i2c_write(0, address, &[1])
+        });
+    }
+    for kind in [BusKind::Spi, BusKind::Uart, BusKind::Can] {
+        assert!(board.bus_lines(kind, 0).pins().is_empty());
+    }
+}
+
+/// The two images differ in exactly the three bits their slots say.
+#[test]
+fn the_feature_set_follows_the_slots() {
+    use board_vm_ir::{Feature, FeatureSet};
+    assert_eq!(
+        <Esp32Board<Recorder> as BoardHal>::FEATURES,
+        FeatureSet::blink_mvp()
+    );
+    assert_eq!(
+        <Esp32Board<Full> as BoardHal>::FEATURES,
+        FeatureSet::blink_mvp()
+            .with(Feature::I2c)
+            .with(Feature::Adc)
+            .with(Feature::Pwm)
+    );
 }

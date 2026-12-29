@@ -1161,6 +1161,7 @@ dependencies = [
  "board-vm-device",
  "board-vm-host",
  "board-vm-ir",
+ "board-vm-protocol",
  "board-vm-runtime",
 ]
 
