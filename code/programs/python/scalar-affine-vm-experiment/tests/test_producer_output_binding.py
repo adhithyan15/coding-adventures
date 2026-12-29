@@ -1305,6 +1305,7 @@ def actual_controller(
             artifact_reference,
             source_revision=revision,
             probe_observer=probe_observer,
+            git_observer=git_observer,
         )
     selected_root = Path(source_root if source_root is not None else ROOT)
     bound_head, bound_tree, bound, observer, bound_root_id = _bind_current_sources(
@@ -1562,6 +1563,7 @@ def installed_controller(
     case_factory=None,
     context_provider=None,
     source_identity_provider=None,
+    git_observer=None,
 ):
     """Observe final physical records and reuse all three existing oracle bodies.
 
@@ -2199,6 +2201,76 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
         self.assertTrue(observed["capture_callable"])
         self.assertEqual(observed["cleanup_calls"], ["setup"])
         self.assertTrue(observed["owned_root_exists"])
+
+
+class InstalledPreProbeRevisionTreeTests(unittest.TestCase):
+    """Require only a fake canonical Git metadata pair before inert probe."""
+
+    def _invoke(self, pair, create_inputs, observed):
+        with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-preprobe-9da46ede-") as temporary:
+            root = Path(temporary)
+            inputs = tuple(root / name for name in ("dataset.jsonl", "run-config.json", "graph.json"))
+            if create_inputs:
+                for path, raw in zip(inputs, (b"synthetic dataset", b"synthetic config", b"synthetic graph"), strict=True):
+                    path.write_bytes(raw)
+            profile = cli_tests.InstalledCliProfile(
+                root / "opaque-python", root, inputs, "a" * 40,
+                "Python 3.13.17", root / "captures",
+            )
+            events = []
+
+            class InertObserver:
+                def current_commit_tree(self):
+                    events.append("metadata")
+                    return pair
+
+            def probe(_executable, _cwd):
+                events.append("probe")
+                return {"version": "3.13.17", "abi": "cpython-313", "platform": "linux",
+                        "path": str(root / "opaque-python"), "sha256": "b" * 64,
+                        "purelib": str(root / "opaque-site")}
+
+            def case_factory(_name):
+                events.append("case")
+                raise RuntimeError("synthetic case boundary")
+
+            try:
+                installed_controller(
+                    profile,
+                    {"artifact_manifest_sha256": "c" * 64, "qualification_sha256": "d" * 64},
+                    source_revision=profile.source_revision,
+                    probe_observer=probe,
+                    case_factory=case_factory,
+                    git_observer=InertObserver(),
+                )
+            finally:
+                observed["events"] = list(events)
+                observed["metadata_calls"] = events.count("metadata")
+                observed["probe_calls"] = events.count("probe")
+
+    def test_valid_pair_reaches_inert_probe_once_after_metadata(self):
+        observed = {}
+        with self.assertRaisesRegex(RuntimeError, "synthetic case boundary"):
+            self._invoke(("a" * 40, "b" * 40), True, observed)
+        self.assertEqual(observed["events"], ["metadata", "probe", "case"])
+        self.assertEqual(observed["metadata_calls"], 1)
+        self.assertEqual(observed["probe_calls"], 1)
+
+    def test_stale_head_refuses_before_input_read_or_probe(self):
+        observed = {}
+        with self.assertRaisesRegex(SourceBindingError, "revision does not match current HEAD"):
+            self._invoke(("f" * 40, "b" * 40), True, observed)
+        self.assertEqual(observed["events"], ["metadata"])
+        self.assertEqual(observed["metadata_calls"], 1)
+        self.assertEqual(observed["probe_calls"], 0)
+
+    def test_malformed_tree_refuses_before_input_read_or_probe(self):
+        observed = {}
+        with self.assertRaisesRegex(SourceBindingError, "invalid commit/tree pair"):
+            self._invoke(("a" * 40, "b" * 39), True, observed)
+        self.assertEqual(observed["events"], ["metadata"])
+        self.assertEqual(observed["metadata_calls"], 1)
+        self.assertEqual(observed["probe_calls"], 0)
 
 
 class InstalledCommandContextBindingTests(unittest.TestCase):
