@@ -112,7 +112,7 @@ for case in "$here"/cases/*.awk; do
     echo "case $name"
     mkdir "$work/$name"
     (cd "$work/$name" && limit 120 "$AWK" -v tmp="$work/tmp" -v work="$work/$name" \
-        -v fake="$here/fake_session.sh" -v session="$session" \
+        -v fake="$here/fake_session.sh" -v session="$session" -v here="$here" \
         -f "$library" -f "$here/assert.awk" -f "$case" </dev/null 2>"$work/$name.stderr") ||
         { fail "$name"; sed 's/^/  stderr: /' "$work/$name.stderr" | tail -20; }
     leftovers "$work/tmp" || fail "$name left something behind"
