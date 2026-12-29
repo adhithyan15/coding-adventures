@@ -25,6 +25,14 @@ Hosts that need CDC-style connection signaling can opt into
 `clear_on_open(true)` plus a short `settle_on_open(...)` delay to drop stale
 bytes before a fresh protocol session.
 
+## Testing without a port
+
+`BoardSerialTransport::open_with` and `touch_bootloader_with` take the port
+opener and the sleeper as arguments, and need only `SerialControl` (clear the
+buffers, set DTR) from the port. `open` and `touch_arduino_bootloader` pass the
+operating system's. `tests/faults.rs` passes a fake that records every step and
+fails whichever one a test asks for.
+
 ## Getting in step (`sync`)
 
 `sync::open_in_step` is the start-up every Rust front end uses (`board-vm`,

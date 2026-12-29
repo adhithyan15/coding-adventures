@@ -7,5 +7,8 @@ description = "Uno R4 WiFi SCI UART backend for Board VM firmware transports"
 [dependencies]
 board-vm-uart = { path = "../board-vm-uart" }
 
+[dev-dependencies]
+board-vm-link-faults = { path = "../board-vm-link-faults" }
+
 [lib]
 path = "src/lib.rs"

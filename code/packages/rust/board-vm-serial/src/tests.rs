@@ -209,9 +209,8 @@ fn open_fake(
     let mut pauses = Vec::new();
     let opened = BoardSerialTransport::open_with(
         config,
-        |builder, timeout| {
-            assert_eq!(timeout, config.timeout);
-            built = Some(builder);
+        |asked| {
+            built = Some(port_builder(asked));
             Ok(fake.boxed())
         },
         |pause| pauses.push(pause),
@@ -282,10 +281,9 @@ fn a_port_that_does_not_exist_is_an_open_error() {
 
 fn touch(fake: &FakeSerial, settle: Duration) -> (bool, Vec<Duration>) {
     let mut pauses = Vec::new();
-    let touched = touch_with(
-        serialport::new("fake", ARDUINO_BOOTLOADER_TOUCH_BAUD_RATE),
+    let touched = touch_bootloader_with(
+        || Ok(fake.boxed()),
         settle,
-        |_| Ok(fake.boxed()),
         |pause| pauses.push(pause),
     );
     (touched.is_ok(), pauses)
@@ -314,15 +312,14 @@ fn a_bootloader_touch_stops_at_the_first_failure() {
     assert!(!touched);
     assert_eq!(pauses.len(), 1, "no settle after a failed touch");
 
-    let refused = touch_with(
-        serialport::new("fake", ARDUINO_BOOTLOADER_TOUCH_BAUD_RATE),
-        Duration::ZERO,
-        |_| {
+    let refused = touch_bootloader_with::<Box<dyn SerialPort>>(
+        || {
             Err(serialport::Error::new(
                 serialport::ErrorKind::NoDevice,
                 "gone",
             ))
         },
+        Duration::ZERO,
         |_| panic!("nothing to wait for"),
     );
     assert_eq!(refused.unwrap_err().kind(), serialport::ErrorKind::NoDevice);

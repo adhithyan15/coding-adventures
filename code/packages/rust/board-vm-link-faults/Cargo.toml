@@ -1,0 +1,11 @@
+[package]
+name = "board-vm-link-faults"
+version = "0.1.0"
+edition = "2021"
+description = "Test-only fake byte links for Board VM: scripted reads and writes, injected faults and seeded mutation"
+
+[dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+
+[lib]
+path = "src/lib.rs"

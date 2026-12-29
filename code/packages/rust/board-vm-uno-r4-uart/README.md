@@ -45,3 +45,7 @@ impl SciRegisters for Silent {
 
 assert_eq!(receive(&mut Silent, Wait::Polls(10)), Err(UnoR4UartError::Timeout));
 ```
+
+The read, write and drain loops take a `SciRegisters` implementation. On the
+board it is SCI9 through volatile accesses; `tests/faults.rs` scripts it, which
+is how overrun, framing and parity errors are exercised without hardware.

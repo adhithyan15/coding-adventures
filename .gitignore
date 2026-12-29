@@ -199,6 +199,11 @@ build_output.txt
 /code/packages/rust/board-vm-runtime/CHANGELOG.md
 /code/packages/rust/board-vm-device/CHANGELOG.md
 /code/packages/rust/board-vm-protocol/CHANGELOG.md
+/code/packages/rust/board-vm-client/CHANGELOG.md
+/code/packages/rust/board-vm-loopback/CHANGELOG.md
+/code/packages/rust/board-vm-tcp-server/CHANGELOG.md
+/code/packages/rust/board-vm-uno-r4-uart/CHANGELOG.md
+/code/packages/rust/board-vm-uno-r4-usb-cdc/CHANGELOG.md
 /code/packages/ruby/board_vm/CHANGELOG.md
 /code/packages/rust/board-vm-esp32/CHANGELOG.md
 /code/packages/rust/board-vm-pico/CHANGELOG.md

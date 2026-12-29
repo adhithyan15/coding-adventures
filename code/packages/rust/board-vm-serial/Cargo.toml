@@ -17,6 +17,8 @@ libc = "0.2"
 
 [dev-dependencies]
 board-vm-loopback = { path = "../board-vm-loopback" }
+board-vm-link-faults = { path = "../board-vm-link-faults" }
+board-vm-protocol = { path = "../board-vm-protocol" }
 
 [lib]
 path = "src/lib.rs"

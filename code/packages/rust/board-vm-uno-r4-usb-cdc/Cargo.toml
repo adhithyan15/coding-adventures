@@ -8,6 +8,7 @@ description = "Uno R4 WiFi SerialUSB backend for Board VM USB CDC transports"
 board-vm-usb-cdc = { path = "../board-vm-usb-cdc" }
 
 [dev-dependencies]
+board-vm-link-faults = { path = "../board-vm-link-faults" }
 board-vm-device = { path = "../board-vm-device" }
 
 [lib]

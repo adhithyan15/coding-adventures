@@ -1122,6 +1122,7 @@ dependencies = [
  "board-vm-device",
  "board-vm-host",
  "board-vm-ir",
+ "board-vm-link-faults",
  "board-vm-loopback",
  "board-vm-protocol",
  "board-vm-runtime",
@@ -1185,6 +1186,8 @@ name = "board-vm-fixed-stream"
 version = "0.1.0"
 dependencies = [
  "board-vm-device",
+ "board-vm-link-faults",
+ "board-vm-loopback",
 ]
 
 [[package]]
@@ -1217,11 +1220,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-link-faults"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "board-vm-loopback"
 version = "0.1.0"
 dependencies = [
  "board-vm-host",
  "board-vm-ir",
+ "board-vm-link-faults",
  "board-vm-protocol",
  "board-vm-runtime",
 ]
@@ -1303,6 +1314,7 @@ name = "board-vm-serial"
 version = "0.1.0"
 dependencies = [
  "board-vm-client",
+ "board-vm-link-faults",
  "board-vm-loopback",
  "board-vm-protocol",
  "board-vm-stream",
@@ -1333,6 +1345,7 @@ name = "board-vm-stream"
 version = "0.1.0"
 dependencies = [
  "board-vm-client",
+ "board-vm-link-faults",
  "board-vm-loopback",
  "board-vm-protocol",
 ]
@@ -1352,7 +1365,9 @@ name = "board-vm-tcp"
 version = "0.1.0"
 dependencies = [
  "board-vm-client",
+ "board-vm-link-faults",
  "board-vm-loopback",
+ "board-vm-protocol",
  "board-vm-stream",
 ]
 
@@ -1363,6 +1378,7 @@ dependencies = [
  "board-vm-device",
  "board-vm-host",
  "board-vm-ir",
+ "board-vm-link-faults",
  "board-vm-loopback",
  "board-vm-protocol",
  "board-vm-runtime",
@@ -1373,6 +1389,8 @@ name = "board-vm-uart"
 version = "0.1.0"
 dependencies = [
  "board-vm-device",
+ "board-vm-link-faults",
+ "board-vm-loopback",
 ]
 
 [[package]]
@@ -1412,6 +1430,7 @@ dependencies = [
 name = "board-vm-uno-r4-uart"
 version = "0.1.0"
 dependencies = [
+ "board-vm-link-faults",
  "board-vm-uart",
 ]
 
@@ -1420,6 +1439,7 @@ name = "board-vm-uno-r4-usb-cdc"
 version = "0.1.0"
 dependencies = [
  "board-vm-device",
+ "board-vm-link-faults",
  "board-vm-usb-cdc",
 ]
 
@@ -1428,6 +1448,9 @@ name = "board-vm-usb-cdc"
 version = "0.1.0"
 dependencies = [
  "board-vm-device",
+ "board-vm-link-faults",
+ "board-vm-loopback",
+ "board-vm-protocol",
 ]
 
 [[package]]
