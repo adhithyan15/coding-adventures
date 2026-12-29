@@ -23,6 +23,153 @@ formula is **modelled**. Do not describe it as verified.
 
 There is no serialized IR and no parser yet.
 
+## Execution selection and fault injection
+
+[SAFEX26](../../../specs/SAFEX26-execution-plans-and-simd-compilation.md) starts
+with an explicit selection interface. Compilation selects the reference
+interpreter. `Reference` requires it; after preparing an eligible K1 plan,
+explicit `BulkRequired` or `Auto` selects portable bulk execution. Bulk without
+a plan and all `NativeRequired` requests return typed configuration errors.
+
+```rust
+use safex_vm::{CheckedPattern, ExecutionBackend, ExecutionMode, Extent, Ir, Limits};
+
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+pattern.set_execution_mode(ExecutionMode::Reference).unwrap();
+assert_eq!(pattern.execution_info().backend(), ExecutionBackend::Reference);
+let error = pattern.set_execution_mode(ExecutionMode::NativeRequired).unwrap_err();
+assert_eq!(error.code(), "SFX-EXEC-001");
+assert_eq!(pattern.execution_info().requested(), ExecutionMode::Reference);
+assert!(pattern.is_match("hello").unwrap());
+```
+
+Implement `BackendSelector` and call `set_execution_mode_with` to inject a
+selection policy or a deliberately faulty proposal. The engine independently
+checks implemented support and the requested mode before updating configuration.
+A refusal leaves the previous selection intact. The callback receives no source
+or input, is not retained, and does not run in the matching loop. Its own work
+and panics are the caller's responsibility, outside match budgets.
+
+`ExecutionInfo` reports configuration, not kernel entry or inspected machine
+instructions. Reference execution includes the existing qualified helpers;
+their compiler-generated vector instructions do not make this a per-pattern
+native backend. The K1 bulk executor is described below; native compilation
+remains future work. Results, captures, logical `Usage`, and budget failures
+retain their reference behavior.
+
+## Bounded instruction inspection
+
+`inspect_instructions` visits the actual validated VM instructions in PC order.
+Pass an `InstructionVisitor` to collect records or inject a refusal. Each record
+contains its PC, opcode name, modelled program weight and reference thread charge;
+it contains no literal, class contents, input or capture text.
+
+```rust
+use safex_vm::{CheckedPattern, Extent, InspectionLimits, InspectionRefusal,
+    InstructionVisitor, Ir, Limits, VmInstruction};
+
+struct Counter(usize);
+impl InstructionVisitor for Counter {
+    fn visit(&mut self, instruction: VmInstruction) -> Result<(), InspectionRefusal> {
+        assert_eq!(instruction.pc(), self.0);
+        self.0 += 1;
+        Ok(())
+    }
+}
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+let mut counter = Counter(0);
+let summary = pattern.inspect_instructions(InspectionLimits::default(), &mut counter).unwrap();
+assert_eq!(summary.delivered(), counter.0);
+assert_eq!(summary.instruction_count(), counter.0);
+```
+
+The default cap is 65,536 records. The next record is checked against the cap
+before calling the visitor (`SFX-INSPECT-001`). Visitor refusal stops delivery
+with `SFX-INSPECT-002`; its delivered count includes the refused record.
+Inspection allocates nothing in the core and changes no matching state. The
+visitor is not retained or called while matching; its own allocations, work,
+I/O and panics remain the caller's responsibility outside match budgets.
+
+These are VM instructions and logical charges, not machine-code disassembly,
+hardware instruction counts, an execution trace or evidence of SIMD execution.
+Native artifact inspection and runtime kernel-entry evidence remain future work.
+
+## Checked literal-plan preparation
+
+`prepare_bulk_plan` recognizes a nonempty ASCII literal under `WholeText`,
+without captures or other instructions. It prepares owned literal data and
+immutable metadata from the validated VM program. Different frontend trees
+that lower to the same reference shape receive the same eligibility. The plan
+has no CPU vector width or GPU instructions and does not enable execution.
+
+Admission also requires the reviewed VM ISA 1 header: no auxiliary class,
+switch, scan or look tables, and no history/obligation flags. Dead constructs
+can leave header state even when their instructions disappear; those patterns
+remain valid reference computations and are refused by this initial profile.
+
+```rust
+use safex_vm::{CheckedPattern, Extent, Ir, Limits, PlanLimits};
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+let info = pattern.prepare_bulk_plan(PlanLimits::default()).unwrap();
+assert_eq!(info.literal_bytes(), 5);
+assert_eq!(pattern.bulk_plan_info(), Some(info));
+assert!(pattern.is_match("hello").unwrap());
+```
+
+Use `prepare_bulk_plan_with` to inject a `PlanBuilder` and `PlanStorage`.
+The builder receives counts and VM version, and storage receives a byte count;
+neither receives source/input/capture payloads. The core checks proposals and
+buffer length/capacity before filling private storage. Every refusal preserves
+the previous plan and selection. No provider is retained or used while matching.
+Default preparation caps inspection and retained literal capacity at 65,536
+each. Host provider work, allocations and panics remain outside match budgets;
+the capacity bound excludes allocator metadata and arbitrary provider peak memory.
+Preparation adds no matching speedup or native execution claim.
+
+## Scalar bulk execution and actual-entry reports
+
+The first K1 executor uses a portable scalar routine. Compilation and plan
+preparation leave reference execution selected; opt in explicitly:
+
+```rust
+use safex_vm::{CheckedPattern, ExecutionBackend, ExecutionMode, Extent, Ir, Limits, PlanLimits};
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+pattern.prepare_bulk_plan(PlanLimits::default()).unwrap();
+pattern.set_execution_mode(ExecutionMode::BulkRequired).unwrap();
+let run = pattern.find_reported("hello");
+assert_eq!(run.execution.backend(), Some(ExecutionBackend::Bulk));
+assert_eq!(run.execution.bulk_scalar_tests(), 5);
+assert_eq!(run.result.unwrap().unwrap().span, 0..5);
+```
+
+`find_reported` and `is_match_reported` include logical usage after failure and
+actual executor entry. Admission refusal reports no entered backend. The bulk
+scalar-test count is separate from VM logical usage and hardware instructions;
+it does not count reference interpreter work. `visited` explicitly runs the
+reference instruction diagnostic regardless of selected matching backend.
+
+K1 retains input/result limits, the reference workspace model, live-thread
+admission and ordered decode/work failures. Actual thread allocations are
+avoided; this does not promise identical allocator/OOM outcomes. Execution
+reports are ordinary per-call diagnostic data, not native code certificates.
+This scalar slice makes no SIMD or measured speedup claim.
+
 ## `text up to`
 
 `ir.scan_up_to(&["-->"], include)` consumes up to the first position where a
@@ -186,6 +333,12 @@ Known limits:
   the default budgets; other branches are tried only against branches that can
   start with the same character. A list of a few hundred branches that are not
   plain literals (a keyword followed by a set, say) can still run out.
+- **Window membership during compilation.** Without any `after` or `before`
+  nodes, validation already tells the compiler that every choice is outside
+  a window. Sizing and emission can use that fact without building maps.
+  Patterns with windows still mark descendants so choices inside a window
+  stay out of keyword tries and ambiguity site numbering. This leaves
+  compile budgets unchanged. No timing improvement is assumed.
 - **Keyword lists share their prefixes when matching.** A choice's literal
   branches are lowered as a trie: a search for 5,000 keywords of 3 to 12
   letters costs about 16 steps per character (it was about 10,000), measured
@@ -384,13 +537,13 @@ A search whose every successful path requires the start of the text is executed
 only at offset zero. It remains a search for API purposes: `find_all`, `split`
 and `replace` retain their behavior. Mixed alternatives and line-start tests
 still search later positions. The anchored-search regression checks metered
-work on a short miss and a 1 MiB miss; the full M8 H1 target needs a separate
+work on a short miss and a 1 MiB miss; broader H1 throughput needs a separate
 benchmark run and is not implied by this optimization.
 
 Run `cargo run --release -p safex-vm --example anchored_search` for a small,
 repeatable work-count demonstration. It compares 1 byte, 1 KiB and 1 MiB misses
 and prints the charged steps and decoded characters, while retaining the Search
-operation permissions. It measures this optimization, not the H1 corpus target.
+operation permissions. Its work counts describe this optimization; broader H1 throughput is measured separately.
 
 The interpreter keeps straight closure continuations locally and uses its
 pending-branch stack for alternatives. Closure dispatch and ordinary state
@@ -408,5 +561,31 @@ tables. One buffer is reserved lazily and charged by its full retained capacity;
 tight budgets use direct recording. Overflow and search completion flush marks
 in visit order. Only committed dead states can prune subsequent searches.
 
+When memoization is disabled and no memo exists, setup skips the program's
+memo-eligibility walk. Existing memo state and enabled rules retain their
+eligibility/reset behavior. Workspace admission, fallible VM reservations,
+metering, result admission and executor reports follow their existing paths.
+The owned state and forced-probe controls test this narrow setup change; they
+do not establish a timing improvement. The
+[functional qualification](DISABLED-MEMO-QUALIFICATION.md) records the full
+checks and their limits.
+
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
+
+Reference scanning looks up a following scalar width only when an empty
+unanchored match continues. First-result visitors and nonempty continuation
+need no post-match width lookup. Logical resource charges, errors, captures,
+empty-match suppression and execution receipts retain their behavior. The
+[functional qualification](DEFERRED-PEEK-QUALIFICATION.md) records the owned
+comparison controls, phase-continuation evidence and coverage limits; it makes
+no performance claim.
+
+Direct-literal trie pricing counts borrowed words and UTF-8 bytes without
+building temporary partitions. Its conservative compile fees remain the same,
+including duplicate words. Sequences and captures remain opaque to this direct
+price; malformed literals and indices are rejected in their original phase.
+The [streaming-price contract](../../../specs/SAFEX35-streaming-direct-trie-cost.md)
+describes the equivalence checks; this change alone makes no timing claim. See the
+[functional qualification](STREAM-TRIE-PRICE-QUALIFICATION.md) for source-bound
+checks, the uncovered defensive overflow return and remaining analysis gaps.

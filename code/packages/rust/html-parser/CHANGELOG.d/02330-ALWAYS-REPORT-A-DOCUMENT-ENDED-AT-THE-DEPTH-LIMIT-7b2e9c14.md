@@ -1,0 +1,1 @@
+- The `tree-depth-limit` diagnostic is now stored even when `max_diagnostics` is already reached, so a caller can always tell that the parser ended a document early; the parser's list can hold that one entry more than the limit. The documentation now says how far short of the depth limit a document can end.

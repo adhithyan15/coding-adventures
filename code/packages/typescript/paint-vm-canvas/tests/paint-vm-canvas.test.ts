@@ -1,10 +1,11 @@
 /**
  * Tests for the Canvas backend.
  *
- * These tests run in a jsdom environment (configured in vitest.config.ts).
- * jsdom does NOT implement the Canvas 2D context, so we build a manual mock
- * object with vi.fn() for every method and plain writable properties for every
- * state field (fillStyle, lineWidth, filter, etc.).
+ * The backend takes its context per call and its Path2D / ImageData /
+ * OffscreenCanvas constructors through CanvasHost, so these tests hand it
+ * fakes: no DOM implementation and no global is touched. A context is an
+ * object with a recording fn() for every method and plain writable
+ * properties for every state field (fillStyle, lineWidth, filter, etc.).
  *
  * Because we are testing an imperative API we verify that the correct Canvas
  * methods are called with the correct arguments — not that pixels match.
@@ -12,13 +13,14 @@
  * not the pixels.
  *
  * For pixel-accurate tests, use the export() function with a real OffscreenCanvas
- * (not available in jsdom) or use node-canvas in a separate integration test.
+ * (not available under Node) or use node-canvas in a separate integration test.
  */
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   createCanvasVM,
   resolveFill,
+  type CanvasHost,
 } from "../src/index.js";
 import {
   paintScene,
@@ -38,11 +40,10 @@ import { ExportNotSupportedError } from "@coding-adventures/paint-vm";
 import { UnsupportedFontBindingError } from "../src/index.js";
 
 // ============================================================================
-// Global Path2D mock
+// Path2D fake
 //
-// jsdom does not implement the Path2D API. We inject a minimal mock so that
-// the source code's `new Path2D()` calls succeed and the mock's methods
-// (moveTo, lineTo, etc.) can be called without throwing.
+// Passed in through CanvasHost, so that the source's `new host.Path2D()` gets
+// an object whose methods (moveTo, lineTo, etc.) record their calls.
 // ============================================================================
 
 class MockPath2D {
@@ -55,16 +56,10 @@ class MockPath2D {
   // Path2D has no arc — handled via lineTo in applyCommandsToPath2D
 }
 
-if (typeof globalThis.Path2D === "undefined") {
-  (globalThis as Record<string, unknown>).Path2D = MockPath2D;
-}
-
 // ============================================================================
-// Global ImageData mock
+// ImageData fake
 //
-// jsdom in some configurations does not expose ImageData globally. We inject a
-// minimal mock so that the source code's `new ImageData(data, w, h)` calls
-// succeed. The mock just stores the arguments so putImageData can be called.
+// It just stores the arguments, so putImageData can be given something.
 // ============================================================================
 
 class MockImageData {
@@ -78,9 +73,12 @@ class MockImageData {
   }
 }
 
-if (typeof globalThis.ImageData === "undefined") {
-  (globalThis as Record<string, unknown>).ImageData = MockImageData;
-}
+/** The host every test paints with, unless it says otherwise. */
+const fakeHost: CanvasHost = {
+  Path2D: MockPath2D as unknown as NonNullable<CanvasHost["Path2D"]>,
+  ImageData: MockImageData as unknown as NonNullable<CanvasHost["ImageData"]>,
+};
+const makeVM = (host: CanvasHost = fakeHost) => createCanvasVM(host);
 
 // ============================================================================
 // Mock Canvas context factory
@@ -136,7 +134,7 @@ function makeCtx(): CanvasRenderingContext2D {
     closePath: vi.fn(),
     scale: vi.fn(),
     getImageData: vi.fn(() => ({
-      data: new Uint8ClampedArray(100 * 100 * 4).buffer,
+      data: new Uint8ClampedArray(100 * 100 * 4),
     })),
     createLinearGradient: vi.fn(() => mockGradient),
     createRadialGradient: vi.fn(() => mockGradient),
@@ -166,7 +164,7 @@ describe("VERSION", () => {
 
 describe("createCanvasVM()", () => {
   it("returns a VM with all 11 instruction kinds registered", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const kinds = vm.registeredKinds().sort();
     expect(kinds).toEqual([
       "clip", "ellipse", "glyph_run", "gradient", "group",
@@ -181,14 +179,14 @@ describe("createCanvasVM()", () => {
 
 describe("execute() — clear", () => {
   it("calls clearRect with scene dimensions", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(paintScene(400, 300, "#ffffff", []), ctx);
     expect(ctx.clearRect).toHaveBeenCalledWith(0, 0, 400, 300);
   });
 
   it("fills background when not transparent", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(paintScene(400, 300, "#f8fafc", []), ctx);
     expect(ctx.fillStyle).toBe("#f8fafc");
@@ -196,14 +194,14 @@ describe("execute() — clear", () => {
   });
 
   it("does not fillRect for transparent background", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(paintScene(400, 300, "transparent", []), ctx);
     expect(ctx.fillRect).not.toHaveBeenCalled();
   });
 
   it("does not fillRect for none background", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(paintScene(400, 300, "none", []), ctx);
     expect(ctx.fillRect).not.toHaveBeenCalled();
@@ -216,7 +214,7 @@ describe("execute() — clear", () => {
 
 describe("PaintRect handler", () => {
   it("calls fillRect for a rect with fill", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -229,7 +227,7 @@ describe("PaintRect handler", () => {
   });
 
   it("calls strokeRect for a rect with stroke", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -243,7 +241,7 @@ describe("PaintRect handler", () => {
   });
 
   it("uses beginPath for a rounded rect (roundRect available)", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -258,7 +256,7 @@ describe("PaintRect handler", () => {
   });
 
   it("falls back to arcTo polyfill when roundRect is missing", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     // Remove roundRect to trigger the arcTo polyfill path
     (ctx as Record<string, unknown>).roundRect = undefined;
@@ -273,7 +271,7 @@ describe("PaintRect handler", () => {
   });
 
   it("rect with neither fill nor stroke renders nothing visible (no crash)", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     expect(() =>
       vm.execute(
@@ -284,7 +282,7 @@ describe("PaintRect handler", () => {
   });
 
   it("rounded rect with stroke calls stroke()", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -303,7 +301,7 @@ describe("PaintRect handler", () => {
 
 describe("PaintEllipse handler", () => {
   it("calls ctx.ellipse and fill for an ellipse with fill", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -317,7 +315,7 @@ describe("PaintEllipse handler", () => {
   });
 
   it("calls ctx.stroke for an ellipse with stroke", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -337,7 +335,7 @@ describe("PaintEllipse handler", () => {
 
 describe("PaintPath handler", () => {
   it("calls fill for a path with fill", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -355,7 +353,7 @@ describe("PaintPath handler", () => {
   });
 
   it("sets lineCap and lineJoin", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -371,7 +369,7 @@ describe("PaintPath handler", () => {
   });
 
   it("handles quad_to and cubic_to commands without crashing", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     expect(() =>
       vm.execute(
@@ -388,7 +386,7 @@ describe("PaintPath handler", () => {
   });
 
   it("handles arc_to command (falls back to lineTo)", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     expect(() =>
       vm.execute(
@@ -410,7 +408,7 @@ describe("PaintPath handler", () => {
 
 describe("PaintLine handler", () => {
   it("calls moveTo, lineTo, and stroke", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -426,7 +424,7 @@ describe("PaintLine handler", () => {
   });
 
   it("sets lineCap for a line with stroke_cap", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -438,7 +436,7 @@ describe("PaintLine handler", () => {
   });
 
   it("uses default lineWidth of 1 when stroke_width is not set", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -456,7 +454,7 @@ describe("PaintLine handler", () => {
 
 describe("PaintGroup handler", () => {
   it("calls save() and restore() around children", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -469,7 +467,7 @@ describe("PaintGroup handler", () => {
   });
 
   it("applies transform via ctx.transform()", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -481,7 +479,7 @@ describe("PaintGroup handler", () => {
   });
 
   it("sets globalAlpha for opacity", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -493,7 +491,7 @@ describe("PaintGroup handler", () => {
   });
 
   it("dispatches children inside the group", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -515,7 +513,7 @@ describe("PaintGroup handler", () => {
 
 describe("PaintLayer handler", () => {
   it("calls save() and restore() around layer render", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -528,7 +526,7 @@ describe("PaintLayer handler", () => {
   });
 
   it("sets ctx.filter for blur", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -540,7 +538,7 @@ describe("PaintLayer handler", () => {
   });
 
   it("sets ctx.filter for multiple filters chained", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -557,7 +555,7 @@ describe("PaintLayer handler", () => {
   });
 
   it("sets globalCompositeOperation for non-normal blend modes", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -569,7 +567,7 @@ describe("PaintLayer handler", () => {
   });
 
   it("maps color_dodge blend mode to 'color-dodge'", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -581,7 +579,7 @@ describe("PaintLayer handler", () => {
   });
 
   it("does NOT set globalCompositeOperation for normal blend mode", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -594,7 +592,7 @@ describe("PaintLayer handler", () => {
   });
 
   it("applies transform inside a layer", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -606,7 +604,7 @@ describe("PaintLayer handler", () => {
   });
 
   it("sets globalAlpha for layer opacity", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -624,7 +622,7 @@ describe("PaintLayer handler", () => {
 
 describe("PaintClip handler", () => {
   it("calls save, clip, restore around children", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -640,7 +638,7 @@ describe("PaintClip handler", () => {
   });
 
   it("renders children inside the clip region", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -656,7 +654,7 @@ describe("PaintClip handler", () => {
   });
 
   it("uses a Path2D when an exact clip path is provided", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(32, 32, "transparent", [
@@ -681,7 +679,7 @@ describe("PaintClip handler", () => {
 
 describe("PaintGradient handler", () => {
   it("stores a linear gradient in the registry for later use", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(400, 300, "transparent", [
@@ -709,7 +707,7 @@ describe("PaintGradient handler", () => {
   });
 
   it("silently ignores a gradient without an id", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     expect(() =>
       vm.execute(
@@ -722,7 +720,7 @@ describe("PaintGradient handler", () => {
   });
 
   it("stores a radial gradient in the registry", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -738,7 +736,7 @@ describe("PaintGradient handler", () => {
   });
 
   it("clears the gradient registry on each execute()", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     // First execute registers a gradient
     vm.execute(
@@ -761,7 +759,7 @@ describe("PaintGradient handler", () => {
 
 describe("PaintImage handler", () => {
   it("calls putImageData for a PixelContainer src (fixed RGBA8)", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
 
     // PixelContainer is now fixed RGBA8: { width, height, data: Uint8Array }.
@@ -782,7 +780,7 @@ describe("PaintImage handler", () => {
   });
 
   it("skips putImageData when data.length does not match width*height*4 (DoS guard)", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     // Declared 10×10 but only provides 16 bytes — dimension/length mismatch.
     // Without the length check ImageData would throw a DOMException; with it
@@ -802,7 +800,7 @@ describe("PaintImage handler", () => {
   });
 
   it("draws placeholder rect for URI string src", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -816,7 +814,7 @@ describe("PaintImage handler", () => {
   });
 
   it("sets globalAlpha when opacity is specified on a PixelContainer image", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
 
     const pixels: PixelContainer = {
@@ -840,7 +838,7 @@ describe("PaintImage handler", () => {
 
 describe("PaintGlyphRun handler", () => {
   it("calls fillText for each glyph", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -860,7 +858,7 @@ describe("PaintGlyphRun handler", () => {
   });
 
   it("uses default black fill", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -877,7 +875,7 @@ describe("PaintGlyphRun handler", () => {
   });
 
   it("uses custom fill when specified", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -895,7 +893,7 @@ describe("PaintGlyphRun handler", () => {
   });
 
   it("sets font string from font_size and font_ref", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -912,7 +910,7 @@ describe("PaintGlyphRun handler", () => {
   });
 
   it("sanitizes font_ref to strip CSS-injection characters", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -943,7 +941,7 @@ describe("PaintGlyphRun handler", () => {
 
 describe("Security — filter numeric validation (canvas)", () => {
   it("throws RangeError when blur radius is NaN", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     expect(() =>
       vm.execute(
@@ -956,7 +954,7 @@ describe("Security — filter numeric validation (canvas)", () => {
   });
 
   it("throws RangeError when drop_shadow dx is Infinity", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     expect(() =>
       vm.execute(
@@ -971,7 +969,7 @@ describe("Security — filter numeric validation (canvas)", () => {
   });
 
   it("replaces unsafe drop_shadow color with 'black'", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -988,7 +986,7 @@ describe("Security — filter numeric validation (canvas)", () => {
 
 describe("Security — font_size validation (canvas)", () => {
   it("throws RangeError when font_size is NaN", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     expect(() =>
       vm.execute(
@@ -1008,7 +1006,7 @@ describe("Security — font_size validation (canvas)", () => {
 
 describe("Security — glyph_id guard (canvas)", () => {
   it("substitutes U+FFFD for out-of-range glyph_id instead of throwing", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     // String.fromCodePoint would throw for 0x200000 without the guard
     expect(() =>
@@ -1031,7 +1029,7 @@ describe("Security — glyph_id guard (canvas)", () => {
 
 describe("Security — blend mode allowlist (canvas)", () => {
   it("falls back to source-over for unknown blend mode instead of passing through arbitrary string", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -1046,18 +1044,64 @@ describe("Security — blend mode allowlist (canvas)", () => {
 });
 
 describe("export()", () => {
-  it("throws ExportNotSupportedError when OffscreenCanvas is not available", () => {
-    const vm = createCanvasVM();
-    const scene = paintScene(100, 100, "#fff", []);
-    const original = (globalThis as Record<string, unknown>).OffscreenCanvas;
-    delete (globalThis as Record<string, unknown>).OffscreenCanvas;
-    try {
-      expect(() => vm.export(scene)).toThrowError(ExportNotSupportedError);
-    } finally {
-      if (original !== undefined) {
-        (globalThis as Record<string, unknown>).OffscreenCanvas = original;
+  /** An OffscreenCanvas that remembers its size and hands out a mock context. */
+  function fakeOffscreen() {
+    const ctx = makeCtx();
+    const sizes: Array<[number, number]> = [];
+    class Offscreen {
+      constructor(width: number, height: number) {
+        sizes.push([width, height]);
+      }
+      getContext(_contextId: "2d"): unknown {
+        return ctx;
       }
     }
+    return { ctx, sizes, host: { ...fakeHost, OffscreenCanvas: Offscreen } };
+  }
+
+  it("throws ExportNotSupportedError when OffscreenCanvas is not available", () => {
+    const vm = makeVM();
+    const scene = paintScene(100, 100, "#fff", []);
+    expect(() => vm.export(scene)).toThrowError(ExportNotSupportedError);
+  });
+
+  it("paints on the host's OffscreenCanvas and returns its pixels", () => {
+    const { ctx, sizes, host } = fakeOffscreen();
+    const pixels = makeVM(host).export(paintScene(100, 100, "#fff", []), { scale: 1 });
+    expect(sizes).toEqual([[100, 100]]);
+    expect(ctx.scale).not.toHaveBeenCalled();
+    expect(ctx.getImageData).toHaveBeenCalledWith(0, 0, 100, 100);
+    expect(pixels.width).toBe(100);
+    expect(pixels.data).toHaveLength(100 * 100 * 4);
+  });
+
+  it("scales the surface and the context", () => {
+    const { ctx, sizes, host } = fakeOffscreen();
+    makeVM(host).export(paintScene(50, 50, "#fff", []), { scale: 2 });
+    expect(sizes).toEqual([[100, 100]]);
+    expect(ctx.scale).toHaveBeenCalledWith(2, 2);
+  });
+});
+
+describe("CanvasHost", () => {
+  const path = [{ kind: "move_to" as const, x: 0, y: 0 }];
+
+  it("names the constructor a host does not provide", () => {
+    const vm = makeVM({});
+    const run = (instruction: Parameters<typeof paintScene>[3][number]) => () =>
+      vm.execute(paintScene(10, 10, "transparent", [instruction]), makeCtx());
+    expect(run(paintPath(path, { fill: "#000" }))).toThrow("Path2D is not available");
+    expect(run(paintClip(0, 0, 1, 1, [], { path }))).toThrow("Path2D is not available");
+    expect(
+      run(paintImage(0, 0, 1, 1, { width: 1, height: 1, data: new Uint8Array(4) })),
+    ).toThrow("ImageData is not available");
+  });
+
+  it("defaults to globalThis, which under Node has no Path2D", () => {
+    const vm = createCanvasVM();
+    expect(() =>
+      vm.execute(paintScene(10, 10, "transparent", [paintPath(path, { fill: "#000" })]), makeCtx()),
+    ).toThrow("Path2D is not available");
   });
 });
 
@@ -1067,7 +1111,7 @@ describe("export()", () => {
 
 describe("Canvas filter string", () => {
   it("sets drop_shadow filter", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -1081,7 +1125,7 @@ describe("Canvas filter string", () => {
   });
 
   it("chains contrast, saturate, hue_rotate, invert, opacity filters", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -1105,7 +1149,7 @@ describe("Canvas filter string", () => {
   });
 
   it("skips color_matrix filter (no CSS equivalent) — filter stays 'none'", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -1121,7 +1165,7 @@ describe("Canvas filter string", () => {
   });
 
   it("does not set ctx.filter when filters array is empty", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -1133,7 +1177,7 @@ describe("Canvas filter string", () => {
   });
 
   it("does not set ctx.filter when no filters property", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(200, 200, "transparent", [
@@ -1151,7 +1195,7 @@ describe("Canvas filter string", () => {
 
 describe("PaintText dispatch", () => {
   it("sets ctx.font from a minimal canvas: font_ref and calls fillText", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(400, 100, "transparent", [
@@ -1167,7 +1211,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("parses weight from canvas:<family>@<size>:<weight>", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(400, 100, "transparent", [
@@ -1179,7 +1223,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("parses italic style from canvas:<family>@<size>:<weight>:italic", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(400, 100, "transparent", [
@@ -1191,7 +1235,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("ignores the size encoded in font_ref — font_size argument wins", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     // font_ref says 16; but font_size is the authoritative size from the layout engine
     vm.execute(
@@ -1204,7 +1248,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("sanitizes a family name that contains CSS-injection characters", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     // Adversarial family with characters that could break out of the string
     vm.execute(
@@ -1221,7 +1265,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("clamps a nonsense weight to the default 400", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(400, 100, "transparent", [
@@ -1233,7 +1277,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("throws UnsupportedFontBindingError for non-canvas scheme", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     expect(() =>
       vm.execute(
@@ -1246,7 +1290,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("throws RangeError when font_size is not a finite number", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     expect(() =>
       vm.execute(
@@ -1259,7 +1303,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("falls back to sans-serif when family portion is empty", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(400, 100, "transparent", [
@@ -1271,7 +1315,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("honors text_align by setting ctx.textAlign before fillText", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(400, 100, "transparent", [
@@ -1284,7 +1328,7 @@ describe("PaintText dispatch", () => {
   });
 
   it("supports text_align = \"end\" for right-aligned cells", () => {
-    const vm = createCanvasVM();
+    const vm = makeVM();
     const ctx = makeCtx();
     vm.execute(
       paintScene(400, 100, "transparent", [
@@ -1293,5 +1337,50 @@ describe("PaintText dispatch", () => {
       ctx,
     );
     expect(ctx.textAlign).toBe("end");
+  });
+});
+
+// ============================================================================
+// Defaults — what is painted when an instruction leaves a field out
+// ============================================================================
+
+describe("defaults", () => {
+  const paint = (instruction: Parameters<typeof paintScene>[3][number]) => {
+    const ctx = makeCtx();
+    makeVM().execute(paintScene(100, 100, "transparent", [instruction]), ctx);
+    return ctx;
+  };
+
+  it("strokes rects, rounded rects, ellipses and paths 1 wide", () => {
+    for (const instruction of [
+      paintRect(0, 0, 10, 10, { stroke: "#000" }),
+      paintRect(0, 0, 10, 10, { stroke: "#000", corner_radius: 2 }),
+      paintEllipse(5, 5, 2, 2, { stroke: "#000" }),
+      paintPath([{ kind: "move_to", x: 0, y: 0 }], { stroke: "#000" }),
+    ]) {
+      expect(paint(instruction).lineWidth).toBe(1);
+    }
+  });
+
+  it("keeps a named drop-shadow color", () => {
+    const ctx = paint(
+      paintLayer([], { filters: [{ kind: "drop_shadow", dx: 1, dy: 2, blur: 3, color: "red" }] }),
+    );
+    expect(ctx.filter).toBe("drop-shadow(1px 2px 3px red)");
+  });
+
+  it("accepts a canvas: font_ref with no size part", () => {
+    const ctx = paint(paintText(0, 0, "x", "canvas:Helvetica", 12, "#000"));
+    expect(ctx.font).toBe("400 12px 'Helvetica'");
+  });
+
+  it("puts missing linear gradient coordinates at 0", () => {
+    const ctx = paint(paintGradient("linear", [{ offset: 0, color: "#000" }], { id: "l" }));
+    expect(ctx.createLinearGradient).toHaveBeenCalledWith(0, 0, 0, 0);
+  });
+
+  it("puts missing radial gradient geometry at 0", () => {
+    const ctx = paint(paintGradient("radial", [{ offset: 0, color: "#000" }], { id: "r" }));
+    expect(ctx.createRadialGradient).toHaveBeenCalledWith(0, 0, 0, 0, 0, 0);
   });
 });

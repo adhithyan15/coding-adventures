@@ -1124,7 +1124,10 @@ fn bookmark_catalog_uses_one_ordered_shared_state_machine_across_generated_hosts
         "emit onBookmarksNavigate",
         "emit onBookmarksClose",
     ] {
-        assert!(interface.contains(symbol), "bookmark interface omits {symbol}");
+        assert!(
+            interface.contains(symbol),
+            "bookmark interface omits {symbol}"
+        );
     }
     for control in [
         "bookmarks-button",
@@ -1160,8 +1163,7 @@ fn bookmark_catalog_uses_one_ordered_shared_state_machine_across_generated_hosts
     ] {
         let acceptance = read_package_file(path);
         assert!(
-            acceptance.contains("bookmarks-button")
-                || acceptance.contains("Bookmarks (1)"),
+            acceptance.contains("bookmarks-button") || acceptance.contains("Bookmarks (1)"),
             "{path} omits bookmark catalog acceptance"
         );
     }
@@ -1193,7 +1195,10 @@ fn history_catalog_uses_one_identity_preserving_transaction_across_generated_hos
         "emit onHistoryNavigate",
         "emit onHistoryClose",
     ] {
-        assert!(interface.contains(symbol), "history interface omits {symbol}");
+        assert!(
+            interface.contains(symbol),
+            "history interface omits {symbol}"
+        );
     }
     for control in [
         "history-button",
@@ -2314,6 +2319,24 @@ fn backend_build_scripts_cover_the_complete_matrix_and_direct_builds() {
             "PowerShell build omits {required}"
         );
     }
+}
+
+/// The XAML host loads its Rust bridge by name, so the DLL has to sit beside
+/// the built executable. The generated project does not copy it, and only a
+/// Windows launch would notice, so the places that do are pinned here.
+#[test]
+fn the_xaml_bridge_is_installed_beside_the_built_executable() {
+    let powershell = read_package_file("scripts/build-all.ps1");
+    assert!(powershell.contains("Join-Path $xamlExecutable.DirectoryName"));
+    assert!(powershell.contains("Copy-Item -Force -LiteralPath $xamlBridge"));
+    assert!(powershell.contains(r#""venture_browser_windows.dll""#));
+    let launch = include_str!(
+        "../../../../packages/rust/venture-browser-windows/tests/xaml_project_build.rs"
+    );
+    assert!(launch.contains(r#"executable.with_file_name("venture_browser_windows.dll")"#));
+    let host = read_package_file("host/xaml/MosaicHost.cs");
+    assert!(host.contains("error is DllNotFoundException"));
+    assert!(host.contains("native-load-failed file={file} beside-exe={beside}"));
 }
 
 #[test]

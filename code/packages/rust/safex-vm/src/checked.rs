@@ -37,11 +37,22 @@
 use crate::ambiguity::{self, AmbiguityAnalysis};
 use crate::class::{self, AsciiSet};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
+use crate::execution::{
+    self, BackendSelector, DefaultBackendSelector, ExecutionBackend, ExecutionError, ExecutionInfo,
+    ExecutionMode, ExecutionOutcome,
+};
+use crate::inspection::{
+    self, InspectionError, InspectionLimits, InspectionSummary, InstructionVisitor,
+};
 use crate::ir::MatchPolicy;
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
 use crate::lower::{lower, lower_for_check};
 use crate::memo::Rule;
+use crate::plan::{
+    self, BulkPlan, BulkPlanInfo, DefaultPlanBuilder, PlanBuilder, PlanLimits, PlanStorage,
+    PlanningError, VecPlanStorage,
+};
 use crate::program::Program;
 use crate::skip::{SkipMode, StartSkip};
 use crate::skip_scan::StartScan;
@@ -142,10 +153,26 @@ fn append(to: &mut String, more: &str) -> Result<(), MatchError> {
     Ok(())
 }
 
+/// Owned comparison and deliberately broken scalar advancement, absent from
+/// shipping builds. No shared mutable state or injected host service is used.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PeekMode {
+    #[default]
+    Deferred,
+    Eager,
+    SkipNextScalar,
+    StopEarly,
+}
+
 /// A validated, lowered pattern with its budgets.
 #[derive(Debug)]
 pub struct CheckedPattern {
     program: Program,
+    /// Configuration only: no selector or executable plan is retained.
+    execution: ExecutionInfo,
+    /// Target-independent prepared data, with no executor or host provider.
+    bulk_plan: Option<BulkPlan>,
     capture_names: Vec<CapturePath>,
     limits: Limits,
     allowed: AllowedOperations,
@@ -160,6 +187,8 @@ pub struct CheckedPattern {
     scanner: Option<(&'static dyn StartScan, bool)>,
     /// The ASCII map of each of the program's classes ([`crate::class`]).
     class_sets: Box<[AsciiSet]>,
+    #[cfg(test)]
+    peek_mode: PeekMode,
 }
 
 impl CheckedPattern {
@@ -257,6 +286,8 @@ impl CheckedPattern {
             skip: SkipMode::Exact,
             scanner: None,
             class_sets: class::ascii_sets(&program),
+            #[cfg(test)]
+            peek_mode: PeekMode::Deferred,
             // Equality allows only the operations with one candidate start,
             // which `each line` otherwise has more than.
             // By what the pattern says, even if no comparison was written out.
@@ -266,9 +297,97 @@ impl CheckedPattern {
                 AllowedOperations::for_extent(program.extent)
             },
             program,
+            execution: ExecutionInfo::AUTO_REFERENCE,
+            bulk_plan: None,
             capture_names: facts.capture_names,
             limits,
         })
+    }
+
+    /// Read the selected backend and its reason, without running the pattern.
+    ///
+    /// This snapshot is not an instruction trace or evidence of SIMD execution.
+    pub fn execution_info(&self) -> ExecutionInfo {
+        self.execution
+    }
+
+    /// Prepare checked target-independent literal data without enabling execution.
+    ///
+    /// # Errors
+    /// Refuses unsupported shapes, preparation limits or provider failures;
+    /// previous plan and execution selection remain unchanged.
+    pub fn prepare_bulk_plan(&mut self, limits: PlanLimits) -> Result<BulkPlanInfo, PlanningError> {
+        self.prepare_bulk_plan_with(limits, &DefaultPlanBuilder, &mut VecPlanStorage)
+    }
+
+    /// Prepare using explicit metadata and storage providers, never retained.
+    /// Provider work, allocations and panics are outside VM match budgets.
+    ///
+    /// # Errors
+    /// Independently rejects invalid proposals or buffers before replacing a plan.
+    pub fn prepare_bulk_plan_with(
+        &mut self,
+        limits: PlanLimits,
+        builder: &dyn PlanBuilder,
+        storage: &mut dyn PlanStorage,
+    ) -> Result<BulkPlanInfo, PlanningError> {
+        let candidate = plan::prepare(&self.program, limits, builder, storage)?;
+        let info = candidate.info();
+        self.bulk_plan = Some(candidate);
+        Ok(info)
+    }
+
+    /// Read preparation metadata; no accelerated executor is enabled by a plan.
+    pub fn bulk_plan_info(&self) -> Option<BulkPlanInfo> {
+        self.bulk_plan.as_ref().map(BulkPlan::info)
+    }
+
+    /// Inspect the actual validated VM program through a caller-owned visitor.
+    ///
+    /// Records contain opcode names and modelled logical charges, not raw
+    /// literals/input/captures or native machine instructions. Inspection never
+    /// changes selection or matching. The visitor is not retained or invoked by
+    /// matching; its work, allocations and panics are the caller's responsibility.
+    ///
+    /// # Errors
+    /// Returns an [`InspectionError`] before exceeding the delivery bound, or
+    /// after a visitor refuses a record. No later callbacks occur on refusal.
+    pub fn inspect_instructions(
+        &self,
+        limits: InspectionLimits,
+        visitor: &mut dyn InstructionVisitor,
+    ) -> Result<InspectionSummary, InspectionError> {
+        inspection::inspect(&self.program, limits, visitor)
+    }
+
+    /// Select an execution mode with the default policy.
+    ///
+    /// Reference always exists. A prepared K1 plan permits explicit BulkRequired
+    /// or Auto bulk selection; NativeRequired remains unavailable.
+    ///
+    /// # Errors
+    /// Returns an [`ExecutionError`] when the requested backend is unavailable.
+    pub fn set_execution_mode(&mut self, mode: ExecutionMode) -> Result<(), ExecutionError> {
+        self.set_execution_mode_with(mode, &DefaultBackendSelector)
+    }
+
+    /// Inject a selection policy, then independently check its proposal.
+    ///
+    /// The callback receives no pattern or input, is called once here, and is
+    /// not retained. Its work/panics are outside matching budgets. Matching
+    /// never calls it. A refused proposal leaves the prior selection intact.
+    ///
+    /// # Errors
+    /// Returns an [`ExecutionError`] for declined, unavailable, or incompatible
+    /// proposals. A policy cannot provide an executor or bypass IR validation.
+    pub fn set_execution_mode_with(
+        &mut self,
+        mode: ExecutionMode,
+        selector: &dyn BackendSelector,
+    ) -> Result<(), ExecutionError> {
+        let selected = execution::select(mode, selector, self.bulk_plan.is_some())?;
+        self.execution = selected;
+        Ok(())
     }
 
     /// The same checked program under other run budgets, for tests.
@@ -276,6 +395,8 @@ impl CheckedPattern {
     pub(crate) fn with_limits(&self, limits: Limits) -> Self {
         Self {
             program: self.program.clone(),
+            execution: self.execution,
+            bulk_plan: self.bulk_plan.clone(),
             capture_names: self.capture_names.clone(),
             limits,
             allowed: self.allowed,
@@ -285,6 +406,7 @@ impl CheckedPattern {
             skip: self.skip,
             scanner: self.scanner,
             class_sets: self.class_sets.clone(),
+            peek_mode: self.peek_mode,
         }
     }
 
@@ -470,6 +592,7 @@ impl CheckedPattern {
         Ok(())
     }
 
+    /// A reference-program diagnostic, independent of the selected executor.
     /// The coverage signal of the fuzz targets: every instruction of the
     /// program, by opcode, with what it did while all of `text` was searched
     /// (bits: 1 ran, 2 waited, 4 passed, 8 failed). A run that ends in a
@@ -503,6 +626,20 @@ impl CheckedPattern {
         memo: Rule,
         visit: &mut Visit<'_, ControlFlow<()>>,
     ) -> Result<(), MatchError> {
+        #[cfg(feature = "trace")]
+        let reference_trace = !meters.trace.is_empty();
+        #[cfg(not(feature = "trace"))]
+        let reference_trace = false;
+        if self.execution.backend() == ExecutionBackend::Bulk && !reference_trace {
+            let plan = self.bulk_plan.as_ref().ok_or(MatchError::Invariant)?;
+            if let Some(found) =
+                crate::literal::run(plan, &self.program, text, &self.limits, meters)?
+            {
+                let _ = visit(found, meters)?;
+            }
+            return Ok(());
+        }
+        meters.execution.enter(ExecutionBackend::Reference);
         let mut vm = Vm::new(&self.program, text, &self.limits, meters)?;
         vm.use_class_sets(&self.class_sets);
         if matches!(self.program.extent, Extent::EachLine(_)) {
@@ -564,8 +701,10 @@ impl CheckedPattern {
             };
             let (start, end) = (found.start, found.end);
             let empty = start == end;
-            // One scalar past `end`, or past the text to finish.
-            let step = text[end..].chars().next().map(char::len_utf8);
+            // Keep the old read placement only as an owned test comparison.
+            #[cfg(test)]
+            let eager_step =
+                (self.peek_mode == PeekMode::Eager).then(|| self.scalar_step(text, end, meters));
             if !(empty && previous_end == Some(end)) {
                 if visit(found, meters)?.is_break() {
                     return Ok(());
@@ -575,12 +714,42 @@ impl CheckedPattern {
             if !unanchored {
                 return Ok(());
             }
-            from = match (empty, step) {
-                (false, _) => end,
-                (true, Some(width)) => end + width,
-                (true, None) => return Ok(()),
+            from = if empty {
+                // Only an empty unanchored continuation needs this scalar.
+                // The visitor has continued; it cannot mutate the shared &str.
+                #[cfg(test)]
+                let step = eager_step.unwrap_or_else(|| self.scalar_step(text, end, meters));
+                #[cfg(not(test))]
+                let step = self.scalar_step(text, end, meters);
+                match step {
+                    Some(width) => end + width,
+                    None => return Ok(()),
+                }
+            } else {
+                end
             };
         }
+    }
+
+    /// Read one scalar width without charging logical VM work. The caller must
+    /// supply a checked match endpoint and use this only for continuation.
+    #[inline]
+    fn scalar_step(&self, text: &str, end: usize, _meters: &mut Meters) -> Option<usize> {
+        #[cfg(test)]
+        {
+            _meters.scalar_peeks += 1;
+            let mut chars = text[end..].chars();
+            let width = chars.next()?.len_utf8();
+            match self.peek_mode {
+                PeekMode::Deferred | PeekMode::Eager => Some(width),
+                // Both bad modes remain within UTF-8 bounds. They must give
+                // wrong finite witnesses, rather than hang or rely on panic.
+                PeekMode::SkipNextScalar => Some(width + chars.next().map_or(0, char::len_utf8)),
+                PeekMode::StopEarly => None,
+            }
+        }
+        #[cfg(not(test))]
+        text[end..].chars().next().map(char::len_utf8)
     }
 
     /// Charge `more` bytes of result memory, **before** it is allocated.
@@ -626,6 +795,26 @@ impl CheckedPattern {
         self.is_match_with_usage(text).map(|(answer, _)| answer)
     }
 
+    /// Boolean matching with usage after errors and actual executor entry.
+    pub fn is_match_reported(&self, text: &str) -> ExecutionOutcome<bool> {
+        let mut meters = Meters::new(&self.limits, false);
+        let mut found = false;
+        let result = self
+            .admit(Operation::Matches, text)
+            .and_then(|()| {
+                self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
+                    found = true;
+                    Ok(ControlFlow::Break(()))
+                })
+            })
+            .map(|()| found);
+        ExecutionOutcome {
+            result,
+            usage: meters.usage,
+            execution: meters.execution,
+        }
+    }
+
     /// [`Self::is_match`], also reporting what it consumed.
     pub fn is_match_with_usage(&self, text: &str) -> Result<(bool, Usage), MatchError> {
         self.admit(Operation::Matches, text)?;
@@ -665,6 +854,27 @@ impl CheckedPattern {
     /// The leftmost-longest match.
     pub fn find(&self, text: &str) -> Result<Option<Match>, MatchError> {
         self.find_with_usage(text).map(|(found, _)| found)
+    }
+
+    /// Find with logical usage after errors and actual executor observations.
+    pub fn find_reported(&self, text: &str) -> ExecutionOutcome<Option<Match>> {
+        let mut meters = Meters::new(&self.limits, false);
+        let mut found = None;
+        let mut total = 0;
+        let result = self
+            .admit(Operation::Find, text)
+            .and_then(|()| {
+                self.scan(text, &mut meters, false, Rule::Off, &mut |one, _| {
+                    found = Some(self.to_match(&one, &mut total)?);
+                    Ok(ControlFlow::Break(()))
+                })
+            })
+            .map(|()| found);
+        ExecutionOutcome {
+            result,
+            usage: meters.usage,
+            execution: meters.execution,
+        }
     }
 
     /// [`Self::find`], also reporting what it consumed.
@@ -961,3 +1171,6 @@ impl CheckedPattern {
         Ok(out)
     }
 }
+
+#[cfg(test)]
+mod deferred_peek_tests;

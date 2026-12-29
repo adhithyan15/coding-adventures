@@ -73,18 +73,12 @@ fn attribute(column: &str, case: &Case, o: &Observed) -> Vec<&'static str> {
     // untyped way instead of trapping.
     let silent = o.ending == Ending::Returned;
     let untyped = matches!(o.ending, Ending::Crash { .. });
-    // What an unchecked access can do to a native process: run on, or die on a
-    // signal.  A timeout, a harness panic or a spawn failure is also a `Crash`,
-    // but says nothing about the access, so no issue explains it.
-    let signalled = matches!(&o.ending,
-        Ending::Crash { stage: "native-run" | "llvm-run", what } if what.starts_with("signal"));
     let too_large = matches!(&o.ending, Ending::CompileError { stage: "jvm-emit", what } if what.contains("ClassFileLimit"));
     let registers = matches!(&o.ending, Ending::CompileError { stage: "beam-emit", what } if what.contains("distinct variables"));
     match column {
         "jvm" if too_large => vec!["#23326"],
         // The x-register limit; filed for Nib, the same code refuses Brainfuck.
         "beam" if registers => vec!["#21505"],
-        "native" | "llvm" if off_tape && (silent || signalled) => vec!["#22958"],
         "vm" | "jit" if off_tape && silent => vec!["#22978", "#23055"],
         "wasm" if off_tape && (silent || untyped) => vec!["#22995", "#23055"],
         "jvm" | "clr" | "beam" if off_tape && (silent || untyped) => vec!["#22995"],
@@ -103,15 +97,7 @@ pub fn judge(column: &'static str, case: &Case, o: &Observed, has_process: bool)
         return Cell { class: Class::Unsupported(r.clone()), issues: vec![], observed: None, matches: None };
     }
     let issues = if matches { vec![] } else { attribute(column, case, o) };
-    let observed = (!matches).then(|| {
-        // Past the end of an unchecked native tape there is only memory: what
-        // the program then prints or how it dies is not a fact to ratchet.
-        if issues.contains(&"#22958") {
-            json!({ "ending": "no trap: unchecked access, result undefined" })
-        } else {
-            describe(o)
-        }
-    });
+    let observed = (!matches).then(|| describe(o));
     if o.jit_compiled == Some(false) {
         let mut all = vec!["#22950"];
         all.extend(&issues);

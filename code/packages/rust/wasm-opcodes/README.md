@@ -81,6 +81,20 @@ wasm-module-parser ← parses .wasm binary files (uses all three above)
 
 - `wasm-types` — for shared type definitions
 
+## The transcription test
+
+This table is linked by the code that writes Wasm and by the code that runs it,
+so a wrong entry is wrong on both sides and round-trip tests stay green.
+`tests/spec_transcription.rs` holds a second copy of the single-byte, atomic
+(`0xFE`) and vector (`0xFD`) tables, typed by hand from the WebAssembly
+specification and its proposals, and compares the two in both directions. It
+also lists what the specification defines and this crate lacks (`ref.null`,
+`ref.is_null`, the typed-reference branches, the `0xFB` and `0xFC` groups, four
+relaxed-SIMD truncations).
+
+When you add an instruction, add its row from the specification, not from
+`src/lib.rs` (LANG110 SM20a).
+
 ## Development
 
 ```bash

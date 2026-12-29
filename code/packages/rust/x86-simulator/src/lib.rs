@@ -159,10 +159,47 @@ impl Simulator {
                 let ptr = self.mem.alloc(n)?;
                 self.state.set(Reg::Rax, ptr);
             }
+            "__twig_alloc_array" | "__twig_alloc_ref_array" => {
+                let count = self.state.get(Reg::Rdi) as i64;
+                let width = if sym == "__twig_alloc_array" {
+                    self.state.get(Reg::Rsi) as i64
+                } else {
+                    8
+                };
+                let ptr = self.mem.alloc_array(count, width)?;
+                self.state.set(Reg::Rax, ptr);
+            }
             "__twig_alloc_byte_buffer" => {
                 let len = self.state.get(Reg::Rdi) as i64;
                 let ptr = self.mem.alloc_byte_buffer(len)?;
                 self.state.set(Reg::Rax, ptr);
+            }
+            "__twig_gc_alloc_pair" | "__twig_gc_alloc_cell" => {
+                let bytes = if sym == "__twig_gc_alloc_pair" {
+                    16
+                } else {
+                    self.state.get(Reg::Rdi) as i64
+                };
+                let ptr = self.mem.alloc_cell(bytes)?;
+                self.state.set(Reg::Rax, ptr);
+            }
+            "__twig_load_field" | "__twig_store_field" => {
+                let base = self.state.get(Reg::Rdi);
+                let index = self.state.get(Reg::Rsi);
+                let address = self.mem.field_address(base, index)?;
+                if sym == "__twig_load_field" {
+                    let value = self.mem.load(address, 8)?;
+                    self.state.set(Reg::Rax, value);
+                } else {
+                    let value = self.state.get(Reg::Rdx);
+                    self.mem.store(address, 8, value)?;
+                    // This heap never reclaims objects, so it needs no barrier.
+                }
+            }
+            "__twig_str_len" => {
+                let base = self.state.get(Reg::Rdi);
+                let len = if base == 0 { 0 } else { self.mem.load(base, 8)? as i64 };
+                self.state.set(Reg::Rax, len.max(0) as u64);
             }
             "__twig_load_byte" | "__twig_store_byte" => {
                 let base = self.state.get(Reg::Rdi);

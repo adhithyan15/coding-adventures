@@ -69,6 +69,7 @@ import {
   isAsymmetric,
   MAX_COMPARISONS,
   MAX_COMPARE_DEPTH,
+  MAX_MATCHER_MEMBERS,
   newWalk,
   ownKeys,
   pairUp,
@@ -81,7 +82,7 @@ import {
   type Walk,
 } from "./equality.js";
 
-export { ComparisonLimitError, MAX_COMPARISONS, MAX_COMPARE_DEPTH, UncomparableError };
+export { ComparisonLimitError, MAX_COMPARISONS, MAX_COMPARE_DEPTH, MAX_MATCHER_MEMBERS, UncomparableError };
 
 /** Primitive wrappers, `new Number(1)` and friends. */
 const BOXED: ReadonlySet<string> = new Set(["Number", "String", "Boolean", "BigInt", "Symbol"]);

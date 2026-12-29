@@ -35,6 +35,8 @@
 //! );
 //! ```
 
+#![forbid(unsafe_code)]
+
 pub mod active_formatting;
 pub mod arena;
 pub mod elements;
@@ -48,11 +50,48 @@ pub use tree_builder::TreeDiagnostic;
 
 use coding_adventures_html_lexer::{
     apply_html_lex_context, create_html_lexer_with_context, Diagnostic, HtmlLexContext, HtmlLexer,
-    HtmlScriptingMode, Token, TokenizerError,
+    HtmlScriptingMode, Token, TokenizerError, TokenizerLimits,
 };
 use dom_core::Document;
 use elements::DocumentMode;
 use tree_builder::TreeBuilder;
+
+/// The default for [`TreeBuilderLimits::max_input_bytes`].
+pub const DEFAULT_MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
+
+/// The default for [`TreeBuilderLimits::max_diagnostics`].
+pub const DEFAULT_MAX_DIAGNOSTICS: usize = 4096;
+
+/// The default for [`TreeBuilderLimits::max_copy_bytes`].
+pub const DEFAULT_MAX_COPY_BYTES: usize = 8 * 1024 * 1024;
+
+/// Bounds on what one parse may consume (BR03 §7). Tree depth is bounded by
+/// [`arena::MAX_TREE_DEPTH`], which is not an option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TreeBuilderLimits {
+    /// Most bytes of **decoded** source accepted: `source.len()`. A lossy
+    /// decode of a raw body can be up to three times the body's size.
+    pub max_input_bytes: usize,
+    /// Most diagnostics stored, separately for the lexer's and the tree
+    /// builder's. The rest are counted.
+    pub max_diagnostics: usize,
+    /// Most bytes spent making further copies of formatting elements
+    /// (attributes included) for reconstruction and the adoption agency. Past
+    /// it formatting is no longer reopened, and a copy the tree surgery needs
+    /// is made without attributes. Without this a page pays `attributes +
+    /// blocks` bytes and the tree holds `attributes × blocks` (CWE-776).
+    pub max_copy_bytes: usize,
+}
+
+impl Default for TreeBuilderLimits {
+    fn default() -> Self {
+        Self {
+            max_input_bytes: DEFAULT_MAX_INPUT_BYTES,
+            max_diagnostics: DEFAULT_MAX_DIAGNOSTICS,
+            max_copy_bytes: DEFAULT_MAX_COPY_BYTES,
+        }
+    }
+}
 
 /// Options for one parse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,12 +99,15 @@ pub struct TreeBuilderOptions {
     /// The scripting flag (§13.2.4.5). Venture runs no scripts yet, so the
     /// default is `Disabled`, matching `html-parser` (BR02 P1).
     pub scripting: HtmlScriptingMode,
+    /// Bounds on input size and stored diagnostics.
+    pub limits: TreeBuilderLimits,
 }
 
 impl Default for TreeBuilderOptions {
     fn default() -> Self {
         Self {
             scripting: HtmlScriptingMode::Disabled,
+            limits: TreeBuilderLimits::default(),
         }
     }
 }
@@ -76,6 +118,9 @@ pub struct ParseOutput {
     pub document_mode: DocumentMode,
     pub lexer_diagnostics: Vec<Diagnostic>,
     pub tree_diagnostics: Vec<TreeDiagnostic>,
+    /// Diagnostics raised past [`TreeBuilderLimits::max_diagnostics`].
+    pub lexer_diagnostics_dropped: usize,
+    pub tree_diagnostics_dropped: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +128,12 @@ pub enum ParseError {
     /// The tokenizer's state machine failed. Malformed HTML never does this;
     /// it would be a defect in the tokenizer definition.
     Lexer(TokenizerError),
+    /// The source is longer than [`TreeBuilderLimits::max_input_bytes`]. None
+    /// of it was parsed.
+    InputTooLarge {
+        bytes: usize,
+        max_input_bytes: usize,
+    },
 }
 
 impl From<TokenizerError> for ParseError {
@@ -95,6 +146,13 @@ impl std::fmt::Display for ParseError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ParseError::Lexer(error) => write!(formatter, "HTML tokenizer failed: {error:?}"),
+            ParseError::InputTooLarge {
+                bytes,
+                max_input_bytes,
+            } => write!(
+                formatter,
+                "HTML source of {bytes} bytes exceeds the limit of {max_input_bytes}"
+            ),
         }
     }
 }
@@ -112,12 +170,17 @@ pub fn parse_document(
     source: &str,
     options: TreeBuilderOptions,
 ) -> Result<ParseOutput, ParseError> {
-    let mut lexer = create_html_lexer_with_context(&HtmlLexContext::data())?;
+    check_input_size(source, options.limits)?;
+    let mut lexer = limited_lexer(&HtmlLexContext::data(), options.limits)?;
     let mut builder = TreeBuilder::new(options.scripting);
+    builder.set_max_diagnostics(options.limits.max_diagnostics);
+    builder.set_max_copy_bytes(options.limits.max_copy_bytes);
     feed(source, &mut lexer, &mut builder)?;
 
     let lexer_diagnostics = lexer.diagnostics().to_vec();
+    let lexer_diagnostics_dropped = lexer.diagnostics_dropped();
     let document_mode = builder.document_mode();
+    let tree_diagnostics_dropped = builder.diagnostics_dropped();
     let (arena, mut tree_diagnostics) = builder.finish();
     let (document, flattened) = arena.to_document_capped();
     if flattened {
@@ -131,6 +194,8 @@ pub fn parse_document(
         document_mode,
         lexer_diagnostics,
         tree_diagnostics,
+        lexer_diagnostics_dropped,
+        tree_diagnostics_dropped,
     })
 }
 
@@ -161,6 +226,8 @@ pub struct FragmentOutput {
     pub nodes: Vec<dom_core::Node>,
     pub lexer_diagnostics: Vec<Diagnostic>,
     pub tree_diagnostics: Vec<TreeDiagnostic>,
+    pub lexer_diagnostics_dropped: usize,
+    pub tree_diagnostics_dropped: usize,
 }
 
 /// Parse `source` as the children of `context` (§13.4, "parsing HTML
@@ -170,22 +237,56 @@ pub fn parse_fragment(
     context: &FragmentContext,
     options: TreeBuilderOptions,
 ) -> Result<FragmentOutput, ParseError> {
-    let mut lexer = create_html_lexer_with_context(&fragment_lex_context(context, options.scripting))?;
+    check_input_size(source, options.limits)?;
+    let mut lexer = limited_lexer(
+        &fragment_lex_context(context, options.scripting),
+        options.limits,
+    )?;
     let mut builder = TreeBuilder::for_fragment(
         options.scripting,
         context.namespace,
         &context.name,
         context.attributes.clone(),
     );
+    builder.set_max_diagnostics(options.limits.max_diagnostics);
+    builder.set_max_copy_bytes(options.limits.max_copy_bytes);
     feed(source, &mut lexer, &mut builder)?;
     let lexer_diagnostics = lexer.diagnostics().to_vec();
+    let lexer_diagnostics_dropped = lexer.diagnostics_dropped();
     let root = builder.fragment_root();
+    let tree_diagnostics_dropped = builder.diagnostics_dropped();
     let (arena, tree_diagnostics) = builder.finish();
     Ok(FragmentOutput {
         nodes: root.map(|root| arena.to_nodes(root)).unwrap_or_default(),
         lexer_diagnostics,
         tree_diagnostics,
+        lexer_diagnostics_dropped,
+        tree_diagnostics_dropped,
     })
+}
+
+/// Refuse an over-long source before spending anything on it.
+fn check_input_size(source: &str, limits: TreeBuilderLimits) -> Result<(), ParseError> {
+    if source.len() > limits.max_input_bytes {
+        return Err(ParseError::InputTooLarge {
+            bytes: source.len(),
+            max_input_bytes: limits.max_input_bytes,
+        });
+    }
+    Ok(())
+}
+
+/// A tokenizer in `context` bounded by the parse's limits.
+fn limited_lexer(
+    context: &HtmlLexContext,
+    limits: TreeBuilderLimits,
+) -> Result<HtmlLexer, ParseError> {
+    Ok(
+        create_html_lexer_with_context(context)?.with_limits(TokenizerLimits {
+            max_input_bytes: limits.max_input_bytes,
+            max_diagnostics: limits.max_diagnostics,
+        }),
+    )
 }
 
 /// The tokenizer state a fragment starts in, by its context (§13.4). There

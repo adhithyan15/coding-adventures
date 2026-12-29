@@ -23,6 +23,7 @@
 //! | `__gc_alloc(n)` | allocate `n` zeroed bytes; returns a real pointer (as `int64`), or `0` on failure/`n<=0` |
 //! | `__gc_alloc_kind(n, kind)` | as above, tagging the object with a `HeapKind` id (for later precise tracing) |
 //! | `__gc_alloc_byte_buffer`, `__gc_load_byte`, `__gc_store_byte` | allocate and access byte buffers with live bounds and kind checks |
+//! | `__gc_load_field`, `__gc_store_field` | access a live cell slot with type and bounds checks, including the barrier on a successful store |
 //! | `__gc_collect_roots(roots, count)` | mark from `count` root words at `roots`, sweep; returns objects freed |
 //! | `__gc_collect_region(base, len)` | mark from every candidate pointer in a raw region, sweep; returns objects freed |
 //! | `__gc_collect()` | conservative collect rooted at this thread's live stack + callee-saved registers; returns objects freed |
@@ -54,6 +55,11 @@ use std::sync::Mutex;
 /// `twig_gc.c`'s `__twig_gc_collect`). See [`stack_scan`].
 mod stack_scan;
 
+/// Native ABI selection and register and frame capture.
+mod cell_access;
+mod native_abi;
+mod stack_bounds;
+
 /// `__twig_gc_*` ABI aliases so the AOT-emitted code and `dynval_runtime.c`,
 /// which reference the names `twig_gc.c` used, link against this collector.
 /// See [`twig_compat`].
@@ -67,7 +73,7 @@ mod stackmap_registry;
 /// Precise stack walk — turns a live frame-pointer chain into the precise slots +
 /// conservative regions that `gc_core::FlatHeap::collect_mixed` consumes. The
 /// platform-independent walk logic; the naked frame-building trampolines in
-/// [`stack_scan`] (section 2b) supply its anchor. See [`precise_walk`].
+/// [`native_abi`] supply its anchor. See [`precise_walk`].
 mod precise_walk;
 
 /// Word slots **outside the stack** — a compiled program's globals — that every
@@ -86,6 +92,7 @@ struct NativeHeap {
     heap: FlatHeap,
     byte_buffer_kind: u16,
     empty_byte_buffer_kind: u16,
+    cell_pair_kind: u16,
 }
 
 /// Serialises tests that touch the single process-wide `HEAP`.
@@ -114,6 +121,7 @@ fn with_native_heap<R>(f: impl FnOnce(&mut NativeHeap) -> R) -> R {
         heap: FlatHeap::new(),
         byte_buffer_kind: 0,
         empty_byte_buffer_kind: 0,
+        cell_pair_kind: 0,
     }))
 }
 
