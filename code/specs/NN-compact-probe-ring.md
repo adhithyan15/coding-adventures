@@ -42,9 +42,15 @@ before it returns or raises. A caller may resize the supplied exporter after a
 caught validation error, even while retaining that exception and traceback;
 the library does not keep a temporary export alive through traceback state.
 `iter_entries()` yields entries oldest-to-newest without building a history
-list; at most one entry projection is live at a time. If a caller retains
-yielded entries, those caller-retained objects are outside the ring budget and
-must be reported separately; the ring makes no bound claim for them.
+list; at most one entry projection is live at a time. The iterator captures
+the current window on its first advance. Once started, a successful append
+or reset invalidates any entries still pending. The next advance raises
+`RuntimeError` before reading another slot, even after a reset that reuses the
+same identities and rebuilds the same last step. Rejected appends and resets
+leave the iterator valid. This detects mutation between advances in sequential
+use and provides no thread-safety guarantee. If a caller retains yielded entries,
+those caller-retained objects are outside the ring budget and must be reported
+separately. The ring makes no bound claim for them.
 There is no snapshot method that allocates an uncharged full-history copy.
 Python object/interpreter overhead is outside the byte payload budget and must
 be reported separately as measured peak `C(K,B)` overhead; it must never be
