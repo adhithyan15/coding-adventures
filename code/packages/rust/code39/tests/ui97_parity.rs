@@ -38,10 +38,94 @@ const MAX_FIXTURE_BYTES: u64 = 512 * 1024;
 /// developer's.
 const APPROVED_DIVERGENCES: [&str; 1] = ["one-past-rust-cap"];
 
-/// How many `case` and `accepts` records the generator wrote. The file's own
-/// `eof` record cannot guard these: whoever deletes a record can lower it too.
-/// Update them only when the generator has been re-run.
-const CORPUS_CASES: usize = 76;
+/// Every case the generator wrote, sorted by name, each with the outcome the old
+/// page showed (the fixture's `status` kind: `ok` accepted, `error` refused).
+/// A count alone would let one case be renamed or swapped for another. The
+/// file's own `eof` record cannot guard this either: whoever edits a record can
+/// edit that too. Regenerate the list only when the generator has been re-run,
+/// and review every line that changes.
+const EXPECTED_CASE_NAMES: [(&str, &str); 76] = [
+    ("alphabet", "ok"),
+    ("alphabet-reversed", "ok"),
+    ("backslash", "error"),
+    ("char-20", "ok"),
+    ("char-24", "ok"),
+    ("char-25", "ok"),
+    ("char-2b", "ok"),
+    ("char-2d", "ok"),
+    ("char-2e", "ok"),
+    ("char-2f", "ok"),
+    ("char-30", "ok"),
+    ("char-31", "ok"),
+    ("char-32", "ok"),
+    ("char-33", "ok"),
+    ("char-34", "ok"),
+    ("char-35", "ok"),
+    ("char-36", "ok"),
+    ("char-37", "ok"),
+    ("char-38", "ok"),
+    ("char-39", "ok"),
+    ("char-41", "ok"),
+    ("char-42", "ok"),
+    ("char-43", "ok"),
+    ("char-44", "ok"),
+    ("char-45", "ok"),
+    ("char-46", "ok"),
+    ("char-47", "ok"),
+    ("char-48", "ok"),
+    ("char-49", "ok"),
+    ("char-4a", "ok"),
+    ("char-4b", "ok"),
+    ("char-4c", "ok"),
+    ("char-4d", "ok"),
+    ("char-4e", "ok"),
+    ("char-4f", "ok"),
+    ("char-50", "ok"),
+    ("char-51", "ok"),
+    ("char-52", "ok"),
+    ("char-53", "ok"),
+    ("char-54", "ok"),
+    ("char-55", "ok"),
+    ("char-56", "ok"),
+    ("char-57", "ok"),
+    ("char-58", "ok"),
+    ("char-59", "ok"),
+    ("char-5a", "ok"),
+    ("default", "ok"),
+    ("dotless-i", "ok"),
+    ("dotted-capital-i", "error"),
+    ("e-acute", "error"),
+    ("emoji", "error"),
+    ("empty", "ok"),
+    ("fullwidth-a", "error"),
+    ("hash", "error"),
+    ("kelvin-sign", "error"),
+    ("ligature-fi", "ok"),
+    ("ligature-st", "ok"),
+    ("long-s", "ok"),
+    ("longest-accepted", "ok"),
+    ("lowercase", "ok"),
+    ("micro-sign", "error"),
+    ("mixed-case", "ok"),
+    ("no-break-space", "error"),
+    ("nul", "error"),
+    ("one-past-rust-cap", "ok"),
+    ("quote", "error"),
+    ("sharp-s", "ok"),
+    ("spaces-around", "ok"),
+    ("spaces-only", "ok"),
+    ("star", "error"),
+    ("star-after-lowercase", "error"),
+    ("star-inside", "error"),
+    ("star-then-underscore", "error"),
+    ("tab", "error"),
+    ("underscore", "error"),
+    ("underscore-then-star", "error"),
+];
+const CORPUS_CASES: usize = EXPECTED_CASE_NAMES.len();
+
+/// How many `accepts` records the generator wrote. Update it only when the
+/// generator has been re-run.
 const CORPUS_ACCEPTS: usize = 79;
 
 /// The longest value the Rust layout accepts.
@@ -427,6 +511,13 @@ fn the_corpus_covers_what_p1_names() {
     assert_eq!(corpus.symbols.len(), 44);
     assert_eq!(corpus.cases.len(), CORPUS_CASES);
     assert_eq!(corpus.accepts.len(), CORPUS_ACCEPTS);
+    let mut found: Vec<(&str, &str)> = corpus
+        .cases
+        .iter()
+        .map(|case| (case.name.as_str(), if case.ok { "ok" } else { "error" }))
+        .collect();
+    found.sort_unstable();
+    assert_eq!(found, EXPECTED_CASE_NAMES);
     for ch in ALPHABET.chars() {
         assert!(
             corpus
