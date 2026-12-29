@@ -1351,3 +1351,126 @@ fn an_unassigned_local_reads_as_unit() {
     assert!(outcome.is_ok());
     assert_eq!(&vm.stack[..vm.stack_len], &[Slot::Unit]);
 }
+
+// -------------------------------------------------- BVM25's review probes
+
+// The programs an adversarial review of BVM25 used against this interpreter
+// (BVM25, "Reproducing"). Each pins a behaviour the typed fast form must
+// reproduce. The `gpio.open` mode 4 probe is the `GpioModeOutOfRange` row,
+// above.
+
+/// Run `ops` through the public entry, validated first.
+fn probe(ops: &[Op]) -> Result<RunReport, RuntimeError> {
+    let mut program = Program::default();
+    for &op in ops {
+        program.op(op);
+    }
+    run_public(&program, None)
+}
+
+fn fault(ip: usize, kind: RuntimeErrorKind) -> Result<RunReport, RuntimeError> {
+    Err(RuntimeError { ip, kind })
+}
+
+/// A local whose type depends on the path: an integer on the first lap, a
+/// `bool` on the second.
+#[test]
+fn probe_a_local_that_changes_type_faults_on_the_second_lap() {
+    let outcome = probe(&[
+        Op::PushU8(1),
+        Op::LocalSet(0),
+        Op::LocalGet(0), // 4: the loop head
+        Op::PushU8(1),
+        Op::AddU32, // 8
+        Op::Drop,
+        Op::PushTrue,
+        Op::LocalSet(0),
+        Op::JumpS8(-11),
+    ]);
+    assert_eq!(outcome, fault(8, RuntimeErrorKind::TypeMismatch));
+}
+
+/// A copy of a handle kept in a local must not match the handle that reuses
+/// its entry after the eight-bit generation has wrapped.
+#[test]
+fn probe_a_handle_copy_stays_stale_after_the_generation_wraps() {
+    const OPEN: [Op; 3] = [
+        Op::PushU8(5),
+        Op::PushU8(1),
+        Op::CallU8(CAP_GPIO_OPEN as u8),
+    ];
+    const CLOSE: Op = Op::CallU8(CAP_GPIO_CLOSE as u8);
+    let mut ops = OPEN.to_vec();
+    ops.extend([Op::LocalSet(0), Op::LocalGet(0), CLOSE]);
+    for _ in 0..254 {
+        ops.extend(OPEN);
+        ops.push(CLOSE);
+    }
+    // The 256th handle of this entry has the first one's generation again.
+    ops.extend(OPEN);
+    ops.extend([Op::Drop, Op::LocalGet(0)]);
+    let mut program = Program::default();
+    for &op in &ops {
+        program.op(op);
+    }
+    let at = program.op(Op::CallU8(CAP_GPIO_READ as u8));
+    assert_eq!(
+        run_public(&program, None),
+        fault(at, RuntimeErrorKind::HandleNotFound)
+    );
+}
+
+/// Thirty copies of a wide constant before a jump: few bytes, many values.
+#[test]
+fn probe_many_copies_of_a_constant_before_a_jump_run() {
+    let mut ops = vec![Op::PushU32(0x0102_0304)];
+    ops.extend([Op::Dup; 14]);
+    ops.push(Op::JumpS8(0));
+    assert_eq!(probe(&ops).map(|r| r.status), Ok(RunStatus::Halted));
+}
+
+/// A bottom-tested loop: its body is first reached by the backward jump.
+#[test]
+fn probe_a_bottom_tested_loop_counts_down() {
+    let report = probe(&[
+        Op::PushU8(3),
+        Op::LocalSet(0),
+        Op::JumpS8(7),   // to the condition
+        Op::LocalGet(0), // 6: the body
+        Op::PushU8(1),
+        Op::SubU32,
+        Op::LocalSet(0),
+        Op::LocalGet(0), // 13: the condition
+        Op::NezU32,
+        Op::JumpIfTrueS8(-12),
+        Op::LocalGet(0),
+        Op::ReturnTop,
+    ])
+    .unwrap();
+    assert_eq!(report.return_value, Value::U32(0));
+}
+
+/// A backward jump that arrives with a local unassigned, on the path that
+/// skipped the assignment: the `ADD` at offset 11 finds `unit`.
+#[test]
+fn probe_a_backward_jump_with_an_unassigned_local_faults_at_the_add() {
+    let program = |take_the_assignment: bool| {
+        probe(&[
+            if take_the_assignment {
+                Op::PushTrue
+            } else {
+                Op::PushFalse
+            },
+            Op::JumpIfFalseS8(10), // over the assignment, to the last jump
+            Op::PushU8(1),
+            Op::LocalSet(0),
+            Op::LocalGet(0), // 7: h
+            Op::PushU8(1),
+            Op::AddU32, // 11
+            Op::Halt,
+            Op::JumpS8(-8), // 13: back to h
+        ])
+    };
+    assert_eq!(program(false), fault(11, RuntimeErrorKind::TypeMismatch));
+    assert_eq!(program(true).map(|r| r.status), Ok(RunStatus::Halted));
+}
