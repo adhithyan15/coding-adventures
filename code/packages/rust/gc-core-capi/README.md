@@ -234,3 +234,20 @@ not registered roots, and the native fixture makes no whole-thread sole-root
 claim. Non-moving minor, incremental, non-Linux and FP behavior is outside this
 extension. Finite native tests do not establish package coverage or release
 qualification.
+
+## Linux x86-64 non-moving minor entry snapshots
+
+The direct GC/Twig minor-precise exports and the plain-minor safepoint branch
+consume the same six initialized incoming integer words before a compiled
+prologue can hide them. The validated root constructor retains caller frames
+and registered globals while excluding collector scratch. Barrier attestation
+is checked before stack discovery; the non-moving collector remains unchanged.
+
+LANG46i pairs live R12 membership-before-read with dead-young reclamation on
+four native routes. Six real training cycles select minor scope without
+compaction: five zero-survival cycles followed by seven survivors out of ten
+produce a survival EMA of 0.14 and final object-count fragmentation of 0.3.
+Separate owned inputs check snapshot, caller, global and cold-object behavior;
+unattested direct entries remain no-ops. Ambient frames may also retain live
+handles. Incremental, non-Linux and FP behavior remain outside this extension;
+these finite tests do not establish complete coverage or qualification.

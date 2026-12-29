@@ -611,8 +611,7 @@ pub unsafe extern "C" fn __gc_safepoint() -> i64 {
 /// The body of [`__gc_safepoint`]: runs below the frame record its trampoline built
 /// at `fp`, which is the precise walk's anchor (see section 2b). Linux x86-64
 /// additionally receives the pre-prologue snapshot; its ordinary full and
-/// full compacting and moving-minor branches consume it. Non-moving minor
-/// collection retains its existing body.
+/// full compacting and both minor branches consume it.
 #[inline(never)]
 pub(crate) unsafe extern "C" fn safepoint_from(
     fp: usize,
@@ -633,7 +632,10 @@ pub(crate) unsafe extern "C" fn safepoint_from(
                 collect_minor_compacting_from(fp)
             }
         } else {
-            collect_minor_precise_from(fp)
+            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+            { collect_minor_precise_from(fp, snapshot, count) }
+            #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+            { collect_minor_precise_from(fp) }
         }
     } else if with_heap(|h| h.should_compact()) {
         #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
@@ -919,32 +921,51 @@ pub unsafe extern "C" fn __gc_collect_minor_precise() -> i64 {
 /// The body of [`__gc_collect_minor_precise`]: runs below the frame record its trampoline built
 /// at `fp`, which is the precise walk's anchor (see section 2b).
 #[inline(never)]
-pub(crate) unsafe extern "C" fn collect_minor_precise_from(fp: usize) -> i64 {
+pub(crate) unsafe extern "C" fn collect_minor_precise_from(
+    fp: usize,
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))] snapshot: *const usize,
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))] count: usize,
+) -> i64 {
     if !with_heap(|h| h.auto_minor()) {
         return 0;
     }
-    // Spill callee-saved registers into a stack buffer (in this frame), then SP.
-    let mut regs = [0usize; SPILL_SLOTS];
-    let sp = spill_and_sp(regs.as_mut_ptr());
-    let base = stack_base();
-
-    // Same trustworthy-range gate as every other precise entry (bias-to-leak).
-    let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
-        let mut slots: Vec<usize> = Vec::new();
-        let mut regions: Vec<(*const u8, usize)> = Vec::new();
-        crate::precise_walk::build_precise_roots(fp, sp, base, &mut slots, &mut regions);
-        crate::global_roots::extend_slots(&mut slots); // globals (#18765)
-        regions.push((
-            regs.as_ptr() as *const u8,
-            SPILL_SLOTS * core::mem::size_of::<usize>(),
-        ));
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    {
+        // Capture came before this compiled frame; keep caller/global roots
+        // and the validated incoming snapshot, excluding collector scratch.
+        let base = stack_base();
+        let mut slots = Vec::new();
+        let mut regions = Vec::new();
+        if !build_entry_precise_roots(fp, base, snapshot, count, &mut slots, &mut regions) {
+            return 0;
+        }
         with_heap(|h| h.collect_minor_mixed(&slots, &regions).freed as i64)
-    } else {
-        0
-    };
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+    {
+        // Spill callee-saved registers into a stack buffer (in this frame), then SP.
+        let mut regs = [0usize; SPILL_SLOTS];
+        let sp = spill_and_sp(regs.as_mut_ptr());
+        let base = stack_base();
 
-    core::hint::black_box(&regs);
-    freed
+        // Same trustworthy-range gate as every other precise entry (bias-to-leak).
+        let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
+            let mut slots: Vec<usize> = Vec::new();
+            let mut regions: Vec<(*const u8, usize)> = Vec::new();
+            crate::precise_walk::build_precise_roots(fp, sp, base, &mut slots, &mut regions);
+            crate::global_roots::extend_slots(&mut slots); // globals (#18765)
+            regions.push((
+                regs.as_ptr() as *const u8,
+                SPILL_SLOTS * core::mem::size_of::<usize>(),
+            ));
+            with_heap(|h| h.collect_minor_mixed(&slots, &regions).freed as i64)
+        } else {
+            0
+        };
+
+        core::hint::black_box(&regs);
+        freed
+    }
 }
 
 /// **Begin** an incremental (bounded-pause) collection rooted precisely at this thread's
