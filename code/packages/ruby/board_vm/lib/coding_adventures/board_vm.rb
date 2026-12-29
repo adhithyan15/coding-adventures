@@ -493,7 +493,7 @@ module CodingAdventures
 
     # A connection to a new virtual board, of the kind the endpoint names.
     def connect_sim(board:, endpoint:, timeout_ms:, cargo_workspace:, runner:, smoke:)
-      wanted = board == :auto ? nil : normalize_board(board)
+      wanted = (board == :auto) ? nil : normalize_board(board)
       simulated = SimTransport.new(endpoint)
       if wanted && wanted != simulated.board
         simulated.close
