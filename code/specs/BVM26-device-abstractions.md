@@ -1,17 +1,31 @@
 # BVM26 — Device abstractions: sensors, drivers and composed systems
 
-**Status:** proposed design, 2026-12-28. Docs only; nothing here is
-implemented. The owner asked for the feature (issue #24180); the choices
-below are proposals, and [Open questions](#open-questions-for-the-owner)
-lists the ones only the owner can make.
+**Status:** proposed design, 2026-12-28, revised after its first review. Docs
+only; nothing here is implemented. The owner asked for the feature (issue
+#24180). Parts marked **pending owner approval** are proposals;
+[Open questions](#open-questions-for-the-owner) lists them all.
 **Extends:** [BVM18](BVM18-board-profiles-and-peripheral-drivers.md) (profiles
 and drivers), [BVM04](BVM04-board-vm-host-sdks.md) (host SDKs), BVM04g
 (Elixir), BVM04h (session protocol).
-**Depends on:** [BVM22](BVM22-static-capability-tables.md) (feature bits, on
-branch `claude/board-vm-static-capabilities`) and
+**Depends on:** [BVM22](BVM22-static-capability-tables.md) (feature bits and
+release rules, on branch `claude/board-vm-static-capabilities`) and
 [BVM24](BVM24-bus-sensor-and-interrupt-workloads.md) (fake peripherals and VM
 additions D1–D9, on branch `claude/board-vm-sensor-workloads`; **D1–D9 are not
-approved**). The BVM22 and BVM24 links resolve once those branches merge.
+approved**). Both links resolve once those branches merge.
+
+**Scope.** Python, Ruby, Elixir, Lua and AWK. The TypeScript, Go, Java, C# and
+C clients are out of scope. So are displays: a 128×64 OLED frame is 1,024
+bytes, at least 32 bus writes of 32 bytes, each a round trip, so a useful
+display driver has to run on the board (BVM18 remains its home). SPI parts and
+servos are also not in V1: no V1 part uses SPI, and no call sets a PWM pulse
+width.
+
+**A change of direction.** BVM15 and BVM18 plan a *device-language frontend*:
+a user's Python or Ruby function compiled into bytecode that runs on the
+board. BVM26 is **host orchestration**: the user's program runs on the host and
+sends one short module per bus operation. It does not replace that frontend; it
+is what can be built on today's calls, and its drivers and fakes can be reused
+by it later.
 
 ## The idea
 
@@ -22,10 +36,10 @@ register reads or compensation arithmetic.
 Think of four floors in a building. Each floor talks only to the one below:
 
 ```text
- 4  composition   filter, threshold, pipeline, several devices   (your language)
+ 4  composition   schedule, filter, threshold, several devices   (your language)
  3  device        a typed object: temperature in °C, g, pressed  (your language)
  2  driver        one part's register map and arithmetic         (Rust, once)
- 1  bus           I²C / SPI / ADC / PWM / GPIO operations        (Board VM calls)
+ 1  bus           I²C / ADC / PWM / GPIO operations              (Board VM calls)
 ```
 
 Floors 1 and 2 are written once, in Rust. Floors 3 and 4 are written in each
@@ -61,309 +75,471 @@ Declared or missing, not end to end:
   PWM frequency.
 - A run report carries **one** value, and only when the program halts. A
   `bytes` value holds at most 32 bytes.
-- Every I²C failure on the Uno R4 is `HalError::UnsupportedMode`. A missing
-  sensor reaches the host as error `0x0200` "runtime rejected program", with
-  the bytecode offset of the failing call. No timeout is configured on `Wire`.
+- Every I²C failure on the Uno R4 is `HalError::UnsupportedMode`, and the
+  board maps every runtime error except a board fault or invalid bytecode to
+  error `0x0200`. A missing sensor reaches the host as "runtime rejected
+  program" with the bytecode offset of the failing call. No timeout is
+  configured on `Wire`.
 - The fakes: `board-vm-loopback` (behind `sim://`) runs GPIO and time and
   returns no values. A second `SimHal` lives inside the Elixir NIF crate.
   Ruby and Python tests script replies by hand (`fake_board.rb`,
   `pty_board.py`). None has an I²C bus.
 - The board nonce is a constant in each firmware, so a host cannot tell from
-  `HELLO` that a board has reset.
+  `HELLO` that a board has reset. BVM22 §3 relies on a changed nonce and has
+  the same hole.
 
 **So the sensor drivers in this spec work on real hardware only on the Uno R4
 WiFi today.** GPIO devices (button, LED) work on all three boards. I²C, ADC and
-PWM on the ESP32 and Pico are port work, not part of this spec.
+PWM on the ESP32 and Pico are port work (items PT1 and PT2).
 
 ## Decisions
 
 | # | Question | Decision |
 | --- | --- | --- |
-| 1 | Where drivers live | One Rust crate, `board-vm-drivers`. Languages get device objects and composition; they do not copy register maps or compensation arithmetic |
-| 2 | How a driver talks to a board | Sans-I/O: the driver returns the next bus operation as a BVM1 module and is handed the run report. Each client's existing transport carries it |
-| 3 | User-written drivers | Each language exposes the bus layer, so a user can write a driver for another part in their own language |
-| 4 | Where conversion runs | On the host in V1. Nothing in V1 needs an unapproved VM addition |
-| 5 | What runs on the board | Only a **rule** the user deploys explicitly. No call moves work to the board or back on its own |
-| 6 | Capabilities | A device is checked against an injected board profile when constructed, before any upload |
-| 7 | Fakes | One Rust model of the parts and one virtual board running the firmware's own dispatcher and interpreter; every language tests against it |
-| 8 | Errors | One taxonomy in every language; a cause the board cannot report is `unknown`, never guessed |
-| 9 | Ejection | Host pipelines never eject. Rules eject when `native_c` admits every call they use |
+| 1 | Where drivers live | One Rust crate, `board-vm-drivers`; languages do not copy register maps or compensation arithmetic |
+| 2 | How a driver talks to a board | Sans-I/O: it returns the next bus transaction and is handed the result; each client's transport carries the module |
+| 3 | User-written drivers | The same bus transaction is exposed in all five languages, with a scripted fake part to test against |
+| 4 | Where conversion runs | On the host in V1; nothing in V1 needs an unapproved VM instruction |
+| 5 | What runs on the board | Only a **rule** the user deploys explicitly |
+| 6 | Authority | A device receives one sealed handle for one bus address or one pin, not the board |
+| 7 | Capabilities | Feature bits from `HELLO_ACK` (BVM22) and BVM22's shared `admit`; no other source |
+| 8 | Fakes | One Rust bus model; one virtual board running the firmware's dispatcher, interpreter and HAL adapters |
+| 9 | Errors | One taxonomy; a cause the board cannot report is not guessed |
+| 10 | Holding outputs and re-running programs | Session-held resources and a RAM program cache, **pending owner approval** |
+
+## Two limits that shape the design
+
+### Outputs are not held between transactions
+
+`led.set(True)` then `env.read()` are two programs on the board. Today the LED
+stays on **by accident**: `PROGRAM_BEGIN` resets the VM, but `gpio_close` is a
+no-op on all three ports and PWM is never released. BVM22 fixes both: its
+release table releases everything on `STOP`, `RESET_VM`, `PROGRAM_BEGIN`, a
+reset-flagged `RUN` and a halt without keep, and a closed pin must return to
+undriven. The read then turns the LED off. The Elixir `SimHal` already removes
+a pin on close.
+
+**Proposed, pending owner approval:**
+
+- **(a) Session-held resources.** A resource class that survives
+  `PROGRAM_BEGIN` and a reset-flagged `RUN`. Only `STOP`, `RESET_VM`, a new
+  session (`HELLO`) or a fault releases it, so a failed sensor read still turns
+  outputs off. A new BVM22 feature bit, `held_resources`, says a board has it.
+  The encoding belongs to a BVM22/BVM03 change.
+- **(b) A RAM program cache.** Several program slots keyed by program id and
+  CRC: upload once, then `RUN` with keep, one exchange per operation.
+
+**Until (a) exists** an actuator holds its value only until the next
+transaction on that board. The library does not hide this by re-writing the
+pin in every module, which glitches it. On a board without `held_resources`, a
+`System` with both an actuator and any other device is refused with
+`unsupported_board` ("outputs are not held"); a single actuator used alone,
+and a rule, work. The examples below assume (a).
+
+Rejected: putting the whole system on the board (needs BVM24 D5 and on-board
+conversion).
+
+### Each operation costs round trips
+
+| Operation | Exchanges |
+| --- | --- |
+| One transaction (`PROGRAM_BEGIN`, chunk, `PROGRAM_END`, `RUN`) | 4, more for a long module |
+| Re-`RUN` of the module already in the slot (works today) | 1 |
+| BME280 `open()` | 12–18 |
+| §2's loop, per tick (two reads, the clock check, one `set`) | about 16 |
+| The same with (b) | about 4 |
+
+The executor re-runs by id when the slot already holds the identical module
+(it remembers the CRC, and forgets it after any error or deploy). `plan()`
+reports exchanges per operation, and `every` marks ticks late rather than
+pretending to keep a period it cannot.
+
+No latency has been measured. As arithmetic only: if one uncached transaction
+moves about 200 bytes, a 115,200-baud link spends about 17 ms on it, so an
+IMU-driven LED (one read, one write) is **at most about 25–30 updates a
+second**, and fewer once host and board time are added. Item H1 measures it per
+transport.
 
 ## 1. Layers
 
+### Handles: authority is per part
+
+```text
+board.i2c(1).device(0x76)          one address on one bus
+board.pin(13).output()             one pin, one mode
+board.pin("A0").analog()
+```
+
+Each call returns a sealed handle that can be claimed **once**. A device
+accepts only handles, never the board (CLAUDE.md rules 16 and 18). The
+executor, in Rust, checks every transaction a driver asks for against the
+grant (bus, address, pins) before building a module. In a dynamic language a
+seal stops mistakes; it is not a sandbox.
+
+Claims go through BVM18's resource plan, which also covers bus routes: on the
+Uno R4 WiFi, pin 13 is SPI's SCK and A4/A5 are I²C bus 0, so a plan that claims
+both uses of a pin is refused. Every generated module then passes BVM22's
+shared `admit` (`Interactive`; `Shipping` for a stored or ejected rule). The
+board profile is resolved from `HELLO_ACK` and the host table for that board
+id; it is not passed in separately.
+
 ### Bus
 
-A bus object is a handle-shaped value over the existing calls: `I2cBus(n)`,
-`SpiBus(n, cs)`, `AdcPin(p)`, `PwmPin(p)`, `GpioPin(p, mode)`. Its one I²C
-primitive is a **transaction**, which compiles to one BVM1 module:
+The one I²C primitive is a **transaction**, the same in all five languages:
 
 ```text
 BusTransaction = { steps: [write(bytes) | sleep_ms(n) | poll(reg, mask, want, tries)]
                    result: none | read(write_bytes, n) | level | sample }
 ```
 
-A module opens the bus, runs the steps and ends with `return_top`. The run uses
-`RUN_FLAG_RESET_VM_BEFORE_RUN`, which frees the handle left by the previous
-run (there is no `i2c.close` call). `n` is at most 32 and a module at most the
-board's `max_program_bytes`; both are checked when the module is built.
+It compiles to one BVM1 module: open the bus, run the steps, `return_top`, run
+with the reset flag (there is no `i2c.close` call). `n` is at most 32; the
+module's size is at most the board's `max_program_bytes`; a loop body over 127
+bytes is refused with `rule_too_large`. `poll` uses only today's instructions;
+when it gives up, the module returns a `u8` instead of the `bytes` result. The
+builder records which step each faulting offset belongs to, so an error says
+"reading register 0xD0 at 0x76 on bus 1".
 
-`poll` uses only today's instructions (`i2c.write_u8`, `i2c.read_u8`,
-`and_u32`, `eq_u32`, a jump). When it gives up, the module returns a `u8`
-instead of the `bytes` result, so the host can tell the two apart.
-
-The builder records, for each bytecode offset that can fault, which step it is.
-When a run fails, the offset in the error payload becomes "reading register
-0xD0 of the BME280 at 0x76 on bus 1".
+`board.i2c(1).scan()` probes addresses 0x08–0x77, one transaction each, because
+an absent device faults the program. It is slow (112 transactions), needs the
+whole bus, and until D6 can only report "answered" or "did not".
 
 ### Driver
 
-A driver is a state machine with no I/O, no clock, no allocation and no host
-services:
+A state machine with no I/O, clock, allocation or host services:
 
 ```text
-Driver::requirements()            -> features, buses, pins, value limits
-Driver::begin(request)            -> Step
-Driver::resume(Result<RunValue, BusFailure>) -> Step
+Driver::requirements()  -> features, buses, pins, limits
+Driver::begin(request)  -> Step
+Driver::resume(result)  -> Step
 Step = Run(BusTransaction) | Done(Reading) | Fail(DeviceError)
 ```
 
-A `Reading` holds integers in fixed units and the raw bytes they came from.
+| Driver | Part | Notes |
+| --- | --- | --- |
+| `bme280` | temperature, pressure, humidity | Sequence and the data sheet's 32-bit integer formulas as BVM24 `sensor-log`. A BMP280 (chip id 0x56–0x58) is `wrong_chip` |
+| `lsm6dsox` | accelerometer, gyroscope, temperature | Sets block data update and address auto-increment. One 30-byte read from 0x10 to 0x2D, so each sample shows that the configuration still holds (`config_lost` if not). The range covers 0x1A–0x1D, interrupt-source registers that may clear on read: confirm in the data sheet, and split the read if it matters |
+| `button` | switch on a GPIO | Polarity and pull required. **A polled button misses a press shorter than the poll period** |
+| `led` | LED on a GPIO or PWM pin | Polarity required; `brightness_permille` only on a PWM handle |
+| `analog` | divider on an ADC pin | `reference_mv` required unless the board table gives it |
 
-| Driver | Part | Reading | Notes |
-| --- | --- | --- | --- |
-| `bme280` | temperature, pressure, humidity, I²C | `temperature_centi_c`, `pressure_pa`, `humidity_milli_pct` | Sequence, registers and the datasheet's 32-bit integer formulas as BVM24 `sensor-log`, so its known-answer test and oracle apply. A BMP280 (chip id 0x56–0x58) is `WrongChip` |
-| `lsm6dsox` | accelerometer and gyroscope, I²C | `accel_micro_g[3]`, `gyro_milli_dps[3]`, `temperature_centi_c` | One 30-byte read from `CTRL1_XL` (0x10) to `OUTZ_H_A` (0x2D), so every sample also shows that the configuration still holds; if it does not, `ConfigLost` |
-| `button` | switch on a GPIO | `pressed` | Polarity and pull are required arguments |
-| `led` | LED on a GPIO or PWM pin | — | `on`, `off`; `brightness_permille` only on a PWM pin |
-| `analog` | any divider on an ADC pin | `raw_u16`, `millivolts` | `reference_mv` is required unless the board table gives it |
-| `servo` | hobby servo | — | **Cannot run on a real board today**: it needs a 50 Hz frame and 1–2 ms pulses, and no call sets the PWM frequency. The driver requires a `pwm_frequency` feature that no board has, so construction fails with `MissingFeature` (open question 3) |
+Registers, scale factors and timing are checked against the recorded data
+sheet revision when each driver is written. The independent oracle for the
+compensation arithmetic is BVM24's `oracle.py` (which uses no Board VM code),
+anchored on the BMP280 data sheet's worked example and cross-checked against
+the data sheet's floating-point formulas.
 
-Register addresses, scale factors and timing come from the data sheets and are
-checked against the recorded revision when each driver is written. A scale not
-derived from a data sheet value is a defect.
+### Device, reading and kinds
 
-### Device
+A device is one driver, one handle and its options.
 
-The object a user holds. It owns one driver, one board and its options, and
-offers `read()` (or `on()`, `off()`). Rules, the same in every language:
+- Construction names every option that changes a number. An unknown name is an
+  error that lists the known ones. There is no default address.
+- Units are in names (`period_ms`, `above_c`, `reference_mv`). A value outside
+  its range is refused, not clamped.
+- Construction is inert; `open()` reads the chip id and calibration.
+- Clock and sleeper are injected.
 
-- Construction names every option that changes a number: bus, address, range,
-  data rate, polarity. Where a part has two addresses there is no default.
-- An unknown option name is an error that lists the known ones.
-- Units are in names: `period_ms`, `above_c`, `reference_mv`. There is no
-  `period=` and no `threshold=`.
-- A value outside its range is refused, not clamped or wrapped.
-- Construction is inert. `open()` reads the chip id and calibration.
-- The board, the clock and the sleeper are injected. Nothing reads a global
-  port, `time.time` or an environment variable.
+A **Reading** is uniform: `channel -> (integer, unit, scale)`, for example
+`temperature -> (2345, "degC", 100)`, plus `requested_ms` and `received_ms`
+from the injected host clock, and the raw bytes. Typed accessors such as
+`temperature_c` or `accel_z_g` are sugar computed in each language and held to
+shared vectors.
 
-One board has one program slot, so a board serves one exchange at a time.
-Several devices on one board share it through the board object, which keeps
-transactions whole and in order (in Elixir, the `Board` process already does).
+**Kind interfaces** let a part be swapped without changing a pipeline:
+
+| Kind | Channels |
+| --- | --- |
+| `Thermometer` | `temperature` |
+| `Accelerometer` | `accel_x`, `accel_y`, `accel_z` |
+| `Switch` | `pressed` |
 
 ### Composition
 
-Plain host code over streams of readings. Five operators, each pure, with
-shared test vectors in `code/fixtures/board-vm/devices/`:
+The core is a **tick scheduler**, which also works in AWK:
+
+```text
+system.every(period_ms, [names], count) -> snapshot, snapshot, ...
+snapshot = { tick, scheduled_ms, readings: name -> Reading }   | missed
+```
+
+Devices are read in the order named, one at a time. A slot that has already
+passed yields a `missed` item; there is no catch-up burst. `count` may be an
+explicit "forever".
+
+Operators are small state machines with one method, `push(input) -> output or
+nothing`, so the same names work inside any loop; languages may add stream
+forms as sugar. Their vectors live in `code/fixtures/board-vm/devices/`.
 
 | Operator | Meaning |
 | --- | --- |
-| `every(period_ms, count)` | read on a schedule `start + k·period_ms` from the injected clock; a late sample is marked, never silently dropped. `count` may be explicit "forever" |
-| `map(f)` | convert or pick a field |
-| `moving_average(n)` | mean of the last `n`; emits nothing until it has `n` |
-| `threshold(above_c / below_c, hysteresis_c)` | boolean with hysteresis, field and unit explicit |
+| `map(f)` | convert or pick a channel |
+| `moving_average(channel, n)` | mean of the last `n`, rounded toward minus infinity; nothing until it has `n` |
+| `threshold(channel, above_c, below_c)` | boolean with hysteresis; the bound's name carries the unit (`above_g`, `above_mv`) |
 | `changes()` | pass a value only when it differs from the previous one |
+| `zip(a, b)` / `latest(a, b)` | pair values tick by tick, or by the newest of each |
+| `retry(count, backoff_ms)` | re-read a failed device a stated number of times |
 
-A `System` is a set of named devices plus pipelines, opened and closed
-together. If one device fails to open, those already open are closed and the
-error names the device. A failed read is an error item that ends the pipeline,
-unless the user wrote a retry with a stated count. Nothing reuses a last good
-value in place of a failed read.
+### Failure policy
+
+A `System` opens and closes its devices together.
+
+- `on_error` is explicit: `stop` (default) or `skip` (the snapshot carries the
+  error for that device and the schedule continues). No cached reading ever
+  replaces a failed one.
+- Each actuator declares a **safe state**. When a system stops for any reason
+  it drives every actuator to it, if the link is alive, then closes. `close()`
+  writes 0 to a PWM output explicitly before releasing it.
+- Errors during close are collected and reported with the original error,
+  never instead of it. If one device fails to open, those already open are
+  closed.
+- With the link gone the host can do nothing to an output. A board-side
+  link-loss deadman is open question 8.
 
 ## 2. One example, five languages
 
-A BME280 on the Uno R4 WiFi's Qwiic bus (bus 1). Read once a second, average
-four samples, light the pin-13 LED above 30 °C, stop after 60 samples. The
-names below are the proposed API.
+Uno R4 WiFi: a BME280 and an LSM6DSOX on the Qwiic bus (bus 1), an LED on pin
+13. Once a second, light the LED if the four-sample mean temperature is above
+30.0 °C (off below 29.5) or the board is tipped (z acceleration under 0.5 g).
+Stop after 60 ticks. The names are the proposed API; needs `held_resources`.
 
-**Python** — context managers and iterators.
+**Python**
 
 ```python
 def run(board, clock):
-    with Bme280(board, bus=1, address=0x76) as env, Led(board, pin=13) as led:
-        temps = every(env, period_ms=1000, count=60, clock=clock)
-        for t in moving_average(temps.map(lambda r: r.temperature_c), 4):
-            led.set(t > 30.0)
-            print(f"{t:.2f} °C")
+    i2c = board.i2c(1)
+    with System(clock=clock, on_error="stop") as s:
+        s.add("env", Bme280(i2c.device(0x76)))
+        s.add("imu", Lsm6dsox(i2c.device(0x6A), accel_range_g=2,
+                              gyro_range_dps=250, rate_hz=104))
+        led = s.add("led", Led(board.pin(13).output(), active="high", safe="off"))
+        mean = moving_average("temperature", 4)
+        warm = threshold("temperature", above_c=30.0, below_c=29.5)
+        for tick in s.every(period_ms=1000, names=["env", "imu"], count=60):
+            if tick.missed:
+                continue
+            t = mean.push(tick["env"])
+            if t is None:
+                continue
+            led.set(warm.push(t) or tick["imu"].accel_z_g < 0.5)
+            print(f"{t.temperature_c:.2f} °C")
 ```
 
-**Ruby** — blocks and `Enumerable`.
+**Ruby**
 
 ```ruby
 def run(board, clock)
-  Devices.open(board) do |d|
-    env = d.bme280(bus: 1, address: 0x76)
-    led = d.led(pin: 13)
-    env.every(period_ms: 1000, count: 60, clock: clock)
-       .lazy.map(&:temperature_c)
-       .each_cons(4).map { |w| w.sum / w.size }
-       .each do |t|
-         led.set(t > 30.0)
-         puts format("%.2f °C", t)
-       end
+  i2c = board.i2c(1)
+  Devices::System.open(clock: clock, on_error: :stop) do |s|
+    s.add(:env, Devices::Bme280.new(i2c.device(0x76)))
+    s.add(:imu, Devices::Lsm6dsox.new(i2c.device(0x6A), accel_range_g: 2,
+                                      gyro_range_dps: 250, rate_hz: 104))
+    led = s.add(:led, Devices::Led.new(board.pin(13).output, active: :high, safe: :off))
+    mean = Devices.moving_average(:temperature, 4)
+    warm = Devices.threshold(:temperature, above_c: 30.0, below_c: 29.5)
+    s.every(period_ms: 1000, names: %i[env imu], count: 60) do |tick|
+      next if tick.missed?
+      t = mean.push(tick[:env]) or next
+      led.set(warm.push(t) || tick[:imu].accel_z_g < 0.5)
+      puts format("%.2f °C", t.temperature_c)
+    end
   end
 end
 ```
 
-**Elixir** — a supervised process per device and a `Stream`.
+**Elixir** — the system is a supervised process; operators are immutable
+values. The module is `DeviceSystem`, so it does not shadow `System`.
 
 ```elixir
 def run(board, clock) do
-  {:ok, env} = Bme280.start_link(board: board, bus: 1, address: 0x76)
-  {:ok, led} = Led.start_link(board: board, pin: 13)
+  i2c = Board.i2c(board, 1)
 
-  env
-  |> Devices.stream(period_ms: 1000, count: 60, clock: clock)
-  |> Stream.map(fn {:ok, r} -> r.temperature_c end)
-  |> Stream.chunk_every(4, 1, :discard)
-  |> Enum.each(fn w ->
-    t = Enum.sum(w) / 4
-    :ok = Led.set(led, t > 30.0)
-    IO.puts("#{Float.round(t, 2)} °C")
+  DeviceSystem.with_system([clock: clock, on_error: :stop], fn s ->
+    :ok = DeviceSystem.add(s, :env, {Bme280, i2c: I2c.device(i2c, 0x76)})
+    :ok = DeviceSystem.add(s, :imu, {Lsm6dsox, i2c: I2c.device(i2c, 0x6A),
+                                     accel_range_g: 2, gyro_range_dps: 250, rate_hz: 104})
+    :ok = DeviceSystem.add(s, :led, {Led, pin: Board.output(board, 13),
+                                     active: :high, safe: :off})
+
+    ops = {Op.moving_average(:temperature, 4),
+           Op.threshold(:temperature, above_c: 30.0, below_c: 29.5)}
+
+    s
+    |> DeviceSystem.every(period_ms: 1000, names: [:env, :imu], count: 60)
+    |> Enum.reduce(ops, fn
+      :missed, ops ->
+        ops
+
+      {:ok, tick}, {mean, warm} ->
+        case Op.push(mean, tick.env) do
+          {mean, nil} ->
+            {mean, warm}
+
+          {mean, t} ->
+            {warm, hot} = Op.push(warm, t)
+            :ok = DeviceSystem.set(s, :led, hot or Reading.accel_z_g(tick.imu) < 0.5)
+            IO.puts("#{Reading.temperature_c(t)} °C")
+            {mean, warm}
+        end
+    end)
   end)
 end
 ```
 
-Device calls return `{:ok, _}` or `{:error, _}`. In this example an error item
-matches no clause and crashes the caller, as an OTP program expects.
+A `link` error crashes the system process; its supervisor restarts it with a
+backoff and a restart intensity limit, so a missing board cannot spin.
 
-**Lua** — closures and a coroutine iterator.
+**Lua** — `devices.with` closes on every exit, including an error.
 
 ```lua
 local function run(board, clock)
-  local env = devices.bme280(board, { bus = 1, address = 0x76 })
-  local led = devices.led(board, { pin = 13 })
-  env:open(); led:open()
-  local temps = devices.map(
-    devices.every(env, { period_ms = 1000, count = 60, clock = clock }),
-    function(r) return r.temperature_c end)
-  for t in devices.moving_average(temps, 4) do
-    led:set(t > 30.0)
-    print(string.format("%.2f °C", t))
-  end
-  env:close(); led:close()
+  local i2c = board:i2c(1)
+  devices.with({ clock = clock, on_error = "stop" }, function(s)
+    s:add("env", devices.bme280(i2c:device(0x76)))
+    s:add("imu", devices.lsm6dsox(i2c:device(0x6a),
+      { accel_range_g = 2, gyro_range_dps = 250, rate_hz = 104 }))
+    local led = s:add("led", devices.led(board:pin(13):output(),
+      { active = "high", safe = "off" }))
+    local mean = devices.moving_average("temperature", 4)
+    local warm = devices.threshold("temperature", { above_c = 30.0, below_c = 29.5 })
+    for tick in s:every({ period_ms = 1000, names = { "env", "imu" }, count = 60 }) do
+      local t = not tick.missed and mean:push(tick.env)
+      if t then
+        led:set(warm:push(t) or tick.imu.accel_z_g < 0.5)
+        print(string.format("%.2f °C", t.temperature_c))
+      end
+    end
+  end)
 end
 ```
 
-Lua raises the same error tables as `board_vm_session` today.
-
-**AWK** — line-oriented over the CLI. AWK has no objects or iterators, so a
-device has a name and the pipeline is a loop with library helpers.
+**AWK** — names instead of objects. Every exit path closes the system:
+`bvm_system_close` is safe to call twice, and `END` runs it after any `exit`.
 
 ```awk
 BEGIN {
     bvm_check(bvm_open(config))
-    bvm_check(bvm_device("env", "bme280", "bus=1 address=0x76"))
-    bvm_check(bvm_device("led", "led", "pin=13"))
-    for (i = 0; i < 60; i++) {
-        bvm_check(bvm_every("env", 1000, i))      # wait, then read
-        t = bvm_moving_average("temps", bvm_field("temperature_centi_c") / 100, 4)
-        if (t == "") continue                     # not four samples yet
-        bvm_check(bvm_set("led", t > 30))
-        printf "%.2f °C\n", t
+    bvm_check(bvm_device("env", "bme280", "i2c=1 address=0x76"))
+    bvm_check(bvm_device("imu", "lsm6dsox", "i2c=1 address=0x6a accel_range_g=2 gyro_range_dps=250 rate_hz=104"))
+    bvm_check(bvm_device("led", "led", "pin=13 active=high safe=off"))
+    bvm_check(bvm_system("on_error=stop"))
+    while (bvm_tick(1000, "env imu", 60)) {
+        if (bvm_field("missed")) continue
+        if (!bvm_moving_average("mean", "env.temperature", 4)) continue
+        hot = bvm_threshold("warm", "mean.temperature", "above_c=30.0 below_c=29.5")
+        z = bvm_field("imu.accel_z") / bvm_field("imu.accel_z.scale")
+        bvm_check(bvm_set("led", hot || z < 0.5))
+        printf "%.2f °C\n", bvm_field("mean.temperature") / bvm_field("mean.temperature.scale")
     }
-    bvm_check(bvm_close())
+    exit 0                              # run END without reading any input
 }
+END { bvm_system_close(); bvm_close() }
 ```
 
 The application boundary (opening the port, choosing the clock) is outside
-`run`, so the same code runs against a serial board or the virtual board.
+`run`, so the same code drives a serial board or the virtual board.
 
 ## 3. Where work runs
 
-| | Device pipeline (`every`, `read`) | Rule (`board.deploy`) |
+| | Device pipeline | Rule (`board.deploy`) |
 | --- | --- | --- |
 | Runs on | host; one transaction per module | board; one module with a loop |
-| Each sample | upload and run over the link | no link traffic |
-| Conversion and filters | any, in the user's language | only today's integer instructions |
-| Rate and jitter | set by the link and the host | set by the board |
-| Host unplugged | stops | continues only if stored or ejected |
-| Results | every reading | **one** value when it halts |
+| Conversion and filters | any | today's integer instructions only |
+| Rate and jitter | set by the link | set by the board |
+| Results | every reading | at most **one** value, at halt |
 
-A rule is data, not a closure. The host language cannot smuggle its own
-functions into it:
+No call moves work from one to the other. A rule is data, not a closure:
 
 ```python
-rule = when(Analog(pin="A0")).above_raw(40_000).set(Led(pin=13))
-board.deploy(rule.every(period_ms=10).repeat(1000))     # returns a count
-print(rule.plan())                                      # every step, "on board"
+rule = when(Analog(board.pin("A0").analog(), reference_mv=5000)) \
+    .above_raw(40_000).set(Led(board.pin(13).output(), active="high", safe="off"))
+board.deploy(rule.loop(pause_ms=10, times=1000), mode="foreground")
 ```
 
-V1 rules, using only today's instructions: mirror or debounce a button onto an
-output; wait for a press with a bound; compare an ADC sample against a
-constant raw code and drive a GPIO; pass an ADC sample to a PWM duty; blink.
-Physical units in a rule are converted to raw codes by the host when it builds
-the rule, and `plan()` shows the code it chose.
+`pause_ms` is a **pause between iterations**, not a period: `time.sleep_ms`
+takes a `u16` (65,535 ms at most), and computing the time remaining in a period
+needs BVM24 D2.
 
-**Not in V1, and each needs the owner's approval of VM work:**
+| Mode | Behaviour | Stopping | `forever` |
+| --- | --- | --- | --- |
+| `foreground` | the host waits for the halt and gets the value | not possible mid-run; bounded by `times` | refused |
+| `background` | needs firmware that polls the run; refused where it does not | `rule.stop()` sends `STOP`, which releases outputs | allowed |
+| `stored` | `STORE_PROGRAM` after `Shipping` admission; may autorun at boot | `STOP`, or storing something else | allowed |
 
-| Wanted on the board | Needs |
+While a rule occupies the board, any device operation on that board fails with
+`busy`; uploading would silently end the rule. The host sets the instruction
+budget from the loop bound and reports a run that exhausts it as an error.
+
+V1 rules: mirror or debounce a button onto an output; wait for a press with a
+bound; compare an ADC sample with a constant raw code and drive a GPIO; pass an
+ADC sample to a PWM duty; blink. Physical units are converted to raw codes by
+the host when the rule is built, and `plan()` shows the code chosen.
+
+| Wanted on the board | Needs (**not approved**) |
 | --- | --- |
-| BME280 or LSM6DSOX conversion, threshold on °C | BVM24 D1 (read a byte), D3 (divide), D4 (arithmetic shift) |
-| A computed PWM duty or delay (servo sweep, control loop) | BVM24 D2 (narrow to `u16`) |
-| Sample at a fixed rate and stream readings back | BVM24 D5 (`program.emit_event`) |
+| Sensor conversion, a threshold in °C | BVM24 D1, D3, D4 |
+| A computed PWM duty or delay | BVM24 D2 |
+| Sampling at a fixed rate and streaming back | BVM24 D5 |
 
-Asking for one of these today fails when the rule is built, naming the missing
-addition. It never falls back to host execution.
+Asking for one fails when the rule is built, naming what is missing.
+
+**The bytecode translator (BVM25).** A translating runtime is being designed
+separately; no BVM25 text was available to this spec. Whatever it becomes, it
+must (i) report faults at **original** bytecode offsets, with a conformance
+test, since errors here are named by offset; (ii) make `max_program_bytes`
+checks model the translated size; (iii) be run by the virtual board too; and
+(iv) be sequenced with D1–D4, which add instructions it must translate.
 
 ## 4. Ejection
 
-A system ejects only as its rules. Ejecting a `System` that has a host
-pipeline is refused, listing the pipelines.
+A system ejects only as its rules; ejecting a `System` with a host pipeline is
+refused, listing the pipelines. A rule ejects when `native_c` admits its
+module, which today means: only `gpio.*`, `time.sleep_ms` and `time.now_ms`
+(**button and LED rules; not ADC, PWM or I²C until D7**), constant pins proven
+under BVM22 `Shipping`, no `push_bytes`, no persistent handles, every handle
+closed. `plan()` says "ejects" or gives the first reason it does not. Ejection
+uses `board-vm-eject`; drivers add no second code generator.
 
-A rule ejects when `native_c` admits its module, which today means:
+## 5. Errors
 
-- only `gpio.*`, `time.sleep_ms` and `time.now_ms`, so **button and LED rules
-  eject; ADC, PWM, I²C and SPI rules do not** until BVM24 D7;
-- every pin a constant proven by admission (BVM22 `Shipping` policy);
-- no `push_bytes`, no persistent handles, every handle closed at every exit
-  (the rule compiler emits `gpio.close`);
-- the single return value is the only report.
+One taxonomy: exceptions (Python, Ruby), tagged tuples (Elixir), error tables
+(Lua), `BVM_ERROR_KIND` (AWK). Every error carries the device, part, bus or
+pin, operation, any board code, message and offset, and
+**`effect: not_sent | unknown`** (whether the board may have acted).
 
-`rule.plan()` says "ejects" or gives the first reason it does not, before the
-user tries. V1 ejects a rule by handing its module to the existing
-`board-vm-eject`; drivers add no second code generator.
+| Kind | When | Effect | Comes from (BVM04h kinds) |
+| --- | --- | --- | --- |
+| `config` | bad option, value, pin, bus, address, or a double claim | not_sent | `usage`, `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex` |
+| `unsupported_board` | unknown board, missing feature, outputs not held | not_sent | `unknown_capability` |
+| `rule_too_large` | jump range, module size, locals | not_sent | `branch_out_of_range`, `too_many_words`, `module_too_large` |
+| `busy` | a rule occupies the board | not_sent | new |
+| `closed` | use after `close()` or after a link error | not_sent | the client's own |
+| `board_refused` | the board answered a run with an error. NACK, timeout and bad pin cannot be told apart until D6; the failing step is attached | unknown | `board` |
+| `board_feature_disagreement` | the board refused at upload what its own `HELLO_ACK` promised: a tooling fault, not the user's | not_sent | `board` |
+| `wrong_chip`, `calibration` | chip id or calibration block | unknown | driver |
+| `not_ready` | a bounded poll gave up, or "no measurement" | unknown | driver |
+| `out_of_range` | a converted value outside the part's range; raw bytes attached | unknown | driver |
+| `config_lost` | the part's configuration no longer matches | unknown | driver |
+| `malformed_reading` | wrong type or length | unknown | driver |
+| `link` | cannot connect, timeout, closed, bad frame | unknown | `connect`, `transport`, `protocol` |
+| `board_reset` | see below | unknown | new |
 
-## 5. Errors and faults
+Assembly errors only the library's builder can cause (`unknown_op`,
+`bad_label`, `invalid_module` and the like) are defects and surface as
+`internal`.
 
-One taxonomy, raised as exceptions (Python, Ruby), tagged tuples (Elixir),
-error tables (Lua) and `BVM_ERROR_KIND` (AWK). Every error carries the device
-name, part, bus or pin, operation and, when there is one, the board's code,
-message and bytecode offset.
-
-| Kind | When | Detected |
-| --- | --- | --- |
-| `config` | unknown option, missing option, value out of range, bad pin, bus or address, pin or address used twice | host, before upload |
-| `unsupported_board` | unknown board id or missing feature | host, before upload |
-| `bus` | a bus call faulted. `cause` is `unknown` until BVM24 D6, then `nack`, `timeout` or `stuck` | board |
-| `wrong_chip` | chip id differs; carries expected and found | driver |
-| `calibration` | blank or impossible calibration block | driver |
-| `not_ready` | a bounded poll gave up, or the BME280 returns its "no measurement" code | board, driver |
-| `out_of_range` | a converted value outside the part's data-sheet range; raw bytes attached | driver |
-| `config_lost` | the part's configuration no longer matches (LSM6DSOX power-cycled or swapped) | driver |
-| `malformed_reading` | run value of the wrong type or length | driver |
-| `link` | timeout, closed port, bad frame, error reply to an upload | client |
-| `closed` | use after `close()` or after a `link` error | library |
-
-- **Unplugged** is not a kind of its own. The board sees a failed or
-  nonsensical transfer and the library reports that (`bus`, `wrong_chip`,
-  `calibration`). It does not claim a physical cause (BVM18).
-- **Board reset** cannot be told from a link fault today. After a `link`
-  error every device on that board is `closed`, and reopening reads chip ids
-  and calibration again. A `board_reset` kind waits for a per-boot nonce
-  (open question 4).
-- After a `bus` error the library resets the VM before the next transaction.
-- No retry, default value or cached reading happens unless the user asked.
+- After `board_refused` the library resets the VM before the next operation.
+- After `link`, every handle on that board is `closed`; reopening reads chip
+  ids and calibration again.
+- **Unplugged** is not a kind: the library reports what failed, not a physical
+  cause (BVM18).
+- **Silent reset.** A board can reset without the host's port failing (for
+  example behind a USB bridge). Two checks work today: a `RUN` of a cached
+  module answered "invalid program" with no offset means the slot is gone; and
+  once per tick the scheduler reads `time.now_ms` and raises `board_reset` when
+  board time advanced by less than host time, beyond a stated tolerance
+  (modulo the clock's wrap). Both are detections, not proofs. Open question 4
+  is the proper fix.
 
 ## 6. Fakes and the virtual board
 
@@ -373,170 +549,207 @@ message and bytecode offset.
  Python / Ruby / Elixir tests          Lua / AWK tests
         │ native extension                  │ board-vm-session, sim://
         ▼                                   ▼
-                  board-vm-virtual          (std, host only)
-     board-vm-device + board-vm-runtime     the firmware's own code
-                     VirtualHal             board profile: features, pins, limits
-                        │
-              board-vm-fake-peripherals     (no_std) FakeBus, parts, fault plans
+                  board-vm-virtual           (host; ships inside the extensions)
+     board-vm-device + board-vm-runtime      the firmware's own code
+     UnoR4Board<B> / Esp32Board<B> / PicoBoard<B>   the firmware's HAL adapters
+              B = a backend over FakeBus
+              board-vm-fake-peripherals      (no_std) FakeBus, parts, fault plans
 ```
 
-`board-vm-fake-peripherals` is **BVM24's crate**, not a second one: its
-`I2cTarget`, `SpiTarget`, `FakeBus`, `Bme280`, `Lsm6dsox`, `AnalogSource`,
-`EdgeSchedule` and `FaultPlan`, with the same rules (no clock, file or
-environment; time is an argument). Whichever of BVM24 step 3 and item F1 below
-is built first creates it; the other extends it. This spec adds a `Button`
-(press schedule with seeded bounce), an `Led` (records level and duty) and a
-`Servo` (records pulse widths, and rejects a frame that is not one a servo
-accepts). BVM24's host-only rule applies to both new crates: no firmware image
-links them.
+`board-vm-fake-peripherals` is **BVM24's crate**, not a second one. `FakeBus`
+exposes its own narrow bus trait (I²C write, read and transfer, ADC sample, PWM
+duty, GPIO level) over BVM24's `I2cTarget`, so it needs nothing from BVM22. A
+thin adapter implements each port's existing `*Backend` trait over it; that is
+the only place HAL types appear. Parts: `Bme280`, `Lsm6dsox`, `Button` (seeded
+bounce), `Led` (history), `AnalogSource`, and a **scripted part** (a register
+map with reset values, or an expected-transaction → reply script). Every part
+takes a `FaultPlan`; a fault may be chosen by transaction index, or by address
+and register. No firmware image links these crates.
 
-`board-vm-virtual` is new. It takes the Elixir NIF's `SimHal` and virtual board
-out of that crate, adds `FakeBus`, and becomes the only virtual board: `sim://`
-in `board-vm-session` uses it (so values come back), the Elixir NIF wraps it,
-and Python and Ruby extensions expose it as a transport object with
-`transact(frame)`. The NIF's own `SimHal` is deleted.
-
-### Scenarios
-
-A scenario is a small text, passed in as a string. The library reads no file;
-the session program reads the one a test names on its command line.
-
-```text
-board uno-r4-wifi
-i2c 1 0x76 bme280  seed=7 temperature_centi_c=2900..3100
-i2c 1 0x6a lsm6dsox seed=11
-gpio 2 button press_at_ms=100,900 bounce_us=500
-adc A0 ramp 0..65535 step=256
-fault i2c 1 0x76 nack at_transaction=5 count=1
-```
-
-Unknown words and keys are refused. The same scenario and seed give the same
-bytes on every run. Tests read back what the parts saw (bus log, LED history,
-servo pulses) through the virtual board's event list.
+`board-vm-virtual` is the only virtual board: it takes the Elixir NIF's virtual
+board out of that crate (the old `SimHal` is deleted), `sim://` uses it, so
+values come back, and Python and Ruby extensions expose it as a transport with
+`transact(frame)`. Because it is the same runtime, it follows the firmware's
+release rules; item F2 therefore needs BVM22 step 1, so that the fake releases
+by BVM22's table and not by today's accident.
 
 ### It must not be kinder than a real board
 
-A client tested only against a simulator misses what firmware does (see
-`lessons.d`). So the virtual board takes a board profile and keeps its limits
-(features, pins, buses, frame and program size, handles) and its **error
-mapping**: with the `uno-r4-wifi` profile a NACK comes back as
-`UnsupportedMode`, as on the real board today, not as a typed NACK. When D6
-changes the firmware, the profile changes in the same pull request.
+- The profile is the board's real adapter and limits: features, pins, buses,
+  frame and program size, handles.
+- Error mapping: the function that turns a `Wire` failure into a `HalError`
+  moves into `board-vm-uno-r4`, and both the firmware and the fake backend call
+  it. Under `uno-r4-wifi` a NACK is `UnsupportedMode`.
+- A stuck bus gives **no response** under that profile (the real `Wire` has no
+  timeout), so the client sees `link`, until a port timeout lands with D6.
+- H1 records hardware bus transcripts and replays them into the fakes.
+
+### One timebase
+
+The virtual board takes the same injected clock as the host scheduler: a host
+sleep and an on-board `sleep_ms` advance one virtual time. `sim://` and AWK's
+`bvm_tick` (paced inside the session program) use it too.
+
+### Scenarios
+
+Text passed in as a string (the library reads no file). Unknown words and keys
+are refused; the same scenario and seed give the same bytes.
+
+```text
+board uno-r4-wifi
+i2c 1 0x76 bme280   seed=7 temperature_centi_c=2900..3100
+i2c 1 0x6a lsm6dsox seed=11
+i2c 1 0x18 script   reg.0x07=0400 reg.0x05=c191
+gpio 2 button press_at_ms=100,900 bounce_us=500
+adc A0 ramp 0..65535 step=256
+fault i2c 1 0x76 nack register=0xF7 at=5 count=1
+```
 
 ### Faults from both sides
 
-| From above (user code) | Expected | Then |
-| --- | --- | --- |
-| Misspelled option, `period=` for `period_ms=` | `config`, lists valid names; nothing sent | corrected call works |
-| Threshold in °C where the value is in hundredths; `above_c=3000` | `config`: outside the part's range | — |
-| Bus 7, address 0x80, LED on a reserved pin, two devices at one address | `config`; nothing sent | — |
-| `read` before `open`, after `close` | `closed` | `open` works |
-| Sensor on an ESP32 profile | `unsupported_board` naming `i2c`; nothing sent | — |
+| From above (user code) | Expected |
+| --- | --- |
+| Misspelled option; `period=` for `period_ms=` | `config`, lists valid names; nothing sent |
+| `above_c=3000` | `config`: outside the part's range |
+| Bus 7, address 0x80, reserved pin, pin 13 with the SPI bus claimed, one handle claimed twice | `config`; nothing sent |
+| `read` before `open`, after `close` | `closed` |
+| Sensor on an ESP32 | `unsupported_board` naming `i2c`; nothing sent |
 
-| From below (bus and link) | Expected | Then |
-| --- | --- | --- |
-| No device; NACK once at sample `k` | `bus`; earlier readings delivered; no later effect | fault cleared: reopen, read matches |
-| BMP280, 0x00 or 0xFF as chip id | `wrong_chip` | right part: opens |
-| Calibration all 0x00 or 0xFF | `calibration`; no division by zero | — |
-| `measuring` never clears | `not_ready` after exactly the bound | clears: next read works |
-| Raw values beyond range; "no measurement" code | `out_of_range`; `not_ready` | next sample normal |
-| Sensor power-cycled between reads | `config_lost` (LSM6DSOX); BME280 rewrites its settings every read | reopen |
-| Frozen or random bytes (seeded, many cases) | values equal the oracle's, or a typed error; never a crash | — |
-| Dropped, corrupted or late frame; board gone | `link`, then `closed` | reconnect and reopen |
+| From below | Expected, then recovery |
+| --- | --- |
+| No device; NACK once at tick `k` | `board_refused`; earlier readings delivered; actuators driven safe; reopen, reads match |
+| BMP280, 0x00 or 0xFF chip id | `wrong_chip` |
+| Blank calibration | `calibration`; no division by zero |
+| `measuring` never clears | `not_ready` after exactly the bound |
+| Out-of-range raw values; "no measurement" code | `out_of_range`; `not_ready`; next sample normal |
+| LSM6DSOX power-cycled | `config_lost`; reopen works |
+| Stuck bus | `link`, then `closed`; clear and reconnect |
+| Dropped, corrupted or late frame; board gone | `link`; `effect: unknown` |
+| Board reset between ticks, port still open | `board_reset` |
+| Seeded random bytes, many cases | the oracle's values or a typed error; no crash |
+| A second error during close | original error reported, close error attached |
 
-Clock stretching and bus lock-up (BVM24 F5–F7) need a port that has a timeout;
-they are asserted against the fake bus now and against ports when D6 lands.
+Link faults use **one** shared fault-injecting transport, promoted from the
+`FaultyTransport` tests on branch `claude/board-vm-transport-faults`, not one
+per language.
 
 ## 7. Capabilities
 
-Each driver declares `requirements()`, for example
-`features: [i2c, time], buses: [i2c n], max_read: 26`. Constructing a device
-checks them against a **board profile** that is passed in:
-
-```text
-BoardProfile { board_id, supports(feature), bus(kind, n), pin(p), limits }
-```
-
-- Features come from the BVM22 bit set in `HELLO_ACK`. Until BVM22 lands they
-  come from the host target registry keyed by the `HELLO` board id. The Uno
-  R4's `CAPS_REPORT` does not fit its frame (BVM22), so it is not the source.
-- Pins and buses come from the host tables (BVM22 §3), with constant pins
-  proven, never the computed-pin opt-in.
-- The check is one Rust function used by every client, so five languages
-  cannot disagree.
-- The board still refuses at upload. A board that accepts less than the
-  profile promised is `unsupported_board` and ends the session.
+Each driver declares `requirements()`, for example `features: [i2c, time]`.
+The check is one Rust function used by every client: the needed bits are a
+subset of the `HELLO_ACK` set (BVM22), pins and buses come from BVM22's host
+tables, and constant pins are proven (never the computed-pin opt-in). The board
+still checks at upload.
 
 Repository capabilities (CLAUDE.md rules 17–20): the driver and fake crates
-declare none. Each language device package declares only what it uses; the
-transport, clock and sleeper are injected, and no test patches a module.
+declare none. Each language package has a `required_capabilities.json`, `BUILD`
+and `BUILD_windows`; transport, clock and sleeper are injected; no test patches
+a module.
 
-Session protocol (BVM04h) additions, needed by Lua and AWK: a
-`push_bytes:<hex>` assembly word; the bytecode offset on error lines; verbs
-`device`, `read`, `set`, `deploy` that run the Rust driver inside the session
-program; and `sim` verbs that are refused on any other endpoint. Python, Ruby
-and Elixir bind `board-vm-drivers` in their native extensions and run its
-modules through their own transports.
+Session protocol additions for Lua and AWK: a `push_bytes:<hex>` word; the
+bytecode offset on error lines; a trace option that echoes each module's CRC;
+`i2c <bus> <addr> write <hex> read <n> [poll <reg> <mask> <want> <tries>]`;
+verbs `device`, `read`, `set`, `system`, `tick`, `deploy` that run the Rust
+drivers inside the session program; and `sim` verbs refused on other endpoints.
+Python, Ruby and Elixir bind `board-vm-drivers` in their native extensions and
+use their own transports.
 
 ## 8. Testing bar
 
-Every package: line coverage at least **95%**, enforced by its own `BUILD`
-(no new CI job); README; `CHANGELOG.d/`; literate comments; every example in a
-README or this spec run as a test against the virtual board.
+Every package: line coverage at least **95%**, enforced by its own `BUILD` (no
+new CI job); README; `CHANGELOG.d/`; literate comments; every example in a
+README or this spec run against the virtual board; both fault tables of §6.
 
-| Package | Unit | Property (seeded, no new dependency required) | Faults | Coverage tool |
-| --- | --- | --- | --- | --- |
-| Rust crates | per driver, known-answer tests | any bytes to any driver state: typed result, no panic; module builder output always validates | both tables of §6 | llvm-cov scoped to the crate |
-| Python | unittest | operators against a naive model | both tables | coverage.py |
-| Ruby | minitest | same | both tables | SimpleCov |
-| Elixir | ExUnit | same, plus process crash and restart | both tables | `mix test --cover`, threshold 95 |
-| Lua | busted | same | both tables | luacov |
-| AWK | `tests/run.sh` | same | both tables | `tests/instrument.awk` (line coverage only, stated) |
+| Package | Unit and property (seeded) | Coverage tool |
+| --- | --- | --- |
+| Rust crates | known answers; any bytes to any driver state gives a typed result; built modules always validate | llvm-cov scoped to the crate |
+| Python | unittest | coverage.py |
+| Ruby | minitest | SimpleCov |
+| Elixir | ExUnit, plus crash and restart | `mix test --cover`, threshold 95 |
+| Lua | busted | luacov |
+| AWK | `tests/run.sh` | `tests/instrument.awk` (line coverage, stated) |
 
-**Conformance.** For each scenario, a checked-in transcript lists the modules
-sent and the readings returned. Every language replays it and must produce
-byte-identical modules and equal readings. Negative controls: a changed
-calibration byte, a dropped transaction and a reordered one must each fail.
+**API contract fixture.** `code/fixtures/board-vm/devices/api.json` lists, as
+data, every device's option names and ranges, channels, kinds, operator names
+and error kinds. Each package tests its public surface against it. It lands
+before the first language package.
+
+**Conformance transcripts** cover what the language user sees, not only the
+wire: constructor options → modules sent; fault scenario → error kind and
+fields; operator input → output vectors; readings and derived values. Lua and
+AWK observe modules through the CRC trace. Known answers come from sources
+independent of the fake: the data sheet's worked example, `oracle.py`, and
+hardware captures. One command regenerates them. Negative controls: a changed
+calibration byte, a dropped transaction and a reordered one must fail.
+
+**User drivers.** Each language ships one worked driver for an MCP9808-class
+temperature sensor, written only on the bus layer and tested against the
+scripted part, to the same transcripts. It is the tutorial for writing one.
 
 ## 9. Work breakdown
 
-One pull request each, in this order. Rust items first because five languages
-stand on them. "Done" always includes §8's bar for the code touched.
+A plan in dependency order, one pull request each; live status belongs in
+GitHub issues. "Done" always includes §8's bar for the code touched. "BVM22
+1–3" are its migration steps: language packages wait for them, because step 3
+rewrites the same clients and deletes what they would otherwise have used.
 
 | # | Item | Needs | Done when |
 | --- | --- | --- | --- |
-| F1 | `board-vm-fake-peripherals`: `FakeBus`, `Bme280`, `Lsm6dsox`, button, LED, servo, analog source, `FaultPlan` | — | Each model has register-level tests; same seed gives same bytes; every fault fires at its index and clears |
-| F2 | `board-vm-virtual`: virtual board over `board-vm-device`, profiles, scenario parser; Elixir NIF and `sim://` use it | F1 | Elixir tests pass unchanged in meaning; `sim://` returns an I²C read's bytes; the old `SimHal` is gone; a profile test shows Uno-style error mapping and the ESP32 profile refusing `i2c` |
-| F3 | Session: `push_bytes`, error offset | F2 | Lua/AWK run an `i2c.transfer` by `upload .. asm` against `sim://` |
-| D1 | `board-vm-drivers`: transaction builder, requirements check, `bme280`, `lsm6dsox`; conformance transcripts | F2 | Known-answer test passes; transcripts checked in; §6 sensor rows pass in Rust |
-| D2 | `button`, `led`, `analog`, `servo` drivers and the rule compiler | D1 | Each V1 rule runs on the virtual board; GPIO rules pass `eject_native_c`; others report why not |
-| P1 | Python: bindings, virtual board transport, `python/board-vm-devices`, the §2 example, logger, threshold alarm, IMU-driven LED | D1, D2 | Transcripts and §6 pass; coverage ≥95%; a custom driver written only on the bus layer works |
-| S1 | Session verbs `device`, `read`, `set`, `deploy`, `sim` | D1, D2 | Each verb and each error kind tested over the line protocol; `sim` refused on a serial endpoint |
-| R1 | Ruby package and examples | P1 (API settled) | as P1 |
-| E1 | Elixir package and examples | P1 | as P1, plus supervision: a `link` error restarts and reopens |
-| L1 | Lua package and examples | S1 | as P1 |
-| A1 | AWK library and examples | S1 | as P1; `tests/lint.awk` clean |
-| C1 | Switch the profile to BVM22's feature bits | BVM22 step 3 | Registry lookup deleted; disagreement test passes |
-| H1 | Hardware runs on the Uno R4 WiFi, then other boards as their ports gain I²C | sensors (#24177) | Chip ids, readings and the NACK path recorded as evidence; differences from the fakes fixed in the fakes |
+| H0 | Chip-id read on the Uno R4 by `upload .. hex` | board; a sensor for the positive case | The id, or the missing-device error, recorded as evidence |
+| K1 | API contract fixture | — | Fixture and its schema checked in |
+| F1 | Fake peripherals: `FakeBus`, parts, scripted part, `FaultPlan` | — | Register-level tests; seeds repeat; each fault fires and clears |
+| D1 | Drivers: transaction builder, grants, `bme280`, `lsm6dsox` (parallel with F1) | K1, BVM22 2 | Known answers pass; sensor failures typed |
+| D2a | `button`, `led` | D1 | Unit and fault tests |
+| D2b | `analog` | D1 | Unit and fault tests |
+| D2c | Rule compiler and `deploy` modes | D2a, D2b | Each V1 rule builds and validates; oversize and unsupported rules refused |
+| F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; D1's transcripts and each V1 rule run end to end |
+| DOC1 | Update BVM04h, BVM04, BVM18 for this design | — | Specs agree before code |
+| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://` |
+| PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification |
+| PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification |
+| S1 | Session device, system and deploy verbs | F3, D1, D2c | Each verb and error kind over the line protocol |
+| Z1 | Fuzz the scenario parser and session verbs | F2, S1 | No crash; bounded memory and time |
+| P1a | Python: bus handles, devices, user driver | BVM22 1–3, F2, D1, D2b, K1 | Contract and transcripts pass |
+| P1b | Python: scheduler, operators, failure policy | P1a | Both fault tables |
+| P1c | Python: rules and examples (§2, logger, threshold alarm, IMU-driven LED) | P1b, D2c | Examples run in tests |
+| N1 | Native packaging (wheels, gems, precompiled NIF) | P1a | A clean-machine install runs an example |
+| R1 | Ruby package and examples | P1c | As P1a–c |
+| E1 | Elixir package and examples | P1c | Plus restart with backoff and intensity |
+| L1 | Lua package and examples | S1, P1c | As P1a–c |
+| A1 | AWK library and examples | S1, P1c | As P1a–c; `tests/lint.awk` clean |
+| T1 | Tutorials and wiring docs | P1c | A new user can wire and run §2 from them |
+| H1 | Hardware runs: readings, the NACK path, latency per transport, bus transcripts | sensors (#24177) | Evidence recorded; differences fixed in the fakes |
 
-Waiting on the owner, not scheduled: typed bus errors (BVM24 D6), on-board
-conversion and streaming (D1–D5), ejecting bus calls (D7), a PWM frequency
-call, a per-boot nonce.
+Not scheduled until approved: session-held resources and the program cache
+(their own BVM22/BVM03 change, then fakes, then devices; the multi-device
+examples with actuators need the former), typed errors (D6), D1–D5, D7,
+`pwm.write_us`, reset detection in firmware.
 
 ## Open questions for the owner
 
-1. **Drivers in Rust (decision 1)?** The alternative is five driver
-   implementations held together by the conformance transcripts. It reads more
-   like "built in high-level languages", and costs five copies of every
-   compensation formula and every fix. Recommendation: Rust, with the bus layer
-   open so users write their own drivers in their language.
-2. **Approve BVM24 D6 (typed bus errors) first?** Without it a NACK, a timeout
-   and a stuck bus are one "unknown" error. Recommendation: yes; it is small
-   and every driver benefits. Then D1–D5 for on-board sensing.
-3. **Servo.** Add a PWM frequency (or pulse-width) call and feature bit, or
-   leave the servo out of V1? Recommendation: add `pwm.write_us(pin, pulse_us,
-   period_us)`.
-4. **Reset detection.** Add a per-boot nonce or boot counter to `HELLO_ACK`, so
-   `board_reset` can be reported?
-5. **ESP32 and Pico I²C, ADC and PWM.** Sensors run only on the Uno R4 until
-   those ports are written. Schedule that port work next to this?
+Each has a recommendation where there is one; none is decided.
+
+1. **Drivers written once in Rust?** The alternative, five implementations,
+   reads more like "built in high-level languages" and costs five copies of
+   every formula and fix. Recommendation: Rust, provided the bus transaction is
+   identical in all five languages, there is a scripted fake part, and each
+   language has a worked driver of its own.
+2. **BVM24 D6 first?** Typed bus errors, with the runtime error kind in the
+   error payload and a real Uno bus timeout. Recommendation: yes; then D5
+   before D1–D4.
+3. **Servo.** Recommendation: out of V1; `pwm.write_us(pin, pulse_us,
+   period_us)` as its own BVM02/BVM22 change, which depends on question 6.
+4. **Reset detection.** Recommendation: yes; the board refuses `PROGRAM_BEGIN`
+   and `RUN` until it has seen a `HELLO` since boot, with a distinct error.
+5. **ESP32 and Pico bus ports?** Recommendation: yes, in parallel after F2.
+6. **Held outputs.** Approve session-held resources (a)? Recommendation: yes;
+   without it the composed examples do not work after BVM22.
+7. **Program cache.** Approve several RAM slots (b)? Recommendation: yes,
+   after measuring its RAM cost on the Uno R4.
+8. **Actuator safety.** Are host-driven safe states enough, or should the board
+   release outputs when the link goes quiet (a deadman)?
+9. **Tethered sensing.** Is a system that stops when the host is unplugged
+   acceptable as V1's headline?
+10. **Lua: session or native?** `lua/board_vm_native` exists. Recommendation:
+    the session program, sharing one path with AWK.
+11. **Other clients.** Are TypeScript, Go, Java, C# and C rightly out of scope?
