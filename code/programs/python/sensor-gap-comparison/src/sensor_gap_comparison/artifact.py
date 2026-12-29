@@ -8,7 +8,7 @@ import json
 import math
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard, cast
 
 if TYPE_CHECKING:
     from sensor_gap_baseline import FeatureScaler
@@ -451,7 +451,7 @@ def replay_artifact(data: bytes, *, expected_sha256: str) -> ArtifactReplayResul
         checkpoint.document_json, expected_sha256=checkpoint.sha256
     )
     model = DenseNetwork.from_checkpoint(checkpoint_document)
-    predictions = model.predict([list(row) for row in scaled.rows])
+    predictions = model.predict([list(row) for row in scaled.rows if row is not None])
     if type(predictions) is not list or len(predictions) != 3:
         raise ValueError("checkpoint replay returned an invalid output shape")
     residuals = []
@@ -466,8 +466,16 @@ def replay_artifact(data: bytes, *, expected_sha256: str) -> ArtifactReplayResul
         temperature = _require_number(anchor_t4 + residual, "reconstructed T4")
         residuals.append(residual)
         temperatures.append(temperature)
-    keys = tuple((series_id, gap_start_step, offset) for offset in range(3))
-    return ArtifactReplayResult(keys, tuple(residuals), tuple(temperatures))
+    keys: tuple[tuple[str, int, int], tuple[str, int, int], tuple[str, int, int]] = (
+        (series_id, gap_start_step, 0),
+        (series_id, gap_start_step, 1),
+        (series_id, gap_start_step, 2),
+    )
+    return ArtifactReplayResult(
+        keys,
+        cast(tuple[float, float, float], tuple(residuals)),
+        cast(tuple[float, float, float], tuple(temperatures)),
+    )
 
 
 def read_validated_artifact(
@@ -493,7 +501,7 @@ def validate_checkpoint_triplet(
     expected_sha256s: tuple[str, str, str],
 ) -> tuple[ValidatedCheckpoint, ValidatedCheckpoint, ValidatedCheckpoint]:
     """Validate three accepted-wire slots without restoring or running a model."""
-    expected_steps = (0, 128, 256)
+    expected_steps: tuple[Literal[0], Literal[128], Literal[256]] = (0, 128, 256)
     if type(checkpoints) is not list or len(checkpoints) != len(expected_steps):
         raise ValueError("checkpoint triplet must contain exactly three slots")
     if type(expected_sha256s) is not tuple or len(expected_sha256s) != len(
@@ -565,7 +573,11 @@ def validate_checkpoint_triplet(
                 "checkpoint digest does not match its independent expectation"
             )
         records.append(
-            ValidatedCheckpoint(expected_step, observed_digest, document_json)
+            ValidatedCheckpoint(
+                cast(Literal[0, 128, 256], expected_step),
+                observed_digest,
+                document_json,
+            )
         )
     return (records[0], records[1], records[2])
 
@@ -597,7 +609,7 @@ def _require_finite_checkpoint_number(value: object) -> None:
     if type(value) not in (int, float):
         raise ValueError("checkpoint weights and biases must be numeric")
     try:
-        finite = math.isfinite(float(value))
+        finite = math.isfinite(float(cast(int | float, value)))
     except OverflowError as error:
         raise ValueError("checkpoint weights and biases must be finite") from error
     if not finite:
@@ -621,7 +633,7 @@ def _require_number(
     if type(value) not in (int, float):
         raise ValueError(f"{name} must be a finite non-boolean number")
     try:
-        converted = float(value)
+        converted = float(cast(int | float, value))
     except OverflowError as error:
         raise ValueError(f"{name} must be finite") from error
     if not math.isfinite(converted):
