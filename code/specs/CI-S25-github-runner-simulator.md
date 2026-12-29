@@ -149,6 +149,23 @@ looks like a publisher makes the workflow UNRESOLVED:
   that made the sparse, credential-free checkout of `code/scripts`;
 - the scaffold generator's inline git, pinned by the SHA-256 of its commands.
 
+A recogniser is only as good as its idea of a line, so it uses bash's: a line
+ends at `\n`, only spaces and tabs are blank, and comment lines are dropped
+before continuations are joined. A `run:` script with a control character other
+than tab and newline, an unusual separator, a blank or comment line after a
+backslash, or a `#` on a continued line is UNRESOLVED.
+
+In a job that publishes, these are UNRESOLVED too:
+
+- a download, or a checkout other than the publisher's sparse one, whose target
+  may touch `code/scripts` (for the inline publisher, `pages`). A second full
+  checkout counts, though it fetches the same commit;
+- a publisher checkout with `repository`, `ref` or `path`;
+- step `env` anywhere but the publisher (which may set `GH_TOKEN` and the
+  variables its command names) and the re-run check (exactly its own);
+- any workflow-level or job-level `env`. The allowlist of names is empty: the
+  deploy workflows and the generator's template set none.
+
 Modelled from the script, not from its description:
 
 1. Shallow clone of the branch tip. A missing `gh-pages` is an error for the

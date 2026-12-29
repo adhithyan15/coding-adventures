@@ -42,7 +42,11 @@ The publish step is modelled on `code/scripts/deploy_gh_pages.py` and on the
 scaffold generator's inline git (`publisher.py`): shallow clone, copy, commit,
 atomic push, and up to five attempts. `recognise.py` decides which `run:`
 steps are those publishers and which are the stale re-run check; anything that
-only looks like one is reported as unresolved. The repository test compares the
+only looks like one is reported as unresolved.
+
+Scripts are split into lines as bash splits them (`shell.py`), and anything
+uncertain there is unresolved. So is a publishing job where another step could
+overwrite the publisher, or where `env` could reach it. The repository test compares the
 fake with the real script and the real shell, fault by fault.
 
 ## Proofs
