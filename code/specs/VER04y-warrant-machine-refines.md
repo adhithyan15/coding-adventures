@@ -1591,6 +1591,69 @@ panic, hang or allocation proportional to an attacker number.
 | Depth | the Ingot-4 `step` measured depth and each field model (slice 7 acceptance, at most 48 of 64); a one-ladder `step` written the discouraged way is W0813 |
 | Words | no label or detail string contains a forbidden word (7.5); a test greps every emitted string |
 
+### 14.1 As built (slice 9)
+
+**Where the rows live.** One table per owning crate:
+`warrant-grammar/tests/machine_hostile.rs` (parser and checker codes) and
+`warrant-machine/tests/hostile.rs` (discharge codes). The differential and lock-step
+rows, the Ingot-4 depth row and the words row are the tests of slices 5 to 7
+(`warrant-bitblast` differential and aggregate tests, `warrant-machine`
+`differential.rs` and `ingot4.rs`).
+
+**Where a row's code differs from the table.** Each is pinned by the test as built;
+no new code was invented.
+
+| case | table says | as built |
+|---|---|---|
+| 33 fields | refused (existing) | W0001 (the parser's field limit); a 9-tuple too |
+| `set` with a non-literal, non-name static argument (`set<1+1>`) | W0811 | W0001, a parse error; W0811 is what a non-literal bit index in `abs` gets |
+| a 10 MB source | the existing source budget | W0001 (`SourceErrorKind::SourceBytes`); `warrant-machine` reports it as `syntax` |
+| a 1,100-deep chain | W0813 | W0602 (the checker's depth budget refuses first, from 65 models); a 64-model chain is the W0813 of lowering depth |
+| `steps 8` over a large `step` | W0813 from the unroll | W0816 (discharge accepts `steps` at most 4 under the default limits); at `steps 4` an unroll past 8,192 AND nodes is W0819, and W0813 is the blaster's node budget |
+| `abs`: a spec bit with no source | W0816 | W0301 (the arity error of the constructor comes first) |
+
+**Not implemented as a row.** "A certificate with one flipped literal (W0821)":
+`hw-proof` has no seam that hands a certificate back to the driver to be altered.
+What is pinned is that the driver's certificate failure maps to W0821
+(`each_driver_failure_has_its_warrant_code`, `warrant-machine/src/discharge.rs`), and
+`drat-check`'s own tests reject altered certificates. The lane-gate row is covered
+here for the Rust lanes only; the TypeScript lanes and the Python oracle are slice 8.
+
+**One gap found, not closed.** A chain of 63 models, or a 30 + 30 arm one-ladder
+`step`, lowers, and then discharge refuses with W0821 (`the evaluator cannot replay:
+W0703: RecursionDepthExceeded`): the evaluator's depth cap is below the lowering's 64.
+It fails closed.
+
+### 14.2 The mutation sweep, as built (slice 9)
+
+The sweep is `ingot4-proofs/src/step_sweep.rs`, receipt
+`ingot4-proofs/receipts/step-mutation.txt`, verbs `gen-step-mutation` and
+`check-step-mutation` (in the program's BUILD, every edit, about 40 s). It edits the
+text of every model `isa_step` reaches. For each edit that still checks:
+
+1. A miter of the original and edited `isa_step`, lowered over the same variables by
+   `warrant-bitblast` and solved by `cdcl-sat`, every UNSAT checked by `drat-check`:
+   on every input (`sat-equal`), where `isa_inv` holds (`inv-equal`), and also where
+   the second byte is 0 unless the original `two_byte` holds (`ext-equal`).
+2. Otherwise the solver's witness, confirmed by the evaluator, is replayed against the
+   edited document's own claim and then against the CPU netlist at `W = 12`, which
+   must first agree with the unedited `step` at that point.
+3. Anything else, a budget that ran out included, is a survivor and fails the sweep.
+
+"The same engine" of the slice table is therefore the same lowering, solver, checker
+and evaluator, not one full `discharge` per edit: a concrete replay of a confirmed
+witness is the refutation discharge would report. Every 64th claim-refuted edit is
+also discharged in full, and each sample is W0818. The netlist is needed because the
+two machines share helper models (11.4, item 1): those edits change both sides.
+
+| edits | ill-typed | refuted by the claim | refuted by the netlist | `sat-equal` | `inv-equal` | `ext-equal` | survivors |
+|---|---|---|---|---|---|---|---|
+| 1,950 | 56 | 1,838 | 47 | 8 | 1 | 0 | 0 |
+
+The totals count this catalogue of edits, not all possible specification faults.
+Bounds: 8,192 edits (more is an error), 10,000 conflicts per solve, 200,000 AND nodes
+per miter.
+
 ## 15. Owner decisions and what remains open
 
 The eight questions of the first draft were decided on 2026-12-15 and are decisions
