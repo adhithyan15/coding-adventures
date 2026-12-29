@@ -23,6 +23,12 @@ apply. There is no handwritten parallel parser and no substitution of regex
 parsing for RPL syntax. Whitespace, implicit token rules, escapes, entry mode,
 and match/output semantics must be taken from the pinned upstream version.
 
+Lexing MUST be linear in the source. Both token grammars therefore take all
+source after an unclosed quote as `UNTERMINATED` (reported as `Syntax`), and the
+rest of the line after an unclosed bracket as `UNTERMINATED_CLASS` (still
+outside the profile, since upstream classes can nest and span lines). No
+grammar rule accepts either.
+
 Before activation, commit the normative subset grammar, option table, and
 reference invocation contract. Recognizing a token spelling is not semantic
 support. No source construct may be silently discarded.

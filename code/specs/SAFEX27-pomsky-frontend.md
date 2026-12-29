@@ -23,6 +23,10 @@ There MUST be no handwritten alternative tokenizer/parser and no regex-string
 transpilation as the primary compilation path. Typed AST conversion and semantic
 lowering are separate from syntactic recognition.
 
+Lexing MUST be linear in the source. Every profile's token grammar therefore
+has an `UNTERMINATED` token taking all source after an unclosed quote; the
+profile reports it as `Syntax` at that quote. No grammar rule accepts it.
+
 The grammar pair is cross-validated, registered with the repository frontend
 fixture ledger, and projected through the existing generator. Regeneration,
 projection hashes, end-of-input checks, string escape decoding, lexical overlap
