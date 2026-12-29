@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Board VM device API contract (BVM26 item K1)",
+  "description": "Shape of api.json. Every object is closed, so a misspelled key is rejected. Meaning-level rules (units, load, references) live in check_api.py, which also refuses any schema keyword it does not implement.",
+  "type": "object",
+  "required": ["$schema", "version", "spec", "languages", "units", "handles", "bus", "reading", "kinds", "devices", "actuator", "system", "schedule", "tick", "operators", "rules", "features", "driver_requirements", "errors", "refusals", "open_items"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"const": "./api.schema.json"},
+    "version": {"const": 1},
+    "spec": {"const": "code/specs/BVM26-device-abstractions.md"},
+    "languages": {"type": "array", "items": {"enum": ["python", "ruby", "elixir", "lua", "awk"]}, "minItems": 5},
+    "units": {"type": "array", "minItems": 1, "items": {
+      "type": "object", "required": ["name", "meaning"], "additionalProperties": false,
+      "properties": {"name": {"$ref": "#/$defs/word"}, "meaning": {"$ref": "#/$defs/text"}}}},
+    "handles": {"type": "array", "minItems": 1, "items": {
+      "type": "object", "required": ["name", "make", "claims", "args"], "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"}, "make": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
+        "claims": {"const": "once"}, "args": {"$ref": "#/$defs/params"}, "open": {"$ref": "#/$defs/oq"}}}},
+    "bus": {"type": "object", "required": ["transaction", "scan"], "additionalProperties": false, "properties": {
+      "transaction": {"type": "object", "required": ["steps", "results", "poll_gave_up", "over_cap", "max_link_timeout_ms", "too_long"], "additionalProperties": false, "properties": {
+        "steps": {"$ref": "#/$defs/callables"}, "results": {"$ref": "#/$defs/callables"},
+        "poll_gave_up": {"$ref": "#/$defs/name"}, "over_cap": {"$ref": "#/$defs/name"},
+        "max_link_timeout_ms": {"const": 60000}, "too_long": {"$ref": "#/$defs/name"}, "open": {"$ref": "#/$defs/oq"}}},
+      "scan": {"type": "object", "required": ["name", "make", "first_address", "last_address", "refused_when_actuator_claimed"], "additionalProperties": false, "properties": {
+        "name": {"const": "scan"}, "make": {"$ref": "#/$defs/text"}, "first_address": {"const": 8}, "last_address": {"const": 119},
+        "refused_when_actuator_claimed": {"$ref": "#/$defs/name"}}}}},
+    "reading": {"type": "object", "required": ["fields", "accessors"], "additionalProperties": false, "properties": {
+      "fields": {"$ref": "#/$defs/fields"}, "open": {"$ref": "#/$defs/oq"},
+      "accessors": {"type": "array", "items": {"type": "object", "required": ["name", "channel", "unit"], "additionalProperties": false,
+        "properties": {"name": {"$ref": "#/$defs/name"}, "channel": {"$ref": "#/$defs/name"}, "unit": {"$ref": "#/$defs/unit"}}}}}},
+    "kinds": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name", "channels"], "additionalProperties": false,
+      "properties": {"name": {"$ref": "#/$defs/word"}, "channels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/name"}}}}},
+    "devices": {"type": "array", "minItems": 1, "items": {
+      "type": "object", "required": ["name", "role", "handles", "kinds", "options", "channels", "unnamed_channels", "methods"], "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"}, "role": {"enum": ["sensor", "actuator"]},
+        "handles": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/name"}},
+        "kinds": {"type": "array", "items": {"$ref": "#/$defs/word"}},
+        "options": {"$ref": "#/$defs/params"},
+        "channels": {"type": "array", "items": {"type": "object", "required": ["name", "unit", "scale"], "additionalProperties": false,
+          "properties": {"name": {"$ref": "#/$defs/name"}, "unit": {"$ref": "#/$defs/unit"}, "scale": {"anyOf": [{"type": "integer", "minimum": 1}, {"$ref": "#/$defs/open"}]}}}},
+        "unnamed_channels": {"type": "array", "items": {"type": "object", "required": ["quantity", "open"], "additionalProperties": false,
+          "properties": {"quantity": {"$ref": "#/$defs/text"}, "open": {"$ref": "#/$defs/oq"}}}},
+        "methods": {"$ref": "#/$defs/callables"},
+        "properties": {"$ref": "#/$defs/fields"},
+        "pwm_only": {"$ref": "#/$defs/params"}}}},
+    "actuator": {"type": "object", "required": ["load_classes", "state", "without_held_resources"], "additionalProperties": false, "properties": {
+      "load_classes": {"type": "array", "items": {"type": "object", "required": ["name", "requires_feature"], "additionalProperties": false,
+        "properties": {"name": {"enum": ["indicator", "power"]}, "requires_feature": {"anyOf": [{"$ref": "#/$defs/name"}, {"type": "null"}]}}}},
+      "state": {"type": "object", "required": ["variants", "set_returns", "later_reads_clock_check_off", "later_reads_clock_check_on", "after_fault", "after_failed_reset", "before_first_set"], "additionalProperties": false, "properties": {
+        "variants": {"type": "array", "items": {"type": "object", "required": ["name", "fields"], "additionalProperties": false,
+          "properties": {"name": {"$ref": "#/$defs/name"}, "fields": {"$ref": "#/$defs/fields"}, "open": {"$ref": "#/$defs/oq"}}}},
+        "set_returns": {"const": "driven"}, "later_reads_clock_check_off": {"const": "unknown"}, "later_reads_clock_check_on": {"const": "driven"},
+        "after_fault": {"const": "not_driven"}, "after_failed_reset": {"const": "unknown"}, "before_first_set": {"$ref": "#/$defs/open"}}},
+      "without_held_resources": {"type": "object", "required": ["keep_handles_after_run", "other_transaction", "clock_check"], "additionalProperties": false, "properties": {
+        "keep_handles_after_run": {"const": true}, "other_transaction": {"$ref": "#/$defs/name"}, "clock_check": {"const": "off"}}}}},
+    "system": {"type": "object", "required": ["options", "on_error", "methods", "retry"], "additionalProperties": false, "properties": {
+      "options": {"$ref": "#/$defs/params"},
+      "on_error": {"type": "object", "required": ["without_actuator", "with_actuator", "disallowed"], "additionalProperties": false, "properties": {
+        "without_actuator": {"$ref": "#/$defs/policies"}, "with_actuator": {"$ref": "#/$defs/policies"}, "disallowed": {"$ref": "#/$defs/name"}}},
+      "methods": {"$ref": "#/$defs/callables"},
+      "retry": {"type": "object", "required": ["fields", "max_total_ms", "over_limit"], "additionalProperties": false, "properties": {
+        "fields": {"$ref": "#/$defs/params"}, "max_total_ms": {"const": 10000}, "over_limit": {"$ref": "#/$defs/name"}}}}},
+    "schedule": {"type": "object", "required": ["count_forever", "host_wall_clock_limit", "periods_start_together", "simultaneous_order", "catch_up"], "additionalProperties": false, "properties": {
+      "count_forever": {"const": "forever"}, "host_wall_clock_limit": {"const": false}, "periods_start_together": {"const": true},
+      "simultaneous_order": {"const": "order added"}, "catch_up": {"const": false}, "open": {"$ref": "#/$defs/oq"}}},
+    "tick": {"type": "object", "required": ["yielded_when", "fields"], "additionalProperties": false, "properties": {
+      "yielded_when": {"const": "any device is due"}, "fields": {"$ref": "#/$defs/fields"}}},
+    "operators": {"type": "object", "required": ["method", "list", "bound_suffixes", "bound_text", "bound_refused"], "additionalProperties": false, "properties": {
+      "method": {"const": "push"},
+      "list": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name", "args"], "additionalProperties": false, "properties": {
+        "name": {"$ref": "#/$defs/name"}, "args": {"$ref": "#/$defs/params"}, "rounding": {"const": "toward minus infinity"}, "emits_after": {"$ref": "#/$defs/text"}, "open": {"$ref": "#/$defs/oq"}}}},
+      "bound_suffixes": {"type": "array", "items": {"type": "object", "required": ["suffix", "unit"], "additionalProperties": false,
+        "properties": {"suffix": {"$ref": "#/$defs/text"}, "unit": {"$ref": "#/$defs/unit"}}}},
+      "bound_text": {"$ref": "#/$defs/text"}, "bound_refused": {"$ref": "#/$defs/name"}}},
+    "rules": {"type": "object", "required": ["builders", "v1_rules", "loop", "deploy", "modes", "rule_methods"], "additionalProperties": false, "properties": {
+      "builders": {"$ref": "#/$defs/callables"},
+      "v1_rules": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
+      "loop": {"$ref": "#/$defs/callable"}, "deploy": {"type": "object", "required": ["name", "make"], "additionalProperties": false,
+        "properties": {"name": {"const": "deploy"}, "make": {"$ref": "#/$defs/text"}, "open": {"$ref": "#/$defs/oq"}}},
+      "modes": {"type": "array", "minItems": 3, "items": {"type": "object", "required": ["name", "supported", "refusal"], "additionalProperties": false,
+        "properties": {"name": {"enum": ["foreground", "background", "stored"]}, "supported": {"type": "boolean"}, "refusal": {"anyOf": [{"$ref": "#/$defs/name"}, {"type": "null"}]}}}},
+      "rule_methods": {"$ref": "#/$defs/callables"}, "open": {"$ref": "#/$defs/oq"}}},
+    "features": {"type": "array", "items": {"type": "object", "required": ["name", "status"], "additionalProperties": false,
+      "properties": {"name": {"$ref": "#/$defs/name"}, "status": {"const": "pending_owner_approval"}}}},
+    "driver_requirements": {"$ref": "#/$defs/open"},
+    "errors": {"type": "object", "required": ["effects", "fields", "kinds"], "additionalProperties": false, "properties": {
+      "effects": {"type": "array", "items": {"enum": ["not_sent", "unknown"]}, "minItems": 2},
+      "fields": {"$ref": "#/$defs/fields"}, "open": {"$ref": "#/$defs/oq"},
+      "kinds": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name", "effect", "source", "session_kinds"], "additionalProperties": false, "properties": {
+        "name": {"$ref": "#/$defs/name"}, "effect": {"anyOf": [{"enum": ["not_sent", "unknown"]}, {"$ref": "#/$defs/open"}]},
+        "source": {"enum": ["session", "driver", "client", "new"]},
+        "session_kinds": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+        "board_code": {"type": "integer", "minimum": 0}, "open": {"$ref": "#/$defs/oq"}}}}}},
+    "refusals": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["case", "error"], "additionalProperties": false,
+      "properties": {"case": {"$ref": "#/$defs/text"}, "error": {"$ref": "#/$defs/name"}}}},
+    "open_items": {"type": "array", "items": {"type": "object", "required": ["id", "question"], "additionalProperties": false,
+      "properties": {"id": {"$ref": "#/$defs/oq"}, "question": {"$ref": "#/$defs/text"}}}}
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "word": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$"},
+    "text": {"type": "string", "minLength": 1},
+    "oq": {"type": "string", "pattern": "^OQ-[a-z][a-z0-9-]*$"},
+    "open": {"type": "object", "required": ["open"], "additionalProperties": false, "properties": {"open": {"$ref": "#/$defs/oq"}}},
+    "unit": {"anyOf": [{"$ref": "#/$defs/word"}, {"$ref": "#/$defs/open"}]},
+    "type": {"enum": ["integer", "decimal", "count", "periods", "boolean", "enum", "string", "bytes", "pin", "device", "function", "names", "stream", "retry", "clock", "sleeper", "reading", "tick", "actuator_state", "channel_map", "reading_map", "error_map", "state_map"]},
+    "range": {"anyOf": [
+      {"$ref": "#/$defs/open"},
+      {"type": "object", "required": ["values"], "additionalProperties": false, "properties": {"values": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}}}},
+      {"type": "object", "required": ["min", "max"], "additionalProperties": false, "properties": {"min": {"type": "integer"}, "max": {"type": "integer"}}},
+      {"type": "object", "required": ["max"], "additionalProperties": false, "properties": {"max": {"type": "integer"}}}
+    ]},
+    "param": {"type": "object", "required": ["name", "type"], "additionalProperties": false, "properties": {
+      "name": {"$ref": "#/$defs/name"}, "type": {"$ref": "#/$defs/type"}, "unit": {"$ref": "#/$defs/unit"},
+      "required": {"anyOf": [{"type": "boolean"}, {"const": "unless_board_table"}, {"$ref": "#/$defs/open"}]},
+      "default": {"anyOf": [{"type": "string"}, {"type": "integer"}, {"type": "boolean"}]},
+      "also": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+      "range": {"$ref": "#/$defs/range"}, "example": {"type": "integer"}, "device": {"$ref": "#/$defs/name"}, "open": {"$ref": "#/$defs/oq"}}},
+    "params": {"type": "array", "items": {"$ref": "#/$defs/param"}},
+    "field": {"type": "object", "required": ["name", "type"], "additionalProperties": false, "properties": {
+      "name": {"$ref": "#/$defs/name"}, "type": {"$ref": "#/$defs/type"}, "unit": {"$ref": "#/$defs/unit"},
+      "range": {"$ref": "#/$defs/range"}, "meaning": {"$ref": "#/$defs/text"}, "open": {"$ref": "#/$defs/oq"}}},
+    "fields": {"type": "array", "items": {"$ref": "#/$defs/field"}},
+    "callable": {"type": "object", "required": ["name", "args"], "additionalProperties": false, "properties": {
+      "name": {"$ref": "#/$defs/name"}, "args": {"$ref": "#/$defs/params"}, "returns": {"$ref": "#/$defs/type"},
+      "raises": {"type": "array", "items": {"$ref": "#/$defs/name"}}, "open": {"$ref": "#/$defs/oq"}}},
+    "callables": {"type": "array", "items": {"$ref": "#/$defs/callable"}},
+    "policies": {"type": "array", "minItems": 1, "items": {"enum": ["stop", "skip", "skip_and_restore", "skip_and_safe"]}}
+  }
+}

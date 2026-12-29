@@ -1,0 +1,410 @@
+{
+  "$schema": "./api.schema.json",
+  "version": 1,
+  "spec": "code/specs/BVM26-device-abstractions.md",
+  "languages": ["python", "ruby", "elixir", "lua", "awk"],
+
+  "units": [
+    {"name": "ms", "meaning": "milliseconds"},
+    {"name": "degC", "meaning": "degrees Celsius"},
+    {"name": "g", "meaning": "standard gravity"},
+    {"name": "dps", "meaning": "degrees per second"},
+    {"name": "Hz", "meaning": "hertz"},
+    {"name": "mV", "meaning": "millivolts"},
+    {"name": "permille", "meaning": "parts per thousand"},
+    {"name": "raw", "meaning": "a raw code; ADC samples are scaled to 16 bits"},
+    {"name": "count", "meaning": "a dimensionless number of things"},
+    {"name": "id", "meaning": "an identifier: bus number, bus address, pin, register or tick number"}
+  ],
+
+  "handles": [
+    {"name": "i2c_device", "make": "board.i2c(bus).device(address)", "claims": "once",
+     "args": [
+       {"name": "bus", "type": "integer", "unit": "id", "required": true, "range": {"open": "OQ-handle-ranges"}},
+       {"name": "address", "type": "integer", "unit": "id", "required": true, "range": {"open": "OQ-handle-ranges"}}
+     ]},
+    {"name": "gpio_output", "make": "board.pin(pin).output()", "claims": "once",
+     "args": [{"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"open": "OQ-handle-ranges"}}]},
+    {"name": "gpio_input", "make": "board.pin(pin).input(pull)", "claims": "once",
+     "args": [
+       {"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"open": "OQ-handle-ranges"}},
+       {"name": "pull", "type": "enum", "required": true, "range": {"values": ["up"]}, "open": "OQ-pull-values"}
+     ]},
+    {"name": "analog_input", "make": "board.pin(pin).analog()", "claims": "once",
+     "args": [{"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"open": "OQ-handle-ranges"}}]},
+    {"name": "pwm_output", "make": null, "claims": "once", "args": [], "open": "OQ-pwm-handle"}
+  ],
+
+  "bus": {
+    "transaction": {
+      "steps": [
+        {"name": "write", "args": [{"name": "bytes", "type": "bytes", "required": true}]},
+        {"name": "sleep_ms", "args": [{"name": "ms", "type": "integer", "unit": "ms", "required": true, "range": {"open": "OQ-bus-api"}}]},
+        {"name": "poll", "args": [
+          {"name": "reg", "type": "integer", "unit": "id", "required": true, "range": {"open": "OQ-bus-api"}},
+          {"name": "mask", "type": "integer", "unit": "raw", "required": true, "range": {"open": "OQ-bus-api"}},
+          {"name": "want", "type": "integer", "unit": "raw", "required": true, "range": {"open": "OQ-bus-api"}},
+          {"name": "tries", "type": "integer", "unit": "count", "required": true, "range": {"open": "OQ-bus-api"}}
+        ]}
+      ],
+      "results": [
+        {"name": "none", "args": []},
+        {"name": "read", "args": [
+          {"name": "write_bytes", "type": "bytes", "required": true},
+          {"name": "n", "type": "integer", "unit": "count", "required": true, "range": {"max": 32}, "open": "OQ-bus-api"}
+        ]},
+        {"name": "level", "args": []},
+        {"name": "sample", "args": []}
+      ],
+      "poll_gave_up": "not_ready",
+      "over_cap": "rule_too_large",
+      "max_link_timeout_ms": 60000,
+      "too_long": "config",
+      "open": "OQ-bus-api"
+    },
+    "scan": {
+      "name": "scan", "make": "board.i2c(bus).scan()",
+      "first_address": 8, "last_address": 119,
+      "refused_when_actuator_claimed": "config"
+    }
+  },
+
+  "reading": {
+    "fields": [
+      {"name": "channels", "type": "channel_map", "meaning": "channel name to (integer value, unit, power-of-ten scale)"},
+      {"name": "requested_ms", "type": "integer", "unit": "ms", "meaning": "injected host clock"},
+      {"name": "received_ms", "type": "integer", "unit": "ms", "meaning": "injected host clock"},
+      {"name": "raw", "type": "bytes", "meaning": "the raw bytes read"}
+    ],
+    "accessors": [
+      {"name": "temperature_c", "channel": "temperature", "unit": "degC"},
+      {"name": "accel_z_g", "channel": "accel_z", "unit": "g"}
+    ],
+    "open": "OQ-reading-api"
+  },
+
+  "kinds": [
+    {"name": "Thermometer", "channels": ["temperature"]},
+    {"name": "Accelerometer", "channels": ["accel_x", "accel_y", "accel_z"]},
+    {"name": "Switch", "channels": ["pressed"]}
+  ],
+
+  "devices": [
+    {
+      "name": "bme280", "role": "sensor", "handles": ["i2c_device"], "kinds": ["Thermometer"],
+      "options": [],
+      "channels": [
+        {"name": "temperature", "unit": "degC", "scale": 100},
+        {"name": "pressure", "unit": {"open": "OQ-channel-units"}, "scale": {"open": "OQ-channel-units"}},
+        {"name": "humidity", "unit": {"open": "OQ-channel-units"}, "scale": {"open": "OQ-channel-units"}}
+      ],
+      "unnamed_channels": [],
+      "methods": [
+        {"name": "open", "args": [], "raises": ["wrong_chip", "calibration", "board_refused", "link"]},
+        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "not_ready", "out_of_range", "board_refused", "link"]},
+        {"name": "close", "args": [], "raises": []}
+      ]
+    },
+    {
+      "name": "lsm6dsox", "role": "sensor", "handles": ["i2c_device"], "kinds": ["Accelerometer"],
+      "options": [
+        {"name": "accel_range_g", "type": "integer", "unit": "g", "required": {"open": "OQ-imu-options"}, "range": {"open": "OQ-imu-options"}, "example": 2},
+        {"name": "gyro_range_dps", "type": "integer", "unit": "dps", "required": {"open": "OQ-imu-options"}, "range": {"open": "OQ-imu-options"}, "example": 250},
+        {"name": "rate_hz", "type": "integer", "unit": "Hz", "required": {"open": "OQ-imu-options"}, "range": {"open": "OQ-imu-options"}, "example": 104}
+      ],
+      "channels": [
+        {"name": "accel_x", "unit": "g", "scale": {"open": "OQ-channel-units"}},
+        {"name": "accel_y", "unit": "g", "scale": {"open": "OQ-channel-units"}},
+        {"name": "accel_z", "unit": "g", "scale": {"open": "OQ-channel-units"}}
+      ],
+      "unnamed_channels": [
+        {"quantity": "gyroscope", "open": "OQ-imu-channels"},
+        {"quantity": "temperature", "open": "OQ-imu-channels"}
+      ],
+      "methods": [
+        {"name": "open", "args": [], "raises": ["wrong_chip", "board_refused", "link"]},
+        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "config_lost", "board_refused", "link"]},
+        {"name": "close", "args": [], "raises": []}
+      ]
+    },
+    {
+      "name": "button", "role": "sensor", "handles": ["gpio_input"], "kinds": ["Switch"],
+      "options": [
+        {"name": "active", "type": "enum", "required": true, "range": {"values": ["high", "low"]}}
+      ],
+      "channels": [
+        {"name": "pressed", "unit": {"open": "OQ-channel-units"}, "scale": {"open": "OQ-channel-units"}}
+      ],
+      "unnamed_channels": [],
+      "methods": [
+        {"name": "open", "args": [], "raises": ["board_refused", "link"]},
+        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "board_refused", "link"]},
+        {"name": "close", "args": [], "raises": []}
+      ]
+    },
+    {
+      "name": "led", "role": "actuator", "handles": ["gpio_output", "pwm_output"], "kinds": [],
+      "options": [
+        {"name": "active", "type": "enum", "required": true, "range": {"values": ["high", "low"]}},
+        {"name": "load", "type": "enum", "required": true, "range": {"values": ["indicator", "power"]}},
+        {"name": "safe", "type": "enum", "required": true, "range": {"values": ["off"]}, "open": "OQ-safe-values"}
+      ],
+      "channels": [],
+      "unnamed_channels": [],
+      "methods": [
+        {"name": "open", "args": [], "raises": ["board_refused", "link"]},
+        {"name": "set", "args": [{"name": "value", "type": "boolean", "required": true}], "returns": "actuator_state", "raises": ["closed", "unsupported_board", "board_refused", "board_fault", "link"]},
+        {"name": "close", "args": [], "raises": []}
+      ],
+      "properties": [
+        {"name": "state", "type": "actuator_state"},
+        {"name": "last_commanded", "type": "boolean"}
+      ],
+      "pwm_only": [
+        {"name": "brightness_permille", "type": "integer", "unit": "permille", "range": {"open": "OQ-brightness"}, "open": "OQ-brightness"}
+      ]
+    },
+    {
+      "name": "analog", "role": "sensor", "handles": ["analog_input"], "kinds": [],
+      "options": [
+        {"name": "reference_mv", "type": "integer", "unit": "mV", "required": "unless_board_table", "range": {"open": "OQ-analog"}}
+      ],
+      "channels": [],
+      "unnamed_channels": [{"quantity": "ADC sample", "open": "OQ-analog"}],
+      "methods": [
+        {"name": "open", "args": [], "raises": ["board_refused", "link"]},
+        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "board_refused", "link"]},
+        {"name": "close", "args": [], "raises": []}
+      ]
+    }
+  ],
+
+  "actuator": {
+    "load_classes": [
+      {"name": "indicator", "requires_feature": null},
+      {"name": "power", "requires_feature": "link_loss_release"}
+    ],
+    "state": {
+      "variants": [
+        {"name": "driven", "fields": [
+          {"name": "value", "type": "boolean", "open": "OQ-brightness"},
+          {"name": "confirmed_ms", "type": "integer", "unit": "ms"},
+          {"name": "age_ms", "type": "integer", "unit": "ms"}
+        ]},
+        {"name": "unknown", "fields": [
+          {"name": "confirmed_ms", "type": "integer", "unit": "ms"},
+          {"name": "age_ms", "type": "integer", "unit": "ms"}
+        ]},
+        {"name": "not_driven", "fields": [], "open": "OQ-state-fields"}
+      ],
+      "set_returns": "driven",
+      "later_reads_clock_check_off": "unknown",
+      "later_reads_clock_check_on": "driven",
+      "after_fault": "not_driven",
+      "after_failed_reset": "unknown",
+      "before_first_set": {"open": "OQ-state-fields"}
+    },
+    "without_held_resources": {
+      "keep_handles_after_run": true,
+      "other_transaction": "unsupported_board",
+      "clock_check": "off"
+    }
+  },
+
+  "system": {
+    "options": [
+      {"name": "clock", "type": "clock", "required": true},
+      {"name": "sleeper", "type": "sleeper", "required": {"open": "OQ-system-options"}},
+      {"name": "on_error", "type": "enum", "required": false, "default": "stop",
+       "range": {"values": ["stop", "skip", "skip_and_restore", "skip_and_safe"]}},
+      {"name": "clock_check_ms", "type": "integer", "unit": "ms", "required": false, "default": 10000,
+       "also": ["off"], "range": {"open": "OQ-system-options"}}
+    ],
+    "on_error": {
+      "without_actuator": ["stop", "skip"],
+      "with_actuator": ["stop", "skip_and_restore", "skip_and_safe"],
+      "disallowed": "config"
+    },
+    "methods": [
+      {"name": "add", "args": [
+        {"name": "name", "type": "string", "required": true},
+        {"name": "device", "type": "device", "required": true},
+        {"name": "retry", "type": "retry", "required": false}
+      ], "raises": ["config"]},
+      {"name": "schedule", "args": [
+        {"name": "periods", "type": "periods", "unit": "ms", "required": true, "range": {"open": "OQ-schedule"}},
+        {"name": "count", "type": "count", "unit": "count", "required": true, "range": {"open": "OQ-schedule"}}
+      ], "returns": "tick", "raises": ["config", "board_reset", "link"]},
+      {"name": "every", "args": [
+        {"name": "period_ms", "type": "integer", "unit": "ms", "required": true, "range": {"open": "OQ-schedule"}},
+        {"name": "names", "type": "names", "required": true},
+        {"name": "count", "type": "count", "unit": "count", "required": true, "range": {"open": "OQ-schedule"}}
+      ], "returns": "tick", "raises": ["config", "board_reset", "link"]},
+      {"name": "stop", "args": [], "raises": []},
+      {"name": "close", "args": [], "raises": []}
+    ],
+    "retry": {
+      "fields": [
+        {"name": "count", "type": "integer", "unit": "count", "required": true, "range": {"max": 5}, "open": "OQ-retry"},
+        {"name": "backoff_ms", "type": "integer", "unit": "ms", "required": true, "range": {"open": "OQ-retry"}}
+      ],
+      "max_total_ms": 10000,
+      "over_limit": "config"
+    }
+  },
+
+  "schedule": {
+    "count_forever": "forever",
+    "host_wall_clock_limit": false,
+    "periods_start_together": true,
+    "simultaneous_order": "order added",
+    "catch_up": false,
+    "open": "OQ-schedule"
+  },
+
+  "tick": {
+    "yielded_when": "any device is due",
+    "fields": [
+      {"name": "number", "type": "integer", "unit": "id", "open": "OQ-schedule"},
+      {"name": "scheduled_ms", "type": "integer", "unit": "ms"},
+      {"name": "readings", "type": "reading_map", "meaning": "name to Reading, only the devices due at this tick"},
+      {"name": "errors", "type": "error_map", "meaning": "name to error, under a skip policy"},
+      {"name": "outputs", "type": "state_map", "meaning": "name to actuator state, for actuators re-driven or made safe"},
+      {"name": "missed", "type": "names", "meaning": "slots that passed unread"}
+    ]
+  },
+
+  "operators": {
+    "method": "push",
+    "list": [
+      {"name": "map", "args": [{"name": "f", "type": "function", "required": true}]},
+      {"name": "moving_average", "args": [
+        {"name": "channel", "type": "string", "required": true},
+        {"name": "n", "type": "integer", "unit": "count", "required": true, "range": {"open": "OQ-operators"}}
+      ], "rounding": "toward minus infinity", "emits_after": "n inputs"},
+      {"name": "threshold", "args": [
+        {"name": "channel", "type": "string", "required": true},
+        {"name": "above_c", "type": "decimal", "unit": "degC", "required": true, "range": {"open": "OQ-operators"}},
+        {"name": "below_c", "type": "decimal", "unit": "degC", "required": true, "range": {"open": "OQ-operators"}}
+      ], "open": "OQ-operators"},
+      {"name": "changes", "args": []},
+      {"name": "zip", "args": [{"name": "a", "type": "stream", "required": true}, {"name": "b", "type": "stream", "required": true}], "open": "OQ-operators"},
+      {"name": "latest", "args": [{"name": "a", "type": "stream", "required": true}, {"name": "b", "type": "stream", "required": true}], "open": "OQ-operators"}
+    ],
+    "bound_suffixes": [
+      {"suffix": "_c", "unit": "degC"},
+      {"suffix": "_g", "unit": "g"},
+      {"suffix": "_mv", "unit": "mV"}
+    ],
+    "bound_text": "^-?[0-9]+(\\.[0-9]+)?$",
+    "bound_refused": "config"
+  },
+
+  "rules": {
+    "builders": [
+      {"name": "mirror", "args": [
+        {"name": "source", "type": "device", "device": "button", "required": true},
+        {"name": "output", "type": "device", "device": "led", "required": true}
+      ]},
+      {"name": "when", "args": [{"name": "source", "type": "device", "device": "analog", "required": true}]},
+      {"name": "above_raw", "args": [{"name": "raw", "type": "integer", "unit": "raw", "required": true, "range": {"min": 0, "max": 65535}}]},
+      {"name": "set", "args": [{"name": "output", "type": "device", "device": "led", "required": true}], "open": "OQ-rules"}
+    ],
+    "v1_rules": ["mirror or debounce a button onto an output", "wait for a press with a bound", "compare an ADC sample with a constant raw code and drive a GPIO", "pass an ADC sample to a PWM duty", "blink"],
+    "loop": {"name": "loop", "args": [
+      {"name": "pause_ms", "type": "integer", "unit": "ms", "required": true, "range": {"min": 0, "max": 65535}},
+      {"name": "times", "type": "count", "unit": "count", "required": true, "range": {"open": "OQ-rules"}}
+    ]},
+    "deploy": {"name": "deploy", "make": "board.deploy(rule, mode)", "open": "OQ-rules"},
+    "modes": [
+      {"name": "foreground", "supported": true, "refusal": null},
+      {"name": "background", "supported": false, "refusal": "unsupported_board"},
+      {"name": "stored", "supported": false, "refusal": "unsupported_board"}
+    ],
+    "rule_methods": [{"name": "stop", "args": []}, {"name": "plan", "args": []}],
+    "open": "OQ-rules"
+  },
+
+  "features": [
+    {"name": "held_resources", "status": "pending_owner_approval"},
+    {"name": "link_loss_release", "status": "pending_owner_approval"}
+  ],
+  "driver_requirements": {"open": "OQ-requirements"},
+
+  "errors": {
+    "effects": ["not_sent", "unknown"],
+    "fields": [
+      {"name": "kind", "type": "string"},
+      {"name": "device", "type": "string"},
+      {"name": "part", "type": "string"},
+      {"name": "bus", "type": "integer", "unit": "id"},
+      {"name": "pin", "type": "pin", "unit": "id"},
+      {"name": "operation", "type": "string"},
+      {"name": "board_code", "type": "integer", "unit": "id"},
+      {"name": "message", "type": "string"},
+      {"name": "offset", "type": "integer", "unit": "id"},
+      {"name": "effect", "type": "enum", "range": {"values": ["not_sent", "unknown"]}}
+    ],
+    "open": "OQ-error-fields",
+    "kinds": [
+      {"name": "config", "effect": "not_sent", "source": "session", "session_kinds": ["usage", "bad_arguments", "bad_number", "out_of_range", "bad_hex"], "open": "OQ-out-of-range"},
+      {"name": "unsupported_board", "effect": "not_sent", "source": "session", "session_kinds": ["unknown_capability"]},
+      {"name": "rule_too_large", "effect": "not_sent", "source": "session", "session_kinds": ["branch_out_of_range", "too_many_words", "module_too_large"]},
+      {"name": "busy", "effect": "not_sent", "source": "new", "session_kinds": []},
+      {"name": "closed", "effect": "not_sent", "source": "client", "session_kinds": []},
+      {"name": "board_refused", "effect": "unknown", "source": "session", "session_kinds": ["board"], "board_code": 512},
+      {"name": "board_fault", "effect": "unknown", "source": "session", "session_kinds": ["board"], "board_code": 1024},
+      {"name": "board_feature_disagreement", "effect": "not_sent", "source": "session", "session_kinds": ["board"]},
+      {"name": "wrong_chip", "effect": "unknown", "source": "driver", "session_kinds": []},
+      {"name": "calibration", "effect": "unknown", "source": "driver", "session_kinds": []},
+      {"name": "not_ready", "effect": "unknown", "source": "driver", "session_kinds": []},
+      {"name": "out_of_range", "effect": "unknown", "source": "driver", "session_kinds": [], "open": "OQ-out-of-range"},
+      {"name": "config_lost", "effect": "unknown", "source": "driver", "session_kinds": []},
+      {"name": "malformed_reading", "effect": "unknown", "source": "driver", "session_kinds": []},
+      {"name": "link", "effect": "unknown", "source": "session", "session_kinds": ["connect", "transport", "protocol"]},
+      {"name": "board_reset", "effect": "unknown", "source": "new", "session_kinds": []},
+      {"name": "board_unsafe", "effect": "not_sent", "source": "new", "session_kinds": []},
+      {"name": "internal", "effect": {"open": "OQ-internal"}, "source": "session", "session_kinds": ["unknown_op", "bad_label", "invalid_module"], "open": "OQ-internal"}
+    ]
+  },
+
+  "refusals": [
+    {"case": "misspelled option, such as period= for period_ms=; the message lists valid names", "error": "config"},
+    {"case": "above_c=3000, outside the part's range", "error": "config"},
+    {"case": "bus 7, address 0x80, a reserved pin, A4 as analog while I2C bus 0 is claimed, or one handle claimed twice", "error": "config"},
+    {"case": "sensor read or rule while an actuator is open on a board without held_resources", "error": "unsupported_board"},
+    {"case": "scan() while an actuator is claimed", "error": "config"},
+    {"case": "load=power on a board with no link-loss release", "error": "config"},
+    {"case": "led (device or rule output) with no load; the message names indicator and power", "error": "config"},
+    {"case": "plain skip in a system with an actuator", "error": "config"},
+    {"case": "i2c on an unclaimed name", "error": "config"},
+    {"case": "raw on or asm without raw authority, or raw authority on a network or shared endpoint", "error": "config"},
+    {"case": "a module over the upload cap", "error": "rule_too_large"},
+    {"case": "deploy in background or stored mode", "error": "unsupported_board"},
+    {"case": "sensor on an ESP32; the message names i2c", "error": "unsupported_board"}
+  ],
+
+  "open_items": [
+    {"id": "OQ-channel-units", "question": "BVM26 gives no unit or scale for pressure, humidity or pressed, and no scale for accel_x/y/z. A Reading is (integer, unit, power-of-ten scale), so what are they? The BME280 integer formulas yield Q-format values for pressure and humidity, which are not power-of-ten scales. temperature scale 100 is taken from the section 1 example."},
+    {"id": "OQ-imu-channels", "question": "lsm6dsox reads gyroscope and temperature, but BVM26 names no channel for either, and does not say whether lsm6dsox is a Thermometer."},
+    {"id": "OQ-imu-options", "question": "accel_range_g, gyro_range_dps and rate_hz appear only in examples. Which values are allowed, and are they required or defaulted?"},
+    {"id": "OQ-analog", "question": "What are the analog device's channel names, units and scales (raw code, millivolts, or both), and the range of reference_mv?"},
+    {"id": "OQ-pull-values", "question": "Only pull=up is shown. Are down and none allowed?"},
+    {"id": "OQ-handle-ranges", "question": "Valid ranges for bus, device address and pin are not stated (only that 0x80 and bus 7 are refused, and scan covers 0x08-0x77)."},
+    {"id": "OQ-pwm-handle", "question": "How is a PWM handle obtained? brightness_permille exists only on one, but no constructor is named."},
+    {"id": "OQ-brightness", "question": "Is brightness_permille an option, a method or an argument of set; what is its range; and what is the state value and safe state on a PWM led?"},
+    {"id": "OQ-safe-values", "question": "Only safe=off is shown. Is on allowed?"},
+    {"id": "OQ-state-fields", "question": "The spec says state is never a bare value and carries confirmed_ms and age_ms, but lists not_driven without fields. Does not_driven carry them, and what is state before the first set?"},
+    {"id": "OQ-reading-api", "question": "How does a language reach a channel and raw bytes on a Reading? Only temperature_c and accel_z_g accessors are named."},
+    {"id": "OQ-bus-api", "question": "The bus layer is offered to user drivers in all five languages, but no method name runs a transaction, and ranges of sleep_ms, reg, mask, want, tries and the lower bound of n are not stated."},
+    {"id": "OQ-system-options", "question": "Is the injected sleeper a System option, is it required, and where is clock_check_ms set and within what range?"},
+    {"id": "OQ-schedule", "question": "Ranges of period_ms and count, how forever is spelled per language, whether tick.number starts at 0 or 1, and whether an actuator name may be scheduled."},
+    {"id": "OQ-retry", "question": "Lower bounds of retry count and backoff_ms."},
+    {"id": "OQ-operators", "question": "threshold: is the comparison strict, what is the initial output, and are bounds limited by the part's range (the fault table says yes; which range)? zip and latest take two inputs but operators have one push(input). Range of moving_average n."},
+    {"id": "OQ-rules", "question": "Names and arguments for debounce, wait, ADC-to-PWM and blink; what when().above_raw().set() drives below the code; the range of times; the refusal for forever in foreground; the signature of deploy and its return value."},
+    {"id": "OQ-requirements", "question": "Which features, buses, pins and limits each driver's requirements() declares is not listed."},
+    {"id": "OQ-error-fields", "question": "Field names for the failing step, the raw bytes of out_of_range and an attached close error are not given."},
+    {"id": "OQ-out-of-range", "question": "out_of_range is both a BVM04h session kind that maps to config and a BVM26 driver kind. When Lua and AWK read kind=out_of_range from a session line, which is it? The session protocol needs a distinct spelling."},
+    {"id": "OQ-internal", "question": "What is the effect of internal, and are empty_request, line_too_long, invalid_utf8, unknown_request, duplicate_label and unknown_label internal too?"}
+  ]
+}
