@@ -206,74 +206,108 @@ mod tests {
     /// this test still passes.
     #[test]
     fn the_report_of_every_feature_does_not_fit_one_frame() {
-        assert_eq!(caps_answer(FakeBackend).0, MessageType::CAPS_REPORT);
         assert_eq!(caps_answer(Full).0, MessageType::ERROR);
     }
 
-    /// Every slot filled; nothing is called by these tests but the clock.
-    struct Full;
+    /// A backend with the slots a test names; nothing is called by these
+    /// tests but the clock. It implements every trait, and only a `Present`
+    /// slot puts a trait to use.
+    macro_rules! slot_backend {
+        ($name:ident, $i2c:ty, $adc:ty, $pwm:ty) => {
+            struct $name;
 
-    impl Esp32Backend for Full {
-        type I2c = Present;
-        type Adc = Present;
-        type Pwm = Present;
+            impl Esp32Backend for $name {
+                type I2c = $i2c;
+                type Adc = $adc;
+                type Pwm = $pwm;
 
-        fn configure_gpio(&mut self, _: u8, _: GpioMode) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn write_gpio(&mut self, _: u8, _: Level) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn read_gpio(&mut self, _: u8) -> Result<Level, HalError> {
-            Ok(Level::Low)
-        }
-        fn sleep_ms(&mut self, _: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn now_ms(&self) -> u32 {
-            0
-        }
-        fn release_gpio(&mut self, _: u8) -> Result<(), HalError> {
-            Ok(())
-        }
+                fn configure_gpio(&mut self, _: u8, _: GpioMode) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn write_gpio(&mut self, _: u8, _: Level) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn read_gpio(&mut self, _: u8) -> Result<Level, HalError> {
+                    Ok(Level::Low)
+                }
+                fn sleep_ms(&mut self, _: u16) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn now_ms(&self) -> u32 {
+                    0
+                }
+                fn release_gpio(&mut self, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+            }
+
+            impl Esp32PwmBackend for $name {
+                fn write_pwm(&mut self, _: u8, _: u16) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn release_pwm(&mut self, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+            }
+
+            impl Esp32AdcBackend for $name {
+                fn read_adc(&mut self, _: u8) -> Result<u16, HalError> {
+                    Ok(0)
+                }
+            }
+
+            impl Esp32I2cBackend for $name {
+                fn open_i2c(&mut self, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn write_i2c_u8(&mut self, _: u8, _: u16, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn write_i2c(&mut self, _: u8, _: u16, _: &[u8]) -> Result<(), HalError> {
+                    Ok(())
+                }
+                fn read_i2c_u8(&mut self, _: u8, _: u16) -> Result<u8, HalError> {
+                    Ok(0)
+                }
+                fn read_i2c(&mut self, _: u8, _: u16, _: u8) -> Result<ByteBuffer, HalError> {
+                    Ok(ByteBuffer::empty())
+                }
+                fn transfer_i2c(
+                    &mut self,
+                    _: u8,
+                    _: u16,
+                    _: &[u8],
+                    _: u8,
+                ) -> Result<ByteBuffer, HalError> {
+                    Ok(ByteBuffer::empty())
+                }
+                fn close_i2c(&mut self, _: u8) -> Result<(), HalError> {
+                    Ok(())
+                }
+            }
+        };
     }
 
-    impl Esp32PwmBackend for Full {
-        fn write_pwm(&mut self, _: u8, _: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn release_pwm(&mut self, _: u8) -> Result<(), HalError> {
-            Ok(())
-        }
-    }
+    slot_backend!(Full, Present, Present, Present);
+    // The combinations BVM28's plan puts on a wire: E4's qualification build
+    // and E5's released image. E3b's (GPIO and time) is `FakeBackend`.
+    slot_backend!(
+        WithI2c,
+        Present,
+        board_vm_esp32::Absent,
+        board_vm_esp32::Absent
+    );
+    slot_backend!(WithAdcPwm, board_vm_esp32::Absent, Present, Present);
 
-    impl Esp32AdcBackend for Full {
-        fn read_adc(&mut self, _: u8) -> Result<u16, HalError> {
-            Ok(0)
-        }
-    }
-
-    impl Esp32I2cBackend for Full {
-        fn open_i2c(&mut self, _: u8) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn write_i2c_u8(&mut self, _: u8, _: u16, _: u8) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn write_i2c(&mut self, _: u8, _: u16, _: &[u8]) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn read_i2c_u8(&mut self, _: u8, _: u16) -> Result<u8, HalError> {
-            Ok(0)
-        }
-        fn read_i2c(&mut self, _: u8, _: u16, _: u8) -> Result<ByteBuffer, HalError> {
-            Ok(ByteBuffer::empty())
-        }
-        fn transfer_i2c(&mut self, _: u8, _: u16, _: &[u8], _: u8) -> Result<ByteBuffer, HalError> {
-            Ok(ByteBuffer::empty())
-        }
-        fn close_i2c(&mut self, _: u8) -> Result<(), HalError> {
-            Ok(())
+    #[test]
+    fn the_reports_the_plan_relies_on_fit_one_frame() {
+        for (report, payload_len) in [
+            caps_answer(FakeBackend),
+            caps_answer(WithI2c),
+            caps_answer(WithAdcPwm),
+        ] {
+            assert_eq!(report, MessageType::CAPS_REPORT);
+            assert!(payload_len <= 256, "{payload_len}");
         }
     }
 
