@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Update the admission literal-oracle test for the dual-profile PING endpoint work: a PING error frame now carries NO_PROGRAM_ID (0xFFFF) instead of the loaded program's id.
