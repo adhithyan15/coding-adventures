@@ -195,10 +195,16 @@ class PublicApiTests(unittest.TestCase):
         expected = reference_encode(140, 3, run_id, probe_id, [])
         caller_buffer = bytearray(len(expected) + 1)
 
-        with self.assertRaisesRegex(ValueError, "buffer must be writable") as caught:
+        held_error = None
+        try:
             ring.encode_into(caller_buffer)
+        except ValueError as error:
+            held_error = error
+        else:
+            self.fail("wrong-sized caller buffer must be refused")
 
-        # Keep `caught` alive while resizing: its exception retains the traceback.
+        # Keep the exception and its traceback alive while resizing.
+        self.assertIn("buffer must be writable", str(held_error))
         del caller_buffer[-1:]
         self.assertEqual(ring.encode_into(caller_buffer), len(expected))
         self.assertEqual(bytes(caller_buffer), expected)
