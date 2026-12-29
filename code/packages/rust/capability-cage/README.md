@@ -8,8 +8,10 @@ See `code/specs/capability-cage-rust.md` for the full design and
 `code/specs/13-capability-security.md` for the cross-language
 taxonomy.
 
-The eleven categories and 17-action union form exactly 25 valid pairs rather
-than two independently combinable enums. `rand`, `thread` and `ui` (with the
+The eighteen categories and 17-action union form exactly 36 valid pairs rather
+than two independently combinable enums. The device categories (`audio`,
+`clipboard`, `gpu`, `serial`, `bluetooth`, `hid`, `notification`) have closed
+target grammars and no secure wrappers. `rand`, `thread` and `ui` (with the
 actions `spawn`, `message` and `event`) are D21's nondeterminism categories,
 added for VER00 §6.3 so a unit test can control ambient entropy, in-process
 concurrency and views. This crate validates and summarises them

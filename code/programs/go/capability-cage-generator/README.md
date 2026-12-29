@@ -71,7 +71,7 @@ var Manifest = cage.EmptyManifest
 ## Taxonomy Enforcement
 
 Category and action form one closed identity. The generator accepts only the
-25 pairs defined by Spec 13 and exercised by
+36 pairs defined by Spec 13 and exercised by
 `code/specs/fixtures/capability-security-v1/taxonomy.json`. It validates the
 whole manifest before writing output.
 
@@ -79,7 +79,8 @@ The generator currently emits enforcing methods for filesystem read, write,
 create, delete, and list; network connect, listen, and DNS; process exec;
 environment read; time read and sleep; stdin read; stdout write; random read;
 and thread spawn. Other valid Spec 13 pairs fail with an explicit
-unsupported-pair error.
+unsupported-pair error. That includes every device pair, and `web-storage:`
+targets are refused too.
 
 D21's nondeterminism categories map like this:
 

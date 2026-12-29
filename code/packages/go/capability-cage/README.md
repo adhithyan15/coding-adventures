@@ -61,8 +61,18 @@ if err != nil {
 | `rand`    | read                                 | Ambient entropy               |
 | `thread`  | spawn, message                       | Goroutines, workers, actors   |
 | `ui`      | read, write, event                   | DOM and native views          |
+| `audio`   | write                                | Audio output                  |
+| `clipboard` | read, write                        | System clipboard              |
+| `gpu`     | exec                                 | Graphics adapter              |
+| `serial`  | read, write                          | Serial ports                  |
+| `bluetooth` | list, connect                      | Bluetooth peripherals         |
+| `hid`     | list, connect                        | Human interface devices       |
+| `notification` | write                           | System notifications          |
 
-These are 25 valid pairs, not two independently combinable enums.
+Device targets have closed grammars (Spec 13, "Device categories") and no
+device category has a secure wrapper yet.
+
+These are 36 valid pairs, not two independently combinable enums.
 `NewManifest` panics on an unknown or invalid cross-pair before constructing a
 manifest. The table is exhaustively checked against the language-neutral Spec
 13 fixture.

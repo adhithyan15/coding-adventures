@@ -80,7 +80,7 @@ The JSON behavior corpus under
 `code/specs/fixtures/ocaml-capability-analyzer-v1/` is the executable contract;
 an equality-checked mirror under `test/fixtures/` keeps source archives
 self-contained. The package tests also cover strict manifest loading, identity
-and regular-file checks, fixed traversal and input ceilings, the closed 19-pair
+and regular-file checks, fixed traversal and input ceilings, the closed 36-pair
 taxonomy, declaration matching, dual FFI opt-in, hard bans, deterministic
 recursive discovery, first-class sensitive references, constrained includes,
 CLI entrypoint arguments and exits, and fail-closed parse, generated-source,

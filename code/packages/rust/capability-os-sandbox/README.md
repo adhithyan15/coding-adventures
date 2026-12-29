@@ -12,7 +12,8 @@ coverage:
   brokered on every platform, and `ffi` and
   `ui` are unsupported everywhere: they act inside the agent's own process,
   where no kernel primitive can scope them and no broker can perform them,
-  so a manifest that declares them cannot launch under a kernel sandbox.
+  so a manifest that declares them cannot launch under a kernel sandbox. The
+  device categories and `web-storage:` targets are unsupported too.
 - `brokered`: a host broker must mediate the operation.
 - `launch_time`: the boundary is applied when the process is spawned.
 - `ambient`: granted to every agent by the base sandbox, declared or not; not
