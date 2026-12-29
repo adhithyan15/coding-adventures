@@ -629,6 +629,10 @@ After validating every package entry's exact ordered `name`, `version` keys, mak
 
 After the existing platform, package list, ordered row-key, and version passes, make a separate bounded pass over package names. Each name must be an exact string, nonempty, ASCII, and at most 48 UTF-8 bytes, with the narrow failure diagnostic `invalid package name`. Do not impose cross-row sorting, uniqueness, or package identity. Keep version validation ahead of name validation and preserve the existing 4096-byte provider-context boundary, including its 4097-byte refusal control.
 
+### Installed package names sorted and unique
+
+After all existing package row-key, version, and individual-name checks, require names to be strictly ascending in the caller-supplied order using case-sensitive ASCII comparison. Adjacent names that are equal or descending refuse with the existing lifecycle diagnostic `packages must be sorted by unique name`; a nonadjacent duplicate is refused when that name fails the adjacent comparison. Do not normalize, reorder, or perform package identity checks. Preserve the prior value and individual-name checks before this cross-row pass.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
