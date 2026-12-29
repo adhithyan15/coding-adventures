@@ -2168,9 +2168,11 @@ where
             return Err(BoardFault::PayloadTooLarge);
         }
         // A paused run describes the old bytes: its admission and its cursor
-        // are both meaningless once they are overwritten. (PROGRAM_BEGIN has
-        // already stopped it; this keeps the rule where the write is.)
-        self.background = None;
+        // are both meaningless once they are overwritten, so it is
+        // discarded, and like every discard it releases what it holds.
+        // (PROGRAM_BEGIN has already stopped it; this keeps the rule where
+        // the write is.)
+        self.discard_background()?;
         self.program[offset..end].copy_from_slice(chunk.bytes);
         self.upload.received_len = self.upload.received_len.max(end);
         write_program_chunk_response(chunk, request.request_id, payload_out, frame_out)
@@ -2194,7 +2196,7 @@ where
             return Err(BoardFault::InvalidProgram);
         }
         self.admit_program(self.upload.expected_len)?;
-        self.background = None;
+        self.discard_background()?;
         self.program_len = self.upload.expected_len;
         self.program_id = end.program_id;
         self.upload.active = false;
@@ -4973,6 +4975,77 @@ mod tests {
                 .count(),
             4
         );
+    }
+
+    /// A chunk or an end that overwrites the bytes a paused run describes
+    /// discards that run, and like every discard releases what it holds.
+    /// (PROGRAM_BEGIN stops the run first, so only a state set by hand
+    /// reaches these lines; they must still not drop a held pin.)
+    #[test]
+    fn a_chunk_or_end_over_a_paused_run_releases_it() {
+        for end in [false, true] {
+            let mut device = new_device();
+            let mut session = HostSession::new();
+            let mut host_payload = [0u8; 128];
+            let mut request = [0u8; 192];
+            let mut device_payload = [0u8; 256];
+            let mut response = [0u8; 320];
+            upload_blink_program(
+                &mut device,
+                &mut session,
+                &mut host_payload,
+                &mut request,
+                &mut device_payload,
+                &mut response,
+            );
+            let run = session
+                .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+                .unwrap();
+            handle(
+                &mut device,
+                &request[..run.len],
+                &mut device_payload,
+                &mut response,
+            );
+            assert!(device.is_background_running());
+            assert_eq!(device.hal().gpio_close_success_count, 0);
+
+            // An upload of the same bytes, open without the stop that
+            // PROGRAM_BEGIN performs.
+            let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+            let len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+            device.upload = UploadState {
+                program_id: DEFAULT_PROGRAM_ID,
+                expected_len: len,
+                expected_crc32: crc32_ieee(&module[..len]),
+                received_len: if end { len } else { 0 },
+                active: true,
+            };
+            let frame = if end {
+                session
+                    .program_end_frame(DEFAULT_PROGRAM_ID, &mut host_payload, &mut request)
+                    .unwrap()
+            } else {
+                session
+                    .program_chunk_frame(
+                        DEFAULT_PROGRAM_ID,
+                        0,
+                        &module[..len],
+                        &mut host_payload,
+                        &mut request,
+                    )
+                    .unwrap()
+            };
+            handle(
+                &mut device,
+                &request[..frame.len],
+                &mut device_payload,
+                &mut response,
+            );
+            assert!(!device.is_background_running(), "end {end}");
+            assert_eq!(device.hal().gpio_close_success_count, 1, "end {end}");
+            assert!(!device.runtime().holds_resources(), "end {end}");
+        }
     }
 
     /// Every combination of abandoned kinds has its own words, and they name
