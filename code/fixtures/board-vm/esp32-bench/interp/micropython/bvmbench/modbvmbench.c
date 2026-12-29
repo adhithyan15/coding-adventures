@@ -117,7 +117,9 @@ static mp_obj_t bvmbench_sleep_ms(mp_obj_t ms) {
 static MP_DEFINE_CONST_FUN_OBJ_1(bvmbench_sleep_ms_obj, bvmbench_sleep_ms);
 
 static mp_obj_t bvmbench_now_ms(void) {
-  return mp_obj_new_int_from_uint(bvm_hook_now_ms());
+  uint32_t now_ms = 0;
+  (void)check(bvm_hook_now_ms(&now_ms));
+  return mp_obj_new_int_from_uint(now_ms);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(bvmbench_now_ms_obj, bvmbench_now_ms);
 

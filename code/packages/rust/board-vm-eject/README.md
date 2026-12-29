@@ -22,6 +22,15 @@ length. CLI reports and board-specific firmware crates should use that
 Rust-owned summary instead of reparsing generated constants or reassembling the
 metadata contract themselves.
 
+## Native C ejection and the clock
+
+`bvm_hook_now_ms` is `int32_t bvm_hook_now_ms(uint32_t *now_ms)`. The hook
+always writes the last time it trusts, and returns a negative value when the
+board's clock is lost; the ejected function then returns a fault, as the VM
+does for `time.now_ms` (BVM26, "lost clock"). A program that waits on the time
+alone therefore cannot wait for ever on a stopped one (#24264). A port whose
+clock cannot report that returns 0.
+
 ## Native C ejection and release
 
 `native_c` turns a module into one C function that calls the board's hooks

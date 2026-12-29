@@ -844,8 +844,8 @@ pub fn eject_native_c<W: Write>(
             if let Flow::Jump(t) | Flow::Branch(t) = flow {
                 referenced[t] = true;
             }
-            // Every hook except `now_ms` can report an error.
-            uses_fault |= capability(insn.op).is_some_and(|id| id != CAP_TIME_NOW_MS);
+            // Every hook can report an error.
+            uses_fault |= capability(insn.op).is_some();
             if !matches!(flow, Flow::Next) {
                 break;
             }
@@ -1084,7 +1084,10 @@ impl<W: Write> Emitter<'_, W> {
                     "  if (bvm_hook_sleep_ms((uint16_t)s{}) < 0) goto fault;",
                     d - 1
                 )?,
-                CAP_TIME_NOW_MS => writeln!(o, "  s{d} = bvm_hook_now_ms();")?,
+                // A lost clock faults here, as `time.now_ms` does on the VM
+                // (`BoardHal::read_clock_ms`): a program waiting on time
+                // alone would otherwise wait for ever on a stopped one.
+                CAP_TIME_NOW_MS => writeln!(o, "  if (bvm_hook_now_ms(&s{d}) < 0) goto fault;")?,
                 other => {
                     return Err(NativeEjectError::UnsupportedCapability {
                         ip: insn.ip,
@@ -1132,7 +1135,9 @@ int32_t bvm_hook_gpio_write(uint16_t pin, uint8_t level);\n\
 int32_t bvm_hook_gpio_read(uint16_t pin);\n\
 int32_t bvm_hook_gpio_close(uint16_t pin);\n\
 int32_t bvm_hook_sleep_ms(uint16_t duration_ms);\n\
-uint32_t bvm_hook_now_ms(void);\n\
+/* bvm_hook_now_ms always writes the last time it trusts, and returns a\n\
+   negative value when the clock is lost. */\n\
+int32_t bvm_hook_now_ms(uint32_t *now_ms);\n\
 #ifdef __cplusplus\n\
 }\n\
 #endif\n\
@@ -1152,6 +1157,7 @@ mod tests {
     const READ: Op = Op::CallU8(CAP_GPIO_READ as u8);
     const CLOSE: Op = Op::CallU8(CAP_GPIO_CLOSE as u8);
     const SLEEP: Op = Op::CallU8(CAP_TIME_SLEEP_MS as u8);
+    const NOW: Op = Op::CallU8(CAP_TIME_NOW_MS as u8);
 
     fn module(asm: &Assembler) -> std::vec::Vec<u8> {
         asm.finish(8, 0, CapabilitySet::blink_mvp(), 16).unwrap()
@@ -1553,9 +1559,9 @@ mod tests {
     /// Regression: `fault:` was written even when nothing could jump to it,
     /// which fails a `-Werror` firmware build.
     #[test]
-    fn a_program_without_fallible_hooks_has_no_fault_label() {
+    fn a_program_without_hooks_has_no_fault_label() {
         let mut asm = Assembler::new();
-        asm.op(Op::CallU8(CAP_TIME_NOW_MS as u8)).op(Op::ReturnTop);
+        asm.op(Op::PushU8(1)).op(Op::ReturnTop);
         let c = eject(&module(&asm)).unwrap();
         assert!(!c.contains("fault:"), "{c}");
     }
@@ -1593,6 +1599,26 @@ mod tests {
             .op(Op::ReturnTop);
         let c = eject(&module(&asm)).unwrap();
         assert!(c.contains("(uint32_t)(h != 0);"), "{c}");
+    }
+
+    /// `time.now_ms` can fault like any other call, and a program whose only
+    /// call it is still gets the label to fault to.
+    #[test]
+    fn a_time_read_is_checked_and_can_fault() {
+        let mut asm = Assembler::new();
+        asm.op(NOW).op(Op::ReturnTop);
+        let c = eject(&module(&asm)).unwrap();
+        assert!(
+            c.contains("if (bvm_hook_now_ms(&s0) < 0) goto fault;"),
+            "{c}"
+        );
+        assert!(c.contains("\nfault:\n"), "{c}");
+        let mut h = String::new();
+        write_native_header(&mut h).unwrap();
+        assert!(
+            h.contains("int32_t bvm_hook_now_ms(uint32_t *now_ms);"),
+            "{h}"
+        );
     }
 
     #[test]

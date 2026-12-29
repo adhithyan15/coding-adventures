@@ -92,8 +92,8 @@ struct Board {
     high: i32,
     /// First `now_ms` value; chosen near the top of `u32` to reach wraparound.
     now_base: u32,
-    /// Fault injection: the fallible hook call with this index reports a
-    /// hardware error. `u32::MAX` means none does.
+    /// Fault injection: the hook call with this index reports a hardware
+    /// error (for `now_ms`, a lost clock). `u32::MAX` means none does.
     fail_at: u32,
 }
 
@@ -120,7 +120,7 @@ struct Trace {
 struct Hal {
     board: Board,
     events: RefCell<Vec<(u8, u16, u32)>>,
-    calls: u32,
+    calls: Cell<u32>,
     reads: u32,
     nows: Cell<u32>,
     /// Pins open when the injected failure happened, and the number of
@@ -134,25 +134,33 @@ struct Hal {
     /// and checks the release part on its own: exactly one close per pin
     /// that was open, nothing else.
     open: Vec<u16>,
-    failed_after: Option<(usize, Vec<u16>)>,
+    failed_after: RefCell<Option<(usize, Vec<u16>)>>,
 }
 
 impl Hal {
-    fn call(&mut self, kind: u8, pin: u16, arg: u32) -> Result<(), HalError> {
-        self.events.borrow_mut().push((kind, pin, arg));
-        let index = self.calls;
-        self.calls += 1;
+    /// Count one hook call, already in the trace, and fail it if it is the
+    /// chosen one.
+    fn counted(&self) -> Result<(), HalError> {
+        let index = self.calls.get();
+        self.calls.set(index + 1);
         if index == self.board.fail_at {
-            self.failed_after = Some((self.events.borrow().len(), self.open.clone()));
+            let events = self.events.borrow().len();
+            *self.failed_after.borrow_mut() = Some((events, self.open.clone()));
             Err(HalError::BoardFault)
         } else {
-            match kind {
-                EV_OPEN => self.open.push(pin),
-                EV_CLOSE => self.open.retain(|&open| open != pin),
-                _ => {}
-            }
             Ok(())
         }
+    }
+
+    fn call(&mut self, kind: u8, pin: u16, arg: u32) -> Result<(), HalError> {
+        self.events.borrow_mut().push((kind, pin, arg));
+        self.counted()?;
+        match kind {
+            EV_OPEN => self.open.push(pin),
+            EV_CLOSE => self.open.retain(|&open| open != pin),
+            _ => {}
+        }
+        Ok(())
     }
 }
 
@@ -208,7 +216,7 @@ impl BoardHal for Hal {
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
         let level = (self.board.levels >> (self.reads % 32)) & 1;
         self.reads += 1;
-        let recorded = if self.calls == self.board.fail_at {
+        let recorded = if self.calls.get() == self.board.fail_at {
             0
         } else {
             level
@@ -231,7 +239,8 @@ impl BoardHal for Hal {
     }
 
     fn read_clock_ms(&self) -> Result<u32, HalError> {
-        Ok(self.now_ms())
+        let now = self.now_ms();
+        self.counted().map(|()| now)
     }
 }
 
@@ -272,10 +281,10 @@ int32_t bvm_hook_sleep_ms(uint16_t duration_ms) {
   ev(5u, 0u, duration_ms);
   return failing() ? -1 : 0;
 }
-uint32_t bvm_hook_now_ms(void) {
-  uint32_t now = now_base + nows++ * 7u;
-  ev(6u, 0u, now);
-  return now;
+int32_t bvm_hook_now_ms(uint32_t *now_ms) {
+  *now_ms = now_base + nows++ * 7u;
+  ev(6u, 0u, *now_ms);
+  return failing() ? -1 : 0;
 }
 "#;
 
@@ -286,16 +295,17 @@ fn run_vm(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace
     let hal = Hal {
         board,
         events: RefCell::default(),
-        calls: 0,
+        calls: Cell::new(0),
         reads: 0,
         nows: Cell::new(0),
         open: Vec::new(),
-        failed_after: None,
+        failed_after: RefCell::default(),
     };
     let mut runtime: Runtime<Hal, 16, 4> = Runtime::new(hal);
     let outcome = runtime.run_code(code, budget);
     let mut events = runtime.hal_mut().events.take();
-    match runtime.hal_mut().failed_after.take() {
+    let failed_after = runtime.hal_mut().failed_after.take();
+    match failed_after {
         Some((program_events, mut open_at_fault)) => {
             let mut released: Vec<u16> = events[program_events..]
                 .iter()
@@ -335,7 +345,7 @@ fn run_vm(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace
             // injected. Anything else (type, stack, handle) is precisely what
             // admission promises cannot happen.
             assert!(
-                runtime.hal().calls > board.fail_at,
+                runtime.hal().calls.get() > board.fail_at,
                 "{label}: the VM faulted on an admitted program: {error:?}\n{module:02X?}"
             );
             (true, (0, 0))
@@ -1026,11 +1036,7 @@ fn random_programs_behave_the_same_ejected_as_interpreted() {
                 let label = format!("seed {seed:#x}");
                 let expected = run_vm(&module, clean, 1_000_000, &label)
                     .unwrap_or_else(|| panic!("{label}: generated program did not halt"));
-                let calls = expected
-                    .events
-                    .iter()
-                    .filter(|event| event.0 != EV_NOW)
-                    .count() as u64;
+                let calls = expected.events.len() as u64;
                 for event in &expected.events {
                     effects_seen[usize::from(event.0)] += 1;
                 }
@@ -1111,7 +1117,7 @@ fn edge_programs() -> Vec<(&'static str, Vec<u8>)> {
         .op(Op::ReturnTop);
     out.push(("no_hooks", finish(&asm)));
 
-    // `now_ms` cannot fail either.
+    // The only call is a time read, which can fail like any other.
     let mut asm = Assembler::new();
     asm.op(NOW).op(Op::ReturnTop);
     out.push(("only_now", finish(&asm)));
@@ -1154,7 +1160,66 @@ fn edge_programs() -> Vec<(&'static str, Vec<u8>)> {
     asm.op(Op::LocalGet(0)).op(Op::NezU32).jump_if_true(top);
     out.push(("reopen_loop", finish(&asm)));
 
+    // Waiting on time with no sleep: the program that looped for ever on a
+    // lost clock when ejected, where the VM faulted it (#24264).
+    out.push(("wait_on_time", waiting_on_time(finish)));
+
     out
+}
+
+/// `start = now; while now - start < 20 {}` and return the last reading.
+fn waiting_on_time(finish: impl Fn(&Assembler) -> Vec<u8>) -> Vec<u8> {
+    let mut asm = Assembler::new();
+    asm.op(NOW).op(Op::Dup).op(Op::LocalSet(0)).op(Op::LocalSet(1));
+    let top = asm.label();
+    asm.bind(top);
+    asm.op(NOW).op(Op::Dup).op(Op::LocalSet(1));
+    asm.op(Op::LocalGet(0))
+        .op(Op::SubU32)
+        .op(Op::PushU8(20))
+        .op(Op::LtU32)
+        .jump_if_true(top);
+    asm.op(Op::LocalGet(1)).op(Op::ReturnTop);
+    finish(&asm)
+}
+
+/// The VM and the ejected C fault at the same read when the clock is lost
+/// while a program waits on it, whichever read that is.
+#[test]
+fn a_lost_clock_faults_a_program_waiting_on_time_at_the_same_read() {
+    let finish = |asm: &Assembler| asm.finish(16, 0, CapabilitySet::blink_mvp(), 16).unwrap();
+    let module = waiting_on_time(finish);
+    let programs = vec![eject(&module, "p0").unwrap()];
+    let healthy = Board {
+        levels: 0,
+        high: 1,
+        now_base: u32::MAX - 3,
+        fail_at: u32::MAX,
+    };
+    let whole = run_vm(&module, healthy, 1_000_000, "healthy").unwrap();
+    assert!(!whole.faulted);
+    let reads = whole.events.len();
+    assert!(reads >= 4, "{reads}");
+    let mut cases = vec![Case {
+        program: 0,
+        board: healthy,
+        expected: whole,
+        label: "healthy".into(),
+    }];
+    for fail_at in 0..reads as u32 {
+        let board = Board { fail_at, ..healthy };
+        let label = format!("clock lost at read {fail_at}");
+        let expected = run_vm(&module, board, 1_000_000, &label).unwrap();
+        assert!(expected.faulted, "{label}");
+        assert_eq!(expected.events.len(), fail_at as usize + 1, "{label}");
+        cases.push(Case {
+            program: 0,
+            board,
+            expected,
+            label,
+        });
+    }
+    compare_native("lost-clock", &programs, &cases);
 }
 
 #[test]

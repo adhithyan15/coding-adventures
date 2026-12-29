@@ -28,7 +28,7 @@ int32_t bvm_hook_gpio_close(uint16_t pin) {
   ev(4, pin, 0); return 0;
 }
 int32_t bvm_hook_sleep_ms(uint16_t ms) { ev(5, 0, ms); return 0; }
-uint32_t bvm_hook_now_ms(void) { return 0; }
+int32_t bvm_hook_now_ms(uint32_t *now_ms) { *now_ms = 0; return 0; }
 
 int main(void) {
   bvm_native_result_t r = bench_workload();

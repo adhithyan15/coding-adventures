@@ -79,7 +79,8 @@ static void w0_clock(uint32_t n) {
       uint32_t b = port_cycles();
       (void)port_millis();
       uint32_t c = port_cycles();
-      (void)bvm_hook_now_ms();
+      uint32_t now_ms;
+      (void)bvm_hook_now_ms(&now_ms);
       uint32_t d = port_cycles();
       empty += b - a;
       raw += c - b;

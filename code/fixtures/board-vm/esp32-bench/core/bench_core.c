@@ -152,11 +152,13 @@ int32_t bvm_hook_sleep_ms(uint16_t duration_ms) {
   return 0;
 }
 
-uint32_t bvm_hook_now_ms(void) {
+/* The ports' millisecond clock cannot report that it is lost, so this never
+ * fails; the ABI lets a port that can (#24264). */
+int32_t bvm_hook_now_ms(uint32_t *now_ms) {
   uint32_t t = port_cycles();
-  uint32_t now = port_millis();
+  *now_ms = port_millis();
   record(EV_NOW, 0, 0, t);
-  return now;
+  return 0;
 }
 
 /* ----- Text output, without a C library ------------------------------------ */

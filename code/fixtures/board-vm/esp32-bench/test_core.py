@@ -51,8 +51,26 @@ CONFIG = """#define BVM_MODE_LIVE 1
 SESSION = b"\x00#I\n\x00#T 2\n\x00#T 0x\n\x00#X\n\x00#R\n"
 
 
-def build(workdir: Path, mode: str, core: Path, extra: str = "") -> Path:
-    """Compile the core, the fake port and the hand-written toggle."""
+# A workload that reads the time, as ejected code does: it fails if the hook
+# does, or if the second reading is not later than the first.
+CLOCK_WORKLOAD = """#include "bvm_native.h"
+bvm_native_result_t bench_workload(void) {
+  bvm_native_result_t result = {BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u};
+  uint32_t first = 0u, second = 0u;
+  if (bvm_hook_now_ms(&first) < 0) return result;
+  if (bvm_hook_now_ms(&second) < 0) return result;
+  if (second <= first) return result;
+  result.status = BVM_NATIVE_HALTED;
+  return result;
+}
+"""
+
+
+def build(
+    workdir: Path, mode: str, core: Path, extra: str = "", workload: Path | None = None
+) -> Path:
+    """Compile the core, the fake port and a workload (the hand-written toggle
+    unless another is given)."""
     config = CONFIG.format(mode=mode.upper(), name=mode) + extra
     (workdir / "bench_config.h").write_text(config)
     exe = workdir / f"core-{mode}"
@@ -72,7 +90,7 @@ def build(workdir: Path, mode: str, core: Path, extra: str = "") -> Path:
             str(EMIT),
             str(core),
             str(HERE / "core_check.c"),
-            str(HERE / "handwritten" / "toggle.c"),
+            str(workload or HERE / "handwritten" / "toggle.c"),
             "-o",
             str(exe),
         ],
@@ -179,6 +197,19 @@ class CoreTests(unittest.TestCase):
         )
         # toggle: open, 500 writes, close.
         self.assertEqual(len(trace.splitlines()) - 1, 502)
+
+    def test_the_time_hook_writes_the_time_and_is_traced(self):
+        d = Path(self.tmp.name) / "clock"
+        d.mkdir()
+        workload = d / "clock.c"
+        workload.write_text(CLOCK_WORKLOAD)
+        exe = build(d, "native", HERE / "core" / "bench_core.c", workload=workload)
+        trace = next(
+            t for t in chunks(run(exe, b"\x00#T 1\n")) if t.startswith("#BVMTRACE")
+        )
+        # Two readings recorded, and the workload reached its end.
+        self.assertEqual(len(trace.splitlines()) - 1, 2)
+        self.assertIn("status=0", trace.splitlines()[0])
 
     def test_a_closed_pin_is_left_undriven(self):
         # BVM22: closing returns the pin to the safe state. The toggle

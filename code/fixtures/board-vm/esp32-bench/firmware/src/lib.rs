@@ -122,7 +122,7 @@ extern "C" {
     fn bvm_hook_gpio_read(pin: u16) -> i32;
     fn bvm_hook_gpio_close(pin: u16) -> i32;
     fn bvm_hook_sleep_ms(duration_ms: u16) -> i32;
-    fn bvm_hook_now_ms() -> u32;
+    fn bvm_hook_now_ms(now_ms: *mut u32) -> i32;
     /// The board port's "stop and restart" (core/bench_port.h).
     fn port_panic() -> !;
 }
@@ -205,12 +205,20 @@ impl BoardHal for BenchHal {
         hook_result(unsafe { bvm_hook_sleep_ms(duration_ms) })
     }
 
+    /// The runtime's own clock: the hook writes the last time it trusts
+    /// even when it reports the clock lost.
     fn now_ms(&self) -> u32 {
-        unsafe { bvm_hook_now_ms() }
+        let mut now_ms = 0;
+        let _status = unsafe { bvm_hook_now_ms(&mut now_ms) };
+        now_ms
     }
 
     fn read_clock_ms(&self) -> Result<u32, HalError> {
-        Ok(self.now_ms())
+        let mut now_ms = 0;
+        match unsafe { bvm_hook_now_ms(&mut now_ms) } {
+            code if code < 0 => Err(HalError::BoardFault),
+            _ => Ok(now_ms),
+        }
     }
 
     // ## Release (BVM22, "Run-time faults and release")

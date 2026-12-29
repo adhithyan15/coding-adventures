@@ -1614,10 +1614,9 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   `wifi_firmware::I2C_BOUND_MS` stays `None` until it is measured.
 - **After a clock loss**, a run report's `elapsed_ms` stops growing while its
   status stays `running`: a run that neither sleeps nor asks the time goes on,
-  and nothing ends it for time until BVM27's stuck-clock test (W5). A known
-  divergence between the VM and ejected code is #24264: the C hook
-  `bvm_hook_now_ms` cannot report an error, so an ejected program reads the
-  stopped value where the VM faults.
+  and nothing ends it for time until BVM27's stuck-clock test (W5). Ejected
+  code faults where the VM does (#24264): `bvm_hook_now_ms` writes the time
+  through a pointer and returns a negative value when the clock is lost.
 - **Rehearsed on `sim://`** (#24257): the scenario line
   `fault clock lost at_ms=<t> until_reset|permanent` makes the virtual board
   behave as above from
