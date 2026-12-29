@@ -1456,6 +1456,19 @@ Class negation and the closing bracket are not items. Admit each item against
 that limit before appending its range or expanding its shorthand. Refusal is a
 typed front-end parse-limit diagnostic, independently of pattern-byte limits.
 
+### Reference VM lifetime within one call
+
+After executor selection, the reference scan records entry and constructs
+one VM with the existing workspace admission and fallible reservations.
+It may borrow the successful VM directly from the constructor result for
+the entire scan. A failed construction returns its original error with
+the meters at the point of refusal. No search, visitor or fallback runs
+after that failure.
+
+The same VM handles every window in the call. It is dropped on every exit
+and never shared across calls. This ownership choice must preserve results,
+captures, typed refusals, usage, executor reports and instruction traces.
+It introduces no cache, new admission path or change in allocation order.
 
 ### Deferred scalar advancement after a Reference match
 

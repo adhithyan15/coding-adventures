@@ -640,7 +640,17 @@ impl CheckedPattern {
             return Ok(());
         }
         meters.execution.enter(ExecutionBackend::Reference);
-        let mut vm = Vm::new(&self.program, text, &self.limits, meters)?;
+        // Keep the VM in its result slot. Every window borrows this one
+        // instance, and a failed setup returns before the first visitor.
+        let mut setup = Vm::new(&self.program, text, &self.limits, meters);
+        #[expect(
+            clippy::question_mark,
+            reason = "Keep the VM in its Result slot instead of extracting it with ?"
+        )]
+        let vm = match setup {
+            Ok(ref mut vm) => vm,
+            Err(error) => return Err(error),
+        };
         vm.use_class_sets(&self.class_sets);
         if matches!(self.program.extent, Extent::EachLine(_)) {
             let mut from = 0;
@@ -1174,3 +1184,5 @@ impl CheckedPattern {
 
 #[cfg(test)]
 mod deferred_peek_tests;
+#[cfg(test)]
+mod setup_tests;
