@@ -243,8 +243,11 @@ defmodule CodingAdventures.BoardVm.NativeTest do
 
       runner = Task.async(fn -> Sim.exchange(sim, run.wire) end)
 
-      # A ticker on the normal schedulers: its worst gap stays small while
-      # the run (hundreds of milliseconds) holds a dirty scheduler.
+      # A ticker on the normal schedulers: its gaps stay small while the run
+      # (hundreds of milliseconds) holds a dirty scheduler. Not every gap: the
+      # operating system may preempt the whole VM on a loaded machine (180 ms
+      # seen at a load average of 100). Which scheduler the run is on is what
+      # the wall-time tests above measure.
       gaps =
         for _ <- 1..40 do
           t0 = System.monotonic_time(:millisecond)
@@ -254,7 +257,7 @@ defmodule CodingAdventures.BoardVm.NativeTest do
 
       assert {:ok, %{reply: reply}} = Task.await(runner, 30_000)
       assert {:ok, %{body: {:run_report, %{status: :budget_exceeded}}}} = Session.decode(reply)
-      assert Enum.max(gaps) < 100, inspect(gaps)
+      assert Enum.count(gaps, &(&1 < 100)) >= 30, inspect(gaps)
     end
   end
 
