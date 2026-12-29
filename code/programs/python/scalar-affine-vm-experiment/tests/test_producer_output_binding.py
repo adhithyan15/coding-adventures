@@ -1956,6 +1956,74 @@ class InstalledPlanPreflightTests(unittest.TestCase):
             self.assertFalse(spawn.called, "unsupported host created a runtime probe process")
             self.assertEqual(refusal, "installed runtime probing is supported only on Linux")
 
+class InstalledPostProbeInputGateTests(unittest.TestCase):
+    """Test the post-probe gate before case setup or ROOT-backed plan reads."""
+
+    def _profile(self, root):
+        inputs = tuple(root / name for name in ("dataset.jsonl", "run-config.json", "graph.json"))
+        for path, contents in zip(inputs, (b"opaque dataset\n", b"opaque config\n", b"opaque graph\n"), strict=True):
+            path.write_bytes(contents)
+        return cli_tests.InstalledCliProfile(
+            root / "python",
+            root / "cwd",
+            inputs,
+            "a" * 40,
+            "Python 3.13.17",
+            root / "captures",
+        )
+
+    @staticmethod
+    def _runtime(_executable, _cwd):
+        return {
+            "version": "3.13.17",
+            "abi": "cpython-313",
+            "platform": "linux",
+            "path": "/opaque/python",
+            "sha256": "b" * 64,
+            "purelib": "/opaque/site-packages",
+        }
+
+    def test_changed_selected_bytes_after_probe_do_not_reach_case_factory(self):
+        with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-return-input-") as temporary:
+            profile = self._profile(Path(temporary))
+            factory_calls = []
+
+            def probe(_executable, _cwd):
+                profile.inputs[0].write_bytes(b"opaque changed\n")
+                return self._runtime(_executable, _cwd)
+
+            def case_factory(name):
+                factory_calls.append(name)
+                raise RuntimeError("case factory reached")
+
+            with self.assertRaisesRegex(ValueError, "selected inputs changed during runtime probe"):
+                installed_controller(
+                    profile,
+                    {},
+                    source_revision=profile.source_revision,
+                    probe_observer=probe,
+                    case_factory=case_factory,
+                )
+            self.assertEqual(factory_calls, [])
+
+    def test_unchanged_selected_bytes_reach_case_factory_once(self):
+        with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-return-input-") as temporary:
+            profile = self._profile(Path(temporary))
+            factory_calls = []
+
+            def case_factory(name):
+                factory_calls.append(name)
+                raise RuntimeError("opaque case boundary reached")
+
+            with self.assertRaisesRegex(RuntimeError, "opaque case boundary reached"):
+                installed_controller(
+                    profile,
+                    {},
+                    source_revision=profile.source_revision,
+                    probe_observer=self._runtime,
+                    case_factory=case_factory,
+                )
+            self.assertEqual(factory_calls, [TESTS[0].split(".")[-1]])
 
 
 @unittest.skipUnless(
