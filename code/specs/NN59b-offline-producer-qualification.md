@@ -988,3 +988,12 @@ must carry that value at their constructed `--run-root` value position
 the fixed constructed positions, adds no path access or normalization, and
 preserves raw argv. A mismatch refuses plan/capture handoff through owned
 cleanup.
+
+### Installed completed source inventory before handoff
+
+After the existing installed handoff gates, validate the completed
+`plan["source_files"]` with the consumer's existing `_sources(rows, 17)` rule.
+Reuse this pure validator without requiring exactly 17 rows from an injected
+source-identity provider. This check adds no reads or role binding and preserves
+the existing consumer validation. A malformed or oversized completed inventory
+refuses plan/capture handoff through owned cleanup.
