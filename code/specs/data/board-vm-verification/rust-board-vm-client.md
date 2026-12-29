@@ -13,6 +13,10 @@ This is a review-only map of boundaries, evidence locators, finite domains, assu
 
 The package command is `cd code/packages/rust && cargo test --locked -p board-vm-client -- --nocapture`; the lint command is `cd code/packages/rust && cargo clippy --locked -p board-vm-client --all-targets -- -D warnings -D unknown-lints`. Source-only capability inspection, when used, is `cd code/packages/rust && cargo run --locked -p coding_adventures_ca_capability_analyzer -- --dir board-vm-client --verbose` (CAP002); it is lexical and does not inspect dependencies, generated code, or runtime behavior.
 
+The bounded RESET gate's result holds for the build with `board-vm-runtime`'s
+`hot-path-in-ram` and `meter-in-memory` features off, which is this client's
+build: only the separate ESP32 and Pico benchmark workspaces turn them on.
+
 ## Global registry classes (29)
 
 | Weakness / CWE ID | Boundary and bad outcome | Production symbol(s) | Invariant | Exact validation command + named test / analyzer rule | Finite domain + assumptions | Open gap / follow-up |
