@@ -609,6 +609,10 @@ After the admitted full-run context passes the existing `source_revision` check,
 
 After the admitted full-run context passes the existing `source_revision` and `runtime` checks, require its `format` value to equal the existing emitted discriminator `NN59-context-v1`. Perform this check before invoking any source-identity provider or assembling plan rows. Missing, non-text, or mismatched format values refuse through the existing owned-case cleanup exactly once. Existing command-context equality carries the admitted format into all four train/resume contexts. Keep this guard limited to the existing format discriminator; it does not add broader schema validation or change source, raw argv, plan, input-role, or cleanup behavior.
 
+### Installed full-run context platform prefix
+
+After the admitted full-run context passes the existing source revision, runtime, and format checks, require its `platform` to be ASCII text of at most 64 bytes, begin with the already validated interpreter probe platform plus `-`, and include a nonempty suffix. Perform this check before invoking a source identity provider or assembling plan rows. Missing, non-text, wrong-prefix, empty-suffix, non-ASCII, or over-limit values refuse through the existing owned-case cleanup exactly once. Preserve the admitted suffix and existing equality into all four command contexts; this does not assert that the suffix matches a separately probed machine architecture or add broader context schema checks.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
