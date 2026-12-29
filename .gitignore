@@ -208,6 +208,7 @@ build_output.txt
 /code/packages/rust/board-vm-esp32/CHANGELOG.md
 /code/packages/rust/board-vm-pico/CHANGELOG.md
 /code/packages/rust/board-vm-uno-r4/CHANGELOG.md
+/code/packages/rust/board-vm-line-backend/CHANGELOG.md
 /code/packages/rust/board-vm-language-core/CHANGELOG.md
 /code/fixtures/board-vm/devices/CHANGELOG.md
 /code/fixtures/board-vm/esp32-bench/CHANGELOG.md

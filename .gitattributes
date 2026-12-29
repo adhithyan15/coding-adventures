@@ -52,6 +52,7 @@ code/packages/ruby/board_vm/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/board-vm-esp32/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/board-vm-pico/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/board-vm-uno-r4/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/board-vm-line-backend/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/board-vm-language-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/fixtures/board-vm/devices/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/fixtures/board-vm/esp32-bench/CHANGELOG.d/*.md whitespace=-blank-at-eof

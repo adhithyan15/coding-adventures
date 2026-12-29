@@ -189,6 +189,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/board-vm-esp32/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-pico/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4/CHANGELOG.md": 0,
+  // Board VM V2 train C: the line backend's shards.
+  "code/packages/rust/board-vm-line-backend/CHANGELOG.md": 5,
   // Board VM V2 train B: shard directories that started sharded and had no plan.
   "code/fixtures/board-vm/devices/CHANGELOG.md": 5,
   "code/fixtures/board-vm/esp32-bench/CHANGELOG.md": 4,

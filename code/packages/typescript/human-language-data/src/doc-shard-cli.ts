@@ -490,6 +490,18 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // Board VM V2 train C: the line backend's shards.
+  {
+    path: "code/packages/rust/board-vm-line-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  // Board VM V2 train C: the line backend's shards.
+  {
+    path: "code/packages/board-vm-line-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   // Board VM V2 train B: shard directories that started sharded and had no plan.
   {
     path: "code/fixtures/board-vm/devices/CHANGELOG.md",
