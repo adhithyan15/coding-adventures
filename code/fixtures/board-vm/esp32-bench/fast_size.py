@@ -22,13 +22,15 @@ fails too. And the stack interpreter must not have become slower behind the
 new code, by something it runs often moving to flash. That is checked as a
 property of the relocations of its RAM sections, the list of what they reach::
 
-    board_vm_run    the same targets in both builds, no more and no fewer
-    board_vm_call   no function of the runtime's that it did not reach before
+    board_vm_run    the same targets, each as many times, in both builds
+    board_vm_call   no target it did not reach before, the named ones apart
 
-(``call`` may reach a HAL method the compiler stops inlining: that is the
-port's code, and here the probe's.) A port that runs nothing from RAM has no
+(Named today: the probe HAL's ``gpio_open``, which the compiler stops inlining
+once the fast bridge calls it too. It runs when a pin is opened.) A port that runs nothing from RAM has no
 loop section, and fails if a build of it has a ``board_vm_*`` section after
-all, so a port cannot start placing loops in RAM unnoticed. Code placed in
+all, so a port cannot start placing loops in RAM unnoticed. Only sections of
+that name are seen: a port that placed code in RAM under another (a
+``.ramfunc`` of its own linker script) would not be. Code placed in
 ``.data`` counts as data RAM here; the copy of it in flash is not counted.
 
 The script **fails closed**: a port it cannot build,
@@ -52,6 +54,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -134,8 +137,8 @@ class Sections:
     symbols: dict[str, int]
     # The runtime's own named sections (``…board_vm_run`` and the like).
     named: dict[str, int] = field(default_factory=dict)
-    # What each of those sections' relocations reach.
-    targets: dict[str, frozenset[str]] = field(default_factory=dict)
+    # What each of those sections' relocations reach, and how many times.
+    targets: dict[str, Counter[str]] = field(default_factory=dict)
 
 
 def read_sections(size_output: str, symbol_names: tuple[str, ...]) -> Sections:
@@ -250,36 +253,68 @@ def normalised(target: str) -> str:
     return re.sub(r"\.Lanon\.[0-9a-f]+\.\d+", ".Lanon", target)
 
 
-def relocation_targets(output: str) -> dict[str, frozenset[str]]:
+def relocation_targets(output: str) -> dict[str, Counter[str]]:
     """``llvm-objdump -r``: what each ``board_vm_*`` section reaches outside
-    itself. A section's literal pool (Xtensa) counts as the section."""
-    found: dict[str, set[str]] = {}
-    section = None
+    itself, and from how many places.
+
+    On Thumb a call site is its own relocation. On Xtensa an address is held
+    once in the section's literal pool and each use of it is a relocation
+    against the pool, so a second call to a function already called adds no
+    pool entry: the uses are what is counted.
+    """
+    pools: dict[str, dict[int, str]] = {}
+    uses: dict[str, list[str]] = {}
+    section = literal = None
     for line in output.splitlines():
         header = re.match(r"^RELOCATION RECORDS FOR \[(.+)\]:$", line)
         if header:
             named = re.match(r"^(.*\.board_vm_[a-z_]+?)(\.literal)?$", header[1])
             # Unwind and debug tables name a section; they do not run it.
-            section = named[1] if named and named[1].startswith((".data.", ".iram")) else None
+            runs = named and named[1].startswith((".data.", ".iram"))
+            section = named[1] if runs else None
+            literal = runs and named[2]
             continue
         fields = line.split(None, 2)
         if section is None or len(fields) != 3 or fields[0] == "OFFSET":
             continue
-        target = normalised(fields[2].strip())
-        if not target.startswith(section):
-            found.setdefault(section, set()).add(target)
-    return {name: frozenset(targets) for name, targets in found.items()}
+        value = fields[2].strip()
+        if literal:
+            pools.setdefault(section, {})[int(fields[0], 16)] = value
+        else:
+            uses.setdefault(section, []).append(value)
+
+    found: dict[str, Counter[str]] = {}
+    for name in pools.keys() | uses.keys():
+        pool = pools.get(name, {})
+        counted: Counter[str] = Counter()
+        used: set[int] = set()
+        for value in uses.get(name, []):
+            entry = re.match(rf"^{re.escape(name)}\.literal(?:\+0x([0-9a-f]+))?$", value)
+            if entry:
+                offset = int(entry[1] or "0", 16)
+                # A pool entry with no relocation is a number, not an address:
+                # it reaches nothing.
+                if offset not in pool:
+                    continue
+                used.add(offset)
+                value = pool[offset]
+            counted[normalised(value)] += 1
+        # An entry no instruction names still reaches its target.
+        counted.update(normalised(value) for offset, value in pool.items() if offset not in used)
+        for target in [target for target in counted if target.startswith(name)]:
+            del counted[target]
+        if counted:
+            found[name] = counted
+    return found
 
 
-def runtimes_own(target: str) -> bool:
-    """A function the runtime crate defines, a trait implementation apart (the
-    HAL's methods carry the runtime's trait in their names)."""
-    symbol = re.sub(r"^\.text(\.unlikely)?\.", "", target)
-    return (
-        symbol.startswith("_R")
-        and "16board_vm_runtime" in symbol
-        and not re.match(r"_RI?NvX", symbol)
-    )
+# What ``call`` may reach in a fast build that it did not in a stack build:
+# the end of the target's name, each with why.
+CALL_MAY_GAIN = (
+    # The probe HAL's method, outlined once the fast bridge is its second
+    # caller. It runs when a pin is opened, not per read or write.
+    "8BenchHalNtC_16board_vm_runtime8BoardHal9gpio_open",
+)
 
 
 def hot_code(port: Port, base: Sections, fast: Sections) -> list[str]:
@@ -294,16 +329,23 @@ def hot_code(port: Port, base: Sections, fast: Sections) -> list[str]:
     prefix = port.loop_section.removesuffix("board_vm_fast_run")
     for short in ("board_vm_run", "board_vm_call"):
         section = prefix + short
-        reached = [build.targets.get(section, frozenset()) for build in (base, fast)]
+        reached = [build.targets.get(section, Counter()) for build in (base, fast)]
         if not all(build.named.get(section) for build in (base, fast)) or not all(reached):
             failures.append(f"{port.name}: no {section}, or nothing it reaches, in a build")
             continue
         before, after = reached
         if short == "board_vm_run":
-            changed = [f"lost {name}" for name in sorted(before - after)]
-            changed += [f"gained {name}" for name in sorted(after - before)]
+            changed = [
+                f"reaches {name} {after[name]} times, not {before[name]},"
+                for name in sorted(before.keys() | after.keys())
+                if before[name] != after[name]
+            ]
         else:
-            changed = [f"gained {name}" for name in sorted(after - before) if runtimes_own(name)]
+            changed = [
+                f"gained {name}"
+                for name in sorted(after.keys() - before.keys())
+                if not name.endswith(CALL_MAY_GAIN)
+            ]
         failures += [f"{port.name}: {section} {change} in the fast build" for change in changed]
     return failures
 

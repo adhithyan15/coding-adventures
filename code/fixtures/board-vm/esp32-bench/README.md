@@ -398,8 +398,9 @@ skips a board it cannot measure. `check.sh` runs it. The figures are recorded
 in BVM27 1.4.
 
 The gate also fails on a negative figure, on the fast loop outside its RAM
-section, on the stack interpreter's RAM loop reaching anything different in the
-fast build (or `call` newly reaching a runtime function), and on a port that
-names no loop section placing one in RAM. `python3 stack_depth.py <library.a> <root>` estimates the deepest stack
+section, on the stack interpreter's RAM loop reaching anything different, or
+anything a different number of times, in the fast build (or `call` newly
+reaching anything but a named method), and on a port that names no loop section
+having a `board_vm_*` section after all. `python3 stack_depth.py <library.a> <root>` estimates the deepest stack
 below a function in one of the Thumb libraries it leaves in
 `firmware/target/fast-size/`; it is an estimate, not a board measurement.

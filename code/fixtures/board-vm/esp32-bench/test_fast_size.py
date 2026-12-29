@@ -5,6 +5,7 @@ import contextlib
 import io
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 from fast_size import (
@@ -46,14 +47,25 @@ def hot(port, run=("bvm_hook_now_ms",), call=("bvm_hook_gpio_open",)):
     reached = {prefix + "board_vm_run": run, prefix + "board_vm_call": call}
     return {
         "named": {name: 100 for name in reached},
-        "targets": {name: frozenset(to) for name, to in reached.items()},
+        "targets": {name: Counter(to) for name, to in reached.items()},
     }
 
 
 PICO = next(port for port in PORTS if port.name == "pico")
-# The runtime's own helper, and a HAL method, as their symbols read.
+# Targets as their symbols read after normalising: a runtime helper, the one
+# HAL method ``call`` may newly reach, and each kind of thing it may not.
 HELPER = ".text._RNvMsa_C_16board_vm_runtimeINtB_7RuntimeE13pop_gpio_mode"
 HAL = ".text._RNvXC_fwNtB_8BenchHalNtC_16board_vm_runtime8BoardHal9gpio_open"
+ESCAPES = {
+    "a HAL method on the per-write path": HAL.replace("9gpio_open", "10gpio_write"),
+    "a HAL method on the per-read path": HAL.replace("9gpio_open", "9gpio_read"),
+    "another HAL's gpio_open": HAL.replace("8BenchHal", "8OtherHal"),
+    "another crate's function": ".text._RNvNtC_11board_vm_ir9signature14call_signature",
+    "the C library": "memcpy",
+    "a core panic": ".text.unlikely._RNvNtC_4core9panicking18panic_bounds_check",
+    "the runtime's own trait implementation":
+        ".text._RNvXs_C_16board_vm_runtimeNtB_4SlotNtC_4core5Clone5clone",
+}
 
 
 FAST_SYMBOLS = {
@@ -152,10 +164,20 @@ class HotCode(unittest.TestCase):
         self.assertEqual(len(self.judged(run=("bvm_hook_now_ms", HAL))), 1)
         self.assertEqual(len(self.judged(run=("another",))), 2)
 
+    def test_the_loop_may_not_reach_the_same_target_more_often(self):
+        (failure,) = self.judged(run=("bvm_hook_now_ms", "bvm_hook_now_ms"))
+        self.assertIn("2 times, not 1", failure)
+
     def test_call_may_not_reach_a_runtime_helper_it_did_not(self):
         self.assertEqual(len(self.judged(call=("bvm_hook_gpio_open", HELPER))), 1)
 
-    def test_call_may_reach_a_hal_method_that_is_no_longer_inlined(self):
+    def test_call_gains_nothing_that_is_not_named(self):
+        for why, target in ESCAPES.items():
+            with self.subTest(why):
+                (failure,) = self.judged(call=("bvm_hook_gpio_open", target))
+                self.assertIn(target, failure)
+
+    def test_call_may_reach_the_named_method(self):
         self.assertEqual(self.judged(call=(HAL,)), [])
 
     def test_a_section_that_is_gone_or_reaches_nothing_fails(self):
@@ -171,6 +193,28 @@ class HotCode(unittest.TestCase):
             placed = built(0, named={name: 4})
             self.assertEqual(len(hot_code(uno, built(0), placed)), 1)
             self.assertEqual(len(hot_code(uno, placed, built(0))), 1)
+
+    def test_each_use_of_a_literal_counts(self):
+        def listing(*uses):
+            lines = [
+                "RELOCATION RECORDS FOR [.iram1.board_vm_run.literal]:",
+                "00000000 R_XTENSA_32      push",
+                "00000004 R_XTENSA_32      pop",
+                "RELOCATION RECORDS FOR [.iram1.board_vm_run]:",
+            ]
+            lines += [f"0000001{n} R_XTENSA_SLOT0_OP .iram1.board_vm_run{use}"
+                      for n, use in enumerate(uses)]
+            return "\n".join(lines)
+
+        def reached(*uses):
+            return relocation_targets(listing(*uses))[".iram1.board_vm_run"]
+
+        once = reached(".literal", ".literal+0x4", "+0x40")
+        self.assertEqual(once, Counter(("push", "pop")))
+        # A second call to a function already called adds no pool entry.
+        self.assertEqual(reached(".literal", ".literal", ".literal+0x4")["push"], 2)
+        # A literal with no relocation is a number and reaches nothing.
+        self.assertEqual(reached(".literal", ".literal+0x4", ".literal+0x8"), once)
 
     def test_targets_are_read_without_what_differs_between_builds(self):
         listing = "\n".join(
@@ -189,8 +233,8 @@ class HotCode(unittest.TestCase):
         self.assertEqual(
             relocation_targets(listing),
             {
-                ".iram1.board_vm_run": frozenset(
-                    {".text._RNvNtC_1a1f", ".rodata..Lanon", "<a::B as c::D>::e"}
+                ".iram1.board_vm_run": Counter(
+                    (".text._RNvNtC_1a1f", ".rodata..Lanon", "<a::B as c::D>::e")
                 )
             },
         )
