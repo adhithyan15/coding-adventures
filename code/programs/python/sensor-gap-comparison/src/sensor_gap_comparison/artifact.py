@@ -394,8 +394,9 @@ def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
 
 def replay_artifact(data: bytes, *, expected_sha256: str) -> ArtifactReplayResult:
     """Replay one owned example from an independently authenticated envelope."""
-    validated = read_validated_artifact(data, expected_sha256=expected_sha256)
-    document = read_artifact(data, expected_sha256=expected_sha256)
+    document, validated = _read_artifact_with_validated_envelope(
+        data, expected_sha256=expected_sha256
+    )
     from neural_framework import DenseNetwork
     from sensor_gap_baseline import FeatureScaler, project_gap, transform
     from sensor_gap_task import MaskedExample, ModelFeatures, SensorRow, SplitAssignment
@@ -482,6 +483,16 @@ def read_validated_artifact(
     data: bytes, *, expected_sha256: str
 ) -> ValidatedArtifactEnvelope:
     """Read one fully validated artifact after checking its outer identity."""
+    _, validated = _read_artifact_with_validated_envelope(
+        data, expected_sha256=expected_sha256
+    )
+    return validated
+
+
+def _read_artifact_with_validated_envelope(
+    data: bytes, *, expected_sha256: str
+) -> tuple[dict[str, Any], ValidatedArtifactEnvelope]:
+    """Share one authenticated outer parse with the validated envelope."""
     document = read_artifact(data, expected_sha256=expected_sha256)
     _validate_envelope_document(document)
     slots = document["checkpoints"]
@@ -490,9 +501,10 @@ def read_validated_artifact(
         slots,
         expected_sha256s=expected_checkpoint_digests,  # type: ignore[arg-type]
     )
-    return ValidatedArtifactEnvelope(
+    validated = ValidatedArtifactEnvelope(
         data, hashlib.sha256(data).hexdigest(), checkpoints
     )
+    return document, validated
 
 
 def validate_checkpoint_triplet(
