@@ -49,6 +49,16 @@
 //! forced stop (`TSTOP`, which sets the counter to 0xFFFF, §23.2.1 p.516,
 //! and clears `TSTART` and `TCSTF` but no status flag, §23.2.4 pp.517-518) is used only when the status does not
 //! follow, as with a count source that is not running.
+//!
+//! ## Waits are sized for undivided LOCO
+//!
+//! [`AgtRegisters::wait_source_cycle`] outlasts 36 us, a cycle of the slowest
+//! LOCO (and more than the sub-clock's 30.5 us). `CKS` divides either by up
+//! to 128 (§23.2.6 p.520), and two waits are for the source AGT0 was *found*
+//! on: after leaving low-power mode, and after a forced stop. So [`take`]
+//! refuses, without writing anything, an AGT0 with `CKS` set that is running
+//! or in low-power mode, rather than wait too little. A stopped one is fine:
+//! `CKS` is cleared before the next wait.
 
 use crate::boot_clock::POLL_LIMIT;
 
@@ -59,6 +69,8 @@ pub const AGTCR_TSTOP: u8 = 1 << 2;
 pub const AGTMR1_TIMER_LOCO: u8 = 0b100 << 4;
 /// `AGTMR2`: low-power mode. `CKS` is bits 2 to 0.
 pub const AGTMR2_LPM: u8 = 1 << 7;
+/// `AGTMR2`: the count source's divider; 0 is undivided.
+pub const AGTMR2_CKS: u8 = 0b111;
 /// AGT0's module stop bit in `MSTPCRD`.
 pub const MSTPD_AGT0: u32 = 1 << 3;
 
@@ -84,8 +96,8 @@ pub trait AgtRegisters {
     fn set_compare_b(&mut self, value: u16);
     fn counter(&mut self) -> u16;
     fn set_counter(&mut self, value: u16);
-    /// Wait at least one cycle of the count source: 36 us for the slowest
-    /// LOCO (27.85 kHz, Table 48.22 p.1340).
+    /// Wait at least 36 us: a cycle of the slowest undivided LOCO (27.85 kHz,
+    /// Table 48.22 p.1340). Not enough for a divided count source.
     fn wait_source_cycle(&mut self);
 }
 
@@ -150,8 +162,9 @@ fn set_source(agt: &mut impl AgtRegisters, mode1: u8) {
     agt.wait_source_cycle();
 }
 
-/// Start AGT0 counting LOCO down from 0xFFFF.
-pub fn take(agt: &mut impl AgtRegisters) -> Taken {
+/// Start AGT0 counting LOCO down from 0xFFFF. `None`, with AGT0 untouched,
+/// if it is in use on a divided count source.
+pub fn take(agt: &mut impl AgtRegisters) -> Option<Taken> {
     let module_stop = agt.module_stop();
     open(agt);
 
@@ -160,13 +173,22 @@ pub fn take(agt: &mut impl AgtRegisters) -> Taken {
     // one read and write cannot wait for the status. Only that bit is
     // changed, and the manual asks for two count-source cycles afterwards.
     let mode2 = agt.mode2();
+    let divided = mode2 & AGTMR2_CKS != 0;
     if mode2 & AGTMR2_LPM != 0 {
+        if divided {
+            agt.set_module_stop(module_stop);
+            return None;
+        }
         agt.set_mode2(mode2 & !AGTMR2_LPM);
         agt.wait_source_cycle();
         agt.wait_source_cycle();
     }
 
     let running = agt.control() & (AGTCR_TSTART | AGTCR_TCSTF) != 0;
+    if running && divided {
+        agt.set_module_stop(module_stop);
+        return None;
+    }
     stop(agt);
     let counter = (!running).then(|| {
         // The first read after leaving low-power mode is not valid.
@@ -199,7 +221,7 @@ pub fn take(agt: &mut impl AgtRegisters) -> Taken {
     // If it never counts, `read_counter` sees that and says so.
     status_reaches(agt, true);
     close(agt);
-    taken
+    Some(taken)
 }
 
 /// The counter of a taken AGT0; 0xFFFF, as at the start, if it is not

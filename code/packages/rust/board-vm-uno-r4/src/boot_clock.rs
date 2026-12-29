@@ -20,6 +20,12 @@
 //! | `SCKDIVCR.FCK`     | 1       | the flash interface at half            |
 //! | `HOCOCR2.HCFRQ1`   | 4       | HOCO is running at 48 MHz              |
 //! | `OFS1.HOCOFRQ1`    | 4       | and reset asked for 48 MHz             |
+//! | `HOCOUTCR`         | 00h     | HOCO is not user-trimmed               |
+//!
+//! `HOCOUTCR`, the HOCO user trim (§8.2.23 p.152), must be 00h, its center.
+//! The manual prohibits anything else while HOCO clocks USB, as it does here,
+//! and a trim moves the frequency by steps too small for the measurement to
+//! see.
 //!
 //! `HOCOCR2` is what sets the HOCO's frequency. Reset loads it from `OFS1`,
 //! and software can change it while HOCO is stopped (RA4M1 hardware manual,
@@ -127,6 +133,7 @@ pub struct ClockRegisters {
     pub sckdivcr: u32,
     pub ofs1: u32,
     pub hococr2: u8,
+    pub hocoutcr: u8,
 }
 
 impl ClockRegisters {
@@ -136,6 +143,7 @@ impl ClockRegisters {
         sckdivcr: (1 << 28) | (1 << 8),
         ofs1: 4 << 12,
         hococr2: 4 << 3,
+        hocoutcr: 0,
     };
 }
 
@@ -146,8 +154,9 @@ pub trait BootClockProbe {
     fn oscillator_running(&mut self) -> bool;
     /// Start the reference oscillator.
     fn start_oscillator(&mut self);
-    /// Start the timer that counts it. Called once, with it running.
-    fn start_timer(&mut self);
+    /// Start the timer that counts it. Called once, with it running. `false`
+    /// if the timer cannot be had: see [`crate::boot_timer::take`].
+    fn start_timer(&mut self) -> bool;
     /// The CPU's cycle counter.
     fn cpu_cycles(&mut self) -> u32;
     /// Reference ticks counted so far, counting up and wrapping.
@@ -280,6 +289,12 @@ pub enum BootClockFault {
         hococr2: u8,
         ofs1: u8,
     },
+    /// `HOCOUTCR`, the HOCO user trim, is not 00h.
+    HocoTrim {
+        read: u8,
+    },
+    /// The timer is in use on a count source too slow for the check's waits.
+    TimerBusy,
     /// The reference timer did not tick, so nothing was measured.
     ReferenceStopped,
     /// The cycle counter did not move across the window.
@@ -297,6 +312,9 @@ impl BootClockFault {
             Self::HocoDisagreement { hococr2, ofs1 } => {
                 HOCO_PAIRS[(hococr2 & 0b111) as usize][(ofs1 & 0b111) as usize]
             }
+            // 255 values: the probe image reports which.
+            Self::HocoTrim { .. } => "boot clock: HOCOUTCR trim is set, expected 00h",
+            Self::TimerBusy => "boot clock: AGT0 is in use on a divided count source",
             Self::ReferenceStopped => "boot clock: reference oscillator is stopped",
             Self::CounterStopped => "boot clock: cycle counter is stopped",
             Self::Frequency { .. } => "boot clock: CPU frequency is out of tolerance",
@@ -320,6 +338,10 @@ pub fn check_registers(registers: ClockRegisters) -> Result<(), BootClockFault> 
             }
             return Err(BootClockFault::Selection { field, read });
         }
+    }
+    if registers.hocoutcr != ClockRegisters::EXPECTED.hocoutcr {
+        let read = registers.hocoutcr;
+        return Err(BootClockFault::HocoTrim { read });
     }
     Ok(())
 }
@@ -374,7 +396,9 @@ fn ensure_oscillator(probe: &mut impl BootClockProbe) {
 pub fn check(probe: &mut impl BootClockProbe) -> Result<u32, BootClockFault> {
     check_registers(probe.registers())?;
     ensure_oscillator(probe);
-    probe.start_timer();
+    if !probe.start_timer() {
+        return Err(BootClockFault::TimerBusy);
+    }
     let measured_hz = measure_hz(probe)?;
     if (MIN_HZ..=MAX_HZ).contains(&measured_hz) {
         Ok(measured_hz)
@@ -407,6 +431,7 @@ mod tests {
         starts: bool,
         started_at: Option<u64>,
         timer_at: Option<u64>,
+        timer_busy: bool,
     }
 
     const POLL: u64 = 20;
@@ -424,6 +449,7 @@ mod tests {
             starts: true,
             started_at: None,
             timer_at: None,
+            timer_busy: false,
         }
     }
 
@@ -438,8 +464,9 @@ mod tests {
             self.started_at = Some(self.elapsed);
             self.running = self.starts;
         }
-        fn start_timer(&mut self) {
+        fn start_timer(&mut self) -> bool {
             self.timer_at = Some(self.elapsed);
+            !self.timer_busy
         }
         fn cpu_cycles(&mut self) -> u32 {
             self.elapsed += POLL;
@@ -662,6 +689,7 @@ mod tests {
             sckdivcr: good.sckdivcr | 0x000F_0000,
             ofs1: good.ofs1 | 0xFFFF_8FFF,
             hococr2: good.hococr2 | 0xC7,
+            hocoutcr: 0,
         };
         assert_eq!(check_registers(noisy), Ok(()));
     }
@@ -724,5 +752,29 @@ mod tests {
                 ofs1: 4
             })
         );
+    }
+
+    /// Every trim but the center is refused before anything is measured.
+    #[test]
+    fn any_hoco_user_trim_is_refused() {
+        for read in 1..=u8::MAX {
+            let mut probe = fake(48_000_000, 32_768);
+            probe.registers.hocoutcr = read;
+            let fault = BootClockFault::HocoTrim { read };
+            assert_eq!(check(&mut probe), Err(fault));
+            assert_eq!(probe.elapsed, 0);
+            assert_eq!(
+                fault.reason(),
+                "boot clock: HOCOUTCR trim is set, expected 00h"
+            );
+        }
+    }
+
+    #[test]
+    fn a_timer_that_cannot_be_had_is_a_fault() {
+        let mut probe = fake(48_000_000, 32_768);
+        probe.timer_busy = true;
+        assert_eq!(check(&mut probe), Err(BootClockFault::TimerBusy));
+        assert!(BootClockFault::TimerBusy.reason().contains("AGT0"));
     }
 }

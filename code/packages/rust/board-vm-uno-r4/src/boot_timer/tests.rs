@@ -243,7 +243,7 @@ impl Fake {
 fn round_trip(agt: &mut Fake) {
     let found = agt.configuration();
     let module_stop = agt.module_stop;
-    let taken = take(agt);
+    let taken = take(agt).expect("taken");
     agt.assert_counting_loco();
     assert_ne!(agt.module_stop & MSTPD_AGT0, 0, "left open while counting");
     agt.counter = 0xFF00;
@@ -280,6 +280,7 @@ fn a_running_timer_is_left_stopped_and_its_counter_not_guessed() {
             started: true,
             counting,
             lag: LAG,
+            mode2: 0,
             ..idle()
         };
         round_trip(&mut agt);
@@ -290,6 +291,7 @@ fn a_running_timer_is_left_stopped_and_its_counter_not_guessed() {
     let mut agt = Fake {
         counting: true,
         lag: LAG,
+        mode2: 0,
         ..idle()
     };
     round_trip(&mut agt);
@@ -298,7 +300,7 @@ fn a_running_timer_is_left_stopped_and_its_counter_not_guessed() {
 #[test]
 fn low_power_mode_is_left_before_anything_else_and_restored_last() {
     let mut agt = Fake {
-        mode2: AGTMR2_LPM | 0x03,
+        mode2: AGTMR2_LPM,
         ..idle()
     };
     round_trip(&mut agt);
@@ -311,11 +313,40 @@ fn with_the_count_source_stopped_the_waits_end_and_nothing_reads_the_counter() {
         source_runs: false,
         ..idle()
     };
-    let taken = take(&mut agt);
+    let taken = take(&mut agt).expect("taken");
     assert!(!agt.counting);
     // Only TCSTF may be read here: the fake refuses the counter.
     assert_eq!(read_counter(&mut agt), 0xFFFF);
     give_back(&mut agt, taken);
     assert!(!agt.started);
     assert_eq!(agt.counter, 1234);
+}
+
+/// The waits are sized for an undivided source, so a divided one in use is
+/// refused and left exactly as it was. (A stopped one is borrowed: that is
+/// the `idle` fake, with `CKS` = 011b.)
+#[test]
+fn a_divided_source_in_use_is_refused_and_untouched() {
+    for (mode2, started, counting) in [
+        (0x01, true, true),
+        (0x07, true, false),
+        (0x04, false, true),
+        (AGTMR2_LPM | 0x01, false, false),
+        (AGTMR2_LPM | 0x07, true, true),
+    ] {
+        let found = Fake {
+            mode2,
+            started,
+            counting,
+            ..idle()
+        };
+        let mut agt = Fake { lag: LAG, ..found };
+        let before = (agt.configuration(), agt.counter, agt.flags, agt.module_stop);
+        assert_eq!(take(&mut agt), None, "{mode2:#x} {started} {counting}");
+        assert_eq!(agt.started, started);
+        assert_eq!(
+            (agt.configuration(), agt.counter, agt.flags, agt.module_stop),
+            before
+        );
+    }
 }
