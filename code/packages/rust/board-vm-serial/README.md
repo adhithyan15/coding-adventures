@@ -25,6 +25,16 @@ Hosts that need CDC-style connection signaling can opt into
 `clear_on_open(true)` plus a short `settle_on_open(...)` delay to drop stale
 bytes before a fresh protocol session.
 
+## Getting in step (`sync`)
+
+`sync::open_in_step` is the start-up every Rust front end uses (`board-vm`,
+`board-vm-session` and the Ruby and Python extensions, BVM04h 2.2): `00`, a
+HELLO with a fresh nonce, discard until it is answered, and close only once
+the line is quiet. `line::SerialLine` adapts an opened port to it, with the
+clock and nonce source beside it. `console` drops a board's text chunks.
+`BoardSerialTransport` by itself does none of this: a host that uses it
+directly should call `open_in_step` on the port instead.
+
 ## What the timeout bounds
 
 `SerialConfig::timeout` (or a later `set_timeout` on the port) limits the
@@ -48,8 +58,22 @@ call only: a board that keeps sending keeps them going.
 
 A `write_all` that times out may have sent the front of a frame, leaving it
 truncated on the wire. A timed-out `flush` may leave the whole frame queued, to
-arrive later. Do not blindly retry: resynchronise first (for a Board VM
-session, send `HELLO` with a fresh nonce).
+arrive later. Do not blindly retry: resynchronise first. For a Board VM
+board, clear the output buffer (`clear(ClearBuffer::Output)`), write a lone
+`00` to end any half frame in the board's decoder, then send `HELLO` with a
+fresh nonce and discard everything until it is answered.
+(`board-vm-session` does this each time it opens a port.)
+
+This does not cancel what the board already received. It still carries out
+those requests, and a program running in the background keeps running until
+`STOP` or `RESET_VM`; `HELLO` stops nothing.
+
+## `set_break` and clones
+
+`set_break` waits for the output queue to empty and then starts the break.
+Do not write through another handle (`try_clone`) while it runs: the two
+steps are not locked together, and bytes written in between make Linux wait,
+with no limit, for them to leave.
 
 ## Dropping and cloning
 
@@ -84,3 +108,17 @@ been verified on Linux hardware.
   longer of the two.
 - A stream you pass to `BoardSerialTransport::from_stream` keeps whatever
   behaviour it already had; only ports opened with `open` are covered.
+
+## Tests
+
+```sh
+cargo test -p board-vm-serial
+```
+
+No board is needed. `tests/sync.rs` and `tests/console.rs` run start-up
+synchronisation and the console filter against scripted lines
+(`tests/common/fake_line.rs`, which `board-vm-session` shares); `tests/line.rs`
+and `tests/pty.rs` run `SerialLine` and the bounded port against
+pseudo-terminals (Unix only). Tests that start threads live under `tests/`, not
+`src/`, because the capability analyzer counts everything under `src/` towards
+the crate's manifest.

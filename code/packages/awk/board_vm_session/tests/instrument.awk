@@ -5,7 +5,12 @@
 # reached. It relies on the library's style: one statement per line and braces
 # round every body. It measures lines, not branches.
 #
-#   awk -f instrument.awk src/bvm.awk > copy.awk ; awk -v covfile=F -f copy.awk ...
+#   awk -f instrument.awk src/bvm.awk > copy.awk ; BVM_COVFILE=F awk -f copy.awk ...
+#
+# The file name travels in the environment, not in a `-v` option. An option
+# has to be repeated at every call site, and a call that forgets it dies in
+# the END block with "null file name" and status 2, after the program under
+# test already succeeded. An exported variable reaches every child.
 
 function code_of(line) {
     gsub(/\\\\/, "", line)
@@ -36,5 +41,7 @@ function code_of(line) {
 
 END {
     print "BEGIN { BVM__COV_LINES = \"" lines "\" }"
-    print "END { for (n in BVM__COV) print n >> covfile; print BVM__COV_LINES >> (covfile \".all\") }"
+    print "END { BVM__COVFILE = ENVIRON[\"BVM_COVFILE\"]"
+    print "      for (n in BVM__COV) print n >> BVM__COVFILE"
+    print "      print BVM__COV_LINES >> (BVM__COVFILE \".all\") }"
 }

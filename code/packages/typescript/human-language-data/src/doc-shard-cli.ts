@@ -537,12 +537,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
-    path: "code/packages/rust/board-vm-client/CHANGELOG.md",
+    path: "code/packages/rust/board-vm-uno-r4-uart/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
   {
-    path: "code/packages/rust/board-vm-uno-r4-uart/CHANGELOG.md",
+    path: "code/packages/rust/board-vm-language-core/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },

@@ -72,6 +72,10 @@ things. Without the option the port is opened as `board-vm` opens it (the
 board's open plan and settle time) and no chunk is treated as console text.
 TCP gets neither: a new connection carries nothing from an old one.
 
+Every Rust front end does this: the session, and the `board-vm` command line's
+`smoke`, `repl` and bootloader-reboot commands (`board-vm-serial`'s `sync`
+module is the one implementation).
+
 **Start-up.** Before the HELLO of section 3, in rounds:
 
 1. Write `00`, then a HELLO whose `host_nonce` is new (request ids
@@ -141,7 +145,7 @@ quiet close.
    v                                   |
  board_vm_session::link::WireLink     request-id check, drop on failure
    v
- sync + console filter + deadline + quiet close     (2.1, 2.2)
+ sync + console filter + deadline + quiet close     (2.1, 2.2; board-vm-serial)
    v
  serial port (opened by board-vm-serial, whose I/O is bounded)
 ```

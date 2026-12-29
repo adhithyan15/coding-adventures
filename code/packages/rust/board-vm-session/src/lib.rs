@@ -23,15 +23,17 @@
 #![forbid(unsafe_code)]
 
 pub mod assembly;
-pub mod console;
 pub mod line;
 pub mod link;
 pub mod request;
 pub mod response;
 pub mod session;
 pub mod start;
-pub mod sync;
 pub mod transport;
+
+/// The console filter and line synchronisation live in `board-vm-serial`, so
+/// that `board-vm-cli` uses the same ones; they keep their names here.
+pub use board_vm_serial::{console, sync};
 
 /// Longest request line, not counting the newline.
 pub const MAX_LINE_BYTES: usize = 8192;

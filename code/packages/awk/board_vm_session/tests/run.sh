@@ -23,9 +23,9 @@
 #   close's cleanup runs after a failed cd .. lost-dir: the victim is killed
 #   workload count off by one .............. workloads: modules differ
 #   iterate writes trace_ok=false .......... iterate: rows
-# and in board-vm-session (cargo test):
-#   `foreground` ignored ................... tests/foreground.rs
-#   console chunks matched by prefix only .. tests/console.rs
+# and with cargo test:
+#   `foreground` ignored ................... board-vm-session tests/foreground.rs
+#   console chunks matched by prefix only .. board-vm-serial tests/console.rs
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 package=$(dirname "$here")
@@ -88,8 +88,21 @@ leftovers() {
     return 1
 }
 
+# The instrumented copy reads this; every awk below inherits it.
+BVM_COVFILE=$work/hit
+export BVM_COVFILE
+"$AWK" -f "$here/instrument.awk" "$library" >"$work/bvm_cov.awk" || exit 1
+
+# Instrumentation must not change what a program exits with, and must not
+# depend on anything a call site has to remember. (It once needed
+# `-v covfile=`; a case that left it out failed with status 2.)
+ran=$((ran + 1))
+echo "case instrumented-status"
+printf 'BEGIN { bvm_program_new(); exit 0 }\n' >"$work/plain.awk"
+"$AWK" -f "$work/bvm_cov.awk" -f "$work/plain.awk" 2>"$work/plain.err" ||
+    { fail "the instrumented library changed a successful exit"; cat "$work/plain.err"; }
+
 if [ "${2:-}" = --coverage ]; then
-    "$AWK" -f "$here/instrument.awk" "$library" >"$work/bvm_cov.awk" || exit 1
     library=$work/bvm_cov.awk
 fi
 
@@ -99,7 +112,7 @@ for case in "$here"/cases/*.awk; do
     echo "case $name"
     mkdir "$work/$name"
     (cd "$work/$name" && limit 120 "$AWK" -v tmp="$work/tmp" -v work="$work/$name" \
-        -v fake="$here/fake_session.sh" -v session="$session" -v covfile="$work/hit" \
+        -v fake="$here/fake_session.sh" -v session="$session" \
         -f "$library" -f "$here/assert.awk" -f "$case" </dev/null 2>"$work/$name.stderr") ||
         { fail "$name"; sed 's/^/  stderr: /' "$work/$name.stderr" | tail -20; }
     leftovers "$work/tmp" || fail "$name left something behind"
@@ -129,7 +142,7 @@ out=$("$AWK" -f "$library" -f "$work/reached.awk" 2>&1)
 ran=$((ran + 1))
 echo "case check"
 printf 'BEGIN { bvm_check(bvm_ping()); print "carried on" }\n' >"$work/check.awk"
-out=$("$AWK" -f "$library" -v covfile="$work/hit" -f "$work/check.awk" 2>&1)
+out=$("$AWK" -f "$library" -f "$work/check.awk" 2>&1)
 [ $? -eq 1 ] && [ "$out" = "bvm: closed: no usable session for ping" ] || fail "bvm_check: $out"
 
 # Hostile paths: every value that reaches a shell is one word, whatever is in
@@ -150,7 +163,7 @@ BEGIN {
     bvm_check(bvm_close())
 }
 AWK
-(cd "$work" && H=$hostile limit 60 "$AWK" -v covfile="$work/hit" -f "$library" -f "$work/hostile.awk") ||
+(cd "$work" && H=$hostile limit 60 "$AWK" -f "$library" -f "$work/hostile.awk") ||
     fail "a hostile path broke the session"
 [ -z "$(find "$work" . -name marker 2>/dev/null)" ] || fail "a shell ran something from a path"
 [ -z "$(ls -A "$hostile/tmp")" ] || fail "hostile run left files"
@@ -219,10 +232,14 @@ BEGIN {
 AWK
 printf '%s\n%s\n' 'ok session version=1 connection=f board=f runtime=f max_frame_payload=1' 'garbage' >"$work/lost.script"
 (cd "$work/caller" && limit 60 "$AWK" -v fake="$here/fake_session.sh" -v tmp="$work/tmp" \
-    -v script="$work/lost.script" -v covfile="$work/hit" -f "$library" -f "$work/lost.awk" >/dev/null 2>&1)
+    -v script="$work/lost.script" -v covfile="$work/hit" -f "$library" -f "$work/lost.awk" >"$work/lost.out" 2>&1)
+status=$?
 # Exit 0 only: anything else (open failed, the reply did not lose the
-# session, a timeout) means the cleanup under test never ran.
-[ $? -eq 0 ] || fail "lost-dir: the case did not reach close"
+# session, a timeout) means the cleanup under test never ran. The output is
+# mostly the shells' expected complaints about the missing directory; it is
+# shown on failure because it is where the reason will be.
+[ $status -eq 0 ] ||
+    { fail "lost-dir: the case did not reach close (status $status)"; sed 's/^/  output: /' "$work/lost.out" | tail -20; }
 kill -0 "$victim" 2>/dev/null || fail "close killed a process named in the caller's directory"
 kill "$victim" 2>/dev/null
 wait "$victim" 2>/dev/null
@@ -232,7 +249,7 @@ ran=$((ran + 1))
 echo "case iterate"
 iterate() {
     limit 120 "$AWK" -v bvm_command="$session" -v bvm_tmpdir="$work/tmp" -v bvm_endpoint=sim:// \
-        -v covfile="$work/hit" -v out="$work/iterate-live.csv" "$@" -f "$library" \
+        -v out="$work/iterate-live.csv" "$@" -f "$library" \
         -f "$package/experiments/workloads.awk" -f "$package/experiments/iterate.awk"
 }
 iterate >/dev/null || fail "iterate"
@@ -252,7 +269,7 @@ AWK=$AWK sh "$package/experiments/check_workloads.sh" "$session" "$work/check" >
 [ "$(grep -c ': same$' "$work/check.out")" -eq 10 ] || fail "workload count"
 # ... and the check can tell when they are not.
 "$AWK" -v bvm_command="$session" -v bvm_tmpdir="$work/tmp" -v dir="$work/check/modules" -v skew=1 \
-    -f "$library" -v covfile="$work/hit" -f "$package/experiments/workloads.awk" \
+    -f "$library" -f "$package/experiments/workloads.awk" \
     -f "$package/experiments/check_workloads.awk" >/dev/null 2>"$work/skew.err" &&
     fail "a different module passed the check"
 grep -q 'module differs' "$work/skew.err" || fail "the check failed for another reason"
@@ -261,7 +278,7 @@ grep -q 'module differs' "$work/skew.err" || fail "the check failed for another 
 ran=$((ran + 1))
 echo "case blink"
 out=$(limit 60 "$AWK" -v bvm_command="$session" -v bvm_tmpdir="$work/tmp" -v bvm_endpoint=sim:// \
-    -v covfile="$work/hit" -f "$library" -f "$package/examples/blink.awk")
+    -f "$library" -f "$package/examples/blink.awk")
 [ "$out" = "status=halted instructions=94" ] || fail "blink: $out"
 leftovers "$work/tmp" || fail "blink left something behind"
 

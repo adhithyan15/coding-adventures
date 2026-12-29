@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Reject `RUN_REPORT` return counts larger than the remaining minimum Value-tag

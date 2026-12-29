@@ -55,7 +55,17 @@
 //! `TimedOut` on a send is not "nothing was delivered". A `write_all` that ran
 //! out of time may have sent the front of a frame, and after a timed-out
 //! `flush` the whole frame may still be queued and arrive later. Callers must
-//! resynchronise before retrying.
+//! resynchronise before retrying:
+//!
+//! ```text
+//!  1. clear(ClearBuffer::Output)   drop what has not left the host
+//!  2. write a lone 00              ends the half frame in the board's decoder
+//!  3. HELLO with a fresh nonce     discard everything until it is answered
+//! ```
+//!
+//! None of this cancels what the board already received: it still carries
+//! out those requests, and a program running in the background keeps running
+//! (HELLO does not stop it; send STOP).
 //!
 //! # Linux caveat
 //!
@@ -385,14 +395,25 @@ fn open_inner(builder: SerialPortBuilder) -> serialport::Result<Box<dyn SerialPo
 /// so clones made with `try_clone` (a `dup`) share it.
 #[cfg(unix)]
 fn set_nonblocking(fd: std::os::unix::io::RawFd) -> io::Result<()> {
-    // SAFETY: `fcntl` with these commands reads and writes only the status
-    // flags of `fd`, which the caller's open port keeps alive. No pointers.
-    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    set_nonblocking_with(|command, argument| {
+        // SAFETY: the two commands used below read and write only the status
+        // flags of `fd`, which the caller's open port keeps alive. No
+        // pointers; `F_GETFL` ignores the argument.
+        unsafe { libc::fcntl(fd, command, argument) }
+    })
+}
+
+/// The steps of [`set_nonblocking`], over an `fcntl` that is passed in, so
+/// that each way it can fail is testable.
+#[cfg(unix)]
+fn set_nonblocking_with(
+    mut fcntl: impl FnMut(libc::c_int, libc::c_int) -> libc::c_int,
+) -> io::Result<()> {
+    let flags = fcntl(libc::F_GETFL, 0);
     if flags < 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: as above.
-    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+    if fcntl(libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
@@ -548,6 +569,14 @@ impl SerialPort for BoundedPort {
         Ok(Box::new(self.sibling(self.inner.try_clone()?)))
     }
 
+    /// Start a break once queued output has left, within the timeout.
+    ///
+    /// **Contract:** no other handle on this device (see `try_clone`) may
+    /// write while this call is in progress. The check that the queue is
+    /// empty and the start of the break are two separate steps, and nothing
+    /// locks the other handles out between them. Bytes written in that gap
+    /// make Linux wait, with no limit, for them to leave. One handle cannot
+    /// race itself; only clones used from other threads can.
     fn set_break(&self) -> serialport::Result<()> {
         Ok(self.break_within()?)
     }

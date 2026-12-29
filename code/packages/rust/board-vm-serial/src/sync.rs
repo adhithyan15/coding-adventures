@@ -57,7 +57,6 @@ use std::fmt;
 use std::io::{self, Read, Write};
 use std::time::Duration;
 
-use board_vm_cli::DEFAULT_HOST_NAME;
 use board_vm_protocol::{
     decode_frame, decode_hello_ack, decode_wire_frame, encode_frame, encode_hello,
     encode_wire_frame, Frame, Hello, MessageType, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
@@ -68,6 +67,9 @@ use board_vm_stream::StreamTransport;
 pub use crate::console::Micros;
 use crate::console::{ConsoleFilter, MAX_CHUNK_BYTES};
 
+/// The host name in every start-up HELLO. `board-vm-cli` re-exports it as
+/// its default, so it is written once.
+pub const HOST_NAME: &str = "board-vm-cli";
 /// A line with nothing on it for this long is quiet. The longest pause seen
 /// inside one burst from a board was 16 ms (the USB bridge's latency timer).
 pub const QUIET_MS: u64 = 50;
@@ -269,7 +271,7 @@ fn hello_bytes(nonce: u32, request_id: u16) -> Vec<u8> {
     let hello = Hello {
         min_version: 1,
         max_version: 1,
-        host_name: DEFAULT_HOST_NAME,
+        host_name: HOST_NAME,
         host_nonce: nonce,
     };
     // The buffers are sized for this fixed message, so encoding cannot fail;

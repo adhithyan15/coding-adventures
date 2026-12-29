@@ -6,15 +6,76 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "serial device paths such as /dev/tty*, /dev/cu*, and COM*",
-      "justification": "Host transport must read Board VM response bytes from a user-selected serial device."
+      "target": "/dev/tty*",
+      "justification": "Host transport must read Board VM response bytes from a user-selected serial device (Linux and macOS tty nodes)."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "/dev/cu*",
+      "justification": "Host transport must read Board VM response bytes from a user-selected serial device (macOS call-out nodes)."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "COM*",
+      "justification": "Host transport must read Board VM response bytes from a user-selected serial device (Windows serial ports)."
     },
     {
       "category": "fs",
       "action": "write",
-      "target": "serial device paths such as /dev/tty*, /dev/cu*, and COM*",
-      "justification": "Host transport must write Board VM request bytes to a user-selected serial device."
+      "target": "/dev/tty*",
+      "justification": "Host transport must write request bytes, break and control-line changes to a user-selected serial device (Linux and macOS tty nodes)."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "/dev/cu*",
+      "justification": "Host transport must write request bytes, break and control-line changes to a user-selected serial device (macOS call-out nodes)."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "COM*",
+      "justification": "Host transport must write request bytes, break and control-line changes to a user-selected serial device (Windows serial ports)."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "/sys/class/tty",
+      "justification": "available_ports() enumerates serial ports; on Linux the serialport dependency (built without libudev) lists this directory. macOS and Windows ask the operating system instead."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "/sys/class/tty/*",
+      "justification": "available_ports() reads the USB vendor, product and name attributes of each listed port on Linux."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "line.rs supplies the monotonic clock (std::time::Instant) and wall-clock-seeded HELLO nonces (std::time::SystemTime) that hosts pass to sync.rs; bounded.rs measures its I/O deadlines."
+    },
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "Pauses between write retries (bounded.rs), lets a board settle after open, and times the Arduino bootloader touch (lib.rs)."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "libc.fcntl",
+      "justification": "bounded.rs puts the serial descriptor back into non-blocking mode on Unix with fcntl(F_GETFL) and fcntl(F_SETFL, O_NONBLOCK), so no write can block past its deadline."
     }
   ],
-  "justification": "This host crate is the explicit real-hardware serial boundary. It only opens user-selected serial ports and delegates protocol framing to pure Board VM crates."
+  "justification": "This host crate is the explicit real-hardware serial boundary. It only opens user-selected serial ports and delegates protocol framing to pure Board VM crates.",
+  "banned_construct_exceptions": [
+    {
+      "construct": "unsafe_code",
+      "language": "rust",
+      "justification": "One unsafe block in set_nonblocking (src/bounded.rs) calls libc::fcntl on a descriptor borrowed from the open port; fcntl with these commands takes no pointers."
+    }
+  ]
 }

@@ -1,7 +1,7 @@
 defmodule CodingAdventures.BoardVm.Transport.Serial.Sync do
   @moduledoc """
   Getting in step with a serial line before trusting it (the reference design
-  is `board-vm-session`'s `sync.rs`).
+  is `board-vm-serial`'s `sync.rs`).
 
   A freshly opened port is not a clean slate. Waiting on it may be answers to
   an earlier, aborted session's requests, half a frame in the board's

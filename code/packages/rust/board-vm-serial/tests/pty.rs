@@ -3,9 +3,17 @@
 //! hung; the code under test opens the other end by path, exactly as it would
 //! open `/dev/ttyACM0`. No hardware is touched.
 
-use super::*;
+#![cfg(unix)]
+
+use board_vm_serial::{
+    BoardSerialTransport, ClearBuffer, SerialConfig, SerialPort, SerialWriteTimeout,
+    DEFAULT_BAUD_RATE,
+};
 use serialport::TTYPort;
 use std::io::ErrorKind;
+use std::io::{Read, Write};
+use std::time::Duration;
+
 use std::sync::{mpsc, Mutex};
 use std::time::Instant;
 
@@ -212,5 +220,52 @@ fn a_trickling_board_cannot_stretch_read_exact() {
         assert_eq!(error.kind(), ErrorKind::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(2));
         let _board = trickle.join().unwrap();
+    });
+}
+
+/// The board side: read up to and including the next `00`.
+fn read_chunk(board: &mut TTYPort) -> Vec<u8> {
+    let mut chunk = Vec::new();
+    let mut byte = [0];
+    while chunk.last() != Some(&0) {
+        board.read_exact(&mut byte).expect("board read");
+        chunk.push(byte[0]);
+    }
+    chunk
+}
+
+/// The README's recovery recipe after a failed send, against a board that
+/// is still holding the front of a frame: a lone `00` ends the half frame,
+/// so the frame sent after it arrives whole.
+#[test]
+fn a_lone_delimiter_ends_a_half_frame_before_the_next_one() {
+    within(Duration::from_secs(20), || {
+        let (mut board, port) = pty(Duration::from_secs(5));
+        board.set_timeout(Duration::from_secs(5)).unwrap();
+        let mut transport: BoardSerialTransport<_, 1024> = BoardSerialTransport::from_stream(port);
+        let next = [1, 2, 0, 3, 4];
+        let mut wire = [0; 16];
+        let length = board_vm_protocol::encode_wire_frame(&next, &mut wire).unwrap();
+
+        // A send that stopped part way: a front with no delimiter.
+        let port = transport.stream_transport_mut().inner_mut();
+        port.write_all(&wire[..3]).unwrap();
+        let mut front = [0; 3];
+        board.read_exact(&mut front).unwrap();
+
+        // The recipe: drop what is still queued, then end the half frame.
+        port.clear(ClearBuffer::Output).unwrap();
+        // Sending ends in `flush`, which waits for the board to read, so the
+        // board reads on its own thread.
+        let reader = std::thread::spawn(move || {
+            let chunks = [read_chunk(&mut board), read_chunk(&mut board)];
+            (board, chunks)
+        });
+        port.write_all(&[0]).unwrap();
+        transport.send_raw_frame(&next).unwrap();
+
+        let (_board, [ended, whole]) = reader.join().unwrap();
+        assert_eq!(ended, [0], "the end of the half frame");
+        assert_eq!(whole, wire[..length]);
     });
 }

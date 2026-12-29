@@ -34,6 +34,8 @@ use board_vm_protocol::{
     decode_wire_frame, encode_wire_frame, ProgramFormat, ProtocolError, BOOT_RUN_AT_BOOT,
     BOOT_RUN_IF_NO_HOST, BOOT_STORE_ONLY,
 };
+use board_vm_serial::line::{fresh_nonces, monotonic_micros, SerialLine};
+use board_vm_serial::sync::{open_in_step, ConsoleTransport, Timing};
 use board_vm_serial::{
     available_ports, BoardSerialTransport, DataBits, FlowControl, Parity, SerialConfig, SerialPort,
     SerialPortInfo, SerialTransportError, StopBits, DEFAULT_BAUD_RATE, DEFAULT_TIMEOUT_MS,
@@ -47,7 +49,7 @@ pub use sim::{is_sim_endpoint, SimTransport, SIM_ENDPOINT_SCHEME};
 pub const DEFAULT_PROGRAM_ID: u16 = 1;
 pub const DEFAULT_INSTRUCTION_BUDGET: u32 = 12;
 pub const DEFAULT_HOST_NONCE: u32 = 0xB0A2_D001;
-pub const DEFAULT_HOST_NAME: &str = "board-vm-cli";
+pub const DEFAULT_HOST_NAME: &str = board_vm_serial::sync::HOST_NAME;
 pub const DEFAULT_OPEN_SETTLE_MS: u64 = LANGUAGE_SERIAL_OPEN_SETTLE_MS;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,7 +222,11 @@ impl BootloaderRebootOptions {
 // meaningful.
 #[allow(clippy::large_enum_variant)]
 enum SessionTransport {
+    /// A port as opened: only good for handing out its byte stream. Whatever
+    /// exchanges frames calls [`SessionTransport::in_step`] first.
     Serial(BoardSerialTransport<Box<dyn SerialPort>, 1024>),
+    /// A port that has been brought into step.
+    InStep(ConsoleTransport<SerialLine>),
     Tcp(BoardTcpTransport<TcpStream, 1024>),
     Sim(SimTransport<std::io::Stdout>),
     Bluetooth(LanguageBluetoothTransport<LanguageCoreBluetoothWireTransactor, 4096>),
@@ -233,11 +239,40 @@ impl RawFrameTransport for SessionTransport {
         response_out: &mut [u8],
     ) -> Result<usize, board_vm_client::TransportError> {
         match self {
-            Self::Serial(transport) => transport.exchange_raw_frame(request, response_out),
+            // Fail closed: a port nobody brought into step carries no frames.
+            Self::Serial(_) => Err(board_vm_client::TransportError::Io),
+            Self::InStep(transport) => transport.exchange_raw_frame(request, response_out),
             Self::Tcp(transport) => transport.exchange_raw_frame(request, response_out),
             Self::Sim(transport) => transport.exchange_raw_frame(request, response_out),
             Self::Bluetooth(transport) => transport.exchange_raw_frame(request, response_out),
         }
+    }
+}
+
+impl SessionTransport {
+    /// Bring a serial port into step before its first request (BVM04h 2.2):
+    /// `00`, a HELLO with a fresh nonce, discard until it is answered. An
+    /// earlier, aborted session may have left half a frame in the board's
+    /// decoder; without this the first request is glued to it and lost. The
+    /// port is also closed only once the line is quiet. Other transports
+    /// carry nothing over from an old connection and pass through.
+    fn in_step(self, baud_rate: u32, timeout_ms: u64) -> Result<Self, CliError> {
+        let Self::Serial(serial) = self else {
+            return Ok(self);
+        };
+        let timing = Timing {
+            timeout: Duration::from_millis(timeout_ms),
+            baud_rate,
+        };
+        open_in_step(
+            SerialLine::new(serial.into_inner().into_inner()),
+            "",
+            &timing,
+            monotonic_micros(),
+            &mut fresh_nonces(),
+        )
+        .map(Self::InStep)
+        .map_err(|error| CliError::Serial(error.to_string()))
     }
 }
 
@@ -1695,7 +1730,8 @@ fn open_smoke_transport(
             options.baud_rate,
             options.timeout_ms,
             &options.tcp_config(endpoint),
-        )?;
+        )?
+        .in_step(options.baud_rate, options.timeout_ms)?;
         return Ok((
             connection_transport,
             endpoint_summary.connection_label,
@@ -1712,7 +1748,7 @@ fn open_smoke_transport(
     Ok((
         SmokeConnectionTransport::SerialPort,
         connection_label,
-        transport,
+        transport.in_step(options.baud_rate, options.timeout_ms)?,
     ))
 }
 
@@ -1736,7 +1772,8 @@ fn open_bootloader_reboot_transport(
             options.baud_rate,
             options.timeout_ms,
             &options.tcp_config(endpoint),
-        )?;
+        )?
+        .in_step(options.baud_rate, options.timeout_ms)?;
         return Ok((
             connection_transport,
             endpoint_summary.connection_label,
@@ -1753,7 +1790,7 @@ fn open_bootloader_reboot_transport(
     Ok((
         SmokeConnectionTransport::SerialPort,
         connection_label,
-        transport,
+        transport.in_step(options.baud_rate, options.timeout_ms)?,
     ))
 }
 
@@ -1806,10 +1843,15 @@ pub fn open_hardware_stream(options: &ReplOptions) -> Result<(String, HardwareSt
             "sim:// is not a hardware endpoint".to_owned(),
         ));
     }
-    let (label, transport) = open_repl_transport(options)?;
+    // Unstarted: the caller gets the bytes, and getting in step is its job.
+    let (label, transport) = open_repl_unstarted(options)?;
     let stream = match transport {
         SessionTransport::Serial(serial) => {
             HardwareStream::Serial(serial.into_inner().into_inner())
+        }
+        // Not reachable: the unstarted opener never gets a port in step.
+        SessionTransport::InStep(_) => {
+            return Err(CliError::Serial("the port was already started".to_owned()))
         }
         SessionTransport::Tcp(tcp) => HardwareStream::Tcp(Box::new(tcp.into_inner().into_inner())),
         SessionTransport::Bluetooth(bluetooth) => HardwareStream::Framed(Box::new(bluetooth)),
@@ -1819,7 +1861,16 @@ pub fn open_hardware_stream(options: &ReplOptions) -> Result<(String, HardwareSt
     Ok((label, stream))
 }
 
+/// The REPL's transport, ready for its first request.
 fn open_repl_transport(options: &ReplOptions) -> Result<(String, SessionTransport), CliError> {
+    let (label, transport) = open_repl_unstarted(options)?;
+    Ok((
+        label,
+        transport.in_step(options.baud_rate, options.timeout_ms)?,
+    ))
+}
+
+fn open_repl_unstarted(options: &ReplOptions) -> Result<(String, SessionTransport), CliError> {
     if let Some(endpoint) = options.endpoint.as_deref() {
         ensure_endpoint_not_mixed_with_port(options.port.as_deref())?;
         if is_sim_endpoint(endpoint) {
