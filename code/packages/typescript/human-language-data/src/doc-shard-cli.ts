@@ -462,6 +462,18 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The Lua Board VM SDK and the Ruby C API bridge, sharded before the entries
+  // that record their panic nets (#24263).
+  {
+    path: "code/packages/lua/board_vm_native/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/ruby-bridge/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     // The first BULLET plan, and the worst remaining live conflict generator:
     // 62 close touches of 110 over 21 days. Exactly one `##` heading over 323
