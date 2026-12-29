@@ -37,6 +37,10 @@ and its one-operation export reservation is `W`, so their sum is at most `B`.
 `W` bytes and writes directly from the retained buffer without making another
 full-wire temporary. The buffer is caller-owned but its required `W` bytes are
 already reserved in the logical byte budget. The library does not retain it.
+Any internal parent or cast memoryviews created for this operation are released
+before it returns or raises. A caller may resize the supplied exporter after a
+caught validation error, even while retaining that exception and traceback;
+the library does not keep a temporary export alive through traceback state.
 `iter_entries()` yields entries oldest-to-newest without building a history
 list; at most one entry projection is live at a time. If a caller retains
 yielded entries, those caller-retained objects are outside the ring budget and
