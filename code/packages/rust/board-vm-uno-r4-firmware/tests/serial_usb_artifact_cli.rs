@@ -461,6 +461,17 @@ fn invocation_record(tool: &str, args: &[&str]) -> String {
 /// kept in the target directory, run once without a limit when it is
 /// installed, and linked into each sandbox; the CLI binary is run once too.
 /// The stubs differ between sandboxes only by their environment.
+///
+/// ## Why a stub is never written where it is run from
+///
+/// Linux refuses to execute a file that any descriptor has open for writing
+/// (`ETXTBSY`, "Text file busy"). So a stub is written under a name of its
+/// own, synced and closed, and only then renamed into place: the shared name
+/// never refers to a file being written, and nothing runs it before the
+/// rename. One window is left that no rename closes. A test on another thread
+/// that starts a process while the writing descriptor is open hands the child
+/// a copy of it until the child's own `exec`. The first run below waits that
+/// out; after it, nothing holds the file open for writing again.
 fn install_stub(name: &str, at: &Path, contents: &str) {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bvms00c-stubs");
     fs::create_dir_all(&directory).expect("create the shared stub directory");
@@ -476,13 +487,57 @@ fn install_stub(name: &str, at: &Path, contents: &str) {
         fs::rename(&aside, &shared).expect("install the shared stub");
     }
     // The stubs refuse this argument; only their first run is wanted.
-    Command::new(&shared)
+    let mut first_run = Command::new(&shared);
+    first_run
         .arg("assessment-run")
         .env_clear()
-        .env("BVMS00C_TOOL_LOG", "/dev/null")
-        .output()
-        .expect("run the shared stub once");
+        .env("BVMS00C_TOOL_LOG", "/dev/null");
+    run_when_not_busy(|| first_run.output()).expect("run the shared stub once");
     std::os::unix::fs::symlink(&shared, at).expect("link the stub into the sandbox");
+}
+
+/// Run again, a bounded number of times, while the file is "busy". Any other
+/// failure, and a busy file that stays busy, is returned.
+fn run_when_not_busy<T>(mut run: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..100 {
+        match run() {
+            Err(error) if error.kind() == io::ErrorKind::ExecutableFileBusy => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
+    run()
+}
+
+#[test]
+fn a_busy_stub_is_waited_for_and_other_failures_are_not() {
+    let busy = || io::Error::from(io::ErrorKind::ExecutableFileBusy);
+    let mut runs = 0;
+    let recovered = run_when_not_busy(|| {
+        runs += 1;
+        if runs < 3 {
+            Err(busy())
+        } else {
+            Ok(runs)
+        }
+    });
+    assert_eq!(recovered.expect("recovers"), 3);
+    let stuck = run_when_not_busy(|| Err::<(), _>(busy()));
+    assert_eq!(
+        stuck.expect_err("gives up").kind(),
+        io::ErrorKind::ExecutableFileBusy
+    );
+    let mut runs = 0;
+    let other = run_when_not_busy(|| {
+        runs += 1;
+        Err::<(), _>(io::Error::from(io::ErrorKind::NotFound))
+    });
+    assert_eq!(
+        other.expect_err("not retried").kind(),
+        io::ErrorKind::NotFound
+    );
+    assert_eq!(runs, 1);
 }
 
 /// The newly built CLI is a new executable too.
@@ -498,13 +553,14 @@ fn assess_cli_once() {
     });
 }
 
+/// Write, make executable, sync and close: the file is complete and no
+/// longer open when this returns.
 fn write_executable(path: &Path, contents: &str) {
-    fs::write(path, contents).expect("write owned logging stub");
-    let mut permissions = fs::metadata(path)
-        .expect("read owned stub metadata")
-        .permissions();
-    permissions.set_mode(0o700);
-    fs::set_permissions(path, permissions).expect("make owned stub executable");
+    let mut file = fs::File::create(path).expect("create owned logging stub");
+    io::Write::write_all(&mut file, contents.as_bytes()).expect("write owned logging stub");
+    file.set_permissions(fs::Permissions::from_mode(0o700))
+        .expect("make owned stub executable");
+    file.sync_all().expect("sync owned stub");
 }
 
 fn isolated_child_profile(label: &str) -> Option<PathBuf> {
