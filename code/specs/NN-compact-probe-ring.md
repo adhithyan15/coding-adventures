@@ -93,7 +93,11 @@ length and fixed header fields before allocating the owned ring buffer, then
 validates the canonical image. The input wire image (`W`) plus new owned ring
 buffer (`W`) fits the reserved `2W`. Copy directly into the new buffer without
 an intermediate wire-sized object, including an implicit copy from a
-`memoryview`. Reset clears the existing slot region using fixed-size zeroing
+`memoryview`. Decode releases its temporary input views after the copy and
+before checking the owned slots, or before propagating an earlier error. A
+caught validation error and its retained traceback do not keep the caller's
+buffer exported by decode. Any memoryview supplied by the caller remains
+caller-owned. Reset clears the existing slot region using fixed-size zeroing
 scratch independent of capacity, with each clearing chunk at most 1,024 bytes.
 These storage rules leave the v1 image, validation, capacity and reservation
 unchanged. A CPython `tracemalloc` regression compares preallocated-input
