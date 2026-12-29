@@ -6,22 +6,25 @@ included, so a table added later as a plain ``list``, ``dict`` or ``set`` fails
 here without anyone having to remember to list it.
 """
 
+import importlib
+import pkgutil
 from collections.abc import Iterator
 from types import MappingProxyType
 
 from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
-from coding_adventures_ca_capability_analyzer import (
-    analyzer,
-    cli,
-    device,
-    manifest,
-    scanner,
-    taxonomy,
-    types,
-)
+import coding_adventures_ca_capability_analyzer as package
+from coding_adventures_ca_capability_analyzer import device, taxonomy, types
 
-_MODULES = (analyzer, cli, device, manifest, scanner, taxonomy, types)
+# Discovered, not listed, so a new module is checked the day it is added. The
+# package itself stands for ``__init__``.
+_MODULES = (
+    package,
+    *(
+        importlib.import_module(f"{package.__name__}.{info.name}")
+        for info in pkgutil.iter_modules(package.__path__)
+    ),
+)
 
 
 def _mutable_values(value: object, path: str) -> Iterator[str]:
@@ -40,6 +43,8 @@ def _mutable_values(value: object, path: str) -> Iterator[str]:
 
 
 def test_no_module_table_is_mutable() -> None:
+    # An empty discovery would pass below without checking anything.
+    assert {device, taxonomy, types} <= set(_MODULES)
     found = [
         where
         for module in _MODULES

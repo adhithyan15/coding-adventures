@@ -35,7 +35,7 @@ fs.writeFileSync("y", "z");
 net.connect(80);
 spawn("ls");
 const o: any = {};
-o.__proto__ = 1;
+o["__proto__"] = 1;
 `;
 
 /** The mutators a caller reaches after casting the read-only type away. */
@@ -56,7 +56,8 @@ describe("frozen detection tables", () => {
       expect(() => Set.prototype.clear.call(table)).toThrow();
       // Nor can a reader be replaced, on the instance or for all instances.
       expect(() => Object.defineProperty(table, "has", { value: () => false })).toThrow();
-      expect(() => Object.defineProperty(FrozenSet.prototype, "has", { value: () => false })).toThrow();
+      expect(Object.isFrozen(FrozenSet.prototype)).toBe(true);
+      expect(Object.isFrozen(FrozenSet)).toBe(true);
       // forEach hands back the wrapper, never the set inside it.
       table.forEach((_value, _value2, seen) => expect(seen).toBe(table));
 
