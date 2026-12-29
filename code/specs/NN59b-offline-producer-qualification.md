@@ -597,6 +597,10 @@ An inert default-identity control uses the existing `real_source_identities` pat
 
 Before the default `real_source_identities` projection adds test rows, require `selected_context.get("source_files")` to equal the sorted list of exactly 14 `{path, sha256}` rows derived from `CONTEXT_SOURCE_PATHS` and the opening bound digest map. A wrong digest, path, order, count, duplicate, missing row, or malformed shape refuses plan assembly under the existing owned-case cleanup exactly once. This guard applies to the default projection; the explicit injected `source_identity_provider` seam remains available to unrelated inert controls. It adds no source reads or roles and leaves context and raw command payload behavior unchanged.
 
+### Separately callable installed context parser
+
+Move the exact nested `parse_provider_context(raw, expected_run_id, label)` body to the pure package helper `_parse_installed_provider_context` and import that helper in the installed controller. Change only the two controller call sites. Preserve its `type(raw) is str` check, character-length then UTF-8 byte-length precedence and 4096-byte limits, `json.loads` behavior, exact error messages, insertion-order `compact_bytes` canonical text check, expected `run_id` check, and returned document. Keep default `_context` provenance and both existing call positions unchanged; do not add schema checks or alter source, context, argv, cleanup, or runtime behavior. The declaration-only control exposes the parser contract directly, and the AST-scoped runner compares its exact selected helper without importing the module. The pre-fix controller does not expose this new pure helper entry point; that is the RED contract, not a claim of a prior behavioral failure.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
