@@ -415,12 +415,15 @@ class _OriginalFailureResult(unittest.TestResult):
         super().addError(test, err)
 
 
-def _source_roles():
+def _source_content_roles():
     return (
         *[("context", "", path, 262144) for path in CONTEXT_SOURCE_PATHS],
         *[("test", test_id, path, 262144) for test_id, path in TEST_SOURCE_ROWS],
-        *[("input", name, path, 4096) for name, path in INPUT_SOURCE_ROWS],
     )
+
+
+def _source_roles():
+    return (*_source_content_roles(), *[("input", name, path, 4096) for name, path in INPUT_SOURCE_ROWS])
 
 
 def _root_identity(root):
@@ -692,6 +695,34 @@ def _validate_current_revision_tree(revision, observer):
     return initial
 
 
+def _bind_selected_source_rows(root, tree, roles, observer, source_reader=None):
+    paths = tuple(row[2] for row in roles)
+    tree_entries = observer.selected_tree_entries(tree, paths)
+    if type(tree_entries) is not dict or any(
+        type(path) is not str or type(entry) is not tuple or len(entry) != 2
+        or type(entry[0]) is not str or type(entry[1]) is not str
+        for path, entry in tree_entries.items()
+    ):
+        raise SourceBindingError("source binding Git observer returned invalid selected rows")
+    if set(tree_entries) != set(paths) or len(tree_entries) != len(paths):
+        raise SourceBindingError("source binding selected tree rows differ from the fixed role/path set")
+    reader = _read_bound_file if source_reader is None else source_reader
+    if not callable(reader):
+        raise SourceBindingError("source binding selected reader is unavailable")
+    total = 0
+    bound = []
+    for role, name, path, limit in roles:
+        raw, mode = reader(root, path, limit)
+        total += len(raw)
+        if total > 1048576:
+            raise SourceBindingError("source binding selected bytes exceed the aggregate cap")
+        blob_id, committed_mode = tree_entries[path]
+        if mode != committed_mode or _git_blob_id(raw, len(blob_id)) != blob_id:
+            raise SourceBindingError("source binding selected bytes or mode differ from current tree")
+        bound.append(_BoundSource(role, name, path, blob_id, mode, raw, sha(raw)))
+    return tuple(bound)
+
+
 def _bind_current_sources(root, revision, git_observer=None):
     if not cli_tests.HAS_POSIX_PINNED_FILESYSTEM:
         raise UnsupportedControllerBinding("source binding requires pinned no-follow directory reads")
@@ -705,32 +736,10 @@ def _bind_current_sources(root, revision, git_observer=None):
     paths = tuple(row[2] for row in roles)
     if len(paths) != 20 or len(set(paths)) != 20:
         raise SourceBindingError("source binding fixed selection is invalid")
-    tree_entries = observer.selected_tree_entries(initial[1], paths)
-    if type(tree_entries) is not dict or any(
-        type(path) is not str
-        or type(entry) is not tuple
-        or len(entry) != 2
-        or type(entry[0]) is not str
-        or type(entry[1]) is not str
-        for path, entry in tree_entries.items()
-    ):
-        raise SourceBindingError("source binding Git observer returned invalid selected rows")
-    if set(tree_entries) != set(paths) or len(tree_entries) != len(paths):
-        raise SourceBindingError("source binding selected tree rows differ from the fixed role/path set")
-    total = 0
-    bound = []
-    for role, name, path, limit in roles:
-        raw, actual_mode = _read_bound_file(root, path, limit)
-        total += len(raw)
-        if total > 1048576:
-            raise SourceBindingError("source binding selected bytes exceed the aggregate cap")
-        blob_id, committed_mode = tree_entries[path]
-        if actual_mode != committed_mode or _git_blob_id(raw, len(blob_id)) != blob_id:
-            raise SourceBindingError("source binding selected bytes or mode differ from current tree")
-        bound.append(_BoundSource(role, name, path, blob_id, actual_mode, raw, sha(raw)))
+    bound = _bind_selected_source_rows(root, initial[1], roles, observer)
     if _root_identity(root) != root_identity or observer.current_commit_tree() != initial:
         raise SourceBindingError("source binding commit, tree, or repository changed during reads")
-    return initial[0], initial[1], tuple(bound), observer, root_identity
+    return initial[0], initial[1], bound, observer, root_identity
 
 
 
@@ -1584,6 +1593,11 @@ def installed_controller(
         raise ValueError("installed profile source revision differs from runner revision")
     git_metadata_observer = _GitSourceObserver(ROOT, time.monotonic() + 8.0) if git_observer is None else git_observer
     initial_git_pair = _validate_current_revision_tree(revision, git_metadata_observer)
+    source_roles = _source_content_roles()
+    source_paths = tuple(row[2] for row in source_roles)
+    if len(source_roles) != 17 or len(set(source_paths)) != 17:
+        raise SourceBindingError("source binding fixed source-only selection is invalid")
+    _bind_selected_source_rows(ROOT, initial_git_pair[1], source_roles, git_metadata_observer, source_reader)
     input_snapshot = installed_input_snapshot(profile)
     probe = _probe_selected_interpreter if probe_observer is None else probe_observer
     runtime = probe(profile.executable, profile.cwd)
