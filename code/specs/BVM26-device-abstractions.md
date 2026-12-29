@@ -1475,6 +1475,25 @@ by BVM22's table and not by today's accident.
   must have before I²C is used on them.
 - H1 records hardware bus transcripts and replays them into the fakes.
 
+**As built (F2a).** `board-vm-virtual` holds the board; the scenario parser
+(F2b), `sim://` (F2c) and the Elixir NIF (F2d) follow.
+
+- The Uno R4 WiFi firmware admits less than its pin tables: GPIO only on D13,
+  as an output, read back as low without being sampled, and only the header
+  I²C bus (bus 1 is Qwiic and refused). Those checks are
+  `board_vm_uno_r4::wifi_firmware`, which the firmware and the virtual board
+  both call, so **§2's and D1's examples on bus 1, and any GPIO input, need
+  bus 0 or another profile on `uno-r4-wifi`**.
+- The Uno R4 WiFi's `CAPS_QUERY` report does not fit the firmware's 256-byte
+  payload buffer, so it is answered with a board fault, here as there.
+- The ESP32 and Pico ports have no hardware backend in this repository, so
+  their profiles are held only to the HAL adapters' pin tables.
+- A peripheral with no fake (DAC, SPI, UART, LED matrix, storage) is not
+  offered.
+- A stuck bus or pin hangs the board until it is restarted: no reply, no
+  releases, outputs as they were. A restart does not free the bus.
+- A restart during a request loses its reply.
+
 ### One timebase
 
 The virtual board takes the same injected clock as the host scheduler: a host
