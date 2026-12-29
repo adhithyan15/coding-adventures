@@ -65,13 +65,14 @@ pub enum ReceiptKind {
 /// [`crate::evidence::RECEIPTS`] (the two that become claim rows): the frame claims and the two
 /// mutation receipts name netlists too, and so does the boundary receipt.  `tests/flatten.rs` fails if a file in `receipts/` is
 /// missing here.
-pub const RECEIPTS: [(&str, ReceiptKind); 6] = [
+pub const RECEIPTS: [(&str, ReceiptKind); 7] = [
     ("receipts/blocks.txt", ReceiptKind::Standard),
     ("receipts/cpu.txt", ReceiptKind::Standard),
     ("receipts/cpu-frame.txt", ReceiptKind::Standard),
     ("receipts/mutation.txt", ReceiptKind::Standard),
     ("receipts/mutation-sample.txt", ReceiptKind::Standard),
     ("receipts/boundary.txt", ReceiptKind::Boundary),
+    ("receipts/step-mutation.txt", ReceiptKind::Standard),
 ];
 
 /// The first line of the boundary receipt (`boundary.rs`).

@@ -915,7 +915,7 @@ pub fn judge_edit(
 pub struct Report {
     /// The SHA-256 of the document.
     pub document: String,
-    /// The netlist identity the netlist refuter ran.
+    /// `module <top> netlist hnlf-sha256:<hex>` of the netlist the netlist refuter ran.
     pub netlist: String,
     /// One per edit, in catalogue order.
     pub results: Vec<EditResult>,
@@ -967,7 +967,8 @@ impl Report {
         let ill = self.count(|o| matches!(o, Outcome::IllTyped(_)));
         let mut out = String::from("ingot4-step-mutation 1\n");
         let _ = writeln!(out, "document warrant:{}", self.document);
-        let _ = writeln!(out, "netlist {}", self.netlist);
+        // A `mutation` line, so `check-flatten` holds the netlist it names to its source.
+        let _ = writeln!(out, "mutation warrant/ingot4-isa/step {}", self.netlist);
         let _ = writeln!(out, "budget conflicts {MAX_CONFLICTS} ands {MAX_ANDS}");
         let _ = writeln!(
             out,
@@ -1044,7 +1045,7 @@ pub fn run() -> Result<Report, String> {
     };
     sweep(
         DOCUMENT,
-        &hnl_flat::identity(&bytes),
+        &format!("module {} netlist {}", net.top, hnl_flat::identity(&bytes)),
         &[&ClaimRefuter, &netlist],
         1,
         Budget::default(),

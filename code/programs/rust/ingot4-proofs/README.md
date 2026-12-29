@@ -843,7 +843,7 @@ cargo run --locked --release -- check
 The flat netlists the receipts cite are built in memory by `from_netlist`, which calls `flatten()`. That
 is the open assumption `tcb.hnl.from-netlist-correct`. `check-flatten` rebuilds the hierarchical source of
 each, runs `hnl-flat-check` (its own elaboration, no call to `flatten()`; checks instance paths, cell for
-cell correspondence, port bindings and top ports) and binds every `netlist hnlf-sha256:` citation in all six
+cell correspondence, port bindings and top ports) and binds every `netlist hnlf-sha256:` citation in all seven
 files of `receipts/` (`claim` and `mutation` lines, the boundary receipt's rows included) to a checked identity. The rung is tested; the assumption stays open. The Yosys vote on the same
 flattener is `hnl-flat-votes`.
 
@@ -851,7 +851,7 @@ flattener is `hnl-flat-votes`.
   value of `netlist` or `module-sha`, on a `mutation` line only of `netlist`, and it may not appear on any
   other line. An unknown or misspelled key is refused, and so is a line that writes more identities than
   were read. A claim line may omit `module-sha` only in the boundary receipt, which the command knows by
-  its place in the fixed list of six receipts, not by the header the file writes about itself.
+  its place in the fixed list of seven receipts, not by the header the file writes about itself.
 * **13 netlists are checked.** Only 2 of them have any hierarchy (the CPU tops, one level deep); the
   eleven blocks are written flat, so for them the check confirms the converter's numbering and naming
   but gives the flattener nothing to rename or bind. The report line of each netlist prints the number

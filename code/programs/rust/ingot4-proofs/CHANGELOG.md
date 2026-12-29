@@ -11,6 +11,8 @@
   `warrant-machine`; `bit-blaster`, `cdcl-sat` and `hnl-aig` move from dev-dependencies. No new third-party dependency is used in the repository; `regex` enters
   this program's lock file through the in-repository `grammar-tools`.
 - `cpu::flat_top` is public.
+- `check-flatten` reads the seven committed receipts: the new one names the `cpu/w12` netlist on a `mutation` line, so it is
+  bound to the checked flattening like the others.
 - No byte of the earlier receipts or of `evidence/` changes.
 
 ## Unreleased (#22657: `check-flatten` parser hardening, follow-up to A4 #22635 and A5 #22658)
