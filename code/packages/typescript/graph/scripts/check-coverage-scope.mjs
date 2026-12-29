@@ -51,7 +51,7 @@ function assertSourceMapPairs() {
       fail(`${relative(emittedRoot, emittedFile)} source map does not point only to ${relative(packageRoot, expectedSource)}`);
     }
   }
-  return emitted.map((file) => `${file}.js`);
+  return emitted.map((file) => `${file}.js`).sort();
 }
 
 try {

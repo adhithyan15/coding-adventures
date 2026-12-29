@@ -46,6 +46,33 @@ console.log(shortestPath(graph, "London", "Berlin"));
 
 ## Notes
 
+### Node worker owner prototype
+
+`@coding-adventures/graph/worker` exports an opt-in `WorkerGraph` for
+message-passing ownership. One Node worker holds a `Graph<string>`; callers
+receive promises and detached plain snapshots. This is a narrow string-label,
+finite-scalar-property protocol, not a shared-memory `Graph<T>` or a browser
+worker API.
+
+```ts
+import { WorkerGraph } from "@coding-adventures/graph/worker";
+
+const owner = new WorkerGraph();
+try {
+  await owner.addNode("London", { kind: "city" });
+  await owner.addEdge("London", "Paris", 0, { route: "train" });
+  console.log((await owner.snapshot()).edges);
+} finally {
+  await owner.close();
+}
+```
+
+Each successful write resolves to its revision. Snapshots include the
+revision, representation, ordered nodes and edges, and copied property bags.
+Queued requests complete before orderly close. Rejected inputs do not reach
+the worker. The protocol and its limits are specified in
+[`DT00H`](../../../specs/DT00H-typescript-graph-worker-owner.md).
+
 - Edges are undirected, so adding `A`-`B` also creates `B`-`A`.
 - Nodes are generic and may be strings, numbers, tuples, or object references.
 - The graph stores isolated nodes as well as connected ones.

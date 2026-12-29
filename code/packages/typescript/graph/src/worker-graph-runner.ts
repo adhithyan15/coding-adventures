@@ -1,0 +1,85 @@
+/** The sole mutable Graph lives here, on a dedicated Node worker thread. */
+import { parentPort, workerData } from "node:worker_threads";
+import { Graph } from "./graph.js";
+import {
+  assertLabel,
+  assertRepr,
+  assertWeight,
+  copyPropertyBag,
+  nextSafeInteger,
+  type WorkerGraphReply,
+  type WorkerGraphSnapshot,
+} from "./worker-graph-wire.js";
+
+if (parentPort === null) {
+  throw new Error("WorkerGraph runner requires a parent port");
+}
+assertRepr(workerData);
+const port = parentPort;
+const graph = new Graph<string>(workerData);
+let revision = 0;
+
+function snapshot(): WorkerGraphSnapshot {
+  return {
+    revision,
+    repr: graph.repr,
+    graphProperties: graph.graphProperties(),
+    nodes: Array.from(graph.nodes(), (label) => ({ label, properties: graph.nodeProperties(label) })),
+    edges: graph.edges().map(([left, right, weight]) => ({
+      left,
+      right,
+      weight,
+      properties: graph.edgeProperties(left, right),
+    })),
+  };
+}
+
+// A message handler is synchronous. Node runs each to completion before the
+// next one, making this event loop the owner and each response a linearization
+// point. No caller closure or live Graph reference crosses the port.
+port.on("message", (raw: unknown) => {
+  const request = raw as Record<string, unknown> | null;
+  if (request === null || typeof request !== "object") return;
+  const id = request.id;
+  if (id === 0 && request.kind === "close") {
+    port.postMessage({ id: 0, ok: true, value: null } satisfies WorkerGraphReply);
+    port.close();
+    return;
+  }
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return;
+
+  try {
+    let value: number | WorkerGraphSnapshot;
+    switch (request.kind) {
+      case "addNode": {
+        assertLabel(request.label);
+        const properties = copyPropertyBag(request.properties);
+        const next = nextSafeInteger(revision, "revision");
+        graph.addNode(request.label, properties);
+        revision = next;
+        value = revision;
+        break;
+      }
+      case "addEdge": {
+        assertLabel(request.left);
+        assertLabel(request.right);
+        assertWeight(request.weight);
+        const properties = copyPropertyBag(request.properties);
+        const next = nextSafeInteger(revision, "revision");
+        graph.addEdge(request.left, request.right, request.weight, properties);
+        revision = next;
+        value = revision;
+        break;
+      }
+      case "snapshot":
+        value = snapshot();
+        break;
+      default:
+        throw new TypeError("WorkerGraph request is unsupported");
+    }
+    port.postMessage({ id, ok: true, value } satisfies WorkerGraphReply);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "WorkerGraph request failed";
+    port.postMessage({ id, ok: false, error: message } satisfies WorkerGraphReply);
+  }
+});
