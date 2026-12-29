@@ -219,7 +219,7 @@ BEGIN {
 AWK
 printf '%s\n%s\n' 'ok session version=1 connection=f board=f runtime=f max_frame_payload=1' 'garbage' >"$work/lost.script"
 (cd "$work/caller" && limit 60 "$AWK" -v fake="$here/fake_session.sh" -v tmp="$work/tmp" \
-    -v script="$work/lost.script" -f "$library" -f "$work/lost.awk" >/dev/null 2>&1)
+    -v script="$work/lost.script" -v covfile="$work/hit" -f "$library" -f "$work/lost.awk" >/dev/null 2>&1)
 # Exit 0 only: anything else (open failed, the reply did not lose the
 # session, a timeout) means the cleanup under test never ran.
 [ $? -eq 0 ] || fail "lost-dir: the case did not reach close"
