@@ -188,6 +188,13 @@ neutral adapter or any additional execution authority.
 
 ## Bounded CI gate selection
 
+Optional Java, Kotlin, and Dart build-tool conformance steps select on direct
+port source paths. A shared source-input boundary or fixture change may put
+their packages in the affected dependency closure, but does not select their
+conformance steps. Before publishing a change that regenerates shared build-tool
+inputs, inspect the Go build tool's emitted plan for the complete staged diff;
+unit tests of gate selection alone do not cover the computed package closure.
+
 CI-gate evaluation remains process-free after the registry and change
 snapshots are loaded. For ordinary pull-request snapshots, the evaluator first
 extracts the literal leading and trailing path segments around each distinct
