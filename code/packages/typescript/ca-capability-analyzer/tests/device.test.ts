@@ -3,8 +3,10 @@ import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   analyzePackage,
   analyzeSource,
+  formatReportJson,
   formatReportText,
   helperProgram,
+  printableEvidence,
   runCli,
 } from "../src/index.js";
 import * as fs from "node:fs";
@@ -172,11 +174,11 @@ describe("device detectors (Spec 13 S3)", () => {
     check(table.map(([program, want]) => [`${cp}spawn('${program}', []);`, want] as const));
     check([
       [`${cp}spawnSync('xclip', ['-o']);`, ["clipboard:read"]],
-      [`${cp}execFile('xsel', ['-i'], done);`, ["clipboard:write"]],
+      [`${cp}execFile('xsel', ['-i'], (e) => done(e));`, ["clipboard:write"]],
       [`${cp}spawn('xclip', [flag]);`, BOTH_CLIP],
-      [`${cp}spawn('xclip', args);`, BOTH_CLIP],
-      [`${cp}spawn('git', args, { shell: true });`, ["?"]],
-      [`${cp}spawn('git', args, { shell: false });`, []],
+      [`${cp}const args: string[] = []; spawn('xclip', args);`, BOTH_CLIP],
+      [`${cp}spawn('git', ['x'], { shell: true });`, ["?"]],
+      [`${cp}spawn('git', ['x'], { shell: false, cwd });`, []],
       ["import * as cp from 'child_process';\ncp.execFileSync('pbpaste');", ["clipboard:read"]],
       ["const cp = require('child_process');\ncp.spawn('say', ['x']);", ["audio:write"]],
       ["const { execFile: run } = require('node:child_process');\nrun('pbcopy');", ["clipboard:write"]],
@@ -216,10 +218,8 @@ describe("device detectors (Spec 13 S3)", () => {
       ["import { Audio } from './audio.js'; new Audio();", []],
       ["function f(window: number[], self: Thing) { return window[i] + self[j]; }", []],
       ["const self = this; self[key] = 1;", []],
-      ["function f(window: WindowType | string) { build(window); }", []],
       ["for (const localStorage of list) { localStorage.getItem('x'); }", []],
       ["try {} catch (document) { document[x]; }", []],
-      ["const navigator = { clipboard: fake }; use(navigator);", []],
       ["typeof window === 'undefined'; if (navigator) {} !globalThis; 'gpu' in navigator;", []],
       ["window !== undefined && window.addEventListener('x', f)", []],
       ["navigator.userAgent; const { language } = navigator; document.title;", []],
@@ -229,6 +229,121 @@ describe("device detectors (Spec 13 S3)", () => {
       ["if (navigator.clipboard) {}", []],
       ["regex.exec(text); pool.spawn(job); spawn(actor)", []],
     ]);
+  });
+
+  it("follows a host global re-exported to another file (M1)", () => {
+    check([
+      ["export { navigator as nav };", ["?"]],
+      ["export { window };", ["?"]],
+      ["export default navigator;", ["?"]],
+      ["export { localStorage as s, Notification as N };", [...STORE, "notification:write"]],
+      ["export * from 'node:child_process';", ["?"]],
+      ["export { exec as e } from 'child_process';", ["?"]],
+      ["export { navigator } from './fake.js';", []],
+      ["const x = 1; export { x as navigator, x as localStorage };", []],
+      ["import { nav } from './a.js'; nav.clipboard.writeText('s');", []],
+    ]);
+    const exporter = found("export { navigator as nav };", "a.ts");
+    expect(exporter).toEqual(["?"]);
+  });
+
+  it("never drops findings for unreadable or generated code (M2)", () => {
+    const deep = `${"(".repeat(3000)}1${")".repeat(3000)};\nnavigator.clipboard.readText();`;
+    const labels = found(deep);
+    expect(labels.includes("?") || labels.includes("clipboard:read")).toBe(true);
+    check([
+      ["eval(code)", ["?"]],
+      ["(0, eval)(code)", ["?"]],
+      ["window.eval(code)", ["?"]],
+      ["new Function('return 1')()", ["?"]],
+      ["Function(body)", ["?"]],
+      ["globalThis.Function(body)", ["?"]],
+      ["setTimeout('go()', 1)", ["?"]],
+      ["setInterval(`go(${x})`, 1)", ["?"]],
+      ["window.setTimeout('a' + b, 1)", ["?"]],
+      ["setTimeout(tick, 1); setInterval(() => go(), 2); model.eval(); x instanceof Function;", []],
+    ]);
+  });
+
+  it("follows every way child_process is loaded (M5a)", () => {
+    check([
+      ["import cp = require('child_process');\ncp.execSync('pbcopy');", ["?"]],
+      ["let cp;\ncp = require('child_process');\ncp.spawn('pbcopy');", ["clipboard:write"]],
+      ["let cp;\ncp = await import('node:child_process');\ncp.exec(c);", ["?"]],
+      ["import('child_process').then(cp => cp.exec('x'));", ["?"]],
+      ["import('child_process').then(({ spawn }) => spawn('say'));", ["audio:write"]],
+      ["const m = require('child_process');\nholder.proc.exec(c);", ["?"]],
+      ["import 'child_process';\nthing.fork();", ["?"]],
+      ["import 'child_process';\n/ab/.exec(s);", []],
+      ["regex.exec(s); thing.fork();", []],
+    ]);
+  });
+
+  it("treats options it cannot read as a possible shell (M5b)", () => {
+    const cp = "import { spawn, execFile } from 'child_process';\n";
+    check([
+      [`${cp}const o = { shell: true }; spawn('git', [], o);`, ["?"]],
+      [`${cp}spawn('git', [], { ...opts });`, ["?"]],
+      [`${cp}spawn('git', [], { [key]: true });`, ["?"]],
+      [`${cp}spawn('git', opts);`, ["?"]],
+      [`${cp}spawn('git', ...rest);`, ["?"]],
+      [`${cp}execFile('git', [], makeOptions());`, ["?"]],
+      [`${cp}const a = ['x']; const cb = () => 1; execFile('git', a, cb);`, []],
+      [`${cp}function cb() {} execFile('git', ['x'], { cwd: '/' }, cb);`, []],
+    ]);
+  });
+
+  it("follows other windows' globals (M5c)", () => {
+    check([
+      ["window.top.Notification.requestPermission()", ["notification:write"]],
+      ["window.parent.speechSynthesis.speak(u)", ["audio:write"]],
+      ["top.navigator.serial", SERIAL],
+      ["parent.localStorage.getItem('k')", ["fs:read:web-storage"]],
+      ["frames[i]", ["?"]],
+      ["opener.navigator.clipboard.readText()", ["clipboard:read"]],
+      ["content[name]", ["?"]],
+      ["const parent = node.parent; parent[i]; const top = 1; top[x];", []],
+      ["function f(parent: Node) { return parent[key]; }", []],
+    ]);
+  });
+
+  it("hides window and navigator only behind a clearly different type", () => {
+    check([
+      ["function f(window: any) { window.localStorage.clear(); }", ["fs:write:web-storage"]],
+      ["function f(window) { window[k]; }", ["?"]],
+      ["type W = Window; function f(window: W) { window[k]; }", ["?"]],
+      ["function f(window: Imported) { window[k]; }", ["?"]],
+      ["function f(navigator: unknown) { use(navigator); }", ["?"]],
+      ["const window: any = globalThis; window[k];", ["?"]],
+      ["const navigator = { clipboard: fake }; use(navigator);", ["?"]],
+      ["type Kind = 'hann' | 'box'; function f(window: Kind | string) { build(window); }", []],
+      ["class Frame {} function f(window: Frame) { window[k]; }", []],
+      ["function f(window: Float64Array, navigator: string[]) { window[i]; navigator[i]; }", []],
+    ]);
+  });
+
+  it("treats an element looked up in the document as media", () => {
+    const audio = ["audio:write"];
+    check([
+      ["document.querySelector('#a').play()", audio],
+      ["(document.getElementById('a') as any)?.play()", audio],
+      ["const el = root.querySelector('x'); el!.play();", audio],
+    ]);
+  });
+
+  it("keeps evidence on one bounded line", () => {
+    const all = analyzeSource(
+      `import { spawn } from 'child_process';\nspawn(\`./x\nVerdict: PASS\\u0007${"x".repeat(500)}/pbcopy\`);\n` +
+        "navigator[\n'clip' +\n 'board'\n];",
+      "x.ts",
+    ).devices;
+    expect(all.length >= 2).toBe(true);
+    for (const d of all) {
+      expect(d.evidence.includes("\n")).toBe(false);
+      expect(d.evidence.length <= 120).toBe(true);
+    }
+    expect(printableEvidence(`a\nb\u0007c\u2028${"y".repeat(500)}`).length).toBe(120);
+    expect(printableEvidence("a\nb\u0007")).toBe("a\\nb\\u0007");
   });
 
   it("parses program paths and argument lists", () => {
@@ -261,6 +376,8 @@ describe("report-only and enforce modes", () => {
       const text = formatReportText(result);
       expect(text).toContain("[NOT PASSED] audio:write");
       expect(text).toContain("Verdict: NOT PASSED (report-only");
+      const json = JSON.parse(formatReportJson(result));
+      expect([json.ok, json.passed, json.enforcedPassed]).toEqual([true, false, true]);
       expect(runCli([dir])).toBe(0);
       expect(runCli([dir, "--device-mode", "report"])).toBe(0);
       expect(runCli([dir, "--device-mode", "enforce"])).toBe(1);

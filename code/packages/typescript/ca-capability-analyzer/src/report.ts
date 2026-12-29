@@ -77,5 +77,8 @@ export function formatReportText(result: AnalysisResult, verbose: boolean = fals
 }
 
 export function formatReportJson(result: AnalysisResult): string {
-  return JSON.stringify(result, null, 2);
+  // `ok` is the exit status. `passed` is never true beside a device finding.
+  const enforcedPassed = result.ok;
+  const passed = enforcedPassed && (result.deviceFindings ?? []).length === 0;
+  return JSON.stringify({ ...result, passed, enforcedPassed }, null, 2);
 }

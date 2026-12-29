@@ -1080,6 +1080,12 @@ program names to their semantic pair, in addition to `proc:exec`:
   or an importer, passed around as a value.
 - A device crate imported under another name in `Cargo.toml` is reported.
 - A TypeScript `// nolint` comment does not silence a device finding.
+- Re-exporting a host global, running generated code (`eval`, `Function`, a
+  timer given text), a star import from a process module, a process module used
+  as a bare value, spawn options that cannot be read and a file that cannot be
+  inspected are all UNRESOLVED.
+- Evidence text is escaped and cut at about 120 characters, so source cannot
+  forge report lines.
 
 **Coverage gaps.** These are unchecked, not passed:
 
@@ -1111,6 +1117,13 @@ program names to their semantic pair, in addition to `proc:exec`:
   by process APIs it does not list, or behind wrappers such as `sudo`. The
   TypeScript analyzer also passes a computed `document.createElement(tag)` and a
   `document` handed on as a value.
+- TypeScript does not follow a receiver that only its type or a caller shows to
+  be the host, as in `(w: any) => w.Notification`.
+- Python does not follow `sys.modules[...]`, or `getattr` with a computed name
+  on an object that is not a process module. `pty.spawn` is unresolved, but a
+  wrapper script that calls it is not seen.
+- Rust does not follow a dependency renamed in the workspace manifest.
+- `sudo` and other wrappers hide the helper program they run.
 
 ### Integration with Build System
 

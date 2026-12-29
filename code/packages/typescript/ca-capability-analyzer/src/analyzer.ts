@@ -26,7 +26,7 @@ import {
 } from "./rules.js";
 import { loadManifest } from "./manifest.js";
 import { discoverSourceFiles } from "./scanner.js";
-import { scanDevices, type DeviceFinding } from "./device.js";
+import { scanDevices, unscannedFile, type DeviceFinding } from "./device.js";
 
 export const MAX_SOURCE_BYTES = 10_485_760;
 
@@ -65,7 +65,8 @@ export function analyzeSource(sourceText: string, filePath: string = "source.ts"
   } catch (err) {
     return {
       capabilities: [],
-      devices: [],
+      // Nothing was inspected, so device access cannot be ruled out.
+      devices: [unscannedFile(filePath, String(err))],
       weaknesses: [
         {
           cwe: "CWE-674",
@@ -969,7 +970,13 @@ export function analyzeSource(sourceText: string, filePath: string = "source.ts"
     }
   }
 
-  return { capabilities, weaknesses, devices: scanDevices(sourceFile, filePath) };
+  let devices: DeviceFinding[];
+  try {
+    devices = scanDevices(sourceFile, filePath);
+  } catch (err) {
+    devices = [unscannedFile(filePath, String(err))];
+  }
+  return { capabilities, weaknesses, devices };
 }
 
 export function analyzePackage(

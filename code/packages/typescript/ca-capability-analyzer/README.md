@@ -74,7 +74,16 @@ Choices where the specification is silent:
   are `AudioContext`, `speechSynthesis` and the storage names: an injected host
   still reaches the device.
 - `.play()` is flagged only when the receiver looks like a media element (its
-  declared type, how it was made, or a name starting `audio`, `video`, `media`).
+  declared type, how it was made, a name starting `audio`, `video`, `media`,
+  or a `querySelector` / `getElementById` lookup).
+- Only a parameter whose declared type is clearly not the browser's (a
+  primitive, array, or a type this file defines as one) hides `window` or
+  `navigator`. Untyped, `any`, aliases of `Window` and imported types do not.
+- A local `export { navigator as nav }` is UNRESOLVED; `eval`, `Function(..)`,
+  timers given text and files that cannot be inspected are too.
+- In a file that loads `child_process`, a spawn-named call that cannot be
+  attributed to it, or options that might turn on a shell, are UNRESOLVED.
+- `--json` adds `passed` (false with any device finding) and `enforcedPassed`.
 - `if (navigator.clipboard)` and `typeof window` are probes, not access.
 - A declared `web-storage:<name>` covers storage findings with the same action,
   whatever the store, because the analyzer cannot tell which store is used.

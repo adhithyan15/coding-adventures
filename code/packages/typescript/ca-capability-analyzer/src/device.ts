@@ -36,6 +36,7 @@ export interface DeviceFinding {
 }
 
 const MAX_NODES = 250_000;
+const MAX_EVIDENCE = 120;
 const MAX_CHAIN = 256;
 
 type Pairs = readonly string[];
@@ -53,8 +54,17 @@ const STORE_READ: Pairs = Object.freeze(["fs:read:web-storage"]);
 const STORE_WRITE: Pairs = Object.freeze(["fs:write:web-storage"]);
 const STORE_BOTH: Pairs = Object.freeze(["fs:read:web-storage", "fs:write:web-storage"]);
 
-/** Names of the global object itself. */
-const GLOBAL_NAMES: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
+/** Names of the global object itself, or of another window's. */
+const GLOBAL_NAMES: ReadonlySet<string> = new Set([
+  "window",
+  "globalThis",
+  "self",
+  "top",
+  "parent",
+  "frames",
+  "opener",
+  "content",
+]);
 /** Globals that reach a device by being used at all. */
 const DEVICE_GLOBALS: ReadonlyMap<string, Pairs> = new Map([
   ["AudioContext", AUDIO],
@@ -102,6 +112,27 @@ const MEDIA_TYPES: ReadonlySet<string> = new Set([
   "HTMLAudioElement",
   "HTMLVideoElement",
 ]);
+
+/**
+ * One printable line of at most `MAX_EVIDENCE` characters. Source text is
+ * attacker-controlled: a newline in it must not forge a line of the report.
+ */
+export function printableEvidence(text: string): string {
+  let out = "";
+  // Only a bounded prefix is examined, however long the source text is.
+  for (const char of text.slice(0, MAX_EVIDENCE + 1)) {
+    const code = char.codePointAt(0) as number;
+    const hidden =
+      code < 0x20 || (code >= 0x7f && code <= 0x9f) || (code >= 0x200b && code <= 0x200f) ||
+      (code >= 0x2028 && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069);
+    if (char === "\n") out += "\\n";
+    else if (hidden) out += `\\u${code.toString(16).padStart(4, "0")}`;
+    else out += char;
+  }
+  return out.length > MAX_EVIDENCE || text.length > MAX_EVIDENCE + 1
+    ? `${out.slice(0, MAX_EVIDENCE - 3)}...`
+    : out;
+}
 
 // ── Helper programs (Spec 13, "Helper programs") ───────────────────────────
 
@@ -160,6 +191,23 @@ const SPAWN_NAMES: ReadonlySet<string> = new Set([
 ]);
 const SHELL_SPAWNS: ReadonlySet<string> = new Set(["exec", "execSync"]);
 
+function isProcessSpecifier(node: ts.Node | undefined): boolean {
+  return isLiteral(node) && (node.text === "child_process" || node.text === "node:child_process");
+}
+
+/** A string literal, a template, or a concatenation involving one. */
+function isText(node: ts.Expression): boolean {
+  const stack: ts.Expression[] = [node];
+  for (let steps = 0; stack.length > 0 && steps < MAX_CHAIN; steps++) {
+    const current = unwrap(stack.pop() as ts.Expression);
+    if (isLiteral(current) || ts.isTemplateExpression(current)) return true;
+    if (ts.isBinaryExpression(current) && current.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      stack.push(current.left, current.right);
+    }
+  }
+  return false;
+}
+
 // ── Small syntax helpers ───────────────────────────────────────────────────
 
 function isLiteral(node: ts.Node | undefined): node is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral {
@@ -206,7 +254,12 @@ function isValueReference(node: ts.Identifier): boolean {
   if (ts.isPropertyAccessExpression(parent)) return parent.expression === node;
   if (ts.isQualifiedName(parent)) return false;
   if (ts.isBindingElement(parent)) return parent.initializer === node;
-  if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent)) return false;
+  if (ts.isImportSpecifier(parent)) return false;
+  if (ts.isExportSpecifier(parent)) {
+    // `export { navigator as nav }` hands the local value to another file.
+    const local = parent.propertyName ?? parent.name;
+    return local === node && parent.parent.parent.moduleSpecifier === undefined;
+  }
   if (ts.isImportClause(parent) || ts.isNamespaceImport(parent)) return false;
   if (ts.isLabeledStatement(parent) || ts.isBreakOrContinueStatement(parent)) return false;
   if (ts.isJsxAttribute(parent)) return false;
@@ -228,36 +281,83 @@ function bindingNames(name: ts.BindingName, out: Set<string>): void {
   }
 }
 
+/** Type names whose values are certainly not the browser's global object. */
+const DATA_TYPES: ReadonlySet<string> = new Set([
+  "Array", "ReadonlyArray", "Set", "Map", "Date",
+  "Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array",
+  "Int32Array", "Uint32Array", "Float32Array", "Float64Array",
+]);
+const PRIMITIVE_TYPES: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.NumberKeyword,
+  ts.SyntaxKind.StringKeyword,
+  ts.SyntaxKind.BooleanKeyword,
+  ts.SyntaxKind.BigIntKeyword,
+  ts.SyntaxKind.SymbolKeyword,
+  ts.SyntaxKind.UndefinedKeyword,
+  ts.SyntaxKind.NeverKeyword,
+  ts.SyntaxKind.LiteralType,
+]);
+
+/**
+ * Is a value of this declared type certainly not a `Window` or `Navigator`?
+ * Aliases, enums and classes declared in the same file are looked through; an
+ * imported or unknown name is a doubt, and a doubt answers no.
+ */
+function clearlyNotHost(type: ts.TypeNode, sourceFile: ts.SourceFile): boolean {
+  const stack: ts.TypeNode[] = [type];
+  for (let steps = 0; stack.length > 0; steps++) {
+    if (steps >= MAX_CHAIN) return false;
+    const current = stack.pop() as ts.TypeNode;
+    if (PRIMITIVE_TYPES.has(current.kind) || ts.isArrayTypeNode(current) || ts.isTupleTypeNode(current)) {
+      continue;
+    }
+    if (ts.isUnionTypeNode(current)) {
+      stack.push(...current.types);
+      continue;
+    }
+    if (!ts.isTypeReferenceNode(current) || !ts.isIdentifier(current.typeName)) return false;
+    const name = current.typeName.text;
+    const local = sourceFile.statements.find(
+      (s) => (ts.isTypeAliasDeclaration(s) || ts.isEnumDeclaration(s) || ts.isClassDeclaration(s)) &&
+        s.name?.text === name,
+    );
+    if (local !== undefined && ts.isTypeAliasDeclaration(local)) stack.push(local.type);
+    else if (local === undefined && !DATA_TYPES.has(name)) return false;
+    else if (local !== undefined && ts.isClassDeclaration(local) && local.heritageClauses) return false;
+  }
+  return true;
+}
+
 /**
  * Does this declaration make `name` something other than the host's global?
- * A parameter or variable typed as the host object is an injected host, which
- * still reaches the device; and an untyped `navigator` is assumed to be one.
+ *
+ * For `window` and `navigator` the bar is high: only a *parameter* whose
+ * declared type is clearly not the browser's. An untyped, `any` or unfamiliar
+ * one may well be the host, injected or copied, so it hides nothing. The other
+ * names (`parent`, `top`, `self`, ...) are ordinary variable names, hidden by
+ * any local declaration not typed as a window.
  */
-function hides(declaration: ts.VariableDeclaration | ts.ParameterDeclaration, name: string): boolean {
-  const type = declaration.type?.getText() ?? "";
-  // Whole words only: `window: WindowType` is a DSP window, not the browser's.
-  if (/\b(Window|Navigator|typeof globalThis)\b/.test(type)) {
-    return false;
+function hides(
+  declaration: ts.VariableDeclaration | ts.ParameterDeclaration,
+  name: string,
+  sourceFile: ts.SourceFile,
+): boolean {
+  const type = declaration.type;
+  if (name === "window" || name === "navigator") {
+    return ts.isParameter(declaration) && type !== undefined && clearlyNotHost(type, sourceFile);
   }
-  if (name !== "navigator") return true;
-  const initializer = declaration.initializer;
-  return (
-    initializer !== undefined &&
-    (ts.isObjectLiteralExpression(initializer) ||
-      ts.isArrayLiteralExpression(initializer) ||
-      ts.isNumericLiteral(initializer) ||
-      isLiteral(initializer))
-  );
+  // Whole words only: `WindowType` is not the browser's `Window`.
+  return !/\b(Window|Navigator|typeof globalThis)\b/.test(type?.getText(sourceFile) ?? "");
 }
 
 /** The names a scope declares that hide a host global of the same name. */
-function declaredIn(scope: ts.Node): ReadonlySet<string> {
+function declaredIn(scope: ts.Node, sourceFile: ts.SourceFile): ReadonlySet<string> {
   const names = new Set<string>();
   const addVariable = (declaration: ts.VariableDeclaration | ts.ParameterDeclaration): void => {
     const bound = new Set<string>();
     bindingNames(declaration.name, bound);
     for (const name of bound) {
-      if (hides(declaration, name)) names.add(name);
+      if (hides(declaration, name, sourceFile)) names.add(name);
     }
   };
   if (ts.isFunctionLike(scope)) {
@@ -361,6 +461,10 @@ class DeviceScan {
   /** Local names bound to one of its functions. */
   private readonly processFunctions = new Map<string, string>();
   private readonly mediaNames = new Set<string>();
+  /** Names this file shows to be a list or a function. */
+  private readonly shapes = new Map<string, "list" | "function">();
+  /** Does this file name child_process anywhere? */
+  private usesProcess = false;
 
   constructor(
     private readonly sourceFile: ts.SourceFile,
@@ -378,7 +482,7 @@ class DeviceScan {
       file: this.file,
       line: at.line + 1,
       col: at.character + 1,
-      evidence: text.length > 120 ? `${text.slice(0, 117)}...` : text,
+      evidence: printableEvidence(text),
     });
   }
 
@@ -390,7 +494,7 @@ class DeviceScan {
     for (let scope: ts.Node | undefined = node.parent; scope !== undefined; scope = scope.parent) {
       let names = this.scopes.get(scope);
       if (names === undefined) {
-        names = declaredIn(scope);
+        names = declaredIn(scope, this.sourceFile);
         this.scopes.set(scope, names);
       }
       if (names.has(name)) return true;
@@ -423,11 +527,51 @@ class DeviceScan {
     return nodes;
   }
 
+  /** Is this `require(..)` / `import(..)` of child_process, awaited or not? */
+  private loadsProcess(expression: ts.Expression): boolean {
+    let value = unwrap(expression);
+    if (ts.isAwaitExpression(value)) value = unwrap(value.expression);
+    return (
+      ts.isCallExpression(value) &&
+      isProcessSpecifier(value.arguments[0]) &&
+      (value.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        value.expression.getText(this.sourceFile) === "require")
+    );
+  }
+
+  /** Bind the names a pattern or identifier takes from child_process. */
+  private bindProcess(target: ts.Node): void {
+    if (ts.isIdentifier(target)) {
+      this.processModules.add(target.text);
+      return;
+    }
+    if (ts.isObjectBindingPattern(target)) {
+      for (const element of target.elements) {
+        if (!ts.isIdentifier(element.name)) continue;
+        const from = element.propertyName;
+        const member = from !== undefined && ts.isIdentifier(from) ? from : element.name;
+        this.processFunctions.set(element.name.text, member.text);
+      }
+    }
+  }
+
   /** Record what `child_process` and media-element names are bound to. */
   private collectBinding(node: ts.Node): void {
-    const isProcess = (spec: ts.Node | undefined): boolean =>
-      isLiteral(spec) && (spec.text === "child_process" || spec.text === "node:child_process");
-    if (ts.isImportDeclaration(node) && isProcess(node.moduleSpecifier) && node.importClause) {
+    if (ts.isFunctionDeclaration(node) && node.name !== undefined) this.shapes.set(node.name.text, "function");
+    if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && ts.isIdentifier(node.name)) {
+      const value = node.initializer === undefined ? undefined : unwrap(node.initializer);
+      const type = node.type;
+      if ((type !== undefined && ts.isArrayTypeNode(type)) ||
+          (value !== undefined && ts.isArrayLiteralExpression(value))) {
+        this.shapes.set(node.name.text, "list");
+      } else if ((type !== undefined && ts.isFunctionTypeNode(type)) ||
+          (value !== undefined && (ts.isArrowFunction(value) || ts.isFunctionExpression(value)))) {
+        this.shapes.set(node.name.text, "function");
+      }
+    }
+    // Any mention at all switches on the backstop for unattributed calls.
+    if (isProcessSpecifier(node)) this.usesProcess = true;
+    if (ts.isImportDeclaration(node) && isProcessSpecifier(node.moduleSpecifier) && node.importClause) {
       const clause = node.importClause;
       if (clause.name !== undefined) this.processModules.add(clause.name.text);
       const bindings = clause.namedBindings;
@@ -439,23 +583,29 @@ class DeviceScan {
         }
       }
     }
-    if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
-      let value = unwrap(node.initializer);
-      if (ts.isAwaitExpression(value)) value = unwrap(value.expression);
-      if (ts.isCallExpression(value) && isProcess(value.arguments[0]) &&
-          (value.expression.kind === ts.SyntaxKind.ImportKeyword ||
-            value.expression.getText(this.sourceFile) === "require")) {
-        if (ts.isIdentifier(node.name)) {
-          this.processModules.add(node.name.text);
-        } else if (ts.isObjectBindingPattern(node.name)) {
-          for (const element of node.name.elements) {
-            if (ts.isIdentifier(element.name)) {
-              const from = element.propertyName;
-              const member = from !== undefined && ts.isIdentifier(from) ? from : element.name;
-              this.processFunctions.set(element.name.text, member.text);
-            }
-          }
-        }
+    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) &&
+        isProcessSpecifier(node.moduleReference.expression)) {
+      this.processModules.add(node.name.text);
+    }
+    // `export * from "child_process"`: other files get it under our name.
+    if (ts.isExportDeclaration(node) && isProcessSpecifier(node.moduleSpecifier)) {
+      this.add(node, null);
+    }
+    if (ts.isVariableDeclaration(node) && node.initializer !== undefined &&
+        this.loadsProcess(node.initializer)) {
+      this.bindProcess(node.name);
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        this.loadsProcess(node.right)) {
+      this.bindProcess(unwrap(node.left));
+    }
+    // `import("child_process").then((cp) => ..)`
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "then" && this.loadsProcess(node.expression.expression)) {
+      const callback = node.arguments[0];
+      if (callback !== undefined && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) {
+        const parameter = callback.parameters[0];
+        if (parameter !== undefined) this.bindProcess(parameter.name);
       }
     }
     if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isPropertyDeclaration(node)) &&
@@ -463,6 +613,7 @@ class DeviceScan {
       const type = node.type?.getText(this.sourceFile) ?? "";
       const value = node.initializer?.getText(this.sourceFile) ?? "";
       const media = [...MEDIA_TYPES].some((t) => type.includes(t) || value.includes(t)) ||
+        value.includes("querySelector(") || value.includes("getElementById(") ||
         value.startsWith("new Audio(") ||
         value.includes("createElement('audio'") || value.includes('createElement("audio"') ||
         value.includes("createElement('video'") || value.includes('createElement("video"');
@@ -477,6 +628,7 @@ class DeviceScan {
       if (ts.isIdentifier(node)) this.identifier(node);
       else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) this.access(node);
       else if (ts.isCallExpression(node)) this.call(node);
+      else if (ts.isNewExpression(node)) this.construct(node);
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
         const tag = node.tagName.getText(this.sourceFile);
         if (tag === "audio" || tag === "video") this.add(node, "audio:write", `<${tag}>`);
@@ -492,6 +644,8 @@ class DeviceScan {
   private identifier(node: ts.Identifier): void {
     const name = node.text;
     if (!isValueReference(node)) return;
+    // Any use of `eval`: called, aliased or `(0, eval)(..)`.
+    if (name === "eval" && !this.shadowed(node, name)) this.add(node.parent, null);
     if (this.processModules.has(name) || this.processFunctions.has(name)) {
       this.processReference(node);
       return;
@@ -517,7 +671,10 @@ class DeviceScan {
     if (member === null || (member !== "navigator" && !ANY_RECEIVER_GLOBALS.has(member))) return;
     const holder = unwrap(node.expression);
     // Chains that start at a global are followed from that identifier.
-    if (ts.isIdentifier(holder) && (GLOBAL_NAMES.has(holder.text) || holder.text === "document")) return;
+    if (ts.isIdentifier(holder) && (GLOBAL_NAMES.has(holder.text) || holder.text === "document") &&
+        !this.shadowed(holder, holder.text)) {
+      return;
+    }
     this.follow(node, member);
   }
 
@@ -647,6 +804,10 @@ class DeviceScan {
     }
   }
 
+  private construct(node: ts.NewExpression): void {
+    if (calleeName(node.expression) === "Function") this.add(node, null);
+  }
+
   // ── Calls ────────────────────────────────────────────────────────────────
 
   private call(node: ts.CallExpression): void {
@@ -654,6 +815,7 @@ class DeviceScan {
     const name = calleeName(expression);
     const first = node.arguments[0] === undefined ? undefined : unwrap(node.arguments[0]);
 
+    if (this.runsText(expression, name, first)) this.add(node, null);
     if (node.expression.kind === ts.SyntaxKind.ImportKeyword || name === "require") {
       if (first !== undefined && !isLiteral(first)) this.add(node, null, "module name computed at run time");
       return;
@@ -681,11 +843,30 @@ class DeviceScan {
     this.launch(node, expression, name, first);
   }
 
+  /**
+   * Is this `eval`, `Function(..)`, or a timer given source text? Whatever the
+   * text does, no analyzer of this file sees it.
+   */
+  private runsText(expression: ts.Expression, name: string | null, first: ts.Expression | undefined): boolean {
+    if (name === null) return false;
+    if (!ts.isIdentifier(expression)) {
+      const access = expression as ts.PropertyAccessExpression;
+      const holder = unwrap(access.expression);
+      if (!ts.isIdentifier(holder) || !GLOBAL_NAMES.has(holder.text)) return false;
+    }
+    // A direct `eval(..)` is reported by `identifier`, with its other uses.
+    if (name === "eval") return !ts.isIdentifier(expression);
+    if (name === "Function") return true;
+    return (name === "setTimeout" || name === "setInterval") && first !== undefined && isText(first);
+  }
+
   /** `.play()` is a common method name, so the receiver must look like media. */
   private isMedia(receiver: ts.Expression): boolean {
     const text = receiver.getText(this.sourceFile);
     if ([...MEDIA_TYPES].some((t) => text.includes(t))) return true;
-    const parts = text.split("?").join("").split(".");
+    // An element looked up in the document may be an <audio> or <video>.
+    if (text.includes("querySelector(") || text.includes("getElementById(")) return true;
+    const parts = text.split("?").join("").split("!").join("").split(".");
     return parts.some((part) => {
       const lower = part.toLowerCase();
       return (
@@ -704,6 +885,11 @@ class DeviceScan {
     while (isWrapper(current.parent)) current = current.parent;
     const parent = current.parent;
     if (ts.isCallExpression(parent) && parent.expression === current) return;
+    // `cp = require("child_process")` writes the name; it does not pass it on.
+    if (ts.isBinaryExpression(parent) && parent.left === current &&
+        parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      return;
+    }
     if (this.processModules.has(node.text)) {
       if (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) {
         const member = memberName(parent);
@@ -736,9 +922,13 @@ class DeviceScan {
       const holder = unwrap(expression.expression).getText(this.sourceFile);
       known = this.processModules.has(holder) || holder.includes("child_process");
     }
+    if (!SPAWN_NAMES.has(member)) return;
+    // Backstop: in a file that loads child_process, a spawn-named call we
+    // could not attribute may still be it.
+    if (!known && this.usesProcess && !this.isRegexCall(expression)) this.add(node, null);
     // `regex.exec(..)` is not a process: outside child_process, only the names
     // nothing else uses, and only as a bare or literal-program call.
-    if (!SPAWN_NAMES.has(member) || (!known && member === "exec")) return;
+    if (!known && member === "exec") return;
     const program = first !== undefined && isLiteral(first) ? first.text : null;
     if (program === null) {
       const bare = ts.isIdentifier(expression) && member !== "spawn" && member !== "fork" &&
@@ -759,13 +949,56 @@ class DeviceScan {
     }
     const verdict = helperProgram(program, args);
     this.addAll(node, verdict.pairs);
-    const options = node.arguments.map(unwrap).find(ts.isObjectLiteralExpression);
-    const shell = options?.properties.some(
-      (p) => p.name?.getText(this.sourceFile) === "shell" &&
-        !(ts.isPropertyAssignment(p) && p.initializer.kind === ts.SyntaxKind.FalseKeyword),
-    );
-    if (verdict.opaque || shell === true) this.add(node, null, `${program} runs a script or a shell`);
+    if (verdict.opaque) this.add(node, null, `${program} runs a script or a shell`);
+    if (known && this.optionsUnknown(node)) {
+      this.add(node, null, `${member} options may ask for a shell`);
+    }
   }
+
+  private isRegexCall(expression: ts.Expression): boolean {
+    return (
+      ts.isPropertyAccessExpression(expression) &&
+      ts.isRegularExpressionLiteral(unwrap(expression.expression))
+    );
+  }
+
+  /**
+   * Could the options of this spawn turn on `shell`? Yes unless every argument
+   * after the program is a list, a callback, or an object literal whose
+   * properties are all named and none of which enables a shell.
+   */
+  private optionsUnknown(node: ts.CallExpression): boolean {
+    return node.arguments.slice(1).some((argument, index) => {
+      if (ts.isSpreadElement(argument)) return true;
+      const value = unwrap(argument);
+      if (ts.isArrayLiteralExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value)) {
+        return false;
+      }
+      if (ts.isObjectLiteralExpression(value)) {
+        return value.properties.some((property) => {
+          const key = property.name;
+          if (key === undefined || ts.isComputedPropertyName(key)) return true;
+          const text = ts.isIdentifier(key) || isLiteral(key) ? key.text : "";
+          return text === "shell" &&
+            !(ts.isPropertyAssignment(property) && property.initializer.kind === ts.SyntaxKind.FalseKeyword);
+        });
+      }
+      // A name: fine only if this file shows it to be a list (position 1) or
+      // a function (a callback).
+      if (!ts.isIdentifier(value)) return true;
+      const kind = this.declaredShape(value.text);
+      return !(kind === "function" || (kind === "list" && index === 0));
+    });
+  }
+
+  private declaredShape(name: string): "list" | "function" | null {
+    return this.shapes.get(name) ?? null;
+  }
+}
+
+/** The finding for a file the device pass could not read at all. */
+export function unscannedFile(file: string, reason: string): DeviceFinding {
+  return { capability: null, file, line: 1, col: 1, evidence: printableEvidence(`file not inspected: ${reason}`) };
 }
 
 /** Every device finding in one parsed source file. */
