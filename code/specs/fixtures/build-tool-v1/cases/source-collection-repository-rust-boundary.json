@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "rust",
       "package_root": "code/packages/rust/commonmark",
-      "boundary_sha256": "f5093cc1898fa59d9cc1074e25e3988b9c626f1ca0889783fb3f5d79c94efcc5",
+      "boundary_sha256": "3e467725151566d9ab072d011f2cce18162940894d845549959a67c04e88e15d",
       "candidates": [
         {"path": "code/packages/rust/.cargo/config.toml", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
         {"path": "code/packages/rust/.cargo/credentials.toml", "kind": "file", "tracked": true, "content_hex": "7365637265740a"},
