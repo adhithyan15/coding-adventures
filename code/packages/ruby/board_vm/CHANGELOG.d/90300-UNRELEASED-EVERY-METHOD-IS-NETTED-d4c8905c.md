@@ -1,4 +1,4 @@
-## Unreleased
+## Unreleased: every method is netted
 
 - Every method the extension defines, not only the serial ones, turns a Rust
   panic into `RuntimeError("native_panic: ...")` with the panic text escaped

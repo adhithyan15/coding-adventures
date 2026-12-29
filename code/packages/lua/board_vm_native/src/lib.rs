@@ -1,5 +1,8 @@
 #![allow(non_snake_case)]
 
+#[macro_use]
+mod net;
+
 use std::ffi::{c_char, c_int, CString};
 use std::ptr;
 
@@ -641,13 +644,13 @@ unsafe fn push_devices(L: *mut lua_State, devices: &[LanguageHostDevice]) {
     }
 }
 
-unsafe extern "C" fn lua_known_targets(L: *mut lua_State) -> c_int {
+unsafe fn lua_known_targets(L: *mut lua_State) -> c_int {
     let targets = known_targets();
     push_targets(L, &targets);
     1
 }
 
-unsafe extern "C" fn lua_detect_target(L: *mut lua_State) -> c_int {
+unsafe fn lua_detect_target(L: *mut lua_State) -> c_int {
     let selector = get_str(L, 1).unwrap_or_else(|| raise_error(L, "selector must be a string"));
     match detect_target(&selector) {
         Some(target) => push_target(L, &target),
@@ -656,7 +659,7 @@ unsafe extern "C" fn lua_detect_target(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe extern "C" fn lua_connection_options(L: *mut lua_State) -> c_int {
+unsafe fn lua_connection_options(L: *mut lua_State) -> c_int {
     let selector = get_str(L, 1).unwrap_or_else(|| raise_error(L, "selector must be a string"));
     match connection_options_for_target(&selector) {
         Some(options) => push_connection_options(L, &options),
@@ -665,7 +668,7 @@ unsafe extern "C" fn lua_connection_options(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe extern "C" fn lua_bluetooth_endpoint(L: *mut lua_State) -> c_int {
+unsafe fn lua_bluetooth_endpoint(L: *mut lua_State) -> c_int {
     let endpoint = get_str(L, 1).unwrap_or_else(|| raise_error(L, "endpoint must be a string"));
     match core_parse_bluetooth_endpoint(&endpoint) {
         Some(endpoint) => push_bluetooth_endpoint(L, &endpoint),
@@ -674,7 +677,7 @@ unsafe extern "C" fn lua_bluetooth_endpoint(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe extern "C" fn lua_bluetooth_backend(L: *mut lua_State) -> c_int {
+unsafe fn lua_bluetooth_backend(L: *mut lua_State) -> c_int {
     let endpoint = get_str(L, 1).unwrap_or_else(|| raise_error(L, "endpoint must be a string"));
     match core_bluetooth_backend_open_plan(&endpoint) {
         Some(plan) => push_bluetooth_backend_open_plan(L, &plan),
@@ -683,7 +686,7 @@ unsafe extern "C" fn lua_bluetooth_backend(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe extern "C" fn lua_bluetooth_transact(L: *mut lua_State) -> c_int {
+unsafe fn lua_bluetooth_transact(L: *mut lua_State) -> c_int {
     let endpoint = get_str(L, 1).unwrap_or_else(|| raise_error(L, "endpoint must be a string"));
     let wire = check_bytes(L, 2, "wire_frame");
     let mut response = vec![0u8; wire.len().saturating_add(4096).max(4096)];
@@ -695,21 +698,21 @@ unsafe extern "C" fn lua_bluetooth_transact(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe extern "C" fn lua_bluetooth_endpoint_candidates(L: *mut lua_State) -> c_int {
+unsafe fn lua_bluetooth_endpoint_candidates(L: *mut lua_State) -> c_int {
     let devices = read_bluetooth_discovered_devices(L, 1);
     let candidates = bluetooth_endpoint_candidates_from_devices(&devices);
     push_bluetooth_endpoint_candidates(L, &candidates);
     1
 }
 
-unsafe extern "C" fn lua_bluetooth_devices(L: *mut lua_State) -> c_int {
+unsafe fn lua_bluetooth_devices(L: *mut lua_State) -> c_int {
     let _ = lua_gettop(L);
     let devices = core_discover_bluetooth_devices();
     push_bluetooth_discovered_devices(L, &devices);
     1
 }
 
-unsafe extern "C" fn lua_esp_upload_options(L: *mut lua_State) -> c_int {
+unsafe fn lua_esp_upload_options(L: *mut lua_State) -> c_int {
     let selector = get_str(L, 1).unwrap_or_else(|| raise_error(L, "selector must be a string"));
     match esp_upload_options_for_target(&selector) {
         Some(options) => push_esp_upload_options(L, &options),
@@ -718,7 +721,7 @@ unsafe extern "C" fn lua_esp_upload_options(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe extern "C" fn lua_pico_uf2_upload_options(L: *mut lua_State) -> c_int {
+unsafe fn lua_pico_uf2_upload_options(L: *mut lua_State) -> c_int {
     let selector = get_str(L, 1).unwrap_or_else(|| raise_error(L, "selector must be a string"));
     match pico_uf2_upload_options_for_target(&selector) {
         Some(options) => push_pico_uf2_upload_options(L, &options),
@@ -727,21 +730,21 @@ unsafe extern "C" fn lua_pico_uf2_upload_options(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe extern "C" fn lua_devices(L: *mut lua_State) -> c_int {
+unsafe fn lua_devices(L: *mut lua_State) -> c_int {
     let _ = lua_gettop(L);
     let devices = discover_devices();
     push_devices(L, &devices);
     1
 }
 
-unsafe extern "C" fn lua_classify_devices(L: *mut lua_State) -> c_int {
+unsafe fn lua_classify_devices(L: *mut lua_State) -> c_int {
     let paths = read_string_table(L, 1, "paths");
     let devices = discover_devices_from_paths(paths);
     push_devices(L, &devices);
     1
 }
 
-unsafe extern "C" fn lua_hello_wire(L: *mut lua_State) -> c_int {
+unsafe fn lua_hello_wire(L: *mut lua_State) -> c_int {
     let next_request_id = check_u16(L, 1, "next_request_id");
     let host_name = get_str(L, 2).unwrap_or_else(|| raise_error(L, "host_name must be a string"));
     let host_nonce = check_u32(L, 3, "host_nonce");
@@ -754,7 +757,7 @@ unsafe extern "C" fn lua_hello_wire(L: *mut lua_State) -> c_int {
     push_wire_result(L, &session, built, &wire)
 }
 
-unsafe extern "C" fn lua_caps_query_wire(L: *mut lua_State) -> c_int {
+unsafe fn lua_caps_query_wire(L: *mut lua_State) -> c_int {
     let next_request_id = check_u16(L, 1, "next_request_id");
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
     let mut wire = [0u8; 64];
@@ -762,7 +765,7 @@ unsafe extern "C" fn lua_caps_query_wire(L: *mut lua_State) -> c_int {
     push_wire_result(L, &session, built, &wire)
 }
 
-unsafe extern "C" fn lua_blink_module(L: *mut lua_State) -> c_int {
+unsafe fn lua_blink_module(L: *mut lua_State) -> c_int {
     let pin = check_u8(L, 1, "pin");
     let high_ms = check_u16(L, 2, "high_ms");
     let low_ms = check_u16(L, 3, "low_ms");
@@ -784,7 +787,7 @@ unsafe extern "C" fn lua_blink_module(L: *mut lua_State) -> c_int {
     1
 }
 
-unsafe extern "C" fn lua_program_begin_wire(L: *mut lua_State) -> c_int {
+unsafe fn lua_program_begin_wire(L: *mut lua_State) -> c_int {
     let next_request_id = check_u16(L, 1, "next_request_id");
     let program_id = check_u16(L, 2, "program_id");
     let module = check_bytes(L, 3, "module");
@@ -797,7 +800,7 @@ unsafe extern "C" fn lua_program_begin_wire(L: *mut lua_State) -> c_int {
     push_wire_result(L, &session, built, &wire)
 }
 
-unsafe extern "C" fn lua_program_chunk_wire(L: *mut lua_State) -> c_int {
+unsafe fn lua_program_chunk_wire(L: *mut lua_State) -> c_int {
     let next_request_id = check_u16(L, 1, "next_request_id");
     let program_id = check_u16(L, 2, "program_id");
     let offset = check_u32(L, 3, "offset");
@@ -811,7 +814,7 @@ unsafe extern "C" fn lua_program_chunk_wire(L: *mut lua_State) -> c_int {
     push_wire_result(L, &session, built, &wire)
 }
 
-unsafe extern "C" fn lua_program_end_wire(L: *mut lua_State) -> c_int {
+unsafe fn lua_program_end_wire(L: *mut lua_State) -> c_int {
     let next_request_id = check_u16(L, 1, "next_request_id");
     let program_id = check_u16(L, 2, "program_id");
     let mut session = BoardVmLanguageSession::with_next_request_id(next_request_id);
@@ -823,7 +826,7 @@ unsafe extern "C" fn lua_program_end_wire(L: *mut lua_State) -> c_int {
     push_wire_result(L, &session, built, &wire)
 }
 
-unsafe extern "C" fn lua_run_wire(L: *mut lua_State) -> c_int {
+unsafe fn lua_run_wire(L: *mut lua_State) -> c_int {
     let next_request_id = check_u16(L, 1, "next_request_id");
     let program_id = check_u16(L, 2, "program_id");
     let flags = check_u8(L, 3, "flags");
@@ -845,7 +848,7 @@ unsafe extern "C" fn lua_run_wire(L: *mut lua_State) -> c_int {
     push_wire_result(L, &session, built, &wire)
 }
 
-unsafe extern "C" fn lua_defaults(L: *mut lua_State) -> c_int {
+unsafe fn lua_defaults(L: *mut lua_State) -> c_int {
     let _ = lua_gettop(L);
     lua_bridge::lua_newtable(L);
     set_int(L, "program_id", DEFAULT_PROGRAM_ID as u64);
@@ -854,98 +857,55 @@ unsafe extern "C" fn lua_defaults(L: *mut lua_State) -> c_int {
     1
 }
 
-struct FuncTable([luaL_Reg; 21]);
+/// `panic_probe_arm(name)`: make the next call of the function `name` panic,
+/// so the tests can prove the net. Built only for tests (the `panic-probe`
+/// feature).
+#[cfg(feature = "panic-probe")]
+unsafe fn lua_panic_probe_arm(L: *mut lua_State) -> c_int {
+    let name = get_str(L, 1).unwrap_or_else(|| raise_error(L, "name must be a string"));
+    net::probe::arm(&name);
+    0
+}
+
+/// The function table Lua gets. Every row is made by `entry!`, which nets it.
+struct FuncTable(&'static [luaL_Reg]);
 unsafe impl Sync for FuncTable {}
 
-static FUNCS: FuncTable = FuncTable([
-    luaL_Reg {
-        name: b"known_targets\0".as_ptr() as *const _,
-        func: Some(lua_known_targets),
-    },
-    luaL_Reg {
-        name: b"detect_target\0".as_ptr() as *const _,
-        func: Some(lua_detect_target),
-    },
-    luaL_Reg {
-        name: b"connection_options\0".as_ptr() as *const _,
-        func: Some(lua_connection_options),
-    },
-    luaL_Reg {
-        name: b"bluetooth_endpoint\0".as_ptr() as *const _,
-        func: Some(lua_bluetooth_endpoint),
-    },
-    luaL_Reg {
-        name: b"bluetooth_backend\0".as_ptr() as *const _,
-        func: Some(lua_bluetooth_backend),
-    },
-    luaL_Reg {
-        name: b"bluetooth_transact\0".as_ptr() as *const _,
-        func: Some(lua_bluetooth_transact),
-    },
-    luaL_Reg {
-        name: b"bluetooth_endpoint_candidates\0".as_ptr() as *const _,
-        func: Some(lua_bluetooth_endpoint_candidates),
-    },
-    luaL_Reg {
-        name: b"bluetooth_devices\0".as_ptr() as *const _,
-        func: Some(lua_bluetooth_devices),
-    },
-    luaL_Reg {
-        name: b"esp_upload_options\0".as_ptr() as *const _,
-        func: Some(lua_esp_upload_options),
-    },
-    luaL_Reg {
-        name: b"pico_uf2_upload_options\0".as_ptr() as *const _,
-        func: Some(lua_pico_uf2_upload_options),
-    },
-    luaL_Reg {
-        name: b"devices\0".as_ptr() as *const _,
-        func: Some(lua_devices),
-    },
-    luaL_Reg {
-        name: b"classify_devices\0".as_ptr() as *const _,
-        func: Some(lua_classify_devices),
-    },
-    luaL_Reg {
-        name: b"hello_wire\0".as_ptr() as *const _,
-        func: Some(lua_hello_wire),
-    },
-    luaL_Reg {
-        name: b"caps_query_wire\0".as_ptr() as *const _,
-        func: Some(lua_caps_query_wire),
-    },
-    luaL_Reg {
-        name: b"blink_module\0".as_ptr() as *const _,
-        func: Some(lua_blink_module),
-    },
-    luaL_Reg {
-        name: b"program_begin_wire\0".as_ptr() as *const _,
-        func: Some(lua_program_begin_wire),
-    },
-    luaL_Reg {
-        name: b"program_chunk_wire\0".as_ptr() as *const _,
-        func: Some(lua_program_chunk_wire),
-    },
-    luaL_Reg {
-        name: b"program_end_wire\0".as_ptr() as *const _,
-        func: Some(lua_program_end_wire),
-    },
-    luaL_Reg {
-        name: b"run_wire\0".as_ptr() as *const _,
-        func: Some(lua_run_wire),
-    },
-    luaL_Reg {
-        name: b"defaults\0".as_ptr() as *const _,
-        func: Some(lua_defaults),
-    },
+static FUNCS: FuncTable = FuncTable(&[
+    entry!("known_targets", lua_known_targets),
+    entry!("detect_target", lua_detect_target),
+    entry!("connection_options", lua_connection_options),
+    entry!("bluetooth_endpoint", lua_bluetooth_endpoint),
+    entry!("bluetooth_backend", lua_bluetooth_backend),
+    entry!("bluetooth_transact", lua_bluetooth_transact),
+    entry!("bluetooth_endpoint_candidates", lua_bluetooth_endpoint_candidates),
+    entry!("bluetooth_devices", lua_bluetooth_devices),
+    entry!("esp_upload_options", lua_esp_upload_options),
+    entry!("pico_uf2_upload_options", lua_pico_uf2_upload_options),
+    entry!("devices", lua_devices),
+    entry!("classify_devices", lua_classify_devices),
+    entry!("hello_wire", lua_hello_wire),
+    entry!("caps_query_wire", lua_caps_query_wire),
+    entry!("blink_module", lua_blink_module),
+    entry!("program_begin_wire", lua_program_begin_wire),
+    entry!("program_chunk_wire", lua_program_chunk_wire),
+    entry!("program_end_wire", lua_program_end_wire),
+    entry!("run_wire", lua_run_wire),
+    entry!("defaults", lua_defaults),
+    #[cfg(feature = "panic-probe")]
+    entry!("panic_probe_arm", lua_panic_probe_arm),
     luaL_Reg {
         name: ptr::null(),
         func: None,
     },
 ]);
 
+/// The one `extern "C"` function outside `net`: what `require` calls. It is
+/// netted here.
 #[no_mangle]
 pub unsafe extern "C" fn luaopen_board_vm_native(L: *mut lua_State) -> c_int {
-    register_lib(L, &FUNCS.0);
-    1
+    net::run(L, "luaopen_board_vm_native", || {
+        register_lib(L, FUNCS.0);
+        1
+    })
 }

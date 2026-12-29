@@ -1,0 +1,130 @@
+-- The panic net: every function of the native module raises, and none aborts
+-- (issue #24263).
+--
+-- A panic that unwinds into Lua's C API kills the interpreter. The extension
+-- wraps every function where its table is built (src/net.rs). Each wrapper
+-- trips the panic probe under the function's own name, so arming that name
+-- makes exactly that function panic. These tests go through *every* function
+-- of the table, so a new one that is not netted fails them.
+--
+-- The probe exists only in a panic-probe build, which is what the BUILD
+-- tests; check_release.lua shows a release library has none.
+
+package.path = "../src/?.lua;../src/?/init.lua;" .. package.path
+
+local board_vm = require("coding_adventures.board_vm_native")
+
+local function load_native()
+    for _, name in ipairs({
+        "libboard_vm_native.dylib", "libboard_vm_native.so", "board_vm_native.dll",
+    }) do
+        local loader = package.loadlib("../target/release/" .. name, "luaopen_board_vm_native")
+        if loader then
+            return loader()
+        end
+    end
+    error("the native library was not built")
+end
+
+local native = load_native()
+
+-- Arm each function and call it; the names of those that did not raise the
+-- panic. A netted function panics before it looks at its arguments.
+local function unnetted(names, arm_as)
+    local failed = {}
+    for _, name in ipairs(names) do
+        native.panic_probe_arm(arm_as or name)
+        local ok, message = pcall(native[name])
+        local expected = "native_panic: " .. name .. " panicked: panic probe at"
+        if ok or not tostring(message):find(expected, 1, true) then
+            failed[#failed + 1] = name
+        end
+    end
+    native.panic_probe_arm("")
+    return failed
+end
+
+local function read(path)
+    local file = assert(io.open(path, "r"))
+    local text = file:read("*a")
+    file:close()
+    return (text:gsub("//[^\n]*", ""))
+end
+
+-- Source that makes a function Lua can call without net.rs.
+local function around_the_net(code)
+    local found = {}
+    for name in code:gmatch('extern%s+"[^"]*"%s+fn%s+([%w_]+)') do
+        if name ~= "luaopen_board_vm_native" then
+            found[#found + 1] = "extern fn " .. name
+        end
+    end
+    -- The table's one literal row is its null sentinel.
+    for row in code:gmatch("luaL_Reg%s*(%b{})") do
+        if not row:find("func:%s*None") then
+            found[#found + 1] = "a luaL_Reg literal"
+        end
+    end
+    return found
+end
+
+describe("the panic net", function()
+    it("turns a panic in every function of the table into a Lua error", function()
+        local names = {}
+        for name, value in pairs(native) do
+            assert.are.equal("function", type(value))
+            names[#names + 1] = name
+        end
+        table.sort(names)
+        -- The controls: the enumeration sees the module's families.
+        assert.is_true(#names >= 21)
+        for _, expected in ipairs({ "bluetooth_transact", "hello_wire", "devices" }) do
+            assert.is_function(native[expected])
+        end
+        assert.are.same({}, unnetted(names))
+        -- The interpreter lives and the module works.
+        assert.is_table(native.defaults())
+    end)
+
+    it("refuses a function that does not panic", function()
+        -- The negative control: armed under another name, the function
+        -- returns normally, as one outside the net would.
+        assert.are.same({ "known_targets" }, unnetted({ "known_targets" }, "nothing"))
+    end)
+
+    it("nets bluetooth_transact and the protocol builders, which then work", function()
+        local calls = {
+            bluetooth_transact = function()
+                return board_vm.bluetooth_transact("not an endpoint", "frame")
+            end,
+            hello_wire = function() return native.hello_wire(1, "net-test", 7) end,
+            blink_module = function() return native.blink_module(13, 250, 250, 4) end,
+        }
+        for name, call in pairs(calls) do
+            native.panic_probe_arm(name)
+            local ok, message = pcall(call)
+            assert.is_false(ok)
+            assert.truthy(message:find("native_panic: " .. name, 1, true))
+            assert.is_nil(message:find("[^ -~]"), "the message is not escaped")
+        end
+        assert.is_table(native.hello_wire(1, "net-test", 7))
+        assert.is_string(native.blink_module(13, 250, 250, 4))
+        -- An ordinary refusal is still an ordinary error.
+        local ok, message = pcall(calls.bluetooth_transact)
+        assert.is_false(ok)
+        assert.is_nil(message:find("native_panic", 1, true))
+    end)
+
+    it("has no function made outside the net", function()
+        local code = read("../src/lib.rs")
+        -- The control: there is source to read.
+        assert.truthy(code:find("entry!", 1, true))
+        assert.are.same({}, around_the_net(code))
+    end)
+
+    it("sees a function made outside the net", function()
+        local rogue = read("../src/lib.rs")
+            .. '\nunsafe extern "C" fn lua_rogue() {}\nluaL_Reg { func: Some(lua_rogue) }\n'
+        assert.are.same({ "extern fn lua_rogue", "a luaL_Reg literal" }, around_the_net(rogue))
+    end)
+end)

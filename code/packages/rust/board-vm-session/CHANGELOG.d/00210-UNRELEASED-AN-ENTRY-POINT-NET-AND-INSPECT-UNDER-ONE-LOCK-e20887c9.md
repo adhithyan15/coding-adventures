@@ -1,4 +1,4 @@
-## Unreleased
+## Unreleased: an entry-point net, and inspect under one lock
 
 - `shared::enter` is the net for a native extension's entry points: it trips
   the panic probe under the entry's name and turns a panic into

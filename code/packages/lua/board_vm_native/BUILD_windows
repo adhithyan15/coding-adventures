@@ -1,3 +1,8 @@
 # Windows build: the Rust cdylib links against lua54.lib (found by build.rs next to
 # the lua.exe on PATH); the Lua loader then finds target\release\board_vm_native.dll.
-cargo build --release && cd tests && busted . --verbose --pattern=test_
+# The probe-enabled library must not outlive the tests, passing or not. Each
+# line is its own cmd /C, so the build, the tests and the deletion are one line.
+# %CD% is filled in before the line runs, so pushd does not move the paths.
+(cargo build --release --features panic-probe && pushd tests && busted . --verbose --pattern=test_) && (if exist "%CD%\target\release\board_vm_native.dll" del /q "%CD%\target\release\board_vm_native.dll") || ((if exist "%CD%\target\release\board_vm_native.dll" del /q "%CD%\target\release\board_vm_native.dll") & exit /b 1)
+cargo build --release
+lua tests\check_release.lua target\release\board_vm_native.dll

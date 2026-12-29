@@ -1,4 +1,4 @@
-## Unreleased
+## Unreleased: every exported function is netted
 
 - Every function the extension exports, not only the serial ones, turns a
   Rust panic into `RuntimeError("native_panic: ...")` with the panic text

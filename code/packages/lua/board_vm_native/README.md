@@ -46,3 +46,15 @@ wifi_board:smoke()
 choices require an injected Lua transport object with `write(frame)` or
 `transact(frame, options)` until repo-native Wi-Fi/Bluetooth host endpoints are
 implemented; the module will not silently fall back to serial for those paths.
+
+## A native failure is a Lua error
+
+A Rust panic that reached Lua's C API would abort the interpreter. Every
+function of the extension is netted where the function table is built
+(`src/net.rs`), so it raises `native_panic: <function> panicked: ...` instead,
+which `pcall` catches. To add a function, write it as a plain `unsafe fn` and
+list it with `entry!("name", body)`.
+
+The tests run on a `panic-probe` build and make every function panic; the
+`BUILD` deletes that library afterwards, builds the release one and checks it
+with `tests/check_release.lua`.
