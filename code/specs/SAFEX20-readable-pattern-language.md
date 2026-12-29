@@ -377,18 +377,20 @@ part. A span found this way is an example for that trial only. The whole
 pattern may find something else: with `optionally "f"` before the block,
 `"foo"` warns with `"fo"` and the whole pattern finds all of `"foo"`.
 
-**The limit of the trial.** It has the excluded text and nothing around it, so
-a test that rejects there may pass in a longer text. A trial that finds nothing
-is therefore run again without the tests before the block, and without the
-windows after it that are positive or hold a position test. In a search with no
-test or consuming step before the block, the second run also looks for a part
-that starts later in the excluded text. If that finds a
-part, the warning carries no span: it says the answer depends on the
-surroundings. The cases tested are "not a word boundary" and a positive window
-before the block, a positive window after it, and a negated window after it
-that holds a word boundary, and in a search with nothing before the block, a
-later-starting part followed by a positive window. The warning is a heuristic, and its absence does
-not show that no part of an excluded text can be found.
+**The limit of the trial.** It has the excluded text and nothing around it,
+so a test that rejects there may pass in a longer text. A trial that finds
+nothing is therefore run again without the tests before the block, and
+without the windows after it that are positive or hold a position test. In a
+search with no consuming step before the block, the second run also looks
+for a part that starts later in the excluded text, if no test is next to the
+block on that side or one of those tests is a positive window. If that finds
+a part, the warning carries no span: it says the answer depends on the
+surroundings. The cases tested are "not a word boundary" and a positive
+window before the block, a positive window after it, and a negated window
+after it that holds a word boundary, and in a search with nothing before the
+block, a later-starting part followed by a positive window. The warning is a
+heuristic, and its absence does not show that no part of an excluded text
+can be found.
 
 The nodes copied for all trials of one call are counted against one
 `max_compile_steps`. When it is spent, each further `except` that is not held

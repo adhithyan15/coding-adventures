@@ -1236,3 +1236,17 @@ fn many_blocks_behind_many_tests_run_out_of_budget() {
         .iter()
         .all(|trap| trap.returned == Err(Untried::OutOfBudget)));
 }
+
+/// What holds a sequence's step holds whatever is nested in that step.
+#[test]
+fn a_held_block_nested_below_the_sequence_is_not_a_trap() {
+    let p = pattern(Extent::Search, |ir| {
+        let open = ir.literal(";");
+        let block = letters_except(ir, &["foo"]);
+        let digit = ir.literal("1");
+        let either = ir.choice(&[block, digit]);
+        let close = ir.literal(";");
+        ir.seq(&[open, either, close])
+    });
+    assert_eq!(traps(&p), []);
+}
