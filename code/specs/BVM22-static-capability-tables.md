@@ -379,10 +379,13 @@ validator's guarantee is false until it is fixed.
 **Rule.** A new run (one that does not resume the board's own cursor) starts
 only if the operand stack's depth equals the module's validated entry depth.
 Otherwise the board refuses the `RUN` with `InvalidProgram` before executing
-anything. A refused `RUN` changes no state, with one exception: if it
-discarded a paused background run, that run was released first (see the
-release table) and stays released. The host recovers with `RESET_VM` or the
-reset flag. The board does not clear the stack on its own: that would
+anything. A refused `RUN` changes no state, with two exceptions, both made
+before the check and neither undone by the refusal: if it discarded a paused
+background run, that run was released first (see the release table) and
+stays released; and a reset-flagged `RUN` has already released everything
+and reset the VM, as its flag asks, so it is refused on the empty stack the
+reset left (which is how a flagged module's reset-flagged `RUN` is refused).
+The host recovers with `RESET_VM` or the reset flag. The board does not clear the stack on its own: that would
 silently drop the handle a flagged module was written to receive.
 
 This is a fix to current code, independent of the feature set, and is
@@ -918,7 +921,7 @@ no stub firmware that answers for such a board.
 | # | Property | Method |
 | --- | --- | --- |
 | P1 | For every host table, every feature set and every module: host `admit` accepts ⇒ the board's upload validation accepts | Property test over generated feature sets and modules, against the real device with a fake HAL; plus every image in the tree |
-| P2 | Over any sequence of uploads and runs of validated modules (with and without the reset flag, after a halt that left values, after a fault, after a budget pause and resume, with and without the persistent-handles flag): every run the board starts never returns `UnsupportedCapability`, `StackOverflow` or `StackUnderflow`, and every run it does not start is refused with `InvalidProgram` and changes nothing, except that a paused background run it discarded stays released | Stateful property test over generated sequences; exhaustive for bounded code lengths and sequence lengths |
+| P2 | Over any sequence of uploads and runs of validated modules (with and without the reset flag, after a halt that left values, after a fault, after a budget pause and resume, with and without the persistent-handles flag): every run the board starts never returns `UnsupportedCapability`, `StackOverflow` or `StackUnderflow`, and every run it does not start is refused with `InvalidProgram` and changes nothing, except that a paused background run it discarded stays released and a reset-flagged `RUN` has already released everything and reset the VM (both before the check; "Run entry state") | Stateful property test over generated sequences; exhaustive for bounded code lengths and sequence lengths |
 | P3 | Under `Interactive` and `Shipping`, an accepted module never gets `InvalidPin` or `UnsupportedMode` from the HAL | Property test with each port's own pin check against its host table |
 | P4 | For every `u16` id: the validator accepts the call ⇔ the id has a bit and the bit is in `FEATURES` ⇔ dispatch reaches a non-default arm | Exhaustive: 65,536 ids for every image in the tree, and for generated sets |
 | P5 | For every `n` in `0..=255` and every set: decode(encode(s)) = s; a payload too short or too long for `n` is refused; bits the host does not know never make a call admissible and never cause a refusal; a shorter set's missing bits are absent | Exhaustive over `n`, property test over contents |

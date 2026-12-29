@@ -9,12 +9,15 @@
 //! | RUN                                        | answer                                  |
 //! |--------------------------------------------|-----------------------------------------|
 //! | at the entry depth, or with the reset flag | `RUN_REPORT`                            |
-//! | anywhere else                              | `ERROR` `InvalidProgram`, no offset, and nothing else changed |
+//! | anywhere else                              | `ERROR` `InvalidProgram`, no offset, and nothing else changed (but see below) |
 //!
 //! Only a run that halted with the keep flag leaves a stack behind (BVM22's
 //! release table); a halt without it, a fault and a foreground budget stop
 //! release everything. A RUN first discards a paused background run, and
-//! the discard releases it, so the depth a RUN sees is then 0.
+//! the discard releases it, so the depth a RUN sees is then 0. A
+//! reset-flagged RUN likewise releases and resets before the check. Neither
+//! is undone by a refusal: those are the two exceptions to "nothing else
+//! changed" (BVM22, "Run entry state").
 //!
 //! A module flagged for persistent handles is therefore never started on the
 //! live device: uploading it empties the stack (`PROGRAM_BEGIN` releases
@@ -144,7 +147,12 @@ fn p2_every_run_on_the_wire_starts_at_its_entry_depth_or_is_refused() {
                             Some((ERROR_INVALID_PROGRAM, NO_BYTECODE_OFFSET)),
                             "{ctx}"
                         );
-                        if !discards {
+                        // A refusal changes nothing, with the two
+                        // exceptions BVM22 writes down ("Run entry state"):
+                        // the discard of a paused background run and the
+                        // reset flag both release everything before the
+                        // check, and the refusal does not undo them.
+                        if !discards && !reset {
                             assert_eq!(
                                 device.hal().calls,
                                 calls,
