@@ -11,10 +11,14 @@ from pathlib import Path
 from coding_adventures_ca_capability_analyzer.manifest import load_manifest
 from coding_adventures_ca_capability_analyzer.scanner import scan_source
 from coding_adventures_ca_capability_analyzer.types import (
+    DEVICE_MODE_ENFORCE,
+    DEVICE_MODE_REPORT,
+    DEVICE_MODES,
     MAX_FILE_BYTES,
     MAX_FILES,
     MAX_TOTAL_BYTES,
     AnalysisReport,
+    DeviceFinding,
     Finding,
 )
 
@@ -54,7 +58,37 @@ def validate_path(path_str: str, base_dir: Path | None = None) -> Path:
     return resolved
 
 
-def analyze_file(file_path: Path | str) -> AnalysisReport:
+def _apply_device_mode(
+    found: list[DeviceFinding], declared: frozenset[str], mode: str
+) -> tuple[tuple[DeviceFinding, ...], list[Finding], set[str]]:
+    """Split device findings into (report-only, errors, undeclared pairs).
+
+    A declared pair covers its findings.  UNRESOLVED names no pair, so no
+    declaration covers it.
+    """
+    if mode not in DEVICE_MODES:
+        raise ValueError(f"Unknown device mode {mode!r}")
+    open_findings = [f for f in found if f.capability not in declared]
+    if mode == DEVICE_MODE_REPORT:
+        return tuple(open_findings), [], set()
+    errors = [
+        Finding(
+            file_path=f.file_path,
+            line=f.line,
+            col=f.col,
+            cwe="CAP001" if f.capability else "UNRESOLVED",
+            capability=f.capability,
+            message=f.message,
+            severity="error",
+        )
+        for f in open_findings
+    ]
+    return (), errors, {f.capability for f in open_findings if f.capability}
+
+
+def analyze_file(
+    file_path: Path | str, device_mode: str = DEVICE_MODE_REPORT
+) -> AnalysisReport:
     """Analyze a single Python file."""
     p = validate_path(str(file_path))
     size = p.stat().st_size
@@ -93,15 +127,20 @@ def analyze_file(file_path: Path | str) -> AnalysisReport:
             passed=False,
         )
 
+    reported, errors, undeclared_devices = _apply_device_mode(
+        list(res.device_findings), frozenset(), device_mode
+    )
+    findings = (*res.findings, *errors)
     return AnalysisReport(
         package_path=str(p),
         files_scanned=1,
-        capabilities_detected=res.capabilities,
+        capabilities_detected=res.capabilities | undeclared_devices,
         capabilities_declared=frozenset(),
-        undeclared_capabilities=res.capabilities,
-        findings=res.findings,
+        undeclared_capabilities=res.capabilities | undeclared_devices,
+        findings=findings,
         passed=len(res.capabilities) == 0
-        and not any(f.severity == "error" for f in res.findings),
+        and not any(f.severity == "error" for f in findings),
+        device_findings=reported,
     )
 
 
@@ -109,6 +148,7 @@ def analyze_package(
     package_dir: Path | str,
     manifest_path: Path | str | None = None,
     strict: bool = False,
+    device_mode: str = DEVICE_MODE_REPORT,
 ) -> AnalysisReport:
     """Analyze a Python package directory against required_capabilities.json.
 
@@ -118,7 +158,7 @@ def analyze_package(
     root = validate_path(str(package_dir))
 
     if root.is_file():
-        return analyze_file(root)
+        return analyze_file(root, device_mode=device_mode)
 
     # Manifest resolution
     if manifest_path is not None:
@@ -132,6 +172,7 @@ def analyze_package(
 
     all_capabilities: set[str] = set()
     all_findings: list[Finding] = []
+    all_devices: list[DeviceFinding] = []
     files_scanned = 0
     total_bytes = 0
 
@@ -208,6 +249,7 @@ def analyze_package(
                 res = scan_source(content, filename=str(fpath.relative_to(root)))
                 all_capabilities.update(res.capabilities)
                 all_findings.extend(res.findings)
+                all_devices.extend(res.device_findings)
             except SyntaxError as syn_err:
                 all_findings.append(
                     Finding(
@@ -252,6 +294,14 @@ def analyze_package(
                 )
             )
 
+    reported, device_errors, undeclared_devices = _apply_device_mode(
+        all_devices, manifest.capabilities, device_mode
+    )
+    all_findings.extend(device_errors)
+    undeclared |= undeclared_devices
+    if device_mode == DEVICE_MODE_ENFORCE:
+        all_capabilities |= undeclared_devices
+
     has_errors = any(f.severity == "error" for f in all_findings)
     has_warnings = any(f.severity == "warning" for f in all_findings)
 
@@ -268,4 +318,5 @@ def analyze_package(
         undeclared_capabilities=frozenset(undeclared),
         findings=tuple(all_findings),
         passed=passed,
+        device_findings=reported,
     )

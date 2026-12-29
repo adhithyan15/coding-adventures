@@ -11,6 +11,10 @@ import sys
 from collections.abc import Sequence
 
 from coding_adventures_ca_capability_analyzer.analyzer import analyze_package
+from coding_adventures_ca_capability_analyzer.types import (
+    DEVICE_MODE_REPORT,
+    DEVICE_MODES,
+)
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -46,6 +50,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Output analysis report as JSON",
     )
+    parser.add_argument(
+        "--device-mode",
+        choices=DEVICE_MODES,
+        default=DEVICE_MODE_REPORT,
+        help="Device findings: report only (default) or enforce",
+    )
     return parser.parse_args(argv)
 
 
@@ -58,6 +68,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             target,
             manifest_path=args.manifest,
             strict=args.strict,
+            device_mode=args.device_mode,
         )
     except Exception as ex:
         sys.stderr.write(f"Error during analysis: {ex}\n")

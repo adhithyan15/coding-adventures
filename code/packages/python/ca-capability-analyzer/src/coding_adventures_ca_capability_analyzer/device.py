@@ -1,0 +1,346 @@
+"""Device capability detection (Spec 13, "Device categories"; slice S3).
+
+``scanner.py`` answers "what OS authority does this code use?".  This module
+answers a second question: "does it reach a *device*?" -- a speaker, the
+clipboard or a serial port.
+
+Device findings start **report-only**: they are printed as *not passed*, but do
+not change the exit status until slice S5.  Keeping them in a separate pass,
+with a separate result list, means the enforced rules cannot be disturbed.
+
+::
+
+    import sounddevice            -> audio:write
+    pyperclip.copy(text)          -> clipboard:write
+    subprocess.run(["pbcopy"])    -> clipboard:write
+    subprocess.run([program])     -> UNRESOLVED   (never a clean pass)
+
+The pass is a pure function of a parsed tree: it reads no files and imports
+nothing it analyses.  It walks with ``ast.walk``, which does not recurse, and
+runs only after ``scanner.py`` has enforced its node limit.
+"""
+
+from __future__ import annotations
+
+import ast
+from collections.abc import Iterable, Mapping
+from types import MappingProxyType
+
+from coding_adventures_ca_capability_analyzer.types import DeviceFinding
+
+AUDIO: tuple[str, ...] = ("audio:write",)
+CLIPBOARD_BOTH: tuple[str, ...] = ("clipboard:read", "clipboard:write")
+SERIAL: tuple[str, ...] = ("serial:read", "serial:write")
+
+# The Spec 13 module list, by top-level package name.
+DEVICE_MODULES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "audio_device_sink": AUDIO,
+        "sounddevice": AUDIO,
+        "pyaudio": AUDIO,
+        "simpleaudio": AUDIO,
+        "winsound": AUDIO,
+        "pyperclip": CLIPBOARD_BOTH,
+        "serial": SERIAL,
+    }
+)
+
+# pyperclip's module functions establish the action on their own.
+_PYPERCLIP_ACTIONS: Mapping[str, str] = MappingProxyType(
+    {
+        "copy": "clipboard:write",
+        "paste": "clipboard:read",
+        "waitForPaste": "clipboard:read",
+        "waitForNewPaste": "clipboard:read",
+    }
+)
+
+# Tk clipboard calls, matched on any receiver (the widget is often passed in
+# from a module this file never imports).
+_TK_METHODS: Mapping[str, str] = MappingProxyType(
+    {
+        "clipboard_get": "clipboard:read",
+        "clipboard_append": "clipboard:write",
+        "clipboard_clear": "clipboard:write",
+    }
+)
+
+# Calls that load a module by name, including an injected ``load_module``.
+_IMPORTERS = frozenset({"import_module", "load_module", "_load_module", "__import__"})
+
+# Functions that start a process, mapped to the index of the program argument.
+_SPAWN_FUNCTIONS: Mapping[str, int] = MappingProxyType(
+    {
+        "subprocess.run": 0,
+        "subprocess.Popen": 0,
+        "subprocess.call": 0,
+        "subprocess.check_call": 0,
+        "subprocess.check_output": 0,
+        "asyncio.create_subprocess_exec": 0,
+        "os.posix_spawn": 0,
+        "os.posix_spawnp": 0,
+        **{f"os.exec{kind}": 0 for kind in ("l", "le", "lp", "lpe", "v", "ve")},
+        **{f"os.exec{kind}": 0 for kind in ("vp", "vpe")},
+        **{f"os.spawn{kind}": 1 for kind in ("l", "le", "lp", "lpe", "v", "ve")},
+        **{f"os.spawn{kind}": 1 for kind in ("vp", "vpe")},
+    }
+)
+
+# Functions whose argument is always a shell string.
+_SHELL_FUNCTIONS = frozenset(
+    {
+        "os.system",
+        "os.popen",
+        "os.startfile",
+        "subprocess.getoutput",
+        "subprocess.getstatusoutput",
+        "asyncio.create_subprocess_shell",
+    }
+)
+
+# Programs whose work is described by their arguments, which are not parsed.
+# ``env`` launches a program named in its arguments (a conservative choice).
+_SHELLS = frozenset(
+    {"sh", "bash", "dash", "zsh", "ksh", "fish", "csh", "tcsh"}
+    | {"cmd", "powershell", "pwsh", "env", "busybox"}
+)
+
+
+def helper_program(
+    path: str, args: Iterable[str] | None
+) -> tuple[tuple[str, ...], bool]:
+    """The pairs a literal program name reaches, and whether it is opaque.
+
+    Path-qualified names are matched by basename.  ``args`` holds the literal
+    arguments, or None when any of them is computed.
+    """
+    name = path.replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    if name in ("pbcopy", "wl-copy"):
+        return ("clipboard:write",), False
+    if name in ("pbpaste", "wl-paste"):
+        return ("clipboard:read",), False
+    if name in ("xclip", "xsel"):
+        # The arguments choose; only explicit literal flags narrow the answer.
+        flags = set(args) if args is not None else set()
+        out = bool(flags & {"-o", "-out", "--output"})
+        inp = bool(flags & {"-i", "-in", "--input"})
+        if out and not inp:
+            return ("clipboard:read",), False
+        if inp and not out:
+            return ("clipboard:write",), False
+        return CLIPBOARD_BOTH, False
+    if name in ("afplay", "aplay", "say"):
+        return AUDIO, False
+    if name == "notify-send":
+        return ("notification:write",), False
+    if name == "osascript":
+        # A script can do far more than show a notification.
+        return ("notification:write",), True
+    return (), name in _SHELLS
+
+
+def _literal(node: ast.AST | None) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _keyword(call: ast.Call, name: str) -> ast.expr | None:
+    return next((kw.value for kw in call.keywords if kw.arg == name), None)
+
+
+class _DeviceScan:
+    def __init__(self, tree: ast.AST, filename: str) -> None:
+        self.filename = filename
+        self.nodes = list(ast.walk(tree))
+        self.findings: list[DeviceFinding] = []
+        self._seen: set[tuple[int, int, str | None]] = set()
+        self.names: dict[str, str] = {}
+        # pyperclip: the actions established, and where it was first imported.
+        self.pyperclip_site: ast.AST | None = None
+        self.pyperclip_actions: dict[str, ast.AST] = {}
+        self.pyperclip_unknown = False
+        self.has_pyperclip = False
+
+    def add(self, node: ast.AST, capability: str | None, message: str) -> None:
+        line = getattr(node, "lineno", 1)
+        col = getattr(node, "col_offset", 0)
+        if (line, col, capability) in self._seen:
+            return
+        self._seen.add((line, col, capability))
+        self.findings.append(
+            DeviceFinding(self.filename, line, col, capability, message)
+        )
+
+    def resolve(self, node: ast.AST) -> str | None:
+        """``a.b.c`` with its head replaced by what it was imported as."""
+        parts: list[str] = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if not isinstance(node, ast.Name):
+            return None
+        parts.append(self.names.get(node.id, node.id))
+        return ".".join(reversed(parts))
+
+    def module(self, name: str, node: ast.AST) -> None:
+        """A module named by an import statement or a literal importer call."""
+        top = name.split(".", 1)[0]
+        if top == "pyperclip":
+            self.pyperclip_site = self.pyperclip_site or node
+            return
+        for capability in DEVICE_MODULES.get(top, ()):
+            self.add(node, capability, f"device module '{name}'")
+
+    def collect_imports(self) -> None:
+        for node in self.nodes:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    # ``import a.b`` binds ``a``; ``import a.b as c`` binds a.b.
+                    bound = alias.asname or alias.name.split(".", 1)[0]
+                    self.names[bound] = alias.name if alias.asname else bound
+                    self.module(alias.name, node)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                for alias in node.names:
+                    full = f"{node.module}.{alias.name}"
+                    self.names[alias.asname or alias.name] = full
+                self.module(node.module, node)
+        # ``sink = import_module("x")`` binds ``sink`` to the module.
+        for node in self.nodes:
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+                callee = self.resolve(node.value.func) or ""
+                if callee.rsplit(".", 1)[-1] in _IMPORTERS and node.value.args:
+                    name = _literal(node.value.args[0])
+                    for target in node.targets:
+                        if name and isinstance(target, ast.Name):
+                            self.names[target.id] = name
+        # A bare ``pyperclip.copy`` means nothing unless the module was bound.
+        self.has_pyperclip = any(
+            name.split(".", 1)[0] == "pyperclip" for name in self.names.values()
+        )
+
+    def run(self) -> list[DeviceFinding]:
+        self.collect_imports()
+        # Names in annotations name a shape, not a use; names in call position
+        # are handled by ``call``; the value of an attribute is handled whole.
+        skipped: set[int] = set()
+        for node in self.nodes:
+            annotations: list[ast.AST] = []
+            if isinstance(node, (ast.arg, ast.AnnAssign)) and node.annotation:
+                annotations.append(node.annotation)
+            elif (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.returns
+            ):
+                annotations.append(node.returns)
+            for annotation in annotations:
+                skipped.update(id(child) for child in ast.walk(annotation))
+            if isinstance(node, ast.Call):
+                skipped.add(id(node.func))
+            elif isinstance(node, ast.Attribute):
+                skipped.add(id(node.value))
+        for node in self.nodes:
+            if isinstance(node, ast.Call):
+                self.call(node)
+            elif (
+                isinstance(node, (ast.Name, ast.Attribute))
+                and isinstance(node.ctx, ast.Load)
+                and id(node) not in skipped
+            ):
+                self.reference(node)
+        self.finish_pyperclip()
+        return sorted(
+            self.findings,
+            key=lambda f: (f.line, f.col, f.capability or "", f.message),
+        )
+
+    def reference(self, node: ast.AST) -> None:
+        """A value used without being called: it may escape anywhere."""
+        resolved = self.resolve(node) or ""
+        loaders = ("importlib.import_module", "__import__")
+        if (
+            resolved in _SPAWN_FUNCTIONS
+            or resolved in _SHELL_FUNCTIONS
+            or resolved in loaders
+        ):
+            self.add(node, None, f"'{resolved}' is passed around as a value")
+        elif self.has_pyperclip and resolved.split(".", 1)[0] == "pyperclip":
+            self.pyperclip_use(node, resolved)
+
+    def pyperclip_use(self, node: ast.AST, resolved: str) -> None:
+        action = _PYPERCLIP_ACTIONS.get(resolved.removeprefix("pyperclip."))
+        if action:
+            self.pyperclip_actions.setdefault(action, node)
+        else:
+            self.pyperclip_unknown = True
+
+    def finish_pyperclip(self) -> None:
+        """Both actions unless every use of the module established its own."""
+        site = self.pyperclip_site
+        for action, node in self.pyperclip_actions.items():
+            self.add(node, action, "pyperclip call")
+        if site is not None and (
+            self.pyperclip_unknown or not self.pyperclip_actions
+        ):
+            for capability in CLIPBOARD_BOTH:
+                self.add(site, capability, "device module 'pyperclip'")
+
+    def call(self, node: ast.Call) -> None:
+        callee = self.resolve(node.func) or ""
+        attr = node.func.attr if isinstance(node.func, ast.Attribute) else None
+        if callee == "getattr" and len(node.args) >= 2:
+            attr = _literal(node.args[1]) or attr
+        if attr in _TK_METHODS:
+            self.add(node, _TK_METHODS[attr], f"Tk clipboard call '{attr}'")
+        if attr == "call" and node.args and _literal(node.args[0]) == "clipboard":
+            for capability in CLIPBOARD_BOTH:
+                self.add(node, capability, "Tcl clipboard command")
+        if self.has_pyperclip and callee.startswith("pyperclip."):
+            self.pyperclip_use(node, callee)
+
+        last = attr or callee.rsplit(".", 1)[-1]
+        if last in _IMPORTERS:
+            first = node.args[0] if node.args else _keyword(node, "name")
+            name = _literal(first)
+            if name is not None:
+                self.module(name, node)
+            elif first is not None:
+                self.add(node, None, f"'{last}' with a computed module name")
+        if callee in _SHELL_FUNCTIONS:
+            self.add(node, None, f"'{callee}' runs a shell string")
+        elif callee in _SPAWN_FUNCTIONS:
+            self.spawn(node, callee)
+
+    def spawn(self, node: ast.Call, callee: str) -> None:
+        index = _SPAWN_FUNCTIONS[callee]
+        shell = _keyword(node, "shell")
+        if shell is not None and not (
+            isinstance(shell, ast.Constant) and not shell.value
+        ):
+            self.add(node, None, f"'{callee}' with shell= runs a shell string")
+            return
+        command = node.args[index] if len(node.args) > index else None
+        command = command or _keyword(node, "args")
+        rest: list[ast.expr] = list(node.args[index + 1 :])
+        if isinstance(command, (ast.List, ast.Tuple)) and command.elts:
+            command, rest = command.elts[0], list(command.elts[1:])
+        elif rest and isinstance(rest[0], (ast.List, ast.Tuple)):
+            rest = list(rest[0].elts)
+        program = _literal(_keyword(node, "executable") or command)
+        if program is None:
+            self.add(node, None, f"'{callee}' with a program chosen at run time")
+            return
+        literals = [_literal(arg) for arg in rest]
+        args = None if None in literals else [a for a in literals if a is not None]
+        pairs, opaque = helper_program(program, args)
+        for capability in pairs:
+            self.add(node, capability, f"helper program '{program}'")
+        # A string holding spaces is a command line on some hosts.
+        line_like = isinstance(command, ast.Constant) and " " in program
+        if opaque or (line_like and not pairs):
+            self.add(node, None, f"'{program}' runs a script or a command line")
+
+
+def scan_device(tree: ast.AST, filename: str) -> tuple[DeviceFinding, ...]:
+    """Every device finding in one parsed module."""
+    return tuple(_DeviceScan(tree, filename).run())

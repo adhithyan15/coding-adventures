@@ -31,3 +31,24 @@ access.
   - **CWE-22**: Path Traversal — detects directory traversal sequences (`..`) and unvalidated file open calls.
 - **CWE-400 Hardening**: Strict directory and AST bounds (`MAX_FILES = 10,000`, `MAX_FILE_BYTES = 10 MiB`, `MAX_AST_NODES = 500,000`), with null-byte and path traversal rejection.
 - **CLI and Library APIs**: Programmatic API (`scan_source`, `analyze_package`) and CLI entry point (`ca-capability-analyzer`).
+
+## Device findings (report-only)
+
+The analyzer also looks for code that reaches a device (Spec 13, "Device
+categories"). Until slice S5 these findings are printed as `NOT PASSED` and the
+exit status is unchanged; `--device-mode enforce` makes them fail.
+
+| Evidence | Pairs |
+|---|---|
+| `audio_device_sink`, `sounddevice`, `pyaudio`, `simpleaudio`, `winsound`; `afplay`, `aplay`, `say` | `audio:write` |
+| `pyperclip`, Tk clipboard calls, `xclip`, `xsel`, `pbcopy`, `pbpaste`, `wl-copy`, `wl-paste` | `clipboard:read` / `clipboard:write`, narrowed where the call or flag says which |
+| `serial` (pyserial) | `serial:read`, `serial:write` |
+| `notify-send`, `osascript` (also UNRESOLVED) | `notification:write` |
+
+A computed program or module name, a shell string, `env`, and a spawn function
+passed around as a value are **UNRESOLVED**: never a clean pass, and no
+declaration covers them.
+
+Limits: programs started through APIs other than `subprocess`, `os` and `asyncio`,
+helper names behind wrappers such as `sudo`, and dependencies that reach devices
+themselves are not seen.

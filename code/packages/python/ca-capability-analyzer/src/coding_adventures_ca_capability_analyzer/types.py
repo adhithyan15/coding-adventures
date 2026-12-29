@@ -70,6 +70,30 @@ class Finding:
         return d
 
 
+# How to treat a device finding the manifest does not declare (Spec 13 S3/S5).
+DEVICE_MODE_REPORT = "report"  # print it as not passed; exit status unchanged
+DEVICE_MODE_ENFORCE = "enforce"  # fail on it
+DEVICE_MODES = (DEVICE_MODE_REPORT, DEVICE_MODE_ENFORCE)
+
+
+@dataclass(frozen=True)
+class DeviceFinding:
+    """One device finding; ``capability`` is None for UNRESOLVED."""
+
+    file_path: str
+    line: int
+    col: int
+    capability: str | None
+    message: str
+
+    @property
+    def label(self) -> str:
+        return self.capability or "UNRESOLVED"
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 @dataclass(frozen=True)
 class Manifest:
     """Validated required_capabilities.json manifest."""
@@ -96,10 +120,13 @@ class AnalysisReport:
     undeclared_capabilities: frozenset[str]
     findings: tuple[Finding, ...]
     passed: bool
+    # Report-only device findings: not passed, but ``passed`` (the exit status)
+    # ignores them until Spec 13 S5.
+    device_findings: tuple[DeviceFinding, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Convert report to JSON-serializable dictionary."""
-        return {
+        out = {
             "package_path": self.package_path,
             "files_scanned": self.files_scanned,
             "capabilities_detected": sorted(self.capabilities_detected),
@@ -108,6 +135,12 @@ class AnalysisReport:
             "findings": [f.to_dict() for f in self.findings],
             "passed": self.passed,
         }
+        if self.device_findings:
+            # Never shown as a pass; the enforced verdict is kept beside it.
+            out["passed"] = False
+            out["enforced_passed"] = self.passed
+            out["device_findings"] = [f.to_dict() for f in self.device_findings]
+        return out
 
     def render_text(self) -> str:
         """Render a human-readable text summary."""
@@ -129,5 +162,16 @@ class AnalysisReport:
                 loc = f"{f.file_path}:{f.line}:{f.col}"
                 sev = f.severity.upper()
                 lines.append(f"  {loc} [{sev}] {f.cwe}{cap_info}: {f.message}")
-        lines.append(f"Verdict: {'PASS' if self.passed else 'FAIL'}")
+        verdict = "PASS" if self.passed else "FAIL"
+        if self.device_findings:
+            lines.append(
+                f"Device findings ({len(self.device_findings)}), report-only "
+                "until Spec 13 S5:"
+            )
+            for d in self.device_findings:
+                loc = f"{d.file_path}:{d.line}:{d.col}"
+                lines.append(f"  {loc} [NOT PASSED] {d.label}: {d.message}")
+            if self.passed:
+                verdict = "NOT PASSED (report-only; exit status unchanged)"
+        lines.append(f"Verdict: {verdict}")
         return "\n".join(lines)

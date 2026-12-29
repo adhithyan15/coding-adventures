@@ -11,6 +11,7 @@ import ast
 from dataclasses import dataclass
 from typing import Any
 
+from coding_adventures_ca_capability_analyzer.device import scan_device
 from coding_adventures_ca_capability_analyzer.types import (
     CAP_DYNAMIC_EVAL,
     CAP_ENV_READ,
@@ -28,6 +29,7 @@ from coding_adventures_ca_capability_analyzer.types import (
     CAP_TIME_SLEEP,
     MAX_AST_NODES,
     MAX_FILE_BYTES,
+    DeviceFinding,
     Finding,
 )
 
@@ -164,6 +166,7 @@ class FileScanResult:
     capabilities: frozenset[str]
     findings: tuple[Finding, ...]
     nodes_visited: int
+    device_findings: tuple[DeviceFinding, ...] = ()
 
 
 class _ASTScanner(ast.NodeVisitor):
@@ -643,6 +646,7 @@ def scan_source(source_text: str, filename: str = "<stdin>") -> FileScanResult:
             capabilities=frozenset(scanner.capabilities),
             findings=tuple(scanner.findings),
             nodes_visited=scanner.nodes_visited,
+            device_findings=scan_device(tree, filename),
         )
     except (RecursionError, MemoryError) as err:
         msg = f"Resource exhaustion during AST analysis: {type(err).__name__}: {err}"
