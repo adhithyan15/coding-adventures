@@ -193,9 +193,10 @@ fn named_but_unbuilt() -> Vec<Pattern> {
             let b = ir.literal("b");
             ir.intersect(&[a, b])
         }),
+        // `except` is built for a list of literals only; a set is not one.
         pattern(|ir| {
             let child = ir.literal("a");
-            let excluded = ir.literal("b");
+            let excluded = ir.set(&[('b', 'b')]);
             ir.except(child, excluded)
         }),
     ]
@@ -209,14 +210,14 @@ fn unbuilt_kinds_keep_their_refusal_and_join_the_tree_rules() {
     for p in named_but_unbuilt() {
         assert_eq!(id(&p), "SFX-M1-001", "{p:?}");
     }
-    // A capture inside one is refused for the kind, not for its place.
+    // A capture inside a block is in the wrong place (SAFEX21 §3.4).
     let captured = pattern(|ir| {
         let a = ir.literal("a");
         let held = ir.capture("x", a);
         let b = ir.literal("b");
         ir.except(held, b)
     });
-    assert_eq!(id(&captured), "SFX-M1-001");
+    assert_eq!(id(&captured), "SFX-IR-003");
     // The same node as both operands is a shared subtree.
     let shared = pattern(|ir| {
         let a = ir.literal("a");
@@ -228,10 +229,10 @@ fn unbuilt_kinds_keep_their_refusal_and_join_the_tree_rules() {
     assert_eq!(id(&ahead), "SFX-IR-001");
 }
 
-/// The determinization budget has its documented default and, for now, no
-/// reader: a zero refuses nothing that compiles today.
+/// The determinization budget has its documented default, and only `except`
+/// reads it: a zero refuses nothing without one (`tests/except.rs`).
 #[test]
-fn the_determinization_budget_is_not_read_yet() {
+fn the_determinization_budget_does_not_touch_plain_patterns() {
     assert_eq!(Limits::default().max_determinization_states, 4_096);
     let none = Limits {
         max_determinization_states: 0,

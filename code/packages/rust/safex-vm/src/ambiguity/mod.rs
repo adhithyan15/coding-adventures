@@ -23,6 +23,14 @@
 //! the match `find` returns on `w`, in every extent. (`each line` adds one
 //! restriction: `w` is a single line, so it has no break characters.)
 //!
+//! ## `except`
+//!
+//! The program holds an `except` as its product ([`crate::product`]), whose
+//! choices are no longer those of the tree. The block is one recogniser to the
+//! search above, and each of its two sides is checked **on its own**, as a
+//! whole-text pattern, for branches that match the same text. All those
+//! searches draw on the one pair of budgets.
+//!
 //! ## The parts
 //!
 //! | Module | Job |
@@ -45,10 +53,11 @@ mod search;
 mod tests;
 
 use crate::error::{CompileError, DiagnosticId};
-use crate::ir::{Pattern, Span};
+use crate::ir::{Extent, NodeKind, Pattern, Span};
 use crate::limits::Limits;
 use crate::lower::Layout;
 use crate::program::{Inst, Program};
+use crate::trie::Sharing;
 use crate::NodeId;
 pub(crate) use search::{holds, After, Before};
 use search::{Rules, Verdict};
@@ -159,12 +168,60 @@ fn analyse_forms(
         limits.max_ambiguity_check_steps,
         limits.max_ambiguity_check_bytes,
     );
+    for node in &pattern.nodes {
+        let NodeKind::Except { child, excluded } = node.kind else {
+            continue;
+        };
+        for side in [child, excluded] {
+            let found = side_alone(pattern, side.0, limits, &mut budget)?;
+            if found != AmbiguityAnalysis::Unambiguous {
+                return Ok((found, search::Size::default()));
+            }
+        }
+    }
     let (verdict, size) = search::search(program, layout, &mut budget, rules);
-    let analysis = match verdict {
+    let run = (run, run_layout);
+    let analysis = judge(pattern, verdict, run, &mut budget)?;
+    Ok((analysis, size))
+}
+
+/// One side of an `except`, checked as a pattern over the whole text. What it
+/// finds is told in terms of the whole pattern's nodes.
+fn side_alone(
+    pattern: &Pattern,
+    root: usize,
+    limits: &Limits,
+    budget: &mut search::Budget,
+) -> Result<AmbiguityAnalysis, CompileError> {
+    let (alone, old) = crate::product::subtree(pattern, root, Extent::WholeText);
+    let facts = crate::validate::validate(&alone, limits)?;
+    let (program, layout) = crate::lower::lower(&alone, &facts, Sharing::Off)
+        .ok_or_else(|| CompileError::global(DiagnosticId::CompilerInvariant, "lowering failed"))?;
+    program.validate(limits)?;
+    let (verdict, _) = search::search(&program, &layout, budget, Rules::default());
+    let mut analysis = judge(&alone, verdict, (&program, &layout), budget)?;
+    if let AmbiguityAnalysis::Ambiguous(found) = &mut analysis {
+        for step in &mut found.steps {
+            let span = step.span;
+            *step = confirm::step_of(pattern, old[step.node.0]);
+            step.span = span;
+        }
+    }
+    Ok(analysis)
+}
+
+/// What the search's verdict means, once a witness has been replayed.
+fn judge(
+    pattern: &Pattern,
+    verdict: Verdict,
+    (run, run_layout): Lowered<'_>,
+    budget: &mut search::Budget,
+) -> Result<AmbiguityAnalysis, CompileError> {
+    Ok(match verdict {
         Verdict::None => AmbiguityAnalysis::Unambiguous,
         Verdict::OutOfBudget => AmbiguityAnalysis::NotAnalysed,
         Verdict::Found(found) => {
-            match confirm::confirm(pattern, run, run_layout, &found, &mut budget) {
+            match confirm::confirm(pattern, run, run_layout, &found, budget) {
                 Ok(ambiguity) => AmbiguityAnalysis::Ambiguous(Box::new(ambiguity)),
                 Err(confirm::Failure::OutOfBudget) => AmbiguityAnalysis::NotAnalysed,
                 // The search takes every window to pass, so what it finds may
@@ -180,8 +237,7 @@ fn analyse_forms(
                 }
             }
         }
-    };
-    Ok((analysis, size))
+    })
 }
 
 /// The checks of a pattern with `the same text as` (SAFEX20 §7.3), on the

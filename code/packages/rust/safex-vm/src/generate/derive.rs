@@ -138,6 +138,7 @@ impl Shape {
                     .unwrap_or(0),
                 NodeKind::SameText { name } => captures.get(name).copied().unwrap_or(0),
                 NodeKind::Nested { .. } => 2,
+                NodeKind::Except { child, .. } => of(child.0),
                 _ => 0,
             };
         }
@@ -153,6 +154,9 @@ impl Shape {
                 for child in crate::validate::children(kind).iter() {
                     unread[child.0] = true;
                 }
+            }
+            if let NodeKind::Except { excluded, .. } = kind {
+                unread[excluded.0] = true;
             }
         }
         Self {
@@ -254,6 +258,9 @@ enum Owed {
     Position(usize, Assertion),
     /// The window of this node.
     Window(usize, usize),
+    /// The text from the first offset to the second is not one that the
+    /// `except` of this node excludes.
+    Listed(usize, usize, usize),
     /// The first stop of the node at or after `from` is stop `which`, at `at`.
     Stop {
         node: usize,
@@ -275,6 +282,8 @@ enum Task {
     Node(usize),
     /// Record the text written since `from` under the capture node's name.
     Close(usize, usize),
+    /// The same for an `except`: its child was written from `from`.
+    CloseExcept(usize, usize),
     Write(char),
     /// Write the planned character of a `nested` content node.
     Content(usize),
@@ -319,6 +328,10 @@ pub(super) fn write(
                 if let NodeKind::Capture { name, .. } = &pattern.nodes[node].kind {
                     captured.insert(name, (start, out.len()));
                 }
+                continue;
+            }
+            Task::CloseExcept(node, start) => {
+                owed.push(Owed::Listed(start, out.len(), node));
                 continue;
             }
             Task::Content(node) => {
@@ -467,8 +480,14 @@ pub(super) fn write(
                 }
             }
             NodeKind::Context { .. } => owed.push(Owed::Window(out.len(), node)),
+            // What the child writes may be excluded; the VM judges it, and
+            // `holds` does not credit this walk for it.
+            NodeKind::Except { child, .. } => {
+                stack.push(Task::CloseExcept(node, out.len()));
+                stack.push(Task::Node(child.0));
+            }
             // No compiled pattern holds these.
-            NodeKind::Intersect(_) | NodeKind::Except { .. } | NodeKind::NotInM1(_) => {}
+            NodeKind::Intersect(_) | NodeKind::NotInM1(_) => {}
         }
     }
     Ok((out.len() <= cap).then_some(Walk {
@@ -622,6 +641,17 @@ impl Generator {
                         slot.insert(window(&self.pattern, node, limits, meter)?);
                     }
                     self.window_holds(windows[&node].as_ref(), text, offset + at, meter)?
+                }
+                Owed::Listed(from, to, node) => {
+                    let span = &text[offset + from..offset + to];
+                    match &self.pattern.nodes[node].kind {
+                        NodeKind::Except { excluded, .. } => {
+                            // The list is gathered from the tree each time.
+                            meter.work((self.pattern.nodes.len() + span.len()) as u64)?;
+                            !crate::product::words(&self.pattern, excluded.0).contains(span)
+                        }
+                        _ => false,
+                    }
                 }
                 Owed::Stop {
                     node,

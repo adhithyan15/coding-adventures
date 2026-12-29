@@ -48,12 +48,41 @@ pub(crate) enum Form {
     Check,
 }
 
-/// The code of one `text up to` for the check, with targets counted from its
-/// first instruction and classes from its first class. Falling off the end
-/// leaves the step.
-struct Fragment {
-    insts: Vec<Inst>,
-    classes: Vec<Box<[(u32, u32)]>>,
+/// The code of one step that was built on its own (a `text up to` for the
+/// check, or an `except` block), with targets counted from its first
+/// instruction and classes from its first class. Falling off the end leaves the
+/// step.
+pub(crate) struct Fragment {
+    pub(crate) insts: Vec<Inst>,
+    pub(crate) classes: Vec<Box<[(u32, u32)]>>,
+}
+
+/// Write `fragment` at the end of `insts`, its classes from `first` in the
+/// program's class list.
+fn relocate(insts: &mut Vec<Inst>, fragment: &Fragment, first: usize) {
+    let start = insts.len();
+    insts.extend(fragment.insts.iter().map(|&inst| match inst {
+        Inst::Split(a, b) => Inst::Split(start + a, start + b),
+        Inst::Jmp(t) => Inst::Jmp(start + t),
+        Inst::Class(c) => Inst::Class(first + c),
+        other => other,
+    }));
+}
+
+/// The product of each `except` ([`crate::product`]), by node. `None` if one
+/// came out larger than the validator priced it, which it may not.
+fn blocks(pattern: &Pattern, facts: &Validated) -> Option<BTreeMap<usize, Fragment>> {
+    let mut out = BTreeMap::new();
+    for (index, node) in pattern.nodes.iter().enumerate() {
+        if matches!(node.kind, NodeKind::Except { .. }) {
+            let block = crate::product::fragment(pattern, facts, index)?;
+            if block.insts.len() as u64 > *facts.size.get(index)? {
+                return None;
+            }
+            out.insert(index, block);
+        }
+    }
+    Some(out)
 }
 
 /// Every scalar value outside `chars`, which are sorted.
@@ -189,8 +218,10 @@ fn nullable(pattern: &Pattern) -> Vec<bool> {
             // that refuses equality.
             NodeKind::SameText { .. } => true,
             NodeKind::Nested { .. } => false,
+            // An excluded text is never empty, so the empty span stays.
+            NodeKind::Except { child, .. } => out[child.0],
             // Refused by the validator, so never asked about.
-            NodeKind::Intersect(_) | NodeKind::Except { .. } => true,
+            NodeKind::Intersect(_) => true,
             NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => true,
         };
         out.push(empty);
@@ -298,6 +329,7 @@ fn shared_sizes(
     facts: &Validated,
     sharing: Sharing,
     fragments: &[Fragment],
+    blocks: &BTreeMap<usize, Fragment>,
     copies: &[u64],
     form: Form,
 ) -> Option<(Vec<u64>, Vec<Option<Trie>>)> {
@@ -311,7 +343,8 @@ fn shared_sizes(
     // Leftmost-first loops have their own shape ([`Loop`]).
     let first = pattern.policies.match_policy == MatchPolicy::LeftmostFirst;
     let copying = form == Form::Check && !facts.referenced.is_empty();
-    if sharing == Sharing::Off && fragments.is_empty() && !unwindowed && !first && !copying {
+    let plain = fragments.is_empty() && blocks.is_empty();
+    if sharing == Sharing::Off && plain && !unwindowed && !first && !copying {
         return Some((sizes, tries));
     }
     let windowed = window_map(pattern, facts);
@@ -319,7 +352,12 @@ fn shared_sizes(
     let mut emitted = vec![false; count];
     *emitted.get_mut(pattern.root.0)? = true;
     for (index, node) in pattern.nodes.iter().enumerate().rev() {
-        let dropped = matches!(node.kind, NodeKind::Repeat { max: Some(0), .. });
+        // An `except` is written from its own product, not from its
+        // children, so no trie is built below one.
+        let dropped = matches!(
+            node.kind,
+            NodeKind::Repeat { max: Some(0), .. } | NodeKind::Except { .. }
+        );
         if emitted[index] && !dropped {
             for child in crate::validate::children(&node.kind).iter() {
                 emitted[child.0] = true;
@@ -402,6 +440,7 @@ fn shared_sizes(
                     scan
                 }
             }
+            NodeKind::Except { .. } => blocks.get(&index)?.insts.len() as u64,
             NodeKind::SameText { .. } if form == Form::Check => {
                 *copies.get(*facts.referent.get(index)?)?
             }
@@ -551,7 +590,8 @@ fn lower_form(
         Form::Check if !facts.referenced.is_empty() => copy_sizes(pattern, facts),
         _ => Vec::new(),
     };
-    let (sizes, tries) = shared_sizes(pattern, facts, sharing, &fragments, &copies, form)?;
+    let blocks = blocks(pattern, facts)?;
+    let (sizes, tries) = shared_sizes(pattern, facts, sharing, &fragments, &blocks, &copies, form)?;
     let windowed = window_map(pattern, facts);
     let mut looks: Vec<Look> = Vec::new();
     let first = pattern.policies.match_policy == MatchPolicy::LeftmostFirst;
@@ -562,6 +602,8 @@ fn lower_form(
     }
     // Fragment index -> the index of its first class.
     let mut fragment_classes: Vec<Option<usize>> = vec![None; fragments.len()];
+    // The same for each block: its copies under a repetition share them.
+    let mut block_classes: BTreeMap<usize, usize> = BTreeMap::new();
     let mut tables: Vec<Box<[(char, u32)]>> = Vec::new();
     let mut insts = Vec::new();
     let mut layout = Layout::default();
@@ -807,22 +849,24 @@ fn lower_form(
                             classes.extend(fragment.classes.iter().cloned());
                             first
                         });
-                        for &inst in &fragment.insts {
-                            insts.push(match inst {
-                                Inst::Split(a, b) => Inst::Split(start + a, start + b),
-                                Inst::Jmp(t) => Inst::Jmp(start + t),
-                                Inst::Class(c) => Inst::Class(first + c),
-                                other => other,
-                            });
-                        }
+                        relocate(&mut insts, fragment, first);
                     }
                 }
                 if *include {
                     emit_stops_choice(&mut insts, stops)?;
                 }
             }
+            NodeKind::Except { .. } => {
+                let block = blocks.get(&index)?;
+                let first = *block_classes.entry(index).or_insert_with(|| {
+                    let first = classes.len();
+                    classes.extend(block.classes.iter().cloned());
+                    first
+                });
+                relocate(&mut insts, block, first);
+            }
             // The validator refuses these.
-            NodeKind::Intersect(_) | NodeKind::Except { .. } | NodeKind::NotInM1(_) => return None,
+            NodeKind::Intersect(_) | NodeKind::NotInM1(_) => return None,
         }
         // Instructions pushed directly by this node (literal, set, position).
         let end = start.checked_add(size(index)?)?;

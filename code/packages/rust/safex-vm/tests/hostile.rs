@@ -1121,19 +1121,22 @@ fn malformed_arenas_and_unsupported_nodes() {
     for (kind, children) in [
         (NodeKind::Intersect(vec![NodeId(0), NodeId(1)]), 2),
         (NodeKind::Intersect(Vec::new()), 0),
-        (
-            NodeKind::Except {
-                child: NodeId(0),
-                excluded: NodeId(1),
-            },
-            2,
-        ),
     ] {
         let name = format!("{kind:?}");
         let mut nodes: Vec<NodeKind> = std::iter::repeat_with(leaf).take(children).collect();
         nodes.push(kind);
         refused(&name, &raw(nodes, children), base, "SFX-M1-001");
     }
+    // `except` is built for a list of literals; anything else is refused.
+    let excluded = NodeKind::Set {
+        ranges: vec![(0, 0xD7FF)],
+    };
+    let except = NodeKind::Except {
+        child: NodeId(0),
+        excluded: NodeId(1),
+    };
+    let p = raw(vec![leaf(), excluded, except], 2);
+    refused("except a set", &p, base, "SFX-M1-001");
     for case_mode in [CaseMode::AsciiFold, CaseMode::UnicodeSimpleFold] {
         let p = raw(
             vec![NodeKind::Literal {

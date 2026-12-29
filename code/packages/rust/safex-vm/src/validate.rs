@@ -29,6 +29,9 @@
 //! | Repeat {m, unbounded} | m·child + child + 2 |
 //! | Repeat {m, n} | m·child + (n-m)(child + 1) |
 //!
+//! An `except` is the one node whose size is a **bound**, not a count: it is
+//! priced as the product of [`crate::product`], before any of that is built.
+//!
 //! `work` is needed as well as `size`: repeating an empty sequence 10^5 times
 //! emits nothing but still loops 10^5 times. Building the keyword tries of
 //! [`crate::trie`] is priced on top of it, against the same budget.
@@ -371,6 +374,13 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     let mut mark = vec![(usize::MAX, 0_usize); count];
     let mut reference_steps = 0_u64;
 
+    // Is the node a list of literals, and of how many characters?
+    let mut listed: Vec<Option<u64>> = vec![None; count];
+    // What the blocks of the pattern cost beyond their instructions.
+    let mut states = 0_u64;
+    let mut block_ranges = 0_u64;
+    let mut first_block = None;
+
     for (index, node) in pattern.nodes.iter().enumerate() {
         let fail = |id, explanation| {
             Err(CompileError {
@@ -416,8 +426,9 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
             NodeKind::ScanUpTo { .. } | NodeKind::Nested { .. } => None,
             // Set below, from the capture.
             NodeKind::SameText { .. } => None,
+            NodeKind::Except { child, .. } => max_chars[child.0],
             // Refused below.
-            NodeKind::Intersect(_) | NodeKind::Except { .. } => Some(0),
+            NodeKind::Intersect(_) => Some(0),
             NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => Some(0),
         };
         windowable[index] = matches!(
@@ -429,6 +440,13 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 | NodeKind::Repeat { .. }
                 | NodeKind::Position(_)
         ) && kids.iter().all(|c| windowable[c.0]);
+        listed[index] = match &node.kind {
+            NodeKind::Literal { text, .. } => Some(text.chars().count() as u64),
+            NodeKind::Choice(c) => c
+                .iter()
+                .try_fold(0_u64, |sum, c| sum.checked_add(listed[c.0]?)),
+            _ => None,
+        };
         let (node_size, node_work) = match &node.kind {
             NodeKind::Literal { text, case } => {
                 if *case != CaseMode::Exact {
@@ -700,7 +718,44 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 let size = nested_size(u64::from(*levels), !ranges.is_empty());
                 (Some(size), Some(size))
             }
-            NodeKind::Intersect(_) | NodeKind::Except { .. } | NodeKind::NotInM1(_) => {
+            NodeKind::Except { child, excluded } => {
+                let (child, excluded) = (child.0, excluded.0);
+                // SAFEX21 §3.4 allows inside a block exactly what a window
+                // holds: no captures, scans, comparisons, windows or blocks.
+                if !windowable[child] || !windowable[excluded] {
+                    return fail(
+                        Id::Placement,
+                        "except holds only literals, sets, sequences, choices, repetition \
+                         and positions",
+                    );
+                }
+                let Some(chars) = listed[excluded] else {
+                    return fail(
+                        Id::NotSupportedInM1,
+                        "what except excludes must be a list of literals",
+                    );
+                };
+                // The states first: they are what the other bounds grow with.
+                let needed = chars.checked_add(2).and_then(|n| states.checked_add(n));
+                states = match needed {
+                    Some(total) if total <= limits.max_determinization_states => total,
+                    _ => return fail(Id::CompileLimit, "except needs too many states"),
+                };
+                let price = crate::product::price(pattern, child, size[child], chars);
+                let Some(price) = price else {
+                    return fail(Id::CompileLimit, "the except block would be too large");
+                };
+                block_ranges = match block_ranges.checked_add(price.ranges) {
+                    Some(total) if total <= limits.max_compile_steps => total,
+                    _ => return fail(Id::CompileLimit, "the except block has too many ranges"),
+                };
+                first_block.get_or_insert((index, node.span));
+                let built = work[child]
+                    .checked_add(work[excluded])
+                    .and_then(|n| n.checked_add(price.instructions));
+                (Some(price.instructions), built)
+            }
+            NodeKind::Intersect(_) | NodeKind::NotInM1(_) => {
                 return fail(Id::NotSupportedInM1, "this node kind is not supported")
             }
         };
@@ -721,10 +776,23 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         work[index] = steps;
     }
 
+    // The path of `the same text as` has a check of its own, which does not
+    // look inside the blocks ([`crate::ambiguity`]).
+    if let (Some((index, span)), false) = (first_block, referenced.is_empty()) {
+        return Err(CompileError {
+            id: DiagnosticId::NotSupportedInM1,
+            path: path_to(&parent, index),
+            span: Some(span),
+            explanation: "except cannot be used in a pattern with the same text as",
+            ambiguity: None,
+        });
+    }
+
     // Tries and automata are built once per node, on top of the lowering
     // actions.
     let steps = trie_steps
         .checked_add(scan_entries)
+        .and_then(|built| built.checked_add(block_ranges))
         .and_then(|built| work[root].checked_add(built));
     if steps.is_none_or(|steps| steps > limits.max_compile_steps) {
         return Err(CompileError::global(
@@ -736,7 +804,9 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     // Price the program's memory before any of it exists: the instructions
     // (body, two anchors, `Match`), the ranges, and one table header per set.
     let instruction = std::mem::size_of::<Inst>() as u64;
-    let tables = (class_ranges as u64).checked_mul(8 + 16);
+    let tables = (class_ranges as u64)
+        .checked_add(block_ranges)
+        .and_then(|ranges| ranges.checked_mul(8 + 16));
     let bytes = size[root]
         .checked_add(3)
         .and_then(|n| n.checked_mul(instruction))

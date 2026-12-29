@@ -400,7 +400,7 @@ fn vm_matches(
     }
 }
 
-fn step_of(pattern: &Pattern, node: usize) -> AmbiguousStep {
+pub(super) fn step_of(pattern: &Pattern, node: usize) -> AmbiguousStep {
     let mut parent = vec![None; pattern.nodes.len()];
     for (index, n) in pattern.nodes.iter().enumerate() {
         for (position, child) in children(&n.kind).iter().enumerate() {

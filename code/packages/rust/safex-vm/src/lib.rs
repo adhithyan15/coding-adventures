@@ -50,6 +50,7 @@ mod memo;
 #[cfg(test)]
 mod memo_tests;
 mod plan;
+mod product;
 mod program;
 mod scan;
 mod skip;
@@ -81,5 +82,6 @@ pub use plan::{
     BulkPlanInfo, BulkProfile, DefaultPlanBuilder, PlanBuilder, PlanFacts, PlanLimits,
     PlanProposal, PlanRefusal, PlanStorage, PlanningError, PlanningFailure, VecPlanStorage,
 };
+pub use product::{except_prefix_traps, PrefixTrap};
 pub use skip_scan::{LeadSet, SafeScan, Scanned, StartScan};
 pub use vm::Usage;

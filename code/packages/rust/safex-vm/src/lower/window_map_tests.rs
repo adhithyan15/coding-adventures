@@ -55,9 +55,17 @@ fn implicit_and_explicit_maps_give_the_same_sizes_program_and_sites() {
                 (Form::Check, Sharing::Off),
             ] {
                 let sizes = |facts| {
-                    shared_sizes(&pattern, facts, sharing, &[], &[], form)
-                        .unwrap()
-                        .0
+                    shared_sizes(
+                        &pattern,
+                        facts,
+                        sharing,
+                        &[],
+                        &Default::default(),
+                        &[],
+                        form,
+                    )
+                    .unwrap()
+                    .0
                 };
                 let expected = sizes(&forced);
                 assert_eq!(sizes(&facts), expected);
