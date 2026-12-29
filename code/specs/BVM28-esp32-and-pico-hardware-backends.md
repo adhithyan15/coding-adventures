@@ -76,8 +76,8 @@ then fail.
 * **GPIO.** Opening an output drives nothing. The first write sets the latch,
   then enables the output, so an active-low load never flashes on.
 * **Release.** Input, no pull, output disabled, detached from any peripheral.
-* **I²C.** Bus 0, SDA 21, SCL 22, 100 kHz. Every transfer has a bound (25 ms
-  proposed, BVM26's question 15). After a timeout the backend tries bus
+* **I²C.** Bus 0, SDA 21, SCL 22, 100 kHz. Every transfer has a bound (a named
+  constant, 25 ms, provisional until BVM26's question 15). After a timeout the backend tries bus
   recovery and returns an error. The watchdog covers what the bound misses.
   BVM26 allows no I²C on a real board without this (BVM26, item BT).
 * **ADC.** ADC1 only, 12 bits, widest attenuation, scaled to 16 bits as
@@ -88,7 +88,8 @@ then fail.
   opening a ninth pin is `ResourceBusy`, and a release frees its channel.
 * **Errors.** `HalError` has four values. Every I²C failure maps to
   `UnsupportedMode`, as on the Uno R4, until BVM26 D6. One pure function does
-  the mapping, shared with the virtual board.
+  the mapping, shared with the virtual board. The exception is a stuck bus that
+  recovery cannot free: `BoardFault`.
 
 ## HAL crate, licence and toolchain
 
@@ -260,16 +261,25 @@ Same three floors: `board-vm-pico`, `board-vm-pico-firmware`, and a new
   second is `ResourceBusy`.
 * **Budget:** 2 MB flash, 264 KB RAM; image 256 KiB, static RAM 64 KiB.
 
-## Open questions
+## Decisions
 
-1. **Strapping pins.** Exclude 0, 5, 12 and 15, and keep GPIO2 as output only
-   for the LED (proposed)? Or exclude 2 as well and lose the on-board LED?
-2. **Order against BVM22 step 3.2.** E1 adds associated slot types that 3.2
-   then removes. Go now (proposed), or wait for 3.2?
-3. **The I²C bound.** 25 ms (BVM26 question 15)? Is a stuck bus that recovery
-   cannot free an ordinary error (proposed) or `BoardFault`?
-4. **Downloads.** Approve `generate-lockfile` for the image crate, then the
-   fetch of the listed crates once the full list is shown?
-5. **CI.** Accept that the image is built only by hand, or add an Xtensa
-   toolchain to CI later (a large download on every run that touches it)?
-6. **Pico transport.** USB CDC (proposed), or UART0 to match the ESP32?
+Given by the coordinator on 2026-12-29, **provisionally**, while the design
+review of this spec was still running.
+
+1. **Strapping pins.** 0, 5, 12 and 15 have no mode. GPIO2 stays, as output
+   only, for the LED. It must be low or floating at boot; an output is driven
+   only after boot, so the backend cannot break that. A circuit wired to GPIO2
+   still can.
+2. **Order.** E1 and E2 go now. BVM22 step 3.2 will rework the slot types;
+   nothing is shipped, so that is accepted.
+3. **I²C bound.** A named constant of 25 ms, provisional until BVM26's
+   question 15 is answered. A stuck bus that recovery cannot free is
+   `BoardFault`.
+4. **Downloads**, when E3 starts: `cargo generate-lockfile` first, then the
+   full list with sizes, then `cargo fetch` only if the total is under 50 MB
+   and everything comes from crates.io; otherwise stop. The download itself
+   still needs the owner's permission.
+5. **CI never builds the Xtensa image.** Its `BUILD` says so, and
+   `build_image.sh` fails closed.
+6. **Pico transport** is USB CDC, as the bench (the bench Pico appears as
+   `/dev/cu.usbmodem*`).
