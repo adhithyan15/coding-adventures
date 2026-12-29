@@ -809,9 +809,19 @@ A new library crate, `code/packages/rust/board-vm-fake-peripherals`:
 - `FakeBus`: routes transactions by address or CS, implements wire-level
   behaviour (address ACK, register pointer and auto-increment, repeated
   START, clock stretching as elapsed time, a lock-up state machine that
-  releases after up to nine SCL pulses), applies a `FaultPlan`, and
-  implements BVM22's `I2cHal` and `SpiHal` (and `AdcHal`, `PwmHal`,
-  `PinInterruptHal` for the analog and edge sources).
+  releases after up to nine SCL pulses) and applies a `FaultPlan`. It
+  **implements no HAL trait**. It exposes its own narrow bus trait (I²C
+  write, read and transfer, ADC sample, PWM duty, GPIO level; and, for this
+  document's workloads, one SPI transfer with CS and the edge sources) over
+  `I2cTarget` and `SpiTarget`, so it needs nothing from BVM22. A thin
+  adapter implements each port's existing `*Backend` trait (`Esp32Backend`,
+  `PicoBackend`, `UnoR4Backend`) over it; that is the only place HAL types
+  appear. An earlier revision said `FakeBus` implements BVM22's `I2cHal`
+  and `SpiHal`; BVM26, which shares this crate, corrected it, and the crate
+  must not wait for BVM22's per-feature traits.
+- A GPIO or PWM output has **three states**, high (or a duty), low and
+  undriven, and every release is recorded with the output's history; the
+  trait therefore has release operations as well as writes (BVM26).
 - Device models: `Bme280` and `Lsm6dsox` (and `Adxl345` if the fallback
   part is bought), each a register map with reset values, chip id,
   calibration bytes, measurement timing (`measuring` set for the
@@ -821,10 +831,22 @@ A new library crate, `code/packages/rust/board-vm-fake-peripherals`:
   `EdgeSchedule` (seeded intervals, storms, bounce, replay).
 - `FaultPlan`: each fault fires at a chosen transaction index, once or for
   ever, as the bench's serial `Faults` do, so every test is deterministic
-  and can also show recovery.
+  and can also show recovery. BVM26 adds a second way to choose: by address
+  and register.
+- BVM26 adds parts to this crate rather than making a second one: `Button`
+  (seeded bounce), `Led` (history) and a **scripted part** (a register map
+  with reset values, or an expected-transaction → reply script). Every part
+  takes a `FaultPlan`.
 
 The crate is injected, never reached for: the bench's `RecordingHal` takes a
-`FakeBus` as a parameter, and nothing in the crate chooses a backend.
+`FakeBus` as a parameter, through the narrow trait above, and nothing in the
+crate chooses a backend. BVM26's virtual board (`board-vm-virtual`) is the
+second user: the firmware's own HAL adapters over a backend over `FakeBus`.
+BVM26 says that no firmware image links these crates. That holds for
+everything BVM26 builds and for every product, ejected and embedded image;
+the one exception is this document's own `sim-peripherals` bench image,
+which links `board-vm-fake-peripherals` on the board and is fenced by the
+checks below.
 
 **Keeping fakes out of real images.**
 
