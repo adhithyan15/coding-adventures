@@ -101,7 +101,8 @@ pub enum AttachError {
     NoSuchPin,
     /// The plan asks for a fault this part or pin cannot act out.
     UnsupportedFault(FaultKind),
-    /// A timed power cycle on a pin, or on a part that keeps no state.
+    /// A timed power cycle on a pin, or a timed power cycle or unplug on a
+    /// part that keeps no state.
     UnsupportedPowerCycle,
     /// A pin has no registers to select by.
     UnsupportedSelector,
@@ -391,7 +392,9 @@ fn check_part_plan(faults: &FaultPlan, part: &dyn I2cTarget) -> Result<(), Attac
             return Err(AttachError::EmptyRule);
         }
     }
-    if faults.has_timed_power_cycle() && !part.supports(FaultKind::PowerCycle) {
+    // Plugging a part back in powers it afresh, so an unplug needs the same.
+    let loses_power = faults.has_timed_power_cycle() || faults.has_unplug();
+    if loses_power && !part.supports(FaultKind::PowerCycle) {
         return Err(AttachError::UnsupportedPowerCycle);
     }
     Ok(())

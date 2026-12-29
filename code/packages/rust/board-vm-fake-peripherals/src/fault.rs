@@ -283,6 +283,10 @@ impl FaultPlan {
         self.rules().next().is_none() && self.unplug.is_none() && self.power_cycle_at.is_none()
     }
 
+    pub(crate) fn has_unplug(&self) -> bool {
+        self.unplug.is_some()
+    }
+
     pub(crate) fn has_timed_power_cycle(&self) -> bool {
         self.power_cycle_at.is_some()
     }

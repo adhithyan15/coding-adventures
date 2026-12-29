@@ -1172,3 +1172,22 @@ fn a_stuck_accelerometer_keeps_its_old_sample() {
     clock.elapse_us(100_000);
     assert_eq!(read(&mut bus, IMU, 0x2C), Ok([0, 0]));
 }
+
+/// A part with no state to lose cannot be power cycled by replugging it.
+#[test]
+fn an_unplug_is_refused_where_a_power_cycle_is() {
+    let clock = VirtualClock::new();
+    for until in [Some(20), None] {
+        for part in 0..4 {
+            let mut bus = FakeBus::new(&clock, BusConfig::default());
+            let plan = FaultPlan::new().unplugged(10, until);
+            let result = bus.attach(1, BME, nth_part(part), plan);
+            let want = if part == 3 {
+                Err(AttachError::UnsupportedPowerCycle)
+            } else {
+                Ok(())
+            };
+            assert_eq!(result, want, "{part}");
+        }
+    }
+}

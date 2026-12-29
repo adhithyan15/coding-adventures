@@ -75,7 +75,8 @@ measurement first.
 
 Also refused: a rule that could not change anything (`Times(0)`, a clock
 stretch of 0 us, a "wrong" chip id equal to the real one) as `EmptyRule`, and,
-by panicking, an unplug window that ends no later than it starts.
+by panicking, an unplug window that ends no later than it starts. A script
+keeps no state to lose, so it takes neither a timed power cycle nor an unplug.
 
 `connect` never overwrites a pin's plan. With an empty plan it keeps the one
 already there; with a non-empty one it returns `PinHasFaults`. Use
