@@ -87,14 +87,14 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("count-not-exact", T, "let count = self.counter.wrapping_add(executed);",
      "let count = self.counter;\n        let _ = executed;"),
     ("since-test-while-owed", T,
-     "                return Ok(self.paused(cursor));\n            }\n"
+     "                return Ok(TimedEntry::Asleep);\n            }\n"
      "            if let Some(slice) = self.active.as_mut() {\n"
      "                slice.owed = None;",
      "                if count.wrapping_sub(self.active.unwrap().stuck.count_at)\n"
      "                    > limits.stuck_clock_instructions\n                {\n"
-     "                    return Err(RuntimeError { ip: cursor.ip, kind: RuntimeErrorKind::ClockStuck });\n"
+     "                    return Err(RuntimeError { ip: next_ip, kind: RuntimeErrorKind::ClockStuck });\n"
      "                }\n"
-     "                return Ok(self.paused(cursor));\n            }\n"
+     "                return Ok(TimedEntry::Asleep);\n            }\n"
      "            if let Some(slice) = self.active.as_mut() {\n"
      "                slice.owed = None;"),
     ("entry-clock-unseen", T,
@@ -105,7 +105,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "        slice.saw(now, count);\n        slice.stuck.count_at = count;\n"
      "        self.active = Some(slice);"),
     ("entry-error-ip", T,
-     "                ip: cursor.ip,\n                kind: RuntimeErrorKind::ClockStuck,",
+     "                ip: next_ip,\n                kind: RuntimeErrorKind::ClockStuck,",
      "                ip: 0,\n                kind: RuntimeErrorKind::ClockStuck,"),
     ("program-now-unseen", T,
      "slice.saw(now, count);\n                    }",
@@ -126,10 +126,10 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("owed-does-not-pause", T, "AfterCall::SleepOwed => true,",
      "AfterCall::SleepOwed => code_remains,"),
     ("owed-not-kept", T,
-     "owed: slice.owed,\n            };\n        }\n        self.finish",
-     "owed: None,\n            };\n        }\n        self.finish"),
+     "owed: slice.owed,\n            };\n        }\n    }",
+     "owed: None,\n            };\n        }\n    }"),
     ("sleep-error-ip", T, "t = self.hal_sleep(quantum, count, owed.ip)?;",
-     "t = self.hal_sleep(quantum, count, cursor.ip)?;"),
+     "t = self.hal_sleep(quantum, count, next_ip)?;"),
     # The wall limit.
     ("wall-off", T, WALL, "wall_passed: false,"),
     ("wall-gt", T, WALL, WALL.replace(">=", ">")),
@@ -139,7 +139,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "!returns_at_once(capability_id)\n                        && code_remains",
      "code_remains"),
     ("woke-wall-off", T,
-     "cursor.ip < code.len() && t.wrapping_sub(now) >= limits.wall_ms", "false"),
+     "woke_late: woke_at.is_some_and(|t| t.wrapping_sub(now) >= limits.wall_ms),",
+     "woke_late: false,"),
     ("poll-zero", T, "self.limits.poll_interval_ms.max(1)",
      "self.limits.poll_interval_ms"),
     # Leaving timing, and the entry points' guards.
@@ -158,8 +159,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "background: true,\n                keep,\n            },",
      "background: true,\n                keep: true,\n            },"),
     ("cleanup-unchecked", T,
-     "    ) -> Result<RunReport, RuntimeError> {\n        self.ensure_cleanup_complete()?;\n        let end = module_end(",
-     "    ) -> Result<RunReport, RuntimeError> {\n        let end = module_end("),
+     "        self.ensure_cleanup_complete()?;\n        let end = module_end(",
+     "        let end = module_end("),
     ("cleanup-unchecked-code", T,
      "self.ensure_cleanup_complete()?;\n        let end = RunEnd {",
      "let end = RunEnd {"),
