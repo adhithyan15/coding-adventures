@@ -1066,9 +1066,19 @@ fn anything_that_changes_the_cache_or_the_board_ends_the_paused_run() {
         ("an abandon", |_, vm, _| {
             let _ = vm.fault_stop_and_abandon();
         }),
+        // One that releases nothing and leaves the stack empty: only its
+        // starting ends the paused run.
         ("a run in the stack interpreter", |_, vm, _| {
-            let code = [0x12, 1];
-            let _ = vm.run_code_slice(&code, &mut RunCursor::new(), 10, RunEnd::FOREGROUND);
+            let code = Assembler::new()
+                .op(Op::Halt)
+                .assemble_code()
+                .expect("one instruction");
+            let end = RunEnd {
+                background: false,
+                keep: true,
+            };
+            vm.run_code_slice(&code, &mut RunCursor::new(), 10, end)
+                .unwrap();
         }),
         ("a timed run", |_, vm, module| {
             let limits = SliceLimits {

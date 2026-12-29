@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use board_vm_asm::Assembler;
-use board_vm_ir::Op;
+use board_vm_ir::{Op, CAP_WATCHDOG_KICK};
 use board_vm_runtime::fast::op;
 
 use super::common::*;
@@ -146,6 +146,38 @@ fn every_generated_image_is_within_the_charge_bound() {
         }
     }
     assert!(images > 5_000, "{images}");
+}
+
+/// A jump to a label does not run the words before it, so they lend nothing
+/// to what follows. Here those words are the ones that put constants in their
+/// slots on the way into a loop, with nothing left pending: a call has just
+/// taken the count.
+#[test]
+fn the_words_that_fall_into_a_target_lend_it_nothing() {
+    let mut bench = Bench::new();
+    for constants in 1..4 {
+        for nops in 0..24 {
+            let bytes = module_of(0, |asm| {
+                asm.op(Op::PushU16(3)).op(Op::LocalSet(5));
+                for value in 0..constants {
+                    asm.op(Op::PushU32(70_000 + value));
+                }
+                asm.op(call(CAP_WATCHDOG_KICK));
+                let top = asm.label();
+                asm.bind(top);
+                for _ in 0..nops {
+                    asm.op(Op::Nop);
+                }
+                for op in [Op::LocalGet(5), Op::PushU8(1), Op::SubU32, Op::LocalSet(5)] {
+                    asm.op(op);
+                }
+                asm.op(Op::LocalGet(5)).op(Op::NezU32);
+                asm.jump_if_true(top);
+            });
+            let (_, words) = bench.translate(&parse(&bytes)).expect("an image");
+            every_segment_is_within_its_words(&words);
+        }
+    }
 }
 
 /// The table the translator uses is the one above, and `R` is its largest.

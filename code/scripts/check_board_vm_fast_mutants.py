@@ -283,12 +283,12 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     (
         'check-jmp-field',
         'spare JMP field',
-        [(CHECK, 'Self::zero(u32::from(a))?;\n                count', 'count')],
+        [(CHECK, '} else {\n                    Self::zero(u32::from(a))?;\n', '} else {\n')],
     ),
     (
         'check-sleep-field',
-        'spare SLEEP field',
-        [(CHECK, 'self.calls_capability(CAP_TIME_SLEEP_MS)?;\n                Self::zero(u32::from(c))?;', 'self.calls_capability(CAP_TIME_SLEEP_MS)?;')],
+        'a SLEEP records any depth',
+        [(CHECK, 'self.depth(c)?;', '')],
     ),
     (
         'check-now-field',
@@ -323,7 +323,8 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     (
         'check-jmp-zero-count',
         'a JMP may count nothing',
-        [(CHECK, 'Self::zero(u32::from(a))?;\n                count = Self::counted(b)?;', 'Self::zero(u32::from(a))?;\n                count = u32::from(b);')],
+        [(CHECK, 'Self::zero(u32::from(a))?;\n                }\n                count = Self::counted(b)?;',
+          'Self::zero(u32::from(a))?;\n                }\n                count = u32::from(b);')],
     ),
     (
         'check-gpio-open-capability',
@@ -574,6 +575,12 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         "resume-key-unchecked",
         "a paused run goes on in another image",
         [(RUN, "&& Some(paused.key) == form.image.key()", "&& true")],
+    ),
+    (
+        "backward-condition-slot-unchecked",
+        "a backward conditional jump's slot may be outside the stack",
+        [(CHECK, "&& !(Port::STACK_BASE..self.port.constant_base()).contains(&a)",
+          "&& false")],
     ),
 ]
 
