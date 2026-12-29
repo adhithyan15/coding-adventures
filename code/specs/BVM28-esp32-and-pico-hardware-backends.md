@@ -89,6 +89,7 @@ checked against the table. BVM22 step 3.2 (held) will rework the slots.
 | `Clock` | microseconds since boot; a short pause |
 | `CallGuard` | arm for so many milliseconds; disarm |
 | `Watchdog` | feed (the image arms it at boot) |
+| `LinkPoll` | give the host link its turn; cannot fail (nothing to do on an interrupt-fed UART) |
 
 Each is small enough for a fake to fail one call, or to take effect and then
 fail.
@@ -421,6 +422,23 @@ image, P4 I²C, ADC and PWM, P5 the bench).
 * **PWM:** eight slices of two channels; pins 16 apart share a channel, so the
   second is `ResourceBusy`.
 * **Budget:** 2 MB flash, 264 KB RAM, set the same way.
+
+### As built: the Pico's host step (P1 and P2)
+
+* `board-vm-pico` has `PicoPolicy`, `PicoReleased` (GPIO and time),
+  `PicoRxRing` (4,096 bytes, BVM27) and its own literal pin-table test.
+* PWM channel `n % 16` is the slice wiring: slice `(n / 2) % 8`, channel
+  `n % 2`.
+* USB polling is the `LinkPoll` line trait. The backend calls it from the
+  sleep, the conversion poll, the recovery clocks and either side of a
+  transfer, so those waits leave no gap over 1 ms. **A blocking I²C transfer
+  cannot be polled** (about 6 ms for the longest, up to the bound when a
+  target stretches the clock), so P3's image still needs the USB interrupt.
+  "Between slices" is the image's serve loop, P3.
+* The policy covers I²C, ADC and PWM, and tests drive them through
+  `LineBackend`, but `PicoBackend` has no feature slots and `PicoBoard` offers
+  GPIO and time only. **No step above gives the Pico the contract E1 gave the
+  ESP32.** It needs its own step before P4.
 
 ## The capability report does not fit
 

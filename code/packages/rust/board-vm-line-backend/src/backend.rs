@@ -9,7 +9,7 @@ use core::marker::PhantomData;
 
 use crate::{
     i2c_error, recover_bus, AdcLine, BoardPolicy, CallGuard, Clock, GpioLines, I2cBus, I2cFault,
-    I2cLine, I2cPins, LineFault, Pull, PwmLines, Watchdog,
+    I2cLine, I2cPins, LineFault, LinkPoll, Pull, PwmLines, Watchdog,
 };
 use board_vm_runtime::{ByteBuffer, GpioMode, HalError, Level};
 
@@ -74,7 +74,9 @@ impl<L, P: BoardPolicy, I, A, W> LineBackend<L, P, I, A, W> {
 
 /// GPIO and the clock. The runtime gives a pin one owner at a time, so none of
 /// these has a PWM channel to take back.
-impl<L: GpioLines + Clock + Watchdog, P: BoardPolicy, I, A, W> LineBackend<L, P, I, A, W> {
+impl<L: GpioLines + Clock + Watchdog + LinkPoll, P: BoardPolicy, I, A, W>
+    LineBackend<L, P, I, A, W>
+{
     /// Prepare `pin`. An output drives nothing until its first write.
     pub fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
         let result = match mode {
@@ -112,6 +114,7 @@ impl<L: GpioLines + Clock + Watchdog, P: BoardPolicy, I, A, W> LineBackend<L, P,
         let wanted = u64::from(duration_ms) * 1_000;
         for _ in 0..=u32::from(duration_ms) * 2 + 1 {
             self.lines.feed().map_err(board_fault)?;
+            self.lines.poll_link();
             let elapsed = self.lines.now_us().saturating_sub(started);
             if elapsed >= wanted {
                 return Ok(());
@@ -178,7 +181,7 @@ impl<L: PwmLines + GpioLines, P: BoardPolicy, I, A, W> LineBackend<L, P, I, A, W
     }
 }
 
-impl<L: AdcLine + Clock, P: BoardPolicy, I, A, W> LineBackend<L, P, I, A, W> {
+impl<L: AdcLine + Clock + LinkPoll, P: BoardPolicy, I, A, W> LineBackend<L, P, I, A, W> {
     /// One conversion, scaled to 16 bits by repeating the top bits into the
     /// bottom, so that 0 stays 0 and full scale becomes 65535.
     pub fn read_adc(&mut self, pin: u8) -> Result<u16, HalError> {
@@ -186,6 +189,7 @@ impl<L: AdcLine + Clock, P: BoardPolicy, I, A, W> LineBackend<L, P, I, A, W> {
         let started = self.lines.now_us();
         // Bounded by count too, in case the clock stops.
         for _ in 0..=P::ADC_BOUND_US / ADC_PAUSE_US {
+            self.lines.poll_link();
             if let Some(raw) = self.lines.poll().map_err(board_fault)? {
                 return scale::<P>(raw);
             }
@@ -209,7 +213,7 @@ fn scale<P: BoardPolicy>(raw: u16) -> Result<u16, HalError> {
 
 /// I2C. Every transfer is checked before anything is touched, guarded while it
 /// runs, and followed by recovery when the bus may have been left mid-byte.
-impl<L: I2cLine + I2cPins + GpioLines + CallGuard + Clock, P: BoardPolicy, I, A, W>
+impl<L: I2cLine + I2cPins + GpioLines + CallGuard + Clock + LinkPoll, P: BoardPolicy, I, A, W>
     LineBackend<L, P, I, A, W>
 {
     pub fn open_i2c(&mut self, bus: u8) -> Result<(), HalError> {
@@ -294,10 +298,12 @@ impl<L: I2cLine + I2cPins + GpioLines + CallGuard + Clock, P: BoardPolicy, I, A,
         bus: u8,
         call: impl FnOnce(&mut L) -> Result<(), I2cFault>,
     ) -> Result<(), HalError> {
+        self.lines.poll_link();
         // No guard, no transfer.
         self.lines.arm(P::I2C_GUARD_MS).map_err(board_fault)?;
         let result = call(&mut self.lines);
         let disarmed = self.lines.disarm();
+        self.lines.poll_link();
         let outcome = result.map_err(|fault| {
             let recovery = (fault != I2cFault::Nack)
                 .then(|| recover_bus(&mut self.lines, bus, P::I2C_RECOVERY_BOUND_US));

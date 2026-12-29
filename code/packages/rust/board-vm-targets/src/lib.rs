@@ -1750,6 +1750,30 @@ mod tests {
         assert_eq!(features.contains(Feature::Pwm), shows("pwm."));
     }
 
+    /// The same for both Picos and `PicoReleased`.
+    #[test]
+    fn the_pico_tables_show_what_the_released_image_offers() {
+        use board_vm_ir::Feature;
+        use board_vm_line_backend::fake::FakeLines;
+        type Released = board_vm_pico::PicoBoard<board_vm_pico::PicoReleased<FakeLines>>;
+        let features = <Released as board_vm_runtime::BoardHal>::FEATURES;
+
+        for id in ["raspberry-pi-pico", "raspberry-pi-pico-w"] {
+            let pico = find_target(id).unwrap();
+            let shows = |prefix: &str| {
+                pico.capabilities
+                    .iter()
+                    .any(|capability| capability.starts_with(prefix))
+            };
+            assert_eq!(features.contains(Feature::Gpio), shows("gpio."));
+            assert_eq!(features.contains(Feature::Time), shows("time."));
+            assert_eq!(features.contains(Feature::I2c), shows("i2c."));
+            assert_eq!(features.contains(Feature::I2c), !pico.i2c_buses.is_empty());
+            assert_eq!(features.contains(Feature::Adc), shows("adc."));
+            assert_eq!(features.contains(Feature::Pwm), shows("pwm."));
+        }
+    }
+
     #[test]
     fn registry_lists_current_board_families() {
         assert!(find_target("arduino-uno-r4-wifi").is_some());

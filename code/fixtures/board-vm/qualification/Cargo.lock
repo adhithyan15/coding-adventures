@@ -94,6 +94,7 @@ version = "0.1.0"
 dependencies = [
  "board-vm-device",
  "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-runtime",
 ]
 

@@ -1236,6 +1236,7 @@ dependencies = [
  "board-vm-device",
  "board-vm-host",
  "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-runtime",
 ]
 

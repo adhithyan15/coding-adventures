@@ -16,8 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::vec::Vec;
 
 use crate::{
-    AdcLine, CallGuard, Clock, GpioLines, I2cFault, I2cLine, I2cPins, LineFault, Pull, PwmLines,
-    Watchdog,
+    AdcLine, CallGuard, Clock, GpioLines, I2cFault, I2cLine, I2cPins, LineFault, LinkPoll, Pull,
+    PwmLines, Watchdog,
 };
 
 /// One recorded call: its name and its first two arguments.
@@ -70,6 +70,10 @@ pub struct FakeLines {
     pub duties: BTreeMap<u8, u32>,
     /// Channel to pin.
     pub pwm: BTreeMap<u8, u8>,
+
+    /// When the link was polled, in microseconds. Kept apart from `calls`, so
+    /// that a test of an operation's order need not list the polls.
+    pub polls: Vec<u64>,
 
     pub guard_armed: bool,
     pub feeds: u32,
@@ -326,6 +330,12 @@ impl CallGuard for FakeLines {
 
     fn disarm(&mut self) -> Result<(), LineFault> {
         self.call("disarm", 0, 0, |lines| lines.guard_armed = false)
+    }
+}
+
+impl LinkPoll for FakeLines {
+    fn poll_link(&mut self) {
+        self.polls.push(self.now.get());
     }
 }
 

@@ -109,6 +109,20 @@ pub trait CallGuard {
     fn disarm(&mut self) -> Result<(), LineFault>;
 }
 
+/// The host link, where it needs attention from the program's own thread.
+///
+/// USB needs its stack polled; a UART filled by an interrupt needs nothing.
+/// The backend calls this from every wait it owns, so no gap between calls is
+/// longer than one millisecond while it sleeps, converts or recovers a bus.
+/// A blocking I2C transfer is the exception: the backend cannot run during it,
+/// so a link that must not wait that long also needs an interrupt.
+///
+/// It cannot fail: a lost link is the stream's to notice, and must not fault
+/// a running program.
+pub trait LinkPoll {
+    fn poll_link(&mut self);
+}
+
 /// The image's watchdog, armed at boot.
 pub trait Watchdog {
     fn feed(&mut self) -> Result<(), LineFault>;

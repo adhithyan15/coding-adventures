@@ -14,7 +14,7 @@
 //! reported as [`Recovery::Stuck`] at once. Nothing latches; the next transfer
 //! tries again.
 
-use crate::{Clock, I2cFault, I2cPins, LineFault};
+use crate::{Clock, I2cFault, I2cPins, LineFault, LinkPoll};
 use board_vm_runtime::HalError;
 
 /// Half of one recovery clock: 5 us gives 100 kHz.
@@ -33,7 +33,11 @@ pub enum Recovery {
 /// Recover `bus` within `bound_us`. Whatever happens, both lines are released
 /// and the peripheral is attached again on the way out, so that a line freed
 /// later needs nothing more.
-pub fn recover_bus<L: I2cPins + Clock>(lines: &mut L, bus: u8, bound_us: u32) -> Recovery {
+pub fn recover_bus<L: I2cPins + Clock + LinkPoll>(
+    lines: &mut L,
+    bus: u8,
+    bound_us: u32,
+) -> Recovery {
     let started = lines.now_us();
     let freed = clock_free(lines, bus, started, bound_us);
     // Each of these is tried even if an earlier one failed.
@@ -47,7 +51,7 @@ pub fn recover_bus<L: I2cPins + Clock>(lines: &mut L, bus: u8, bound_us: u32) ->
     }
 }
 
-fn clock_free<L: I2cPins + Clock>(
+fn clock_free<L: I2cPins + Clock + LinkPoll>(
     lines: &mut L,
     bus: u8,
     started: u64,
@@ -61,6 +65,7 @@ fn clock_free<L: I2cPins + Clock>(
         return Ok(false);
     }
     for _ in 0..MAX_CLOCKS {
+        lines.poll_link();
         if lines.read_sda(bus)? {
             break;
         }

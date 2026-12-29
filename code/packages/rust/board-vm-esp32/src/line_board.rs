@@ -26,7 +26,7 @@ use crate::{
 };
 use board_vm_line_backend::{
     AdcLine, BoardPolicy, CallGuard, Clock, GpioLines, I2cBus, I2cLine, I2cPins, LineBackend,
-    PwmLines, RxRing, Watchdog,
+    LinkPoll, PwmLines, RxRing, Watchdog,
 };
 use board_vm_runtime::{ByteBuffer, GpioMode, HalError, Level};
 
@@ -188,11 +188,11 @@ macro_rules! pwm {
     };
 }
 
-combination!(Absent Absent Absent: GpioLines, Clock, Watchdog);
-combination!(Present Absent Absent: GpioLines, Clock, Watchdog, I2cLine, I2cPins, CallGuard);
-combination!(Absent Present Absent: GpioLines, Clock, Watchdog, AdcLine);
-combination!(Absent Absent Present: GpioLines, Clock, Watchdog, PwmLines);
-combination!(Present Present Absent: GpioLines, Clock, Watchdog, I2cLine, I2cPins, CallGuard, AdcLine);
-combination!(Present Absent Present: GpioLines, Clock, Watchdog, I2cLine, I2cPins, CallGuard, PwmLines);
-combination!(Absent Present Present: GpioLines, Clock, Watchdog, AdcLine, PwmLines);
-combination!(Present Present Present: GpioLines, Clock, Watchdog, I2cLine, I2cPins, CallGuard, AdcLine, PwmLines);
+combination!(Absent Absent Absent: GpioLines, Clock, Watchdog, LinkPoll);
+combination!(Present Absent Absent: GpioLines, Clock, Watchdog, LinkPoll, I2cLine, I2cPins, CallGuard);
+combination!(Absent Present Absent: GpioLines, Clock, Watchdog, LinkPoll, AdcLine);
+combination!(Absent Absent Present: GpioLines, Clock, Watchdog, LinkPoll, PwmLines);
+combination!(Present Present Absent: GpioLines, Clock, Watchdog, LinkPoll, I2cLine, I2cPins, CallGuard, AdcLine);
+combination!(Present Absent Present: GpioLines, Clock, Watchdog, LinkPoll, I2cLine, I2cPins, CallGuard, PwmLines);
+combination!(Absent Present Present: GpioLines, Clock, Watchdog, LinkPoll, AdcLine, PwmLines);
+combination!(Present Present Present: GpioLines, Clock, Watchdog, LinkPoll, I2cLine, I2cPins, CallGuard, AdcLine, PwmLines);

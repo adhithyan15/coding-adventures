@@ -1,5 +1,9 @@
 #![no_std]
 
+mod line_board;
+
+pub use line_board::{PicoPolicy, PicoReleased, PicoRxRing, PICO_I2C_BUS, PICO_RX_BUFFER_BYTES};
+
 use board_vm_device::{
     BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
 };

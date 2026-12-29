@@ -519,3 +519,43 @@ fn after_releasing_everything_nothing_is_driven() {
         assert!(lines.i2c_enabled.is_empty(), "seed {seed}");
     }
 }
+
+/// The longest time between two link polls, from `start` to `end`.
+fn longest_gap(polls: &[u64], start: u64, end: u64) -> u64 {
+    let mut previous = start;
+    let mut longest = 0;
+    for &at in polls.iter().chain(std::iter::once(&end)) {
+        longest = longest.max(at - previous);
+        previous = at;
+    }
+    longest
+}
+
+#[test]
+fn every_wait_polls_the_link_at_least_each_millisecond() {
+    use board_vm_line_backend::Clock;
+    type Wait = fn(&mut Backend);
+    let waits: [(&str, Wait); 3] = [
+        ("sleep", |board| board.sleep_ms(250).unwrap()),
+        ("conversion", |board| {
+            board.lines_mut().adc_value = None;
+            let _ = board.read_adc(26);
+        }),
+        ("recovery", |board| {
+            board.lines_mut().sda_stuck_clocks = 40;
+            let _ = board.write_i2c_u8(0, 0x76, 1);
+        }),
+    ];
+    for (name, wait) in waits {
+        let mut board = open();
+        let start = board.lines().now_us();
+        board.lines_mut().polls.clear();
+        wait(&mut board);
+        let end = board.lines().now_us();
+        assert!(!board.lines().polls.is_empty(), "{name}");
+        assert!(
+            longest_gap(&board.lines().polls, start, end) <= 1_000,
+            "{name}"
+        );
+    }
+}

@@ -32,8 +32,8 @@ pub mod fake;
 
 pub use backend::LineBackend;
 pub use lines::{
-    AdcLine, CallGuard, Clock, GpioLines, I2cFault, I2cLine, I2cPins, LineFault, Pull, PwmLines,
-    Watchdog,
+    AdcLine, CallGuard, Clock, GpioLines, I2cFault, I2cLine, I2cPins, LineFault, LinkPoll, Pull,
+    PwmLines, Watchdog,
 };
 pub use policy::{BoardPolicy, I2cBus};
 pub use recovery::{i2c_error, recover_bus, Recovery};

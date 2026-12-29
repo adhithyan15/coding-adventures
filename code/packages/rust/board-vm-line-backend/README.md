@@ -18,7 +18,7 @@ An image implements the line traits it needs on one type:
 
 | Trait | For |
 | --- | --- |
-| `GpioLines`, `Clock`, `Watchdog` | every backend |
+| `GpioLines`, `Clock`, `Watchdog`, `LinkPoll` | every backend |
 | `I2cLine`, `I2cPins`, `CallGuard` | I2C |
 | `AdcLine` | analog input |
 | `PwmLines` | PWM |
@@ -26,6 +26,9 @@ An image implements the line traits it needs on one type:
 and builds `LineBackend<Lines, Policy, ..>`. The last three type parameters are
 the board crate's slot markers; the board crate implements its backend traits
 for the combinations.
+
+`LinkPoll` is where a USB image services its stack: the backend calls it from
+every wait it owns. A UART filled by an interrupt implements it as nothing.
 
 The `fakes` feature provides `fake::FakeLines`, which records every call and
 can fail any of them, with or without the call taking effect first.
