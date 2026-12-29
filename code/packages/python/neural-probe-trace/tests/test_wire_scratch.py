@@ -58,8 +58,46 @@ class WireScratchTests(unittest.TestCase):
             scratch[1], scratch[0] + SCRATCH_SLACK, f"decode excess peaks: {scratch}"
         )
 
+    def test_refused_exact_bytes_peak_excludes_retained_ring(self) -> None:
+        peaks = []
+        for capacity in (8, 1024):
+            wire = reference_encode(budget(capacity, 256), 256, RUN, PROBES, [])
+            # Keep the header and length canonical and fail at the final slot.
+            malformed = wire[:-1] + b"\x01"
+            self.assertIs(type(malformed), bytes)
+            gc.collect()
+            tracemalloc.start()
+            try:
+                with self.assertRaisesRegex(ValueError, "unoccupied slot"):
+                    decode(malformed)
+                peaks.append(tracemalloc.get_traced_memory()[1])
+            finally:
+                tracemalloc.stop()
+        self.assertLess(
+            peaks[1], peaks[0] + SCRATCH_SLACK, f"immutable refusal peaks: {peaks}"
+        )
+
 
 class WireIdentityTests(unittest.TestCase):
+    def test_immutable_and_readonly_alias_keep_exact_wrapped_wire(self) -> None:
+        wire = reference_encode(
+            budget(2, 255), 255, RUN, PROBES, [(1, 1), (7, 3), (10, 2)]
+        )
+        mutable = bytearray(wire)
+        with memoryview(mutable).toreadonly() as alias:
+            copied = decode(alias)
+            self.assertEqual(alias.nbytes, len(wire))
+        mutable[-1] = 255
+        for ring in (decode(wire), copied):
+            with self.subTest(ring=ring):
+                exported = bytearray(len(wire))
+                self.assertEqual(ring.encode_into(exported), len(wire))
+                self.assertEqual(exported, wire)
+                self.assertEqual(
+                    list(ring.iter_entries()),
+                    [(7, (3).to_bytes(32, "little")), (10, (2).to_bytes(32, "little"))],
+                )
+
     def test_near_and_max_capacity_keep_canonical_v1_bytes(self) -> None:
         for capacity, probes in ((65_534, 255), (65_535, 256)):
             with self.subTest(capacity=capacity, probes=probes):
