@@ -12,10 +12,11 @@
 //! row skipped.
 
 use board_vm_ir::features::{
-    call_feature, Feature, FeatureSet, FeatureSetError, ENCODED_FEATURE_SET_LEN,
+    call_feature, Feature, FeatureRule, FeatureSet, FeatureSetError, CALL_FEATURES,
+    ENCODED_FEATURE_SET_LEN,
 };
 use board_vm_ir::CapabilitySet;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const SPEC: &str = include_str!("../../../../specs/BVM22-static-capability-tables.md");
 const IR_SOURCE: &str = include_str!("../src/lib.rs");
@@ -293,6 +294,207 @@ fn dns_exchange_needs_only_the_dns_bit() {
     ] {
         assert!(set.supports_call(id));
         assert!(!old_capability_set(set).supports(id));
+    }
+}
+
+// --- the exported call table ------------------------------------------------
+
+#[test]
+fn the_exported_call_table_is_the_specification_table() {
+    let listed: BTreeMap<u16, u8> = spec_calls()
+        .into_iter()
+        .map(|(_, id, bit)| (id, bit))
+        .collect();
+    let mut exported = BTreeMap::new();
+    for &(id, feature) in CALL_FEATURES {
+        assert_eq!(exported.insert(id, feature as u8), None, "{id:#x} twice");
+        assert_eq!(call_feature(id), Some(feature));
+    }
+    assert_eq!(exported, listed);
+}
+
+// --- looking features up, building and listing sets -------------------------
+
+#[test]
+fn a_feature_is_found_by_its_bit_and_only_by_it() {
+    for bit in 0..=u8::MAX {
+        let expected = Feature::ALL.get(bit as usize).copied();
+        assert_eq!(Feature::from_bit(bit), expected, "bit {bit}");
+    }
+}
+
+#[test]
+fn a_feature_is_found_by_its_exact_name() {
+    for &feature in Feature::ALL {
+        assert_eq!(Feature::from_name(feature.name()), Some(feature));
+    }
+    for name in ["", "PWM", "pwm ", " pwm", "pw", "pwmx", "Pwm", "gpio\0"] {
+        assert_eq!(Feature::from_name(name), None, "{name:?}");
+    }
+}
+
+#[test]
+fn a_mask_is_the_one_bit_of_its_feature() {
+    for &feature in Feature::ALL {
+        assert_eq!(feature.mask(), 1_u64 << feature as u8);
+    }
+}
+
+#[test]
+fn with_adds_one_feature_and_keeps_the_rest() {
+    const BUILT: FeatureSet = FeatureSet::EMPTY
+        .with(Feature::LiveVm)
+        .with(Feature::Gpio)
+        .with(Feature::Time);
+    assert_eq!(BUILT.bits(), 0x19);
+    assert_eq!(FeatureSet::EMPTY.bits(), 0);
+    assert_eq!(FeatureSet::default(), FeatureSet::EMPTY);
+
+    let mut state = 17_u64;
+    for _ in 0..200 {
+        let bits = next_random(&mut state);
+        for &feature in Feature::ALL {
+            let added = FeatureSet::from_bits(bits).with(feature);
+            assert_eq!(added.bits(), bits | 1 << feature as u8);
+            assert_eq!(added.with(feature), added);
+        }
+    }
+}
+
+#[test]
+fn a_set_lists_its_registered_features_in_bit_order() {
+    let mut state = 19_u64;
+    let random: Vec<u64> = (0..500).map(|_| next_random(&mut state)).collect();
+    for bits in [0, u64::MAX, !known_mask()].into_iter().chain(random) {
+        let listed: Vec<u8> = FeatureSet::from_bits(bits)
+            .features()
+            .map(|feature| feature as u8)
+            .collect();
+        let expected: Vec<u8> = (0..Feature::ALL.len() as u8)
+            .filter(|bit| bits >> bit & 1 == 1)
+            .collect();
+        assert_eq!(listed, expected, "set {bits:#x}");
+    }
+}
+
+#[test]
+fn features_order_by_bit_and_hash_apart() {
+    let sorted: BTreeSet<Feature> = Feature::ALL.iter().rev().copied().collect();
+    assert!(sorted.iter().eq(Feature::ALL));
+    let hashed: HashSet<Feature> = Feature::ALL.iter().copied().collect();
+    assert_eq!(hashed.len(), Feature::ALL.len());
+}
+
+// --- the rules among bits ---------------------------------------------------
+
+#[test]
+fn the_specification_lists_exactly_these_rules() {
+    let bullets: Vec<&str> = SPEC
+        .lines()
+        .skip_while(|line| !line.starts_with("Three rules among bits"))
+        // The list starts after the introducing paragraph, which wraps.
+        .skip_while(|line| !line.starts_with("- "))
+        .take_while(|line| !line.is_empty())
+        // A bullet's continuation lines are indented.
+        .filter(|line| line.starts_with("- "))
+        .collect();
+    let starts = [
+        "- `stored_programs` requires `live_vm`",
+        "- `dns` requires `udp`",
+        "- `watchdog` together with `stored_programs` requires the port's",
+    ];
+    assert_eq!(bullets.len(), starts.len(), "{bullets:?}");
+    for (bullet, start) in bullets.iter().zip(starts) {
+        assert!(bullet.starts_with(start), "{bullet}");
+    }
+}
+
+/// Every combination of the five bits a rule names, and the port's latch,
+/// with all the other bits clear and then all set.
+#[test]
+fn the_first_broken_rule_for_every_combination() {
+    let named = [
+        Feature::LiveVm,
+        Feature::StoredPrograms,
+        Feature::Dns,
+        Feature::Udp,
+        Feature::Watchdog,
+    ];
+    let others = !named.iter().fold(0, |bits, f| bits | 1_u64 << *f as u8);
+    for combination in 0..32_u32 {
+        let has = |index: u32| combination >> index & 1 == 1;
+        let (live_vm, stored, dns, udp, watchdog) = (has(0), has(1), has(2), has(3), has(4));
+        let mut set = FeatureSet::EMPTY;
+        for (index, &feature) in named.iter().enumerate() {
+            if has(index as u32) {
+                set = set.with(feature);
+            }
+        }
+        for latch in [false, true] {
+            let broken: Vec<FeatureRule> = [
+                (
+                    stored && !live_vm,
+                    FeatureRule::StoredProgramsRequiresLiveVm,
+                ),
+                (dns && !udp, FeatureRule::DnsRequiresUdp),
+                (
+                    watchdog && stored && !latch,
+                    FeatureRule::WatchdogWithStoredProgramsRequiresLatch,
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(is_broken, rule)| is_broken.then_some(rule))
+            .collect();
+            for set in [set, FeatureSet::from_bits(set.bits() | others)] {
+                assert_eq!(
+                    set.first_broken_rule(latch),
+                    broken.first().copied(),
+                    "{combination:#07b}, latch {latch}"
+                );
+            }
+        }
+    }
+}
+
+// --- errors in words --------------------------------------------------------
+
+#[test]
+fn errors_and_rules_say_what_is_wrong() {
+    let cases = [
+        (
+            FeatureSetError::MissingWordCount,
+            "feature set: the word count byte is missing",
+        ),
+        (
+            FeatureSetError::Truncated {
+                needed: 8,
+                available: 3,
+            },
+            "feature set: the word count asks for 8 bytes and 3 follow",
+        ),
+        (
+            FeatureSetError::TrailingBytes { extra: 2 },
+            "feature set: 2 bytes left over",
+        ),
+    ];
+    for (error, words) in cases {
+        // `core::error::Error` is what lets `?` box it.
+        let boxed: Box<dyn core::error::Error> = Box::new(error);
+        assert_eq!(boxed.to_string(), words);
+    }
+    for (rule, words) in [
+        (
+            FeatureRule::StoredProgramsRequiresLiveVm,
+            "stored_programs requires live_vm",
+        ),
+        (FeatureRule::DnsRequiresUdp, "dns requires udp"),
+        (
+            FeatureRule::WatchdogWithStoredProgramsRequiresLatch,
+            "watchdog with stored_programs requires the port's watchdog latch",
+        ),
+    ] {
+        assert_eq!(rule.to_string(), words);
+        assert_eq!(rule.message(), words);
     }
 }
 

@@ -258,9 +258,11 @@ cannot see is a listed trait whose methods are stubs that always fail. Port
 qualification catches that (BVM14): for every set bit, each of the feature's
 operations must succeed on a pin or bus the board's pin table allows.
 
-`FeatureSet`'s only constructor is hidden from the documentation and exists
-for the macro and the host codec. The real guard is the device and runtime
-types: they assert the rules among bits of section 1 in a constant evaluated
+A `FeatureSet` is built from `FeatureSet::EMPTY` (also its `Default`) with
+`with(Feature)`; the constructor from raw bits is hidden from the
+documentation and exists for the host codec. Neither is a guard. The real guard is the device and runtime
+types: they assert the rules among bits of section 1
+(`FeatureSet::first_broken_rule`, their one definition in code) in a constant evaluated
 when they are instantiated for a HAL, so an image whose set breaks a rule
 does not build however the set was made.
 

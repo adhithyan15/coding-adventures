@@ -38,8 +38,13 @@ assert!(!set.supports_call(CAP_I2C_OPEN)); // this board has no I2C
 # Ok::<(), board_vm_ir::features::FeatureSetError>(())
 ```
 
+Firmware builds a set with `FeatureSet::EMPTY.with(..)`, checks the rules
+among bits with `first_broken_rule`, and lists its features with `features()`.
+`CALL_FEATURES` is the call table as data. Anything that relays a board's set
+must pass the received bytes on: decoding drops any words after the first.
+
 The registry is append-only. To add a feature or a call, change the registry
-or `call_feature`, the table in BVM22 and, for a feature,
+or the `call_table!` entries, the table in BVM22 and, for a feature,
 `tests/feature_registry.snapshot`; `tests/features.rs` fails until they agree.
 
 The validator and the protocol do not use this module yet (BVM22 migration

@@ -44,6 +44,7 @@
 //! the next migration step (BVM22, section 6).
 
 use crate::*;
+use core::fmt;
 
 /// Builds [`Feature`], [`Feature::ALL`] and [`Feature::name`] from one table,
 /// so the three cannot disagree. Two rows with one bit number do not compile
@@ -60,7 +61,7 @@ macro_rules! feature_registry {
         /// feature takes the next free bit, and adds its line to the
         /// checked-in snapshot `tests/feature_registry.snapshot` and its row
         /// to BVM22's table; tests compare all three.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         #[repr(u8)]
         pub enum Feature {
             $($(#[$doc])* $variant = $bit,)*
@@ -127,6 +128,34 @@ feature_registry! {
     20 PinInterrupts "pin_interrupts";
 }
 
+impl Feature {
+    /// The feature with bit number `bit`, or `None` if that bit is not
+    /// registered.
+    pub const fn from_bit(bit: u8) -> Option<Feature> {
+        let mut index = 0;
+        while index < Feature::ALL.len() {
+            if Feature::ALL[index] as u8 == bit {
+                return Some(Feature::ALL[index]);
+            }
+            index += 1;
+        }
+        None
+    }
+
+    /// The feature the registry calls `name`, spelled exactly, or `None`.
+    pub fn from_name(name: &str) -> Option<Feature> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|feature| feature.name() == name)
+    }
+
+    /// The 64-bit word with only this feature's bit set.
+    pub const fn mask(self) -> u64 {
+        1 << self as u8
+    }
+}
+
 // A set is 64 bits, so a bit number of 64 or more would not fit. Checked when
 // the crate is compiled, not when it runs.
 const _: () = {
@@ -137,58 +166,58 @@ const _: () = {
     }
 };
 
-/// The feature a call needs, or `None` if no board may ever run it.
-///
-/// Every `CAP_*` call id has exactly one arm. An id with no arm (a gap such
-/// as `0x05`, or an id the code does not define yet) needs no bit and is
-/// refused on every board, so forgetting a new call here fails closed: the
-/// call is refused, not admitted.
-///
-/// The three `dns.exchange_udp*` calls send over a UDP socket but need only
-/// `dns`, because a board with `dns` must also have `udp`. That rule among
-/// bits is asserted where a board's set is built (migration step 3), not
-/// here.
-pub const fn call_feature(capability_id: u16) -> Option<Feature> {
-    Some(match capability_id {
-        CAP_GPIO_OPEN | CAP_GPIO_WRITE | CAP_GPIO_READ | CAP_GPIO_CLOSE => Feature::Gpio,
-        CAP_TIME_SLEEP_MS | CAP_TIME_NOW_MS => Feature::Time,
-        CAP_PWM_WRITE => Feature::Pwm,
-        CAP_ADC_READ => Feature::Adc,
-        CAP_DAC_WRITE_U12 => Feature::Dac,
-        CAP_I2C_OPEN | CAP_I2C_WRITE_U8 | CAP_I2C_READ_U8 | CAP_I2C_WRITE | CAP_I2C_READ
-        | CAP_I2C_TRANSFER => Feature::I2c,
-        CAP_SPI_OPEN | CAP_SPI_TRANSFER => Feature::Spi,
-        CAP_UART_OPEN | CAP_UART_WRITE | CAP_UART_READ => Feature::Uart,
-        CAP_CAN_OPEN | CAP_CAN_WRITE | CAP_CAN_READ => Feature::Can,
-        CAP_RTC_NOW | CAP_RTC_SET => Feature::Rtc,
-        CAP_WATCHDOG_CONFIGURE | CAP_WATCHDOG_KICK => Feature::Watchdog,
-        CAP_STORAGE_WRITE | CAP_STORAGE_READ | CAP_STORAGE_SIZE => Feature::Storage,
-        CAP_LED_MATRIX_FRAME => Feature::LedMatrix,
-        CAP_NETWORK_WIFI_ASSOCIATE | CAP_NETWORK_WIFI_DISCONNECT | CAP_NETWORK_WIFI_STATUS => {
-            Feature::Wifi
+/// Builds [`CALL_FEATURES`] and [`call_feature`] from one table, so the list
+/// that is exported and the lookup that is run cannot differ.
+macro_rules! call_table {
+    ($($feature:ident: $($call:ident)+;)*) => {
+        /// Every call id that some board may run, with the feature it needs,
+        /// in the order of BVM22's call table. This is the table to export to
+        /// hosts written in other languages (migration step 4).
+        pub const CALL_FEATURES: &[(u16, Feature)] =
+            &[$($(($call, Feature::$feature),)+)*];
+
+        /// The feature a call needs, or `None` if no board may ever run it.
+        ///
+        /// Every `CAP_*` call id has exactly one entry. An id with no entry (a
+        /// gap such as `0x05`, or an id the code does not define yet) needs no
+        /// bit and is refused on every board, so forgetting a new call here
+        /// fails closed: the call is refused, not admitted.
+        ///
+        /// The three `dns.exchange_udp*` calls send over a UDP socket but need
+        /// only `dns`, because a board with `dns` must also have `udp`
+        /// ([`FeatureRule::DnsRequiresUdp`]). That rule is asserted where a
+        /// board's set is built (migration step 3), not here.
+        pub const fn call_feature(capability_id: u16) -> Option<Feature> {
+            Some(match capability_id {
+                $($($call)|+ => Feature::$feature,)*
+                _ => return None,
+            })
         }
-        CAP_NETWORK_TCP_OPEN
-        | CAP_NETWORK_TCP_WRITE
-        | CAP_NETWORK_TCP_READ
-        | CAP_NETWORK_TCP_CLOSE
-        | CAP_NETWORK_TCP_CONNECTED
-        | CAP_NETWORK_TCP_AVAILABLE => Feature::Tcp,
-        CAP_NETWORK_UDP_OPEN
-        | CAP_NETWORK_UDP_WRITE
-        | CAP_NETWORK_UDP_READ
-        | CAP_NETWORK_UDP_CLOSE
-        | CAP_NETWORK_UDP_AVAILABLE
-        | CAP_NETWORK_UDP_WRITE_BYTES
-        | CAP_NETWORK_UDP_READ_BYTES => Feature::Udp,
-        CAP_NETWORK_DNS_RESOLVE
-        | CAP_NETWORK_DNS_SET_SERVER
-        | CAP_NETWORK_DNS_QUERY
-        | CAP_NETWORK_DNS_RESPONSE_IPV4
-        | CAP_NETWORK_DNS_EXCHANGE_UDP
-        | CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
-        | CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK => Feature::Dns,
-        _ => return None,
-    })
+    };
+}
+
+call_table! {
+    Gpio: CAP_GPIO_OPEN CAP_GPIO_WRITE CAP_GPIO_READ CAP_GPIO_CLOSE;
+    Time: CAP_TIME_SLEEP_MS CAP_TIME_NOW_MS;
+    Pwm: CAP_PWM_WRITE;
+    Adc: CAP_ADC_READ;
+    Dac: CAP_DAC_WRITE_U12;
+    I2c: CAP_I2C_OPEN CAP_I2C_WRITE_U8 CAP_I2C_READ_U8 CAP_I2C_WRITE CAP_I2C_READ CAP_I2C_TRANSFER;
+    Spi: CAP_SPI_OPEN CAP_SPI_TRANSFER;
+    Uart: CAP_UART_OPEN CAP_UART_WRITE CAP_UART_READ;
+    Can: CAP_CAN_OPEN CAP_CAN_WRITE CAP_CAN_READ;
+    Rtc: CAP_RTC_NOW CAP_RTC_SET;
+    Watchdog: CAP_WATCHDOG_CONFIGURE CAP_WATCHDOG_KICK;
+    Storage: CAP_STORAGE_WRITE CAP_STORAGE_READ CAP_STORAGE_SIZE;
+    LedMatrix: CAP_LED_MATRIX_FRAME;
+    Wifi: CAP_NETWORK_WIFI_ASSOCIATE CAP_NETWORK_WIFI_DISCONNECT CAP_NETWORK_WIFI_STATUS;
+    Tcp: CAP_NETWORK_TCP_OPEN CAP_NETWORK_TCP_WRITE CAP_NETWORK_TCP_READ CAP_NETWORK_TCP_CLOSE
+        CAP_NETWORK_TCP_CONNECTED CAP_NETWORK_TCP_AVAILABLE;
+    Udp: CAP_NETWORK_UDP_OPEN CAP_NETWORK_UDP_WRITE CAP_NETWORK_UDP_READ CAP_NETWORK_UDP_CLOSE
+        CAP_NETWORK_UDP_AVAILABLE CAP_NETWORK_UDP_WRITE_BYTES CAP_NETWORK_UDP_READ_BYTES;
+    Dns: CAP_NETWORK_DNS_RESOLVE CAP_NETWORK_DNS_SET_SERVER CAP_NETWORK_DNS_QUERY
+        CAP_NETWORK_DNS_RESPONSE_IPV4 CAP_NETWORK_DNS_EXCHANGE_UDP
+        CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK;
 }
 
 /// The number of 64-bit words this code sends. Every V1 board sends one.
@@ -238,8 +267,42 @@ pub const ENCODED_FEATURE_SET_LEN: usize = 1 + WORDS_SENT as usize * WORD_BYTES;
 /// | 0 | no features |
 /// | 1 | what every V1 board sends |
 /// | 2..=255 | a later board; words after the first are dropped |
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FeatureSet(u64);
+
+/// A rule that ties one bit of a set to another (BVM22, section 1). A
+/// firmware image whose set breaks one must not build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeatureRule {
+    /// A program reaches a storage slot only through an upload.
+    StoredProgramsRequiresLiveVm,
+    /// The `dns.exchange_udp*` calls use a UDP socket.
+    DnsRequiresUdp,
+    /// A stored program that arms a watchdog must not be started again after
+    /// the watchdog resets the board, so the port has to be able to latch
+    /// that fact across resets.
+    WatchdogWithStoredProgramsRequiresLatch,
+}
+
+impl FeatureRule {
+    /// The rule in words. `const`, so that a compile-time assertion can use
+    /// it as its message.
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::StoredProgramsRequiresLiveVm => "stored_programs requires live_vm",
+            Self::DnsRequiresUdp => "dns requires udp",
+            Self::WatchdogWithStoredProgramsRequiresLatch => {
+                "watchdog with stored_programs requires the port's watchdog latch"
+            }
+        }
+    }
+}
+
+impl fmt::Display for FeatureRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.message())
+    }
+}
 
 /// Why bytes are not an encoded feature set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -261,13 +324,84 @@ pub enum FeatureSetError {
     },
 }
 
+impl fmt::Display for FeatureSetError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::MissingWordCount => {
+                formatter.write_str("feature set: the word count byte is missing")
+            }
+            Self::Truncated { needed, available } => write!(
+                formatter,
+                "feature set: the word count asks for {needed} bytes and {available} follow"
+            ),
+            Self::TrailingBytes { extra } => {
+                write!(formatter, "feature set: {extra} bytes left over")
+            }
+        }
+    }
+}
+
+impl core::error::Error for FeatureSetError {}
+
 impl FeatureSet {
+    /// The set with no features, which is also `FeatureSet::default()`.
+    pub const EMPTY: Self = Self(0);
+
+    /// This set plus `feature`. With [`FeatureSet::EMPTY`] this builds a set
+    /// at compile time:
+    ///
+    /// ```
+    /// use board_vm_ir::features::{Feature, FeatureSet};
+    ///
+    /// const SET: FeatureSet = FeatureSet::EMPTY
+    ///     .with(Feature::LiveVm)
+    ///     .with(Feature::Gpio);
+    /// const _: () = assert!(SET.first_broken_rule(false).is_none());
+    /// ```
+    pub const fn with(self, feature: Feature) -> Self {
+        Self(self.0 | feature.mask())
+    }
+
+    /// The registered features in the set, in bit order. Bits with no
+    /// registered feature are not listed.
+    pub fn features(self) -> impl Iterator<Item = Feature> {
+        Feature::ALL
+            .iter()
+            .copied()
+            .filter(move |&feature| self.contains(feature))
+    }
+
+    /// The first rule among bits that this set breaks, in the order BVM22
+    /// lists them, or `None` if it keeps them all. This is the only place the
+    /// rules are written down in code.
+    ///
+    /// `watchdog_latch` is a fact about the port, not a bit: whether it can
+    /// tell a watchdog reset from another and remember it (`WATCHDOG_LATCH`).
+    ///
+    /// | set has | and lacks | broken rule |
+    /// | --- | --- | --- |
+    /// | `stored_programs` | `live_vm` | [`FeatureRule::StoredProgramsRequiresLiveVm`] |
+    /// | `dns` | `udp` | [`FeatureRule::DnsRequiresUdp`] |
+    /// | `watchdog`, `stored_programs` | the latch | [`FeatureRule::WatchdogWithStoredProgramsRequiresLatch`] |
+    pub const fn first_broken_rule(self, watchdog_latch: bool) -> Option<FeatureRule> {
+        let stored = self.contains(Feature::StoredPrograms);
+        if stored && !self.contains(Feature::LiveVm) {
+            Some(FeatureRule::StoredProgramsRequiresLiveVm)
+        } else if self.contains(Feature::Dns) && !self.contains(Feature::Udp) {
+            Some(FeatureRule::DnsRequiresUdp)
+        } else if stored && self.contains(Feature::Watchdog) && !watchdog_latch {
+            Some(FeatureRule::WatchdogWithStoredProgramsRequiresLatch)
+        } else {
+            None
+        }
+    }
+
     /// The set whose bit `n` is bit `n` of `bits`.
     ///
-    /// Hidden from the documentation because it is not for application code:
-    /// it exists for the `features!` macro (migration step 3) and the codec
-    /// below. A board's set must describe what its firmware was built with,
-    /// not what some caller would like it to have.
+    /// Hidden from the documentation because only the codec below needs raw
+    /// bits. Everything else, generated code included, starts from
+    /// [`FeatureSet::EMPTY`] and adds registered features with
+    /// [`FeatureSet::with`].
     #[doc(hidden)]
     pub const fn from_bits(bits: u64) -> Self {
         Self(bits)
@@ -280,7 +414,7 @@ impl FeatureSet {
 
     /// Whether the board has `feature`.
     pub const fn contains(self, feature: Feature) -> bool {
-        self.0 & (1 << feature as u8) != 0
+        self.0 & feature.mask() != 0
     }
 
     /// Whether a board with this set may run the call: the call has a feature
