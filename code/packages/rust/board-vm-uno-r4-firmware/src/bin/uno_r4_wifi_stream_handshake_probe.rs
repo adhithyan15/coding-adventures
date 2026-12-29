@@ -10,6 +10,7 @@ mod firmware {
     };
     use board_vm_runtime::Level;
     use board_vm_uno_r4::{UnoR4Board, UnoR4Device};
+    use board_vm_uno_r4_firmware::uno_r4_wifi_boot_clock as boot_clock;
     use board_vm_uno_r4_firmware::{
         scripted_probe_stream::ProbeStream, uno_r4_wifi_backend::UnoR4WifiLedBackend,
     };
@@ -81,10 +82,12 @@ mod firmware {
 
     #[cortex_m_rt::entry]
     fn main() -> ! {
+        // Before the clock is read (#24266). A wrong clock is a failed probe.
+        let boot_clock = boot_clock::check();
         let backend = UnoR4WifiLedBackend::new();
         let board = UnoR4Board::wifi(backend);
         let mut device = board.into_device(BOARD_NONCE);
-        let ok = run_probe(&mut device);
+        let ok = boot_clock.is_ok() && run_probe(&mut device);
         let backend = device.hal_mut().backend_mut();
 
         loop {

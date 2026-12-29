@@ -1768,6 +1768,8 @@ pub struct BoardVmDevice<
     upload: UploadState,
     background: Option<BackgroundRun>,
     bootloader_reboot_requested: bool,
+    /// Why this board must not run programs, if it must not.
+    unfit: Option<&'static str>,
     /// How many times admission has run; lets tests see that slices skip it.
     #[cfg(test)]
     admissions: u32,
@@ -1798,6 +1800,7 @@ where
             upload: UploadState::IDLE,
             background: None,
             bootloader_reboot_requested: false,
+            unfit: None,
             #[cfg(test)]
             admissions: 0,
         }
@@ -1811,6 +1814,16 @@ where
     /// compile time (see [`Self::new`]) whose nonce is known only at boot.
     pub fn set_board_nonce(&mut self, board_nonce: u32) {
         self.descriptor.board_nonce = board_nonce;
+    }
+
+    /// Refuse every `RUN` from now on: something checked at boot means this
+    /// board cannot run a program correctly (the Uno R4's wrong CPU clock,
+    /// for one). Each is answered with `ERROR_BOARD_FAULT` and `reason`, and
+    /// touches nothing. `HELLO`, `CAPS_QUERY` and the rest still answer, so a
+    /// host can find the board and learn why. There is no way back but a
+    /// restart.
+    pub fn refuse_runs(&mut self, reason: &'static str) {
+        self.unfit = Some(reason);
     }
 
     pub fn descriptor(&self) -> DeviceDescriptor<'a> {
@@ -2240,6 +2253,9 @@ where
         payload_out: &mut [u8],
         frame_out: &mut [u8],
     ) -> Result<usize, BoardFault> {
+        if let Some(reason) = self.unfit {
+            return Err(BoardFault::Unfit(reason));
+        }
         if run.program_id != self.program_id || self.program_len == 0 {
             return Err(BoardFault::InvalidProgram);
         }
@@ -2934,6 +2950,8 @@ enum BoardFault {
     Cleanup(RuntimeError),
     /// `RESET_VM` reset the VM, but only by abandoning these.
     Abandoned(Abandoned),
+    /// The firmware refused all runs at boot ([`BoardVmDevice::refuse_runs`]).
+    Unfit(&'static str),
 }
 
 /// Parse a stored module and decide whether this board may run it at all.
@@ -3049,7 +3067,7 @@ impl BoardFault {
                 HalError::InvalidPin | HalError::UnsupportedMode | HalError::ResourceBusy,
             ) => ERROR_INVALID_PROGRAM,
             Self::Hal(HalError::BoardFault) => ERROR_BOARD_FAULT,
-            Self::Cleanup(_) | Self::Abandoned(_) => ERROR_BOARD_FAULT,
+            Self::Cleanup(_) | Self::Abandoned(_) | Self::Unfit(_) => ERROR_BOARD_FAULT,
             Self::KeptBusy(_) => ERROR_INVALID_PROGRAM,
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
@@ -3090,6 +3108,7 @@ impl BoardFault {
             Self::Hal(HalError::BoardFault) => "board fault",
             Self::Cleanup(_) => "resource cleanup failed",
             Self::Abandoned(abandoned) => abandoned_message(abandoned),
+            Self::Unfit(reason) => reason,
             Self::KeptBusy(_) => KEPT_BUSY_MESSAGE,
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
@@ -4630,6 +4649,66 @@ mod tests {
             &mut response,
         );
         assert!(device.is_background_running());
+    }
+
+    // --- A board found unfit at boot runs nothing.
+
+    #[test]
+    fn a_device_that_refuses_runs_answers_board_fault_with_the_reason() {
+        for background in [false, true] {
+            let mut device = new_device();
+            device.refuse_runs("boot clock: a test reason");
+            let mut session = HostSession::new();
+            let mut host_payload = [0u8; 128];
+            let mut request = [0u8; 192];
+            let mut device_payload = [0u8; 256];
+            let mut response = [0u8; 320];
+            // Finding the board and uploading to it still work.
+            upload_blink_program(
+                &mut device,
+                &mut session,
+                &mut host_payload,
+                &mut request,
+                &mut device_payload,
+                &mut response,
+            );
+            let (events, admissions) = (device.hal().events, device.admissions);
+            let run = if background {
+                session.run_background_frame(
+                    DEFAULT_PROGRAM_ID,
+                    100,
+                    &mut host_payload,
+                    &mut request,
+                )
+            } else {
+                session.run_frame(
+                    DEFAULT_PROGRAM_ID,
+                    0,
+                    100,
+                    0,
+                    &mut host_payload,
+                    &mut request,
+                )
+            }
+            .unwrap();
+            let len = handle(
+                &mut device,
+                &request[..run.len],
+                &mut device_payload,
+                &mut response,
+            );
+            let frame = decode_frame(&response[..len]).unwrap();
+            assert_eq!(frame.message_type, MessageType::ERROR);
+            let error = decode_error_payload(frame.payload).unwrap();
+            assert_eq!(error.code, ERROR_BOARD_FAULT);
+            assert_eq!(error.message, "boot clock: a test reason");
+            assert_eq!(error.bytecode_offset, NO_BYTECODE_OFFSET);
+            assert!(!device.is_background_running());
+            assert_eq!(
+                (device.hal().events, device.admissions),
+                (events, admissions)
+            );
+        }
     }
 
     // --- `elapsed_ms` is how long the run has taken, not the board's uptime.

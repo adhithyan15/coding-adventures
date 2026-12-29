@@ -22,6 +22,8 @@ pub mod uno_r4_core_clock;
 #[cfg(target_arch = "arm")]
 pub mod uno_r4_wifi_backend;
 #[cfg(target_arch = "arm")]
+pub mod uno_r4_wifi_boot_clock;
+#[cfg(target_arch = "arm")]
 pub mod uno_r4_wifi_clock;
 #[cfg(target_arch = "arm")]
 pub mod uno_r4_wifi_gpio;
@@ -1731,5 +1733,33 @@ mod uart_server_source {
     fn the_uart_server_reads_the_clock_while_it_waits() {
         let source = include_str!("bin/uno_r4_wifi_uart_server.rs");
         assert!(source.contains("clock::idle_read,"));
+    }
+}
+
+/// Every image that starts a VM is target-only code with no host seam at its
+/// top, so this reads their source: each checks the boot clock before it
+/// builds the backend (which reads the clock), and a server refuses runs on
+/// a fault (#24266).
+#[cfg(test)]
+mod boot_clock_source {
+    #[test]
+    fn every_vm_image_checks_the_boot_clock_first() {
+        let servers = [
+            include_str!("bin/uno_r4_wifi_serialusb_server.rs"),
+            include_str!("bin/uno_r4_wifi_uart_server.rs"),
+        ];
+        let others = [
+            include_str!("bin/uno_r4_wifi_stream_handshake_probe.rs"),
+            include_str!("bin/uno_r4_wifi_stream_session_probe.rs"),
+            include_str!("bin/uno_r4_vm_blink_smoke.rs"),
+        ];
+        for source in servers.iter().chain(&others) {
+            let check = source.find("boot_clock::check()").expect("checked");
+            let backend = source.find("LedBackend::new()").expect("a backend");
+            assert!(check < backend);
+        }
+        for source in servers {
+            assert!(source.contains("device.refuse_runs(fault.reason());"));
+        }
     }
 }

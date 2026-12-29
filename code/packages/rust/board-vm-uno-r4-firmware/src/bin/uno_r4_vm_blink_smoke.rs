@@ -5,6 +5,7 @@
 mod firmware {
     use board_vm_runtime::Runtime;
     use board_vm_uno_r4::UnoR4Board;
+    use board_vm_uno_r4_firmware::uno_r4_wifi_boot_clock as boot_clock;
     use board_vm_uno_r4_firmware::{
         run_blink_smoke_once, uno_r4_wifi_backend::UnoR4WifiLedBackend, SMOKE_INSTRUCTION_BUDGET,
     };
@@ -12,6 +13,13 @@ mod firmware {
 
     #[cortex_m_rt::entry]
     fn main() -> ! {
+        // Before the clock is read (#24266). There is no host to tell, so at a
+        // wrong clock nothing is run.
+        if boot_clock::check().is_err() {
+            loop {
+                core::hint::spin_loop();
+            }
+        }
         let backend = UnoR4WifiLedBackend::new();
         let board = UnoR4Board::wifi(backend);
         let mut runtime: Runtime<_, 16, 8> = Runtime::new(board);

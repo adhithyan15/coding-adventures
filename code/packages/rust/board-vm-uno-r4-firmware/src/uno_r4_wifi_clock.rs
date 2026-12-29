@@ -33,16 +33,22 @@ static CLOCK: Total = Total(UnsafeCell::new(CycleClock::new()));
 /// Interrupts are masked: the total is read, added to and written back.
 pub fn read() -> Reading {
     uno_r4_wifi_irq::free(|| {
-        let count = unsafe {
-            if read_volatile(DWT_CTRL) & DWT_CTRL_CYCCNTENA == 0 {
-                write_volatile(DEMCR, read_volatile(DEMCR) | DEMCR_TRCENA);
-                write_volatile(DWT_CTRL, read_volatile(DWT_CTRL) | DWT_CTRL_CYCCNTENA);
-            }
-            read_volatile(DWT_CYCCNT)
-        };
+        let count = cycle_count();
         // SAFETY: interrupts are masked, so this is the only reference.
         unsafe { (*CLOCK.0.get()).advance(count) }
     })
+}
+
+/// The counter itself, started if it is stopped. It does not touch the
+/// running total, so the boot clock check can use it before the clock's zero.
+pub fn cycle_count() -> u32 {
+    unsafe {
+        if read_volatile(DWT_CTRL) & DWT_CTRL_CYCCNTENA == 0 {
+            write_volatile(DEMCR, read_volatile(DEMCR) | DEMCR_TRCENA);
+            write_volatile(DWT_CTRL, read_volatile(DWT_CTRL) | DWT_CTRL_CYCCNTENA);
+        }
+        read_volatile(DWT_CYCCNT)
+    }
 }
 
 /// Keep the running total whole while something else waits: a read with

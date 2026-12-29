@@ -9,6 +9,7 @@ mod firmware {
     use board_vm_uno_r4::wifi_gpio::PfsRegisters;
     use board_vm_uno_r4::{wifi_firmware, UnoR4Board};
     use board_vm_uno_r4_firmware::uno_r4_wifi_backend::UnoR4WifiLedBackend;
+    use board_vm_uno_r4_firmware::uno_r4_wifi_boot_clock as boot_clock;
     use board_vm_uno_r4_firmware::uno_r4_wifi_clock as clock;
     use board_vm_uno_r4_firmware::uno_r4_wifi_gpio::UnoR4WifiPfs;
     use board_vm_uno_r4_uart::UnoR4WifiSerialUart;
@@ -18,6 +19,10 @@ mod firmware {
 
     #[cortex_m_rt::entry]
     fn main() -> ! {
+        // Before the clock is read or a peripheral configured (#24266). At a
+        // wrong clock this server's baud rate may be wrong too, and then only
+        // the refusal to run protects the board.
+        let boot_clock = boot_clock::check();
         let mut backend = UnoR4WifiLedBackend::new();
         // The server blocks in the UART receive for as long as its host is
         // silent, and nothing else runs: the clock is read from in there, or
@@ -33,6 +38,9 @@ mod firmware {
         backend.blink_pattern(2, 45, 65);
         let board = UnoR4Board::wifi(backend);
         let mut device = board.into_device(BOARD_NONCE);
+        if let Err(fault) = boot_clock {
+            device.refuse_runs(fault.reason());
+        }
         // This serves the Uno R4 WiFi Arduino Serial1 route on D22/D23. The
         // board's built-in USB port is Arduino SerialUSB and needs a separate
         // USB CDC transport backend.

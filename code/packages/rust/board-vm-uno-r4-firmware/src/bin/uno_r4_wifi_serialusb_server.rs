@@ -15,6 +15,7 @@ mod firmware {
     use board_vm_uno_r4_firmware::uno_r4_wifi_backend::UnoR4WifiLedBackend;
     #[cfg(board_vm_uno_r4_arduino_usb_link)]
     use board_vm_uno_r4_firmware::uno_r4_wifi_backend::UnoR4WifiPwmBackend as UnoR4WifiLedBackend;
+    use board_vm_uno_r4_firmware::uno_r4_wifi_boot_clock as boot_clock;
     use board_vm_uno_r4_usb_cdc::UnoR4WifiSerialUsb;
     use panic_halt as _;
 
@@ -25,6 +26,8 @@ mod firmware {
         // Before any call into the Arduino core or the FSP (#24262).
         #[cfg(board_vm_uno_r4_arduino_usb_link)]
         set_vendor_core_clock();
+        // Before the clock is read or a peripheral configured (#24266).
+        let boot_clock = boot_clock::check();
 
         let mut backend = UnoR4WifiLedBackend::new();
         let mut usb = UnoR4WifiSerialUsb::serial_usb();
@@ -33,6 +36,9 @@ mod firmware {
         backend.blink_pattern(3, 45, 65);
         let board = UnoR4Board::wifi(backend);
         let mut device = board.into_device(BOARD_NONCE);
+        if let Err(fault) = boot_clock {
+            device.refuse_runs(fault.reason());
+        }
         let mut endpoint = serial_usb_endpoint(usb);
 
         loop {

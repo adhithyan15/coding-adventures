@@ -1636,7 +1636,7 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   bootloader left at entry. The core's `variants/UNOWIFIR4` configuration
   (`bsp_clock_cfg.h`) is the high-speed on-chip oscillator (HOCO) at 48 MHz,
   undivided; that the bootloader, built from the same vendor package, leaves
-  it so is **assumed, not checked**.
+  it so was assumed; since #24266 it is **checked at boot** (next item).
   The linked SerialUSB image tells the vendor code that value (#24262): the
   FSP keeps it in `SystemCoreClock`, which only `SystemInit` would fill, and
   computes the ADC's stabilisation delay, PWM periods and SPI bit rates from
@@ -1645,6 +1645,26 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   configuration. Writing the variable sets no clock. On a board, still to
   check: PWM frequency, SPI bit rate, and ADC readings straight after open
   against later ones.
+- **The boot clock check** (#24266,
+  `board_vm_uno_r4::boot_clock`). Every image that starts a VM runs it before
+  the clock is read or a peripheral configured. It reads, and never writes,
+  the selection (`SCKSCR.CKSEL` 0 = HOCO, `SCKDIVCR` `ICK` 0, `PCKA` 0 (SCI9
+  and SPI run from it), `PCKB` 1, `OFS1.HOCOFRQ1` 4 = 48 MHz), then counts
+  `CYCCNT` over 328 ticks (about 10 ms) of AGT0 clocked from LOCO. The
+  accepted range is **38.4 to 57.6 MHz**, 48 MHz +-20%. Why so wide: LOCO is
+  about +-15% (the RA4M1 datasheet's figure, to be confirmed against it) and
+  HOCO +-2%, so a good board reads anything from 40.9 to 57.6 MHz. The
+  measurement catches a wrong source or divider (8, 16, 24 MHz) and a clock
+  that does not run as selected; it cannot separate 48 from 64 MHz, or
+  reliably from 32, which is why the frequency selection is read too. A
+  stopped LOCO, a stopped cycle counter, or any mismatch: the server still
+  answers `HELLO`, and every `RUN` is `board_fault` with a `boot clock: ...`
+  message; probes report failure; the blink smoke runs nothing. At a wrong
+  clock the UART server's baud rate may be wrong too, so that refusal may not
+  be readable there. Not the ejected-blink or raw-blink images, which start no
+  VM. **Unverified on a board**: in particular that the bootloader leaves
+  LOCO running (if not, every boot is refused and the message says so), and
+  the figure measured.
 - One owner per pin is the runtime's rule (BVM22): GPIO, PWM and a bus cannot
   hold the same pin.
 - Each pin is driven through its own `PmnPFS` register
