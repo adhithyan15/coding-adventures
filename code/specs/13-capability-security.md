@@ -517,9 +517,10 @@ schema-conforming validator that predates it rejects the new pairs; it never
 misreads them.
 
 The TypeScript and Python analyzer loaders also accept their own closed list of
-legacy string shorthands (for example `net:socket` or `process:exec`). Any other
-string, and any object entry whose pair is not in the table above, rejects the
-whole manifest.
+legacy string shorthands (for example `net:socket` or `process:exec`), and
+`category:action[:target]` strings built from the table above (a device string
+MUST carry a target). Any other string, and any object entry whose pair is not
+in the table, rejects the whole manifest.
 
 The D18 Chief of Staff `SKILL.md` parser accepts a subset of the pairs and
 rejects the rest, including every device pair. That is fail-closed, not
