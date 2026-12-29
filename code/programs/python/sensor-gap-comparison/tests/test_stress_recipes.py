@@ -493,3 +493,43 @@ def test_accepts_linear_p95_mae_from_distinct_seed_errors(profile, expected_mae)
         expected_mae,
     )
     assert _produce(diagnostic) is not None
+
+
+@pytest.mark.parametrize("shared_family", ["carry-forward", "neighbor-change"])
+@pytest.mark.parametrize("signed_error", [1.0, -1.0], ids=["positive", "negative"])
+def test_shared_p95_and_mae_require_nonzero_bias_for_one_error(
+    shared_family, signed_error
+):
+    def candidate_error(role, seed, horizon, start, offset):
+        return 2 if (role, horizon) == ("validation", 12) else 1
+
+    def simple_error(role, seed, horizon, start, offset):
+        if (role, horizon) != ("train", 3):
+            return 1
+        return signed_error if (start, offset) == (36, 0) else 0
+
+    diagnostic = diagnose_development(
+        _records(candidate_error),
+        _records(simple_error),
+        simple_family=shared_family,
+    )
+    first, *remaining = diagnostic.horizons
+    assert (first.role, first.horizon_steps, first.expected_per_seed) == ("train", 3, 9)
+    assert first.metrics.simple_p95_c == 1.0
+    assert first.metrics.simple_mae_c == 1 / 9
+    assert first.metrics.simple_bias_c == signed_error / 9
+    genuine = _produce(diagnostic)
+    assert genuine is not None
+
+    def with_bias(bias):
+        metrics = replace(first.metrics, simple_bias_c=bias)
+        return replace(
+            diagnostic, horizons=(replace(first, metrics=metrics), *remaining)
+        )
+
+    rounded_bias = first.metrics.simple_bias_c - signed_error * 0.5e-12
+    assert _produce(with_bias(rounded_bias)) == genuine
+    with pytest.raises(
+        ValueError, match="signed bias is inconsistent with nearest-rank p95"
+    ):
+        _produce(with_bias(0.0))
