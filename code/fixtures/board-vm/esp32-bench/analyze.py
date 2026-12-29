@@ -47,6 +47,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import oracle
+from board_text import printable
 
 MODES = ["live", "embedded", "native", "handwritten"]
 WORKLOADS = ["mix", "toggle", "pulse"]
@@ -54,7 +55,12 @@ EFFECT_KINDS = {1, 2, 3, 4, 5}
 
 
 def fields(line: str) -> dict[str, str]:
-    return dict(p.split("=", 1) for p in line.split()[1:] if "=" in p)
+    """The key=value words of a line, keys and values escaped (board_text):
+    this is where board text is parsed, and these values get printed."""
+    return dict(
+        (printable(k), printable(v))
+        for k, v in (p.split("=", 1) for p in line.split()[1:] if "=" in p)
+    )
 
 
 def is_number(text: str) -> bool:

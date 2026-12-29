@@ -164,7 +164,7 @@ def main(
         return 2
     why = call(run, [host, "espruino-setup", TARGET, port], 120, "setup")
     if why:
-        print(f"{BOARD} {why[0]}: {why[1]}", flush=True)
+        print(f"{BOARD} {why[0]}: {common.printable(why[1])}", flush=True)
         meta["status"] = "failed"
         meta["failures"] = [why[0]]
         common.write_meta(run_dir, meta)

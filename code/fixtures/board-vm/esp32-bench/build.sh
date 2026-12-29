@@ -346,7 +346,14 @@ done
         echo "flash_boot2=$boot2"
         # The stage as built: the image's first 256 bytes, so that two images
         # can be held to the same one, whoever compiled it.
-        echo "flash_boot2_sha256=$(head -c 256 "$out/bvm_bench.bin" | shasum -a 256 | cut -d' ' -f1)"
+        # Assigned first: a failure inside echo's own $(...) would be lost.
+        # An empty image hashes to 64 digits too, so the stage's size is checked.
+        [[ $(head -c 256 "$out/bvm_bench.bin" | wc -c) -eq 256 ]] \
+            || { echo "no boot2 stage in $out/bvm_bench.bin" >&2; exit 1; }
+        boot2_sha=$(head -c 256 "$out/bvm_bench.bin" | shasum -a 256 | cut -d' ' -f1)
+        [[ "$boot2_sha" =~ ^[0-9a-f]{64}$ ]] \
+            || { echo "could not hash the boot2 stage" >&2; exit 1; }
+        echo "flash_boot2_sha256=$boot2_sha"
         echo "idf_version=none"
         ;;
     uno_r4)

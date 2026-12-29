@@ -29,6 +29,7 @@ import analyze
 import compare
 import compare_interp
 import oracle
+import w0_summary
 from test_compare_interp import (
     build_record,
     collect,
@@ -417,6 +418,60 @@ class AcrossBoards(unittest.TestCase):
             code, text = self.compare([str(run)])
         self.assertEqual(code, 1)
         self.assertIn("a: native mix: no footprint (native-mix)", text)
+
+
+class BoardText(unittest.TestCase):
+    """A board's text reaches a terminal only escaped: ESC (OSC 52 writes the
+    clipboard), U+009B (the one-byte CSI) and DEL."""
+
+    BAD = "\x1b]52;c;aGk=\x07\x9b2J\x7f"
+    LINE = b"#BVMBOOT cpu_hz=1 flash_hz=80000000" + BAD.encode("latin-1") + (
+        b" flash_mode=qio k" + BAD.encode("latin-1") + b"=1"
+    )
+
+    def assert_safe(self, text):
+        self.assertTrue(all(c.isprintable() or c == "\n" for c in text), repr(text))
+        for escape in ("\\x1b", "\\x9b", "\\x7f"):
+            self.assertIn(escape, text)
+
+    def test_the_boot_fields_are_escaped_and_still_refused(self):
+        boot = analyze.fields(self.LINE.decode("latin-1"))
+        self.assert_safe(" ".join([*boot, *boot.values()]))
+        self.assertNotEqual(boot["flash_hz"], "80000000")
+        refusal = analyze.value_mismatch(
+            "flash_hz", [("a", boot["flash_hz"]), ("b", "80000000")]
+        )
+        self.assert_safe(refusal)
+        problems = analyze.readback_problems("cell", FAST, [boot])
+        self.assert_safe("\n".join(problems))
+
+    def test_a_sweep_escapes_what_it_reads_and_what_it_prints(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "cell.txt"
+            path.write_bytes(self.LINE + b"\n")
+            boot = common.boot_fields(path)
+            self.assert_safe(" ".join([*boot, *boot.values()]))
+            self.assert_safe(common.boot_flash_problem(path, FAST))
+            meta = {"interpreter": "wasm3", "board": "esp32"}
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                # A host tool's error text, quoting the board.
+                common.run_cells(
+                    Path(d), meta, lambda *_: ("upload failed", self.BAD)
+                )
+            self.assert_safe(out.getvalue())
+
+    def test_a_summary_and_a_w0_log_are_escaped(self):
+        cell = compare.escaped({"boots": [{self.BAD: self.BAD}]})
+        ((key, value),) = cell["boots"][0].items()
+        self.assert_safe(key)
+        self.assert_safe(value)
+        logs = w0_summary.Logs(Path("."), "esp32")
+        # A log is read as UTF-8, so U+009B arrives as its two bytes.
+        data = b"#HOSTW0 upload_over " + self.BAD.encode("utf-8")
+        data += b"\n" + self.BAD.encode("latin-1") + b"\n#HOSTW0 done\n"
+        self.assert_safe(logs.verify("live", data))
+        self.assert_safe("\n".join(logs.rejected))
 
 
 class BuildFacts(unittest.TestCase):

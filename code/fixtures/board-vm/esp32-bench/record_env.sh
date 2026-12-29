@@ -117,13 +117,16 @@ version() { # <label> <command...>: first line of its version output
     echo "## flash"
     for key in flash_hz flash_mode; do
         values=$(grep -h "^#BVMBOOT" "$run"/raw/*.txt 2>/dev/null \
+            | LC_ALL=C tr -c '\n -~' '?' \
             | tr ' ' '\n' | sed -n "s/^$key=//p" | sort -u | paste -sd, -)
         echo "$key=${values:-missing}"
     done
     echo
     echo "## board"
     # Boot chunks, minus what changes per build (mode, workload, heap).
+    # Board text: anything but printable ASCII becomes "?".
     grep -h "^#BVMBOOT" "$run"/raw/*.txt 2>/dev/null \
+        | LC_ALL=C tr -c '\n -~' '?' \
         | sed 's/ mode=[a-z]* wl=[^ ]*//; s/ free_heap=[0-9]*//; s/ min_free_heap=[0-9]*//; s/ module_len=[0-9]*//' \
         | sort -u
     echo

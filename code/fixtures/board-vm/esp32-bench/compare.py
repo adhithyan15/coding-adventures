@@ -43,14 +43,27 @@ import sys
 from pathlib import Path
 
 import analyze
+from board_text import printable
 
 MODES = ["live", "embedded", "native", "handwritten"]
 WORKLOADS = ["mix", "toggle", "pulse"]
 
 
+def escaped(value):
+    """A summary.json value with all its text made printable: it carries what
+    the boards said, and the file may have been written by anything."""
+    if isinstance(value, str):
+        return printable(value)
+    if isinstance(value, list):
+        return [escaped(v) for v in value]
+    if isinstance(value, dict):
+        return {printable(k): escaped(v) for k, v in value.items()}
+    return value
+
+
 def load(run: Path) -> dict:
     """Read one run's summary and the board it ran on."""
-    summary = json.loads((run / "summary.json").read_text())
+    summary = escaped(json.loads((run / "summary.json").read_text()))
     meta_path = run / "meta.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     cells = summary["cells"]

@@ -52,7 +52,7 @@ def fake_toolchain(root: Path) -> dict[str, str]:
         'mkdir -p "$d" && echo elf >"$d/bvm-bench-pico"\n',
     )
     script(path / "rustc", "exit 1\n")
-    script(gcc / "arm-none-eabi-objcopy", 'echo image >"${@: -1}"\n')
+    script(gcc / "arm-none-eabi-objcopy", 'head -c 300 /dev/zero >"${@: -1}"\n')
     script(
         gcc / "arm-none-eabi-size",
         'if [[ $1 == -B ]]; then printf "h\\n1 2 3 6 6 x\\n"; '

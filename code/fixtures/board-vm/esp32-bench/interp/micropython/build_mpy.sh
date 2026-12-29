@@ -138,6 +138,8 @@ case "$board" in
             exit 1
         fi
         idf_version=none flash_hz=62500000 flash_mode=quad
+        [[ $(head -c 256 "$build/firmware.bin" | wc -c) -eq 256 ]] \
+            || { echo "no boot2 stage in $build/firmware.bin" >&2; exit 1; }
         boot2_sha=$(head -c 256 "$build/firmware.bin" | shasum -a 256 | cut -d' ' -f1)
         boot2_lines=$'flash_clkdiv=2\nflash_boot2=w25q080\nflash_boot2_sha256='"$boot2_sha"
         ;;

@@ -18,6 +18,7 @@ the comparison both apply them.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import subprocess
 import time
@@ -26,6 +27,22 @@ from pathlib import Path
 
 BENCH = Path(__file__).resolve().parents[1]
 WORKLOADS = ("toggle", "mix", "pulse")
+
+# board_text.py lives beside analyze.py, one directory up; loaded by path, so
+# nothing changes the import path for the sweeps.
+_spec = importlib.util.spec_from_file_location("board_text", BENCH / "board_text.py")
+_board_text = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_board_text)
+printable = _board_text.printable
+
+
+def line_fields(line: bytes) -> dict[str, str]:
+    """A boot line's key=value words, escaped for printing."""
+    pairs = (f.split(b"=", 1) for f in line.split() if b"=" in f)
+    return {
+        printable(k.decode("latin-1")): printable(v.decode("latin-1"))
+        for k, v in pairs
+    }
 # How each interpreter's variants are named in the chunks and the raw files.
 INTERPRETERS = {
     "micropython": ("mpy", ("bytecode", "native", "viper")),
@@ -78,8 +95,7 @@ def boot_flash_problem(path: Path, build: dict[str, str]) -> str | None:
     if not lines:
         return "no boot chunk, so no flash clock"
     for line in lines:
-        pairs = (f.split(b"=", 1) for f in line.split() if b"=" in f)
-        boot = {k.decode("latin-1"): v.decode("latin-1") for k, v in pairs}
+        boot = line_fields(line)
         for key in ("flash_hz", "flash_mode"):
             if key not in boot:
                 return f"boot chunk has no {key}"
@@ -97,8 +113,7 @@ def boot_fields(path: Path) -> dict[str, str] | None:
     """The "key=value" fields of a collect file's first boot chunk."""
     for line in path.read_bytes().split(b"\n"):
         if line.startswith(b"#BVMBOOT "):
-            pairs = (f.split(b"=", 1) for f in line.split() if b"=" in f)
-            return {k.decode("latin-1"): v.decode("latin-1") for k, v in pairs}
+            return line_fields(line)
     return None
 
 
@@ -213,7 +228,7 @@ def run_cells(
                 print(f"{meta['board']} {name}: ok", flush=True)
                 continue
             kind, detail = why
-            print(f"{meta['board']} {name}: {kind}: {detail}", flush=True)
+            print(f"{meta['board']} {name}: {kind}: {printable(detail)}", flush=True)
             failures.append(f"{name}: {kind}")
     meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     meta["status"] = "failed" if failures else "complete"
