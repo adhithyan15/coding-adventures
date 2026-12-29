@@ -6,6 +6,7 @@ def make_controls(
     inert_source_binding,
     installed_controller,
     SourceBindingError,
+    compact_bytes,
 ):
     class InstalledSourceOnlyPreProbeControls(unittest.TestCase):
         """Synthetic controls selected only by the explicit AST runner."""
@@ -125,5 +126,136 @@ def make_controls(
             self.assertEqual(observed["probe_calls"], 0)
             self.assertEqual(observed["case_calls"], [])
             self.assertEqual(len(observed["source_reads"]), 1)
+
+        def _late_invoke(self, mismatch):
+            with tempfile.TemporaryDirectory(
+                dir="/dev/shm", prefix="nn59-source-only-113cdb1f-"
+            ) as temporary:
+                root = Path(temporary)
+                inputs = tuple(
+                    root / name
+                    for name in ("dataset.jsonl", "run-config.json", "graph.json")
+                )
+                for path, raw in zip(inputs, (b"fake dataset", b"fake config", b"fake graph"), strict=True):
+                    path.write_bytes(raw)
+                profile = cli_tests.InstalledCliProfile(
+                    root / "python", root, inputs, "a" * 40,
+                    "Python 3.13.17", root / "captures",
+                )
+                base_observer, good_reader, selected_paths = inert_source_binding(
+                    profile.source_revision, "b" * 40
+                )
+                events = []
+                source_reads = []
+                cleanup_calls = []
+                child = root / "owned-case-child"
+
+                class Observer:
+                    def current_commit_tree(self):
+                        events.append("metadata")
+                        return profile.source_revision, "b" * 40
+
+                    def selected_tree_entries(self, tree, paths):
+                        events.append("tree")
+                        return base_observer.selected_tree_entries(tree, paths)
+
+                def source_reader(selected_root, path, limit):
+                    raw, mode = good_reader(selected_root, path, limit)
+                    source_reads.append(path)
+                    if len(source_reads) == 18 and mismatch == "bytes":
+                        return raw + b"-late-stale", mode
+                    if len(source_reads) == 18 and mismatch == "mode":
+                        return raw, "100755"
+                    return raw, mode
+
+                def context_provider(run_id):
+                    return compact_bytes({
+                        "run_id": run_id,
+                        "source_revision": profile.source_revision,
+                        "source_files": [],
+                    }).decode("utf-8")
+
+                def source_identity_provider(context, selected, origins):
+                    return context["source_files"], [
+                        {"test_id": test, "path": path, "sha256": "e" * 64}
+                        for test, path in origins
+                    ]
+
+                def probe(_executable, _cwd):
+                    events.append("probe")
+                    return {
+                        "version": "3.13.17", "abi": "cpython-313", "platform": "linux",
+                        "path": str(root / "python"), "sha256": "b" * 64,
+                        "purelib": str(root / "site"),
+                    }
+
+                class Case:
+                    root = root / "case-root"
+                    run_root = root / "run-root"
+                    root.mkdir()
+                    run_root.mkdir()
+                    def setUp(self):
+                        child.write_bytes(b"owned")
+                    def doCleanups(self):
+                        cleanup_calls.append("cleanup")
+                        child.unlink(missing_ok=True)
+                    def tearDown(self):
+                        pass
+
+                case = Case()
+                result = {}
+                try:
+                    handoff = installed_controller(
+                        profile,
+                        {"artifact_manifest_sha256": "c" * 64, "qualification_sha256": "d" * 64},
+                        source_revision=profile.source_revision,
+                        probe_observer=probe,
+                        case_factory=lambda _name: case,
+                        context_provider=context_provider,
+                        source_identity_provider=source_identity_provider,
+                        git_observer=Observer(),
+                        source_reader=source_reader,
+                    )
+                    result["handed_off"] = True
+                    result["capture"] = handoff[1]
+                except BaseException as error:
+                    result["handed_off"] = False
+                    result["error"] = error
+                result.update(
+                    source_reads=len(source_reads),
+                    selected_paths=selected_paths,
+                    probe_calls=events.count("probe"),
+                    cleanup_calls=list(cleanup_calls),
+                    child_exists=child.exists(),
+                    events=list(events),
+                )
+                return result
+
+        def test_matching_late_source_recheck_hands_off_without_capture_call(self):
+            observed = self._late_invoke("match")
+            self.assertTrue(observed["handed_off"])
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], [])
+            self.assertTrue(observed["child_exists"])
+            self.assertEqual(observed["capture"].__name__, "capture")
+
+        def test_late_source_bytes_drift_cleans_before_handoff(self):
+            observed = self._late_invoke("bytes")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], SourceBindingError)
+            self.assertEqual(observed["source_reads"], 18)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_late_source_mode_drift_cleans_before_handoff(self):
+            observed = self._late_invoke("mode")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], SourceBindingError)
+            self.assertEqual(observed["source_reads"], 18)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
 
     return InstalledSourceOnlyPreProbeControls
