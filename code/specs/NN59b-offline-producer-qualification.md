@@ -536,6 +536,17 @@ does not clean the case and preserves the existing callback lifecycle. Keep
 this final gate limited to selected input identities. Full source, context,
 command and completed-plan binding remain separate requirements.
 
+After the final selected-input identity check and before either the plan or
+capture callback can escape, re-observe the canonical current `(HEAD, tree)`
+pair with the existing revision/tree validator. Require both object IDs to equal
+the pair admitted before the interpreter probe. A wrong HEAD, changed tree with
+the same HEAD, malformed pair or observer refusal fails closed under the
+existing owned-case cleanup exactly once. The injected controller tests reuse
+the same fake observer for both observations. In production, the later query
+uses the fixed `ROOT` observer with a fresh bounded deadline so probe and plan
+assembly time do not consume its Git allowance. This later metadata gate reads
+no selected tree entries or source bytes and does not change input roles.
+
 For inert controls, the existing injected case factory is accompanied by
 minimal explicit context and source-identity provider seams. Production defaults
 retain the existing context construction and source reads. Controls use only
