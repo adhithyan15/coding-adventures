@@ -65,6 +65,7 @@ class ProbeRing:
         self._head = 0
         self._count = 0
         self._last_step: int | None = None
+        self._reset_marker = object()
         self._write_header(run, probe_set)
 
     @property
@@ -132,6 +133,7 @@ class ProbeRing:
     def reset(self, run_id: bytes, probe_set_id: bytes) -> None:
         run = _identity(run_id, "run_id")
         probe_set = _identity(probe_set_id, "probe_set_id")
+        reset_marker = object()
         with memoryview(self._buffer) as target:
             chunk_size = len(_RESET_ZEROS)
             for start in range(_HEADER.size, self._wire_size, chunk_size):
@@ -141,10 +143,19 @@ class ProbeRing:
         self._count = 0
         self._last_step = None
         self._write_header(run, probe_set)
+        self._reset_marker = reset_marker
 
     def iter_entries(self) -> Iterator[tuple[int, bytes]]:
-        start = (self._head - self._count) % self._capacity
-        for offset in range(self._count):
+        """Yield the current window, refusing mutations between advances."""
+        count = self._count
+        start = (self._head - count) % self._capacity
+        last_step = self._last_step
+        reset_marker = self._reset_marker
+        for offset in range(count):
+            # Appends advance the last step. Reset can restore the same step
+            # later, so each reset also changes the identity marker.
+            if reset_marker is not self._reset_marker or last_step != self._last_step:
+                raise RuntimeError("probe ring changed during iteration")
             index = (start + offset) % self._capacity
             position = self._slot_offset(index)
             step = struct.unpack_from("<Q", self._buffer, position)[0]
