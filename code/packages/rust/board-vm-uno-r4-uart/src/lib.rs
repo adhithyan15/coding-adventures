@@ -196,31 +196,31 @@ pub struct UnoR4WifiSerialUart {
 }
 
 impl UnoR4WifiSerialUart {
-    pub fn new() -> Result<Self, UnoR4UartError> {
-        Self::with_config(UartConfig::new(UNO_R4_WIFI_SERIAL_BAUD_RATE))
+    /// `write_pfs(port, bit, value)` writes a pin function register, lifting
+    /// and restoring its write protection. The firmware owns that sequence
+    /// (and masks interrupts around it); this crate only says what to write.
+    pub fn new(write_pfs: impl FnMut(u8, u8, u32)) -> Result<Self, UnoR4UartError> {
+        Self::with_config(UartConfig::new(UNO_R4_WIFI_SERIAL_BAUD_RATE), write_pfs)
     }
 
-    pub fn with_config(config: UartConfig) -> Result<Self, UnoR4UartError> {
+    pub fn with_config(
+        config: UartConfig,
+        write_pfs: impl FnMut(u8, u8, u32),
+    ) -> Result<Self, UnoR4UartError> {
         if !is_supported_config(config) {
             return Err(UnoR4UartError::UnsupportedConfig);
         }
         #[cfg(target_arch = "arm")]
         unsafe {
-            registers::configure_sci9_115200_8n1();
+            registers::configure_sci9_115200_8n1(write_pfs);
             Ok(Self { _private: () })
         }
 
         #[cfg(not(target_arch = "arm"))]
         {
+            let _ = write_pfs;
             Err(UnoR4UartError::UnsupportedTarget)
         }
-    }
-}
-
-#[cfg(target_arch = "arm")]
-impl Default for UnoR4WifiSerialUart {
-    fn default() -> Self {
-        Self::new().expect("default Uno R4 WiFi UART config is supported")
     }
 }
 
@@ -289,17 +289,18 @@ impl BlockingUart for UnoR4WifiSerialUart {
 /// registers `with_config` set, and not through the bridge. Harmless on a
 /// UART never configured. The SCI module is stopped too; `with_config`
 /// starts it again.
-pub fn release_serial_pins() -> Result<(), UnoR4UartError> {
+pub fn release_serial_pins(write_pfs: impl FnMut(u8, u8, u32)) -> Result<(), UnoR4UartError> {
     #[cfg(target_arch = "arm")]
     {
         unsafe {
-            registers::release_sci9();
+            registers::release_sci9(write_pfs);
         }
         Ok(())
     }
 
     #[cfg(not(target_arch = "arm"))]
     {
+        let _ = write_pfs;
         Err(UnoR4UartError::UnsupportedTarget)
     }
 }
@@ -329,13 +330,10 @@ mod registers {
     const SCI9_SEMR: *mut u8 = (SCI9_BASE + 0x07) as *mut u8;
     const SCI9_MDDR: *mut u8 = (SCI9_BASE + 0x12) as *mut u8;
 
-    const PMISC_PWPR: *mut u8 = 0x4004_0D03 as *mut u8;
-    const PFS_P109: *mut u32 = 0x4004_0864 as *mut u32;
-    const PFS_P110: *mut u32 = 0x4004_0868 as *mut u32;
+    /// D22 (P109) and D23 (P110), as (port, bit).
+    const PINS: [(u8, u8); 2] = [(1, 9), (1, 10)];
 
     const MSTPB22_SCI9_STOP: u32 = 1 << 22;
-    const PWPR_B0WI: u8 = 1 << 7;
-    const PWPR_PFSWE: u8 = 1 << 6;
     const PFS_PERIPHERAL_PIN: u32 = 1 << 16;
     const PFS_SCI1_3_5_7_9: u32 = 0x05 << 24;
     const SCI9_PFS: u32 = PFS_PERIPHERAL_PIN | PFS_SCI1_3_5_7_9;
@@ -361,15 +359,14 @@ mod registers {
         }
     }
 
-    pub unsafe fn configure_sci9_115200_8n1() {
+    pub unsafe fn configure_sci9_115200_8n1(mut write_pfs: impl FnMut(u8, u8, u32)) {
         let mstpcrb = read_volatile(MSTPCRB);
         write_volatile(MSTPCRB, mstpcrb & !MSTPB22_SCI9_STOP);
         let _ = read_volatile(MSTPCRB);
 
-        enable_pfs_writes();
-        write_volatile(PFS_P109, SCI9_PFS);
-        write_volatile(PFS_P110, SCI9_PFS);
-        disable_pfs_writes();
+        for (port, bit) in PINS {
+            write_pfs(port, bit, SCI9_PFS);
+        }
 
         write_volatile(SCI9_SCR, 0);
         write_volatile(SCI9_SMR, 0);
@@ -387,30 +384,15 @@ mod registers {
     /// Transmitter and receiver off, both pins to plain inputs (a PFS value
     /// of 0: input, no pull, no open drain, general-purpose I/O), then the
     /// module stopped.
-    pub unsafe fn release_sci9() {
+    pub unsafe fn release_sci9(mut write_pfs: impl FnMut(u8, u8, u32)) {
         write_volatile(SCI9_SCR, 0);
 
-        enable_pfs_writes();
-        write_volatile(PFS_P109, 0);
-        write_volatile(PFS_P110, 0);
-        disable_pfs_writes();
+        for (port, bit) in PINS {
+            write_pfs(port, bit, 0);
+        }
 
         let mstpcrb = read_volatile(MSTPCRB);
         write_volatile(MSTPCRB, mstpcrb | MSTPB22_SCI9_STOP);
-    }
-
-    unsafe fn enable_pfs_writes() {
-        let mut pwpr = read_volatile(PMISC_PWPR);
-        pwpr &= !PWPR_B0WI;
-        write_volatile(PMISC_PWPR, pwpr);
-        write_volatile(PMISC_PWPR, pwpr | PWPR_PFSWE);
-    }
-
-    unsafe fn disable_pfs_writes() {
-        let mut pwpr = read_volatile(PMISC_PWPR);
-        pwpr &= !PWPR_B0WI;
-        write_volatile(PMISC_PWPR, pwpr);
-        write_volatile(PMISC_PWPR, pwpr & !PWPR_PFSWE);
     }
 }
 
@@ -438,7 +420,7 @@ mod tests {
     #[test]
     fn releasing_off_the_board_is_refused() {
         assert_eq!(
-            release_serial_pins(),
+            release_serial_pins(|_, _, _| panic!("no registers off the board")),
             Err(UnoR4UartError::UnsupportedTarget)
         );
     }
@@ -580,11 +562,11 @@ mod tests {
     #[test]
     fn off_the_board_the_uart_is_refused() {
         assert_eq!(
-            UnoR4WifiSerialUart::new().err(),
+            UnoR4WifiSerialUart::new(|_, _, _| panic!()).err(),
             Some(UnoR4UartError::UnsupportedTarget)
         );
         assert_eq!(
-            UnoR4WifiSerialUart::with_config(UartConfig::new(9600)).err(),
+            UnoR4WifiSerialUart::with_config(UartConfig::new(9600), |_, _, _| panic!()).err(),
             Some(UnoR4UartError::UnsupportedConfig)
         );
     }

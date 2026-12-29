@@ -3,21 +3,19 @@
 
 #[cfg(target_arch = "arm")]
 mod firmware {
-    use arduino_uno_r4_hal::Delay;
+    use board_vm_uno_r4_firmware::uno_r4_wifi_clock as clock;
     use board_vm_uno_r4_firmware::uno_r4_wifi_led::UnoR4WifiLed;
-    use embedded_hal::delay::DelayNs;
     use panic_halt as _;
 
     #[cortex_m_rt::entry]
     fn main() -> ! {
         let mut led = UnoR4WifiLed::configure_output();
-        let mut delay = Delay::new();
 
         loop {
             led.set_high();
-            delay.delay_ms(500);
+            let _ = clock::sleep_ms(500);
             led.set_low();
-            delay.delay_ms(500);
+            let _ = clock::sleep_ms(500);
         }
     }
 }

@@ -1576,17 +1576,21 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   and each change is read back, every bit but the input level.
 - The bridge's release and pin-function lookup reach D0 to D19, D26 and D27
   and nothing else.
-- `micros()` and `millis()` are the Cortex-M4 cycle counter at 48 MHz, and
-  move on every call even if the counter does not, so no loop on them is
-  unbounded. So
-  `Wire`'s 100 ms transfer timeout is 100 ms; **unverified on a board**, as is
-  what a stuck bus does after it. `wifi_firmware::I2C_BOUND_MS` stays `None`
-  until it is measured.
+- **One clock** (#24257): the Cortex-M4 cycle counter, taken to run at
+  48 MHz. Sleeps, `now_ms` and the C++ core's `micros()` and `millis()` all
+  read it (`board_vm_uno_r4::cycle_clock`); no time is counted in loop passes.
+  If the counter is absent or stopped, every wait on it still ends, but its
+  length is unknown. `now_ms` is time since boot while something reads the
+  clock every 89 s (the counter's wrap): sleeps and the SerialUSB server's
+  idle loop do; the Serial1 UART server and the stream probes, blocked waiting
+  for their host, do not. So `Wire`'s 100 ms transfer timeout is 100 ms;
+  **unverified on a board**, as is what a stuck bus does after it.
+  `wifi_firmware::I2C_BOUND_MS` stays `None` until it is measured.
 - One owner per pin is the runtime's rule (BVM22): GPIO, PWM and a bus cannot
   hold the same pin.
 - Each pin is driven through its own `PmnPFS` register
-  (`board_vm_uno_r4::wifi_gpio`), not through `arduino-uno-r4-hal` 0.1.0,
-  whose GPIO reads the write-only `PCNTR3` and writes the read-only `PCNTR2`.
+  (`board_vm_uno_r4::wifi_gpio`). `arduino-uno-r4-hal` 0.1.0 is not used:
+  its GPIO reads the write-only `PCNTR3` and writes the read-only `PCNTR2`.
 - D13's status blinks are skipped while a program has the pin open.
 
 **Not yet checked on a board.** The check, on an Uno R4 WiFi running the
@@ -1598,11 +1602,13 @@ SerialUSB server:
    neighbour's pull-up reads high).
 2. **Refusals.** A write to an input, and a pull-down, are refused, and the
    board answers the next request.
-3. **Clock.** Time a ten-second sleep against the host. The sleep is not the
-   cycle counter but `arduino-uno-r4-hal`'s `Delay`, a busy loop that assumes
-   48 MHz and one cycle a pass and compiles to three instructions, so expect
-   well over 10 s. Record the figure: it checks the sleep, and checks 48 MHz
-   only once the loop's cycles a pass are known.
+3. **Clock, 48 MHz directly.** Time a program that sleeps 10 000 ms against
+   the host, and subtract the time of the same program sleeping 0 ms (the
+   round trip). The sleep is 480 000 000 counted cycles, so expect 10 s within
+   2% (9.8 to 10.2 s). The 2% is this check's own allowance for an internal
+   oscillator and host timing, not a figure from the manual. Another figure
+   `t` means the CPU runs at 480 / `t` MHz, not 48 (20 s is 24 MHz), or, if
+   `t` bears no relation to a clock, that the counter does not run.
 4. **D13.** Opened as an output and then as an input: no status blink while it
    is held, and blinks resume after close.
 5. **No flash at open.** An active-low LED stays dark from open until the
@@ -1616,7 +1622,11 @@ SerialUSB server:
    fails and the board answers the next request.
 9. **Stuck bus** (SDA held low, then SCL held low), on each bus: how long
    until the board answers, and whether a transaction works once the line is
-   let go. This is item BT's measurement.
+   let go. This is item BT's measurement. `Wire` times this out after 100 ms
+   by `micros()`, so the host's figure, less a working transaction's round
+   trip, is also a check of 48 MHz independent of step 3's sleep: another
+   code path, timed by the same counter. It is a coarse one, since host
+   jitter is a few milliseconds.
 
 **As built (F2b).** `VirtualBoard::from_scenario` parses one statement a line
 (`#` comments); the crate's `src/scenario.rs` tables every statement, key and

@@ -998,6 +998,7 @@ pub trait UnoR4Backend {
     }
 }
 
+pub mod cycle_clock;
 pub mod wifi_gpio;
 
 /// What the Uno R4 WiFi **firmware** allows, beyond what the pin tables say

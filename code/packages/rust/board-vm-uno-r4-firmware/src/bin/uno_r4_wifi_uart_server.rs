@@ -6,8 +6,10 @@ mod firmware {
     use board_vm_device::DeviceStreamEndpoint;
     use board_vm_runtime::Level;
     use board_vm_uart::UartByteStream;
+    use board_vm_uno_r4::wifi_gpio::PfsRegisters;
     use board_vm_uno_r4::{wifi_firmware, UnoR4Board};
     use board_vm_uno_r4_firmware::uno_r4_wifi_backend::UnoR4WifiLedBackend;
+    use board_vm_uno_r4_firmware::uno_r4_wifi_gpio::UnoR4WifiPfs;
     use board_vm_uno_r4_uart::UnoR4WifiSerialUart;
     use panic_halt as _;
 
@@ -16,7 +18,9 @@ mod firmware {
     #[cortex_m_rt::entry]
     fn main() -> ! {
         let mut backend = UnoR4WifiLedBackend::new();
-        let uart = match UnoR4WifiSerialUart::new() {
+        let uart = match UnoR4WifiSerialUart::new(|port, bit, value| {
+            UnoR4WifiPfs.write_pfs(port, bit, value)
+        }) {
             Ok(uart) => uart,
             Err(_) => fault_loop(backend),
         };

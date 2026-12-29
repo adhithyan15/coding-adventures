@@ -223,17 +223,13 @@ mod tests {
     }
 
     /// Release and pin-function lookup stop at the header and the Qwiic
-    /// pins, and the clock is the cycle counter, not a count of calls.
+    /// pins, and the bridge keeps no clock of its own.
     #[test]
     fn the_bridge_reaches_only_the_header_and_qwiic_pins_and_has_a_clock() {
         for line in [
             "return pin < kHeaderPinCount || pin == kQwiicSclPin || pin == kQwiicSdaPin;",
             "constexpr unsigned int kQwiicSclPin = 26;",
             "constexpr unsigned int kQwiicSdaPin = 27;",
-            "const uint32_t now = DWT->CYCCNT;",
-            "total += passed != 0 ? passed : kCyclesPerMicrosecond;",
-            "__disable_irq();",
-            "__set_PRIMASK(primask);",
         ] {
             assert!(BRIDGE_SOURCE.contains(line), "{line}");
         }
@@ -241,7 +237,10 @@ mod tests {
             BRIDGE_SOURCE.matches("if (!pin_in_reach(pin)) {").count(),
             2
         );
-        assert!(!BRIDGE_SOURCE.contains("return ++ticks;"));
+        // The clock is the firmware's: the bridge defines none of its own.
+        for own in ["unsigned long micros(", "unsigned long millis("] {
+            assert!(!BRIDGE_SOURCE.contains(own), "{own}");
+        }
     }
 
     /// Each bus releases its own SCL and SDA.

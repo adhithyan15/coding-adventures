@@ -3,7 +3,6 @@
   "ecosystem": "cargo",
   "allowed_dependency_names": [
     "anyhow",
-    "arduino-uno-r4-hal",
     "async-trait",
     "atty",
     "base64",
@@ -17,7 +16,6 @@
     "cortex-m-rt",
     "ctap-hid-fido2",
     "directories",
-    "embedded-hal",
     "getrandom",
     "hex",
     "iced-x86",

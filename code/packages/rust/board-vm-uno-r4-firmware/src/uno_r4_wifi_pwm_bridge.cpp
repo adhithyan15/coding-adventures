@@ -287,50 +287,9 @@ extern "C" int atexit(void (*)(void)) {
   return 0;
 }
 
-constexpr uint32_t kCyclesPerMicrosecond = 48;
-
-// The one clock here: the Cortex-M4's cycle counter, which needs no interrupt,
-// at the 48 MHz the firmware runs at. Wire.cpp times a transaction out against
-// micros() and SPI.cpp against millis().
-//
-// The 32-bit counter wraps every 89 s, so each call adds what passed since the
-// last one. A gap longer than that is lost, which only a clock read once in 89 s
-// could notice: a timeout loop reads it continuously.
-//
-// The clock moves on every call, counter or no counter: if the core has none
-// (`DWT_CTRL.NOCYCCNT`) or it does not run, each call counts as a microsecond,
-// so a loop bounded by this clock still ends. A running counter has always
-// moved between two calls.
-//
-// Interrupts are masked across the update: `total` is two words, and a handler
-// that read the clock in the middle would corrupt it.
-static uint64_t cycles_now() {
-  static uint64_t total = 0;
-  static uint32_t last = 0;
-  const uint32_t primask = __get_PRIMASK();
-  __disable_irq();
-  if ((DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) == 0) {
-    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CYCCNT = 0;
-    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-    last = 0;
-  }
-  const uint32_t now = DWT->CYCCNT;
-  const uint32_t passed = static_cast<uint32_t>(now - last);
-  total += passed != 0 ? passed : kCyclesPerMicrosecond;
-  last = now;
-  const uint64_t result = total;
-  __set_PRIMASK(primask);
-  return result;
-}
-
-unsigned long micros() {
-  return static_cast<unsigned long>(cycles_now() / kCyclesPerMicrosecond);
-}
-
-unsigned long millis() {
-  return static_cast<unsigned long>(cycles_now() / (kCyclesPerMicrosecond * 1000u));
-}
+// micros() (Wire's transaction timeout) and millis() (SPI's) are the
+// firmware's clock, defined in Rust (`uno_r4_wifi_clock.rs`), which is also
+// what sleeps and now_ms read.
 
 extern "C" const PinMuxCfg_t g_pin_cfg[] = {
   {BSP_IO_PORT_03_PIN_01, P301}, /* (0) D0 */

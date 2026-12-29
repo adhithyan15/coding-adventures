@@ -1,4 +1,3 @@
-use arduino_uno_r4_hal::Delay;
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 use board_vm_runtime::ByteBuffer;
 use board_vm_runtime::{GpioMode, HalError, Level};
@@ -6,15 +5,24 @@ use board_vm_runtime::{GpioMode, HalError, Level};
 use board_vm_uart::BlockingUart;
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 use board_vm_uno_r4::wifi_firmware;
+#[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
+use board_vm_uno_r4::wifi_gpio::PfsRegisters;
 use board_vm_uno_r4::wifi_gpio::{self, WifiPinClaims};
 use board_vm_uno_r4::UnoR4Backend;
-use embedded_hal::delay::DelayNs;
 
+use crate::uno_r4_wifi_clock as clock;
 use crate::uno_r4_wifi_gpio::UnoR4WifiPfs;
 use crate::uno_r4_wifi_led::{UnoR4WifiLed, UNO_R4_WIFI_LED_PIN};
 use crate::uno_r4_wifi_led_matrix::UnoR4WifiLedMatrix;
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 use crate::uno_r4_wifi_release::{self, UnoR4WifiReleasePort};
+
+/// The one way a pin function register is written: unlocked, written and
+/// relocked with interrupts masked. The UART crate is handed it.
+#[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
+fn pfs_write(port: u8, bit: u8, value: u32) {
+    UnoR4WifiPfs.write_pfs(port, bit, value);
+}
 
 pub struct UnoR4WifiLedBackend {
     led: Option<UnoR4WifiLed>,
@@ -24,20 +32,18 @@ pub struct UnoR4WifiLedBackend {
     /// be an input with something else driving it.
     program_holds_led: bool,
     matrix: UnoR4WifiLedMatrix,
-    delay: Delay,
-    now_ms: u32,
 }
 
 impl UnoR4WifiLedBackend {
     pub fn new() -> Self {
+        // The first read is the clock's zero: now, at boot.
+        clock::read();
         Self {
             led: None,
             pins: UnoR4WifiPfs,
             claims: WifiPinClaims::new(),
             program_holds_led: false,
             matrix: UnoR4WifiLedMatrix::new(),
-            delay: Delay::new(),
-            now_ms: 0,
         }
     }
 
@@ -50,8 +56,9 @@ impl UnoR4WifiLedBackend {
     }
 
     pub fn pause_ms(&mut self, duration_ms: u32) {
-        self.delay.delay_ms(duration_ms);
-        self.now_ms = self.now_ms.wrapping_add(duration_ms);
+        // On a core with no cycle counter the length is unknown, and there
+        // is nothing to do about it here: the wait still ends.
+        let _length = clock::sleep_ms(duration_ms);
     }
 
     pub fn blink_pattern(&mut self, pulses: u8, on_ms: u32, off_ms: u32) {
@@ -67,6 +74,9 @@ impl UnoR4WifiLedBackend {
     }
 
     pub fn refresh_led_matrix_once(&mut self) {
+        // The main loop calls this as it idles, which also keeps the clock
+        // from missing a wrap of the cycle counter (every 89 s).
+        clock::read();
         self.matrix.refresh_once();
     }
 }
@@ -101,7 +111,7 @@ impl UnoR4Backend for UnoR4WifiLedBackend {
     }
 
     fn now_ms(&self) -> u32 {
-        self.now_ms
+        clock::read().millis()
     }
 
     fn led_matrix_frame(&mut self, frame: [u32; 3]) -> Result<(), HalError> {
@@ -193,7 +203,7 @@ impl UnoR4WifiPwmBackend {
         uno_r4_wifi_release::open_uart(bus)?;
         if self.uart.is_none() {
             self.uart = Some(
-                board_vm_uno_r4_uart::UnoR4WifiSerialUart::new()
+                board_vm_uno_r4_uart::UnoR4WifiSerialUart::new(pfs_write)
                     .map_err(|_| HalError::UnsupportedMode)?,
             );
         }
@@ -475,7 +485,7 @@ impl UnoR4WifiReleasePort for BridgePort {
         unsafe { board_io_ffi::board_vm_uno_r4_spi_close(bus) }
     }
     fn serial1_release(&mut self) -> bool {
-        board_vm_uno_r4_uart::release_serial_pins().is_ok()
+        board_vm_uno_r4_uart::release_serial_pins(pfs_write).is_ok()
     }
 }
 
