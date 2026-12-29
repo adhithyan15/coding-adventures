@@ -83,12 +83,13 @@ pub const DISPATCH_FORM: DispatchForm = DispatchForm {
     hot_path_in_ram: cfg!(feature = "hot-path-in-ram"),
 };
 
-/// The hash of the source of the dispatch loop and the meter, the text between
-/// the `dispatch-form` marker comments in `lib.rs`. It changes with any edit
-/// there. If the edit can change timing, add a [`Dispatch`] variant; if it
-/// cannot (a comment), update this in a commit that says why.
+/// The hash of the source of the dispatch loop, the meter and the check point
+/// after a call: the code between the `dispatch-form` marker comments in
+/// `lib.rs` and here. Comments, blank lines and indentation are left out, so
+/// it changes only when the code does. If the edit can change timing, add a
+/// [`Dispatch`] variant; if it cannot, update this in a commit that says why.
 #[cfg(test)]
-const DISPATCH_SOURCE_HASH: u64 = 0x884fc42df7eea5cc;
+const DISPATCH_SOURCE_HASH: u64 = 0xb965_4f58_64ad_4955;
 
 /// The limits of one timed slice, chosen by the caller. A port's values come
 /// from its `PORT_LIMITS` (BVM27 W1, not built yet); the runtime has no
@@ -104,7 +105,9 @@ pub struct SliceLimits {
     /// owed and paid in quanta of this size. 0 is read as 1.
     pub poll_interval_ms: u16,
     /// More instructions than this without the clock moving means the clock
-    /// has stopped. `u32::MAX` switches the test off.
+    /// has stopped. `u32::MAX` switches the test off. 0 faults any run that
+    /// is still going at its second slice with no tick between: the first
+    /// slice is cut to one check point.
     pub stuck_clock_instructions: u32,
 }
 
@@ -319,7 +322,9 @@ where
             });
         }
         // Never run more than one past the point at which the next entry
-        // would call the clock stuck.
+        // would call the clock stuck. (Without the `+ 1` a run could end its
+        // slices exactly at the limit and still fault one check point later:
+        // the same answer. Kept so that every slice makes progress.)
         let budget = limits
             .instructions
             .min((limits.stuck_clock_instructions - since).saturating_add(1));
@@ -327,6 +332,8 @@ where
         // A sleep that just ended is a call that just returned: check point 3.
         // Its instruction half is the interpreter's own slice-entry check,
         // which stops a zero budget, so only the wall half is made here.
+        // (`ip < len` only saves a slice: a run that ended pauses once more
+        // and then halts.)
         if let Some(t) = woke_at {
             if cursor.ip < code.len() && t.wrapping_sub(now) >= limits.wall_ms {
                 return Ok(self.paused(cursor));
@@ -366,6 +373,7 @@ where
         let now = self.read_clock(count);
         if before == Some(now) {
             if let Some(slice) = self.active.as_mut() {
+                // It cannot saturate: the test below faults long before.
                 slice.stuck.slept_ms = slice.stuck.slept_ms.saturating_add(quantum_ms.into());
                 if slice.stuck.slept_ms > 2 * u32::from(slice.poll_ms()) {
                     return Err(RuntimeError {
@@ -378,6 +386,7 @@ where
         Ok(now)
     }
 
+    // dispatch-form: begin (hashed, see `DISPATCH_FORM`)
     /// The check point after a capability call: whether the slice ends here.
     /// An untimed run pays one test over [`call_is_check_point`].
     #[inline(always)]
@@ -407,6 +416,8 @@ where
             },
         )
     }
+
+    // dispatch-form: end
 
     /// What a timed run does about the clock when a call returns.
     #[inline(never)]
@@ -468,6 +479,9 @@ where
     /// them, so a later timed slice starts them again. A run left inside a
     /// sleep sleeps the rest of it at once, so that no sleep is cut short.
     pub(crate) fn leave_timing(&mut self, cursor: &mut RunCursor) -> Result<(), RuntimeError> {
+        // Removing this changes nothing a test can see: the next timed slice
+        // entry reads the clock, and a clock that moved during the untimed
+        // run restarts the counts anyway.
         cursor.clock.stuck = None;
         let Some(owed) = cursor.clock.owed.take() else {
             return Ok(());
@@ -494,15 +508,20 @@ enum AfterCall {
 
 #[cfg(test)]
 mod tests {
-    use super::DISPATCH_SOURCE_HASH;
+    extern crate std;
 
-    /// The text between each pair of markers, hashed with 64-bit FNV-1a.
-    /// Returns the hash and the number of marked regions.
-    fn hash_marked(source: &str) -> (u64, usize) {
+    use super::DISPATCH_SOURCE_HASH;
+    use std::vec::Vec;
+
+    /// The code between each pair of markers, hashed with 64-bit FNV-1a:
+    /// lines that are only a comment or blank are skipped, and runs of white
+    /// space count as one space. Returns the hash and the number of marked
+    /// regions.
+    fn hash_marked(sources: &[&str]) -> (u64, usize) {
         let mut hash = 0xcbf2_9ce4_8422_2325_u64;
         let mut inside = false;
         let mut regions = 0;
-        for line in source.lines() {
+        for line in sources.iter().flat_map(|source| source.lines()) {
             match line.trim_start() {
                 l if l.starts_with("// dispatch-form: begin") => {
                     assert!(!inside, "nested marker");
@@ -513,9 +532,10 @@ mod tests {
                     assert!(inside, "end without begin");
                     inside = false;
                 }
-                _ if inside => {
+                l if inside && !l.is_empty() && !l.starts_with("//") => {
+                    let words = l.split_whitespace().collect::<Vec<_>>().join(" ");
                     // The newline is hashed too, whatever the checkout wrote.
-                    for byte in line.bytes().chain(*b"\n") {
+                    for byte in words.bytes().chain(*b"\n") {
                         hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
                     }
                 }
@@ -528,8 +548,8 @@ mod tests {
 
     #[test]
     fn the_dispatch_loop_is_the_one_its_form_names() {
-        let (hash, regions) = hash_marked(include_str!("lib.rs"));
-        assert_eq!(regions, 2);
+        let (hash, regions) = hash_marked(&[include_str!("lib.rs"), include_str!("timed.rs")]);
+        assert_eq!(regions, 3);
         assert_eq!(
             hash, DISPATCH_SOURCE_HASH,
             "{hash:#x}; see DISPATCH_SOURCE_HASH"
@@ -537,11 +557,13 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_inside_the_markers_changes_the_hash() {
-        let before = "a\n// dispatch-form: begin x\nb\n// dispatch-form: end\nz\n";
-        let outside = before.replace('z', "w");
-        let inside = before.replace("b\n", "b2\n");
-        assert_eq!(hash_marked(before), hash_marked(&outside));
-        assert_ne!(hash_marked(before), hash_marked(&inside));
+    fn only_a_change_of_code_inside_the_markers_changes_the_hash() {
+        let before = "a\n// dispatch-form: begin x\nb c\n// dispatch-form: end\nz\n";
+        let hash = |text: &str| hash_marked(&[text]);
+        assert_eq!(hash(before), hash(&before.replace('z', "w")));
+        assert_eq!(hash(before), hash(&before.replace("b c", "  b   c")));
+        assert_eq!(hash(before), hash(&before.replace("b c", "// why\n\nb c")));
+        assert_ne!(hash(before), hash(&before.replace("b c", "b2 c")));
+        assert_ne!(hash(before), hash(&before.replace("b c", "bc")));
     }
 }

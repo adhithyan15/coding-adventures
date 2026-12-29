@@ -47,6 +47,10 @@ enum Clock {
     Ticks { per: u32, until: u32 },
     /// It ticks once, on the read of this number.
     Once { read: u32 },
+    /// It stands still for this many sleeps, then moves with sleeping.
+    StartsAfter { sleeps: usize },
+    /// It moves with this many sleeps, then stands still.
+    StopsAfter { sleeps: usize },
 }
 
 struct Board {
@@ -57,6 +61,7 @@ struct Board {
     sleeps: Vec<u16>,
     /// Fail the sleep of this number, counting from 1.
     fail_sleep_at: Option<usize>,
+    fail_close: bool,
 }
 
 impl Board {
@@ -68,7 +73,15 @@ impl Board {
             events: RefCell::new(Vec::new()),
             sleeps: Vec::new(),
             fail_sleep_at: None,
+            fail_close: false,
         }
+    }
+
+    /// The same board with its clock at `now`.
+    fn at(clock: Clock, now: u32) -> Self {
+        let board = Self::new(clock);
+        board.now.set(now);
+        board
     }
 
     /// The events with each run of consecutive sleeps added up: the quanta of
@@ -106,6 +119,9 @@ impl BoardHal for Board {
         Ok(Level::Low)
     }
     fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
+        if self.fail_close {
+            return Err(HalError::BoardFault);
+        }
         Ok(())
     }
     fn fault_stop(&mut self) -> bool {
@@ -148,6 +164,10 @@ impl BoardHal for Board {
             Clock::Ticks { until, .. } if self.reads.get() >= until => 0,
             Clock::Ticks { .. } => duration_ms.into(),
             Clock::Once { .. } => 0,
+            Clock::StartsAfter { sleeps } if self.sleeps.len() <= sleeps => 0,
+            Clock::StartsAfter { .. } => duration_ms.into(),
+            Clock::StopsAfter { sleeps } if self.sleeps.len() <= sleeps => duration_ms.into(),
+            Clock::StopsAfter { .. } => 0,
             Clock::Sleeps { percent } => {
                 (u32::from(duration_ms) * percent / 100).max(u32::from(duration_ms.min(1)))
             }
@@ -171,6 +191,9 @@ impl BoardHal for Board {
 }
 
 type Vm = Runtime<Board, 16, 4>;
+
+/// Clock readings a test starts at: ordinary, and each side of the wrap.
+const STARTS: [u32; 5] = [1_000, 0, u32::MAX - 25, u32::MAX - 3, u32::MAX];
 
 const NO_WALL: u32 = u32::MAX;
 const NO_STUCK: u32 = u32::MAX;
@@ -292,7 +315,8 @@ fn sliced_runs_end_exactly_like_unsliced_ones() {
         let program = random_program(&mut random);
         let budget = random.below(120) as u32;
 
-        let mut whole = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
+        let start = STARTS[random.below(5) as usize];
+        let mut whole = Vm::new(Board::at(Clock::Sleeps { percent: 100 }, start));
         // One slice, one HAL call a sleep: the interpreter as it was.
         let mut cursor = RunCursor::new();
         let expected = whole.run_code_slice(&program, &mut cursor, budget, RunEnd::BACKGROUND);
@@ -300,13 +324,14 @@ fn sliced_runs_end_exactly_like_unsliced_ones() {
         let quantum = 1 + random.below(20) as u32;
         let wall = [0, 1, 10, 30, NO_WALL][random.below(5) as usize];
         let percent = [100, 100, 40, 300][random.below(4) as usize];
-        let mut sliced = Vm::new(Board::new(Clock::Sleeps { percent }));
+        let mut sliced = Vm::new(Board::at(Clock::Sleeps { percent }, start));
         let (actual, slices) = drive(&mut sliced, &program, budget, quantum, wall, NO_STUCK);
         paused_runs += u32::from(slices > 1);
 
         assert_eq!(result(actual), result(expected), "case {case}");
         if percent == 100 {
             assert_eq!(sliced.hal().merged(), whole.hal().merged(), "case {case}");
+            assert_eq!(sliced.hal().now, whole.hal().now, "case {case}");
         }
     }
     assert!(paused_runs > 1_000, "{paused_runs}");
@@ -323,7 +348,8 @@ fn every_sleep_length_lasts_as_long_as_it_says() {
             stuck_clock_instructions: NO_STUCK,
         };
         let program = code(&sleep(duration));
-        let mut vm = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
+        let start = STARTS[usize::from(duration) % STARTS.len()];
+        let mut vm = Vm::new(Board::at(Clock::Sleeps { percent: 100 }, start));
         let mut cursor = RunCursor::new();
         loop {
             let report = vm
@@ -337,7 +363,7 @@ fn every_sleep_length_lasts_as_long_as_it_says() {
         }
         let slept: u32 = vm.hal().sleeps.iter().map(|&ms| u32::from(ms)).sum();
         assert_eq!(slept, u32::from(duration));
-        assert_eq!(vm.hal().now.get() - 1_000, u32::from(duration));
+        assert_eq!(vm.hal().now.get().wrapping_sub(start), u32::from(duration));
         assert_eq!(
             vm.hal().sleeps.len(),
             usize::from(duration.div_ceil(1_000).max(1))
@@ -349,11 +375,17 @@ fn every_sleep_length_lasts_as_long_as_it_says() {
 fn an_early_returning_sleep_still_lasts_its_time() {
     for percent in [1, 10, 33, 99, 250, 100_000] {
         for duration in [11, 100, 1_000, u16::MAX] {
-            let program = code(&sleep(duration));
-            let mut vm = Vm::new(Board::new(Clock::Sleeps { percent }));
-            let (outcome, _) = drive(&mut vm, &program, 100, 100, NO_WALL, NO_STUCK);
-            assert_eq!(outcome.unwrap().status, RunStatus::Halted);
-            assert!(vm.hal().now.get() - 1_000 >= u32::from(duration));
+            for start in STARTS {
+                let program = code(&sleep(duration));
+                let mut vm = Vm::new(Board::at(Clock::Sleeps { percent }, start));
+                let (outcome, _) = drive(&mut vm, &program, 100, 100, NO_WALL, NO_STUCK);
+                assert_eq!(outcome.unwrap().status, RunStatus::Halted);
+                let passed = vm.hal().now.get().wrapping_sub(start);
+                assert!(passed >= u32::from(duration), "{percent} {start}");
+                if percent <= 100 {
+                    assert!(passed < u32::from(duration) + 10, "{percent} {start}");
+                }
+            }
         }
     }
 }
@@ -518,28 +550,35 @@ fn the_wall_limit_ends_a_slice_at_a_waiting_call_only() {
         ops.extend(sleep(6));
     }
     let program = code(&ops);
-    let mut vm = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
-    let (outcome, slices) = drive(&mut vm, &program, 100, 100, 10, NO_STUCK);
-    assert_eq!(outcome.unwrap().status, RunStatus::Halted);
-    // 6 ms is inside the 10 ms wall, 12 ms is past it: two sleeps a slice,
-    // and the last sleep is the program's last instruction.
-    assert_eq!(slices, 2);
+    for start in STARTS {
+        // 6 ms is inside a 10 ms wall and 12 ms is past it: two sleeps a
+        // slice, and the last sleep is the program's last instruction. A
+        // wall of 6 is reached by one sleep, a wall of 7 is not.
+        for (wall, expected) in [(10, 2), (6, 4), (7, 2)] {
+            let mut vm = Vm::new(Board::at(Clock::Sleeps { percent: 100 }, start));
+            let (outcome, slices) = drive(&mut vm, &program, 100, 100, wall, NO_STUCK);
+            assert_eq!(outcome.unwrap().status, RunStatus::Halted);
+            assert_eq!(slices, expected, "start {start} wall {wall}");
+        }
+    }
 }
 
 #[test]
 fn an_untimed_resume_sleeps_out_what_is_owed() {
     let program = code(&sleep(100));
-    let mut vm = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
-    let mut cursor = RunCursor::new();
-    vm.run_code_timed_slice(&program, &mut cursor, &limits(10, NO_WALL, NO_STUCK), false)
-        .unwrap();
-    assert!(cursor.sleep_owed());
-    let report = vm
-        .run_code_slice(&program, &mut cursor, 10, RunEnd::BACKGROUND)
-        .unwrap();
-    assert_eq!(report.status, RunStatus::Halted);
-    assert!(!cursor.sleep_owed());
-    assert_eq!(vm.hal().sleeps, [10, 90]);
+    for start in STARTS {
+        let mut vm = Vm::new(Board::at(Clock::Sleeps { percent: 100 }, start));
+        let mut cursor = RunCursor::new();
+        vm.run_code_timed_slice(&program, &mut cursor, &limits(10, NO_WALL, NO_STUCK), false)
+            .unwrap();
+        assert!(cursor.sleep_owed());
+        let report = vm
+            .run_code_slice(&program, &mut cursor, 10, RunEnd::BACKGROUND)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert!(!cursor.sleep_owed());
+        assert_eq!(vm.hal().sleeps, [10, 90], "start {start}");
+    }
 }
 
 #[test]
@@ -721,12 +760,18 @@ fn a_tick_the_program_saw_counts_from_where_it_saw_it() {
 fn a_sleep_that_ends_past_the_wall_limit_ends_the_slice() {
     let mut ops = sleep(35).to_vec();
     ops.push(Op::Halt);
-    // The sleep ends 5 ms into the fourth slice.
-    for (wall, expected) in [(1, 5), (5, 5), (6, 4)] {
-        let mut vm = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
-        let (outcome, slices) = drive(&mut vm, &code(&ops), 100, 100, wall, NO_STUCK);
-        assert_eq!(outcome.unwrap().status, RunStatus::Halted);
-        assert_eq!(slices, expected, "wall {wall}");
+    // The sleep ends 5 ms into the fourth slice. The starts near the wrap
+    // put it between any two of the clock reads.
+    for start in STARTS
+        .into_iter()
+        .chain((0..=40).map(|back| u32::MAX - back))
+    {
+        for (wall, expected) in [(1, 5), (5, 5), (6, 4)] {
+            let mut vm = Vm::new(Board::at(Clock::Sleeps { percent: 100 }, start));
+            let (outcome, slices) = drive(&mut vm, &code(&ops), 100, 100, wall, NO_STUCK);
+            assert_eq!(outcome.unwrap().status, RunStatus::Halted);
+            assert_eq!(slices, expected, "start {start} wall {wall}");
+        }
     }
 }
 
@@ -748,5 +793,170 @@ fn a_tick_during_a_short_sleep_counts_from_the_sleep() {
             .run_code_timed_slice(&program, &mut cursor, &limits, false)
             .unwrap();
         assert_eq!(report.status, RunStatus::BudgetExceeded);
+    }
+}
+
+#[test]
+fn a_tick_starts_the_sleep_sum_again() {
+    // Two sleeps of one poll interval on a stopped clock (sum 20), one tick,
+    // then stopped again: the sum starts from 0, so the fifth sleep is the
+    // one that takes it past 20.
+    let mut ops = Vec::new();
+    for _ in 0..6 {
+        ops.extend(sleep(10));
+    }
+    ops.push(Op::Halt);
+    let program = code(&ops);
+    let mut vm = Vm::new(Board::new(Clock::Stopped));
+    let mut cursor = RunCursor::new();
+    let limits = limits(100, 0, NO_STUCK);
+    let mut slices = 0;
+    let error = loop {
+        slices += 1;
+        if slices == 3 {
+            vm.hal().now.set(vm.hal().now.get() + 1);
+        }
+        match vm.run_code_timed_slice(&program, &mut cursor, &limits, false) {
+            Ok(_) => assert!(slices < 20, "no fault"),
+            Err(error) => break error,
+        }
+    };
+    assert_eq!(error.kind, RuntimeErrorKind::ClockStuck);
+    assert_eq!(vm.hal().sleeps.len(), 5);
+}
+
+#[test]
+fn no_instruction_test_is_made_while_a_sleep_is_owed() {
+    // Forty NOPs, then a long sleep, with a limit far below what has run. The
+    // clock stands still for the first two quanta, so the second slice ends
+    // with the sleep still owed and no tick since the NOPs, and moves from
+    // the third.
+    let mut ops = vec![Op::Nop; 40];
+    ops.extend(sleep(35));
+    ops.push(Op::Halt);
+    let mut vm = Vm::new(Board::new(Clock::StartsAfter { sleeps: 2 }));
+    let (outcome, _) = drive(&mut vm, &code(&ops), 1_000, 1_000, NO_WALL, 5);
+    assert_eq!(outcome.unwrap().status, RunStatus::Halted);
+}
+
+#[test]
+fn a_sleep_of_exactly_the_poll_interval_is_one_hal_sleep() {
+    // So on a stopped clock it completes: only a longer sleep is owed.
+    let mut vm = Vm::new(Board::new(Clock::Stopped));
+    let (outcome, slices) = drive(&mut vm, &code(&sleep(10)), 100, 100, NO_WALL, NO_STUCK);
+    assert_eq!(outcome.unwrap().status, RunStatus::Halted);
+    assert_eq!((slices, vm.hal().sleeps.len()), (1, 1));
+}
+
+#[test]
+fn a_stopped_clock_found_at_slice_entry_names_the_next_instruction() {
+    // NOP; loop { NOP; NOP; jump }: the check point is offset 1.
+    let program = code(&[Op::Nop, Op::Nop, Op::Nop, Op::JumpS8(-4)]);
+    let mut vm = Vm::new(Board::new(Clock::Stopped));
+    let (outcome, _) = drive(&mut vm, &program, 1_000, 13, NO_WALL, 100);
+    assert_eq!(
+        outcome,
+        Err(RuntimeError {
+            ip: 1,
+            kind: RuntimeErrorKind::ClockStuck
+        })
+    );
+}
+
+#[test]
+fn a_clock_that_jumps_backwards_never_holds_a_sleep_for_ever() {
+    let program = code(&sleep(100));
+    // Two quanta, then the clock is set back. A jump to before the sleep's
+    // start ends it at the next read; a smaller one makes it longer.
+    for (back, expected_sleeps) in [(5, 11), (15, 12), (21, 2), (100_000, 2)] {
+        let mut vm = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
+        let mut cursor = RunCursor::new();
+        let limits = limits(10, NO_WALL, NO_STUCK);
+        for _ in 0..2 {
+            vm.run_code_timed_slice(&program, &mut cursor, &limits, false)
+                .unwrap();
+        }
+        vm.hal().now.set(vm.hal().now.get().wrapping_sub(back));
+        let mut slices = 0;
+        loop {
+            slices += 1;
+            assert!(slices < 100, "the sleep does not end");
+            let report = vm
+                .run_code_timed_slice(&program, &mut cursor, &limits, false)
+                .unwrap();
+            if report.status == RunStatus::Halted {
+                break;
+            }
+        }
+        assert_eq!(vm.hal().sleeps.len(), expected_sleeps, "back {back}");
+    }
+}
+
+#[test]
+fn a_release_still_owed_refuses_both_timed_entries() {
+    let program = code(&[
+        Op::PushU8(13),
+        Op::PushU8(1),
+        Op::CallU8(CAP_GPIO_OPEN as u8),
+        Op::Halt,
+    ]);
+    let module = Module {
+        flags: 0,
+        max_stack: 4,
+        const_pool: &[],
+        code: &program,
+    };
+    let mut board = Board::new(Clock::Sleeps { percent: 100 });
+    board.fail_close = true;
+    let mut vm = Vm::new(board);
+    let limits = limits(100, NO_WALL, NO_STUCK);
+    let failed = vm.run_code_timed_slice(&program, &mut RunCursor::new(), &limits, false);
+    assert_eq!(failed.unwrap_err().kind, RuntimeErrorKind::CleanupFailed);
+    for refused in [
+        vm.run_code_timed_slice(&program, &mut RunCursor::new(), &limits, false),
+        vm.run_module_timed_slice(&module, &mut RunCursor::new(), &limits, false),
+    ] {
+        assert_eq!(refused.unwrap_err().kind, RuntimeErrorKind::CleanupPending);
+    }
+}
+
+#[test]
+fn an_untimed_run_after_a_timed_slice_is_untimed() {
+    let mut vm = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
+    let program = code(&sleep(100));
+    let mut cursor = RunCursor::new();
+    vm.run_code_timed_slice(&program, &mut cursor, &limits(10, NO_WALL, NO_STUCK), false)
+        .unwrap();
+    let report = vm.run_code(&program, 10).unwrap();
+    assert_eq!(report.status, RunStatus::Halted);
+    // The quantum of the timed slice, then one HAL call for the whole sleep.
+    assert_eq!(vm.hal().sleeps, [10, 100]);
+}
+
+#[test]
+fn a_sleep_that_moved_the_clock_is_not_in_the_stopped_sum() {
+    // One sleep moves the clock, then it stops. The sum is of the sleeps
+    // since: 10, 20, then 30, so the fourth HAL sleep faults.
+    let mut ops = Vec::new();
+    for _ in 0..6 {
+        ops.extend(sleep(10));
+    }
+    ops.push(Op::Halt);
+    let mut vm = Vm::new(Board::new(Clock::StopsAfter { sleeps: 1 }));
+    let (outcome, _) = drive(&mut vm, &code(&ops), 1_000, 1_000, NO_WALL, NO_STUCK);
+    assert_eq!(outcome.unwrap_err().kind, RuntimeErrorKind::ClockStuck);
+    assert_eq!(vm.hal().sleeps.len(), 4);
+}
+
+#[test]
+fn a_sleep_that_completes_in_its_first_quantum_is_not_owed_across_the_wrap() {
+    // The HAL oversleeps: 10 ms asked, 20 pass, so sleep(15) is over when
+    // its call returns, wherever the wrap falls.
+    for back in 0..=25 {
+        let board = Board::at(Clock::Sleeps { percent: 200 }, u32::MAX - back);
+        let mut vm = Vm::new(board);
+        let (outcome, slices) = drive(&mut vm, &code(&sleep(15)), 100, 100, NO_WALL, NO_STUCK);
+        assert_eq!(outcome.unwrap().status, RunStatus::Halted);
+        assert_eq!((slices, vm.hal().sleeps.len()), (1, 1), "back {back}");
     }
 }

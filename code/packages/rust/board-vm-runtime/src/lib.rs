@@ -5413,6 +5413,32 @@ mod tests {
         assert_eq!(runtime.hal().events, vec![Event::I2cOpen(0)]);
     }
 
+    /// The count a sleep in the middle of a slice records is the wrapping
+    /// counter plus the block in progress: across the wrap too.
+    #[test]
+    fn the_exact_count_wraps_in_the_middle_of_a_slice() {
+        // Forty NOPs; sleep(5); then a loop. The slice ends at the sleep.
+        let mut code = [0x01; 49];
+        code[40..46].copy_from_slice(&[0x13, 5, 0, 0x40, CAP_TIME_SLEEP_MS as u8, 0x01]);
+        code[46..49].copy_from_slice(&[0x01, 0x30, 0xfc]);
+        let limits = SliceLimits {
+            instructions: 1_000,
+            wall_ms: u32::MAX,
+            poll_interval_ms: 10,
+            stuck_clock_instructions: 30,
+        };
+        for k in 0..=64u32 {
+            let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+            runtime.counter = u32::MAX - k;
+            let mut cursor = RunCursor::new();
+            for _ in 0..2 {
+                runtime
+                    .run_code_timed_slice(&code, &mut cursor, &limits, false)
+                    .unwrap_or_else(|error| panic!("{k}: {error:?}"));
+            }
+        }
+    }
+
     /// BVM27 L24: the stuck-clock test takes differences of a counter that
     /// wraps. Started anywhere near the wrap, on a clock that never moves,
     /// the run faults at the same count as from zero; and a run within the
