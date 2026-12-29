@@ -549,6 +549,9 @@ pub struct RunCursor {
     pub return_value: Value,
     /// What a timed run remembers between slices (see [`SliceLimits`]).
     clock: timed::RunClock,
+    /// For a paused run of the fast form, which pause it is; 0 otherwise.
+    #[cfg(feature = "fast-form")]
+    fast: u32,
 }
 
 impl RunCursor {
@@ -558,6 +561,8 @@ impl RunCursor {
             instructions_executed: 0,
             return_value: Value::Unit,
             clock: timed::RunClock::NEW,
+            #[cfg(feature = "fast-form")]
+            fast: 0,
         }
     }
 }
@@ -834,6 +839,12 @@ where
     counter: u32,
     /// The timed slice running now, if any (see [`SliceLimits`]).
     active: Option<timed::ActiveSlice>,
+    /// The paused run of the fast form, if any. Appended last: the dispatch
+    /// loop's fields keep their offsets.
+    #[cfg(feature = "fast-form")]
+    fast_paused: Option<fast::run::Paused>,
+    #[cfg(feature = "fast-form")]
+    fast_serial: u32,
 }
 
 /// What a pin is being taken for, or held by (BVM22, "One owner per pin").
@@ -955,7 +966,35 @@ where
             chip_selects: DrivenPins::NONE,
             counter: 0,
             active: None,
+            #[cfg(feature = "fast-form")]
+            fast_paused: None,
+            #[cfg(feature = "fast-form")]
+            fast_serial: 0,
         }
+    }
+
+    /// A release ends a paused fast run.
+    fn forget_fast_run(&mut self) {
+        #[cfg(feature = "fast-form")]
+        {
+            self.fast_paused = None;
+        }
+    }
+
+    /// Every entry of the stack interpreter: it ends a paused fast run, and a
+    /// cursor of the fast form cannot be run here.
+    #[cfg(feature = "fast-form")]
+    fn leave_fast(&mut self, code_len: usize, cursor: &mut RunCursor) -> Result<(), RuntimeError> {
+        self.fast_paused = None;
+        if cursor.fast == 0 {
+            return Ok(());
+        }
+        *cursor = RunCursor::new();
+        let kind = match self.release_all() {
+            Ok(()) => RuntimeErrorKind::BoardFault,
+            Err(_) => RuntimeErrorKind::CleanupFailed,
+        };
+        Err(RuntimeError { ip: code_len, kind })
     }
 
     pub fn hal(&self) -> &H {
@@ -986,6 +1025,7 @@ where
     /// Before closing, every open handle's generation is bumped once, so a
     /// copy of a handle that survives anywhere can never name the slot again.
     pub fn release_all(&mut self) -> Result<(), RuntimeError> {
+        self.forget_fast_run();
         self.stack_len = 0;
         self.clear_locals();
         self.mark_cleanup_pending();
@@ -1078,6 +1118,7 @@ where
     /// runs are no longer refused with `CleanupPending`.
     pub fn fault_stop_and_abandon(&mut self) -> Abandoned {
         let stopped = self.hal.fault_stop();
+        self.forget_fast_run();
         self.stack_len = 0;
         self.clear_locals();
         self.mark_cleanup_pending();
@@ -1302,6 +1343,8 @@ where
         instruction_budget: u32,
         end: RunEnd,
     ) -> Result<RunReport, RuntimeError> {
+        #[cfg(feature = "fast-form")]
+        self.leave_fast(code.len(), cursor)?;
         if is_fresh(cursor) && self.stack_len != entry_depth {
             return Err(RuntimeError {
                 ip: 0,
@@ -3512,6 +3555,10 @@ fn entry_depth(module: &Module<'_>) -> usize {
 /// A cursor that has executed nothing: the start of a new run, not a resume.
 #[inline(always)]
 fn is_fresh(cursor: &RunCursor) -> bool {
+    #[cfg(feature = "fast-form")]
+    if cursor.fast != 0 {
+        return false;
+    }
     cursor.ip == 0 && cursor.instructions_executed == 0
 }
 

@@ -839,14 +839,26 @@ only at a check point or inside an owed sleep.
   more word in each looping program of the corpus. Work item 5 measures it
   on the boards. The image check bounds these fields; that they are right is
   the differential test's claim, which compares the depth at every pause.
+* **Who holds what, as built (step 5.2).** The board owns one
+  [`FastForm`](../packages/rust/board-vm-runtime/src/fast/run.rs): the image
+  cache and the frame. The **runtime** owns the one paused fast cursor, so
+  every run start and every release ends it without a call a board could
+  forget. The caller's run cursor carries only that pause's serial number: a
+  copy of an older cursor, or a `FastForm` whose frame holds other values,
+  resumes nothing. `Runtime::run_module_fast_slice` is the entry: it chooses
+  the form when a run starts and runs the stack interpreter otherwise. A
+  stack-interpreter entry handed a fast cursor refuses it (a board fault at
+  offset `code.len()`) and releases. A **resume** asked for more than
+  `u32::MAX - H` instructions runs `u32::MAX - H`: only a background run can
+  be resumed, so this only pauses it sooner.
 * **What invalidates a saved cursor.** Starting any run (in either form, of
   any slot), any release (BVM22's release table, however it was reached),
   `RESET_VM`, and any write to the cache each invalidate every saved paused
   cursor, by clearing it. A resume compares the cursor's key with the
 `CursorInvalidated`
-  in its run record. In particular **a run in the stack interpreter and
-  `release_all` must clear the fast cursor**; the host model cannot see either
-  and its caller does it, so this is wiring work item 5 owes. A paused
+  in its run record. A run in the stack
+  interpreter, `release_all` and the fault stop all clear it, inside the
+  runtime. A paused
   run whose cursor is gone or does not match is not resumed and not
   restarted: it ends, released, with the typed reason `CursorInvalidated`
   in its run record.

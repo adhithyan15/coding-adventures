@@ -1,0 +1,964 @@
+//! # The fast loop
+//!
+//! The loop of BVM25's design, on a real [`Runtime`]: the handle table, the
+//! release rules, the HAL and the bridged capability arms are the very ones
+//! the stack interpreter uses.
+//!
+//! ```text
+//!   loop {
+//!       word = code[pc & (len-1)]          never out of bounds
+//!       match word & 63 {
+//!           TRAP  => BoardFault
+//!           ADD   => s[a] = s[b] + s[c]    every index masked to the frame
+//!           JNZ   => counter -= n; if s[a] != 0 { pc += off; check point }
+//!           ...
+//!       }
+//!   }
+//! ```
+//!
+//! ## Who owns what
+//!
+//! | Thing | Owner | Why |
+//! |-------|-------|-----|
+//! | the image and the frame ([`FastForm`]) | the board, one static | too big for a board's stack |
+//! | the paused cursor | the [`Runtime`] | so that every run start and every release ends it, with no call a board could forget |
+//! | which pause a [`RunCursor`] means | a serial in the cursor | a copy of an older cursor resumes nothing |
+//!
+//! ## Which loop runs
+//!
+//! Decided once, when a run starts. Anything the fast form cannot do exactly
+//! ([`Refusal`]) is run by the stack interpreter instead; nothing is
+//! clamped or half done.
+//!
+//! ## The counter
+//!
+//! `counter` starts at `limit + H`, `H = 255 * len`, and the slice is spent
+//! when `counter <= H`. Between two check points each word runs at most once,
+//! so at most `H` is subtracted and the counter cannot wrap. All arithmetic
+//! on values the image supplies is total: nothing here can panic, whatever
+//! the words are.
+//!
+//! ## Not here yet
+//!
+//! Timed slices (BVM27 W5: the wall limit after a waiting call, owed sleeps,
+//! the stopped-clock test) are BVM25 step 5.3. A timed entry runs the stack
+//! interpreter.
+
+use board_vm_ir::{
+    signature::{call_signature, gpio_mode_is_valid, HandleKind as Kind, TypeSet},
+    CapabilitySet, Module, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, MAX_LOCALS,
+};
+
+use super::op;
+use super::translate::{replay, Entry, Hit, Workspace};
+use super::{ImageInfo, ImageKey, ImageSlot, NoImage, Port, Request, FRAME_SLOTS};
+use crate::{
+    hal_error_kind, is_fresh, BoardHal, ByteBuffer, Handle, HandleKind, Level, RunCursor, RunEnd,
+    RunReport, RunStatus, Runtime, RuntimeError, RuntimeErrorKind, Slot, Value,
+};
+
+/// The offset a bridged arm is given. It never leaves this module: a fault's
+/// offset is replaced by the replayed one.
+const PLACEHOLDER_IP: usize = usize::MAX;
+
+/// Why a new run is not the fast form's; the stack interpreter runs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    NoImage,
+    /// The image was made for another capability set or stack size.
+    StaleImage,
+    /// The run would keep its stack, and the image is not keepable.
+    NotKeepable,
+    /// The slice limit leaves no headroom in the counter.
+    SliceLimitTooLarge,
+    /// The operand stack is not the validated entry state.
+    EntryStack,
+}
+
+/// How a run through [`Runtime::run_module_fast_slice`] can fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FastRunError {
+    /// The run failed, exactly as it would have in the stack interpreter.
+    Run(RuntimeError),
+    /// A paused run whose cursor is gone or does not match the image. It has
+    /// been ended and released.
+    CursorInvalidated,
+}
+
+/// The one paused fast run of a [`Runtime`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Paused {
+    /// Also in the [`RunCursor`] that may resume it. Never 0.
+    serial: u32,
+    pc: u32,
+    key: ImageKey,
+    /// The check-point word that paused the run; `None` if nothing has run.
+    pause_word: Option<u16>,
+}
+
+/// What a slice left behind for [`Runtime::finish_fast`].
+struct Ran {
+    stop: Stop,
+    next_pc: u32,
+    key: ImageKey,
+    end: RunEnd,
+}
+
+/// How a slice stopped.
+enum Stop {
+    Halted {
+        word: usize,
+        depth: u8,
+        value: Value,
+    },
+    Budget {
+        word: usize,
+    },
+    Fault {
+        word: usize,
+        kind: RuntimeErrorKind,
+    },
+    #[cfg(feature = "fast-test-hooks")]
+    DidNotEnd,
+}
+
+/// The board's memory for the fast form: the image cache and the frame.
+pub struct FastForm<'a> {
+    image: ImageSlot<'a>,
+    frame: [u32; FRAME_SLOTS],
+    /// The serial of the pause whose values the frame holds.
+    holds: u32,
+    /// A bound on operations per slice, for images that need not end (the
+    /// random-image tests). A board has none.
+    #[cfg(feature = "fast-test-hooks")]
+    pub step_bound: Option<u64>,
+    /// Set when a slice reached `step_bound`.
+    #[cfg(feature = "fast-test-hooks")]
+    pub did_not_end: bool,
+}
+
+impl<'a> FastForm<'a> {
+    pub fn new(words: &'a mut [u32]) -> Self {
+        Self {
+            image: ImageSlot::new(words),
+            frame: [0; FRAME_SLOTS],
+            holds: 0,
+            #[cfg(feature = "fast-test-hooks")]
+            step_bound: None,
+            #[cfg(feature = "fast-test-hooks")]
+            did_not_end: false,
+        }
+    }
+
+    pub fn image(&self) -> &ImageSlot<'a> {
+        &self.image
+    }
+
+    /// Write the cache. A new image has a new key, so every paused run of the
+    /// old one is over.
+    pub fn translate(
+        &mut self,
+        request: Request<'_>,
+        workspace: &mut Workspace,
+    ) -> Result<ImageInfo, NoImage> {
+        self.image.translate(request, workspace)
+    }
+
+    /// A commit to program slot `slot`.
+    pub fn committed(&mut self, slot: u8) {
+        self.image.committed(slot);
+    }
+
+    /// The board's capability set is now `capabilities`.
+    pub fn capabilities_are(&mut self, capabilities: CapabilitySet) {
+        self.image.capabilities_are(capabilities);
+    }
+
+    /// Put words in the cache **without the image check** and name them an
+    /// image. Only for the containment tests, which ask what a corrupted
+    /// cache can do. Authority is not bounded for such an image.
+    #[cfg(feature = "fast-test-hooks")]
+    pub fn load_unchecked(&mut self, words: &[u32], key: ImageKey, info: ImageInfo) {
+        for (slot, word) in self.image.words.iter_mut().zip(words) {
+            *slot = *word;
+        }
+        self.image.info = info;
+        self.image.key = Some(key);
+    }
+
+    fn headroom(&self) -> u32 {
+        255 * self.image.words.len() as u32
+    }
+}
+
+fn encode_handle(handle: Handle) -> u32 {
+    u32::from(handle.index) | u32::from(handle.generation) << 8
+}
+
+fn decode_handle(value: u32) -> Handle {
+    Handle {
+        index: value as u8,
+        generation: (value >> 8) as u8,
+    }
+}
+
+/// The tagged value a slot holds, given its type code.
+fn value_of(tag: u32, slot: u32) -> Option<Value> {
+    Some(match u8::try_from(tag).ok()? {
+        op::TAG_UNIT => Value::Unit,
+        op::TAG_BOOL => Value::Bool(slot != 0),
+        op::TAG_U8 => Value::U8(slot as u8),
+        op::TAG_U16 => Value::U16(slot as u16),
+        op::TAG_U32 => Value::U32(slot),
+        op::TAG_I16 => Value::I16(slot as i16),
+        op::TAG_HANDLE => Value::Handle(decode_handle(slot)),
+        _ => return None,
+    })
+}
+
+fn slot_of(value: Value) -> Option<u32> {
+    Some(match value {
+        Value::Unit => 0,
+        Value::Bool(b) => u32::from(b),
+        Value::U8(v) => u32::from(v),
+        Value::U16(v) => u32::from(v),
+        Value::U32(v) => v,
+        Value::I16(v) => i32::from(v) as u32,
+        Value::Handle(handle) => encode_handle(handle),
+        Value::Bytes(_) => return None,
+    })
+}
+
+fn handle_kind(kind: Kind) -> HandleKind {
+    match kind {
+        Kind::Gpio => HandleKind::Gpio,
+        Kind::I2c => HandleKind::I2c,
+        Kind::Spi => HandleKind::Spi,
+        Kind::Uart => HandleKind::Uart,
+        Kind::Can => HandleKind::Can,
+        Kind::NetworkTcp => HandleKind::NetworkTcp,
+        Kind::NetworkUdp => HandleKind::NetworkUdp,
+    }
+}
+
+/// The frame and the counter of a slice.
+struct Machine<'f> {
+    frame: &'f mut [u32; FRAME_SLOTS],
+    /// The port's frame size minus one.
+    mask: usize,
+}
+
+impl Machine<'_> {
+    fn index(&self, slot: u8) -> usize {
+        (usize::from(slot) & self.mask) % FRAME_SLOTS
+    }
+
+    fn get(&self, slot: u8) -> u32 {
+        self.frame[self.index(slot)]
+    }
+
+    fn set(&mut self, slot: u8, value: u32) {
+        let index = self.index(slot);
+        self.frame[index] = value;
+    }
+
+    /// "Closing rewrites the copies": every slot the masks name that equals
+    /// the closed handle becomes its generation-0 tombstone.
+    fn tombstone(&mut self, handle: Handle, locals: u32, stack: u32) {
+        let closed = encode_handle(handle);
+        let tombstone = u32::from(handle.index);
+        let named = (0..MAX_LOCALS)
+            .filter(|n| locals & (1 << n) != 0)
+            .map(|n| n as u8)
+            .chain(
+                (0..32u8)
+                    .filter(|i| stack & (1 << i) != 0)
+                    .map(|i| Port::STACK_BASE + i),
+            );
+        for slot in named {
+            if self.get(slot) == closed {
+                self.set(slot, tombstone);
+            }
+        }
+    }
+}
+
+impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
+    /// Run or resume `module` for at most `instruction_budget` instructions,
+    /// in the fast form if `form` holds its image and the run can be done
+    /// there exactly, and otherwise as [`Self::run_module_slice`] does.
+    ///
+    /// `form`'s image must be the translation of `module`: the board
+    /// translates a program when it commits it. The form is chosen when a
+    /// run starts and never changes during it; `cursor` remembers it.
+    ///
+    /// | cursor                    | what happens                                 |
+    /// |---------------------------|----------------------------------------------|
+    /// | fresh, nothing refuses it | a fast run starts                            |
+    /// | fresh, a [`Refusal`]      | the stack interpreter runs it                |
+    /// | a paused fast run's       | it goes on, or ends as `CursorInvalidated`   |
+    /// | a paused stack run's      | the stack interpreter goes on                |
+    pub fn run_module_fast_slice(
+        &mut self,
+        form: &mut FastForm<'_>,
+        module: &Module<'_>,
+        workspace: &mut Workspace,
+        cursor: &mut RunCursor,
+        instruction_budget: u32,
+        end: RunEnd,
+    ) -> Result<RunReport, FastRunError> {
+        if cursor.fast != 0 {
+            return self.resume_fast(form, module, workspace, cursor, instruction_budget, end);
+        }
+        if !is_fresh(cursor)
+            || self
+                .fast_refusal(form, module, instruction_budget, end)
+                .is_some()
+        {
+            return self
+                .run_module_slice(module, cursor, instruction_budget, end)
+                .map_err(FastRunError::Run);
+        }
+        self.start_fast(form, module, workspace, cursor, instruction_budget, end)
+            .map_err(FastRunError::Run)
+    }
+
+    /// Why a new run of `module` with these limits would not be the fast
+    /// form's. `None` means it would.
+    pub fn fast_refusal(
+        &self,
+        form: &FastForm<'_>,
+        module: &Module<'_>,
+        instruction_budget: u32,
+        end: RunEnd,
+    ) -> Option<Refusal> {
+        let (Some(key), Some(info)) = (form.image.key(), form.image.info()) else {
+            return Some(Refusal::NoImage);
+        };
+        // The port comes from the key, so that the loop and the replay use
+        // the one the image was translated for; it must also be this
+        // runtime's.
+        if key.capabilities != self.hal.capabilities()
+            || usize::from(key.port.max_stack) != S
+            || key.port.pin_count != H::PIN_COUNT
+        {
+            return Some(Refusal::StaleImage);
+        }
+        if instruction_budget > u32::MAX - form.headroom() {
+            return Some(Refusal::SliceLimitTooLarge);
+        }
+        let flagged = module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0;
+        if (end.keep || flagged) && !info.keepable {
+            return Some(Refusal::NotKeepable);
+        }
+        match (flagged, &self.stack[..self.stack_len]) {
+            (false, []) | (true, [Slot::Handle(_)]) => None,
+            _ => Some(Refusal::EntryStack),
+        }
+    }
+
+    /// Start a run that [`Self::fast_refusal`] has accepted.
+    fn start_fast(
+        &mut self,
+        form: &mut FastForm<'_>,
+        module: &Module<'_>,
+        workspace: &mut Workspace,
+        cursor: &mut RunCursor,
+        instruction_budget: u32,
+        end: RunEnd,
+    ) -> Result<RunReport, RuntimeError> {
+        self.fast_paused = None;
+        self.ensure_cleanup_complete()?;
+        let (Some(key), flagged) = (
+            form.image.key(),
+            module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0,
+        ) else {
+            return Err(RuntimeError {
+                ip: module.code.len(),
+                kind: RuntimeErrorKind::BoardFault,
+            });
+        };
+        let end = RunEnd {
+            keep: end.keep || flagged,
+            ..end
+        };
+        let entry = match &self.stack[..self.stack_len] {
+            [Slot::Handle(handle)] => Some(*handle),
+            _ => None,
+        };
+        self.clear_locals();
+        if instruction_budget == 0 {
+            // A slice of nothing executes nothing and takes nothing.
+            if end.background {
+                self.pause_fast(form, cursor, 0, key, None);
+            } else if let Err(error) = self.release_all() {
+                return Err(cleanup_failed(0, error));
+            }
+            return Ok(self.report(RunStatus::BudgetExceeded, 0, Value::Unit));
+        }
+        form.frame = [0; FRAME_SLOTS];
+        if let Some(handle) = entry {
+            form.frame[usize::from(Port::STACK_BASE)] = encode_handle(handle);
+            self.stack = [Slot::Unit; S];
+            self.stack_len = 0;
+        }
+        self.slice_fast(
+            form,
+            module,
+            workspace,
+            cursor,
+            key,
+            instruction_budget,
+            end,
+            0,
+            None,
+        )
+    }
+
+    fn resume_fast(
+        &mut self,
+        form: &mut FastForm<'_>,
+        module: &Module<'_>,
+        workspace: &mut Workspace,
+        cursor: &mut RunCursor,
+        instruction_budget: u32,
+        end: RunEnd,
+    ) -> Result<RunReport, FastRunError> {
+        let paused = self.fast_paused.filter(|paused| {
+            paused.serial == cursor.fast
+                && paused.serial == form.holds
+                && Some(paused.key) == form.image.key()
+                && paused.key.capabilities == self.hal.capabilities()
+                && (paused.pause_word.is_none() || self.stack_len == 0)
+        });
+        self.fast_paused = None;
+        let Some(paused) = paused else {
+            *cursor = RunCursor::new();
+            // A release that fails leaves cleanup pending, which refuses
+            // every later run.
+            let _ = self.release_all();
+            return Err(FastRunError::CursorInvalidated);
+        };
+        if paused.pause_word.is_none() {
+            // Nothing has run: this is still the start of the run.
+            *cursor = RunCursor::new();
+            return self.run_module_fast_slice(
+                form,
+                module,
+                workspace,
+                cursor,
+                instruction_budget,
+                end,
+            );
+        }
+        // A paused run is a background run, so a shorter slice than asked
+        // for only pauses sooner.
+        let limit = instruction_budget.min(u32::MAX - form.headroom());
+        let flagged = module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0;
+        let end = RunEnd {
+            keep: end.keep || flagged,
+            ..end
+        };
+        self.slice_fast(
+            form,
+            module,
+            workspace,
+            cursor,
+            paused.key,
+            limit,
+            end,
+            paused.pc,
+            paused.pause_word,
+        )
+        .map_err(FastRunError::Run)
+    }
+
+    /// Record a pause, under a serial no earlier cursor holds.
+    fn pause_fast(
+        &mut self,
+        form: &mut FastForm<'_>,
+        cursor: &mut RunCursor,
+        pc: u32,
+        key: ImageKey,
+        pause_word: Option<u16>,
+    ) {
+        self.fast_serial = super::next_counter(self.fast_serial);
+        self.fast_paused = Some(Paused {
+            serial: self.fast_serial,
+            pc,
+            key,
+            pause_word,
+        });
+        form.holds = self.fast_serial;
+        cursor.fast = self.fast_serial;
+    }
+
+    /// One slice and what follows it.
+    #[allow(clippy::too_many_arguments)]
+    fn slice_fast(
+        &mut self,
+        form: &mut FastForm<'_>,
+        module: &Module<'_>,
+        workspace: &mut Workspace,
+        cursor: &mut RunCursor,
+        key: ImageKey,
+        limit: u32,
+        end: RunEnd,
+        pc: u32,
+        pause_word: Option<u16>,
+    ) -> Result<RunReport, RuntimeError> {
+        cursor.fast = 0;
+        let (stop, next_pc, counted) =
+            self.execute_fast(form, module, key.port, limit, pc, pause_word);
+        cursor.instructions_executed = cursor.instructions_executed.saturating_add(counted);
+        let ran = Ran {
+            stop,
+            next_pc,
+            key,
+            end,
+        };
+        let outcome = self.finish_fast(form, cursor, module, workspace, ran);
+        // A run that is over leaves no cursor to resume.
+        if cursor.fast == 0 && !matches!(outcome, Ok(r) if r.status == RunStatus::Halted) {
+            *cursor = RunCursor::new();
+        }
+        if matches!(outcome, Ok(r) if r.status == RunStatus::Halted) {
+            // As in the stack interpreter, a cursor that has halted has
+            // nothing left to run.
+            cursor.ip = module.code.len();
+        }
+        outcome
+    }
+
+    /// The loop. Returns how it stopped, where to go on, and the instructions
+    /// this slice counted.
+    fn execute_fast(
+        &mut self,
+        form: &mut FastForm<'_>,
+        module: &Module<'_>,
+        port: Port,
+        limit: u32,
+        entry_pc: u32,
+        pause_word: Option<u16>,
+    ) -> (Stop, u32, u32) {
+        let headroom = form.headroom();
+        let words: &[u32] = form.image.words;
+        let wrap = words.len() - 1;
+        let mut machine = Machine {
+            frame: &mut form.frame,
+            mask: port.frame_slots() - 1,
+        };
+        let start = limit + headroom;
+        let mut counter = start;
+        let mut pc = entry_pc as usize;
+        #[cfg(feature = "fast-test-hooks")]
+        let mut steps = 0u64;
+
+        // Check point: slice entry. Only a limit of 0 stops here.
+        if counter <= headroom {
+            let word = usize::from(pause_word.unwrap_or(0));
+            return (Stop::Budget { word }, entry_pc, 0);
+        }
+
+        let fault = |word, kind| Stop::Fault { word, kind };
+        let stop = loop {
+            #[cfg(feature = "fast-test-hooks")]
+            {
+                if form.step_bound.is_some_and(|bound| steps >= bound) {
+                    break Stop::DidNotEnd;
+                }
+                steps += 1;
+            }
+            let at = pc & wrap;
+            let word = words[at];
+            pc = at + 1;
+            let [code, a, b, c] = word.to_le_bytes();
+            let code = (u32::from(code) & op::OP_MASK) as u8;
+            macro_rules! literal {
+                () => {{
+                    let value = words[pc & wrap];
+                    pc = (pc & wrap) + 1;
+                    value
+                }};
+            }
+            // Count `$n` instructions.
+            macro_rules! count {
+                ($n:expr) => {
+                    counter = counter.wrapping_sub(u32::from($n))
+                };
+            }
+            // Take a jump of `$offset` words; a backward one is a check point.
+            macro_rules! jump {
+                ($n:expr, $offset:expr) => {{
+                    let offset = $offset as i8;
+                    if offset < 0 && $n == 0 {
+                        break fault(at, RuntimeErrorKind::BoardFault);
+                    }
+                    pc = pc.wrapping_add_signed(isize::from(offset)) & wrap;
+                    if offset < 0 && counter <= headroom {
+                        break Stop::Budget { word: at };
+                    }
+                }};
+            }
+            // The check point after a waiting call.
+            macro_rules! waited {
+                () => {{
+                    if counter <= headroom {
+                        break Stop::Budget { word: at };
+                    }
+                }};
+            }
+            macro_rules! call {
+                ($result:expr) => {
+                    match $result {
+                        Ok(value) => value,
+                        Err(kind) => break fault(at, kind),
+                    }
+                };
+            }
+            match code {
+                op::TRAP => break fault(at, RuntimeErrorKind::BoardFault),
+                op::COUNT => count!(a),
+                op::MOV => machine.set(a, machine.get(b)),
+                op::LOADK => machine.set(a, u32::from(u16::from_le_bytes([b, c]))),
+                op::LOADK32 => {
+                    let value = literal!();
+                    machine.set(a, value);
+                }
+                _ if (op::BINARY_REG..op::NEZ).contains(&code) => {
+                    let form = (code - op::BINARY_REG) / 10;
+                    let binary = op::Binary::ALL[usize::from((code - op::BINARY_REG) % 10)];
+                    let right = match form {
+                        0 => machine.get(c),
+                        1 => u32::from(c),
+                        _ => literal!(),
+                    };
+                    machine.set(a, binary.apply(machine.get(b), right));
+                }
+                op::NEZ => machine.set(a, u32::from(machine.get(b) != 0)),
+                op::JMP => {
+                    count!(b);
+                    jump!(b, c);
+                }
+                op::JZ | op::JNZ => {
+                    count!(b);
+                    if (machine.get(a) != 0) == (code == op::JNZ) {
+                        jump!(b, c);
+                    }
+                }
+                op::GPIO_OPEN => {
+                    count!(c);
+                    let mode = machine.get(literal!() as u8);
+                    let pin = machine.get(b) as u16;
+                    let handle = call!(open_gpio(self, pin, mode));
+                    machine.set(a, encode_handle(handle));
+                }
+                op::GPIO_WRITE => {
+                    count!(c);
+                    let handle = decode_handle(machine.get(a));
+                    let level = if machine.get(b) != 0 {
+                        Level::High
+                    } else {
+                        Level::Low
+                    };
+                    let token = call!(token(self, handle, HandleKind::Gpio));
+                    call!(self.hal.gpio_write(token, level).map_err(hal_error_kind));
+                }
+                op::GPIO_READ => {
+                    count!(c);
+                    let handle = decode_handle(machine.get(b));
+                    let token = call!(token(self, handle, HandleKind::Gpio));
+                    let level = call!(self.hal.gpio_read(token).map_err(hal_error_kind));
+                    machine.set(a, u32::from(level == Level::High));
+                }
+                op::GPIO_CLOSE => {
+                    count!(c);
+                    let stack = literal!();
+                    let handle = decode_handle(machine.get(a));
+                    let token = call!(token(self, handle, HandleKind::Gpio));
+                    call!(self.hal.gpio_close(token).map_err(hal_error_kind));
+                    call!(self
+                        .close_handle(handle, PLACEHOLDER_IP)
+                        .map_err(|e| e.kind));
+                    machine.tombstone(handle, u32::from(b), stack);
+                }
+                op::SLEEP | op::SLEEP_LAST => {
+                    count!(b);
+                    let duration = machine.get(a) as u16;
+                    call!(self.hal.sleep_ms(duration).map_err(hal_error_kind));
+                    if code == op::SLEEP {
+                        waited!();
+                    }
+                }
+                op::NOW => {
+                    count!(b);
+                    let now = self.hal.now_ms();
+                    machine.set(a, now);
+                }
+                op::BRIDGE => {
+                    count!(c);
+                    let header = literal!();
+                    let id = header as u16;
+                    let arguments = (header >> 16) as usize;
+                    // The capability test is made again, at run time.
+                    let row = call_signature(id)
+                        .filter(|_| self.hal.capabilities().supports(id))
+                        .filter(|row| row.operands.len() == arguments && arguments <= 8);
+                    let Some(row) = row else {
+                        break fault(at, RuntimeErrorKind::BoardFault);
+                    };
+                    let mut words_of = [0u32; 8];
+                    for slot in words_of.iter_mut().take(arguments) {
+                        *slot = literal!();
+                    }
+                    let masks = if b & op::BRIDGE_CLOSES != 0 {
+                        Some((literal!(), literal!()))
+                    } else {
+                        None
+                    };
+                    let closed = row
+                        .operands
+                        .iter()
+                        .position(|&set| set == TypeSet::HANDLE)
+                        .map(|i| decode_handle(machine.get((words_of[i] >> 8) as u8)));
+                    call!(push_arguments(
+                        self,
+                        &machine,
+                        module.const_pool,
+                        &words_of[..arguments]
+                    ));
+                    call!(self.call(id, PLACEHOLDER_IP).map_err(|e| e.kind));
+                    if b & op::BRIDGE_HAS_RESULT != 0 {
+                        let result = call!(self.pop(PLACEHOLDER_IP).map_err(|e| e.kind));
+                        let Some(value) = slot_of(result) else {
+                            break fault(at, RuntimeErrorKind::BoardFault);
+                        };
+                        machine.set(a, value);
+                    }
+                    if let (Some((locals, stack)), Some(handle)) = (masks, closed) {
+                        machine.tombstone(handle, locals, stack);
+                    }
+                    if b & op::BRIDGE_CHECK_POINT != 0 {
+                        waited!();
+                    }
+                }
+                op::HALT => {
+                    count!(a);
+                    break Stop::Halted {
+                        word: at,
+                        depth: b,
+                        value: Value::Unit,
+                    };
+                }
+                op::RETURN => {
+                    count!(b);
+                    let tag = literal!();
+                    let Some(value) = value_of(tag, machine.get(a)) else {
+                        break fault(at, RuntimeErrorKind::BoardFault);
+                    };
+                    break Stop::Halted {
+                        word: at,
+                        depth: c,
+                        value,
+                    };
+                }
+                _ => break fault(at, RuntimeErrorKind::BoardFault),
+            }
+        };
+        (stop, (pc & wrap) as u32, start.wrapping_sub(counter))
+    }
+
+    /// Apply the release table, rebuilding from the replay only what the
+    /// image does not store.
+    fn finish_fast(
+        &mut self,
+        form: &mut FastForm<'_>,
+        cursor: &mut RunCursor,
+        module: &Module<'_>,
+        workspace: &mut Workspace,
+        ran: Ran,
+    ) -> Result<RunReport, RuntimeError> {
+        let Ran {
+            stop,
+            next_pc,
+            key,
+            end,
+        } = ran;
+        let size = form.image.words.len();
+        let replayed =
+            |workspace: &mut Workspace, word| replay(module, key.port, size, word, workspace);
+        // A replay that fails ends the run with a board fault. It is never
+        // reported at offset 0, and no partial stack is written.
+        let lost = RuntimeError {
+            ip: module.code.len(),
+            kind: RuntimeErrorKind::BoardFault,
+        };
+        match stop {
+            #[cfg(feature = "fast-test-hooks")]
+            Stop::DidNotEnd => {
+                form.did_not_end = true;
+                Err(lost)
+            }
+            Stop::Fault { word, kind } => {
+                let error = match replayed(workspace, word) {
+                    Some(hit) => RuntimeError { ip: hit.ip, kind },
+                    None => lost,
+                };
+                Err(release_after(self, error.ip).err().unwrap_or(error))
+            }
+            Stop::Budget { word } => {
+                if !end.background {
+                    if let Err(error) = self.release_all() {
+                        let ip = replayed(workspace, word).map_or(lost.ip, |hit| hit.resume_ip);
+                        return Err(cleanup_failed(ip, error));
+                    }
+                    return Ok(self.report(
+                        RunStatus::BudgetExceeded,
+                        cursor.instructions_executed,
+                        Value::Unit,
+                    ));
+                }
+                // Nothing is replayed or rebuilt at a pause: the check-point
+                // word says the depth.
+                let depth = op::pause_depth(form.image.words[word & (size - 1)]);
+                self.pause_fast(form, cursor, next_pc, key, Some(word as u16));
+                let mut report = self.report(
+                    RunStatus::BudgetExceeded,
+                    cursor.instructions_executed,
+                    Value::Unit,
+                );
+                // No tagged stack is built at a pause; only its depth is
+                // reported.
+                report.stack_depth = depth;
+                Ok(report)
+            }
+            Stop::Halted { word, depth, value } => {
+                if !end.keep {
+                    if let Err(error) = self.release_all() {
+                        let ip = replayed(workspace, word).map_or(lost.ip, |hit| hit.resume_ip);
+                        return Err(cleanup_failed(ip, error));
+                    }
+                } else {
+                    // The word's own depth must be the replay's: a halt whose
+                    // depth field is not what the source says keeps nothing.
+                    let hit = replayed(workspace, word).filter(|hit| hit.depth == depth);
+                    let kept = hit.and_then(|hit| self.rebuild(form, &hit, workspace));
+                    if kept.is_none() {
+                        return Err(release_after(self, lost.ip).err().unwrap_or(lost));
+                    }
+                }
+                cursor.return_value = value;
+                Ok(self.report(RunStatus::Halted, cursor.instructions_executed, value))
+            }
+        }
+    }
+
+    /// Write the tagged stack a kept halt leaves. All of it or none.
+    fn rebuild(&mut self, form: &FastForm<'_>, hit: &Hit, workspace: &Workspace) -> Option<()> {
+        let depth = usize::from(hit.depth);
+        let entries = workspace.picture();
+        if depth > S.min(entries.len()) {
+            return None;
+        }
+        let mut values = [Value::Unit; 32];
+        for (i, value) in values.iter_mut().enumerate().take(depth) {
+            let slot = match entries[i] {
+                Entry::Home => form.frame[(usize::from(Port::STACK_BASE) + i) % FRAME_SLOTS],
+                Entry::Local(n) => form.frame[usize::from(n) % MAX_LOCALS],
+                Entry::Small(k) => u32::from(k),
+                Entry::Literal { value, .. } => value,
+                Entry::Bytes { .. } => return None,
+            };
+            *value = value_of(workspace.position_type(i), slot)?;
+        }
+        for &value in &values[..depth] {
+            self.push(value, PLACEHOLDER_IP).ok()?;
+        }
+        Some(())
+    }
+}
+
+/// `CleanupFailed` replaces a fault's own kind (BVM22).
+fn cleanup_failed(ip: usize, _release: RuntimeError) -> RuntimeError {
+    RuntimeError {
+        ip,
+        kind: RuntimeErrorKind::CleanupFailed,
+    }
+}
+
+fn release_after<H: BoardHal, const S: usize, const N: usize>(
+    runtime: &mut Runtime<H, S, N>,
+    ip: usize,
+) -> Result<(), RuntimeError> {
+    runtime
+        .release_all()
+        .map_err(|error| cleanup_failed(ip, error))
+}
+
+fn token<H: BoardHal, const S: usize, const N: usize>(
+    runtime: &Runtime<H, S, N>,
+    handle: Handle,
+    kind: HandleKind,
+) -> Result<u32, RuntimeErrorKind> {
+    runtime
+        .handle_token(handle, kind, PLACEHOLDER_IP)
+        .map_err(|e| e.kind)
+}
+
+/// `gpio.open`, in the interpreter's order: the mode, then the pin's
+/// availability, then the HAL.
+fn open_gpio<H: BoardHal, const S: usize, const N: usize>(
+    runtime: &mut Runtime<H, S, N>,
+    pin: u16,
+    mode: u32,
+) -> Result<Handle, RuntimeErrorKind> {
+    if !gpio_mode_is_valid(mode) {
+        return Err(RuntimeErrorKind::TypeMismatch);
+    }
+    // The interpreter's own reading of the four mode numbers.
+    runtime
+        .push_slot(Slot::U8(mode), PLACEHOLDER_IP)
+        .map_err(|e| e.kind)?;
+    let mode = runtime.pop_gpio_mode(PLACEHOLDER_IP).map_err(|e| e.kind)?;
+    let kind = handle_kind(Kind::Gpio);
+    let slot = runtime
+        .free_slot_for(kind, pin, PLACEHOLDER_IP)
+        .map_err(|e| e.kind)?;
+    let token = runtime.hal.gpio_open(pin, mode).map_err(hal_error_kind)?;
+    Ok(runtime.alloc_handle(slot, kind, token, pin))
+}
+
+/// Write a bridged call's arguments onto the tagged stack, the last popped
+/// first, tagged from the types the type pass proved.
+fn push_arguments<H: BoardHal, const S: usize, const N: usize>(
+    runtime: &mut Runtime<H, S, N>,
+    machine: &Machine<'_>,
+    pool: &[u8],
+    arguments: &[u32],
+) -> Result<(), RuntimeErrorKind> {
+    for &argument in arguments.iter().rev() {
+        let value = if argument as u8 == op::TAG_BYTES {
+            let offset = usize::from((argument >> 8) as u16);
+            let len = (argument >> 24) as usize;
+            pool.get(offset..offset + len)
+                .and_then(|bytes| ByteBuffer::from_slice(bytes).ok())
+                .map(Value::Bytes)
+        } else {
+            value_of(argument & 0xFF, machine.get((argument >> 8) as u8))
+        };
+        let value = value.ok_or(RuntimeErrorKind::BoardFault)?;
+        runtime.push(value, PLACEHOLDER_IP).map_err(|e| e.kind)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "fast-test-hooks")]
+impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
+    /// The operand stack's value at `index` from the bottom, for comparing
+    /// what two interpreters left.
+    pub fn kept_value(&self, index: usize) -> Option<Value> {
+        let slot = *self.stack[..self.stack_len].get(index)?;
+        let bytes = self.stack_bytes.get(index)?;
+        Some(slot.join(bytes))
+    }
+}

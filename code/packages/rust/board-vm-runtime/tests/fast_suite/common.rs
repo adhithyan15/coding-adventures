@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 
 use board_vm_asm::Assembler;
 use board_vm_ir::{CapabilitySet, Module, Op, *};
-use board_vm_runtime::fast::model::{FastBoard, Refusal, Slice};
 use board_vm_runtime::fast::{op, ImageInfo, ImageKey, NoImage, Port, Request, Workspace};
+use board_vm_runtime::fast::{FastForm, FastRunError, ImageInfo as Info, ImageKey as Key};
 use board_vm_runtime::{
     BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd,
     RunReport, Runtime, RuntimeError, Value,
@@ -463,6 +463,106 @@ pub fn run_stack(module: &Module<'_>, plan: Plan) -> Observed {
     observe(vm, reports)
 }
 
+/// Why a run was not the fast form's, or did not finish as a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    NoImage,
+    StaleImage,
+    NotKeepable,
+    SliceLimitTooLarge,
+    EntryStack,
+    CursorInvalidated,
+    /// The slice reached the test's step bound.
+    DidNotEnd,
+}
+
+impl From<board_vm_runtime::fast::Refusal> for Refusal {
+    fn from(refusal: board_vm_runtime::fast::Refusal) -> Self {
+        use board_vm_runtime::fast::Refusal as R;
+        match refusal {
+            R::NoImage => Self::NoImage,
+            R::StaleImage => Self::StaleImage,
+            R::NotKeepable => Self::NotKeepable,
+            R::SliceLimitTooLarge => Self::SliceLimitTooLarge,
+            R::EntryStack => Self::EntryStack,
+        }
+    }
+}
+
+pub type Outcome = Result<Result<board_vm_runtime::RunReport, RuntimeError>, Refusal>;
+
+/// What a board holds for the fast form: its memory and its run record's
+/// cursor.
+pub struct FastBoard<'a> {
+    pub form: FastForm<'a>,
+    pub cursor: RunCursor,
+}
+
+impl<'a> FastBoard<'a> {
+    pub fn new(words: &'a mut [u32]) -> Self {
+        Self {
+            form: FastForm::new(words),
+            cursor: RunCursor::new(),
+        }
+    }
+
+    pub fn translate(
+        &mut self,
+        request: Request<'_>,
+        workspace: &mut Workspace,
+    ) -> Result<Info, NoImage> {
+        self.form.translate(request, workspace)
+    }
+
+    pub fn load_unchecked(&mut self, words: &[u32], key: Key, info: Info) {
+        self.form.load_unchecked(words, key, info);
+    }
+
+    /// Start a new run, which must be the fast form's.
+    pub fn run(
+        &mut self,
+        vm: &mut Vm,
+        module: &Module<'_>,
+        workspace: &mut Workspace,
+        limit: u32,
+        end: RunEnd,
+    ) -> Outcome {
+        if let Some(refusal) = vm.fast_refusal(&self.form, module, limit, end) {
+            return Err(refusal.into());
+        }
+        self.cursor = RunCursor::new();
+        self.resume(vm, module, workspace, limit, end)
+    }
+
+    /// Go on with the run the cursor names.
+    pub fn resume(
+        &mut self,
+        vm: &mut Vm,
+        module: &Module<'_>,
+        workspace: &mut Workspace,
+        limit: u32,
+        end: RunEnd,
+    ) -> Outcome {
+        self.form.did_not_end = false;
+        let outcome = vm.run_module_fast_slice(
+            &mut self.form,
+            module,
+            workspace,
+            &mut self.cursor,
+            limit,
+            end,
+        );
+        if self.form.did_not_end {
+            return Err(Refusal::DidNotEnd);
+        }
+        match outcome {
+            Ok(report) => Ok(Ok(report)),
+            Err(FastRunError::Run(error)) => Ok(Err(error)),
+            Err(FastRunError::CursorInvalidated) => Err(Refusal::CursorInvalidated),
+        }
+    }
+}
+
 /// The fast form's run, on a board whose cache already holds the image.
 pub fn run_fast(
     board: &mut FastBoard<'_>,
@@ -473,11 +573,10 @@ pub fn run_fast(
     let mut vm = new_vm(module, plan);
     let mut reports = Vec::new();
     for index in 0..plan.max_slices {
-        let slice = Slice::instructions(plan.slice);
         let report = if index == 0 {
-            board.run(&mut vm, module, workspace, slice, plan.end)?
+            board.run(&mut vm, module, workspace, plan.slice, plan.end)?
         } else {
-            board.resume(&mut vm, module, workspace, slice, plan.end)?
+            board.resume(&mut vm, module, workspace, plan.slice, plan.end)?
         };
         let paused = matches!(
             report,
@@ -518,7 +617,7 @@ impl Bench {
     pub fn translate(&mut self, module: &Module<'_>) -> Result<(ImageInfo, Vec<u32>), NoImage> {
         let mut board = FastBoard::new(&mut self.words);
         let info = board.translate(request(module), &mut self.workspace)?;
-        Ok((info, board.image().words().to_vec()))
+        Ok((info, board.form.image().words().to_vec()))
     }
 
     /// Run `module` under `plan` both ways and require equality. `Ok(false)`
@@ -537,7 +636,7 @@ impl Bench {
             fast,
             stack,
             "left: fast, right: stack; plan {plan:?}\nmodule {bytes:02X?}\nimage {}",
-            listing(board.image().words())
+            listing(board.form.image().words())
         );
         Ok(true)
     }
@@ -721,16 +820,10 @@ pub fn run_unchecked(
     let mut cache = vec![0; words.len()];
     let mut board = FastBoard::new(&mut cache);
     board.load_unchecked(words, a_key(), an_info());
-    board.step_bound = Some(20_000);
+    board.form.step_bound = Some(20_000);
     let mut vm: Vm = Runtime::new(Rec::default());
     let mut workspace = Box::new(Workspace::new());
-    let outcome = board.run(
-        &mut vm,
-        module,
-        &mut workspace,
-        Slice::instructions(5_000),
-        end,
-    );
+    let outcome = board.run(&mut vm, module, &mut workspace, 5_000, end);
     let events = std::mem::take(&mut vm.hal_mut().events);
     (outcome, events)
 }

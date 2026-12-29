@@ -797,16 +797,6 @@ impl<'a> FastBoard<'a> {
     }
 }
 
-impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
-    /// The operand stack's value at `index` from the bottom, for comparing
-    /// what two interpreters left.
-    pub fn kept_value(&self, index: usize) -> Option<Value> {
-        let slot = *self.stack[..self.stack_len].get(index)?;
-        let bytes = self.stack_bytes.get(index)?;
-        Some(slot.join(bytes))
-    }
-}
-
 /// `CleanupFailed` replaces a fault's own kind (BVM22).
 fn cleanup_failed(ip: usize, _release: RuntimeError) -> RuntimeError {
     RuntimeError {

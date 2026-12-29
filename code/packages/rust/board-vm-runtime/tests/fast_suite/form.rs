@@ -9,10 +9,10 @@ use super::common::*;
 use board_vm_asm::Assembler;
 use board_vm_ir::{Op, *};
 use board_vm_runtime::fast::check::{check, CheckWorkspace};
-use board_vm_runtime::fast::model::{FastBoard, FastCursor, Refusal, Slice};
 use board_vm_runtime::fast::{
     form_of, next_counter, op, ImageInfo, ImageKey, ImageSlot, NoImage, Port, Workspace,
 };
+use board_vm_runtime::{RunCursor, SliceLimits};
 use board_vm_runtime::{RunEnd, RunStatus, Runtime, RuntimeError, RuntimeErrorKind};
 
 // ---------------------------------------------------------------------------
@@ -941,7 +941,7 @@ fn a_stack_of_unknown_types_cannot_be_kept() {
         &mut vm(),
         &module,
         &mut Workspace::new(),
-        Slice::instructions(10),
+        10,
         RunEnd {
             background: false,
             keep: true,
@@ -956,13 +956,7 @@ fn runs_that_are_not_the_fast_forms_are_refused() {
     let module = parse(&bytes);
     let mut workspace = Workspace::new();
     let mut run = |board: &mut FastBoard<'_>, vm: &mut Vm, module: &Module<'_>, limit| {
-        board.run(
-            vm,
-            module,
-            &mut workspace,
-            Slice::instructions(limit),
-            RunEnd::FOREGROUND,
-        )
+        board.run(vm, module, &mut workspace, limit, RunEnd::FOREGROUND)
     };
     let mut words = vec![0; WORDS];
     let mut empty = FastBoard::new(&mut words);
@@ -1019,79 +1013,11 @@ fn runs_that_are_not_the_fast_forms_are_refused() {
     );
 }
 
-/// The wall-time limit is tested only after a waiting call. Whatever the
-/// clock does, the run does the same things.
-#[test]
-fn slicing_by_clock_does_not_change_what_happens() {
-    let bytes = module_of(0, |asm| {
-        open(asm, 2);
-        asm.op(Op::LocalSet(6));
-        repeat(asm, 5, 9, |asm| {
-            ops(asm, &[Op::LocalGet(6), Op::PushTrue, call(CAP_GPIO_WRITE)]);
-            ops(asm, &[Op::PushU8(5), call(CAP_TIME_SLEEP_MS)]);
-            ops(asm, &[Op::PushU8(1), call(CAP_ADC_READ)]);
-            observe_int(asm);
-        });
-    });
-    let module = parse(&bytes);
-    let reference = run_stack(&module, Plan::budget(100_000));
-    let total = reference.reports[0].unwrap();
-    for step in [1u32, 7, 1000] {
-        for wall in [0u32, 1, 3, 20, u32::MAX] {
-            for limit in [3u32, 17, 100_000] {
-                let mut words = vec![0; WORDS];
-                let mut board = board_with(&mut words, &bytes);
-                let mut vm = vm();
-                let mut workspace = Workspace::new();
-                // A clock that starts just before it wraps.
-                let mut now = u32::MAX - 10;
-                let mut clock = || {
-                    now = now.wrapping_add(step);
-                    now
-                };
-                let mut slices = 0;
-                let report = loop {
-                    let slice = Slice {
-                        limit,
-                        wall: Some((&mut clock, wall)),
-                    };
-                    let outcome = if slices == 0 {
-                        board.run(&mut vm, &module, &mut workspace, slice, RunEnd::BACKGROUND)
-                    } else {
-                        board.resume(&mut vm, &module, &mut workspace, slice, RunEnd::BACKGROUND)
-                    };
-                    let report = outcome.unwrap().unwrap();
-                    slices += 1;
-                    assert!(slices < 1000, "the run stopped advancing");
-                    if report.status == RunStatus::Halted {
-                        break report;
-                    }
-                };
-                assert_eq!(report.instructions_executed, total.instructions_executed);
-                assert_eq!(vm.hal().events, reference.events, "{step} {wall} {limit}");
-                if wall == 0 {
-                    assert!(slices > 9, "the clock never ended a slice");
-                }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Staleness (verification 4)
-// ---------------------------------------------------------------------------
-
 fn paused_board<'a>(words: &'a mut [u32], bytes: &[u8], vm: &mut Vm) -> FastBoard<'a> {
     let module = parse(bytes);
     let mut board = board_with(words, bytes);
     let report = board
-        .run(
-            vm,
-            &module,
-            &mut Workspace::new(),
-            Slice::instructions(8),
-            RunEnd::BACKGROUND,
-        )
+        .run(vm, &module, &mut Workspace::new(), 8, RunEnd::BACKGROUND)
         .unwrap()
         .unwrap();
     assert_eq!(report.status, RunStatus::BudgetExceeded);
@@ -1105,12 +1031,13 @@ fn resume(board: &mut FastBoard<'_>, vm: &mut Vm, bytes: &[u8]) -> Result<(), Re
             vm,
             &parse(bytes),
             &mut Workspace::new(),
-            Slice::instructions(8),
+            8,
             RunEnd::BACKGROUND,
         )
         .map(|_| ())
 }
 
+/// What a host or board can do between two slices.
 #[test]
 fn anything_that_changes_the_cache_or_the_board_ends_the_paused_run() {
     let bytes = module_of(0, |asm| {
@@ -1119,67 +1046,80 @@ fn anything_that_changes_the_cache_or_the_board_ends_the_paused_run() {
         repeat(asm, 5, 200, |_| {});
     });
     let module = parse(&bytes);
-    type Change = fn(&mut FastBoard<'_>, &Module<'_>);
-    let changes: [(&str, Change); 7] = [
-        ("retranslation", |board, module| {
+    type Change = fn(&mut FastBoard<'_>, &mut Vm, &Module<'_>);
+    let changes: [(&str, Change); 10] = [
+        ("retranslation", |board, _, module| {
             board
                 .translate(request(module), &mut Workspace::new())
                 .unwrap();
         }),
-        ("a failed translation", |board, module| {
+        ("a failed translation", |board, _, module| {
             let mut other = request(module);
             other.capabilities = CapabilitySet::empty();
             assert!(board.translate(other, &mut Workspace::new()).is_err());
         }),
-        ("commit to the slot", |board, _| board.committed(0)),
-        ("other capabilities", |board, _| {
-            board.capabilities_are(CapabilitySet::blink_mvp());
+        ("commit to the slot", |board, _, _| board.form.committed(0)),
+        ("other capabilities", |board, _, _| {
+            board.form.capabilities_are(CapabilitySet::blink_mvp());
         }),
-        ("RESET_VM", |board, _| board.invalidate()),
-        ("another run starting", |board, module| {
-            let mut other: Vm = Runtime::new(Rec::default());
-            let _ = board.run(
-                &mut other,
-                module,
-                &mut Workspace::new(),
-                Slice::instructions(8),
-                RunEnd::FOREGROUND,
-            );
+        ("a release", |_, vm, _| vm.release_all().unwrap()),
+        ("an abandon", |_, vm, _| {
+            let _ = vm.fault_stop_and_abandon();
         }),
-        ("a commit to another slot, then this one", |board, _| {
-            board.committed(1);
-            board.committed(0);
+        ("a run in the stack interpreter", |_, vm, _| {
+            let code = [0x12, 1];
+            let _ = vm.run_code_slice(&code, &mut RunCursor::new(), 10, RunEnd::FOREGROUND);
+        }),
+        ("a timed run", |_, vm, module| {
+            let limits = SliceLimits {
+                instructions: 8,
+                wall_ms: u32::MAX,
+                poll_interval_ms: 10,
+                stuck_clock_instructions: u32::MAX,
+            };
+            let _ = vm.run_module_timed_slice(module, &mut RunCursor::new(), &limits, false);
+        }),
+        ("another fast run", |board, vm, module| {
+            let paused = board.cursor;
+            let _ = board.run(vm, module, &mut Workspace::new(), 8, RunEnd::BACKGROUND);
+            board.cursor = paused;
+        }),
+        ("a commit to another slot, then this one", |board, _, _| {
+            board.form.committed(1);
+            board.form.committed(0);
         }),
     ];
     for (name, change) in changes {
         let mut words = vec![0; WORDS];
         let mut vm = vm();
         let mut board = paused_board(&mut words, &bytes, &mut vm);
-        change(&mut board, &module);
+        change(&mut board, &mut vm, &module);
         assert_eq!(
             resume(&mut board, &mut vm, &bytes),
             Err(Refusal::CursorInvalidated),
             "{name}"
         );
-        assert!(
+        assert_eq!(board.cursor, RunCursor::new(), "{name}");
+        // An abandon forgets the pin without closing it: the HAL's fault
+        // stop has undriven it.
+        assert_eq!(
             vm.hal().events.iter().any(|e| e.0 == "close"),
-            "{name}: the pin was not released"
+            name != "an abandon",
+            "{name}"
         );
     }
     // A commit to another slot leaves the image and the run alone.
     let mut words = vec![0; WORDS];
     let mut vm = vm();
     let mut board = paused_board(&mut words, &bytes, &mut vm);
-    board.image();
-    let cursor = board.paused().unwrap();
-    board.committed(3);
-    board.restore_cursor(cursor);
+    board.form.committed(3);
     assert_eq!(resume(&mut board, &mut vm, &bytes), Ok(()));
 }
 
-/// The key compares every field.
+/// The key compares every field: the image the board holds must be the one
+/// the run was paused in.
 #[test]
-fn a_cursor_with_any_other_key_is_refused() {
+fn a_paused_run_resumes_on_no_other_key() {
     let bytes = module_of(0, |asm| {
         open(asm, 2);
         asm.op(Op::LocalSet(6));
@@ -1197,14 +1137,113 @@ fn a_cursor_with_any_other_key_is_refused() {
         let mut words = vec![0; WORDS];
         let mut vm = vm();
         let mut board = paused_board(&mut words, &bytes, &mut vm);
-        let mut cursor: FastCursor = board.paused().unwrap();
-        forge(&mut cursor.key);
-        board.restore_cursor(cursor);
+        let mut key = board.form.image().key().unwrap();
+        let info = board.form.image().info().unwrap();
+        let image = board.form.image().words().to_vec();
+        forge(&mut key);
+        board.load_unchecked(&image, key, info);
         assert_eq!(
             resume(&mut board, &mut vm, &bytes),
             Err(Refusal::CursorInvalidated)
         );
-        assert_eq!(board.paused(), None);
+    }
+}
+
+/// A cursor names one pause: a copy of an earlier one resumes nothing, and a
+/// frame that holds another run's values is not read.
+#[test]
+fn an_old_cursor_or_another_boards_frame_is_refused() {
+    let bytes = module_of(0, |asm| {
+        open(asm, 2);
+        asm.op(Op::LocalSet(6));
+        repeat(asm, 5, 200, |_| {});
+    });
+    let mut words = vec![0; WORDS];
+    let mut machine = vm();
+    let mut board = paused_board(&mut words, &bytes, &mut machine);
+    let old = board.cursor;
+    assert_eq!(resume(&mut board, &mut machine, &bytes), Ok(()));
+    board.cursor = old;
+    assert_eq!(
+        resume(&mut board, &mut machine, &bytes),
+        Err(Refusal::CursorInvalidated)
+    );
+
+    // Two boards' memories with equal keys, and one runtime.
+    let (mut first_words, mut second_words) = (vec![0; WORDS], vec![0; WORDS]);
+    let mut machine = vm();
+    let first = paused_board(&mut first_words, &bytes, &mut machine);
+    let mut second = board_with(&mut second_words, &bytes);
+    second.cursor = first.cursor;
+    assert_eq!(
+        resume(&mut second, &mut machine, &bytes),
+        Err(Refusal::CursorInvalidated)
+    );
+}
+
+/// The stack interpreter cannot run a fast cursor: it refuses, and releases.
+#[test]
+fn a_fast_cursor_is_refused_by_the_stack_interpreter() {
+    let bytes = module_of(0, |asm| {
+        open(asm, 2);
+        asm.op(Op::LocalSet(6));
+        repeat(asm, 5, 200, |_| {});
+    });
+    let module = parse(&bytes);
+    let mut words = vec![0; WORDS];
+    let mut vm = vm();
+    let mut board = paused_board(&mut words, &bytes, &mut vm);
+    let error = vm
+        .run_module_slice(&module, &mut board.cursor, 8, RunEnd::BACKGROUND)
+        .unwrap_err();
+    assert_eq!(
+        (error.kind, error.ip),
+        (RuntimeErrorKind::BoardFault, module.code.len())
+    );
+    assert_eq!(board.cursor, RunCursor::new());
+    assert!(vm.hal().events.iter().any(|e| e.0 == "close"));
+}
+
+/// A later slice may ask for more than the counter has headroom for: a paused
+/// run is a background run, so the slice is cut short, not refused.
+#[test]
+fn a_resume_with_a_huge_limit_runs_on() {
+    let bytes = module_of(0, |asm| repeat(asm, 5, 200, |_| {}));
+    let mut words = vec![0; WORDS];
+    let mut vm = vm();
+    let mut board = board_with(&mut words, &bytes);
+    let module = parse(&bytes);
+    let mut workspace = Workspace::new();
+    let paused = board
+        .run(&mut vm, &module, &mut workspace, 8, RunEnd::BACKGROUND)
+        .unwrap()
+        .unwrap();
+    assert_eq!(paused.status, RunStatus::BudgetExceeded);
+    let report = board
+        .resume(
+            &mut vm,
+            &module,
+            &mut workspace,
+            u32::MAX,
+            RunEnd::BACKGROUND,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.status, RunStatus::Halted);
+}
+
+/// A flagged run paused before its first instruction has not taken its entry
+/// handle yet, and takes it when it goes on.
+#[test]
+fn a_run_paused_before_it_started_starts_when_resumed() {
+    let flagged = module_of(FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, |asm| {
+        repeat(asm, 5, 2, |_| {});
+    });
+    for limit in [0, 1] {
+        let bytes = module_of(0, |asm| repeat(asm, 5, 2, |_| {}));
+        let mut bench = Bench::new();
+        assert_eq!(bench.compare(&bytes, Plan::sliced(limit, 40)), Ok(true));
+        assert_eq!(bench.compare(&flagged, Plan::sliced(limit, 40)), Ok(true));
     }
 }
 
@@ -1302,10 +1341,10 @@ fn a_call_with_no_result_at_a_full_stack_translates() {
     assert_eq!(kept.stack.len(), MAX_STACK);
 }
 
-/// Every write of the cache is a new epoch, so a cursor saved on the last
-/// image does not fit the next one, even of the same program.
+/// Every write of the cache is a new epoch, so a run paused in the last image
+/// does not go on in the next one, even of the same program.
 #[test]
-fn retranslating_the_same_program_refuses_the_old_cursor() {
+fn retranslating_the_same_program_ends_the_paused_run() {
     let bytes = module_of(0, |asm| {
         open(asm, 2);
         asm.op(Op::LocalSet(6));
@@ -1314,14 +1353,12 @@ fn retranslating_the_same_program_refuses_the_old_cursor() {
     let mut words = vec![0; WORDS];
     let mut vm = vm();
     let mut board = paused_board(&mut words, &bytes, &mut vm);
-    let cursor = board.paused().unwrap();
-    let first = board.image().key().unwrap();
+    let first = board.form.image().key().unwrap();
     board
         .translate(request(&parse(&bytes)), &mut Workspace::new())
         .unwrap();
-    let second = board.image().key().unwrap();
+    let second = board.form.image().key().unwrap();
     assert_eq!(second.epoch, next_counter(first.epoch));
-    board.restore_cursor(cursor);
     assert_eq!(
         resume(&mut board, &mut vm, &bytes),
         Err(Refusal::CursorInvalidated)
@@ -1361,13 +1398,7 @@ fn a_halt_whose_depth_is_not_the_sources_keeps_nothing() {
             board.load_unchecked(&words, a_key(), info);
             let mut vm = vm();
             let outcome = board
-                .run(
-                    &mut vm,
-                    &module,
-                    &mut Workspace::new(),
-                    Slice::instructions(1000),
-                    kept,
-                )
+                .run(&mut vm, &module, &mut Workspace::new(), 1000, kept)
                 .unwrap();
             assert_eq!(outcome.is_ok(), expected, "depth {depth}: {outcome:?}");
             assert_eq!(vm.stack_depth(), if expected { 2 } else { 0 });
@@ -1391,50 +1422,10 @@ fn an_image_for_another_port_is_stale() {
         &mut vm(),
         &module,
         &mut Workspace::new(),
-        Slice::instructions(100),
+        100,
         RunEnd::FOREGROUND,
     );
     assert_eq!(outcome, Err(Refusal::StaleImage));
-}
-
-/// What work item 5 must wire: the model cannot see the runtime being
-/// released. Whoever releases it clears the cursor; if it does not, the
-/// handle test still keeps a released handle from reaching the HAL.
-#[test]
-fn releasing_the_runtime_must_clear_the_fast_cursor() {
-    let bytes = module_of(0, |asm| {
-        open(asm, 2);
-        asm.op(Op::LocalSet(6));
-        repeat(asm, 5, 50, |asm| {
-            ops(asm, &[Op::LocalGet(6), Op::PushTrue, call(CAP_GPIO_WRITE)]);
-        });
-    });
-    for cleared in [true, false] {
-        let mut words = vec![0; WORDS];
-        let mut vm = vm();
-        let mut board = paused_board(&mut words, &bytes, &mut vm);
-        vm.release_all().unwrap();
-        vm.hal_mut().events.clear();
-        if cleared {
-            board.invalidate();
-            assert_eq!(
-                resume(&mut board, &mut vm, &bytes),
-                Err(Refusal::CursorInvalidated)
-            );
-        } else {
-            let outcome = board.resume(
-                &mut vm,
-                &parse(&bytes),
-                &mut Workspace::new(),
-                Slice::instructions(100),
-                RunEnd::BACKGROUND,
-            );
-            let error = outcome.unwrap().unwrap_err();
-            assert_eq!(error.kind, RuntimeErrorKind::HandleNotFound);
-        }
-        assert_eq!(vm.hal().events, []);
-        assert_eq!(vm.hal().bad_tokens, []);
-    }
 }
 
 /// `translate` validates again, so a module the board never accepted gets no
@@ -1469,7 +1460,7 @@ fn the_same_module_gives_the_same_image_or_reason() {
         let mut board = FastBoard::new(&mut stale);
         let again = board
             .translate(request(&module), &mut dirty)
-            .map(|info| (info, board.image().words().to_vec()));
+            .map(|info| (info, board.form.image().words().to_vec()));
         assert_eq!(fresh, again, "{seed}");
     }
 }
@@ -1492,13 +1483,13 @@ fn a_slice_ends_within_its_limit_and_the_headroom() {
         let mut words = vec![0; WORDS];
         let mut board = board_with(&mut words, &endless);
         // One lap past the limit at most: fifteen `COUNT 4` and the jump.
-        board.step_bound = Some(u64::from(limit) + 20);
+        board.form.step_bound = Some(u64::from(limit) + 20);
         let report = board
             .run(
                 &mut vm(),
                 &parse(&endless),
                 &mut Workspace::new(),
-                Slice::instructions(limit),
+                limit,
                 RunEnd::BACKGROUND,
             )
             .expect("it ends")
@@ -1681,7 +1672,7 @@ fn a_run_cannot_read_the_last_runs_frame() {
     let mut words = vec![0; WORDS];
     let mut board = board_with(&mut words, &first);
     let mut workspace = Workspace::new();
-    let limit = Slice::instructions(1000);
+    let limit = 1000;
     board
         .run(
             &mut vm(),
@@ -1696,13 +1687,7 @@ fn a_run_cannot_read_the_last_runs_frame() {
     let read = [op::word(op::RETURN, 0, 1, 0), 4, 0, 0, 0, 0, 0, 0];
     board.load_unchecked(&read, a_key(), an_info());
     let report = board
-        .run(
-            &mut vm(),
-            &module,
-            &mut workspace,
-            Slice::instructions(1000),
-            RunEnd::FOREGROUND,
-        )
+        .run(&mut vm(), &module, &mut workspace, 1000, RunEnd::FOREGROUND)
         .unwrap()
         .unwrap();
     assert_eq!(report.return_value, board_vm_runtime::Value::U32(0));

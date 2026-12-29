@@ -12,7 +12,6 @@ use board_vm_asm::Assembler;
 use board_vm_ir::signature::call_signature;
 use board_vm_ir::{Op, *};
 use board_vm_runtime::fast::check::{check, CheckError, CheckWorkspace};
-use board_vm_runtime::fast::model::{FastBoard, Refusal, Slice};
 use board_vm_runtime::fast::{op, ImageKey, Workspace};
 use board_vm_runtime::{RunEnd, Runtime};
 
@@ -287,7 +286,7 @@ fn unchecked_words_reach_only_the_boards_capabilities_with_live_handles() {
         let mut cache = vec![0; words.len()];
         let mut board = FastBoard::new(&mut cache);
         board.load_unchecked(&words, key, an_info());
-        board.step_bound = Some(1_000);
+        board.form.step_bound = Some(1_000);
         let mut vm: Vm = Runtime::new(Rec {
             board: Some(board_caps),
             ..Rec::default()
@@ -299,13 +298,7 @@ fn unchecked_words_reach_only_the_boards_capabilities_with_live_handles() {
         // Most rounds fault: a stale handle, a refused capability. Only what
         // reaches the HAL matters here.
         let _ = board
-            .run(
-                &mut vm,
-                &module,
-                &mut workspace,
-                Slice::instructions(100),
-                end,
-            )
+            .run(&mut vm, &module, &mut workspace, 100, end)
             .expect("the image is taken as it is");
         let _ = vm.release_all();
         let hal = vm.hal();

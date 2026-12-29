@@ -19,6 +19,7 @@
 //! | `translate` | the translator, and the replay (translation that only counts) |
 //! | `check`     | the independent image check                            |
 //! | `model`     | a host model of the fast loop (feature `fast-model`)   |
+//! | `run`       | the fast loop, in the runtime                          |
 //!
 //! Nothing here takes a host service, allocates, or uses `unsafe`: every
 //! working structure is a field of [`Workspace`], and the image goes into a
@@ -34,11 +35,13 @@ pub mod check;
 #[cfg(feature = "fast-model")]
 pub mod model;
 pub mod op;
+pub mod run;
 pub mod translate;
 pub mod walk;
 
 use board_vm_ir::{decode_next, CapabilitySet, Module, Op};
 
+pub use run::{FastForm, FastRunError, Refusal};
 pub use translate::Workspace;
 
 /// The largest frame any port uses, in slots. A port with `max_stack` 32 has

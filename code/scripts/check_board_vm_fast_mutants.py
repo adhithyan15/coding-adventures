@@ -35,6 +35,7 @@ MODEL = "src/fast/model.rs"
 CHECK = "src/fast/check.rs"
 MOD = "src/fast/mod.rs"
 LIB = "src/lib.rs"
+OP = "src/fast/op.rs"
 
 # (name, what is weakened, [(file, anchor, replacement), ...])
 MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
@@ -171,7 +172,7 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     (
         "count-dropped-at-join",
         "instructions pending when paths join are never counted",
-        [(TRANSLATE, "// Every path arrives owing no count.\n            self.flush_count()?;",
+        [(TRANSLATE, "// jump here does not run the words before.\n            self.flush_count()?;",
           "// Every path arrives owing no count.\n            self.since = 0;")],
     ),
     (
@@ -493,6 +494,53 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         'check-jump-start',
         'a jump into literal words',
         [(CHECK, 't <= halt && marks.marked(t)', 't <= halt')],
+    ),
+    (
+        "jmp-depth-lost",
+        "a backward JMP records no stack depth",
+        [(TRANSLATE, "let depth = if target > from { 0 } else { before as u8 };",
+          "let depth = 0;")],
+    ),
+    (
+        "condition-not-home",
+        "a backward conditional jump reads its condition where it is",
+        [(TRANSLATE, "        if backward {\n            self.make_home(top)?;\n        }\n",
+          "        let _ = backward;\n")],
+    ),
+    (
+        "sleep-depth-lost",
+        "a sleep records no stack depth",
+        [(TRANSLATE, "self.emit(opcode, duration, n, depth_after as u8)?;",
+          "self.emit(opcode, duration, n, 0)?;")],
+    ),
+    (
+        "bridge-result-not-counted",
+        "a bridged call's result is left out of the pause depth",
+        [(OP, ".saturating_add((b & BRIDGE_HAS_RESULT != 0) as u8),",
+          ".saturating_add(0),")],
+    ),
+    (
+        "depth-unchecked",
+        "the image check accepts any recorded depth",
+        [(CHECK, "if depth > self.port.max_stack {", "if depth > 255 - 1 + 1 {")],
+    ),
+    (
+        "charge-unbounded",
+        "a counted word takes every pending count",
+        [(TRANSLATE, ".saturating_add(u32::from(op::charge(code)))\n                    .min(255)",
+          ".saturating_add(255)\n                    .min(255)")],
+    ),
+    (
+        "count-word-unbounded",
+        "a COUNT word takes every pending count",
+        [(TRANSLATE, "let n = self.since.min(allowed).min(255);",
+          "let n = self.since.min(allowed.max(255));")],
+    ),
+    (
+        "segment-runs-through-a-target",
+        "the words before a jump target lend their charge to what follows it",
+        [(TRANSLATE, "            self.flush_count()?;\n            self.allowance = 0;\n",
+          "            self.flush_count()?;\n")],
     ),
 ]
 

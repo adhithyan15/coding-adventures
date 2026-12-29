@@ -253,6 +253,8 @@ where
         limits: &SliceLimits,
         end: RunEnd,
     ) -> Result<RunReport, RuntimeError> {
+        #[cfg(feature = "fast-form")]
+        self.leave_fast(code.len(), cursor)?;
         if is_fresh(cursor) && self.stack_len != entry_depth {
             return Err(RuntimeError {
                 ip: 0,

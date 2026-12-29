@@ -33,8 +33,9 @@ use board_vm_ir::{
     parse_module, CapabilitySet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
     CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
-use board_vm_runtime::fast::model::{FastBoard, Slice};
+use board_vm_runtime::fast::{FastForm, FastRunError};
 use board_vm_runtime::fast::{NoImage, Port, Request, Workspace};
+use board_vm_runtime::RunCursor;
 use board_vm_runtime::{
     BoardHal, GpioMode, HalError, Level, RunEnd, RunReport, RunStatus, Runtime, RuntimeError, Value,
 };
@@ -301,14 +302,14 @@ fn new_runtime(board: Board) -> Runtime<Hal, 16, 4> {
 }
 
 /// The third leg (BVM25): the same module through the fast form's translator
-/// and host model, on the same simulated board. `None` when the module has no
+/// and loop, on the same simulated board. `None` when the module has no
 /// image, which is normal for a program without a loop or with a type the
 /// translator cannot prove.
 fn run_fast(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace> {
     let parsed = parse_module(module).expect("admitted modules parse");
     let mut runtime = new_runtime(board);
     let mut words = vec![0; 2048];
-    let mut fast = FastBoard::new(&mut words);
+    let mut fast = FastForm::new(&mut words);
     let mut workspace = Box::new(Workspace::new());
     let request = Request {
         slot: 0,
@@ -325,15 +326,21 @@ fn run_fast(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Tra
         }
     }
     // Budgets are finite here: a mutated module may loop for ever.
-    let outcome = fast
-        .run(
-            &mut runtime,
+    let refused = runtime.fast_refusal(&fast, &parsed, budget, RunEnd::FOREGROUND);
+    assert_eq!(refused, None, "{label}");
+    let outcome = runtime
+        .run_module_fast_slice(
+            &mut fast,
             &parsed,
             &mut workspace,
-            Slice::instructions(budget),
+            &mut RunCursor::new(),
+            budget,
             RunEnd::FOREGROUND,
         )
-        .unwrap_or_else(|refusal| panic!("{label}: refused {refusal:?}"));
+        .map_err(|error| match error {
+            FastRunError::Run(error) => error,
+            FastRunError::CursorInvalidated => panic!("{label}: nothing was paused"),
+        });
     trace_of(runtime, outcome, module, board, label)
 }
 
