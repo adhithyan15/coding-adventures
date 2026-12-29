@@ -30,6 +30,15 @@
   | default | 1,414 / 1,494 | 1,346 / 1,406 | 1,282 / 1,368 |
   | `meter-in-memory` | 1,319 / 1,372 | 1,429 / 1,485 | 1,302 / 1,380 |
 
+  Measured afterwards from clean checkouts, before and after in one session
+  (five trials per cell, all matching the oracle), with the ESP32 on
+  `meter-in-memory` and the Arm boards on the default: ESP32 1,380 / 1,471
+  to 1,319 / 1,372, Pico 1,349 / 1,415 to 1,344 / 1,405, Uno R4 WiFi
+  1,318 / 1,426 to 1,282 / 1,368. The interpreter loop grows on the ESP32
+  (3,724 to 4,134 bytes) and the Uno R4 (3,364 to 3,552) and shrinks on the
+  Pico (3,796 to 3,644). MicroPython bytecode on the same ESP32 measures
+  1,262 on `toggle`, so the interpreter is still 57 cycles behind there.
+
 - New test `tests/budget_horizon.rs`: seeded random programs against a
   reference interpreter (status, exact count and cursor of every slice),
   counted and endless loops against arithmetic on their layout, random bytes

@@ -676,6 +676,23 @@ for the ESP32 and not for the Arm boards. These numbers belong to
 one compiler version and one image layout: a board port must measure both
 before choosing, and re-measure when the interpreter changes.
 
+The table is exploratory: its cells came from uncommitted trees while the
+meter was being written. The configuration that shipped was then measured
+from clean checkouts, before (the per-instruction check) and after, in one
+session, five trials per cell, every trial matching the oracle:
+
+| Board | Meter | Before | After | Loop bytes before / after |
+| --- | --- | --- | --- | --- |
+| ESP32 | `meter-in-memory` | 1,380 / 1,471 | 1,319 / 1,372 | 3,724 / 4,134 |
+| Pico | default | 1,349 / 1,415 | 1,344 / 1,405 | 3,796 / 3,644 |
+| Uno R4 WiFi | default | 1,318 / 1,426 | 1,282 / 1,368 | 3,364 / 3,552 |
+
+Neither ESP32 image had a cache-set conflict between the loop's parts, so
+its change is not a layout accident of the kind the benchmark has seen
+before. MicroPython v1.29.0 bytecode on the same ESP32 measures 1,262 on
+`toggle` and 3,285 on `mix`: this change closes about half of the `toggle`
+gap and does not close it.
+
 Stored programs that are intended to run forever must either:
 
 - run as background tasks with periodic yields, or
