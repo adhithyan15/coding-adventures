@@ -150,7 +150,7 @@ impl Shape {
                     NodeKind::Context { .. } | NodeKind::Repeat { max: Some(0), .. }
                 );
             if hides {
-                for child in crate::validate::children(kind) {
+                for child in crate::validate::children(kind).iter() {
                     unread[child.0] = true;
                 }
             }
@@ -467,7 +467,8 @@ pub(super) fn write(
                 }
             }
             NodeKind::Context { .. } => owed.push(Owed::Window(out.len(), node)),
-            NodeKind::NotInM1(_) => {}
+            // No compiled pattern holds these.
+            NodeKind::Intersect(_) | NodeKind::Except { .. } | NodeKind::NotInM1(_) => {}
         }
     }
     Ok((out.len() <= cap).then_some(Walk {
@@ -521,7 +522,13 @@ pub(super) fn window(
         copied = copied.saturating_add(units);
         let mut copy = pattern.nodes[at].clone();
         match &mut copy.kind {
-            NodeKind::Seq(c) | NodeKind::Choice(c) => c.iter_mut().for_each(|c| *c = moved(c)),
+            NodeKind::Seq(c) | NodeKind::Choice(c) | NodeKind::Intersect(c) => {
+                c.iter_mut().for_each(|c| *c = moved(c))
+            }
+            NodeKind::Except { child, excluded } => {
+                *child = moved(child);
+                *excluded = moved(excluded);
+            }
             NodeKind::Repeat { child, .. }
             | NodeKind::Capture { child, .. }
             | NodeKind::Context { child, .. } => *child = moved(child),
@@ -560,7 +567,9 @@ fn payload(kind: &NodeKind) -> u64 {
     let owned = match kind {
         NodeKind::Literal { text, .. } => text.len(),
         NodeKind::Set { ranges } => ranges.len(),
-        NodeKind::Seq(children) | NodeKind::Choice(children) => children.len(),
+        NodeKind::Seq(children) | NodeKind::Choice(children) | NodeKind::Intersect(children) => {
+            children.len()
+        }
         NodeKind::Capture { name, .. } | NodeKind::SameText { name } => {
             name.iter().map(String::len).sum()
         }

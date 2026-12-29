@@ -433,6 +433,9 @@ impl<'a> Oracle<'a> {
                     out.push((end, self.none(), marks));
                 }
             }
+            NodeKind::Intersect(_) | NodeKind::Except { .. } => {
+                panic!("oracle: unsupported node")
+            }
             NodeKind::NotInM1(kind) => panic!("oracle: unsupported node {kind:?}"),
         }
         let out = Rc::new(out);

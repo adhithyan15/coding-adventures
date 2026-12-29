@@ -18,6 +18,7 @@
 //! | `max_context_chars` | a long `after` / `before` window | validation |
 //! | `max_same_text_length` | a long `the same text as` capture | validation |
 //! | `max_nesting_depth_match` | a deep `nested` | validation |
+//! | `max_determinization_states` | state explosion in `except` and `all of` | nothing yet: those nodes are still refused |
 //! | `max_template_parts` | huge `replace` templates | before the template is read |
 //! | `max_result_bytes` | many matches with many captures | before each result is built |
 //!
@@ -120,6 +121,16 @@ pub struct Limits {
     ///
     /// A size limit: raising it risks an abort (see [`Limits`]).
     pub max_instructions: u64,
+    /// States built to determinize one side of an `except` or an `all of`
+    /// (SAFEX20 §9), summed over the pattern. The number can be exponential
+    /// in the source text, so it has a ceiling of its own, to be charged
+    /// before each state is kept.
+    ///
+    /// The default is 4,096. Nothing reads it yet: `Except` and `Intersect`
+    /// are still refused.
+    ///
+    /// A size limit: raising it risks an abort (see [`Limits`]).
+    pub max_determinization_states: u64,
     /// Work in the ambiguity check (SAFEX20 §7). Running out is "not
     /// analysed", which refuses compilation under `ambiguity: reject`.
     pub max_ambiguity_check_steps: u64,
@@ -195,6 +206,7 @@ impl Default for Limits {
             max_capture_slots: 512,
             max_compile_steps: 262_144,
             max_instructions: 65_536,
+            max_determinization_states: 4_096,
             max_ambiguity_check_steps: 2_000_000,
             max_ambiguity_check_bytes: 67_108_864,
             max_program_bytes: 4_194_304,

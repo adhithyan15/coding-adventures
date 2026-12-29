@@ -199,6 +199,11 @@ pub enum PositionKind {
 /// The SAFEX21 §3.3 node kinds that M1 does not implement. They exist so that
 /// a front end which emits one gets a typed rejection, never silent
 /// acceptance.
+///
+/// A kind leaves this list once its payload is fixed, and becomes a
+/// [`NodeKind`] variant of its own, which may still be refused while its
+/// implementation is written ([`NodeKind::Intersect`] and
+/// [`NodeKind::Except`] are).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotInM1 {
     /// The `Empty` node. (An empty [`NodeKind::Seq`] also matches the empty
@@ -210,10 +215,6 @@ pub enum NotInM1 {
     SameCount,
     /// `RunSame` (lowers to `SamePrev`).
     RunSame,
-    /// `Intersect`.
-    Intersect,
-    /// `Except`.
-    Except,
     /// `Param`.
     Param,
 }
@@ -326,6 +327,21 @@ pub enum NodeKind {
         depth: u32,
         /// The characters allowed inside a group besides nested groups.
         content: NodeId,
+    },
+    /// `all of:` (SAFEX20 §4.9): a span that **every** child matches, with the
+    /// same start and the same end.
+    ///
+    /// Not implemented: compiling it is `SFX-M1-001`.
+    Intersect(Vec<NodeId>),
+    /// `X, except Y` (SAFEX20 §4.9): a span that `child` matches and
+    /// `excluded` does not match as a whole.
+    ///
+    /// Not implemented: compiling it is `SFX-M1-001`.
+    Except {
+        /// `X`.
+        child: NodeId,
+        /// `Y`, the texts taken away.
+        excluded: NodeId,
     },
     /// A node kind M1 rejects.
     NotInM1(NotInM1),
@@ -472,6 +488,16 @@ impl Ir {
             depth,
             content,
         })
+    }
+
+    /// Intersection; see [`NodeKind::Intersect`].
+    pub fn intersect(&mut self, children: &[NodeId]) -> NodeId {
+        self.add(NodeKind::Intersect(children.to_vec()))
+    }
+
+    /// Difference; see [`NodeKind::Except`].
+    pub fn except(&mut self, child: NodeId, excluded: NodeId) -> NodeId {
+        self.add(NodeKind::Except { child, excluded })
     }
 
     /// A position test.

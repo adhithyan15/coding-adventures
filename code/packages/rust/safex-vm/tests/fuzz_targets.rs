@@ -163,13 +163,15 @@ fn kind(node: &NodeKind) -> &'static str {
         NodeKind::SameText { .. } => "SameText",
         NodeKind::Context { .. } => "Context",
         NodeKind::Nested { .. } => "Nested",
+        NodeKind::Intersect(_) => "Intersect",
+        NodeKind::Except { .. } => "Except",
         NodeKind::NotInM1(_) => "NotInM1",
     }
 }
 
 fn children(node: &NodeKind) -> &[NodeId] {
     match node {
-        NodeKind::Seq(c) | NodeKind::Choice(c) => c,
+        NodeKind::Seq(c) | NodeKind::Choice(c) | NodeKind::Intersect(c) => c,
         NodeKind::Repeat { child, .. }
         | NodeKind::Capture { child, .. }
         | NodeKind::Context { child, .. }

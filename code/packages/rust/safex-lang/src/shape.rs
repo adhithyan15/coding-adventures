@@ -254,9 +254,11 @@ impl Reader<'_> {
             // This front end lowers to none of these. Failing the list check
             // is an error (`SFX-LIM-007`), so a list holding one is refused
             // rather than passed unjudged.
-            NodeKind::SameText { .. } | NodeKind::Nested { .. } | NodeKind::NotInM1(_) => {
-                return Err(Exhausted)
-            }
+            NodeKind::SameText { .. }
+            | NodeKind::Nested { .. }
+            | NodeKind::Intersect(_)
+            | NodeKind::Except { .. }
+            | NodeKind::NotInM1(_) => return Err(Exhausted),
         }
         Ok(())
     }

@@ -55,6 +55,9 @@ fn render(pattern: &Pattern, node: NodeId) -> String {
         .to_owned(),
         NodeKind::ScanUpTo { .. } | NodeKind::Context { .. } => panic!("not generated here"),
         NodeKind::SameText { .. } | NodeKind::Nested { .. } => panic!("not generated here"),
+        NodeKind::Intersect(_) | NodeKind::Except { .. } => {
+            panic!("not generated here")
+        }
         NodeKind::NotInM1(kind) => panic!("{kind:?}"),
     }
 }

@@ -147,7 +147,8 @@ impl Structured {
                     out.text.push_str(close);
                 }
             }
-            NodeKind::NotInM1(_) => {}
+            // No compiled pattern holds these.
+            NodeKind::Intersect(_) | NodeKind::Except { .. } | NodeKind::NotInM1(_) => {}
         }
     }
 

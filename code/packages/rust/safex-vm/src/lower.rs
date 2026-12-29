@@ -189,6 +189,8 @@ fn nullable(pattern: &Pattern) -> Vec<bool> {
             // that refuses equality.
             NodeKind::SameText { .. } => true,
             NodeKind::Nested { .. } => false,
+            // Refused by the validator, so never asked about.
+            NodeKind::Intersect(_) | NodeKind::Except { .. } => true,
             NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => true,
         };
         out.push(empty);
@@ -211,7 +213,7 @@ fn in_windows(pattern: &Pattern) -> Vec<bool> {
         let kind = &pattern.nodes[index].kind;
         let marks = inside[index] || matches!(kind, NodeKind::Context { .. });
         if marks {
-            for child in crate::validate::children(kind) {
+            for child in crate::validate::children(kind).iter() {
                 inside[child.0] = true;
             }
         }
@@ -319,7 +321,7 @@ fn shared_sizes(
     for (index, node) in pattern.nodes.iter().enumerate().rev() {
         let dropped = matches!(node.kind, NodeKind::Repeat { max: Some(0), .. });
         if emitted[index] && !dropped {
-            for child in crate::validate::children(&node.kind) {
+            for child in crate::validate::children(&node.kind).iter() {
                 emitted[child.0] = true;
             }
         }
@@ -368,7 +370,7 @@ fn shared_sizes(
                     .checked_add(trie_size.unwrap_or(0))?
             }
             NodeKind::Capture { .. } => {
-                let child = crate::validate::children(&node.kind).first()?;
+                let child = *crate::validate::children(&node.kind).first()?;
                 of(child.0)?.checked_add(2)?
             }
             NodeKind::Repeat {
@@ -819,7 +821,8 @@ fn lower_form(
                     emit_stops_choice(&mut insts, stops)?;
                 }
             }
-            NodeKind::NotInM1(_) => return None,
+            // The validator refuses these.
+            NodeKind::Intersect(_) | NodeKind::Except { .. } | NodeKind::NotInM1(_) => return None,
         }
         // Instructions pushed directly by this node (literal, set, position).
         let end = start.checked_add(size(index)?)?;

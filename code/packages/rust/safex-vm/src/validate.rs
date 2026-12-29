@@ -68,13 +68,36 @@ pub(crate) struct Validated {
     pub referenced: Vec<usize>,
 }
 
+/// The children of one node, read as a slice.
+///
+/// Every kind but one keeps its children side by side, so the slice can borrow
+/// them. [`NodeKind::Except`] names its two operands, which need not be
+/// adjacent in memory, so they are copied here. Either way nothing is
+/// allocated: validation walks these before any budget for allocation applies.
+pub(crate) enum Children<'a> {
+    Borrowed(&'a [NodeId]),
+    Pair([NodeId; 2]),
+}
+
+impl std::ops::Deref for Children<'_> {
+    type Target = [NodeId];
+
+    fn deref(&self) -> &[NodeId] {
+        match self {
+            Self::Borrowed(slice) => slice,
+            Self::Pair(pair) => pair,
+        }
+    }
+}
+
 /// Children of a node, in order.
-pub(crate) fn children(kind: &NodeKind) -> &[NodeId] {
-    match kind {
-        NodeKind::Seq(c) | NodeKind::Choice(c) => c,
+pub(crate) fn children(kind: &NodeKind) -> Children<'_> {
+    Children::Borrowed(match kind {
+        NodeKind::Seq(c) | NodeKind::Choice(c) | NodeKind::Intersect(c) => c,
         NodeKind::Repeat { child, .. } | NodeKind::Capture { child, .. } => {
             std::slice::from_ref(child)
         }
+        NodeKind::Except { child, excluded } => return Children::Pair([*child, *excluded]),
         NodeKind::Literal { .. }
         | NodeKind::Set { .. }
         | NodeKind::Position(_)
@@ -83,7 +106,7 @@ pub(crate) fn children(kind: &NodeKind) -> &[NodeId] {
         | NodeKind::NotInM1(_) => &[],
         NodeKind::Context { child, .. } => std::slice::from_ref(child),
         NodeKind::Nested { content, .. } => std::slice::from_ref(content),
-    }
+    })
 }
 
 /// Child indices from the root down to `node`, by walking parent links up.
@@ -260,10 +283,10 @@ fn check_header(pattern: &Pattern) -> Result<(), CompileError> {
 /// The rules of [`tree_shape`], over one slot of `parent` for each node (all
 /// `None` to start) and the children of each. It allocates nothing, so that
 /// Kani can take it for every small arena.
-fn check_tree<'a>(
+fn check_tree<C: std::ops::Deref<Target = [NodeId]>>(
     parent: &mut [Option<(usize, usize)>],
     root: usize,
-    children_of: impl Fn(usize) -> &'a [NodeId],
+    children_of: impl Fn(usize) -> C,
 ) -> Result<(), &'static str> {
     let count = parent.len();
     for index in 0..count {
@@ -393,6 +416,8 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
             NodeKind::ScanUpTo { .. } | NodeKind::Nested { .. } => None,
             // Set below, from the capture.
             NodeKind::SameText { .. } => None,
+            // Refused below.
+            NodeKind::Intersect(_) | NodeKind::Except { .. } => Some(0),
             NodeKind::Position(_) | NodeKind::Context { .. } | NodeKind::NotInM1(_) => Some(0),
         };
         windowable[index] = matches!(
@@ -403,7 +428,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 | NodeKind::Choice(_)
                 | NodeKind::Repeat { .. }
                 | NodeKind::Position(_)
-        ) && children(&node.kind).iter().all(|c| windowable[c.0]);
+        ) && kids.iter().all(|c| windowable[c.0]);
         let (node_size, node_work) = match &node.kind {
             NodeKind::Literal { text, case } => {
                 if *case != CaseMode::Exact {
@@ -675,7 +700,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 let size = nested_size(u64::from(*levels), !ranges.is_empty());
                 (Some(size), Some(size))
             }
-            NodeKind::NotInM1(_) => {
+            NodeKind::Intersect(_) | NodeKind::Except { .. } | NodeKind::NotInM1(_) => {
                 return fail(Id::NotSupportedInM1, "this node kind is not supported")
             }
         };

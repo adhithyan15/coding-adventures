@@ -183,6 +183,63 @@ fn inconsistent_policies_are_sfx_ir_007() {
     assert!(CheckedPattern::compile(&fine, Limits::default()).is_ok());
 }
 
+/// One pattern for each node kind that has its payload in the IR but no
+/// implementation yet. Their children are ordinary, valid nodes, so the only
+/// thing left to refuse is the kind itself.
+fn named_but_unbuilt() -> Vec<Pattern> {
+    vec![
+        pattern(|ir| {
+            let a = ir.literal("a");
+            let b = ir.literal("b");
+            ir.intersect(&[a, b])
+        }),
+        pattern(|ir| {
+            let child = ir.literal("a");
+            let excluded = ir.literal("b");
+            ir.except(child, excluded)
+        }),
+    ]
+}
+
+/// The new kinds have children, so they are part of the tree rules: every
+/// child is validated first, and the arena must still be one tree. None of
+/// that makes them acceptable.
+#[test]
+fn unbuilt_kinds_keep_their_refusal_and_join_the_tree_rules() {
+    for p in named_but_unbuilt() {
+        assert_eq!(id(&p), "SFX-M1-001", "{p:?}");
+    }
+    // A capture inside one is refused for the kind, not for its place.
+    let captured = pattern(|ir| {
+        let a = ir.literal("a");
+        let held = ir.capture("x", a);
+        let b = ir.literal("b");
+        ir.except(held, b)
+    });
+    assert_eq!(id(&captured), "SFX-M1-001");
+    // The same node as both operands is a shared subtree.
+    let shared = pattern(|ir| {
+        let a = ir.literal("a");
+        ir.except(a, a)
+    });
+    assert_eq!(id(&shared), "SFX-IR-001");
+    // A child that does not come first is malformed.
+    let ahead = node(NodeKind::Intersect(vec![NodeId(7)]));
+    assert_eq!(id(&ahead), "SFX-IR-001");
+}
+
+/// The determinization budget has its documented default and, for now, no
+/// reader: a zero refuses nothing that compiles today.
+#[test]
+fn the_determinization_budget_is_not_read_yet() {
+    assert_eq!(Limits::default().max_determinization_states, 4_096);
+    let none = Limits {
+        max_determinization_states: 0,
+        ..Limits::default()
+    };
+    assert!(CheckedPattern::compile(&literal(), none).is_ok());
+}
+
 #[test]
 fn everything_outside_m1_is_refused() {
     let excluded = [
@@ -190,14 +247,13 @@ fn everything_outside_m1_is_refused() {
         NotInM1::SameChoice,
         NotInM1::SameCount,
         NotInM1::RunSame,
-        NotInM1::Intersect,
-        NotInM1::Except,
         NotInM1::Param,
     ];
     let mut cases: Vec<Pattern> = excluded
         .into_iter()
         .map(|k| node(NodeKind::NotInM1(k)))
         .collect();
+    cases.extend(named_but_unbuilt());
     for case in [CaseMode::AsciiFold, CaseMode::UnicodeSimpleFold] {
         cases.push(node(NodeKind::Literal {
             text: "a".into(),

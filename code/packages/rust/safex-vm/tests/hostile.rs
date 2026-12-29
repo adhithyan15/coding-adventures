@@ -1107,12 +1107,32 @@ fn malformed_arenas_and_unsupported_nodes() {
         NotInM1::SameChoice,
         NotInM1::SameCount,
         NotInM1::RunSame,
-        NotInM1::Intersect,
-        NotInM1::Except,
         NotInM1::Param,
     ] {
         let p = raw(vec![NodeKind::NotInM1(kind)], 0);
         refused(&format!("{kind:?}"), &p, base, "SFX-M1-001");
+    }
+    // Kinds with a payload but no implementation: refused at the node, with
+    // valid children under it.
+    let leaf = || NodeKind::Literal {
+        text: "a".into(),
+        case: CaseMode::Exact,
+    };
+    for (kind, children) in [
+        (NodeKind::Intersect(vec![NodeId(0), NodeId(1)]), 2),
+        (NodeKind::Intersect(Vec::new()), 0),
+        (
+            NodeKind::Except {
+                child: NodeId(0),
+                excluded: NodeId(1),
+            },
+            2,
+        ),
+    ] {
+        let name = format!("{kind:?}");
+        let mut nodes: Vec<NodeKind> = std::iter::repeat_with(leaf).take(children).collect();
+        nodes.push(kind);
+        refused(&name, &raw(nodes, children), base, "SFX-M1-001");
     }
     for case_mode in [CaseMode::AsciiFold, CaseMode::UnicodeSimpleFold] {
         let p = raw(

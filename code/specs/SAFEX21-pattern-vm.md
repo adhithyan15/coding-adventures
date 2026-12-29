@@ -129,6 +129,13 @@ budgets, a validator rule and evidence (SAFEX00).
 | `Except` | A child and the excluded child | Difference construction, under `max_determinization_states` |
 | `Param` | A parameter name | Replaced by `Literal` or `Empty` at instantiation (SAFEX20 §4.10) |
 
+**Implementation status (`safex-vm`).** `Intersect` and `Except`
+are variants of the Rust `NodeKind` with the payloads above, so that they take
+part in the tree rules (§4.1) and every consumer of the tree has to name them.
+They are still refused at compile time (`SFX-M1-001`), as are the other
+unbuilt kinds. `Limits::max_determinization_states` (default 4,096) exists
+and nothing reads it yet.
+
 The IR has no backreference, recursion, atomic, possessive, conditional or
 code node. A front end that meets one of those either maps its *job* to a
 node above or rejects it.
