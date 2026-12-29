@@ -117,6 +117,13 @@ BVM27 adds no security boundary, and nothing in it should be read as one.
   `ProgramNotLoaded` unless the loaded program has that id, length and CRC.
   This closes the accidental race. It does not stop a deliberate one, for
   the reason above.
+- **`RUN_STORED` is not yet under the session rule.** No port serves it
+  (every device answers `UnsupportedMessage`), so nothing is exposed today.
+  It starts a run, so before any port implements it, it must get the checks
+  `RUN` has: `NoSession` before the first `HELLO` since boot, and a
+  `session` field tested for `StaleSession` before anything starts. BVM01
+  says the same, and W14, or whichever change first serves `RUN_STORED`,
+  carries it.
 - **The TCP server binds the loopback address by default** and is for
   trusted networks only. Binding anything else is an explicit option whose
   documentation says that it gives the network full control of the board.
@@ -1379,7 +1386,7 @@ last-run record (88 bytes of RAM, cleared at boot):
   request_id: u16        # of the RUN that started the run
   session: u32           # the board's session number when it started
   program_id: u16
-  mode: u8               # foreground, background
+  mode: u8               # 0 = foreground, 1 = background
   state: u8              # in_flight, ended
   end_reason: u8         # below; valid when ended
   the RunReport the run ended with (status, count, elapsed, depth, handles,
@@ -1531,7 +1538,7 @@ state: u8                 # 0 = no run since boot, 1 = in flight, 2 = ended
 request_id: u16           # of that run's RUN
 session: u32              # the board's current session; 0 = no HELLO since boot
 run_session: u32          # the session the recorded run started in
-mode: u8
+mode: u8                  # 0 = foreground, 1 = background
 end_reason: u8
 dropped_responses: u16    # responses the board could not write (below); saturating
 report: RunReport         # the running counts if in flight, else the final report
@@ -1555,8 +1562,13 @@ that a background run ended on its own.
 The Uno R4's CDC write loop spins while `write_available() == 0` and the
 host is connected (`write_packet`, `board-vm-uno-r4-usb-cdc`), so a host
 that stops reading stalls the board and its program. That loop gets the
-deadline. A dropped response is never retried by the board: every request is
-now safe for the host to repeat, and `RUN_STATUS` recovers a run's report.
+deadline. A dropped response is never retried by the board. The host
+repeats instead, and the requests it may need to repeat are safe to repeat:
+the upload requests, a `RUN` with the same request id in the same session,
+`STOP`, `RUN_STATUS` and `PING`; `RUN_STATUS` recovers a run's report. That
+is not a promise about every request: a `RUN` with a new id runs again,
+`RESET_VM` and `HELLO` change state each time, `STORE_PROGRAM` writes flash
+each time, and `BOOTLOADER_REBOOT` reboots.
 
 ### 2.4 What `STOP` does
 
@@ -1567,7 +1579,7 @@ now safe for the host to repeat, and `RUN_STATUS` recovers a run's report.
 | Foreground run in flight | run discarded, everything released | `RUN_REPORT` for the `RUN` request: `stopped`, its instruction count and elapsed time. Then `RUN_REPORT` for the `STOP` request: `stopped`, the same count and time |
 | Background run | run discarded, everything released | `RUN_REPORT` for `STOP`: `stopped`, the run's count and time |
 | No run | everything released, **kept handles and outputs included**, as today | `RUN_REPORT` for `STOP`: `stopped`, zeros |
-| Release fails | BVM22: the release stays pending | `BoardFault`, "resource cleanup failed", for `STOP`; and for the `RUN` if one was waiting |
+| Release fails | BVM22: the port's fault-stop hook runs and the release stays pending. While it is pending `RUN` and the upload requests are refused with `BoardFault`. A later `STOP`, `RESET_VM` or reset-flagged `RUN` retries the release, and a retry that completes it ends the pending state (BVM22, "When release fails"); `PROGRAM_BEGIN` and `PROGRAM_END` do not retry it | `BoardFault`, "resource cleanup failed", for `STOP`; and for the `RUN` if one was waiting |
 
 Every admitted request gets exactly one response with its own id, with two
 exceptions: a `RUN` ended by `HELLO`, and a response dropped at the write
@@ -1587,7 +1599,7 @@ The other control requests in flight:
 | `RESET_VM` | as `STOP`; answered with its own empty response after the `RUN`'s report |
 | `BOOTLOADER_REBOOT` | as `STOP`; the `RUN`'s report, then its own response, then the reboot. It is served, not `Busy`: a board must be recoverable while a program runs |
 | `PING`, `RUN_STATUS` | answered between slices; change nothing |
-| `HELLO` | ends the run (stopped, released, `end_reason` 5) and sends no report for the old `RUN`. If the release fails, `HELLO` is still answered; the release stays pending and the new session's `RUN` is refused until `RESET_VM` |
+| `HELLO` | ends the run (stopped, released, `end_reason` 5) and sends no report for the old `RUN`. If the release fails, `HELLO` is still answered; the release stays pending and the new session's `RUN` is refused until a `STOP`, `RESET_VM` or reset-flagged `RUN` completes it |
 
 **Release** follows BVM22's table through `Runtime::release_all`, unchanged.
 Three rows are restated because this design moves them:
@@ -2101,7 +2113,7 @@ upload and run succeed), on every port profile, from a seeded plan.
 | The clock does not advance (the counted clock's `stop()`) | A run that sleeps faults with `ClockStuck` at the HAL sleep that takes the requested total past `2 · poll_interval_ms` (the third quantum of a long sleep; the third `sleep_ms(10)` of a loop at a 10 ms poll interval) and is released; a run that never sleeps, or only sleeps 0, faults with `ClockStuck` at the first check point after `STUCK_CLOCK_INSTRUCTIONS + 1` instructions and is released; the instruction cap is not reached. A later run on a working clock succeeds |
 | The clock stops for a while and restarts (`stall(ms)`) | At most `2 · poll_interval_ms` requested, and at most `STUCK_CLOCK_INSTRUCTIONS` instructions run since the last reading the engine saw change, in the stopped stretch: no fault, and owed sleeps still last at least `d` by the clock. More: `ClockStuck`, as above |
 | The VM stack overflows (the virtual board's deep-recursion call damages the modelled canary) | The check after that `poll` finds it: `fault_stop`, then nothing is served, no response to the request in progress. Recovery is a reset: a fresh board with the same profile works, and its boot nonce differs |
-| `release_all` fails on `STOP`; on a replacing commit; on `HELLO` during a foreground run | BVM22: `BoardFault`, release pending, `RUN` refused until `RESET_VM`. The commit is refused, the staging upload is discarded and a repeated `PROGRAM_END` commits nothing. `HELLO` is answered |
+| `release_all` fails on `STOP`; on a replacing commit; on `HELLO` during a foreground run | BVM22: `BoardFault`, release pending, `RUN` refused until a `STOP`, `RESET_VM` or reset-flagged `RUN` completes the release. The commit is refused, the staging upload is discarded and a repeated `PROGRAM_END` commits nothing. `HELLO` is answered |
 | Arena full; `discard_first` then a failed upload | The typed error for each; in the second, `RUN` is `ProgramNotLoaded` and a new upload succeeds |
 | `Busy` on an upload request (a second host starts a foreground run) | The upload fails with `BoardBusy`, unretried; the staging upload is intact; the caller's later retry continues or restarts |
 | `STORE_PROGRAM` during a background run | The run is discarded and released first (`end_reason` 6); the store completes within `store_timeout_ms` |
@@ -2561,7 +2573,7 @@ against that code (`board-vm-device` and `board-vm-runtime` at
 
 | BVM22 step 1 does | BVM27 |
 | --- | --- |
-| A failed release with no host calls the port's `fault_stop` hook (`BoardHal::fault_stop`, `Runtime::fault_stop_and_abandon`) | The embedded runner does the same after a stop (section 3). On a live image a failed release on `STOP`, `HELLO` or a commit stays pending for `RESET_VM`, as BVM22 says for a live image |
+| A failed release with no host calls the port's `fault_stop` hook (`BoardHal::fault_stop`, `Runtime::fault_stop_and_abandon`) | The embedded runner does the same after a stop (section 3). On a live image a failed release on `STOP`, `HELLO` or a commit stays pending until a `STOP`, `RESET_VM` or reset-flagged `RUN` completes it, as BVM22 says for a live image |
 | `BOOTLOADER_REBOOT` is a request the device serves, message type `0x16` | It is a control request: served during a foreground run, never `Busy` (2.4). `RUN_STATUS` therefore takes `0x17` and `PROGRAM_DROP` `0x18`; earlier revisions of this document gave them `0x16` and `0x17` |
 | `HELLO` is answered whatever state a release is in | `HELLO` during a foreground run whose release fails is answered; the release stays pending (2.4) |
 | A foreground run that ends at its budget releases everything; a background budget stop is a pause (`RunEnd { background, keep }`) | The foreground half is what 2.3 requires. The background half changes in W5: a background run gets a budget for the whole run, and reaching it ends and releases the run; only a slice that ends on its quantum is a pause |
