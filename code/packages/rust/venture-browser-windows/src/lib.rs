@@ -91,8 +91,9 @@ where
 // | `data:` and the like  | the scheme alone                              |
 // | subresource URLs      | nothing; the page chose them                  |
 // | errors                | a kind, never the error's own text            |
+// | panics                | that there was one, never its message         |
 
-/// The most characters of a URL or panic message that a phase line carries.
+/// The most characters of a URL that a phase line carries.
 const REPORTED_TEXT_LIMIT: usize = 200;
 
 /// The start page URL with everything that may be private removed.
@@ -472,26 +473,12 @@ fn failure_summary(error: &BrowserCommandError) -> String {
     }
 }
 
-/// A panic's message, unless it names a path or URL.
-#[cfg(any(target_os = "windows", test))]
-fn panic_summary(panic: &(dyn std::any::Any + Send)) -> String {
-    let message = panic
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("no panic message");
-    if message.contains(['/', '\\']) || message.contains("data:") {
-        return "message withheld (it names a path or URL)".to_string();
-    }
-    message
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(REPORTED_TEXT_LIMIT)
-        .collect()
-}
-
 /// Run `build` on the caller's start URL, report how it ended, and keep any
 /// panic from reaching the C caller.
+///
+/// A panic is reported as `new-panicked` and nothing more: its message can
+/// quote the page. The location is known only to a panic hook, which belongs to
+/// the whole process, so this library does not install one.
 #[cfg(any(target_os = "windows", test))]
 fn construct_reporting(
     start_url: Option<String>,
@@ -511,8 +498,8 @@ fn construct_reporting(
             report(&format!("new-failed: {}", failure_summary(&error)));
             None
         }
-        Err(panic) => {
-            report(&format!("new-panicked: {}", panic_summary(panic.as_ref())));
+        Err(_) => {
+            report("new-panicked");
             None
         }
     }
@@ -1101,6 +1088,10 @@ mod ffi {
         if value.is_null() {
             return None;
         }
+        // SAFETY: the pointer is not null, and every export that passes one
+        // here requires its caller to supply a NUL-terminated string that
+        // stays valid and unchanged for the call. The text is copied before
+        // returning, so nothing borrows it afterwards.
         unsafe { CStr::from_ptr(value) }
             .to_str()
             .ok()
@@ -2134,22 +2125,9 @@ mod tests {
             .is_err());
 
         assert_eq!(
-            run(Some("x"), &|_| panic!("boom")),
-            (false, vec!["new-panicked: boom".to_string()])
+            run(Some("x"), &|_| panic!("text quoted from a page")),
+            (false, vec!["new-panicked".to_string()])
         );
-    }
-
-    #[test]
-    fn a_panic_message_is_bounded_and_withheld_if_it_names_a_location() {
-        assert_eq!(panic_summary(&"one\ntwo"), "onetwo");
-        assert_eq!(panic_summary(&"x".repeat(500)).len(), REPORTED_TEXT_LIMIT);
-        assert_eq!(panic_summary(&7_u8), "no panic message");
-        for message in ["at /home/someone", "C:\\Users", "data:,x"] {
-            assert_eq!(
-                panic_summary(&message),
-                "message withheld (it names a path or URL)"
-            );
-        }
     }
 
     thread_local! {

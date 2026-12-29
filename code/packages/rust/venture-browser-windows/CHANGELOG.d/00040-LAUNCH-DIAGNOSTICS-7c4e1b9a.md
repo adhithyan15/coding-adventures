@@ -9,8 +9,8 @@
 - Phase lines carry little: the start page URL without user name, password,
   query or fragment and at most 200 characters (the scheme alone for `data:`
   and other non-HTTP URLs); nothing for the resources a page names; and a kind
-  rather than the message for fetch, load and bookmark errors. A panic message
-  is cut to 200 characters, and withheld if it names a path or URL.
+  rather than the message for fetch, load and bookmark errors. A panic is
+  reported without its message.
 
 - The WinUI launch gate's timeout now reports the steps the app reached, what
   it printed and the matching Windows Application events. It shows the phases
