@@ -168,6 +168,19 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/html-tree-builder/CHANGELOG.md": 1,
   // Six shards; sharded in b7e8f3c1587 with only its DOC_SHARD_PLANS entry.
   "code/packages/rust/venture-browser-windows/CHANGELOG.md": 5,
+  // Board VM IR (one Unreleased section) and runtime (0.1.0 and Unreleased);
+  // sharded before the locals and u32 operation entries.
+  "code/packages/rust/board-vm-ir/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-runtime/CHANGELOG.md": 1,
+  // Board VM device, protocol and Ruby SDK, sharded before their hardening
+  // entries; each floor is its entry count at migration minus one.
+  "code/packages/rust/board-vm-device/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-protocol/CHANGELOG.md": 1,
+  "code/packages/ruby/board_vm/CHANGELOG.md": 1,
+  // Board VM board crates, started sharded with their first entry.
+  "code/packages/rust/board-vm-esp32/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-pico/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-uno-r4/CHANGELOG.md": 0,
   "code/sites/landing-page/CHANGELOG.md": 5,
   // CSS pipeline changelogs (#23118): small, but every CSS fix appends to them.
   "code/packages/ruby/css_lexer/CHANGELOG.md": 1,

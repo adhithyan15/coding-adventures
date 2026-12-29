@@ -1,0 +1,40 @@
+[package]
+name = "board-vm-esp32-bench-firmware"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The Board VM side of the benchmark firmware. Arduino boards link it as a
+# static library into the sketch; the Pico links it as an rlib into its Rust
+# firmware. Each build enables one mode and one board:
+#
+#   live      - protocol endpoint + VM; the host uploads modules over serial
+#   embedded  - VM + one module compiled in (BVM_BENCH_EMBEDDED_MODULE); no
+#               protocol code is linked
+#   board-*   - which board's VM limits and protocol descriptor to use
+[lib]
+crate-type = ["staticlib", "rlib"]
+path = "src/lib.rs"
+
+[features]
+live = ["dep:board-vm-device"]
+embedded = []
+board-esp32 = ["dep:board-vm-esp32", "board-vm-runtime/hot-path-in-ram"]
+board-uno-r4 = ["dep:board-vm-uno-r4"]
+board-pico = ["dep:board-vm-pico", "board-vm-runtime/hot-path-in-ram"]
+
+[dependencies]
+board-vm-device = { path = "../../../../packages/rust/board-vm-device", optional = true }
+board-vm-esp32 = { path = "../../../../packages/rust/board-vm-esp32", optional = true }
+board-vm-pico = { path = "../../../../packages/rust/board-vm-pico", optional = true }
+board-vm-uno-r4 = { path = "../../../../packages/rust/board-vm-uno-r4", optional = true }
+board-vm-ir = { path = "../../../../packages/rust/board-vm-ir" }
+board-vm-runtime = { path = "../../../../packages/rust/board-vm-runtime" }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+codegen-units = 1
+
+[workspace]

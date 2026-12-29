@@ -14,7 +14,7 @@ use board_vm_ir::{
     CAP_NETWORK_WIFI_STATUS, CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN,
     CAP_SPI_TRANSFER, CAP_STORAGE_READ, CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_NOW_MS,
     CAP_TIME_SLEEP_MS, CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE,
-    CAP_WATCHDOG_KICK, MAX_BYTE_BUFFER_LEN,
+    CAP_WATCHDOG_KICK, MAX_BYTE_BUFFER_LEN, MAX_LOCALS,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +57,12 @@ impl ByteBuffer {
 }
 
 impl Default for ByteBuffer {
+    // Always inlined: the interpreter's pop path empties a side-table entry
+    // with `mem::take`, which calls this. Left to the compiler at the
+    // ESP32's size-optimised level, it was an out-of-line call that grew
+    // the dispatch loop by 183 bytes and cost about 160 cycles per GPIO
+    // write in the `toggle` workload (1,638 -> 1,794; see CHANGELOG.d).
+    #[inline(always)]
     fn default() -> Self {
         Self::empty()
     }
@@ -431,40 +437,154 @@ struct HandleSlot {
     open: bool,
 }
 
+impl HandleSlot {
+    /// An unused slot. A `const` so `Runtime::new` can be one too.
+    const EMPTY: Self = Self {
+        generation: 0,
+        kind: HandleKind::Empty,
+        token: 0,
+        open: false,
+    };
+}
+
 impl Default for HandleSlot {
     fn default() -> Self {
-        Self {
-            generation: 0,
-            kind: HandleKind::Empty,
-            token: 0,
-            open: false,
+        Self::EMPTY
+    }
+}
+
+/// One operand-stack or local slot, as the interpreter stores it.
+///
+/// ## Why not store [`Value`] directly?
+///
+/// A [`Value`] can hold a [`ByteBuffer`], so every `Value` is as big as its
+/// biggest variant: 36 bytes. Storing the stack as `[Value; N]` meant every
+/// push, pop, `DUP` and `LOCAL_GET` moved 36 bytes, even for a `bool`, and on
+/// the ESP32 some of those moves were calls to `memcpy`. Measured on an
+/// ESP32 at 240 MHz (BVM21 profiling, 2026-12-28), with the bench's `toggle`
+/// loop, CPU cycles from one GPIO write to the next:
+///
+/// | build                                         | cycles |
+/// |-----------------------------------------------|--------|
+/// | `[Value; N]`, size-optimised (as shipped)     | 5,654  |
+/// | `[Value; N]`, speed-optimised                 | 3,639  |
+/// | 8-byte values, speed-optimised                | 2,429  |
+/// | slots + inlined decoder, size-optimised       | 1,729  |
+/// | ...and `binary_u32` inlined                   | 1,638  |
+///
+/// (Speed-optimised builds of the slot version were slower, 2,150 to 3,292
+/// cycles, and so was placing the loop in the ESP32's IRAM: 1,990.)
+///
+/// MicroPython's interpreter, which was 3.4 to 3.9 times faster on the same
+/// loop, keeps every stack entry in one machine word. A `Slot` is the same
+/// idea within Board VM's typed values: eight bytes, tag plus payload, and a
+/// `ByteBuffer` lives in a side table at the same index.
+///
+/// ```text
+///   index      0        1        2         3
+///   stack    [U8 2]  [Bytes]  [Bool t]  [Handle 0/1]      8 bytes each
+///   bytes    [ -- ]  [a1 b2]  [ -- ]    [ -- ]           only read for Bytes
+/// ```
+///
+/// The side-table entry at a `Bytes` slot's index is that slot's buffer; at
+/// any other index it is not part of the VM's state and is never read. The
+/// stack operations keep the two tables in step (see `push`, `pop_slot`,
+/// `copy_to_top`, `swap`), so programs observe exactly the old semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Unit,
+    Bool(bool),
+    // `U8` and `U16` hold their value zero-extended to 32 bits, so every
+    // integer slot keeps its payload at the same offset and width and reading
+    // one as a `u32` is a single load whatever its width. The value is always
+    // in range for the variant: only `split` and the PUSH instructions make
+    // these slots, from a `u8` or `u16`.
+    U8(u32),
+    U16(u32),
+    U32(u32),
+    I16(i16),
+    Handle(Handle),
+    /// A byte buffer, whose bytes are in the side table at this slot's index.
+    Bytes,
+}
+
+impl Slot {
+    /// Split a [`Value`] into its slot and, for `Bytes`, its buffer.
+    #[inline(always)]
+    fn split(value: Value) -> (Slot, Option<ByteBuffer>) {
+        match value {
+            Value::Unit => (Slot::Unit, None),
+            Value::Bool(v) => (Slot::Bool(v), None),
+            Value::U8(v) => (Slot::U8(v as u32), None),
+            Value::U16(v) => (Slot::U16(v as u32), None),
+            Value::U32(v) => (Slot::U32(v), None),
+            Value::I16(v) => (Slot::I16(v), None),
+            Value::Handle(v) => (Slot::Handle(v), None),
+            Value::Bytes(v) => (Slot::Bytes, Some(v)),
+        }
+    }
+
+    /// Rebuild the [`Value`]; `bytes` is read only for a `Bytes` slot.
+    #[inline(always)]
+    fn join(self, bytes: &ByteBuffer) -> Value {
+        match self {
+            Slot::Unit => Value::Unit,
+            Slot::Bool(v) => Value::Bool(v),
+            Slot::U8(v) => Value::U8(v as u8),
+            Slot::U16(v) => Value::U16(v as u16),
+            Slot::U32(v) => Value::U32(v),
+            Slot::I16(v) => Value::I16(v),
+            Slot::Handle(v) => Value::Handle(v),
+            Slot::Bytes => Value::Bytes(*bytes),
         }
     }
 }
 
+// Field order is part of the interpreter's speed, so it is fixed with
+// `repr(C)`: the fields the dispatch loop touches on every instruction come
+// first, the byte-buffer side tables (36 bytes a slot) last. Ordered freely,
+// `stack_len` landed after the side tables, 1,512 bytes into the struct, past
+// the reach of an Xtensa load's offset (1,020 bytes), and every push and pop
+// first had to build its address.
+#[repr(C)]
 pub struct Runtime<H, const MAX_STACK: usize, const MAX_HANDLES: usize>
 where
     H: BoardHal,
 {
-    hal: H,
-    stack: [Value; MAX_STACK],
     stack_len: usize,
+    /// The operand stack, eight bytes a slot (see [`Slot`]).
+    stack: [Slot; MAX_STACK],
+    /// The run's local slots (`LOCAL_GET`/`LOCAL_SET`). They live beside the
+    /// stack, not in `RunCursor`, so a paused background run keeps them while
+    /// the cursor stays a small copyable value.
+    locals: [Slot; MAX_LOCALS],
     handles: [HandleSlot; MAX_HANDLES],
     cleanup_pending: bool,
     cleanup_generation_bumped: bool,
     pending_dns_udp: Option<u32>,
+    hal: H,
+    /// The buffers of the stack's `Bytes` slots, at the same indexes.
+    stack_bytes: [ByteBuffer; MAX_STACK],
+    /// The buffers of the locals' `Bytes` slots, at the same indexes.
+    local_bytes: [ByteBuffer; MAX_LOCALS],
 }
 
 impl<H, const MAX_STACK: usize, const MAX_HANDLES: usize> Runtime<H, MAX_STACK, MAX_HANDLES>
 where
     H: BoardHal,
 {
-    pub fn new(hal: H) -> Self {
+    /// A `const fn`, so a firmware image can place the runtime in a `static`
+    /// that the build lays out, instead of building it at boot on a stack
+    /// that may be as small as 1 KB (the Uno R4 WiFi's main stack).
+    pub const fn new(hal: H) -> Self {
         Self {
             hal,
-            stack: [Value::Unit; MAX_STACK],
+            stack: [Slot::Unit; MAX_STACK],
+            stack_bytes: [ByteBuffer::empty(); MAX_STACK],
             stack_len: 0,
-            handles: [HandleSlot::default(); MAX_HANDLES],
+            locals: [Slot::Unit; MAX_LOCALS],
+            local_bytes: [ByteBuffer::empty(); MAX_LOCALS],
+            handles: [HandleSlot::EMPTY; MAX_HANDLES],
             cleanup_pending: false,
             cleanup_generation_bumped: false,
             pending_dns_udp: None,
@@ -485,6 +605,7 @@ where
     /// subsequent reset succeeds.
     pub fn reset_vm(&mut self) -> Result<(), RuntimeError> {
         self.stack_len = 0;
+        self.clear_locals();
         self.mark_cleanup_pending();
         let mut first_error = None;
         if let Some(token) = self.pending_dns_udp {
@@ -587,6 +708,42 @@ where
         )
     }
 
+    /// [`run_module_slice`](Self::run_module_slice) for a module the caller
+    /// has already validated, so that a long background run pays for
+    /// validation once instead of once per slice.
+    ///
+    /// The caller vouches that `module` passed [`validate`] against
+    /// `admitted_for` and this runtime's `MAX_STACK`, and that its bytes have
+    /// not changed since. The runtime cannot check the bytes, but it can check
+    /// the other input to validation: if the HAL's capabilities are no longer
+    /// `admitted_for`, the module is validated again.
+    ///
+    /// | HAL capabilities now   | validation     |
+    /// |------------------------|----------------|
+    /// | equal `admitted_for`   | skipped        |
+    /// | anything else          | runs again     |
+    ///
+    /// Skipping validation cannot make execution memory-unsafe: the
+    /// interpreter checks every instruction, as it does for [`Self::run_code`].
+    pub fn run_admitted_module_slice(
+        &mut self,
+        module: &Module<'_>,
+        admitted_for: CapabilitySet,
+        cursor: &mut RunCursor,
+        instruction_budget: u32,
+    ) -> Result<RunReport, RuntimeError> {
+        if self.hal.capabilities() != admitted_for {
+            return self.run_module_slice(module, cursor, instruction_budget);
+        }
+        self.ensure_cleanup_complete()?;
+        self.run_code_slice_with_const_pool(
+            module.code,
+            module.const_pool,
+            cursor,
+            instruction_budget,
+        )
+    }
+
     pub fn run_code_slice(
         &mut self,
         code: &[u8],
@@ -597,6 +754,32 @@ where
         self.run_code_slice_with_const_pool(code, &[], cursor, instruction_budget)
     }
 
+    // The loop keeps the instruction pointer and the remaining budget in
+    // locals and writes them back to the cursor once, when the slice ends
+    // (budget, halt, return or error). Stored through `cursor` on every
+    // instruction they cost a load and a store per bytecode. The executed
+    // count is derived at the end: n saturating increments of a u32 equal one
+    // saturating add of n. On every exit the cursor ends exactly as the
+    // per-instruction version left it: a decode error before the ip moves, any
+    // other error after it (a failed jump leaves the next ip).
+    // With `hot-path-in-ram`, the dispatch loop (and `call`, below) run from
+    // RAM on chips that fetch flash through a cache: the ESP32's IRAM, the
+    // RP2040's SRAM. From cached flash the loop's speed depends on which other
+    // code and data share its cache sets, which changes with anything else
+    // linked into the image; from RAM it does not. A board crate turns the
+    // feature on; the section names are those its linker script maps to RAM.
+    // The function is then never inlined: a section belongs to a function, so
+    // inlined into its caller the loop would run from wherever the caller is
+    // (link-time optimisation did exactly that on the RP2040).
+    #[cfg_attr(feature = "hot-path-in-ram", inline(never))]
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "xtensa"),
+        link_section = ".iram1.board_vm_run"
+    )]
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "arm"),
+        link_section = ".data.board_vm_run"
+    )]
     fn run_code_slice_with_const_pool(
         &mut self,
         code: &[u8],
@@ -604,41 +787,55 @@ where
         cursor: &mut RunCursor,
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
-        let mut remaining_instructions = instruction_budget;
+        // A cursor that has executed nothing is a fresh run: give it clean
+        // locals so a value left by a previous program can never leak in.
+        if cursor.ip == 0 && cursor.instructions_executed == 0 {
+            self.clear_locals();
+        }
+        let mut ip = cursor.ip;
+        let mut remaining = instruction_budget;
+        let mut return_value = cursor.return_value;
+        let outcome = self.run_loop(code, const_pool, &mut ip, &mut remaining, &mut return_value);
+        cursor.ip = ip;
+        cursor.return_value = return_value;
+        cursor.instructions_executed = cursor
+            .instructions_executed
+            .saturating_add(instruction_budget - remaining);
+        let status = outcome?;
+        Ok(self.report(status, cursor.instructions_executed, cursor.return_value))
+    }
 
-        while cursor.ip < code.len() {
-            if remaining_instructions == 0 {
-                return Ok(self.report(
-                    RunStatus::BudgetExceeded,
-                    cursor.instructions_executed,
-                    cursor.return_value,
-                ));
+    #[inline(always)]
+    fn run_loop(
+        &mut self,
+        code: &[u8],
+        const_pool: &[u8],
+        ip: &mut usize,
+        remaining: &mut u32,
+        return_value: &mut Value,
+    ) -> Result<RunStatus, RuntimeError> {
+        while *ip < code.len() {
+            if *remaining == 0 {
+                return Ok(RunStatus::BudgetExceeded);
             }
 
-            let instruction_ip = cursor.ip;
-            let (op, next_ip) = decode_next(code, cursor.ip).map_err(|_| RuntimeError {
+            let instruction_ip = *ip;
+            let (op, next_ip) = decode_next(code, *ip).map_err(|_| RuntimeError {
                 ip: instruction_ip,
                 kind: RuntimeErrorKind::InvalidBytecode,
             })?;
-            cursor.ip = next_ip;
-            remaining_instructions -= 1;
-            cursor.instructions_executed = cursor.instructions_executed.saturating_add(1);
+            *ip = next_ip;
+            *remaining -= 1;
 
             match op {
-                Op::Halt => {
-                    return Ok(self.report(
-                        RunStatus::Halted,
-                        cursor.instructions_executed,
-                        cursor.return_value,
-                    ));
-                }
+                Op::Halt => return Ok(RunStatus::Halted),
                 Op::Nop => {}
-                Op::PushFalse => self.push(Value::Bool(false), instruction_ip)?,
-                Op::PushTrue => self.push(Value::Bool(true), instruction_ip)?,
-                Op::PushU8(value) => self.push(Value::U8(value), instruction_ip)?,
-                Op::PushU16(value) => self.push(Value::U16(value), instruction_ip)?,
-                Op::PushU32(value) => self.push(Value::U32(value), instruction_ip)?,
-                Op::PushI16(value) => self.push(Value::I16(value), instruction_ip)?,
+                Op::PushFalse => self.push_slot(Slot::Bool(false), instruction_ip)?,
+                Op::PushTrue => self.push_slot(Slot::Bool(true), instruction_ip)?,
+                Op::PushU8(value) => self.push_slot(Slot::U8(value as u32), instruction_ip)?,
+                Op::PushU16(value) => self.push_slot(Slot::U16(value as u32), instruction_ip)?,
+                Op::PushU32(value) => self.push_slot(Slot::U32(value), instruction_ip)?,
+                Op::PushI16(value) => self.push_slot(Slot::I16(value), instruction_ip)?,
                 Op::PushBytes { offset, len } => {
                     let start = offset as usize;
                     let end = start.checked_add(len as usize).ok_or(RuntimeError {
@@ -657,55 +854,72 @@ where
                     })?;
                     self.push(Value::Bytes(buffer), instruction_ip)?;
                 }
-                Op::Dup => {
-                    let value = self.peek(instruction_ip)?;
-                    self.push(value, instruction_ip)?;
-                }
+                Op::Dup => self.copy_to_top(1, instruction_ip)?,
                 Op::Drop => {
-                    self.pop(instruction_ip)?;
+                    // Not `pop`: that builds a whole `Value` only to drop it.
+                    let slot = self.pop_slot(instruction_ip)?;
+                    self.discard_popped(slot);
                 }
                 Op::Swap => self.swap(instruction_ip)?,
-                Op::Over => {
-                    if self.stack_len < 2 {
-                        return Err(RuntimeError {
-                            ip: instruction_ip,
-                            kind: RuntimeErrorKind::StackUnderflow,
-                        });
-                    }
-                    let value = self.stack[self.stack_len - 2];
-                    self.push(value, instruction_ip)?;
-                }
+                Op::Over => self.copy_to_top(2, instruction_ip)?,
                 Op::JumpS8(offset) => {
-                    cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
+                    *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
                 }
                 Op::JumpIfFalseS8(offset) => {
                     if !self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
+                        *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::JumpIfTrueS8(offset) => {
                     if self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
+                        *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
                 Op::CallU16(capability_id) => self.call(capability_id, instruction_ip)?,
+                Op::LocalGet(index) => self.local_get(index, instruction_ip)?,
+                Op::LocalSet(index) => self.local_set(index, instruction_ip)?,
+                Op::AddU32 => self.binary_u32(instruction_ip, u32::wrapping_add)?,
+                Op::SubU32 => self.binary_u32(instruction_ip, u32::wrapping_sub)?,
+                Op::MulU32 => self.binary_u32(instruction_ip, u32::wrapping_mul)?,
+                Op::AndU32 => self.binary_u32(instruction_ip, |a, b| a & b)?,
+                Op::OrU32 => self.binary_u32(instruction_ip, |a, b| a | b)?,
+                Op::XorU32 => self.binary_u32(instruction_ip, |a, b| a ^ b)?,
+                // Shift counts are taken modulo 32, matching the spec and the
+                // C lowering (`a << (b & 31)`), so no shift is undefined.
+                Op::ShlU32 => self.binary_u32(instruction_ip, |a, b| a << (b & 31))?,
+                Op::ShrU32 => self.binary_u32(instruction_ip, |a, b| a >> (b & 31))?,
+                Op::EqU32 => self.binary_to_slot(instruction_ip, |a, b| Slot::Bool(a == b))?,
+                Op::LtU32 => self.binary_to_slot(instruction_ip, |a, b| Slot::Bool(a < b))?,
+                // The unary operators rewrite the top slot where it is. When
+                // the top is not the operand type (or there is none), the pop
+                // below reports the error exactly as it always has.
+                Op::NezU32 => {
+                    if !self.rewrite_top(|slot| match slot {
+                        Slot::U8(x) | Slot::U16(x) | Slot::U32(x) => Some(Slot::Bool(x != 0)),
+                        _ => None,
+                    }) {
+                        let a = self.pop_u32(instruction_ip)?;
+                        self.push_slot(Slot::Bool(a != 0), instruction_ip)?;
+                    }
+                }
+                Op::BoolToU32 => {
+                    if !self.rewrite_top(|slot| match slot {
+                        Slot::Bool(b) => Some(Slot::U32(b as u32)),
+                        _ => None,
+                    }) {
+                        let a = self.pop_bool(instruction_ip)?;
+                        self.push_slot(Slot::U32(a as u32), instruction_ip)?;
+                    }
+                }
                 Op::ReturnTop => {
-                    cursor.return_value = self.pop(instruction_ip)?;
-                    return Ok(self.report(
-                        RunStatus::Halted,
-                        cursor.instructions_executed,
-                        cursor.return_value,
-                    ));
+                    *return_value = self.pop(instruction_ip)?;
+                    return Ok(RunStatus::Halted);
                 }
             }
         }
 
-        Ok(self.report(
-            RunStatus::Halted,
-            cursor.instructions_executed,
-            cursor.return_value,
-        ))
+        Ok(RunStatus::Halted)
     }
 
     fn report(
@@ -723,6 +937,26 @@ where
         }
     }
 
+    /// Dispatch one capability call: GPIO and time here, the rest in
+    /// [`Self::call_extended`].
+    ///
+    /// The split is for stack depth, not speed. A `match` gets one stack frame
+    /// sized for its largest arm, and the I2C, SPI, storage and network arms
+    /// hold byte buffers: when every capability lived in this one function its
+    /// frame was 664 bytes on a Cortex-M4, so a GPIO write paid a TCP read's
+    /// stack. That pushed the embedded VM 484 bytes and the live VM 812 bytes
+    /// past the Uno R4 WiFi's 1 KB main stack (measured by stack painting).
+    /// `call_extended` is never inlined, so its frame exists only while one of
+    /// its capabilities runs.
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "xtensa"),
+        link_section = ".iram1.board_vm_call"
+    )]
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "arm"),
+        link_section = ".data.board_vm_call"
+    )]
+    #[cfg_attr(feature = "hot-path-in-ram", inline(never))]
     fn call(&mut self, capability_id: u16, ip: usize) -> Result<(), RuntimeError> {
         match capability_id {
             CAP_GPIO_OPEN => {
@@ -734,15 +968,36 @@ where
                     kind: hal_error_kind(err),
                 })?;
                 let handle = self.alloc_handle(slot, HandleKind::Gpio, token);
-                self.push(Value::Handle(handle), ip)
+                self.push_slot(Slot::Handle(handle), ip)
             }
             CAP_GPIO_WRITE => {
-                let level = if self.pop_bool(ip)? {
-                    Level::High
-                } else {
-                    Level::Low
+                // The usual case, a handle under a bool, takes both operands
+                // with one check; anything else pops them one at a time, so
+                // its error and the stack it leaves are as before.
+                let len = self.stack_len;
+                let both = len
+                    .checked_sub(2)
+                    .and_then(|below| self.stack.get_mut(below..len))
+                    .and_then(|pair| <&mut [Slot; 2]>::try_from(pair).ok())
+                    .and_then(|[lower, top]| match (*lower, *top) {
+                        (Slot::Handle(handle), Slot::Bool(high)) => {
+                            *lower = Slot::Unit;
+                            *top = Slot::Unit;
+                            Some((handle, high))
+                        }
+                        _ => None,
+                    });
+                let (handle, high) = match both {
+                    Some(operands) => {
+                        self.stack_len = len - 2;
+                        operands
+                    }
+                    None => {
+                        let high = self.pop_bool(ip)?;
+                        (self.pop_handle(ip)?, high)
+                    }
                 };
-                let handle = self.pop_handle(ip)?;
+                let level = if high { Level::High } else { Level::Low };
                 let token = self.handle_token(handle, HandleKind::Gpio, ip)?;
                 self.hal
                     .gpio_write(token, level)
@@ -758,7 +1013,7 @@ where
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                self.push(Value::Bool(level == Level::High), ip)
+                self.push_slot(Slot::Bool(level == Level::High), ip)
             }
             CAP_GPIO_CLOSE => {
                 let handle = self.pop_handle(ip)?;
@@ -780,6 +1035,15 @@ where
                 let now = self.hal.now_ms();
                 self.push(Value::U32(now), ip)
             }
+            _ => self.call_extended(capability_id, ip),
+        }
+    }
+
+    /// Every capability other than GPIO and time. See [`Self::call`] for why
+    /// this is a separate function that is never inlined.
+    #[inline(never)]
+    fn call_extended(&mut self, capability_id: u16, ip: usize) -> Result<(), RuntimeError> {
+        match capability_id {
             CAP_PWM_WRITE => {
                 let duty = self.pop_u16(ip)?;
                 let pin = self.pop_u16(ip)?;
@@ -1351,19 +1615,170 @@ where
         }
     }
 
+    /// Pop `b`, then `a`, and push `op(a, b)` as a `u32`. Operands are
+    /// zero-extended `u8`/`u16`/`u32`; anything else is a `TypeMismatch`.
+    #[inline(always)]
+    fn binary_u32(&mut self, ip: usize, op: impl Fn(u32, u32) -> u32) -> Result<(), RuntimeError> {
+        self.binary_to_slot(ip, |a, b| Slot::U32(op(a, b)))
+    }
+
+    /// Replace the top two integer slots with `result(a, b)`, where `b` was
+    /// on top. When both are integers this works in place: the result
+    /// overwrites `a`, `b`'s slot is wiped, and the stack shrinks by one,
+    /// which is exactly the state pop, pop, push leaves. Anything else (too
+    /// few slots, a non-integer) takes [`Self::binary_slow`], the pop, pop,
+    /// push sequence itself, so every error, its kind, its ip and the stack
+    /// it leaves are unchanged.
+    #[inline(always)]
+    fn binary_to_slot(
+        &mut self,
+        ip: usize,
+        result: impl Fn(u32, u32) -> Slot,
+    ) -> Result<(), RuntimeError> {
+        let len = self.stack_len;
+        if let Some([a, b]) = len
+            .checked_sub(2)
+            .and_then(|below| self.stack.get_mut(below..len))
+            .and_then(|pair| <&mut [Slot; 2]>::try_from(pair).ok())
+        {
+            if let (
+                Slot::U8(x) | Slot::U16(x) | Slot::U32(x),
+                Slot::U8(y) | Slot::U16(y) | Slot::U32(y),
+            ) = (*a, *b)
+            {
+                *a = result(x, y);
+                *b = Slot::Unit;
+                self.stack_len = len - 1;
+                return Ok(());
+            }
+        }
+        self.binary_slow(ip, result)
+    }
+
+    /// Replace the top slot with `update(top)` when that is `Some`, and say
+    /// whether it did. Used by unary operators: the slot is rewritten where
+    /// it is instead of popped and pushed. `None` (wrong type) and an empty
+    /// stack leave everything untouched for the caller's checked path.
+    #[inline(always)]
+    fn rewrite_top(&mut self, update: impl Fn(Slot) -> Option<Slot>) -> bool {
+        let Some(top) = self
+            .stack_len
+            .checked_sub(1)
+            .and_then(|index| self.stack.get_mut(index))
+        else {
+            return false;
+        };
+        match update(*top) {
+            Some(slot) => {
+                *top = slot;
+                true
+            }
+            None => false,
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn binary_slow(
+        &mut self,
+        ip: usize,
+        result: impl Fn(u32, u32) -> Slot,
+    ) -> Result<(), RuntimeError> {
+        let b = self.pop_u32(ip)?;
+        let a = self.pop_u32(ip)?;
+        self.push_slot(result(a, b), ip)
+    }
+
+    /// Forget every local, and wipe any bytes they held. A fresh run starts
+    /// here, so a value left by a previous program can never leak in.
+    fn clear_locals(&mut self) {
+        self.locals = [Slot::Unit; MAX_LOCALS];
+        self.local_bytes = [ByteBuffer::empty(); MAX_LOCALS];
+    }
+
+    /// `LOCAL_GET`: push a copy of local `index`. Validation already rejects
+    /// out-of-range indexes; the check keeps `run_code`, which executes
+    /// unvalidated code, memory safe.
+    #[inline(always)]
+    fn local_get(&mut self, index: u8, ip: usize) -> Result<(), RuntimeError> {
+        let index = index as usize;
+        let Some(&slot) = self.locals.get(index) else {
+            return Err(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            });
+        };
+        if slot == Slot::Bytes {
+            let bytes = self.local_bytes[index];
+            return self.push(Value::Bytes(bytes), ip);
+        }
+        self.push_slot(slot, ip)
+    }
+
+    /// `LOCAL_SET`: pop into local `index`. The pop comes first, so an empty
+    /// stack reports `StackUnderflow` before a bad index, as it always has.
+    #[inline(always)]
+    fn local_set(&mut self, index: u8, ip: usize) -> Result<(), RuntimeError> {
+        let slot = self.pop_slot(ip)?;
+        let index = index as usize;
+        if index >= MAX_LOCALS {
+            self.discard_popped(slot);
+            return Err(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            });
+        }
+        if slot == Slot::Bytes {
+            self.local_bytes[index] = self.take_popped_bytes();
+        } else if self.locals[index] == Slot::Bytes {
+            // The local's old buffer is no longer part of the VM's state.
+            self.local_bytes[index] = ByteBuffer::empty();
+        }
+        self.locals[index] = slot;
+        Ok(())
+    }
+
+    /// Push a value. `Bytes` goes to the side table; everything else is one
+    /// eight-byte slot (see [`Slot`]).
     fn push(&mut self, value: Value, ip: usize) -> Result<(), RuntimeError> {
+        match Slot::split(value) {
+            (slot, None) => self.push_slot(slot, ip),
+            (slot, Some(bytes)) => {
+                if self.stack_len >= MAX_STACK {
+                    return Err(RuntimeError {
+                        ip,
+                        kind: RuntimeErrorKind::StackOverflow,
+                    });
+                }
+                self.stack_bytes[self.stack_len] = bytes;
+                self.stack[self.stack_len] = slot;
+                self.stack_len += 1;
+                Ok(())
+            }
+        }
+    }
+
+    /// Push a slot that is not `Bytes`: the interpreter's hot path, which
+    /// moves eight bytes and never touches the side table.
+    #[inline(always)]
+    fn push_slot(&mut self, slot: Slot, ip: usize) -> Result<(), RuntimeError> {
+        debug_assert!(slot != Slot::Bytes, "bytes go through push");
         if self.stack_len >= MAX_STACK {
             return Err(RuntimeError {
                 ip,
                 kind: RuntimeErrorKind::StackOverflow,
             });
         }
-        self.stack[self.stack_len] = value;
+        self.stack[self.stack_len] = slot;
         self.stack_len += 1;
         Ok(())
     }
 
-    fn pop(&mut self, ip: usize) -> Result<Value, RuntimeError> {
+    /// Pop the top slot. For a `Bytes` slot the buffer is still in the side
+    /// table at the new `stack_len`: the caller takes it with
+    /// [`Self::take_popped_bytes`] or wipes it with [`Self::discard_popped`].
+    #[inline(always)]
+    fn pop_slot(&mut self, ip: usize) -> Result<Slot, RuntimeError> {
         if self.stack_len == 0 {
             return Err(RuntimeError {
                 ip,
@@ -1371,19 +1786,67 @@ where
             });
         }
         self.stack_len -= 1;
-        let value = self.stack[self.stack_len];
-        self.stack[self.stack_len] = Value::Unit;
-        Ok(value)
+        let slot = self.stack[self.stack_len];
+        self.stack[self.stack_len] = Slot::Unit;
+        Ok(slot)
     }
 
-    fn peek(&self, ip: usize) -> Result<Value, RuntimeError> {
-        if self.stack_len == 0 {
+    /// The buffer of the `Bytes` slot just popped, wiping its side-table
+    /// entry so popped bytes do not linger in the VM's memory.
+    fn take_popped_bytes(&mut self) -> ByteBuffer {
+        core::mem::take(&mut self.stack_bytes[self.stack_len])
+    }
+
+    /// Drop a just-popped slot; a `Bytes` slot's buffer is wiped.
+    #[inline(always)]
+    fn discard_popped(&mut self, slot: Slot) {
+        if slot == Slot::Bytes {
+            self.take_popped_bytes();
+        }
+    }
+
+    /// A popped slot of the wrong type: wipe it, report `TypeMismatch`.
+    #[cold]
+    fn mismatch(&mut self, slot: Slot, ip: usize) -> RuntimeError {
+        self.discard_popped(slot);
+        RuntimeError {
+            ip,
+            kind: RuntimeErrorKind::TypeMismatch,
+        }
+    }
+
+    fn pop(&mut self, ip: usize) -> Result<Value, RuntimeError> {
+        let slot = self.pop_slot(ip)?;
+        if slot == Slot::Bytes {
+            return Ok(Value::Bytes(self.take_popped_bytes()));
+        }
+        Ok(slot.join(&ByteBuffer::empty()))
+    }
+
+    /// `DUP` (`depth` 1) and `OVER` (`depth` 2): push a copy of the slot
+    /// `depth` places from the top, and of its bytes if it has any.
+    #[inline(always)]
+    fn copy_to_top(&mut self, depth: usize, ip: usize) -> Result<(), RuntimeError> {
+        if self.stack_len < depth {
             return Err(RuntimeError {
                 ip,
                 kind: RuntimeErrorKind::StackUnderflow,
             });
         }
-        Ok(self.stack[self.stack_len - 1])
+        if self.stack_len >= MAX_STACK {
+            return Err(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::StackOverflow,
+            });
+        }
+        let from = self.stack_len - depth;
+        let slot = self.stack[from];
+        if slot == Slot::Bytes {
+            self.stack_bytes[self.stack_len] = self.stack_bytes[from];
+        }
+        self.stack[self.stack_len] = slot;
+        self.stack_len += 1;
+        Ok(())
     }
 
     fn swap(&mut self, ip: usize) -> Result<(), RuntimeError> {
@@ -1393,83 +1856,67 @@ where
                 kind: RuntimeErrorKind::StackUnderflow,
             });
         }
-        self.stack.swap(self.stack_len - 1, self.stack_len - 2);
+        let (a, b) = (self.stack_len - 1, self.stack_len - 2);
+        if self.stack[a] == Slot::Bytes || self.stack[b] == Slot::Bytes {
+            self.stack_bytes.swap(a, b);
+        }
+        self.stack.swap(a, b);
         Ok(())
     }
 
+    #[inline(always)]
     fn pop_bool(&mut self, ip: usize) -> Result<bool, RuntimeError> {
-        match self.pop(ip)? {
-            Value::Bool(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::Bool(value) => Ok(value),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
+    #[inline(always)]
     fn pop_u16(&mut self, ip: usize) -> Result<u16, RuntimeError> {
-        match self.pop(ip)? {
-            Value::U8(value) => Ok(value as u16),
-            Value::U16(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::U8(value) | Slot::U16(value) => Ok(value as u16),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
     fn pop_u8(&mut self, ip: usize) -> Result<u8, RuntimeError> {
-        match self.pop(ip)? {
-            Value::U8(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::U8(value) => Ok(value as u8),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
+    #[inline(always)]
     fn pop_u32(&mut self, ip: usize) -> Result<u32, RuntimeError> {
-        match self.pop(ip)? {
-            Value::U8(value) => Ok(value as u32),
-            Value::U16(value) => Ok(value as u32),
-            Value::U32(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::U8(value) | Slot::U16(value) | Slot::U32(value) => Ok(value),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
     fn pop_bytes(&mut self, ip: usize) -> Result<ByteBuffer, RuntimeError> {
-        match self.pop(ip)? {
-            Value::Bytes(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::Bytes => Ok(self.take_popped_bytes()),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
     fn pop_gpio_mode(&mut self, ip: usize) -> Result<GpioMode, RuntimeError> {
-        match self.pop(ip)? {
-            Value::U8(0) => Ok(GpioMode::Input),
-            Value::U8(1) => Ok(GpioMode::Output),
-            Value::U8(2) => Ok(GpioMode::InputPullup),
-            Value::U8(3) => Ok(GpioMode::InputPulldown),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::U8(0) => Ok(GpioMode::Input),
+            Slot::U8(1) => Ok(GpioMode::Output),
+            Slot::U8(2) => Ok(GpioMode::InputPullup),
+            Slot::U8(3) => Ok(GpioMode::InputPulldown),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
+    #[inline(always)]
     fn pop_handle(&mut self, ip: usize) -> Result<Handle, RuntimeError> {
-        match self.pop(ip)? {
-            Value::Handle(handle) => Ok(handle),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::Handle(handle) => Ok(handle),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
@@ -1552,12 +1999,20 @@ where
         slot.token = 0;
         // `Handle` is `Copy`, so Dup/Over may leave aliases on the active
         // stack. Tombstone the exact generation before this slot can be reused.
-        for value in &mut self.stack[..self.stack_len] {
-            if *value == Value::Handle(handle) {
-                *value = Value::Handle(Handle {
-                    index: handle.index,
-                    generation: 0,
-                });
+        // Locals hold copies too (`LOCAL_SET`), so they are tombstoned as
+        // well: an 8-bit generation can wrap after 255 reopens of one slot,
+        // and a stale copy kept in a local must not then match the new
+        // handle.
+        let tombstone = Slot::Handle(Handle {
+            index: handle.index,
+            generation: 0,
+        });
+        for slot in self.stack[..self.stack_len]
+            .iter_mut()
+            .chain(self.locals.iter_mut())
+        {
+            if *slot == Slot::Handle(handle) {
+                *slot = tombstone;
             }
         }
         Ok(())
@@ -1914,6 +2369,7 @@ fn require_dns_range(
     Ok(end)
 }
 
+#[inline(always)]
 fn jump_target(
     next_ip: usize,
     offset: i8,
@@ -1933,6 +2389,7 @@ fn jump_target(
     Ok(target)
 }
 
+#[inline(always)]
 fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
     next_ip.checked_add_signed(offset as isize)
 }
@@ -2449,6 +2906,193 @@ mod tests {
             0x01, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x04,
             ip0, ip1, ip2, ip3,
         ]
+    }
+
+    // --- Locals and u32 operations -------------------------------------
+    // Expected values come from Rust's own wrapping arithmetic on literals,
+    // independent of the interpreter's dispatch.
+
+    /// Popped, overwritten and mistyped byte buffers are wiped from the side
+    /// tables, so a program's bytes do not linger in the VM's memory after
+    /// the VM is done with them (see [`Slot`]). Programs cannot read a stale
+    /// side-table entry either way; this checks the memory itself.
+    #[test]
+    fn byte_buffers_leave_no_residue_in_the_side_tables() {
+        let pool = *b"KEY!";
+        let mut code = vec![];
+        for op in [
+            Op::PushBytes { offset: 0, len: 4 }, // popped by DROP
+            Op::Drop,
+            Op::PushBytes { offset: 0, len: 4 }, // local 2 holds bytes...
+            Op::LocalSet(2),
+            Op::PushU8(1), // ...then a u8 replaces them
+            Op::LocalSet(2),
+            Op::PushBytes { offset: 0, len: 4 }, // popped as the wrong type
+            Op::CallU16(CAP_TIME_SLEEP_MS),
+        ] {
+            let mut buffer = [0u8; 8];
+            let len = board_vm_ir::encode_op(op, &mut buffer).unwrap();
+            code.extend_from_slice(&buffer[..len]);
+        }
+        let module = Module {
+            flags: 0,
+            max_stack: 8,
+            code: &code,
+            const_pool: &pool,
+        };
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let admitted = runtime.hal().capabilities();
+        let error = runtime
+            .run_admitted_module_slice(&module, admitted, &mut RunCursor::new(), 100)
+            .unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::TypeMismatch);
+        assert_eq!(runtime.locals[2], Slot::U8(1));
+        for (index, bytes) in runtime.stack_bytes.iter().enumerate() {
+            assert_eq!(*bytes, ByteBuffer::empty(), "stack side table {index}");
+        }
+        for (index, bytes) in runtime.local_bytes.iter().enumerate() {
+            assert_eq!(*bytes, ByteBuffer::empty(), "local side table {index}");
+        }
+    }
+
+    fn run_u32(code: &[u8]) -> Result<RunReport, RuntimeError> {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        runtime.run_code(code, 100)
+    }
+
+    fn push_u32(value: u32) -> [u8; 5] {
+        let b = value.to_le_bytes();
+        [0x14, b[0], b[1], b[2], b[3]]
+    }
+
+    #[test]
+    fn u32_binary_operations_wrap_and_zero_extend() {
+        let cases: [(u8, u32, u32, u32); 8] = [
+            (0x60, u32::MAX, 2, 1),                        // ADD wraps
+            (0x61, 1, 2, u32::MAX),                        // SUB wraps
+            (0x62, 0x1000_0001, 0x10, 0x0000_0010),        // MUL wraps
+            (0x63, 0xF0F0_F0F0, 0xFF00_FF00, 0xF000_F000), // AND
+            (0x64, 0xF000_0000, 0x0000_000F, 0xF000_000F), // OR
+            (0x65, 0xFFFF_0000, 0x0F0F_0F0F, 0xF0F0_0F0F), // XOR
+            (0x66, 1, 33, 2),                              // SHL counts mod 32
+            (0x67, 0x8000_0000, 63, 1),                    // SHR counts mod 32
+        ];
+        for (opcode, a, b, expected) in cases {
+            let mut code = std::vec::Vec::new();
+            code.extend_from_slice(&push_u32(a));
+            code.extend_from_slice(&push_u32(b));
+            code.extend_from_slice(&[opcode, 0x50]);
+            let report = run_u32(&code).unwrap();
+            assert_eq!(
+                report.return_value,
+                Value::U32(expected),
+                "opcode {opcode:#04x}"
+            );
+        }
+        // u8 and u16 operands are zero-extended, and the result is a u32.
+        let report = run_u32(&[0x12, 0xFF, 0x13, 0x01, 0x01, 0x60, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::U32(0xFF + 0x0101));
+    }
+
+    #[test]
+    fn u32_comparisons_and_conversions_produce_bools_and_ints() {
+        let report = run_u32(&[0x12, 3, 0x12, 3, 0x68, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::Bool(true));
+        let report = run_u32(&[0x12, 2, 0x12, 3, 0x69, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::Bool(true));
+        let report = run_u32(&[0x12, 3, 0x12, 2, 0x69, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::Bool(false));
+        let report = run_u32(&[0x12, 0, 0x6A, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::Bool(false));
+        let report = run_u32(&[0x11, 0x6B, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::U32(1));
+        let report = run_u32(&[0x10, 0x6B, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::U32(0));
+    }
+
+    #[test]
+    fn u32_operations_reject_non_integer_operands() {
+        for code in [
+            &[0x11, 0x12, 1, 0x60, 0x50][..],   // bool + u8
+            &[0x12, 1, 0x15, 1, 0, 0x60, 0x50], // u8 + i16
+            &[0x11, 0x6A, 0x50],                // NEZ of bool
+            &[0x12, 1, 0x6B, 0x50],             // BOOL_TO_U32 of u8
+        ] {
+            let error = run_u32(code).unwrap_err();
+            assert_eq!(error.kind, RuntimeErrorKind::TypeMismatch, "{code:?}");
+        }
+    }
+
+    #[test]
+    fn locals_round_trip_and_start_each_run_as_unit() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        // LOCAL_SET 7 <- 42; LOCAL_GET 7; RETURN_TOP
+        let report = runtime
+            .run_code(&[0x12, 42, 0x25, 7, 0x24, 7, 0x50], 10)
+            .unwrap();
+        assert_eq!(report.return_value, Value::U8(42));
+        // A new run must not see the previous run's local.
+        let report = runtime.run_code(&[0x24, 7, 0x50], 10).unwrap();
+        assert_eq!(report.return_value, Value::Unit);
+        // Unvalidated code naming a slot past MAX_LOCALS faults, not panics.
+        let error = runtime
+            .run_code(&[0x24, MAX_LOCALS as u8, 0x50], 10)
+            .unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
+    }
+
+    #[test]
+    fn background_slices_keep_locals_between_slices() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        // l0 = 5; then (in a later slice) return l0 + 1.
+        let code = [0x12, 5, 0x25, 0, 0x24, 0, 0x12, 1, 0x60, 0x50];
+        let mut cursor = RunCursor::new();
+        let first = runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
+        assert_eq!(first.status, RunStatus::BudgetExceeded);
+        let second = runtime.run_code_slice(&code, &mut cursor, 10).unwrap();
+        assert_eq!(second.return_value, Value::U32(6));
+    }
+
+    #[test]
+    fn reset_vm_clears_locals() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let code = [0x12, 9, 0x25, 1, 0x24, 1, 0x50];
+        let mut cursor = RunCursor::new();
+        runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
+        runtime.reset_vm().unwrap();
+        // Resuming the same cursor after a reset sees a cleared slot.
+        let report = runtime.run_code_slice(&code, &mut cursor, 10).unwrap();
+        assert_eq!(report.return_value, Value::Unit);
+    }
+
+    #[test]
+    fn counted_loop_of_gpio_writes_follows_the_counter() {
+        // open(2, output) -> l1; l0 = 3
+        // loop: write(l1, l0 & 1 != 0); l0 -= 1; if l0 != 0 goto loop
+        // close(l1); return l0
+        let code = [
+            0x12, 2, 0x12, 1, 0x40, 0x01, 0x25, 1, // 0..8
+            0x12, 3, 0x25, 0, // 8..12
+            0x24, 1, 0x24, 0, 0x12, 1, 0x63, 0x6A, 0x40, 0x02, // 12..22 write
+            0x24, 0, 0x12, 1, 0x61, 0x25, 0, // 22..29 l0 -= 1
+            0x24, 0, 0x6A, 0x32, 0xEA, // 29..34 back to 12 (34 - 22)
+            0x24, 1, 0x40, 0x04, 0x24, 0, 0x50,
+        ];
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let report = runtime.run_code(&code, 200).unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(report.open_handles, 0);
+        assert_eq!(report.return_value, Value::U32(0));
+        assert_eq!(
+            runtime.hal().events,
+            vec![
+                Event::Open(2, GpioMode::Output),
+                Event::Write(2, Level::High),
+                Event::Write(2, Level::Low),
+                Event::Write(2, Level::High),
+                Event::GpioClose(2),
+            ]
+        );
     }
 
     #[test]
@@ -4292,7 +4936,7 @@ mod tests {
                         _ => Value::U8(0x55),
                     }
                 });
-                runtime.stack = before;
+                runtime.stack = before.map(|value| Slot::split(value).0);
 
                 runtime.close_handle(handle, 0).unwrap();
 
@@ -4306,13 +4950,15 @@ mod tests {
                         before[position]
                     };
                     assert_eq!(
-                        runtime.stack[position], expected,
+                        runtime.stack[position],
+                        Slot::split(expected).0,
                         "generation {generation}, alias mask {alias_mask:#06b}, position {position}"
                     );
                 }
                 for position in ACTIVE..STACK {
                     assert_eq!(
-                        runtime.stack[position], before[position],
+                        runtime.stack[position],
+                        Slot::split(before[position]).0,
                         "inactive stack slot {position} changed for generation {generation}"
                     );
                 }

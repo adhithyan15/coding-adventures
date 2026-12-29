@@ -156,6 +156,44 @@ The current MVP implements the listed scalar values, `handle`, and bounded
 | `0x41` | `CALL_U16` | `capability_id: u16_le` | capability-defined |
 | `0x50` | `RETURN_TOP` | none | return top stack value to host, then halt |
 
+### Locals and unsigned integer operations
+
+These instructions let a module keep loop state in named slots and compute
+with bounded unsigned integers. Without them a counted loop has to juggle every
+live value with `DUP`, `SWAP` and `OVER`, which makes programs large, hard to
+read, and hard to lower into the plain variables a native compiler optimizes
+well.
+
+| Opcode | Mnemonic | Operands | Stack Effect |
+|---:|---|---|---|
+| `0x24` | `LOCAL_GET` | `index: u8` | `-> a` (copy of local `index`) |
+| `0x25` | `LOCAL_SET` | `index: u8` | `a ->` (store into local `index`) |
+| `0x60` | `ADD_U32` | none | `a b -> u32` (`a + b`, wrapping) |
+| `0x61` | `SUB_U32` | none | `a b -> u32` (`a - b`, wrapping) |
+| `0x62` | `MUL_U32` | none | `a b -> u32` (`a * b`, wrapping) |
+| `0x63` | `AND_U32` | none | `a b -> u32` |
+| `0x64` | `OR_U32` | none | `a b -> u32` |
+| `0x65` | `XOR_U32` | none | `a b -> u32` |
+| `0x66` | `SHL_U32` | none | `a b -> u32` (`a << (b & 31)`) |
+| `0x67` | `SHR_U32` | none | `a b -> u32` (logical `a >> (b & 31)`) |
+| `0x68` | `EQ_U32` | none | `a b -> bool` (`a == b`) |
+| `0x69` | `LT_U32` | none | `a b -> bool` (unsigned `a < b`) |
+| `0x6A` | `NEZ_U32` | none | `a -> bool` (`a != 0`) |
+| `0x6B` | `BOOL_TO_U32` | none | `bool -> u32` (`false` is 0, `true` is 1) |
+
+Integer operands accept `u8`, `u16` and `u32` values, zero-extended to 32 bits.
+Any other operand type is a `TypeMismatch` fault. The result of every integer
+operation is a `u32`, so a value that a capability expects as `u16` (a delay,
+for example) must come from a `PUSH_U16` or a local holding one.
+
+A run owns `MAX_LOCALS = 8` local slots. Every slot is reset to `unit` when a
+run starts from instruction 0; a background run keeps its locals across slices.
+`LOCAL_GET` of a slot that was never set pushes `unit`, and the typed operation
+that consumes it faults. The validator rejects an `index` of 8 or more as
+`LocalOutOfRange(ip)` before execution. A board whose firmware predates these
+opcodes rejects modules that use them as an unknown opcode, so the extension
+fails closed on older devices.
+
 Opcodes `0x80..0xFF` are reserved for future compact aliases and board-vendor
 extensions. Portable bytecode must not require vendor opcodes.
 
@@ -347,10 +385,58 @@ Before execution, the runtime validates:
 - Every opcode is known.
 - Every immediate operand is fully present.
 - Every jump target lands on an instruction boundary.
+- Every `LOCAL_GET` and `LOCAL_SET` index is below `MAX_LOCALS`.
 - Reserved flag bits are zero.
 - Declared `max_stack` is within the board descriptor.
-- Static stack analysis proves no unconditional underflow.
+- Every instruction has one stack depth, the same on every path that reaches
+  it, and no instruction underflows the stack or takes it past `max_stack`
+  (see "Stack depth on every path" below).
 - Capability ids are either advertised by the board or rejected.
+
+### Stack depth on every path
+
+Execution starts at instruction 0 with depth 0, or 1 when the program requests
+persistent handles. Each instruction's `(pops, pushes)` effect is fixed by its
+opcode (and, for `CALL`, its capability id). A conditional jump pops its
+condition before it branches, so both of its successors start from the same
+depth. Validation proves that:
+
+- every instruction is reached with one depth, whichever path reaches it:
+  through the instruction before it (unless that one is `JUMP_S8`, `HALT` or
+  `RETURN_TOP`, which do not fall through), or through any jump that targets it;
+- that depth is at least the instruction's pops, and after the instruction it
+  is at most the declared `max_stack`.
+
+A jump to `code_len` ends the program and joins nothing.
+
+A validator must do this in one forward pass with fixed memory, because it runs
+on boards with a 1 KB stack and no heap. A jump's target is within 128 bytes
+behind or 127 bytes ahead of `next_ip`, so 256 remembered positions are enough:
+
+- At each instruction start, the pass records the depth it reaches it with.
+- A backward jump must arrive with the depth recorded at its target.
+- A forward jump leaves its depth for its target. Every other forward jump to
+  that target must agree with it, and so must the fall-through depth when the
+  pass arrives there.
+- An instruction after a `JUMP_S8`, `HALT` or `RETURN_TOP` takes the depth a
+  forward jump left for it. If no forward jump reaches it, the pass keeps the
+  depth it had, as an assumption. That is sound because every later jump into
+  that code is checked against the depths recorded under the assumption, and
+  code that nothing reaches never runs.
+
+A program that violates any of these is rejected with
+`StackDepthMismatch(target)`, `StackUnderflow(ip)` or `StackOverflow(ip)`.
+The runtime still checks every push and pop. Validation is what lets a board
+refuse a program before it starts, not the runtime's only defence.
+
+**Known gap: the entry depth.** Validation assumes the program starts with
+depth 0 (or 1 with persistent handles). A `RUN` without
+`RUN_FLAG_RESET_VM_BEFORE_RUN` starts on whatever stack the previous run left,
+and the runtime does not yet compare that with the depth the module was
+admitted for. A mismatch cannot corrupt memory, because the runtime's checks
+still apply, but such a run can stop with `StackOverflow` or `StackUnderflow`
+that admission did not predict. Enforcing the entry depth changes what a live
+session may carry from one run to the next, so it is left to its own change.
 
 ### Signed branch target arithmetic
 
@@ -495,7 +581,7 @@ pub fn validate(module: &Module, caps: &CapabilitySet) -> Result<(), ValidateErr
 
 - `CALL_COMPACT_0..63` opcodes that encode common capability ids in one byte.
 - Event wait instructions for pin interrupts and sensor thresholds.
-- Small local variables for loops without stack juggling.
 - Constant pool entries for strings and byte arrays.
-- Signed arithmetic and fixed-point helpers.
+- Signed arithmetic and fixed-point helpers (unsigned `u32` operations and
+  locals are defined above).
 - Program sections for debug symbols and source maps.

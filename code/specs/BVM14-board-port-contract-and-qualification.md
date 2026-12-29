@@ -1,6 +1,6 @@
 # BVM14 — Board-port contract and qualification
 
-**Status:** proposed cross-adapter host-test contract, with a physical reference procedure exercised on one Uno R4 WiFi.
+**Status:** cross-adapter qualification contract. ESP32 DevKit V1 is the shipping reference. Uno R4 WiFi and Raspberry Pi Pico are experimental portability backends.
 **Scope:** a cross-adapter adjunct to [BVM03](BVM03-board-vm-rust-runtime.md) and [BVM06](BVM06-board-target-matrix.md). This document does not add a HAL, package API, capability, or hardware-support claim.
 
 ## Purpose and boundary
@@ -97,9 +97,9 @@ Keep results in three separate records:
 
 No result at one gate is inherited by another. The 18 adoption lanes in BVM10/BVM11 are not 18 shipped SDKs; host SDK adoption and firmware backend support are separate. A new board port still needs its own concrete descriptor/backend, startup and transport integration, and the exact SDK/linker target build; the existing family adapter seam alone does not provide those. A FakeHal, generic adapter test, descriptor, capability bit, or firmware compile is not a physical-board result.
 
-## Uno R4 WiFi physical reference procedure
+## Experimental Uno R4 WiFi physical procedure
 
-The reference run used one RA4M1 Uno R4 WiFi on macOS 26.7.3 (25G342) arm64, Arduino CLI 1.3.1, Renesas UNO core 1.5.3, host revision `b2c49d1d4c4f26e0315c7b6c45038ed444f0a4f2` with Rust 1.100.0, and the bench firmware tree at `a0c12289d94aa40ae7d309707ff684bd91034ff0`. The witness for Blink was the small L/D13 LED (P102). The 12×8 matrix has its own capability and demo.
+The portability run used one RA4M1 Uno R4 WiFi on macOS 26.7.3 (25G342) arm64, Arduino CLI 1.3.1, Renesas UNO core 1.5.3, host revision `b2c49d1d4c4f26e0315c7b6c45038ed444f0a4f2` with Rust 1.100.0, and the bench firmware tree at `a0c12289d94aa40ae7d309707ff684bd91034ff0`. The witness for Blink was the small L/D13 LED (P102). The 12×8 matrix has its own capability and demo.
 
 1. **Verify and identify.** Run `shasum -a 256 -c SHA256SUMS` from the image directory and record the image hashes, checked layout and target identity. Run `arduino-cli board list` and match `arduino:renesas_uno:unor4wifi` to the physical board. Record the actual runtime and programming ports as they appear. Resolve permission to replace the sketch before programming.
 2. **Enter and verify the uploader path.** The Uno presents native RA4M1 USB `2341:006D` in SerialUSB and the ESP32-S3 bridge `2341:1002` during the recovery route. On this bench, the 1200-baud touch detached native USB without a usable programming port. The working route held RESET during reconnect, armed CMSIS-DAP reset-vector catch on the identified target, and released RESET on cue. Require a read-only Arduino SAM-BA version response before upload. The bench used `arduino-cli upload -v -p "$bootloader_port" -b arduino:renesas_uno:unor4wifi --upload-property upload.use_1200bps_touch=false -i "$image"`. Record the gate, selected image and upload exit result.
@@ -158,3 +158,22 @@ executed RUN, and a provider reporting a notification count outside its
 buffer. A fresh link must be able to recover without replaying RUN. STOP
 must confirm zero open handles. Reserve electrical timing, USB enumeration,
 radio behavior, and Flash/OTA evidence for separate hardware tests.
+
+## Experimental cross-adapter portability gate
+
+Keep the Uno R4 WiFi and the RP2040 Raspberry Pi Pico as real experimental
+ports. ESP32 remains the physical shipping reference. The two experimental
+ports exercise the shared contracts on different MCU families and retain
+their named-board live and wall-power embedded-VM observations. They do not
+expand the release support matrix. See [the shipping roadmap](https://github.com/adhithyan15/coding-adventures/issues/23931).
+
+In the hardware-free gate, wrap the existing device from each real board
+adapter with the same fake byte-stream endpoint. Use an injected GPIO and
+time recorder. In one host sequence, discover the real descriptor, upload
+and run the same board-independent time module, then bind and run the same
+Blink builder using each profile's indicator pin. Check acknowledgment,
+PING, STOP, zero open handles, and the expected effect sequence with an
+independent expected pin. The suite includes the ESP32 reference with the
+same harness. Evidence covers these adapter paths and operations. The
+previous physical tests are separate, and a future port still supplies its
+own profile, backend and qualification evidence.

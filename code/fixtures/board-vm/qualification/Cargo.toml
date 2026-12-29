@@ -1,0 +1,22 @@
+[package]
+name = "board-vm-qualification-lab"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+board-vm-bluetooth = { path = "../../../packages/rust/board-vm-bluetooth" }
+board-vm-client = { path = "../../../packages/rust/board-vm-client" }
+board-vm-device = { path = "../../../packages/rust/board-vm-device" }
+board-vm-host = { path = "../../../packages/rust/board-vm-host" }
+board-vm-protocol = { path = "../../../packages/rust/board-vm-protocol" }
+board-vm-runtime = { path = "../../../packages/rust/board-vm-runtime" }
+
+[dev-dependencies]
+board-vm-loopback = { path = "../../../packages/rust/board-vm-loopback" }
+board-vm-ir = { path = "../../../packages/rust/board-vm-ir" }
+board-vm-esp32 = { path = "../../../packages/rust/board-vm-esp32" }
+board-vm-esp32-firmware = { path = "../../../packages/rust/board-vm-esp32-firmware" }
+board-vm-serial = { path = "../../../packages/rust/board-vm-serial" }
+board-vm-pico = { path = "../../../packages/rust/board-vm-pico" }
+board-vm-uno-r4 = { path = "../../../packages/rust/board-vm-uno-r4" }

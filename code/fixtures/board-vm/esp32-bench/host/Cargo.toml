@@ -1,0 +1,26 @@
+[package]
+name = "board-vm-esp32-bench-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Host side of the BVM20 benchmark: assembles the workloads, ejects them to
+# C, runs them on the Rust VM with a recording HAL, and talks to the ESP32
+# over USB-UART to collect device traces.
+[[bin]]
+name = "bvm-bench"
+path = "src/main.rs"
+
+[dependencies]
+board-vm-asm = { path = "../../../../packages/rust/board-vm-asm" }
+board-vm-client = { path = "../../../../packages/rust/board-vm-client" }
+board-vm-eject = { path = "../../../../packages/rust/board-vm-eject" }
+board-vm-ir = { path = "../../../../packages/rust/board-vm-ir" }
+board-vm-protocol = { path = "../../../../packages/rust/board-vm-protocol" }
+board-vm-runtime = { path = "../../../../packages/rust/board-vm-runtime" }
+serialport = { version = "4", default-features = false }
+
+[workspace]
+
+[dev-dependencies]
+board-vm-device = { path = "../../../../packages/rust/board-vm-device" }

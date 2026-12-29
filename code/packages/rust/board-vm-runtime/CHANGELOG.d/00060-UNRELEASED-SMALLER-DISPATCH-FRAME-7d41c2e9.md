@@ -1,0 +1,3 @@
+## Unreleased — Smaller capability-dispatch stack frame
+
+- `Runtime::call` now handles GPIO and time itself and passes every other capability to `call_extended`, which is never inlined. The single `match` over every capability had one stack frame sized for its largest arm (the I2C, SPI, storage and network arms hold byte buffers): 664 bytes on a Cortex-M4, paid by every GPIO write. On the Uno R4 WiFi, whose main stack is 1 KB, that put the embedded VM 484 bytes and the live VM 812 bytes below the stack, measured by stack painting on the board; after the split the embedded VM fits with 108 bytes to spare and the live VM's overflow fell to 220 bytes. Behaviour is unchanged.

@@ -1,0 +1,198 @@
+"""Tests for compare_interp.py, on synthetic, correctly sealed traces.
+
+Each test writes a BVM20 run and a BVM21 run as the board would send them
+(chunks sealed with their FNV-1a sums), with the oracle's own effects, then
+breaks one thing and checks the comparison refuses it.
+
+Run: python3 test_compare_interp.py
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import compare_interp as ci
+import oracle
+
+fnv1a = ci.analyze.fnv1a
+
+
+def sealed(text: str) -> str:
+    return f"{text}#SUM {fnv1a(text.encode('latin-1'))}\n"
+
+
+def collect(board: str, mode: str, wl: str, hz: int, trials: int, gap: int) -> str:
+    """A collect file whose every trial follows the oracle, `gap` cycles apart."""
+    events, (kind, value) = oracle.expected(wl)
+    out = [f"#HOSTMETA board={board} mode={mode} wl={wl} trials={trials}\n"]
+    out.append(
+        sealed(
+            f"#BVMBOOT board={board} mode={mode} wl={wl} cpu_hz={hz} trace_max=528\n"
+        )
+    )
+    for t in range(trials):
+        header = (
+            f"#BVMTRACE board={board} mode={mode} wl={wl} trial={t} status=0 kind={kind} "
+            f"value={value} insns=0 call=1 n={len(events)} overflow=0\n"
+        )
+        lines = [header]
+        clock = 1000
+        for k, pin, arg in events:
+            lines.append(f"{k} {pin} {arg} {clock} {clock + 10}\n")
+            clock += 10 + gap
+        out.append(sealed("".join(lines)))
+    return "".join(out)
+
+
+def write_runs(root: Path, hz20=240_000_000, hz21=240_000_000, board21="esp32"):
+    a, b = root / "bvm20", root / "bvm21"
+    (a / "raw").mkdir(parents=True)
+    (b / "raw").mkdir(parents=True)
+    for run in (a, b):
+        meta = {"status": "complete", "dirty_files_at_start": 0, "finished": "t"}
+        (run / "meta.json").write_text(json.dumps(meta))
+    gaps = {"live": 5000, "embedded": 5000, "native": 60, "handwritten": 60}
+    gaps.update({"mpy_bytecode": 1200, "mpy_native": 800, "mpy_viper": 400})
+    for wl in ci.WORKLOADS:
+        for m in ci.BVM20_MODES:
+            (a / "raw" / f"{m}-{wl}.txt").write_text(
+                collect("esp32", m, wl, hz20, 3, gaps[m])
+            )
+        for m in ci.INTERP_MODES:
+            (b / "raw" / f"{m}-{wl}.txt").write_text(
+                collect(board21, m, wl, hz21, 3, gaps[m])
+            )
+    return a, b
+
+
+class CompareInterp(unittest.TestCase):
+    def test_a_complete_pair_of_runs_compares(self):
+        with tempfile.TemporaryDirectory() as d:
+            rows, problems = ci.compare(*write_runs(Path(d)))
+        self.assertEqual(problems, [])
+        self.assertEqual(len(rows), 21)
+        toggle = {r["mode"]: r for r in rows if r["workload"] == "toggle"}
+        self.assertEqual(toggle["native"]["x_native"], 1.0)
+        self.assertGreater(
+            toggle["mpy_bytecode"]["x_native"], toggle["mpy_viper"]["x_native"]
+        )
+        self.assertEqual(toggle["mpy_viper"]["gap_cycles"]["median"], 400)
+
+    def test_a_different_clock_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, problems = ci.compare(*write_runs(Path(d), hz21=160_000_000))
+        self.assertTrue(any("different clocks" in p for p in problems))
+
+    def test_a_different_board_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, problems = ci.compare(*write_runs(Path(d), board21="pico"))
+        self.assertTrue(any("different boards" in p for p in problems))
+
+    def test_a_missing_cell_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            (b / "raw" / "mpy_viper-mix.txt").unlink()
+            _, problems = ci.compare(a, b)
+        self.assertIn("mpy_viper mix: no traces (mpy_viper-mix.txt)", problems)
+
+    def test_a_trial_off_the_oracle_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            path = b / "raw" / "mpy_native-toggle.txt"
+            # Re-seal a trace whose first write has the wrong level: intact,
+            # but not what the workload must do.
+            text = path.read_text().replace("\n2 2 1 ", "\n2 2 0 ", 1)
+            path.write_text(reseal(text))
+            _, problems = ci.compare(a, b)
+        self.assertTrue(
+            any(p.startswith("mpy_native toggle: 2 of 3") for p in problems), problems
+        )
+
+    def test_a_corrupt_trial_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            path = b / "raw" / "mpy_bytecode-pulse.txt"
+            # One flipped digit, the sum left as it was: corrupt in transit.
+            path.write_text(path.read_text().replace(" 100 ", " 101 ", 1))
+            _, problems = ci.compare(a, b)
+        self.assertTrue(
+            any(p.startswith("mpy_bytecode pulse: 2 of 3") for p in problems), problems
+        )
+
+    def test_a_refused_file_is_named_without_its_absolute_path(self):
+        # Reports may be published; the operator's run directory (a home
+        # path, a user name) must not be in them.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            a, b = write_runs(root)
+            path = b / "raw" / "mpy_viper-pulse.txt"
+            path.write_text("no boot chunk here\n")
+            _, problems = ci.compare(a, b)
+            out = root / "report.md"
+            self.assertEqual(ci.main(["x", str(a), str(b), "--out", str(out)]), 1)
+            report = out.read_text() + out.with_suffix(".json").read_text()
+        self.assertIn(
+            "mpy_viper pulse: bvm21/raw/mpy_viper-pulse.txt: no intact #BVMBOOT chunk,"
+            " so no clock to time it by",
+            problems,
+        )
+        self.assertIn("mpy_viper-pulse.txt", report)
+        self.assertNotIn(str(root), report)
+
+    def test_a_run_without_its_record_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            (b / "meta.json").unlink()
+            _, problems = ci.compare(a, b)
+        self.assertIn(
+            "bvm21: no meta.json, so not known to be complete or clean", problems
+        )
+
+    def test_an_unfinished_or_dirty_run_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            (b / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "status": "failed",
+                        "dirty_files_at_start": 1,
+                        "dirty_at_start": [" M core/bench_core.c"],
+                    }
+                )
+            )
+            _, problems = ci.compare(a, b)
+        self.assertIn("bvm21: run status is failed", problems)
+        self.assertIn(
+            "bvm21: made from a tree with uncommitted files:  M core/bench_core.c",
+            problems,
+        )
+
+    def test_main_exits_non_zero_on_a_problem_and_zero_without(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            self.assertEqual(ci.main(["x", str(a), str(b)]), 0)
+            (b / "raw" / "mpy_viper-pulse.txt").unlink()
+            self.assertEqual(ci.main(["x", str(a), str(b)]), 1)
+
+
+def reseal(text: str) -> str:
+    """Recompute every chunk's #SUM after an edit."""
+    out, chunk = [], []
+    for line in text.splitlines(keepends=True):
+        if line.startswith("#HOST"):
+            out.append(line)
+        elif line.startswith("#SUM "):
+            body = "".join(chunk)
+            out.append(f"#SUM {fnv1a(body.encode('latin-1'))}\n")
+            chunk = []
+        else:
+            out.append(line)
+            chunk.append(line)
+    return "".join(out)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -409,9 +409,12 @@ fn byte_buffer_empty_and_capacity_edges_preserve_exact_bytes() {
 
 #[test]
 fn all_opcode_bytes_have_an_independent_known_or_reserved_disposition() {
-    const KNOWN: [u8; 19] = [
+    // BVM02 core opcodes, then the locals (0x24, 0x25) and u32 operations
+    // (0x60..=0x6B) from "Locals and unsigned integer operations".
+    const KNOWN: [u8; 33] = [
         0x00, 0x01, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x20, 0x21, 0x22, 0x23, 0x30, 0x31,
-        0x32, 0x40, 0x41, 0x50,
+        0x32, 0x40, 0x41, 0x50, 0x24, 0x25, 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+        0x69, 0x6A, 0x6B,
     ];
 
     for opcode in 0..=u8::MAX {
@@ -447,7 +450,9 @@ fn all_opcode_bytes_have_an_independent_known_or_reserved_disposition() {
 fn every_operand_instruction_rejects_each_strict_truncated_prefix() {
     // Opcode bytes and operand widths are transcribed from BVM02, not queried
     // from the decoder under test.
-    const OPERANDS: [(u8, usize); 11] = [
+    const OPERANDS: [(u8, usize); 13] = [
+        (0x24, 1),
+        (0x25, 1),
         (0x12, 1),
         (0x13, 2),
         (0x14, 4),
@@ -1255,4 +1260,68 @@ fn opened_handles_reach_default_io_refusals_without_success_values() {
         run::<_, 12, 4>(OpeningHal::default(), &udp_close),
         RuntimeErrorKind::UnsupportedMode,
     );
+}
+
+/// A HAL whose abilities the test chooses; nothing else is called.
+struct AbilityHal(CapabilitySet);
+
+impl BoardHal for AbilityHal {
+    fn capabilities(&self) -> CapabilitySet {
+        self.0
+    }
+
+    fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+        Err(HalError::UnsupportedMode)
+    }
+
+    fn now_ms(&self) -> u32 {
+        0
+    }
+}
+
+#[test]
+fn admitted_slice_revalidates_only_when_the_capabilities_changed() {
+    // `max_stack: 0` fails validation yet `HALT` executes harmlessly, so the
+    // outcome shows whether validation ran.
+    let module = Module {
+        flags: 0,
+        max_stack: 0,
+        code: &[0x00],
+        const_pool: &[],
+    };
+    let admitted_for = CapabilitySet::blink_mvp();
+    let mut runtime: Runtime<AbilityHal, 4, 1> = Runtime::new(AbilityHal(admitted_for));
+
+    let report = runtime
+        .run_admitted_module_slice(&module, admitted_for, &mut RunCursor::new(), 8)
+        .unwrap();
+    assert_eq!(report.status, RunStatus::Halted);
+
+    runtime.hal_mut().0 = CapabilitySet::empty();
+    let error = runtime
+        .run_admitted_module_slice(&module, admitted_for, &mut RunCursor::new(), 8)
+        .unwrap_err();
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
+
+    // The checked entry point is unchanged.
+    let error = runtime
+        .run_module_slice(&module, &mut RunCursor::new(), 8)
+        .unwrap_err();
+    assert_eq!(error.kind, RuntimeErrorKind::ValidationFailed);
 }

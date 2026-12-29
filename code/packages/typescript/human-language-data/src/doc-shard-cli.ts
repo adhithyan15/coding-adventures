@@ -410,6 +410,48 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The Board VM IR and runtime changelogs, sharded before new entries so that
+  // concurrent bytecode and runtime changes add separate files.
+  {
+    path: "code/packages/rust/board-vm-ir/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-runtime/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-device/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-protocol/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/ruby/board_vm/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-esp32/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-pico/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-uno-r4/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     // The first BULLET plan, and the worst remaining live conflict generator:
     // 62 close touches of 110 over 21 days. Exactly one `##` heading over 323

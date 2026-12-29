@@ -5,6 +5,12 @@ use core::convert::TryFrom;
 pub const MODULE_MAGIC: [u8; 4] = *b"BVM1";
 pub const MODULE_VERSION: u8 = 1;
 pub const MAX_BYTE_BUFFER_LEN: usize = 32;
+/// Number of local slots a run owns (`LOCAL_GET`/`LOCAL_SET` index range).
+///
+/// Eight slots hold a loop counter, a few pieces of state and the handles of a
+/// small program. Fixing the count keeps the runtime's memory static: the
+/// interpreter reserves exactly this many values, whatever the module says.
+pub const MAX_LOCALS: usize = 8;
 
 pub const FLAG_PROGRAM_MAY_RUN_FOREVER: u8 = 0b0000_0001;
 pub const FLAG_PROGRAM_USES_EVENTS: u8 = 0b0000_0010;
@@ -144,6 +150,25 @@ pub enum Op {
     CallU8(u8),
     CallU16(u16),
     ReturnTop,
+    // Locals: copy a slot onto the stack, or pop the stack into a slot.
+    LocalGet(u8),
+    LocalSet(u8),
+    // Unsigned 32-bit operations. Operands may be u8/u16/u32 and are
+    // zero-extended; arithmetic wraps modulo 2^32 like `u32::wrapping_*`.
+    AddU32,
+    SubU32,
+    MulU32,
+    AndU32,
+    OrU32,
+    XorU32,
+    ShlU32,
+    ShrU32,
+    // Comparisons produce `bool`, which `JUMP_IF_*` and `gpio.write` consume.
+    EqU32,
+    LtU32,
+    NezU32,
+    // `false` -> 0, `true` -> 1, so a GPIO read can feed arithmetic.
+    BoolToU32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,6 +201,12 @@ pub enum ValidateError {
     ConstPoolOutOfBounds(usize),
     ByteBufferTooLarge(usize),
     UnsupportedCapability(u16),
+    /// A `LOCAL_GET`/`LOCAL_SET` at this instruction names a slot at or above
+    /// [`MAX_LOCALS`].
+    LocalOutOfRange(usize),
+    /// Two paths reach the instruction at this position with different stack
+    /// depths (BVM02, "Stack depth on every path").
+    StackDepthMismatch(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,6 +414,20 @@ impl CapabilitySet {
     }
 }
 
+/// Decode the instruction at `ip`; returns it and the next instruction's ip.
+///
+/// Always inlined. The interpreter calls this once per instruction and then
+/// matches on the `Op` it returns. Called out of line, that is two dispatches
+/// per instruction with an `Op` passed through memory in between; inlined,
+/// the compiler folds them into one jump on the opcode byte, with operands
+/// read directly by the code that uses them. That is how MicroPython's
+/// interpreter dispatches (`goto *entry_table[*ip++]`, operands decoded in
+/// each handler). Measured on an ESP32 at 240 MHz (BVM21 profiling,
+/// 2026-12-28), in a speed-optimised runtime build with eight-byte values,
+/// inlining cut the bench's `toggle` loop from 2,429 to 1,709 CPU cycles per
+/// GPIO write. The decoder itself is unchanged, so every caller still gets
+/// exactly the same results and errors.
+#[inline(always)]
 pub fn decode_next(code: &[u8], ip: usize) -> Result<(Op, usize), DecodeError> {
     let opcode = *code.get(ip).ok_or(DecodeError::UnexpectedEof)?;
     let next = ip + 1;
@@ -412,8 +457,96 @@ pub fn decode_next(code: &[u8], ip: usize) -> Result<(Op, usize), DecodeError> {
         0x40 => Ok((Op::CallU8(read_u8(code, next)?), next + 1)),
         0x41 => Ok((Op::CallU16(read_u16(code, next)?), next + 2)),
         0x50 => Ok((Op::ReturnTop, next)),
+        0x24 => Ok((Op::LocalGet(read_u8(code, next)?), next + 1)),
+        0x25 => Ok((Op::LocalSet(read_u8(code, next)?), next + 1)),
+        0x60 => Ok((Op::AddU32, next)),
+        0x61 => Ok((Op::SubU32, next)),
+        0x62 => Ok((Op::MulU32, next)),
+        0x63 => Ok((Op::AndU32, next)),
+        0x64 => Ok((Op::OrU32, next)),
+        0x65 => Ok((Op::XorU32, next)),
+        0x66 => Ok((Op::ShlU32, next)),
+        0x67 => Ok((Op::ShrU32, next)),
+        0x68 => Ok((Op::EqU32, next)),
+        0x69 => Ok((Op::LtU32, next)),
+        0x6A => Ok((Op::NezU32, next)),
+        0x6B => Ok((Op::BoolToU32, next)),
         unknown => Err(DecodeError::UnknownOpcode(unknown)),
     }
+}
+
+/// Encode one instruction, the exact inverse of [`decode_next`].
+///
+/// Returns the number of bytes written. `out` must hold at least
+/// [`encoded_len`] bytes; a shorter buffer returns `None` and writes nothing,
+/// so a builder can grow its buffer and retry.
+pub fn encode_op(op: Op, out: &mut [u8]) -> Option<usize> {
+    let len = encoded_len(op);
+    if out.len() < len {
+        return None;
+    }
+    let (opcode, operand): (u8, [u8; 4]) = match op {
+        Op::Halt => (0x00, [0; 4]),
+        Op::Nop => (0x01, [0; 4]),
+        Op::PushFalse => (0x10, [0; 4]),
+        Op::PushTrue => (0x11, [0; 4]),
+        Op::PushU8(v) => (0x12, [v, 0, 0, 0]),
+        Op::PushU16(v) => (0x13, widen(&v.to_le_bytes())),
+        Op::PushU32(v) => (0x14, v.to_le_bytes()),
+        Op::PushI16(v) => (0x15, widen(&v.to_le_bytes())),
+        Op::PushBytes { offset, len } => {
+            let o = offset.to_le_bytes();
+            (0x16, [o[0], o[1], len, 0])
+        }
+        Op::Dup => (0x20, [0; 4]),
+        Op::Drop => (0x21, [0; 4]),
+        Op::Swap => (0x22, [0; 4]),
+        Op::Over => (0x23, [0; 4]),
+        Op::LocalGet(i) => (0x24, [i, 0, 0, 0]),
+        Op::LocalSet(i) => (0x25, [i, 0, 0, 0]),
+        Op::JumpS8(o) => (0x30, [o as u8, 0, 0, 0]),
+        Op::JumpIfFalseS8(o) => (0x31, [o as u8, 0, 0, 0]),
+        Op::JumpIfTrueS8(o) => (0x32, [o as u8, 0, 0, 0]),
+        Op::CallU8(id) => (0x40, [id, 0, 0, 0]),
+        Op::CallU16(id) => (0x41, widen(&id.to_le_bytes())),
+        Op::ReturnTop => (0x50, [0; 4]),
+        Op::AddU32 => (0x60, [0; 4]),
+        Op::SubU32 => (0x61, [0; 4]),
+        Op::MulU32 => (0x62, [0; 4]),
+        Op::AndU32 => (0x63, [0; 4]),
+        Op::OrU32 => (0x64, [0; 4]),
+        Op::XorU32 => (0x65, [0; 4]),
+        Op::ShlU32 => (0x66, [0; 4]),
+        Op::ShrU32 => (0x67, [0; 4]),
+        Op::EqU32 => (0x68, [0; 4]),
+        Op::LtU32 => (0x69, [0; 4]),
+        Op::NezU32 => (0x6A, [0; 4]),
+        Op::BoolToU32 => (0x6B, [0; 4]),
+    };
+    out[0] = opcode;
+    out[1..len].copy_from_slice(&operand[..len - 1]);
+    Some(len)
+}
+
+/// Encoded size of an instruction: one opcode byte plus its immediate.
+pub const fn encoded_len(op: Op) -> usize {
+    match op {
+        Op::PushU8(_)
+        | Op::LocalGet(_)
+        | Op::LocalSet(_)
+        | Op::JumpS8(_)
+        | Op::JumpIfFalseS8(_)
+        | Op::JumpIfTrueS8(_)
+        | Op::CallU8(_) => 2,
+        Op::PushU16(_) | Op::PushI16(_) | Op::CallU16(_) => 3,
+        Op::PushBytes { .. } => 4,
+        Op::PushU32(_) => 5,
+        _ => 1,
+    }
+}
+
+const fn widen(two: &[u8; 2]) -> [u8; 4] {
+    [two[0], two[1], 0, 0]
 }
 
 pub fn parse_module(bytes: &[u8]) -> Result<Module<'_>, ModuleError> {
@@ -493,13 +626,22 @@ pub fn validate(
     } else {
         0
     };
+    let mut boundaries = BoundaryWindow::new();
+    let mut depths = DepthWindow::new();
+    // Whether the instruction before this one can fall through into it.
+    let mut falls_through = true;
     while ip < module.code.len() {
         let instruction_start = ip;
+        depth = depths.arrive(instruction_start, depth, falls_through)?;
         let (op, next_ip) = decode_next(module.code, ip).map_err(ValidateError::Decode)?;
         validate_stack_effect(op, instruction_start, &mut depth, module.max_stack)?;
+        validate_local_index(op, instruction_start)?;
         validate_capability(op, board_caps)?;
         validate_const_pool_access(module.const_pool, op, instruction_start)?;
-        validate_jump_target(module.code, op, next_ip)?;
+        if let Some(target) = validate_jump_target(module.code, op, next_ip, &mut boundaries)? {
+            depths.jump(instruction_start, target, depth)?;
+        }
+        falls_through = !matches!(op, Op::JumpS8(_) | Op::Halt | Op::ReturnTop);
         ip = next_ip;
     }
     Ok(())
@@ -537,6 +679,17 @@ fn validate_stack_effect(
         return Err(ValidateError::StackOverflow(instruction_start));
     }
     Ok(())
+}
+
+/// Reject a local slot the runtime does not have *before* execution, so the
+/// interpreter never needs a bounds check that could fault mid-program.
+fn validate_local_index(op: Op, instruction_start: usize) -> Result<(), ValidateError> {
+    match op {
+        Op::LocalGet(index) | Op::LocalSet(index) if index as usize >= MAX_LOCALS => {
+            Err(ValidateError::LocalOutOfRange(instruction_start))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn validate_capability(op: Op, board_caps: CapabilitySet) -> Result<(), ValidateError> {
@@ -594,41 +747,221 @@ fn push_unique_capability(
     Ok(count + 1)
 }
 
-fn validate_jump_target(code: &[u8], op: Op, next_ip: usize) -> Result<(), ValidateError> {
+/// Checks a jump's target, and returns it if the jump joins another
+/// instruction (a target of `code.len()` ends the program and joins nothing).
+fn validate_jump_target(
+    code: &[u8],
+    op: Op,
+    next_ip: usize,
+    boundaries: &mut BoundaryWindow,
+) -> Result<Option<usize>, ValidateError> {
     let offset = match op {
         Op::JumpS8(offset) | Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) => offset,
-        _ => return Ok(()),
+        _ => return Ok(None),
     };
     let target =
         checked_branch_target(next_ip, offset).ok_or(ValidateError::JumpTargetOutOfBounds(0))?;
     if target > code.len() {
         return Err(ValidateError::JumpTargetOutOfBounds(target));
     }
-    if target != code.len() && !is_instruction_boundary(code, target) {
+    if target == code.len() {
+        return Ok(None);
+    }
+    if !boundaries.is_boundary(code, target) {
         return Err(ValidateError::JumpTargetNotBoundary(target));
     }
-    Ok(())
+    Ok(Some(target))
 }
 
 fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
     next_ip.checked_add_signed(offset as isize)
 }
 
-fn is_instruction_boundary(code: &[u8], target: usize) -> bool {
-    let mut ip = 0;
-    while ip < code.len() {
-        if ip == target {
-            return true;
-        }
-        match decode_next(code, ip) {
-            Ok((_, next_ip)) => ip = next_ip,
-            Err(_) => return false,
-        }
-    }
-    target == code.len()
+/// How many code positions [`BoundaryWindow`] remembers. It must be at least
+/// the span a jump can name, which is 256 (see below).
+const WINDOW_BITS: usize = 256;
+
+/// "Does an instruction start at this position?", answered in linear time and
+/// constant memory.
+///
+/// Jumps may only land where an instruction starts, and the only way to know
+/// where instructions start is to decode from position 0. Decoding from 0 again
+/// for every jump costs `code length x jumps`, which a jump-dense upload turns
+/// into seconds of a microcontroller's time. So the code is decoded **once**, by
+/// a second cursor that runs ahead of the validator just far enough to answer
+/// each question.
+///
+/// It need not remember every answer. A jump offset is an `i8`, so the target of
+/// the jump ending at `next_ip` lies in a narrow span around it:
+///
+/// ```text
+///            next_ip - 128        next_ip        next_ip + 127
+///   code  ........[=====================|=====================]........
+///                  <------------ 256 positions ------------->
+/// ```
+///
+/// `next_ip` only grows, so a ring of 256 bits indexed by `position % 256`
+/// always still holds any position a later jump can ask about: the cursor has
+/// never gone beyond `next_ip + 127`, so the slot for a target (at least
+/// `next_ip - 128`) has not yet been reused by `target + 256`. Eight `u32`
+/// words (32 bytes) are therefore enough for code of *any* length, which matters
+/// on boards with a 1 KB stack and no heap.
+struct BoundaryWindow {
+    bits: [u32; WINDOW_BITS / 32],
+    /// Positions below this have their bit written.
+    scanned: usize,
+    /// Where the next instruction starts.
+    next_start: usize,
+    /// Set after an instruction fails to decode: nothing past it can be called
+    /// an instruction start. (The failing position itself still is one.)
+    lost: bool,
 }
 
-fn stack_effect(op: Op) -> (i16, i16) {
+impl BoundaryWindow {
+    const fn new() -> Self {
+        Self {
+            bits: [0; WINDOW_BITS / 32],
+            scanned: 0,
+            next_start: 0,
+            lost: false,
+        }
+    }
+
+    /// Whether an instruction starts at `target`, which must be below
+    /// `code.len()` and within one jump of the instruction being validated.
+    fn is_boundary(&mut self, code: &[u8], target: usize) -> bool {
+        while self.scanned <= target {
+            let position = self.scanned;
+            let starts = !self.lost && position == self.next_start;
+            let (word, mask) = Self::slot(position);
+            if starts {
+                self.bits[word] |= mask;
+                match decode_next(code, position) {
+                    Ok((_, next)) => self.next_start = next,
+                    Err(_) => self.lost = true,
+                }
+            } else {
+                // The slot held `position - 256`; overwrite that answer.
+                self.bits[word] &= !mask;
+            }
+            self.scanned += 1;
+        }
+        let (word, mask) = Self::slot(target);
+        self.bits[word] & mask != 0
+    }
+
+    const fn slot(position: usize) -> (usize, u32) {
+        let bit = position % WINDOW_BITS;
+        (bit / 32, 1 << (bit % 32))
+    }
+}
+
+/// "Which stack depth reaches this instruction?", answered in one forward
+/// pass and constant memory, the same way [`BoundaryWindow`] answers "does an
+/// instruction start here?".
+///
+/// Every path into an instruction must bring the same depth (BVM02, "Stack
+/// depth on every path"). Paths come from three places:
+///
+/// | Edge                     | When the pass sees it           | What it does                      |
+/// | ------------------------ | ------------------------------- | --------------------------------- |
+/// | fall-through             | arriving at the instruction     | compares with any pending depth   |
+/// | forward jump (target > ) | before arriving                 | leaves a pending depth, or agrees |
+/// | backward jump (target <=)| after arriving                  | compares with the recorded depth  |
+///
+/// A jump's target is within `next_ip - 128 ..= next_ip + 127`, so, as for
+/// boundaries, a ring of 256 positions indexed by `position % 256` holds every
+/// depth a later jump can ask about or leave behind:
+///
+/// * Recording position `p` overwrites `p - 256`, which no jump can reach
+///   any more: the lowest target from now on is above `p - 128`.
+/// * A pending depth for a forward target `t` overwrites `t - 256`. That jump
+///   ends at `next_ip >= t - 127`, so the lowest target from now on is at
+///   least `t - 255`.
+///
+/// A slot holds a recorded depth (positions already passed) or a pending one
+/// (positions ahead); the `pending` bits say which. A depth is at most
+/// `max_stack`, a `u8`, so the whole window is 256 + 32 bytes.
+///
+/// Example: `PUSH_TRUE; JUMP -3` records depth 0 at position 0, then jumps
+/// back to 0 with depth 1, so it is refused: each lap would push one more.
+struct DepthWindow {
+    depth: [u8; WINDOW_BITS],
+    pending: [u32; WINDOW_BITS / 32],
+}
+
+impl DepthWindow {
+    const fn new() -> Self {
+        Self {
+            depth: [0; WINDOW_BITS],
+            pending: [0; WINDOW_BITS / 32],
+        }
+    }
+
+    /// The depth the instruction at `position` starts with. `depth` is the
+    /// depth after the instruction before it, and `falls_through` says
+    /// whether that instruction can continue into this one.
+    ///
+    /// When it cannot, and no forward jump has named this position, nothing
+    /// known reaches it: the pass keeps `depth` as an assumption. Any jump
+    /// that later reaches this code is checked against the depths recorded
+    /// under that assumption, so it is never trusted unchecked.
+    fn arrive(
+        &mut self,
+        position: usize,
+        depth: i16,
+        falls_through: bool,
+    ) -> Result<i16, ValidateError> {
+        let (slot, word, mask) = Self::slot(position);
+        let depth = if self.pending[word] & mask != 0 {
+            self.pending[word] &= !mask;
+            let expected = i16::from(self.depth[slot]);
+            if falls_through && depth != expected {
+                return Err(ValidateError::StackDepthMismatch(position));
+            }
+            expected
+        } else {
+            depth
+        };
+        // 0 <= depth <= max_stack <= u8::MAX, kept so by validate_stack_effect.
+        self.depth[slot] = depth as u8;
+        Ok(depth)
+    }
+
+    /// The jump at `from` goes to `target` (an instruction start, checked by
+    /// the caller) with `depth` on the stack after the jump's own pops.
+    fn jump(&mut self, from: usize, target: usize, depth: i16) -> Result<(), ValidateError> {
+        let (slot, word, mask) = Self::slot(target);
+        let agreed = if target <= from {
+            // Backward, or to itself: the pass has recorded the target's depth.
+            i16::from(self.depth[slot]) == depth
+        } else if self.pending[word] & mask != 0 {
+            // Forward, and an earlier forward jump already named this target.
+            i16::from(self.depth[slot]) == depth
+        } else {
+            self.pending[word] |= mask;
+            self.depth[slot] = depth as u8;
+            true
+        };
+        if agreed {
+            Ok(())
+        } else {
+            Err(ValidateError::StackDepthMismatch(target))
+        }
+    }
+
+    const fn slot(position: usize) -> (usize, usize, u32) {
+        let slot = position % WINDOW_BITS;
+        (slot, slot / 32, 1 << (slot % 32))
+    }
+}
+
+/// How many values an instruction pops and then pushes, as `(pops, pushes)`.
+///
+/// Branches report the effect on the fall-through path; a conditional jump pops
+/// its condition on both paths. Unknown capability ids report `(0, 0)` because
+/// validation rejects them separately.
+pub fn stack_effect(op: Op) -> (i16, i16) {
     match op {
         Op::Halt | Op::Nop | Op::JumpS8(_) => (0, 0),
         Op::PushFalse
@@ -714,23 +1047,41 @@ fn stack_effect(op: Op) -> (i16, i16) {
         | Op::CallU16(CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK) => (8, 1),
         Op::CallU8(_) | Op::CallU16(_) => (0, 0),
         Op::ReturnTop => (1, 0),
+        //                      pops pushes
+        Op::LocalGet(_) => (0, 1),
+        Op::LocalSet(_) => (1, 0),
+        Op::AddU32
+        | Op::SubU32
+        | Op::MulU32
+        | Op::AndU32
+        | Op::OrU32
+        | Op::XorU32
+        | Op::ShlU32
+        | Op::ShrU32
+        | Op::EqU32
+        | Op::LtU32 => (2, 1),
+        Op::NezU32 | Op::BoolToU32 => (1, 1),
     }
 }
 
+#[inline(always)]
 fn read_u8(code: &[u8], offset: usize) -> Result<u8, DecodeError> {
     code.get(offset).copied().ok_or(DecodeError::UnexpectedEof)
 }
 
+#[inline(always)]
 fn read_i8(code: &[u8], offset: usize) -> Result<i8, DecodeError> {
     read_u8(code, offset).map(|value| value as i8)
 }
 
+#[inline(always)]
 fn read_u16(code: &[u8], offset: usize) -> Result<u16, DecodeError> {
     let low = *code.get(offset).ok_or(DecodeError::UnexpectedEof)? as u16;
     let high = *code.get(offset + 1).ok_or(DecodeError::UnexpectedEof)? as u16;
     Ok(low | (high << 8))
 }
 
+#[inline(always)]
 fn read_u32(code: &[u8], offset: usize) -> Result<u32, DecodeError> {
     let b0 = *code.get(offset).ok_or(DecodeError::UnexpectedEof)? as u32;
     let b1 = *code.get(offset + 1).ok_or(DecodeError::UnexpectedEof)? as u32;
@@ -770,6 +1121,575 @@ mod tests {
         0x12, 0x0d, 0x12, 0x01, 0x40, 0x01, 0x20, 0x11, 0x40, 0x02, 0x13, 0xfa, 0x00, 0x40, 0x10,
         0x20, 0x10, 0x40, 0x02, 0x13, 0xfa, 0x00, 0x40, 0x10, 0x30, 0xec,
     ];
+
+    // --- Locals and u32 operations (BVM02 "Locals and unsigned integer
+    // operations"). Each opcode byte below is written out by hand from the
+    // spec table, so these tests check the decoder against the spec rather
+    // than against the encoder.
+    const NEW_OPS: &[(u8, Op)] = &[
+        (0x60, Op::AddU32),
+        (0x61, Op::SubU32),
+        (0x62, Op::MulU32),
+        (0x63, Op::AndU32),
+        (0x64, Op::OrU32),
+        (0x65, Op::XorU32),
+        (0x66, Op::ShlU32),
+        (0x67, Op::ShrU32),
+        (0x68, Op::EqU32),
+        (0x69, Op::LtU32),
+        (0x6A, Op::NezU32),
+        (0x6B, Op::BoolToU32),
+    ];
+
+    fn module_with(code: &[u8], max_stack: u8) -> std::vec::Vec<u8> {
+        let mut bytes = vec![b'B', b'V', b'M', b'1', 1, 0, max_stack, 0, code.len() as u8];
+        bytes.extend_from_slice(code);
+        bytes.push(0);
+        bytes
+    }
+
+    // --- Jump targets: the windowed check against the obvious one.
+
+    /// The obvious definition: decode from the start until `target` is reached.
+    /// Quadratic over a whole module, which is why only the tests use it.
+    fn reference_is_boundary(code: &[u8], target: usize) -> bool {
+        let mut ip = 0;
+        while ip < code.len() {
+            if ip == target {
+                return true;
+            }
+            match decode_next(code, ip) {
+                Ok((_, next_ip)) => ip = next_ip,
+                Err(_) => return false,
+            }
+        }
+        target == code.len()
+    }
+
+    /// [`validate`] with the jump-target rule replaced by the quadratic
+    /// reference and the depth window by maps with no size limit: the same
+    /// rule, so it must give exactly the same answer, error included.
+    fn reference_validate(
+        module: &Module<'_>,
+        board_caps: CapabilitySet,
+        board_max_stack: u8,
+    ) -> Result<(), ValidateError> {
+        if module.max_stack == 0 {
+            return Err(ValidateError::MaxStackIsZero);
+        }
+        if module.max_stack > board_max_stack {
+            return Err(ValidateError::DeclaredStackTooLarge);
+        }
+        let mut ip = 0;
+        let mut depth = i16::from(module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0);
+        let mut recorded = std::collections::HashMap::new();
+        let mut pending = std::collections::HashMap::new();
+        let mut falls_through = true;
+        while ip < module.code.len() {
+            if let Some(expected) = pending.remove(&ip) {
+                if falls_through && depth != expected {
+                    return Err(ValidateError::StackDepthMismatch(ip));
+                }
+                depth = expected;
+            }
+            recorded.insert(ip, depth);
+            let (op, next_ip) = decode_next(module.code, ip).map_err(ValidateError::Decode)?;
+            validate_stack_effect(op, ip, &mut depth, module.max_stack)?;
+            validate_local_index(op, ip)?;
+            validate_capability(op, board_caps)?;
+            validate_const_pool_access(module.const_pool, op, ip)?;
+            if let Op::JumpS8(offset) | Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) = op {
+                let target = checked_branch_target(next_ip, offset)
+                    .ok_or(ValidateError::JumpTargetOutOfBounds(0))?;
+                if target > module.code.len() {
+                    return Err(ValidateError::JumpTargetOutOfBounds(target));
+                }
+                if target != module.code.len() && !reference_is_boundary(module.code, target) {
+                    return Err(ValidateError::JumpTargetNotBoundary(target));
+                }
+                if target != module.code.len() {
+                    let known = if target <= ip {
+                        recorded.get(&target).copied()
+                    } else {
+                        pending.get(&target).copied()
+                    };
+                    match known {
+                        Some(other) if other != depth => {
+                            return Err(ValidateError::StackDepthMismatch(target));
+                        }
+                        Some(_) => {}
+                        None => {
+                            pending.insert(target, depth);
+                        }
+                    }
+                }
+            }
+            falls_through = !matches!(op, Op::JumpS8(_) | Op::Halt | Op::ReturnTop);
+            ip = next_ip;
+        }
+        Ok(())
+    }
+
+    /// The textbook form of the property, independent of the one-pass rule:
+    /// follow every path from instruction 0 with a worklist, and report
+    /// whether each reachable instruction has one depth, never underflows and
+    /// never passes `max_stack`. Unreachable code is not examined.
+    fn every_path_is_stack_safe(module: &Module<'_>) -> bool {
+        let start = i16::from(module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0);
+        let mut depth_at = std::collections::HashMap::new();
+        let mut work = vec![(0usize, start)];
+        while let Some((ip, depth)) = work.pop() {
+            if ip >= module.code.len() {
+                continue;
+            }
+            match depth_at.get(&ip) {
+                Some(&known) if known == depth => continue,
+                Some(_) => return false,
+                None => {
+                    depth_at.insert(ip, depth);
+                }
+            }
+            let Ok((op, next_ip)) = decode_next(module.code, ip) else {
+                return false;
+            };
+            let (pops, pushes) = stack_effect(op);
+            if depth < pops || depth - pops + pushes > i16::from(module.max_stack) {
+                return false;
+            }
+            let after = depth - pops + pushes;
+            if let Op::JumpS8(offset) | Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) = op {
+                match checked_branch_target(next_ip, offset) {
+                    Some(target) if target <= module.code.len() => work.push((target, after)),
+                    _ => return false,
+                }
+            }
+            if !matches!(op, Op::JumpS8(_) | Op::Halt | Op::ReturnTop) {
+                work.push((next_ip, after));
+            }
+        }
+        true
+    }
+
+    /// Code whose pieces change the depth, so that paths join with different
+    /// depths: pushes, drops, conditional and unconditional jumps, halts. Long
+    /// enough to wrap the 256-position windows several times.
+    fn random_join_code(state: &mut u64) -> std::vec::Vec<u8> {
+        let length = (next_random(state) % 900) as usize;
+        let mut code = std::vec::Vec::new();
+        let mut starts = std::vec::Vec::new();
+        let mut jumps = std::vec::Vec::new();
+        while code.len() < length {
+            let piece = next_random(state) % 10;
+            if piece >= 6 {
+                // PUSH_TRUE then a conditional jump: depth-neutral, so most
+                // programs stay admissible and the joins get exercised.
+                starts.push(code.len());
+                code.push(0x11);
+            }
+            starts.push(code.len());
+            match piece {
+                0 => code.push(0x01),
+                1 => code.push(0x11),
+                2 => code.push(0x21),
+                3 => code.extend_from_slice(&[0x12, 0x30, 0x21]),
+                4 => code.push(0x00),
+                5 | 6 => {
+                    jumps.push(code.len());
+                    code.extend_from_slice(&[0x30, 0]);
+                }
+                7 | 8 => {
+                    jumps.push(code.len());
+                    code.extend_from_slice(&[0x31, 0]);
+                }
+                _ => {
+                    jumps.push(code.len());
+                    code.extend_from_slice(&[0x32, 0]);
+                }
+            }
+        }
+        for &at in &jumps {
+            let next = at + 2;
+            let low = starts.partition_point(|&s| s + 128 < next);
+            let high = starts.partition_point(|&s| s <= next + 127);
+            let pick = low + next_random(state) as usize % (high - low);
+            code[at + 1] = (starts[pick] as isize - next as isize) as i8 as u8;
+        }
+        code
+    }
+
+    #[test]
+    fn depth_window_matches_the_unbounded_rule_and_admits_only_safe_programs() {
+        let mut state = 0xD1B5_4A32_D192_ED03u64;
+        // Accepted, depth mismatch, underflow, overflow.
+        let mut seen = [0usize; 4];
+        for case in 0..20_000 {
+            let code = random_join_code(&mut state);
+            for flags in [0, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES] {
+                let module = Module {
+                    flags,
+                    max_stack: 3,
+                    code: &code,
+                    const_pool: &[],
+                };
+                let expected = reference_validate(&module, CapabilitySet::empty(), 8);
+                assert_eq!(
+                    validate(&module, CapabilitySet::empty(), 8),
+                    expected,
+                    "case {case} flags {flags}: {code:02x?}"
+                );
+                match expected {
+                    Ok(()) => {
+                        assert!(
+                            every_path_is_stack_safe(&module),
+                            "admitted but unsafe, case {case} flags {flags}: {code:02x?}"
+                        );
+                        seen[0] += 1;
+                    }
+                    Err(ValidateError::StackDepthMismatch(_)) => seen[1] += 1,
+                    Err(ValidateError::StackUnderflow(_)) => seen[2] += 1,
+                    Err(ValidateError::StackOverflow(_)) => seen[3] += 1,
+                    Err(_) => {}
+                }
+            }
+        }
+        assert!(seen.iter().all(|&count| count > 100), "{seen:?}");
+    }
+
+    fn admit(code: &[u8], max_stack: u8) -> Result<(), ValidateError> {
+        let module = Module {
+            flags: 0,
+            max_stack,
+            code,
+            const_pool: &[],
+        };
+        validate(&module, CapabilitySet::empty(), 8)
+    }
+
+    #[test]
+    fn refuses_a_backward_jump_that_grows_the_stack() {
+        // PUSH_TRUE; JUMP -3 (back to 0): each lap would push one more. The
+        // linear depth never exceeds 1, which is all the old check looked at.
+        assert_eq!(
+            admit(&[0x11, 0x30, 0xFD], 1),
+            Err(ValidateError::StackDepthMismatch(0))
+        );
+    }
+
+    #[test]
+    fn refuses_a_forward_jump_over_a_push() {
+        // JUMP +1 (to the DROP); PUSH_TRUE; DROP. The DROP would pop an empty
+        // stack, but in text order it follows the push.
+        assert_eq!(
+            admit(&[0x30, 0x01, 0x11, 0x21], 1),
+            Err(ValidateError::StackDepthMismatch(3))
+        );
+    }
+
+    #[test]
+    fn refuses_forward_jumps_that_disagree() {
+        // PUSH_TRUE; JUMP_IF_TRUE +2 (depth 0); PUSH_TRUE; JUMP +0 (depth 1),
+        // both to the HALT.
+        assert_eq!(
+            admit(&[0x11, 0x32, 0x03, 0x11, 0x30, 0x00, 0x00], 2),
+            Err(ValidateError::StackDepthMismatch(6))
+        );
+    }
+
+    #[test]
+    fn admits_a_loop_entered_by_jumping_to_its_test() {
+        // JUMP to the test; body: NOP; test: PUSH_TRUE; JUMP_IF_TRUE back to
+        // the body. The body is reached only backward, at the depth the pass
+        // assumed for it, and the backward jump confirms that depth.
+        assert_eq!(admit(&[0x30, 0x01, 0x01, 0x11, 0x32, 0xFC], 1), Ok(()));
+    }
+
+    #[test]
+    fn checks_code_reached_only_backward_against_the_assumed_depth() {
+        // 0 PUSH_TRUE; 1 JUMP to 4 (depth 1); 3 DROP; 4 PUSH_TRUE;
+        // 5 JUMP_IF_TRUE back to 3; 7 HALT. Nothing falls into 3, so the pass
+        // assumes depth 1 there; the DROP then reaches 4 with depth 0, while
+        // the jump from 1 reaches it with 1. Execution really does reach 4
+        // with both depths, so it is refused.
+        //
+        // 0 PUSH_TRUE; 1 JUMP to 5 (depth 1); 3 DROP; 4 PUSH_TRUE;
+        // 5 PUSH_TRUE; 6 JUMP_IF_TRUE back to 3 (depth 1). Every path agrees:
+        // admitted.
+        assert_eq!(
+            admit(&[0x11, 0x30, 0x01, 0x21, 0x11, 0x32, 0xFC, 0x00], 2),
+            Err(ValidateError::StackDepthMismatch(4))
+        );
+        assert_eq!(
+            admit(&[0x11, 0x30, 0x02, 0x21, 0x11, 0x11, 0x32, 0xFB], 2),
+            Ok(())
+        );
+    }
+
+    /// xorshift64: seeded, so a failure names a case that can be replayed.
+    fn next_random(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    /// Mostly valid code, long enough to wrap the 256-bit window several times,
+    /// with multi-byte instructions for jumps to land inside of.
+    fn random_code(state: &mut u64) -> std::vec::Vec<u8> {
+        let length = (next_random(state) % 900) as usize;
+        let mut code = std::vec::Vec::new();
+        let mut starts = std::vec::Vec::new();
+        let mut jumps = std::vec::Vec::new();
+        while code.len() < length {
+            starts.push(code.len());
+            match next_random(state) % 6 {
+                0 => code.push(0x01),
+                // push_u32; drop
+                1 => code.extend_from_slice(&[0x14, 0x30, 0x6C, 0x14, 0x30, 0x21]),
+                // push_u8; drop
+                2 => code.extend_from_slice(&[0x12, 0x30, 0x21]),
+                _ => {
+                    jumps.push(code.len());
+                    code.extend_from_slice(&[0x30, 0]);
+                }
+            }
+        }
+        // Aim each jump at a real instruction start within reach ...
+        for &at in &jumps {
+            let next = at + 2;
+            let low = starts.partition_point(|&s| s + 128 < next);
+            let high = starts.partition_point(|&s| s <= next + 127);
+            let pick = low + next_random(state) as usize % (high - low);
+            code[at + 1] = (starts[pick] as isize - next as isize) as i8 as u8;
+        }
+        // ... then, usually, damage a few bytes so targets miss, run off either
+        // end, or follow something that no longer decodes.
+        if !code.is_empty() && !next_random(state).is_multiple_of(4) {
+            for _ in 0..=next_random(state) % 3 {
+                let at = next_random(state) as usize % code.len();
+                let byte = next_random(state) as u8;
+                if !jumps.is_empty() && next_random(state).is_multiple_of(2) {
+                    let jump = jumps[next_random(state) as usize % jumps.len()];
+                    code[jump + 1] = byte;
+                } else {
+                    code[at] = byte;
+                }
+            }
+        }
+        code
+    }
+
+    #[test]
+    fn windowed_jump_check_matches_the_quadratic_reference() {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        // Accepted, not a boundary, out of bounds, undecodable.
+        let mut seen = [0usize; 4];
+        for case in 0..20_000 {
+            let code = random_code(&mut state);
+            let module = Module {
+                flags: 0,
+                max_stack: 4,
+                code: &code,
+                const_pool: &[],
+            };
+            let expected = reference_validate(&module, CapabilitySet::blink_mvp(), 8);
+            assert_eq!(
+                validate(&module, CapabilitySet::blink_mvp(), 8),
+                expected,
+                "case {case}: {code:02x?}"
+            );
+            match expected {
+                Ok(()) => seen[0] += 1,
+                Err(ValidateError::JumpTargetNotBoundary(_)) => seen[1] += 1,
+                Err(ValidateError::JumpTargetOutOfBounds(_)) => seen[2] += 1,
+                Err(ValidateError::Decode(_)) => seen[3] += 1,
+                Err(_) => {}
+            }
+        }
+        assert!(seen.iter().all(|&count| count > 100), "{seen:?}");
+    }
+
+    #[test]
+    fn jump_check_window_holds_both_extremes_of_an_offset() {
+        // For each distance the far jump can cover, in both directions, with the
+        // landing byte first an instruction start and then an operand.
+        for lead in 0..600usize {
+            for offset in [-128i8, -127, 126, 127] {
+                let mut code = vec![0x01u8; lead + 300];
+                let jump = lead + 140;
+                code[jump] = 0x30;
+                code[jump + 1] = offset as u8;
+                let target = (jump + 2).checked_add_signed(offset as isize).unwrap();
+                // A second, earlier far jump leaves the cursor well ahead.
+                code[lead] = 0x30;
+                code[lead + 1] = 127;
+                for operand in [false, true] {
+                    let mut code = code.clone();
+                    if operand {
+                        code[target - 1] = 0x12;
+                    }
+                    let module = Module {
+                        flags: 0,
+                        max_stack: 4,
+                        code: &code,
+                        const_pool: &[],
+                    };
+                    assert_eq!(
+                        validate(&module, CapabilitySet::empty(), 8),
+                        reference_validate(&module, CapabilitySet::empty(), 8),
+                        "lead {lead} offset {offset} operand {operand}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jump_target_behind_an_undecodable_byte_is_not_a_boundary() {
+        // The forward jump is judged before the decoder ever reaches 0xFF.
+        let code = [0x30, 0x02, 0xFF, 0x01, 0x01];
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &code,
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::JumpTargetNotBoundary(4))
+        );
+    }
+
+    #[test]
+    fn validates_a_large_jump_dense_module_quickly() {
+        // A mebibyte of back-to-back jumps, far beyond any board's program
+        // buffer. Re-decoding from 0 per jump would be about 10^11 decodes; the
+        // generous limit only separates that from one linear pass.
+        let code: std::vec::Vec<u8> = [0x30u8, 0x00].repeat(512 * 1024);
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &code,
+            const_pool: &[],
+        };
+        let started = std::time::Instant::now();
+        assert_eq!(validate(&module, CapabilitySet::empty(), 8), Ok(()));
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+    }
+
+    #[test]
+    fn decodes_u32_operations_from_spec_bytes() {
+        for &(byte, op) in NEW_OPS {
+            assert_eq!(decode_next(&[byte], 0), Ok((op, 1)), "opcode {byte:#04x}");
+        }
+        assert_eq!(decode_next(&[0x24, 7], 0), Ok((Op::LocalGet(7), 2)));
+        assert_eq!(decode_next(&[0x25, 0], 0), Ok((Op::LocalSet(0), 2)));
+        assert_eq!(decode_next(&[0x24], 0), Err(DecodeError::UnexpectedEof));
+        assert_eq!(
+            decode_next(&[0x6C], 0),
+            Err(DecodeError::UnknownOpcode(0x6C))
+        );
+    }
+
+    #[test]
+    fn encode_op_inverts_decode_for_every_instruction_shape() {
+        let ops = [
+            Op::Halt,
+            Op::Nop,
+            Op::PushFalse,
+            Op::PushTrue,
+            Op::PushU8(0xA5),
+            Op::PushU16(0xBEEF),
+            Op::PushU32(0xDEAD_BEEF),
+            Op::PushI16(-2),
+            Op::PushBytes {
+                offset: 0x0102,
+                len: 3,
+            },
+            Op::Dup,
+            Op::Drop,
+            Op::Swap,
+            Op::Over,
+            Op::LocalGet(3),
+            Op::LocalSet(7),
+            Op::JumpS8(-128),
+            Op::JumpIfFalseS8(127),
+            Op::JumpIfTrueS8(-1),
+            Op::CallU8(0x02),
+            Op::CallU16(0x0123),
+            Op::ReturnTop,
+        ];
+        for op in ops.iter().copied().chain(NEW_OPS.iter().map(|&(_, op)| op)) {
+            let mut buf = [0xFFu8; 8];
+            let len = encode_op(op, &mut buf).unwrap();
+            assert_eq!(len, encoded_len(op));
+            assert_eq!(decode_next(&buf[..len], 0), Ok((op, len)), "{op:?}");
+            // A one-byte-short buffer is refused without writing.
+            let mut short = [0xEEu8; 8];
+            assert_eq!(encode_op(op, &mut short[..len - 1]), None);
+            assert!(short.iter().all(|&b| b == 0xEE));
+        }
+    }
+
+    #[test]
+    fn validates_counted_loop_with_locals_and_arithmetic() {
+        // l0 = 3; loop: l0 = l0 - 1; if l0 != 0 goto loop; return l0
+        let code = [
+            0x12, 3, 0x25, 0, // PUSH_U8 3; LOCAL_SET 0
+            0x24, 0, 0x12, 1, 0x61, 0x25, 0, // LOCAL_GET 0; PUSH_U8 1; SUB; LOCAL_SET 0
+            0x24, 0, 0x6A, 0x32, 0xF4, // LOCAL_GET 0; NEZ; JUMP_IF_TRUE -12 (back to 4)
+            0x24, 0, 0x50, // LOCAL_GET 0; RETURN_TOP
+        ];
+        let bytes = module_with(&code, 2);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(validate(&module, CapabilitySet::empty(), 8), Ok(()));
+    }
+
+    #[test]
+    fn rejects_local_index_at_max_locals_before_execution() {
+        let bytes = module_with(&[0x12, 1, 0x25, MAX_LOCALS as u8], 1);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::LocalOutOfRange(2))
+        );
+        let bytes = module_with(&[0x24, 0xFF, 0x21], 1);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::LocalOutOfRange(0))
+        );
+        // The last valid slot is accepted.
+        let bytes = module_with(&[0x24, MAX_LOCALS as u8 - 1, 0x21], 1);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(validate(&module, CapabilitySet::empty(), 8), Ok(()));
+    }
+
+    #[test]
+    fn binary_u32_operation_needs_two_operands() {
+        let bytes = module_with(&[0x12, 1, 0x60], 2);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::StackUnderflow(2))
+        );
+        let bytes = module_with(&[0x6A], 1);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::StackUnderflow(0))
+        );
+    }
+
+    #[test]
+    fn new_operations_have_documented_stack_effects() {
+        for &(_, op) in &NEW_OPS[..10] {
+            assert_eq!(stack_effect(op), (2, 1), "{op:?}");
+        }
+        assert_eq!(stack_effect(Op::NezU32), (1, 1));
+        assert_eq!(stack_effect(Op::BoolToU32), (1, 1));
+        assert_eq!(stack_effect(Op::LocalGet(0)), (0, 1));
+        assert_eq!(stack_effect(Op::LocalSet(0)), (1, 0));
+    }
 
     #[test]
     fn decodes_push_u16() {

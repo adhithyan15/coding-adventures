@@ -1069,6 +1069,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-asm"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+]
+
+[[package]]
 name = "board-vm-bluetooth"
 version = "0.1.0"
 dependencies = [
@@ -1133,9 +1140,11 @@ dependencies = [
 name = "board-vm-eject"
 version = "0.1.0"
 dependencies = [
+ "board-vm-asm",
  "board-vm-host",
  "board-vm-ir",
  "board-vm-protocol",
+ "board-vm-runtime",
 ]
 
 [[package]]

@@ -13,6 +13,7 @@
     "cc",
     "chrono",
     "clap",
+    "cortex-m",
     "cortex-m-rt",
     "ctap-hid-fido2",
     "directories",
@@ -41,6 +42,8 @@
     "regex-syntax",
     "rfd",
     "ring",
+    "rp2040-boot2",
+    "rp2040-hal",
     "rumqttc",
     "rusqlite",
     "rustls",
@@ -64,6 +67,8 @@
     "unicode-bidi",
     "unicode-general-category",
     "url",
+    "usb-device",
+    "usbd-serial",
     "uuid",
     "wasm-bindgen",
     "wasm-bindgen-test",
@@ -75,6 +80,16 @@
     "zstd"
   ],
   "test_only_exceptions": {
+    "cortex-m": {
+      "reason": "Cortex-M0+ core access (interrupt masking, delay) for the RP2040 port of the BVM20/BVM21 benchmark firmware. Only the publish = false benchmark fixture uses it; no shipping crate reaches it. To be replaced by our own RP2040 HAL and USB stack.",
+      "approved_by": "adhithyan15 (repository owner), explicit approval in Claude Code on 2026-12-28 (\"the allow list is approved. But we need to replace those with our own soon\")",
+      "scope": "test-only",
+      "allowed_in": {
+        "code/fixtures/board-vm/esp32-bench/boards/pico/Cargo.toml": [
+          "normal"
+        ]
+      }
+    },
     "regex-syntax": {
       "reason": "Independent test oracle for safex-lang's generated Unicode ranges, lexical code-point checks and grammar token-pattern structure; no runtime use.",
       "approved_by": "adhithyan15 (repository owner), explicit approval in Codex on 2026-12-27, recorded in PR #22667",
@@ -82,6 +97,46 @@
       "allowed_in": {
         "code/packages/rust/safex-lang/Cargo.toml": [
           "dev"
+        ]
+      }
+    },
+    "rp2040-boot2": {
+      "reason": "The RP2040 second-stage bootloader the benchmark firmware links ahead of its image. Only the publish = false benchmark fixture uses it; no shipping crate reaches it. To be replaced by our own RP2040 HAL and USB stack.",
+      "approved_by": "adhithyan15 (repository owner), explicit approval in Claude Code on 2026-12-28 (\"the allow list is approved. But we need to replace those with our own soon\")",
+      "scope": "test-only",
+      "allowed_in": {
+        "code/fixtures/board-vm/esp32-bench/boards/pico/Cargo.toml": [
+          "normal"
+        ]
+      }
+    },
+    "rp2040-hal": {
+      "reason": "RP2040 clocks, GPIO and USB peripheral access for the benchmark firmware. Only the publish = false benchmark fixture uses it; no shipping crate reaches it. To be replaced by our own RP2040 HAL and USB stack.",
+      "approved_by": "adhithyan15 (repository owner), explicit approval in Claude Code on 2026-12-28 (\"the allow list is approved. But we need to replace those with our own soon\")",
+      "scope": "test-only",
+      "allowed_in": {
+        "code/fixtures/board-vm/esp32-bench/boards/pico/Cargo.toml": [
+          "normal"
+        ]
+      }
+    },
+    "usb-device": {
+      "reason": "USB device stack under the benchmark firmware's CDC serial link to the host. Only the publish = false benchmark fixture uses it; no shipping crate reaches it. To be replaced by our own RP2040 HAL and USB stack.",
+      "approved_by": "adhithyan15 (repository owner), explicit approval in Claude Code on 2026-12-28 (\"the allow list is approved. But we need to replace those with our own soon\")",
+      "scope": "test-only",
+      "allowed_in": {
+        "code/fixtures/board-vm/esp32-bench/boards/pico/Cargo.toml": [
+          "normal"
+        ]
+      }
+    },
+    "usbd-serial": {
+      "reason": "USB CDC ACM serial class the benchmark firmware talks to the host over. Only the publish = false benchmark fixture uses it; no shipping crate reaches it. To be replaced by our own RP2040 HAL and USB stack.",
+      "approved_by": "adhithyan15 (repository owner), explicit approval in Claude Code on 2026-12-28 (\"the allow list is approved. But we need to replace those with our own soon\")",
+      "scope": "test-only",
+      "allowed_in": {
+        "code/fixtures/board-vm/esp32-bench/boards/pico/Cargo.toml": [
+          "normal"
         ]
       }
     }

@@ -83,15 +83,88 @@ pub struct RuntimeConfig {
 }
 ```
 
-The runtime stores:
+The runtime stores, in this order (`#[repr(C)]`):
 
 ```
-rx_frame_buffer: [u8; max_frame_payload]
-tx_frame_buffer: [u8; max_frame_payload]
-program_buffer: [u8; max_program_bytes]
-stack: [Value; max_stack_values]
+stack_len: usize
+stack: [Slot; max_stack_values]              8 bytes a slot
+locals: [Slot; MAX_LOCALS]
 handles: [HandleSlot; max_handles]
+(cleanup flags, pending DNS exchange, the HAL)
+stack_bytes: [ByteBuffer; max_stack_values]  the buffer of each Bytes slot
+local_bytes: [ByteBuffer; MAX_LOCALS]
 ```
+
+The frame and program buffers belong to the device layer (`board-vm-device`),
+not to the runtime.
+
+The order is fixed because it is part of the interpreter's speed: the fields
+the dispatch loop touches on every instruction come first and the 36-byte
+side-table entries last. Left to the compiler, `stack_len` was placed after
+the side tables, 1,512 bytes into the struct, beyond the 1,020-byte offset an
+Xtensa load can encode, so every push and pop first built the field's
+address; fixing the order cut a GPIO write in BVM20's `toggle` from 1,508 to
+1,405 cycles on the ESP32.
+
+A `Slot` is a `Value` without its `ByteBuffer`: the tag and a payload of at
+most four bytes, eight bytes in all. A `Bytes` value keeps its tag in the slot
+and its buffer in the matching side-table entry, at the same index. Storing
+`[Value; N]` directly made every slot as large as `Value`'s biggest variant
+(36 bytes), so every push, pop, `DUP` and `LOCAL_GET` moved 36 bytes, even for
+a `bool`; on the ESP32 that cost about a third of the interpreter's time per
+instruction (BVM21 profiling, 2026-12-28). `U8` and `U16` slots hold their
+value zero-extended to 32 bits, so every integer slot has its payload at the
+same offset and width, and reading one as a `u32` is one load whatever its
+width; the value is always in range for its variant, because only `PUSH_U8`,
+`PUSH_U16` and the conversion from `Value` create those slots. The
+representation is internal: programs observe exactly the semantics of a
+`Value` stack, which `tests/slot_model.rs` checks against an independent
+`Vec<Value>` model.
+
+The 32-bit binary operators and comparisons (`ADD_U32` … `LT_U32`) work in
+place when both operands are integers: the result overwrites the lower
+operand, the top slot is wiped, and the depth drops by one, which is exactly
+the state "pop `b`, pop `a`, push the result" leaves. Any other case (fewer
+than two slots, a non-integer operand) runs that pop, pop, push sequence
+itself, so every error keeps its kind, its instruction offset and the stack
+it leaves behind.
+
+The same holds for the unary operators `NEZ_U32` and `BOOL_TO_U32`, which
+rewrite the top slot where it is when it has the operand type, and for
+`GPIO_WRITE`, which takes a handle under a bool with one check; any other
+operands are popped one at a time (level first, then handle), as before.
+
+The dispatch loop keeps the instruction offset and the remaining budget in
+locals and writes them back to the `RunCursor` once, when the slice ends; the
+executed count is the budget used, added (saturating) to the cursor's count.
+What a caller observes is unchanged, and `tests/cursor_exits.rs` pins it
+down for every ending:
+
+| Ending | `cursor.ip` | `instructions_executed` |
+| --- | --- | --- |
+| `HALT`, `RETURN_TOP`, end of code | after the last instruction | includes it |
+| budget exhausted | the next instruction | adds the whole budget |
+| undecodable instruction | that instruction | excludes it |
+| any other error | after the failing instruction | includes it |
+| failed jump | after the jump, not its target | includes it |
+
+With the cargo feature `hot-path-in-ram`, which a board crate enables, the
+dispatch loop and the GPIO/time capability dispatch are placed in RAM on
+chips that fetch flash through a cache (`.iram1.*` on Xtensa, `.data.*` on
+Arm), and both are kept out of line, since a section belongs to a function
+and an inlined copy runs from wherever its caller is. On the RP2040 the code
+is copied from flash with `.data` at boot, and the linker reaches it through
+Thumb long-branch thunks. From cached flash the loop's speed depends on which other code and
+read-only data share its cache sets, which changes with anything else linked
+into the image: on the ESP32 (32 KB two-way cache, 32-byte lines) identical
+interpreter code measured 2,485 and 3,052 cycles per `toggle` write in two
+images. The feature is off by default.
+
+Side-table hygiene: a side-table entry is part of the VM's state only while
+its slot is `Bytes`. When a `Bytes` slot is popped (taken, dropped, or
+rejected as the wrong type) or a local holding bytes is overwritten, its
+entry is wiped, so a program's bytes do not stay in the VM's memory after the
+VM is done with them. A fresh run clears every local and its entry.
 
 `run_module` and `run_module_slice` validate the complete instruction stream,
 including branch targets landing on instruction boundaries, before execution.
@@ -105,6 +178,27 @@ operand; callers that need those checks use the module APIs.
 
 Boards with a heap may opt into dynamic buffers later, but tests must cover the
 fixed-buffer path.
+
+### Build-time placement
+
+These buffers must never pass through a stack. `Runtime::new`,
+`BoardVmDevice::new`, `DeviceStreamEndpoint::new` and each board crate's
+descriptor function are `const fn`, so firmware declares the device as a
+`static` that the image lays out:
+
+```rust
+static mut DEVICE: Device = BoardVmDevice::new(BOARD_DESCRIPTOR, Hal);
+```
+
+and sets the per-boot nonce at start with `set_board_nonce`, which changes
+the nonce and no other descriptor field. Building the device at boot instead
+(`STATE = Some(BoardVmDevice::new(..))`) makes the whole device a stack
+temporary: on the ESP32 Arduino core that overflowed the 8 KB loop-task stack
+and the board crash-looped, and the Uno R4 WiFi's main stack is 1 KB, where
+the overflow would corrupt memory with no trap. A board's main-stack size is
+therefore a property the port must know, alongside its RAM and flash.
+`board-vm-device/tests/const_construction.rs` fails to compile if a
+constructor stops being `const`.
 
 ## HAL Traits
 
@@ -261,6 +355,36 @@ Each handler:
 Board ports may omit handlers for unsupported capabilities. The descriptor must
 match the registered handlers.
 
+### Callable capabilities and admission
+
+A capability id is **callable** on a board only if both of these hold:
+
+1. the board's `DeviceDescriptor` advertises it, meaning `capabilities` holds a
+   descriptor with that id and the `bytecode_callable` flag (BVM01
+   `CapsReport`); and
+2. the board's `BoardHal::capabilities()` supports it.
+
+The device MUST refuse a module unless every capability id named by every
+`CALL_U8` and `CALL_U16` instruction in its code is callable, including calls
+that no execution would reach. The descriptor is the promise the host was given,
+so the HAL being able to do more does not widen it; the HAL is what the board
+can do, so the descriptor claiming more does not widen it either.
+
+The check applies wherever a program becomes or stays runnable: at
+`PROGRAM_END`, at `STORE_PROGRAM` before anything is persisted, and again before
+each `RUN` and each background slice. A refusal happens before the program makes
+any HAL call and is answered with `InvalidBytecode` (`0x0201`), the code v1
+devices already use for an unsupported capability, with the message
+`capability not callable on this board` and `bytecode_offset` naming the first
+refused call. The check fails closed: if the
+module cannot be parsed or its code cannot be decoded to the end, the calls are
+unknown and the module is refused with `InvalidBytecode`. An empty descriptor
+list therefore refuses every module that calls anything.
+
+A port that runs an embedded or stored image through `Runtime` directly, without
+the device endpoint, is outside this check and has no `DeviceDescriptor` to
+apply.
+
 ## Handle Table
 
 The handle table maps portable handles to board resources:
@@ -281,18 +405,22 @@ pub struct Handle {
 
 Generation counters reject stale handles after slot reuse, but an eight-bit
 generation is not globally unique across unbounded reuses. Handle values are
-copyable on the VM operand stack, so a successful typed close must revoke every
-remaining active-stack alias of that exact `(index, generation)` before the
-slot can be reused. Revocation replaces each matching stack value with the
-reserved invalid generation `0`; newly allocated handles always begin at a
-nonzero generation. The close operation's own popped value is already absent
+copyable on the VM operand stack and into locals (`LOCAL_SET`), so a
+successful typed close must revoke every remaining active-stack alias and every
+local alias of that exact `(index, generation)` before the slot can be reused.
+Revocation replaces each matching value with the reserved invalid generation
+`0`; newly allocated handles always begin at a nonzero generation. (Locals were
+added after this rule was first written, and until 2026-12-28 only the stack
+was revoked: a handle kept in a local could match a new, unrelated handle
+after 255 reopens of its slot. `tests/slot_model.rs` holds the regression
+test.) The close operation's own popped value is already absent
 from the active stack. Unrelated values and handles must remain unchanged.
 
 A failed typed HAL close leaves the handle slot and all remaining aliases
 unchanged, preserving the runtime's ownership and retry behavior. Alias
-revocation is bounded by the configured operand-stack capacity and happens only
-after the HAL close succeeds. This protects copies retained inside the active
-VM stack; it does not enlarge the generation counter or promise global
+revocation is bounded by the configured operand-stack capacity plus
+`MAX_LOCALS` and happens only after the HAL close succeeds. This protects
+copies retained inside the active VM stack and the locals; it does not enlarge the generation counter or promise global
 uniqueness for values retained outside the runtime.
 
 The public runtime oracle must execute real bytecode through `Runtime::run_code`

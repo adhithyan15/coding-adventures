@@ -3,6 +3,7 @@
 require "minitest/autorun"
 require "stringio"
 require "coding_adventures_board_vm"
+require_relative "fake_board"
 
 class FakeRunner
   attr_reader :calls
@@ -33,7 +34,8 @@ end
 class FakeTransactTransport
   attr_reader :frames, :timeout_values
 
-  def initialize(responses = [])
+  def initialize(responses = [], board: FakeBoard.new)
+    @board = board
     @responses = responses
     @frames = []
     @timeout_values = []
@@ -42,7 +44,7 @@ class FakeTransactTransport
   def transact(frame, timeout_ms:)
     @frames << frame
     @timeout_values << timeout_ms
-    @responses.shift
+    @responses.shift || @board.reply(frame)
   end
 end
 
@@ -86,12 +88,13 @@ class FakeTimeoutTransport
     @frames = []
     @timeout_values = []
     @closed = false
+    @board = FakeBoard.new
   end
 
   def transact(frame, timeout_ms:)
     @frames << frame
     @timeout_values << timeout_ms
-    return nil unless @frames.length == @timeout_at
+    return @board.reply(frame) unless @frames.length == @timeout_at
 
     raise CodingAdventures::BoardVM::TransportError,
       "timed out waiting for Board VM response on fake transport"

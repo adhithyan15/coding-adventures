@@ -219,6 +219,26 @@ end
 the BVM header, length encoding, validation, and upload frames are produced by
 `board-vm-language-core`.
 
+## Errors
+
+Mistakes in a program are reported before a single byte reaches the board, so a
+typo never leaves the board half-programmed. A misspelled method is an ordinary
+`NoMethodError` (there is no `method_missing`).
+
+| Error | Meaning |
+|---|---|
+| `ArgumentError` | wrong type, range, arity, keyword, or a stray block |
+| `UnsupportedCapabilityError` | the board does not advertise the operation |
+| `SessionClosedError` | the session or connection was `close`d |
+| `TransportError` | the link failed or timed out |
+| `ProtocolError` (a `TransportError`) | corrupt, missing, or echoed reply |
+| `BoardError` | the board refused a request, or the program faulted |
+
+`connection.close` releases the link. A transport object that only has `write`
+is fire-and-forget: its results carry no response, so they confirm nothing. A
+custom `transact` must return the reply or raise. `board.led.blink` still
+tolerates a missing report for its background RUN, as described above.
+
 The DSL also exposes the current board-agnostic blink ejection path:
 
 ```ruby

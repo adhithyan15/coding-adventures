@@ -4,20 +4,20 @@
 extern crate std;
 
 use board_vm_ir::{
-    parse_module, validate, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
-    CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN,
-    CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
-    CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP, CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK,
-    CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY, CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE,
-    CAP_NETWORK_DNS_RESPONSE_IPV4, CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE,
-    CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_CONNECTED, CAP_NETWORK_TCP_OPEN, CAP_NETWORK_TCP_READ,
-    CAP_NETWORK_TCP_WRITE, CAP_NETWORK_UDP_AVAILABLE, CAP_NETWORK_UDP_CLOSE, CAP_NETWORK_UDP_OPEN,
-    CAP_NETWORK_UDP_READ, CAP_NETWORK_UDP_READ_BYTES, CAP_NETWORK_UDP_WRITE,
-    CAP_NETWORK_UDP_WRITE_BYTES, CAP_NETWORK_WIFI_ASSOCIATE, CAP_NETWORK_WIFI_DISCONNECT,
-    CAP_NETWORK_WIFI_STATUS, CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN,
-    CAP_SPI_TRANSFER, CAP_STORAGE_READ, CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_NOW_MS,
-    CAP_TIME_SLEEP_MS, CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE,
-    CAP_WATCHDOG_KICK,
+    called_capability, decode_next, parse_module, validate, CapabilitySet, Module, CAP_ADC_READ,
+    CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE, CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN,
+    CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER,
+    CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP,
+    CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK, CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY,
+    CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_RESPONSE_IPV4,
+    CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE, CAP_NETWORK_TCP_CLOSE,
+    CAP_NETWORK_TCP_CONNECTED, CAP_NETWORK_TCP_OPEN, CAP_NETWORK_TCP_READ, CAP_NETWORK_TCP_WRITE,
+    CAP_NETWORK_UDP_AVAILABLE, CAP_NETWORK_UDP_CLOSE, CAP_NETWORK_UDP_OPEN, CAP_NETWORK_UDP_READ,
+    CAP_NETWORK_UDP_READ_BYTES, CAP_NETWORK_UDP_WRITE, CAP_NETWORK_UDP_WRITE_BYTES,
+    CAP_NETWORK_WIFI_ASSOCIATE, CAP_NETWORK_WIFI_DISCONNECT, CAP_NETWORK_WIFI_STATUS,
+    CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN, CAP_SPI_TRANSFER, CAP_STORAGE_READ,
+    CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS, CAP_UART_OPEN,
+    CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE, CAP_WATCHDOG_KICK,
 };
 use core::convert::Infallible;
 
@@ -1625,10 +1625,32 @@ struct UploadState {
     active: bool,
 }
 
+impl UploadState {
+    /// No upload in progress; the same value as `Default`, usable in `const`.
+    const IDLE: Self = Self {
+        program_id: 0,
+        expected_len: 0,
+        expected_crc32: 0,
+        received_len: 0,
+        active: false,
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BackgroundRun {
     program_id: u16,
     cursor: RunCursor,
+    /// The record that the stored program passed admission, so that a slice
+    /// need not repeat it: the HAL capabilities it was admitted against.
+    ///
+    /// `None` means "not admitted", and a slice admits before it runs. The
+    /// record cannot outlive the bytes it describes, because every request
+    /// that writes the program drops the whole run.
+    admitted: Option<CapabilitySet>,
+    /// The board clock (`now_ms`) when the RUN that started this run began.
+    /// Every slice's report gives `elapsed_ms` from here, so a background run
+    /// reports how long it has been running, not the board's uptime.
+    started_ms: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1696,6 +1718,9 @@ pub struct BoardVmDevice<
     upload: UploadState,
     background: Option<BackgroundRun>,
     bootloader_reboot_requested: bool,
+    /// How many times admission has run; lets tests see that slices skip it.
+    #[cfg(test)]
+    admissions: u32,
 }
 
 impl<'a, H, const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: usize>
@@ -1703,17 +1728,39 @@ impl<'a, H, const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HA
 where
     H: BoardHal,
 {
-    pub fn new(descriptor: DeviceDescriptor<'a>, hal: H) -> Self {
+    /// Build a device with no program loaded.
+    ///
+    /// This is a `const fn` so firmware can write
+    /// `static mut DEVICE: Device = BoardVmDevice::new(DESCRIPTOR, Hal);` and
+    /// have the image lay the device out in memory. Calling it at boot
+    /// instead builds the whole device, program buffer included, as a stack
+    /// temporary before moving it: with an 8 KB program buffer that overflowed
+    /// the ESP32 Arduino core's 8 KB loop stack, and would silently overrun
+    /// the Uno R4 WiFi's 1 KB main stack. Set the per-boot nonce afterwards
+    /// with [`Self::set_board_nonce`].
+    pub const fn new(descriptor: DeviceDescriptor<'a>, hal: H) -> Self {
         Self {
             descriptor,
             runtime: Runtime::new(hal),
             program: [0; MAX_PROGRAM_BYTES],
             program_len: 0,
             program_id: 0,
-            upload: UploadState::default(),
+            upload: UploadState::IDLE,
             background: None,
             bootloader_reboot_requested: false,
+            #[cfg(test)]
+            admissions: 0,
         }
+    }
+
+    /// Set the per-boot session nonce that HELLO reports.
+    ///
+    /// Only the nonce changes: the board id, the advertised capabilities and
+    /// every other descriptor field stay what the device was built with, so
+    /// this cannot widen what the board admits. It is for a device built at
+    /// compile time (see [`Self::new`]) whose nonce is known only at boot.
+    pub fn set_board_nonce(&mut self, board_nonce: u32) {
+        self.descriptor.board_nonce = board_nonce;
     }
 
     pub fn descriptor(&self) -> DeviceDescriptor<'a> {
@@ -2022,6 +2069,10 @@ where
         if end > self.upload.expected_len || end > MAX_PROGRAM_BYTES {
             return Err(BoardFault::PayloadTooLarge);
         }
+        // A paused run describes the old bytes: its admission and its cursor
+        // are both meaningless once they are overwritten. (PROGRAM_BEGIN has
+        // already stopped it; this keeps the rule where the write is.)
+        self.background = None;
         self.program[offset..end].copy_from_slice(chunk.bytes);
         self.upload.received_len = self.upload.received_len.max(end);
         write_program_chunk_response(chunk, request.request_id, payload_out, frame_out)
@@ -2044,9 +2095,8 @@ where
         if crc32_ieee(program) != self.upload.expected_crc32 {
             return Err(BoardFault::InvalidProgram);
         }
-        let module = parse_module(program).map_err(|_| BoardFault::InvalidBytecode)?;
-        validate(&module, self.runtime.hal().capabilities(), MAX_STACK as u8)
-            .map_err(|_| BoardFault::InvalidBytecode)?;
+        self.admit_program(self.upload.expected_len)?;
+        self.background = None;
         self.program_len = self.upload.expected_len;
         self.program_id = end.program_id;
         self.upload.active = false;
@@ -2067,10 +2117,9 @@ where
             return Err(BoardFault::InvalidProgram);
         }
 
+        // Persisting is a promise to run later, so it gets the same check.
+        self.admit_program(self.program_len)?;
         let program = &self.program[..self.program_len];
-        let module = parse_module(program).map_err(|_| BoardFault::InvalidBytecode)?;
-        validate(&module, self.runtime.hal().capabilities(), MAX_STACK as u8)
-            .map_err(|_| BoardFault::InvalidBytecode)?;
         self.background = None;
         self.runtime
             .hal_mut()
@@ -2094,16 +2143,27 @@ where
         if run.program_id != self.program_id || self.program_len == 0 {
             return Err(BoardFault::InvalidProgram);
         }
+        // Checked again here, ahead of the optional reset, so that a refused
+        // RUN touches nothing even if the HAL's abilities changed since upload.
+        // This is the one admission for this RUN: what follows only records it.
+        let admitted_for = self.admit_program(self.program_len)?;
         if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
             self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         }
 
         let module = parse_module(&self.program[..self.program_len])
             .map_err(|_| BoardFault::InvalidBytecode)?;
+        // `elapsed_ms` in every report is the time since this point, on the
+        // board's millisecond clock. The clock wraps after about 49.7 days,
+        // so the difference is taken with wrapping arithmetic: a run that
+        // spans the wrap still reports its true length (under 49.7 days).
+        let started_ms = self.runtime.hal().now_ms();
         if run.flags & RUN_FLAG_BACKGROUND_RUN != 0 {
             self.background = Some(BackgroundRun {
                 program_id: run.program_id,
                 cursor: RunCursor::new(),
+                admitted: Some(admitted_for),
+                started_ms,
             });
             let report =
                 self.run_background_slice(limit_background_budget(run.instruction_budget))?;
@@ -2113,10 +2173,19 @@ where
         self.background = None;
         let report = self
             .runtime
-            .run_module(&module, run.instruction_budget)
+            .run_admitted_module_slice(
+                &module,
+                admitted_for,
+                &mut RunCursor::new(),
+                run.instruction_budget,
+            )
             .map_err(BoardFault::Runtime)?;
         write_run_report_response(
-            BackgroundRunReport::from_runtime(run.program_id, report, self.runtime.hal().now_ms()),
+            BackgroundRunReport::from_runtime(
+                run.program_id,
+                report,
+                self.runtime.hal().now_ms().wrapping_sub(started_ms),
+            ),
             request.request_id,
             payload_out,
             frame_out,
@@ -2132,13 +2201,21 @@ where
         if !request.payload.is_empty() {
             return Err(BoardFault::InvalidFrame);
         }
+        // How long the stopped background run had been running; 0 if none
+        // was. Read before the reset drops the run.
+        let elapsed_ms = self.background.as_ref().map_or(0, |background| {
+            self.runtime
+                .hal()
+                .now_ms()
+                .wrapping_sub(background.started_ms)
+        });
         self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         let payload_len = encode_run_report_header(
             &RunReportHeader {
                 program_id: self.program_id,
                 status: ProtocolRunStatus::Stopped,
                 instructions_executed: 0,
-                elapsed_ms: self.runtime.hal().now_ms(),
+                elapsed_ms,
                 stack_depth: 0,
                 open_handles: 0,
                 return_count: 0,
@@ -2217,16 +2294,31 @@ where
             return Err(BoardFault::InvalidProgram);
         }
 
+        // Admission is not repeated per slice. It is repeated if there is no
+        // record of it, or if the HAL no longer offers what it was judged
+        // against. A refusal returns here, leaving no background run.
+        let supported = self.runtime.hal().capabilities();
+        if background.admitted != Some(supported) {
+            background.admitted = Some(self.admit_program(self.program_len)?);
+        }
         let module = parse_module(&self.program[..self.program_len])
             .map_err(|_| BoardFault::InvalidBytecode)?;
         let report = self
             .runtime
-            .run_module_slice(&module, &mut background.cursor, instruction_budget)
+            .run_admitted_module_slice(
+                &module,
+                supported,
+                &mut background.cursor,
+                instruction_budget,
+            )
             .map_err(BoardFault::Runtime)?;
         let report = BackgroundRunReport::from_background(
             background.program_id,
             report,
-            self.runtime.hal().now_ms(),
+            self.runtime
+                .hal()
+                .now_ms()
+                .wrapping_sub(background.started_ms),
         );
         if report.status == ProtocolRunStatus::Running {
             self.background = Some(background);
@@ -2234,6 +2326,23 @@ where
             self.background = None;
         }
         Ok(report)
+    }
+
+    /// Run admission (see [`admit_module`]) on the first `len` program bytes
+    /// and return the HAL capabilities they were admitted against.
+    fn admit_program(&mut self, len: usize) -> Result<CapabilitySet, BoardFault> {
+        #[cfg(test)]
+        {
+            self.admissions += 1;
+        }
+        let supported = self.runtime.hal().capabilities();
+        admit_module(
+            &self.program[..len],
+            self.descriptor.capabilities,
+            supported,
+            MAX_STACK as u8,
+        )?;
+        Ok(supported)
     }
 
     fn write_error_response(
@@ -2323,7 +2432,9 @@ pub struct DeviceStreamEndpoint<
 impl<S, const WIRE_BYTES: usize, const RAW_BYTES: usize, const PAYLOAD_BYTES: usize>
     DeviceStreamEndpoint<S, WIRE_BYTES, RAW_BYTES, PAYLOAD_BYTES>
 {
-    pub fn new(stream: S) -> Self {
+    /// A `const fn`, for the same reason as [`BoardVmDevice::new`]: its
+    /// buffers belong in memory the image lays out, not on a boot stack.
+    pub const fn new(stream: S) -> Self {
         Self {
             stream,
             wire: [0; WIRE_BYTES],
@@ -2621,7 +2732,9 @@ fn map_device_stream_error<E>(error: DeviceError) -> DeviceStreamError<E> {
 fn map_background_run_error(error: BoardFault) -> BackgroundRunError {
     match error {
         BoardFault::InvalidProgram => BackgroundRunError::InvalidProgram,
-        BoardFault::InvalidBytecode => BackgroundRunError::InvalidBytecode,
+        BoardFault::InvalidBytecode | BoardFault::UnsupportedCapability { .. } => {
+            BackgroundRunError::InvalidBytecode
+        }
         BoardFault::Runtime(error) => BackgroundRunError::Runtime(error),
         _ => BackgroundRunError::InvalidProgram,
     }
@@ -2649,9 +2762,61 @@ enum BoardFault {
     PayloadTooLarge,
     InvalidProgram,
     InvalidBytecode,
+    UnsupportedCapability { ip: usize },
     Hal(HalError),
     Runtime(RuntimeError),
     Cleanup(RuntimeError),
+}
+
+/// Parse a stored module and decide whether this board may run it at all.
+///
+/// Two lists describe a board and neither is enough alone.  The descriptor's
+/// capability list is what the board *told the host* it offers; the HAL's
+/// [`CapabilitySet`] is what the firmware underneath *can do*.  A program may
+/// only call the intersection:
+///
+/// ```text
+///     advertised   supported   callable
+///        yes          yes         yes
+///        yes          no          no   (we could not carry it out)
+///        no           yes         no   (the host was never offered it)
+///        no           no          no
+/// ```
+///
+/// The third row is the security one: a HAL is usually written for a whole
+/// chip, while the descriptor says which parts of it this product exposes.
+///
+/// Every `CALL` in the code is checked, reachable or not, before anything runs,
+/// so a refused program never gets as far as its first hardware operation.  The
+/// walk fails closed: an instruction that cannot be decoded leaves the set of
+/// calls unknown, and an unknown set is refused.  ([`validate`] additionally
+/// guarantees that jumps land on instruction boundaries, so no execution can
+/// see a call that this front-to-back walk did not.)
+fn admit_module<'p>(
+    program: &'p [u8],
+    advertised: &[CapabilityDescriptor<'_>],
+    supported: CapabilitySet,
+    max_stack: u8,
+) -> Result<Module<'p>, BoardFault> {
+    let module = parse_module(program).map_err(|_| BoardFault::InvalidBytecode)?;
+    let mut ip = 0;
+    while ip < module.code.len() {
+        let (op, next_ip) =
+            decode_next(module.code, ip).map_err(|_| BoardFault::InvalidBytecode)?;
+        if let Some(id) = called_capability(op) {
+            // An entry that is only a protocol feature or board metadata does
+            // not offer the id to bytecode.
+            let offered = advertised.iter().any(|capability| {
+                capability.id == id && capability.flags & CAP_FLAG_BYTECODE_CALLABLE != 0
+            });
+            if !(offered && supported.supports(id)) {
+                return Err(BoardFault::UnsupportedCapability { ip });
+            }
+        }
+        ip = next_ip;
+    }
+    validate(&module, supported, max_stack).map_err(|_| BoardFault::InvalidBytecode)?;
+    Ok(module)
 }
 
 impl From<ProtocolError> for BoardFault {
@@ -2664,11 +2829,18 @@ impl BoardFault {
     fn code(self) -> u16 {
         match self {
             Self::Protocol(ProtocolError::BadCrc) => ERROR_BAD_CRC,
+            // Only the response encoders return OutputTooSmall: the request
+            // was fine, and the board cannot fit its answer in its own
+            // payload buffer. That is the board's fault, not the frame's; an
+            // "invalid frame" here sends the host looking at the wire.
+            Self::Protocol(ProtocolError::OutputTooSmall) => ERROR_BOARD_FAULT,
             Self::Protocol(_) | Self::InvalidFrame => ERROR_INVALID_FRAME,
             Self::UnsupportedMessage => ERROR_UNSUPPORTED_MESSAGE,
             Self::PayloadTooLarge => ERROR_PAYLOAD_TOO_LARGE,
             Self::InvalidProgram => ERROR_INVALID_PROGRAM,
-            Self::InvalidBytecode => ERROR_INVALID_BYTECODE,
+            // A capability refusal keeps the code hosts already see for it;
+            // the message and bytecode offset say which refusal this is.
+            Self::InvalidBytecode | Self::UnsupportedCapability { .. } => ERROR_INVALID_BYTECODE,
             Self::Hal(
                 HalError::InvalidPin | HalError::UnsupportedMode | HalError::ResourceBusy,
             ) => ERROR_INVALID_PROGRAM,
@@ -2686,17 +2858,20 @@ impl BoardFault {
     fn bytecode_offset(self) -> u32 {
         match self {
             Self::Runtime(error) => error.ip as u32,
+            Self::UnsupportedCapability { ip } => ip as u32,
             _ => NO_BYTECODE_OFFSET,
         }
     }
 
     fn message(self) -> &'static str {
         match self {
+            Self::Protocol(ProtocolError::OutputTooSmall) => "response too large for the board",
             Self::Protocol(_) | Self::InvalidFrame => "invalid frame",
             Self::UnsupportedMessage => "unsupported message",
             Self::PayloadTooLarge => "payload too large",
             Self::InvalidProgram => "invalid program",
             Self::InvalidBytecode => "invalid bytecode",
+            Self::UnsupportedCapability { .. } => "capability not callable on this board",
             Self::Hal(HalError::InvalidPin) => "invalid program",
             Self::Hal(HalError::UnsupportedMode) => "unsupported mode",
             Self::Hal(HalError::ResourceBusy) => "resource busy",
@@ -2964,7 +3139,8 @@ mod tests {
         }
 
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
-            self.now_ms += duration_ms as u32;
+            // A board's millisecond clock wraps; so does this one.
+            self.now_ms = self.now_ms.wrapping_add(duration_ms as u32);
             self.push_event(Event::SleepMs(duration_ms));
             Ok(())
         }
@@ -3111,6 +3287,8 @@ mod tests {
         device.background = Some(BackgroundRun {
             program_id: 0x1234,
             cursor: RunCursor::new(),
+            admitted: None,
+            started_ms: 0,
         });
         device.bootloader_reboot_requested = true;
         device.hal_mut().now_ms = 55;
@@ -3878,6 +4056,64 @@ mod tests {
         }
     }
 
+    // --- A response the board cannot fit is the board's fault.
+
+    /// More capabilities than a 256-byte CAPS_REPORT can list (each entry is
+    /// at least 25 bytes with these names).
+    const TOO_MANY_CAPABILITIES: [CapabilityDescriptor<'static>; 16] = {
+        let entry = CapabilityDescriptor {
+            id: 0x7000,
+            version: 1,
+            flags: 0,
+            name: "vendor.a-long-capability-name",
+        };
+        [entry; 16]
+    };
+
+    #[test]
+    fn a_caps_report_too_large_for_the_payload_buffer_is_a_board_fault() {
+        let mut device = BoardVmDevice::new(
+            DeviceDescriptor {
+                board_id: "test-board",
+                runtime_id: DEFAULT_DEVICE_RUNTIME_ID,
+                board_nonce: 1,
+                max_frame_payload: DEFAULT_MAX_FRAME_PAYLOAD,
+                supports_store_program: false,
+                capabilities: &TOO_MANY_CAPABILITIES,
+            },
+            FakeHal::new(CapabilitySet::blink_mvp()),
+        );
+        let mut session = HostSession::new();
+        let mut request = [0u8; 64];
+        let caps = session.caps_query_frame(&mut request).unwrap();
+        let (mut payload, mut response) = ([0u8; 256], [0u8; 320]);
+        let len = handle(
+            &mut device,
+            &request[..caps.len],
+            &mut payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        let error = decode_error_payload(frame.payload).unwrap();
+        // Not ERROR_INVALID_FRAME: the request was intact.
+        assert_eq!(error.code, ERROR_BOARD_FAULT);
+        assert_eq!(error.message, "response too large for the board");
+
+        // The board still answers what it can.
+        let ping = session.ping_frame(&mut request).unwrap();
+        let len = handle(
+            &mut device,
+            &request[..ping.len],
+            &mut payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..len]).unwrap().message_type,
+            MessageType::PONG
+        );
+    }
+
     fn new_store_device() -> Device {
         BoardVmDevice::new(
             DeviceDescriptor {
@@ -4047,6 +4283,288 @@ mod tests {
                 .message_type,
             MessageType::PROGRAM_END
         );
+    }
+
+    // --- Admission happens once per upload and per RUN, not once per slice.
+
+    /// Upload the blink program and start it in the background.
+    fn start_background_blink(device: &mut Device, session: &mut HostSession) {
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink_program(
+            device,
+            session,
+            &mut host_payload,
+            &mut request,
+            &mut device_payload,
+            &mut response,
+        );
+        let run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        handle(
+            device,
+            &request[..run.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert!(device.is_background_running());
+    }
+
+    // --- `elapsed_ms` is how long the run has taken, not the board's uptime.
+    //
+    // The fake HAL's clock starts at zero, so a device that reported its
+    // clock reading would pass any test that leaves it there. These start
+    // it far from zero, and one starts it just before the u32 wrap.
+
+    fn run_report(device: &mut Device, request: &[u8]) -> RunReportHeader {
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        let len = handle(device, request, &mut device_payload, &mut response);
+        let frame = decode_frame(&response[..len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::RUN_REPORT);
+        decode_run_report_header(frame.payload).unwrap().0
+    }
+
+    #[test]
+    fn a_foreground_run_reports_its_own_duration() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let (mut host_payload, mut request) = ([0u8; 128], [0u8; 192]);
+        let (mut device_payload, mut response) = ([0u8; 256], [0u8; 320]);
+        upload_blink_program(
+            &mut device,
+            &mut session,
+            &mut host_payload,
+            &mut request,
+            &mut device_payload,
+            &mut response,
+        );
+        device.hal_mut().now_ms = 1_000_000;
+        let run = session
+            .run_frame(
+                DEFAULT_PROGRAM_ID,
+                RUN_FLAG_RESET_VM_BEFORE_RUN,
+                100,
+                0,
+                &mut host_payload,
+                &mut request,
+            )
+            .unwrap();
+        let report = run_report(&mut device, &request[..run.len]);
+        let slept = device.hal().now_ms - 1_000_000;
+        assert!(slept > 0, "blink sleeps, so the run takes time");
+        assert_eq!(report.elapsed_ms, slept);
+    }
+
+    #[test]
+    fn a_background_run_reports_time_since_its_run_across_the_clock_wrap() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let started = u32::MAX - 10;
+        device.hal_mut().now_ms = started;
+        start_background_blink(&mut device, &mut session);
+        let mut last = 0;
+        for _ in 0..20 {
+            let report = device.poll_background(100).unwrap().unwrap();
+            let expected = device.hal().now_ms.wrapping_sub(started);
+            assert_eq!(report.elapsed_ms, expected);
+            assert!(report.elapsed_ms >= last, "elapsed never goes backward");
+            last = report.elapsed_ms;
+        }
+        assert!(
+            device.hal().now_ms < started,
+            "the clock wrapped during the run"
+        );
+
+        // STOP reports how long the stopped run had been running.
+        let mut request = [0u8; 64];
+        let stop = session.stop_frame(&mut request).unwrap();
+        let expected = device.hal().now_ms.wrapping_sub(started);
+        assert_eq!(
+            run_report(&mut device, &request[..stop.len]).elapsed_ms,
+            expected
+        );
+
+        // With nothing running, STOP reports zero, not the clock.
+        let stop = session.stop_frame(&mut request).unwrap();
+        assert_eq!(run_report(&mut device, &request[..stop.len]).elapsed_ms, 0);
+    }
+
+    #[test]
+    fn background_slices_do_not_repeat_admission() {
+        let mut device = new_device();
+        start_background_blink(&mut device, &mut HostSession::new());
+        // Once at PROGRAM_END, once at RUN; the first slice added none.
+        assert_eq!(device.admissions, 2);
+        for _ in 0..50 {
+            device.poll_background(100).unwrap().unwrap();
+        }
+        assert_eq!(device.admissions, 2);
+    }
+
+    #[test]
+    fn a_change_in_hal_capabilities_is_admitted_again_or_refused() {
+        let mut device = new_device();
+        start_background_blink(&mut device, &mut HostSession::new());
+
+        // Still enough for blink: admitted once more, then recorded again.
+        device.hal_mut().capabilities = CapabilitySet::blink_mvp().with_pwm();
+        device.poll_background(100).unwrap().unwrap();
+        device.poll_background(100).unwrap().unwrap();
+        assert_eq!(device.admissions, 3);
+
+        // No longer enough: nothing more executes and the run is gone.
+        device.hal_mut().capabilities = CapabilitySet::empty();
+        let events = device.hal().event_len;
+        assert_eq!(
+            device.poll_background(100),
+            Err(BackgroundRunError::InvalidBytecode)
+        );
+        assert_eq!(device.hal().event_len, events);
+        assert!(!device.is_background_running());
+    }
+
+    #[test]
+    fn a_run_without_an_admission_record_is_admitted_before_it_runs() {
+        let mut device = new_device();
+        // `call time.sleep_ms` needs a value and `time`; this HAL has neither,
+        // so admission must refuse it. No request stores such bytes: they are
+        // planted to stand for any path that forgot to record admission.
+        let mut module = [0u8; 32];
+        let len = write_module(
+            ModuleSpec::new(0, 2, &[0x12, 0x01, 0x40, 0x10, 0x00]),
+            &mut module,
+        )
+        .unwrap();
+        device.program[..len].copy_from_slice(&module[..len]);
+        device.program_len = len;
+        device.hal_mut().capabilities = CapabilitySet::empty();
+        device.background = Some(BackgroundRun {
+            program_id: device.program_id,
+            cursor: RunCursor::new(),
+            admitted: None,
+            started_ms: 0,
+        });
+
+        assert_eq!(
+            device.poll_background(100),
+            Err(BackgroundRunError::InvalidBytecode)
+        );
+        assert_eq!(device.admissions, 1);
+        assert_eq!(device.hal().event_len, 0);
+        assert!(!device.is_background_running());
+    }
+
+    #[test]
+    fn replacing_the_program_mid_run_ends_the_run_and_never_runs_a_refused_one() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        start_background_blink(&mut device, &mut session);
+
+        // Replace blink with bytes that admission refuses (unknown opcode).
+        let mut module = [0u8; 32];
+        let len = write_module(ModuleSpec::new(0, 1, &[0xFF]), &mut module).unwrap();
+        let module = &module[..len];
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+
+        let begin = session
+            .program_begin_frame(DEFAULT_PROGRAM_ID, module, &mut host_payload, &mut request)
+            .unwrap();
+        handle(
+            &mut device,
+            &request[..begin.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert!(!device.is_background_running());
+        let events = device.hal().event_len;
+
+        let chunk = session
+            .program_chunk_frame(
+                DEFAULT_PROGRAM_ID,
+                0,
+                module,
+                &mut host_payload,
+                &mut request,
+            )
+            .unwrap();
+        handle(
+            &mut device,
+            &request[..chunk.len],
+            &mut device_payload,
+            &mut response,
+        );
+        let end = session
+            .program_end_frame(DEFAULT_PROGRAM_ID, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..end.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::ERROR
+        );
+        let run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut device,
+            &request[..run.len],
+            &mut device_payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::ERROR
+        );
+        assert_eq!(device.poll_background(100), Ok(None));
+        assert_eq!(device.hal().event_len, events);
+    }
+
+    #[test]
+    fn writing_a_chunk_drops_any_run_of_the_bytes_it_overwrites() {
+        // BEGIN already stops the run, so this state is built by hand.
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        start_background_blink(&mut device, &mut session);
+        device.upload = UploadState {
+            program_id: DEFAULT_PROGRAM_ID,
+            expected_len: 4,
+            expected_crc32: 0,
+            received_len: 0,
+            active: true,
+        };
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let chunk = session
+            .program_chunk_frame(
+                DEFAULT_PROGRAM_ID,
+                0,
+                &[0xFF; 4],
+                &mut host_payload,
+                &mut request,
+            )
+            .unwrap();
+        handle(
+            &mut device,
+            &request[..chunk.len],
+            &mut [0u8; 256],
+            &mut [0u8; 320],
+        );
+        assert_eq!(device.poll_background(100), Ok(None));
     }
 
     #[test]
@@ -5692,7 +6210,7 @@ mod tests {
         assert_eq!(frame.message_type, MessageType::ERROR);
         let error = decode_error_payload(frame.payload).unwrap();
         assert_eq!(error.code, ERROR_INVALID_BYTECODE);
-        assert_eq!(error.message, "invalid bytecode");
+        assert_eq!(error.message, "capability not callable on this board");
     }
 
     fn ping_fixture_row(case: &str) -> Vec<&'static str> {

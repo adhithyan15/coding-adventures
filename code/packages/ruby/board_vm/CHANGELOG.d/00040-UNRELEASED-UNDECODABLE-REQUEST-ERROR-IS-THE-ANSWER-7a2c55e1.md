@@ -1,0 +1,3 @@
+## Unreleased — A board's "could not decode" error is never skipped
+
+- Fix (fail-open): when the board cannot decode a request (a corrupted frame, a bad CRC), it answers with an error whose request id is 0, since it cannot know the real one. The connection treated that as a reply to some other request and kept reading; for `Led#blink`, which tolerates a run timeout, the timeout then returned as if the board had run the program. An error with request id 0 is now the answer to the request in flight and raises `BoardError`. Regression test: every RUN answered that way, for `gpio.write` and for `blink`.
