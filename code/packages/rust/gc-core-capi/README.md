@@ -147,6 +147,13 @@ marked and, under compaction, moved with the global rewritten in place. Slots
 rather than a conservative region, so global-reachable data stays movable; see
 `src/global_roots.rs`.
 
+Incremental start, bounded stepping, and finish now live together in
+`src/incremental_scan.rs`. On Linux x86-64, start shades roots built from the
+trampoline's pre-prologue register snapshot; finish builds a fresh snapshot and
+root set before sweeping. Invalid start roots leave no phase active, while
+invalid finish roots abandon the phase without sweeping. Other platforms keep
+their existing spill-based fallback.
+
 The precise stack walk is now wired end-to-end: `precise_walk::build_precise_roots`
 unwinds the frame-pointer chain into precise slots (`frame_root_slots`) for mapped
 frames and conservative `[fp, caller_fp)` regions for unmapped ones, and the

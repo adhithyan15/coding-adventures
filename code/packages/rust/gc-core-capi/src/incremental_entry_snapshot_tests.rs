@@ -194,3 +194,75 @@ native_entry_test!(gc_incremental_start_captures_r12_and_reclaims_dead, gc_incre
 native_entry_test!(twig_incremental_start_captures_r12_and_reclaims_dead, twig_incremental_start_caller);
 native_entry_test!(gc_incremental_finish_rescans_r12_and_reclaims_dead, gc_incremental_finish_caller);
 native_entry_test!(twig_incremental_finish_rescans_r12_and_reclaims_dead, twig_incremental_finish_caller);
+
+#[repr(align(16))]
+struct SyntheticEntryStack([usize; 32]);
+
+#[test]
+fn incremental_core_uses_entry_roots_and_barrier_then_reclaims_cold_object() {
+    let _guard = crate::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    crate::global_roots::reset();
+    let mut heap = gc_core::FlatHeap::new();
+    let snapshot_live = heap.alloc(16, 0) as usize;
+    let caller_live = heap.alloc(16, 0) as usize;
+    let global_live = heap.alloc(16, 0) as usize;
+    let barrier_parent = heap.alloc(16, 0) as usize;
+    let barrier_child = heap.alloc(16, 0) as usize;
+    let cold = heap.alloc(16, 0) as usize;
+    let mut stack = SyntheticEntryStack([0; 32]);
+    let base = stack.0.as_mut_ptr() as usize + core::mem::size_of_val(&stack.0);
+    let anchor = stack.0.as_mut_ptr() as usize + 8 * core::mem::size_of::<usize>();
+    let snapshot = (anchor - 6 * core::mem::size_of::<usize>()) as *const usize;
+    stack.0[1] = cold;
+    stack.0[2] = snapshot_live;
+    stack.0[3] = barrier_parent;
+    stack.0[8] = base;
+    stack.0[9] = 0;
+    stack.0[12] = caller_live;
+
+    let mut global = [global_live as i64];
+    let _reset = crate::global_roots::ResetOnDrop;
+    assert_eq!(unsafe { crate::global_roots::register(global.as_mut_ptr(), 1) }, 1);
+    let mut slots = Vec::new();
+    let mut regions = Vec::new();
+    assert!(unsafe {
+        crate::stack_scan::build_entry_precise_roots(
+            anchor, base, snapshot, 6, &mut slots, &mut regions,
+        )
+    });
+    assert!(regions.iter().any(|&(ptr, len)| {
+        ptr == snapshot.cast() && len == 6 * core::mem::size_of::<usize>()
+    }));
+    assert!(slots.contains(&(global.as_ptr() as usize)));
+
+    unsafe { heap.incremental_start(&slots, &regions) };
+    while !unsafe { heap.incremental_step(usize::MAX) } {}
+    unsafe {
+        *(barrier_parent as *mut usize) = barrier_child;
+        heap.write_barrier(barrier_parent, barrier_child);
+        heap.incremental_rescan_roots(&[], &[]);
+    }
+    let stats = unsafe { heap.incremental_finish() };
+    assert_eq!(stats.freed, 1, "only the cold object is reclaimed");
+    for live in [snapshot_live, caller_live, global_live, barrier_parent, barrier_child] {
+        assert_eq!(heap.payload_size_at_base(live), Some(16));
+        assert_eq!(unsafe { *(live as *const u8) }, 0);
+    }
+    assert_eq!(heap.payload_size_at_base(cold), None);
+}
+
+#[test]
+fn invalid_linux_snapshot_start_is_noop_and_finish_abandons() {
+    let _guard = crate::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    crate::__gc_reset();
+    let live = crate::__gc_alloc(16) as usize;
+    assert_ne!(live, 0);
+    unsafe { crate::stack_scan::collect_incremental_start_from(0, core::ptr::null(), 6) };
+    assert!(!crate::with_heap(|heap| heap.incremental_in_progress()));
+
+    crate::with_heap(|heap| unsafe { heap.incremental_start(&[], &[]) });
+    unsafe { crate::stack_scan::collect_incremental_finish_from(0, core::ptr::null(), 6) };
+    assert!(!crate::with_heap(|heap| heap.incremental_in_progress()));
+    assert_eq!(crate::with_heap(|heap| heap.payload_size_at_base(live)), Some(16));
+    crate::__gc_reset();
+}
