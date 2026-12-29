@@ -10,6 +10,24 @@ capability dispatch remain shared.
 last instruction pointer. That keeps the interpreter board-neutral while giving
 board-specific transports a way to stay responsive during long-running programs.
 
+A firmware loop that must keep reading its transport uses timed slices:
+
+```rust
+let limits = SliceLimits {
+    instructions: 2_048,               // at most this many in one slice
+    wall_ms: 10,                       // checked after a call that may wait
+    poll_interval_ms: 10,              // a longer sleep is paid in pieces
+    stuck_clock_instructions: 131_250, // this many without a tick is a fault
+};
+let report = runtime.run_module_timed_slice(&module, &mut cursor, &limits, false)?;
+```
+
+`BudgetExceeded` then means the slice paused; nothing is released and the same
+cursor resumes it. The caller owns the run's total budget: when
+`instructions_executed` has reached it and `cursor.sleep_owed()` is false, the
+run is over and the caller releases it. A clock that stops moving ends the run
+with `ClockStuck`. BVM27 2.2 has the rules and what is still open.
+
 `reset_vm()` returns an error if an owned GPIO or TCP/UDP socket cannot be
 closed. The runtime retains failed tokens for retry and blocks bytecode until a
 later reset releases them. The temporary UDP socket used by DNS exchange follows

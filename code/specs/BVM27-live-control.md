@@ -1379,6 +1379,46 @@ what is left of the run's budget, which it tracks itself.
 deleted. They bounded latency by making every lap a slice; the clock test and
 the yielding sleep bound it directly.
 
+#### As built: W5, the runtime half
+
+`board-vm-runtime` has the slice rules above (module `timed`). The device
+does not run timed slices yet, and no port passes limits.
+
+**Open. None of these is shown, and none may be read as passed.**
+
+| What | Waits for |
+| --- | --- |
+| L5 on the counted clock: every `time.now_ms` value and `elapsed_ms` equal | W9a |
+| L23 (a), each port's derived constant | W1 |
+| L23 (b) and L24 on the counted clock, the virtual board and the TCP server | W9a |
+| `hal.executed` inside `read_clock()` | W9a |
+| `SliceLimits` filled from `PORT_LIMITS`; until then no image detects a stopped clock | W1, W6b |
+| The DNS retry backoff as an owed sleep: those calls still sleep in one slice | not scheduled |
+
+**Where it differs from the text above and from
+[BVM03](BVM03-board-vm-rust-runtime.md).**
+
+- Timed slices are new entry points, `run_module_timed_slice` and
+  `run_code_timed_slice`, taking `SliceLimits { instructions, wall_ms,
+  poll_interval_ms, stuck_clock_instructions }`. `run_module_slice` and
+  `run_admitted_module_slice` still take an instruction budget, make one HAL
+  sleep a sleep and read no extra clock, so the device behaves as before.
+  W6b moves the device over, adds the admitted form and deletes the old one.
+- A slice that ends on a limit or in a sleep reports `BudgetExceeded` and
+  releases nothing. The caller decides when the run's budget is used up:
+  `instructions_executed` has reached it and `RunCursor::sleep_owed()` is
+  false. It then releases.
+- The program's own `time.now_ms` is noted as a reading after the call, not
+  made through `read_clock()`. W9a, whose `executed` must be called before
+  that read with the exact count, has to change this.
+- An untimed resume of a run left inside a sleep sleeps the remainder in one
+  HAL call, and forgets the stuck-clock counts.
+- The counter is charged once, when a slice ends, so the loop does no new
+  work at a jump.
+- RAM, on `thumbv6m`: `RunCursor` is 76 bytes, 32 more than before, and the
+  runtime holds 56 bytes more (the running slice and the counter). The text
+  estimates 24 and 4.
+
 ### 2.3 The last-run record and `RUN_STATUS`
 
 Without a record, a host whose `RUN` got no report cannot tell four cases

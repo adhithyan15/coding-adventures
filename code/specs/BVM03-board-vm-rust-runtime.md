@@ -1051,7 +1051,9 @@ or embedded targets make another shape cleaner.
 **Amended for [BVM27](BVM27-live-control.md).** The slice entry points
 (`run_module_slice` and `run_admitted_module_slice` in today's
 `board-vm-runtime`) take the two slice limits, instructions and wall
-milliseconds, instead of one instruction budget. `RunCursor`, which today is
+milliseconds, instead of one instruction budget. (As built by W5 they are new entry
+points beside these, until W6b: [BVM27](BVM27-live-control.md) 2.2, "As
+built".) `RunCursor`, which today is
 `ip`, `instructions_executed` and `return_value`, also carries the owed
 sleep and the three stuck-clock words. The runtime gains one wrapping `u32`
 instruction counter beside the saturating count of the report, and the HAL
