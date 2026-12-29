@@ -723,7 +723,10 @@ class WorkflowTests(unittest.TestCase):
                 continue
             self.assertNotIn("permissions:", body, name)
         publish = self.jobs["publish"]
-        self.assertIn("    if: github.event_name == 'workflow_dispatch'\n", publish)
+        self.assertIn(
+            "    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'\n",
+            publish,
+        )
         self.assertIn("    permissions:\n      contents: write\n    steps:", publish)
         for scope in ("id-token", "attestations", "packages:", "pages:", "environment:"):
             self.assertNotIn(scope, self.code, scope)

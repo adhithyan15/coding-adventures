@@ -3,6 +3,7 @@
   "commands": [
     ["code/scripts/check_release_workflow_actions.py"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_release_workflow_actions.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_release_ref_guards.py"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_publish_github_release.py"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_deploy_gh_pages.py"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_publish_workflow_jobs.py"],

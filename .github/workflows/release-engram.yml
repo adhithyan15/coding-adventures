@@ -100,12 +100,12 @@ jobs:
       commit: ${{ steps.release.outputs.commit }}
     steps:
       - name: Checkout the selected release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
 
@@ -127,11 +127,57 @@ jobs:
         env:
           RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '0.0.0-ci' }}
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || 'engram-v0.0.0-ci' }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           commit="$(git rev-parse HEAD)"
           python code/scripts/engram_release.py validate \
             --version "$RELEASE_VERSION" --tag "$RELEASE_TAG" --commit "$commit"
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$RELEASE_REF" != "refs/heads/main" ]]; then
+              echo "::error::Engram releases must be dispatched from main, not $RELEASE_REF"
+              exit 1
+            fi
+
+            # Exit 2 is "no such ref". Anything else that is not 0 is a failed
+            # lookup, which is not evidence of absence.
+            set +e
+            git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1
+            tag_status=$?
+            set -e
+            case "$tag_status" in
+              0)
+                echo "::error::Tag $RELEASE_TAG already exists and will not be reused."
+                exit 1
+                ;;
+              2)
+                ;;
+              *)
+                echo "::error::Could not verify whether tag $RELEASE_TAG exists."
+                exit 1
+                ;;
+            esac
+
+            set +e
+            gh release view "$RELEASE_TAG" --repo "$REPOSITORY" \
+              >/dev/null 2>release-view-error.txt
+            release_status=$?
+            set -e
+            if [[ "$release_status" -eq 0 ]]; then
+              echo "::error::Release $RELEASE_TAG is already published."
+              exit 1
+            fi
+            if ! grep -Fq "release not found" release-view-error.txt; then
+              cat release-view-error.txt >&2
+              echo "::error::Could not verify whether release $RELEASE_TAG exists."
+              exit 1
+            fi
+          fi
+
           {
             echo "version=$RELEASE_VERSION"
             echo "tag=$RELEASE_TAG"
@@ -144,7 +190,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the validated release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.commit }}
 
@@ -155,12 +201,12 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.23.5"
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
 
@@ -245,7 +291,7 @@ jobs:
             --output-dir release-assets
 
       - name: Upload the verified web payload
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engram-web-release
           path: release-assets/*.zip
@@ -273,7 +319,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout the validated release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.commit }}
 
@@ -284,12 +330,12 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.23.5"
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
 
@@ -339,7 +385,7 @@ jobs:
           ls -la release-assets
 
       - name: Upload the desktop payload
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engram-desktop-${{ matrix.platform }}
           path: release-assets/*
@@ -367,7 +413,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout the validated release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.commit }}
 
@@ -377,7 +423,7 @@ jobs:
           toolchain: "1.100.0"
 
       - name: Set up Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: "21"
@@ -386,7 +432,7 @@ jobs:
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
 
@@ -661,7 +707,7 @@ jobs:
           Clear-State
 
       - name: Upload the Compose payload
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engram-compose-${{ matrix.platform }}
           path: release-assets/*
@@ -679,7 +725,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout the validated release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.commit }}
 
@@ -689,7 +735,7 @@ jobs:
           toolchain: "1.100.0"
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
 
@@ -784,7 +830,7 @@ jobs:
           clear_state
 
       - name: Upload the SwiftUI payload
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engram-swiftui-macos
           path: release-assets/*
@@ -816,7 +862,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout the validated release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.commit }}
 
@@ -923,7 +969,7 @@ jobs:
           channel: stable
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
 
@@ -1182,7 +1228,7 @@ jobs:
           Clear-State
 
       - name: Upload the Flutter payload
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engram-flutter-${{ matrix.platform }}
           path: release-assets/*
@@ -1203,7 +1249,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout the validated release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.commit }}
 
@@ -1213,7 +1259,7 @@ jobs:
           toolchain: "1.100.0"
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
 
@@ -1313,7 +1359,7 @@ jobs:
           clear_state
 
       - name: Upload the Qt payload
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engram-qt-macos
           path: release-assets/*
@@ -1340,7 +1386,7 @@ jobs:
     continue-on-error: true
     steps:
       - name: Checkout the validated release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.commit }}
 
@@ -1350,13 +1396,13 @@ jobs:
           toolchain: "1.100.0"
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           # An exact released SDK bypasses the failing aka.ms channel redirect.
           dotnet-version: "9.0.319"
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
 
@@ -1457,14 +1503,14 @@ jobs:
 
   publish:
     name: Publish one Engram release
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [validate, build-web, build-desktop, build-compose, build-swiftui, build-flutter, build-qt]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Checkout the validated release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.commit }}
           # This job can write releases; keep the token out of .git/config.
@@ -1474,12 +1520,12 @@ jobs:
           sparse-checkout: code/scripts
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
 
       - name: Download every verified payload
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: release-assets
           merge-multiple: true
@@ -1503,11 +1549,58 @@ jobs:
           fi
           echo "$actual"
 
+      - name: Revalidate publication availability after the builds
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          set +e
+          git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1
+          tag_status=$?
+          set -e
+          case "$tag_status" in
+            0)
+              echo "::error::Tag $RELEASE_TAG appeared while the payloads were building."
+              exit 1
+              ;;
+            2)
+              ;;
+            *)
+              echo "::error::Could not revalidate tag $RELEASE_TAG."
+              exit 1
+              ;;
+          esac
+
+          set +e
+          gh release view "$RELEASE_TAG" --repo "$REPOSITORY" \
+            >/dev/null 2>release-view-error.txt
+          release_status=$?
+          set -e
+          if [[ "$release_status" -eq 0 ]]; then
+            echo "::error::Release $RELEASE_TAG appeared while the payloads were building."
+            exit 1
+          fi
+          if ! grep -Fq "release not found" release-view-error.txt; then
+            cat release-view-error.txt >&2
+            echo "::error::Could not revalidate release $RELEASE_TAG."
+            exit 1
+          fi
+
+      # The tag is created first, atomically, at the validated commit: the
+      # refs API refuses (422) a ref that already exists. It is read back and
+      # compared, and the release is created with `--verify-tag`. This only
+      # ever creates a release, so an existing one is never edited or has its
+      # files replaced. Same flow as release-journal.yml.
       - name: Publish the release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
-          RELEASE_TARGET: ${{ needs.validate.outputs.commit }}
+          RELEASE_COMMIT: ${{ needs.validate.outputs.commit }}
           RELEASE_BODY: |
             Engram ${{ needs.validate.outputs.version }} — web, desktop, and native.
 
@@ -1593,7 +1686,21 @@ jobs:
             certificate this project does not have.
 
             Built from ${{ needs.validate.outputs.commit }}.
-        run: >-
-          python3 -I code/scripts/publish_github_release.py
-          --fail-on-unmatched-files
-          'release-assets/*'
+        run: |
+          set -euo pipefail
+          mapfile -t assets < <(find release-assets -maxdepth 1 -type f -print | sort)
+          printf '%s' "$RELEASE_BODY" > release-notes.md
+          gh api --method POST "repos/$REPOSITORY/git/refs" \
+            -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_COMMIT" >/dev/null
+          tagged_commit="$(gh api "repos/$REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)"
+          if [[ "$tagged_commit" != "$RELEASE_COMMIT" ]]; then
+            echo "::error::Tag $RELEASE_TAG points at $tagged_commit, not the validated $RELEASE_COMMIT."
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
+            --repo "$REPOSITORY" \
+            --verify-tag \
+            --title "$RELEASE_TAG" \
+            --notes-file release-notes.md
+          gh release view "$RELEASE_TAG" --repo "$REPOSITORY" \
+            --json tagName,targetCommitish,url,assets

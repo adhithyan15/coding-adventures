@@ -541,7 +541,7 @@ jobs:
 
   publish:
     name: Publish one Journal release
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [validate, build-web, build-native]
     runs-on: ubuntu-latest
     timeout-minutes: 15

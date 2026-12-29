@@ -9,7 +9,34 @@ permissions:
   contents: read
 
 jobs:
+  # Anyone who can push a tag can point it at a commit that never merged, and
+  # every job below builds and publishes that commit. So nothing from the
+  # repository runs until the commit is known to be on main. Same check as
+  # publish.yml; test_release_ref_guards.py holds it in place.
+  require-main:
+    name: Require the tagged commit to be on main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # History (without file contents) for the main-ancestry check.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Require the tagged commit to be on main
+        run: |
+          # Fully qualified: a bare `main` would prefer a tag named main over
+          # the branch.
+          git fetch --no-tags --filter=blob:none origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::The release tag's commit ($GITHUB_SHA) is not on main; refusing to publish."
+            exit 1
+          fi
+
   validate:
+    needs: require-main
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -34,7 +61,7 @@ jobs:
         run: cargo test -p venture-browser-core -p venture-browser-cairo -p venture-browser-qt
 
   generated-projects:
-    needs: validate
+    needs: [require-main, validate]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,7 +84,7 @@ jobs:
           if-no-files-found: error
 
   linux-bridge:
-    needs: validate
+    needs: [require-main, validate]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,7 +110,7 @@ jobs:
           if-no-files-found: error
 
   macos-bridge:
-    needs: validate
+    needs: [require-main, validate]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,7 +133,7 @@ jobs:
           if-no-files-found: error
 
   windows-bridge:
-    needs: validate
+    needs: [require-main, validate]
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,7 +156,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [validate, generated-projects, linux-bridge, macos-bridge, windows-bridge]
+    needs: [require-main, validate, generated-projects, linux-bridge, macos-bridge, windows-bridge]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/venture-v')
     runs-on: ubuntu-latest
     permissions:
       contents: write

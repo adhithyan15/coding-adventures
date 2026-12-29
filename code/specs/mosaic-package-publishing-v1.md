@@ -150,7 +150,7 @@ Shipping pre-compiled per-backend bundles beside it is possible later
 | Lane | Trigger | Identity | Gates | Publishes |
 |---|---|---|---|---|
 | `release-task-app.yml` | `workflow_dispatch` (version + tag inputs); `pull_request` runs every job except `publish` | Tag `task-app-v<semver>`. `taskapp_release.py validate` requires strict SemVer and an exact tag match | Dispatched from `main`; CHANGELOG has the release heading; tag and release do not exist, checked once before the build and again just before publishing | `gh release create --latest=false` (plus `--prerelease` when the version has a `-`), with assets, a JSON release manifest naming the commit, and `SHA256SUMS` |
-| `release-engram.yml` | Same shape, `engram-v<semver>`. Its comment explains why dispatch replaced tag push: "a tag push publishes whatever it points at" | Same | Same | Same, via `code/scripts/publish_github_release.py` (the preinstalled `gh`; no third-party action) |
+| `release-engram.yml` | Same shape, `engram-v<semver>`. Its comment explains why dispatch replaced tag push: "a tag push publishes whatever it points at" | Same | Same | Same atomic tag then `gh release create --verify-tag` as `release-journal.yml`; an existing tag or release is refused, never edited |
 | `publish.yml` | `release: published` | Tag `<language>/<package>/v<version>` | None beyond tag parsing | PyPI through trusted publishing (OIDC, `environment: pypi`); RubyGems through a long-lived `RUBYGEMS_API_KEY` secret |
 
 No workflow in `.github/workflows/` publishes to crates.io or npm.
@@ -168,13 +168,14 @@ token reaches `git` as a per-command HTTP header, never through a URL or a
 config file. A refused push is retried on the new branch tip, unless another
 writer changed the same directory.
 
-Pinning varies between lanes. `release-venture.yml` pins every action,
-first-party ones included, to a 40-character SHA. `release-task-app.yml` pins
-third-party actions but uses `actions/checkout@v7` and other first-party tags.
+Every `release*.yml` pins every action, first-party ones included, to a
+40-character SHA, and states on each write job which ref may publish: a
+dispatch lane only `main`, a tag lane only a pushed tag whose commit is on
+`main`. `code/scripts/tests/test_release_ref_guards.py` enforces both.
 `publish.yml` interpolates `${{ github.event.release.tag_name }}` straight
 into a shell script. That is a script-injection path that can reach
-`RUBYGEMS_API_KEY` (§9.3). A new lane should copy the first of these
-patterns and neither of the other two (§9.2).
+`RUBYGEMS_API_KEY` (§9.3). A new lane should copy the pinning above, not
+that interpolation (§9.2).
 
 ### 2.4 Repository facts that bear on the choice
 
