@@ -91,6 +91,15 @@ void port_delay_ms(uint16_t ms) {
   int64_t left;
   while ((left = end - esp_timer_get_time()) > 2 * tick_us)
     vTaskDelay((TickType_t)(left / tick_us - 1));
+  /* Every delay longer than a tick blocks at least once, until the next
+     tick (at most one tick, so never past the end), so the 20 ms pause
+     between trials lets core 0's idle task run. Without it a run of trials
+     never blocked (a 20 ms delay was all busy-wait), and ESP-IDF's task
+     watchdog (5 s) printed its report into the trace of the trial it fired
+     in (measured, 2026-12-28: one toggle and one mix trial in five
+     corrupt). vTaskDelay(0) would not do: it yields only to tasks of the
+     same or higher priority, and the idle task's is the lowest. */
+  if (left > tick_us) vTaskDelay(1);
   while ((left = end - esp_timer_get_time()) > 0) ets_delay_us((uint32_t)left);
 }
 uint32_t port_millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
