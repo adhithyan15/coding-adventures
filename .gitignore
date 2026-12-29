@@ -172,10 +172,14 @@ build_output.txt
 /code/learning/human-languages/urdu/roadmap.md
 /code/learning/human-languages/urdu/session-map.md
 /code/packages/typescript/human-language-data/CHANGELOG.md
+/code/packages/typescript/grammar-tools/CHANGELOG.md
+/code/packages/typescript/lexer/CHANGELOG.md
+/code/packages/typescript/parser/CHANGELOG.md
 /code/programs/typescript/language-ladder/CHANGELOG.md
 /code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
 /code/packages/rust/aarch64-backend/CHANGELOG.md
+/code/packages/rust/board-vm-client/CHANGELOG.md
 /code/packages/rust/gc-core-capi/CHANGELOG.md
 /code/packages/rust/gc-core/CHANGELOG.md
 /code/packages/rust/x86-64-gatelevel/CHANGELOG.md
@@ -240,7 +244,13 @@ build_output.txt
 /code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/rust/capability-os-sandbox/CHANGELOG.md
 /code/packages/rust/capability-runtime-conformance/CHANGELOG.md
+/code/packages/ruby/css_lexer/CHANGELOG.md
+/code/packages/ruby/css_parser/CHANGELOG.md
+/code/packages/rust/css-lexer/CHANGELOG.md
+/code/packages/rust/css-parser/CHANGELOG.md
+/code/packages/rust/html-to-layout/CHANGELOG.md
 /code/packages/rust/http1-client/CHANGELOG.md
+/code/packages/wasm/css-parser/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md
@@ -306,6 +316,7 @@ build_output.txt
 /code/packages/rust/stream-reactor/CHANGELOG.md
 /code/packages/rust/tls-platform/CHANGELOG.md
 /code/packages/rust/transport-platform/CHANGELOG.md
+/code/packages/rust/image-codec-jpeg/CHANGELOG.md
 /code/packages/rust/vault-leases/CHANGELOG.md
 /code/packages/rust/vault-sealed-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md

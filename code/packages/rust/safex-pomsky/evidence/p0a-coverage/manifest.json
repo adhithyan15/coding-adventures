@@ -1,0 +1,28 @@
+{
+  "scope": "Finite native syntax coverage diagnostic. Native executables/profiles remain local; reports/hashes retained. No paper artifact or transitive safety claim.",
+  "source_commit": "fe0334026f947c78a1a4c6bab77081b26544c31e",
+  "files": [
+    {
+      "path": "lib-lines.txt.gz",
+      "sha256": "bc00f22910958c316b45a04fdcdff035cf5f3765cb50511b26cf851487c946bc",
+      "uncompressed_sha256": "3bc63d3d18d668206cb0cad2e69b1e8fa5da57d3f9fcbd1f8abdf68b44eab28a"
+    },
+    {
+      "path": "summary.json",
+      "sha256": "b2fc58901755ea9959b32f1eeaa058e528e73bd15a1b76b0aac580fb2dd3177d"
+    }
+  ],
+  "build_command": [
+    "cargo",
+    "test",
+    "--manifest-path",
+    "code/packages/rust/Cargo.toml",
+    "--locked",
+    "-p",
+    "safex-pomsky",
+    "--tests",
+    "--message-format=json"
+  ],
+  "RUSTFLAGS": "-C instrument-coverage",
+  "method": "Fresh LLVM_PROFILE_FILE directory. Resolve two compiler-artifact executable paths from Cargo JSON, merge native profiles with toolchain llvm-profdata merge -sparse, invoke recorded llvm-cov show command. Count numeric count-bearing line entries before the inline test module boundary; test-only fault hooks within that prefix remain included."
+}

@@ -123,6 +123,12 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    path: "code/packages/rust/board-vm-client/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     path: "code/packages/rust/aarch64-backend/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
@@ -212,6 +218,23 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     // finding at the bottom of this file for the state they are in.
     path: "code/packages/typescript/human-language-data/CHANGELOG.md",
     headingLevel: 3,
+    newestFirst: true,
+  },
+  // Keep the TypeScript grammar front end's version histories in their
+  // existing order and give future changes independent changelog shards.
+  {
+    path: "code/packages/typescript/grammar-tools/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/parser/CHANGELOG.md",
+    headingLevel: 2,
     newestFirst: true,
   },
   {
@@ -645,6 +668,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+    path: "code/packages/rust/image-codec-jpeg/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 2 bullet entries under 2 `##` version headings. Sharded before BR04
     // (#22450) adds its audit and hardening entries: BR04 queues several
     // dom-core bricks that would otherwise all append under `## Unreleased`.
@@ -749,6 +778,34 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: false,
   },
 
+  // CSS pipeline changelogs, sharded with the #23118 fix (one section per
+  // `## ` heading, newest first).
+  {
+    path: "code/packages/ruby/css_lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/ruby/css_parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/css-lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/css-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/html-to-layout/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+
   // Chief of Staff and Vault changelogs, migrated as one batch so parallel
   // Chief of Staff PRs add separate shard files instead of colliding on the one
   // "next bullet goes here" line under `## Unreleased`. Every document is a
@@ -774,6 +831,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/capability-os-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/capability-runtime-conformance/CHANGELOG.md", true],
       ["code/packages/rust/http1-client/CHANGELOG.md", true],
+      ["code/packages/wasm/css-parser/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],

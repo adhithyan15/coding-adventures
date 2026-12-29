@@ -128,9 +128,27 @@ pub(crate) fn partition<'p>(
 /// The modelled cost of building the trie of `words`, in compile steps: one
 /// per word and per byte to lay the runs out, and `log2(words)` per word to
 /// sort them. Charged **before** [`Trie::new`] runs.
-pub(crate) fn construction_cost(words: &[&str]) -> Option<u64> {
-    let count = words.len() as u64;
-    let bytes = words.iter().map(|w| w.len() as u64).sum::<u64>();
+/// Borrow the words instead of materializing a partition just to count it.
+/// Duplicate and empty words retain their original conservative price. The
+/// validator rejects empty literals separately, before reaching choice work.
+pub(crate) fn construction_cost<'a>(words: impl IntoIterator<Item = &'a str>) -> Option<u64> {
+    let (count, bytes) = words
+        .into_iter()
+        .try_fold((0_u64, 0_u64), |(count, bytes), word| {
+            Some((
+                count.checked_add(1)?,
+                bytes.checked_add(u64::try_from(word.len()).ok()?)?,
+            ))
+        })?;
+    cost_from_counts(count, bytes)
+}
+
+fn cost_from_counts(count: u64, bytes: u64) -> Option<u64> {
+    // The old partition returned no trie for zero or one literal, so there
+    // was no construction fee. This does not reduce any admitted trie fee.
+    if count < 2 {
+        return Some(0);
+    }
     let log = u64::from(u64::BITS - count.leading_zeros());
     // `None`: past `u64`, so past every limit.
     bytes.checked_add(count.checked_mul(1 + log)?)
@@ -268,9 +286,88 @@ mod tests {
     /// The layout the module comment shows.
     #[test]
     fn construction_is_priced_by_words_and_bytes() {
-        assert_eq!(construction_cost(&[]), Some(0));
+        assert_eq!(construction_cost(std::iter::empty::<&str>()), Some(0));
         // 4 words of 11 bytes: 11 + 4 * (1 + 3).
-        assert_eq!(construction_cost(&["car", "cat", "do", "dog"]), Some(27));
+        assert_eq!(construction_cost(["car", "cat", "do", "dog"]), Some(27));
+    }
+
+    /// The retained model first owns a partition, as validation did before
+    /// streaming. Its small finite inputs cannot overflow; this is independent
+    /// of the production iterator and checked-arithmetic implementation.
+    fn allocated_choice_price(words: &[&str]) -> u64 {
+        let partition: Vec<&str> = words.to_vec();
+        if partition.len() < 2 {
+            return 0;
+        }
+        let count = partition.len() as u64;
+        let bytes: u64 = partition.iter().map(|word| word.len() as u64).sum();
+        bytes + count * (1 + u64::from(u64::BITS - count.leading_zeros()))
+    }
+
+    #[test]
+    fn streamed_prices_keep_empty_duplicate_and_utf8_word_costs() {
+        let alphabet = ["", "a", "aa", "\0", "é", "😀"];
+        // All 1,555 ordered lists of length zero through four. Repeated
+        // indices deliberately retain duplicates and source order.
+        let mut cases = 0;
+        for length in 0..=4_u32 {
+            for mut index in 0..alphabet.len().pow(length) {
+                let mut words = Vec::new();
+                for _ in 0..length {
+                    words.push(alphabet[index % alphabet.len()]);
+                    index /= alphabet.len();
+                }
+                let mut visits = 0;
+                let stream = words.iter().copied().inspect(|_| visits += 1);
+                assert_eq!(
+                    construction_cost(stream),
+                    Some(allocated_choice_price(&words))
+                );
+                assert_eq!(visits, words.len());
+                cases += 1;
+            }
+        }
+        assert_eq!(cases, 1_555);
+    }
+
+    #[test]
+    fn owned_wrong_price_models_are_detected_by_small_witnesses() {
+        let duplicates = ["a", "a"];
+        let mut deduplicated = duplicates.to_vec();
+        deduplicated.sort_unstable();
+        deduplicated.dedup();
+        assert_ne!(
+            allocated_choice_price(&duplicates),
+            allocated_choice_price(&deduplicated)
+        );
+        let empty_words = ["", ""];
+        let filtered: Vec<_> = empty_words
+            .iter()
+            .copied()
+            .filter(|w| !w.is_empty())
+            .collect();
+        assert_ne!(
+            allocated_choice_price(&empty_words),
+            allocated_choice_price(&filtered)
+        );
+        let unicode = ["é", "😀"];
+        let wrong_scalar_price = unicode
+            .iter()
+            .map(|w| w.chars().count() as u64)
+            .sum::<u64>()
+            + 6;
+        assert_ne!(allocated_choice_price(&unicode), wrong_scalar_price);
+    }
+
+    #[test]
+    fn counted_price_checks_overflow_without_giant_allocations() {
+        // Two words pay six administrative/sort steps. The last admissible
+        // total is representable; the next byte and a huge word count are not.
+        assert_eq!(cost_from_counts(2, u64::MAX - 6), Some(u64::MAX));
+        assert_eq!(cost_from_counts(2, u64::MAX - 5), None);
+        assert_eq!(cost_from_counts(u64::MAX, 0), None);
+        assert_eq!(cost_from_counts(0, 0), Some(0));
+        assert_eq!(cost_from_counts(1, 7), Some(0));
     }
 
     #[test]

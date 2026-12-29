@@ -27,15 +27,12 @@ css-parser       (THIS CRATE: wires everything together for CSS)
 ## Usage
 
 ```rust
-use coding_adventures_css_parser::{create_css_parser, parse_css};
+use coding_adventures_css_parser::try_create_css_parser;
 
-// Quick parsing — returns a GrammarASTNode
-let ast = parse_css("body { color: red; }");
-assert_eq!(ast.rule_name, "stylesheet");
-
-// Or get the parser object for more control
-let mut parser = create_css_parser("h1 { font-size: 16px; }");
+// Fails with the lexer's error on input that does not tokenize; never panics
+let mut parser = try_create_css_parser("h1 { font-size: 16px; }").expect("lex failed");
 let ast = parser.parse().expect("parse failed");
+assert_eq!(ast.rule_name, "stylesheet");
 ```
 
 ## Grammar rules
@@ -49,3 +46,25 @@ The CSS grammar covers:
 - **selector_list** — comma-separated selectors (type, class, ID, attribute, pseudo)
 - **declaration** — property: value pairs
 - **block** — curly-brace delimited content
+
+## What is accepted
+
+The last declaration of a block may omit its `;`. `.a .b` yields two
+`compound_selector` nodes (a descendant), `.a.b` one, and so does `.a/**/.b`:
+a comment is not whitespace.
+
+Any grammar error refuses the whole stylesheet: there is no per-rule recovery
+yet (#23091), and some valid CSS is still refused (#23270). The lexer's size
+limits apply, and nesting is capped.
+
+The contract is stated in
+[`css-parser.warrant`](../../../specs/css-parser.warrant).
+
+The byte and token limits are defaults (2 MiB, 262144 tokens).
+`try_create_css_parser_with_options` takes a `CssParserOptions` to change them,
+at about 1.6 KB of peak memory per token. The nesting limit is fixed.
+
+## Weakness classes
+
+The CWE classes this package declares, each attacked by a `cwe_<id>_` test, are
+listed in [`css-parser.hardening.json`](../../../specs/css-parser.hardening.json).
