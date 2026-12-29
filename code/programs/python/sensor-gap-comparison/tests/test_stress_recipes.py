@@ -328,6 +328,57 @@ def test_rejects_nonfinite_or_inconsistent_diagnostic_metrics(change):
         _produce(replace(diagnostic, horizons=(invalid, *remaining)))
 
 
+def test_rejects_candidate_nearest_rank_p95_inconsistent_with_mae():
+    diagnostic = _diagnostic()
+    first, *remaining = diagnostic.horizons
+    metrics = replace(
+        first.metrics,
+        candidate_bias_c=0.0,
+        candidate_mae_c=0.1,
+        candidate_p95_c=10.0,
+        absolute_error_excess_c=0.1 - first.metrics.simple_mae_c,
+    )
+    invalid = replace(first, metrics=metrics)
+    with pytest.raises(ValueError, match="nearest-rank p95"):
+        _produce(replace(diagnostic, horizons=(invalid, *remaining)))
+
+
+def test_rejects_simple_nearest_rank_p95_inconsistent_with_mae():
+    diagnostic = _diagnostic()
+    first, *remaining = diagnostic.horizons
+    metrics = replace(
+        first.metrics,
+        simple_bias_c=0.0,
+        simple_mae_c=0.1,
+        simple_p95_c=10.0,
+        absolute_error_excess_c=first.metrics.candidate_mae_c - 0.1,
+    )
+    invalid = replace(first, metrics=metrics)
+    with pytest.raises(ValueError, match="nearest-rank p95"):
+        _produce(replace(diagnostic, horizons=(invalid, *remaining)))
+
+
+def test_accepts_genuine_metrics_and_exact_nearest_rank_p95_mae_boundary():
+    diagnostic = _diagnostic()
+    assert _produce(diagnostic) is not None
+
+    first, *remaining = diagnostic.horizons
+    sample_count = 3 * first.expected_per_seed
+    rank = (19 * sample_count + 19) // 20
+    p95_tail_count = sample_count - rank + 1
+    p95 = 10.0
+    boundary_mae = p95 * p95_tail_count / sample_count
+    metrics = replace(
+        first.metrics,
+        candidate_bias_c=0.0,
+        candidate_mae_c=boundary_mae,
+        candidate_p95_c=p95,
+        absolute_error_excess_c=boundary_mae - first.metrics.simple_mae_c,
+    )
+    boundary = replace(first, metrics=metrics)
+    assert _produce(replace(diagnostic, horizons=(boundary, *remaining))) is not None
+
+
 def test_rejects_non_diagnostic_inputs():
     with pytest.raises(ValueError, match="diagnostic"):
         _produce(object())
