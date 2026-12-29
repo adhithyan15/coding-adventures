@@ -587,9 +587,10 @@ compiles, and its release for that feature is then never called, by
   names, overflowed flash from commit `a882e9654f` on this branch stack,
   before this step. It links again: forced inlining is now release-only
   (BVM03).
-- `uno-r4-wifi-ejected-blink` links to an **empty** image: the firmware's
-  `build.rs` does not give it the linker script. This is so on `main` too, so
-  its place in the table above is no evidence about it.
+- `uno-r4-wifi-ejected-blink` linked to an **empty** image, on `main` too:
+  the firmware's `build.rs` did not give it the linker script. It does now,
+  and a host test requires every binary to be listed as firmware or as a host
+  tool.
 - `CAPS_QUERY` on the PWM set does not fit the SerialUSB endpoint's buffers:
   the board answers with an error instead of a report (`invalid frame` on
   `main` at `4937595591`, `response too large for the board` on this stack).
