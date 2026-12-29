@@ -234,8 +234,9 @@ pub enum Part<'p> {
     Bme280(Bme280),
     Lsm6dsox(Lsm6dsox),
     Scripted(ScriptedPart<'p>),
-    /// Any other model, owned by the caller.
-    Custom(&'p mut dyn I2cTarget),
+    /// Any other model, owned by the caller. It must be `Send`, so that a
+    /// bus holding it can sit behind a host's lock.
+    Custom(&'p mut (dyn I2cTarget + Send)),
 }
 
 impl Part<'_> {
@@ -256,6 +257,9 @@ impl Part<'_> {
 pub enum Input<'p> {
     Button(Button),
     Analog(AnalogSource<'p>),
+    /// A level the test sets and leaves: connect again to change it. While
+    /// the board itself drives the pin, the board's level is what is read.
+    Level(Level),
 }
 
 /// Electrical settings.
@@ -401,8 +405,11 @@ fn check_part_plan(faults: &FaultPlan, part: &dyn I2cTarget) -> Result<(), Attac
 }
 
 /// The buses, parts and pins of one virtual board.
-pub struct FakeBus<'p> {
-    clock: &'p dyn Timebase,
+/// `C` is the clock: by default a borrowed [`Timebase`] (see
+/// [`FakeBus::new`]), or any clock the bus is to own
+/// ([`FakeBus::with_clock`]).
+pub struct FakeBus<'p, C: Timebase = &'p dyn Timebase> {
+    clock: C,
     config: BusConfig,
     slots: [Option<Slot<'p>>; MAX_PARTS],
     pins: [Pin<'p>; PINS],
@@ -417,7 +424,16 @@ pub struct FakeBus<'p> {
 }
 
 impl<'p> FakeBus<'p> {
+    /// A bus on a borrowed clock, shared with whoever else holds it.
     pub fn new(clock: &'p dyn Timebase, config: BusConfig) -> Self {
+        Self::with_clock(clock, config)
+    }
+}
+
+impl<'p, C: Timebase> FakeBus<'p, C> {
+    /// A bus that owns its clock (which may itself be a shared handle).
+    pub fn with_clock(clock: C, config: BusConfig) -> Self {
+        let boot_us = clock.now_us();
         Self {
             clock,
             config,
@@ -427,7 +443,7 @@ impl<'p> FakeBus<'p> {
             log: [None; PIN_LOG],
             logged: 0,
             i2c_log: [None; I2C_LOG],
-            boot_us: clock.now_us(),
+            boot_us,
             reset_due_us: None,
             boots: 0,
         }
@@ -587,6 +603,11 @@ impl<'p> FakeBus<'p> {
     pub fn boots(&mut self) -> u32 {
         self.run_due_reset();
         self.boots
+    }
+
+    /// The time of the last restart, on the bus's clock.
+    pub fn boot_us(&self) -> u64 {
+        self.boot_us
     }
 
     /// Restart the board now: every output is released and board time starts
@@ -1035,7 +1056,7 @@ impl<'p> FakeBus<'p> {
     }
 }
 
-impl PeripheralBus for FakeBus<'_> {
+impl<C: Timebase> PeripheralBus for FakeBus<'_, C> {
     fn i2c_write(&mut self, bus: u8, address: u8, bytes: &[u8]) -> Result<(), BusError> {
         self.transact(bus, address, bytes, &mut [])
     }
@@ -1077,10 +1098,14 @@ impl PeripheralBus for FakeBus<'_> {
             }
             PinDrive::Undriven => {}
         }
-        if let Some(Input::Button(button)) = slot.input {
-            if slot.faults.present(now) && button.contacts_closed(now) {
+        match slot.input {
+            Some(Input::Button(button))
+                if slot.faults.present(now) && button.contacts_closed(now) =>
+            {
                 return Ok(level(!button.to_ground));
             }
+            Some(Input::Level(set)) if slot.faults.present(now) => return Ok(set),
+            _ => {}
         }
         match pull {
             Pull::Up => Ok(Level::High),

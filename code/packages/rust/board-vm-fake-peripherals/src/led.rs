@@ -2,6 +2,7 @@
 //! bus, so the LED cannot disagree with what the board did.
 
 use crate::bus::{FakeBus, PinChange, PinDrive, PinEvent};
+use crate::clock::Timebase;
 
 /// What a person would see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,10 +57,10 @@ impl Led {
 
     /// Every change to its pin, releases included, as `(event, what it looked
     /// like after)`.
-    pub fn history<'b>(
+    pub fn history<'b, 'p, C: Timebase + 'b>(
         &'b self,
-        bus: &'b mut FakeBus<'_>,
-    ) -> impl Iterator<Item = (PinEvent, LedState)> + 'b {
+        bus: &'b mut FakeBus<'p, C>,
+    ) -> impl Iterator<Item = (PinEvent, LedState)> + use<'b, 'p, C> {
         bus.pin_events()
             .filter(|event| event.pin == self.pin)
             .map(|event| {

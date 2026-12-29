@@ -748,6 +748,11 @@ pub trait UnoR4Backend {
         false
     }
 
+    /// Whether the variant's LED matrix, if it has one, is offered.
+    fn supports_led_matrix(&self) -> bool {
+        true
+    }
+
     fn supports_can(&self) -> bool {
         false
     }
@@ -993,6 +998,65 @@ pub trait UnoR4Backend {
     }
 }
 
+/// What the Uno R4 WiFi **firmware** allows, beyond what the pin tables say
+/// the chip can do.
+///
+/// The firmware's backend and the virtual board (`board-vm-virtual`) both ask
+/// these functions, so the virtual board refuses what a real board refuses.
+/// Widening the firmware means changing them, and the virtual board follows.
+pub mod wifi_firmware {
+    use board_vm_runtime::{GpioMode, HalError, Level};
+
+    use super::{UNO_R4_HEADER_I2C_BUS, UNO_R4_ONBOARD_LED_PIN, UNO_R4_QWIIC_I2C_BUS};
+
+    /// Today only D13, the LED, can be opened as GPIO, and only as an output.
+    pub fn gpio_configure(pin: u8, mode: GpioMode) -> Result<(), HalError> {
+        if pin == UNO_R4_ONBOARD_LED_PIN && mode == GpioMode::Output {
+            Ok(())
+        } else {
+            Err(HalError::UnsupportedMode)
+        }
+    }
+
+    pub fn gpio_write(pin: u8) -> Result<(), HalError> {
+        if pin == UNO_R4_ONBOARD_LED_PIN {
+            Ok(())
+        } else {
+            Err(HalError::InvalidPin)
+        }
+    }
+
+    /// A read of D13 answers `Low` **whatever the pin is doing**: the
+    /// firmware does not sample it, so `sample` is not called. When the
+    /// firmware learns to read, this calls it.
+    pub fn gpio_read(
+        pin: u8,
+        _sample: impl FnOnce() -> Result<Level, HalError>,
+    ) -> Result<Level, HalError> {
+        gpio_write(pin).map(|()| Level::Low)
+    }
+
+    /// Only the header bus: the Qwiic bus is outside the pin table of the
+    /// firmware's bridge, so the Arduino core cannot configure it.
+    pub fn i2c_open(bus: u8) -> Result<(), HalError> {
+        match bus {
+            b if b == UNO_R4_HEADER_I2C_BUS.bus => Ok(()),
+            b if b == UNO_R4_QWIIC_I2C_BUS.bus => Err(HalError::UnsupportedMode),
+            _ => Err(HalError::InvalidPin),
+        }
+    }
+
+    /// What a failed `Wire` call is to a program. `Wire` says only that it
+    /// failed (a NACK looks like anything else).
+    pub fn wire_result(ok: bool) -> Result<(), HalError> {
+        if ok {
+            Ok(())
+        } else {
+            Err(HalError::UnsupportedMode)
+        }
+    }
+}
+
 /// The Board VM HAL for an Uno R4 Minima or WiFi.
 ///
 /// It records which of the two boards it is and nothing else about the
@@ -1068,6 +1132,7 @@ where
         capabilities.spi = self.backend.supports_spi();
         capabilities.uart = self.backend.supports_uart();
         capabilities.can = self.backend.supports_can();
+        capabilities.led_matrix &= self.backend.supports_led_matrix();
         capabilities.rtc = self.backend.supports_rtc();
         capabilities.watchdog = self.backend.supports_watchdog();
         capabilities.storage = self.backend.supports_storage();

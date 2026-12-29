@@ -2,7 +2,7 @@ use arduino_uno_r4_hal::Delay;
 use board_vm_runtime::{ByteBuffer, GpioMode, HalError, Level};
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 use board_vm_uart::BlockingUart;
-use board_vm_uno_r4::UnoR4Backend;
+use board_vm_uno_r4::{wifi_firmware, UnoR4Backend};
 use embedded_hal::delay::DelayNs;
 
 use crate::uno_r4_wifi_led::{UnoR4WifiLed, UNO_R4_WIFI_LED_PIN};
@@ -62,27 +62,20 @@ impl Default for UnoR4WifiLedBackend {
 
 impl UnoR4Backend for UnoR4WifiLedBackend {
     fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
-        if pin != UNO_R4_WIFI_LED_PIN || mode != GpioMode::Output {
-            return Err(HalError::UnsupportedMode);
-        }
+        wifi_firmware::gpio_configure(pin, mode)?;
         self.led = Some(UnoR4WifiLed::configure_output());
         Ok(())
     }
 
     fn write_gpio(&mut self, pin: u8, level: Level) -> Result<(), HalError> {
-        if pin != UNO_R4_WIFI_LED_PIN {
-            return Err(HalError::InvalidPin);
-        }
+        wifi_firmware::gpio_write(pin)?;
         self.set_led(level);
         Ok(())
     }
 
     fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError> {
-        if pin == UNO_R4_WIFI_LED_PIN {
-            Ok(Level::Low)
-        } else {
-            Err(HalError::InvalidPin)
-        }
+        // Not sampled today: see `wifi_firmware::gpio_read`.
+        wifi_firmware::gpio_read(pin, || Err(HalError::UnsupportedMode))
     }
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -340,36 +333,29 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
     }
 
     fn write_i2c_u8(&mut self, bus: u8, address: u16, byte: u8) -> Result<(), HalError> {
-        if unsafe { board_io_ffi::board_vm_uno_r4_i2c_write_u8(bus, address, byte) } {
-            Ok(())
-        } else {
-            Err(HalError::UnsupportedMode)
-        }
+        wifi_firmware::wire_result(unsafe {
+            board_io_ffi::board_vm_uno_r4_i2c_write_u8(bus, address, byte)
+        })
     }
 
     fn write_i2c(&mut self, bus: u8, address: u16, bytes: &[u8]) -> Result<(), HalError> {
-        if unsafe {
+        wifi_firmware::wire_result(unsafe {
             board_io_ffi::board_vm_uno_r4_i2c_write(bus, address, bytes.as_ptr(), bytes.len())
-        } {
-            Ok(())
-        } else {
-            Err(HalError::UnsupportedMode)
-        }
+        })
     }
 
     fn read_i2c_u8(&mut self, bus: u8, address: u16) -> Result<u8, HalError> {
         let mut byte = 0;
-        if unsafe { board_io_ffi::board_vm_uno_r4_i2c_read_u8(bus, address, &mut byte) } {
-            Ok(byte)
-        } else {
-            Err(HalError::UnsupportedMode)
-        }
+        wifi_firmware::wire_result(unsafe {
+            board_io_ffi::board_vm_uno_r4_i2c_read_u8(bus, address, &mut byte)
+        })?;
+        Ok(byte)
     }
 
     fn read_i2c(&mut self, bus: u8, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
         let mut bytes = [0u8; board_vm_ir::MAX_BYTE_BUFFER_LEN];
         let mut read_len = 0;
-        if unsafe {
+        wifi_firmware::wire_result(unsafe {
             board_io_ffi::board_vm_uno_r4_i2c_read(
                 bus,
                 address,
@@ -377,11 +363,8 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
                 len as usize,
                 &mut read_len,
             )
-        } {
-            ByteBuffer::from_slice(&bytes[..read_len]).map_err(|_| HalError::UnsupportedMode)
-        } else {
-            Err(HalError::UnsupportedMode)
-        }
+        })?;
+        ByteBuffer::from_slice(&bytes[..read_len]).map_err(|_| HalError::UnsupportedMode)
     }
 
     fn transfer_i2c(
@@ -393,7 +376,7 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
     ) -> Result<ByteBuffer, HalError> {
         let mut bytes = [0u8; board_vm_ir::MAX_BYTE_BUFFER_LEN];
         let mut actual_read_len = 0;
-        if unsafe {
+        wifi_firmware::wire_result(unsafe {
             board_io_ffi::board_vm_uno_r4_i2c_transfer(
                 bus,
                 address,
@@ -403,11 +386,8 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
                 read_len as usize,
                 &mut actual_read_len,
             )
-        } {
-            ByteBuffer::from_slice(&bytes[..actual_read_len]).map_err(|_| HalError::UnsupportedMode)
-        } else {
-            Err(HalError::UnsupportedMode)
-        }
+        })?;
+        ByteBuffer::from_slice(&bytes[..actual_read_len]).map_err(|_| HalError::UnsupportedMode)
     }
 
     fn reboot_to_bootloader(&mut self) -> Result<(), HalError> {

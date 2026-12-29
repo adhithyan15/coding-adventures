@@ -72,13 +72,7 @@ fn released(ok: bool) -> Result<(), HalError> {
 
 /// Which I2C buses this backend can open: only the header bus.
 pub fn open_i2c(bus: u8) -> Result<(), HalError> {
-    match bus {
-        b if b == UNO_R4_HEADER_I2C_BUS.bus => Ok(()),
-        // Listed for the board, but outside the bridge's pin table, so the
-        // core cannot configure it (see the module comment).
-        b if b == UNO_R4_QWIIC_I2C_BUS.bus => Err(HalError::UnsupportedMode),
-        _ => Err(HalError::InvalidPin),
-    }
+    board_vm_uno_r4::wifi_firmware::i2c_open(bus)
 }
 
 /// Which UART buses this backend can open: only Serial1 (D22, D23).

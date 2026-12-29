@@ -19,6 +19,18 @@ pub trait Timebase {
     fn elapse_us(&self, delta_us: u64);
 }
 
+/// A borrowed clock is a clock, so a [`FakeBus`](crate::FakeBus) can borrow
+/// one or own one.
+impl<T: Timebase + ?Sized> Timebase for &T {
+    fn now_us(&self) -> u64 {
+        (**self).now_us()
+    }
+
+    fn elapse_us(&self, delta_us: u64) {
+        (**self).elapse_us(delta_us);
+    }
+}
+
 /// The plain implementation: a counter in a [`Cell`], so that many holders of
 /// `&VirtualClock` can advance it without `&mut`.
 #[derive(Debug, Default)]
