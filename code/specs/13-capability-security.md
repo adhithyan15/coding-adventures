@@ -347,27 +347,62 @@ Each interface is the *whole* authority that its pair hands over. An
 user last copied. This is the difference between lending someone a letter slot
 and lending them the front-door key.
 
-**Target grammar.**
+**Target grammar.** The grammar is closed. A target that does not fit its
+category's row is an error, not a narrower or wider grant.
 
+| Category | A valid target is exactly one of |
+|----------|----------------------------------|
+| `audio`, `gpu` | `default`, a label, or `*` |
+| `clipboard`, `notification` | `default` |
+| `bluetooth` | `service:<uuid>`, a label, or `*` |
+| `hid` | `<vid>:<pid>`, `usage:<page>:<id>`, or `*` |
+| `serial` | a label, `COM<n>`, or a `/dev/` path or glob (below) |
+
+- A **label** matches `[A-Za-z0-9][A-Za-z0-9._-]*`. It is case-sensitive, is
+  chosen by the application and is never `default`. It therefore holds no `/`,
+  `\`, `:` or `*`. The application binding maps each label to a real device.
+  The library never performs that mapping, so a library cannot redirect its own
+  grant.
 - `default` is the device the host picks when the user has not chosen one. It is
   a reserved word, not a label.
-- A *label* is a non-empty, case-sensitive name chosen by the application. It is
-  never `default` or `*`, and a Bluetooth label never begins with `service:`.
-  The application binding maps each label to a real device. The library never
-  performs that mapping, so a library cannot redirect its own grant.
-- `service:<uuid>` uses the full 128-bit UUID in lowercase hyphenated form. A
-  grant for it covers discovering, or connecting to, that one service and no
-  other service on the same peripheral.
-- `vid:pid` is a USB-style vendor and product ID, and `usage:<page>:<id>` is a
-  HID usage page and usage ID. Every number is four lowercase hex digits
+- `service:<uuid>` uses the full 128-bit UUID in lowercase hyphenated form.
+- `<vid>:<pid>` is a USB-style vendor and product ID, and `usage:<page>:<id>` is
+  a HID usage page and usage ID. Every number is four lowercase hex digits
   (`1050:0407`, `usage:f1d0:0001`), so that exact matching is well defined.
-- A serial target is a port path (`/dev/ttyACM0`, `COM3`) or a label, and may
-  use the same globs as an `fs` path.
+
+Every validator MUST reject the whole manifest if a device target does not match
+its category's grammar. Device targets MUST NOT be passed to the path or
+host:port matcher; they compare as whole strings, except the lone `*` and serial
+globs. `*` is not valid for clipboard or notification.
+
+The matcher rule is not a formality. The existing path matchers read a target
+that contains `:` and no `/` as `host:port`, so `1050:*` handed to one would
+match every product from that vendor, and `service:*` every Bluetooth service.
+
+**Serial targets.** A serial target is a label (no `/`, `\`, `:` or `*`, and
+not `COM<n>`), `COM<n>` with no glob, or an absolute path under `/dev/`. A glob
+may appear only as `*` inside the final segment, after a literal prefix of
+`tty` or `cu.` plus at least one character. `**`, `.` or `..` segments and `\\.\` forms
+are rejected. The backend MUST resolve symlinks, match the RESOLVED path, and
+refuse anything that is not a serial character device. A path or glob never
+covers a label, and a label never covers a path.
+
+| Serial target | Verdict |
+|---------------|---------|
+| `gps-receiver`, `COM3`, `/dev/ttyACM0` | valid |
+| `/dev/ttyUSB*`, `/dev/cu.usbmodem*` | valid |
+| `*`, `COM*`, `/dev/*`, `/dev/tty*`, `/dev/**` | rejected |
+| `/dev/../etc/passwd`, `\\.\COM3` | rejected |
+
+Stable by-id names (`/dev/serial/by-id/...`) are symlinks, so a path grant on
+one would never match the resolved path. Express them as labels that the
+application binding maps to the by-id name. They are not path grants.
 
 **Matching and attenuation.** These rules apply the "grant the smallest
 authority" principle to devices:
 
-1. Targets match exactly. The only patterns are the lone `*` and serial globs.
+1. Targets match exactly. The only patterns are the lone `*` (for `audio`,
+   `gpu`, `bluetooth` and `hid`) and serial globs.
 2. `default` does not cover a named device, and a named grant does not cover
    `default`, even when both happen to reach the same hardware today.
 3. No action implies another. `clipboard:write` cannot read, `hid:connect`
@@ -375,7 +410,9 @@ authority" principle to devices:
    control or baud rate changes what the port does, so it needs
    `serial:write`.
 4. A `*` target, or a serial glob, needs explicit review.
-5. Delegation may only narrow. A holder of `audio:write:*` may hand a
+5. Delegation may only narrow. Delegation hands over a new attenuated handle,
+   never the original. If it cannot be shown that the requested target or glob
+   is a subset of the held one, refuse. A holder of `audio:write:*` may hand a
    dependency `audio:write:default`; nothing turns the latter back into the
    former.
 
@@ -388,6 +425,17 @@ authority" principle to devices:
 | `serial:read:/dev/ttyUSB*` | read `/dev/ttyUSB1` | allowed |
 | `serial:read:/dev/ttyUSB*` | set the baud rate of `/dev/ttyUSB1` | denied |
 
+**HID and Bluetooth scope.** One physical device can offer several things, and a
+grant for one of them must not quietly hand over the rest.
+
+- A `usage:` grant on a composite device opens only the matching collection.
+- A `<vid>:<pid>` grant opens all of the device's interfaces, so it needs the
+  same explicit review as `*`.
+- A grant for `service:<uuid>` covers discovering, or connecting to, that one
+  service. A Bluetooth service channel never exposes other GATT services.
+- Keyboard and keypad usages require explicit review, because reading them is
+  reading what the user types.
+
 **Who declares what.**
 
 - A library that accepts an injected capability still declares it. The
@@ -398,6 +446,10 @@ authority" principle to devices:
 - A native backend declares both the semantic pair and its `ffi` pair, for
   example `audio:write:default` and `ffi:call:AudioToolbox`. The `ffi` pair says
   *how* the code reaches the host; the new pair says *what* it does there.
+- A backend that reaches a device through a helper program declares both the
+  semantic pair and `proc:exec:<program>`, for example
+  `clipboard:write:default` plus `proc:exec:pbcopy`. Holding `proc:exec` does
+  not satisfy the semantic pair.
 
 **Why there is no `device` category and no `audio:read`.** A generic `device`
 category would be an "everything" category: one grant would cover a speaker, a
@@ -414,8 +466,14 @@ and hold bytes under a key. They are not a new category. Declare them as
 `fs:read` and `fs:write` with a `web-storage:<name>` target, where `<name>` is
 the application's name for one store, for example
 `fs:write:web-storage:lesson-progress`. Removing an entry or clearing a store
-changes that store and is declared as `fs:write`. A `web-storage:` target names
-no host path: a path grant never covers it, and it never covers a path.
+changes that store and is declared as `fs:write`.
+
+The form is as closed as the device grammars. `<name>` matches
+`[A-Za-z0-9._-]+`, with no globs. `web-storage:` targets match only by exact
+string. No other fs target, including `*` and `**`, covers one. Only `read` and
+`write` are valid with this form. Path providers MUST refuse it. These rules are
+enforced from S2; until then they are unenforced (see the coverage gaps under
+Layer 4).
 
 #### Closed category/action contract
 
@@ -438,11 +496,15 @@ pairs, and the expected number of invalid cross-pairs. Its schema is
 **Rollout status.** The fixture, the schemas and the code still hold the
 original 11 categories, 25 pairs and 162 invalid cross-pairs. They reach the
 numbers above in slice S2 (see [Device category rollout](#device-category-rollout)).
-Until then a manifest that declares a device pair is rejected, which is the
-fail-closed direction, so no package may declare one before S2.
+Schema-conforming validators reject device pairs until S2. The TypeScript
+(`src/manifest.ts`) and Python (`normalize_capability`) analyzer loaders
+currently accept any category:action pair, a known fail-open gap that S2 closes,
+so no package may declare a device pair before S2.
 
-The manifest `version` stays `1`: the change only adds values. A validator that
-predates it rejects the new pairs; it never misreads them.
+The manifest `version` stays `1`: the change only adds values. A
+schema-conforming validator that predates it rejects the new pairs; it never
+misreads them. The two analyzer loaders named above do not conform yet and
+accept them without checking.
 
 Every manifest schema and every ingestion or enforcement boundary MUST:
 
@@ -943,7 +1005,7 @@ the device.
 
 | Category | TypeScript | Python | Rust |
 |----------|------------|--------|------|
-| `audio:write` | `AudioContext`, `webkitAudioContext`, `new Audio`, `speechSynthesis` | `audio_device_sink` (including a literal `import_module` / `load_module`), `sounddevice`, `pyaudio`, `simpleaudio`, `winsound` | `cpal`, `rodio`, linking `AudioToolbox` |
+| `audio:write` | `AudioContext`, `webkitAudioContext`, `new Audio`, `HTMLMediaElement.play`, `document.createElement('audio' / 'video')`, JSX `<audio>` / `<video>`, `speechSynthesis` | `audio_device_sink` (including a literal `import_module` / `load_module`), `sounddevice`, `pyaudio`, `simpleaudio`, `winsound` | `cpal`, `rodio`, linking `AudioToolbox` |
 | `clipboard:read`, `clipboard:write` | `navigator.clipboard.read*` / `write*`; `execCommand('copy')` and `'cut'` (write), `'paste'` (read) | `pyperclip`, Tk clipboard calls | `arboard` |
 | `gpu:exec` | `navigator.gpu`, `getContext('webgpu' / 'webgl' / 'webgl2')` | none | `wgpu`, linking `Metal` |
 | `serial:read`, `serial:write` | `navigator.serial` | `serial` (pyserial) | `serialport` |
@@ -954,16 +1016,34 @@ the device.
 How to read the table:
 
 - Where a category has two actions, the analyzer reports the action it can
-  establish from the call. An import or handle that could do either requires
-  both.
+  establish from the call. Where the action cannot be established, both actions
+  are required.
+- Destructuring, optional chaining, bracket access and aliasing are the same
+  access as the dotted form. A computed member name, context type or command on
+  `navigator`, `window`, `globalThis`, `getContext` or `execCommand`, or a host
+  object that escapes the analyzed code, is **UNRESOLVED**, never a clean pass.
 - An analyzer establishes the pair, not the device. Which target is reached is
   decided, and checked, at the application binding.
 - A module name computed at run time is **unresolved**. It is never a clean
   pass.
 - Negative controls, which must *not* be flagged: `OfflineAudioContext` on its
   own (it renders into memory and reaches no device), and injected `*Like`
-  interface types such as `AudioContextLike` (naming a shape is not reaching a
-  host).
+  interface types such as `AudioContextLike` **in type positions only** (naming
+  a shape is not reaching a host). A value access is still flagged whatever it
+  is cast to: `globalThis.AudioContext as unknown as XLikeCtor` reaches the
+  host.
+
+**Helper programs.** As an S3 requirement, analyzers must map these literal
+program names to their semantic pair, in addition to `proc:exec`:
+
+| Program | Semantic pair |
+|---------|---------------|
+| `pbcopy`, `wl-copy` | `clipboard:write` |
+| `pbpaste`, `wl-paste` | `clipboard:read` |
+| `xclip`, `xsel` | `clipboard:read` and `clipboard:write` (the arguments choose) |
+| `afplay`, `aplay`, `say` | `audio:write` |
+| `notify-send` | `notification:write` |
+| `osascript` | `notification:write`, and UNRESOLVED (a script can do far more) |
 
 **Coverage gaps.** These are unchecked, not passed:
 
@@ -975,10 +1055,14 @@ How to read the table:
   categories. The first adopting packages use hand-written injected bridges.
 - `AudioOutput.play(buffer)` does not express speech synthesis. A package that
   speaks text declares `audio:write` and uses its own narrow injected bridge.
-- The Go cage generator accepts the new pairs but fails closed when asked to
-  generate them, until a follow-up.
-- The Rust OS sandboxes refuse every device category (Unsupported / `RCG006`)
-  until each one is lowered.
+- After S2 the Go cage generator will accept the new pairs but fail closed when
+  asked to generate them, until a follow-up.
+- After S2 the Rust OS sandboxes will refuse every device category (Unsupported,
+  or `RCG006`, the existing "declared capability cannot be enforced" code) until
+  each one is lowered.
+- Until S2 the device target grammar and the `web-storage:` rules are
+  unenforced, and the existing path matchers would apply their own, wider,
+  meaning to these strings.
 - No analyzer is yet required to flag `localStorage` or IndexedDB, so
   `web-storage:` declarations are checked by review only.
 
@@ -1414,10 +1498,11 @@ another layer silently drops.
 
 | Slice | Content |
 |-------|---------|
-| S1 | This specification. The code still enforces 25 pairs. |
-| S2 | One change: the schema, the fixture, every validator and every generator move to 36 pairs together. |
+| S1 | This specification. The code is unchanged: schemas hold 25 pairs, and the TypeScript and Python analyzer loaders check none. |
+| S2 | One change: the schema, the fixture, every validator, generator and matcher move to 36 pairs together, with the target grammars and `web-storage:` rules enforced. `1050:*` and `service:*` are negative tests. |
 | S3 | The analyzer escape tables above, with their negative controls. |
 | S4 | The first declarations: the audio packages. |
+| S5 | The existing serial, GPU, HID, Bluetooth, clipboard and notification users declare; the S3 rules become blocking. |
 
 **S2** also closes drift that predates this amendment:
 
@@ -1431,9 +1516,9 @@ another layer silently drops.
 Other specifications that quote the 25-pair count (D21, OCAML06, VER08c and
 `capability-cage-rust`) are updated in the same change.
 
-**S3** lands back to back with S4, or starts report-only. S4 declares audio
-only, so the existing serial, GPU, HID, Bluetooth, clipboard and notification
-users need their own declarations before those rules can block.
+**S3** lands back to back with S4, or starts report-only. It includes the
+helper-program mapping. A report-only finding is shown as **not passed**, never
+as a pass, and report-only mode ends when S5 lands.
 
 **S4** declares `audio:write:default` in `rust/audio-device-coreaudio` (together
 with `ffi:call:AudioToolbox`), `python/audio-device-sink`,
@@ -1441,6 +1526,13 @@ with `ffi:call:AudioToolbox`), `python/audio-device-sink`,
 includes `music-machine-web`, `daw-studio-web` and `language-ladder`. These are
 new or changed non-empty profiles, so S4 needs the Layer 5 hardware-key
 approval.
+
+**S5** declares the existing serial, GPU, HID, Bluetooth, clipboard and
+notification users, then makes the S3 rules blocking. One is
+`rust/vault-pm-cli-host` (`src/clipboard.rs`), which reaches the clipboard
+through helper programs: it declares `clipboard:read:default` and
+`clipboard:write:default` alongside its `proc:exec` entries. The same Layer 5
+approval applies.
 
 ---
 
@@ -1451,6 +1543,11 @@ approval.
   action names), their target grammar, attenuation rules, narrow interfaces and
   analyzer expectations; defined the `web-storage:` form of `fs` targets. The
   taxonomy goes from 25 valid and 162 invalid pairs to 36 and 270.
+- **2026-12-29** (security review of the above): closed the device and
+  `web-storage:` target grammars and barred them from path and host:port
+  matching; restricted serial globs; added fail-closed analyzer rules, the
+  helper-program declarations, delegation and HID/Bluetooth scoping, and slice
+  S5. Corrected the claim that all current validators reject device pairs.
 
 ---
 
