@@ -60,6 +60,7 @@ pub mod regs_spec;
 pub mod reset_spec;
 pub mod stack_inv;
 pub mod stack_spec;
+pub mod step_sweep;
 
 use hw_proof::{Claim, Failure, Generated, Job, Limits};
 use reset_spec::{zero_init, RstAt, ACC_RST, PC_RST, REGS_RST, STACK_RST};

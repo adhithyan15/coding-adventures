@@ -64,3 +64,8 @@ cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p codin
 cargo run --locked --release -q -- check-mutation --sample
 # The adequacy manifest is the translation of the committed full receipt (it runs no proof).
 cargo run --locked --release -q -- check-adequacy-evidence
+# The mutation sweep of the Warrant `step` model (VER04y slice 9): every single edit of the ISA
+# machine of code/specs/hardware/ingot4-isa.warrant is refuted (by the document's own claim or by
+# the CPU netlist) or shown equivalent with a DRAT-checked certificate; a survivor fails the build.
+# Every edit, no sample (about 40 s on one core).  Regenerate with `cargo run --release -- gen-step-mutation`.
+cargo run --locked --release -q -- check-step-mutation

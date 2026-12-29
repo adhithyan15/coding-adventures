@@ -12,6 +12,7 @@
 //! ingot4-proofs check-boundary [--receipt <path>]   run them again, compare byte for byte
 //! ingot4-proofs gen-cpu-frame / check-cpu-frame [--receipt <path>]   the first-byte frame claims (`cpu_frame.rs`)
 //! ingot4-proofs gen-mutation / check-mutation [--sample] [--receipt <path>]   the mutation audit (`mutation.rs`)
+//! ingot4-proofs gen-step-mutation / check-step-mutation [--receipt <path>]   the sweep of the Warrant `step` (`step_sweep.rs`)
 //! ingot4-proofs gen-adequacy-evidence / check-adequacy-evidence [--manifest <path>]   receipts/mutation.txt -> evidence/hw-adequacy.json
 //! ```
 //!
@@ -43,6 +44,7 @@ use crate::boundary;
 use crate::cpu::{self, CpuSpecs, Cpus};
 use crate::cpu_frame::{self, FrameSpecs};
 use crate::mutation::{self, Mode};
+use crate::step_sweep;
 use crate::{check_bytes, evidence, flatcheck, generate, Blocks, Specs};
 use hw_proof::{Failure, Generated};
 use std::fs;
@@ -84,6 +86,10 @@ pub enum Cmd {
     GenMutation(Mode, PathBuf),
     /// Run the mutation audit and compare with the committed receipt, byte for byte.
     CheckMutation(Mode, PathBuf),
+    /// Run the mutation sweep of the Warrant `step` model and write its receipt.
+    GenStepMutation(PathBuf),
+    /// Run the sweep and compare with the committed receipt, byte for byte.
+    CheckStepMutation(PathBuf),
     /// Translate the committed mutation receipt into the adequacy manifest and write it.
     GenAdequacyEvidence(PathBuf),
     /// Translate the committed mutation receipt and compare with the committed manifest.
@@ -130,6 +136,7 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         "gen-cpu-frame" | "check-cpu-frame" => (cpu_frame::DEFAULT_RECEIPT, "--receipt"),
         "gen-evidence" | "check-evidence" => (evidence::DEFAULT_MANIFEST, "--manifest"),
         "gen-boundary" | "check-boundary" => (boundary::DEFAULT_RECEIPT, "--receipt"),
+        "gen-step-mutation" | "check-step-mutation" => (step_sweep::DEFAULT_RECEIPT, "--receipt"),
         _ => return None,
     };
     let path = match rest {
@@ -147,6 +154,8 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         "gen-evidence" => Some(Cmd::GenEvidence(path)),
         "gen-boundary" => Some(Cmd::GenBoundary(path)),
         "check-boundary" => Some(Cmd::CheckBoundary(path)),
+        "gen-step-mutation" => Some(Cmd::GenStepMutation(path)),
+        "check-step-mutation" => Some(Cmd::CheckStepMutation(path)),
         _ => Some(Cmd::CheckEvidence(path)),
     }
 }
@@ -312,6 +321,12 @@ pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
     if let Cmd::GenAdequacyEvidence(_) | Cmd::CheckAdequacyEvidence(_) = cmd {
         return run_adequacy_evidence(cmd);
     }
+    if let Cmd::GenStepMutation(path) = cmd {
+        return run_step_mutation(path, false, step_sweep::run);
+    }
+    if let Cmd::CheckStepMutation(path) = cmd {
+        return run_step_mutation(path, true, step_sweep::run);
+    }
     if let Cmd::GenEvidence(_) | Cmd::CheckEvidence(_) = cmd {
         let receipts: Vec<PathBuf> = evidence::RECEIPTS.iter().map(PathBuf::from).collect();
         return run_evidence(cmd, &receipts);
@@ -387,6 +402,11 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
             2,
             vec![],
             vec!["a mutation command needs run_mutation".to_string()],
+        ),
+        Cmd::GenStepMutation(_) | Cmd::CheckStepMutation(_) => (
+            2,
+            vec![],
+            vec!["a step sweep command needs run_step_mutation".to_string()],
         ),
         Cmd::Gen(path) => {
             if let Err(e) = validate_path(path) {
@@ -852,6 +872,49 @@ pub fn run_adequacy_evidence(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
     }
 }
 
+/// Run a sweep command. The sweep is passed in, so a test can hand in a failing report. A
+/// survivor is a finding (exit 1) and nothing is written.
+pub fn run_step_mutation(
+    path: &Path,
+    check: bool,
+    sweep: impl FnOnce() -> Result<step_sweep::Report, String>,
+) -> (u8, Vec<String>, Vec<String>) {
+    if let Err(e) = validate_path(path) {
+        return (2, vec![], vec![e]);
+    }
+    // A missing committed receipt is found before the work.
+    let committed = match check.then(|| read_receipt(path)).transpose() {
+        Ok(c) => c,
+        Err(e) => return (2, vec![], vec![e]),
+    };
+    let report = match sweep() {
+        Ok(r) => r,
+        Err(e) => return (1, vec![], vec![format!("cannot run the sweep: {e}")]),
+    };
+    let text = report.render();
+    let totals: Vec<String> = text.lines().take(6).map(str::to_string).collect();
+    let failures = report.failures();
+    if !failures.is_empty() {
+        let shown = failures.iter().take(20);
+        let mut err = vec![format!("{} edit(s) fail the sweep", failures.len())];
+        err.extend(shown.map(|f| f.chars().take(240).collect()));
+        return (1, totals, err);
+    }
+    let mut out = totals;
+    match committed {
+        Some(c) if c == text.as_bytes() => out.push(format!("{} is current", show(path))),
+        Some(_) => {
+            let msg = format!("{} is stale: run gen-step-mutation", show(path));
+            return (1, out, vec![msg]);
+        }
+        None => match write_receipt(path, &text) {
+            Ok(()) => out.push(format!("wrote {}", show(path))),
+            Err(e) => return (2, out, vec![e]),
+        },
+    }
+    (0, out, vec![])
+}
+
 /// The whole program: arguments in, two writers out, exit code back. `main` only calls this,
 /// so every path is testable. An argument that is not UTF-8 arrives as `None` and is a usage
 /// error (exit 2), and a failed write to standard output is exit 2, never a panic.
@@ -860,7 +923,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu|gen-cpu-frame|check-cpu-frame> [--receipt <path>] | <gen-evidence|check-evidence|gen-adequacy-evidence|check-adequacy-evidence> [--manifest <path>] | <gen-mutation|check-mutation> [--sample] [--receipt <path>] | check-flatten | <gen-boundary|check-boundary> [--receipt <path>]"
+            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu|gen-cpu-frame|check-cpu-frame> [--receipt <path>] | <gen-evidence|check-evidence|gen-adequacy-evidence|check-adequacy-evidence> [--manifest <path>] | <gen-mutation|check-mutation> [--sample] [--receipt <path>] | <gen-step-mutation|check-step-mutation> [--receipt <path>] | check-flatten | <gen-boundary|check-boundary> [--receipt <path>]"
         );
         return 2;
     };

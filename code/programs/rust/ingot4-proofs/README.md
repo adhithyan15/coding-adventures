@@ -660,6 +660,24 @@ close part of that gap, with no solver in either:
 
 This narrows `tcb.bitblast.encoding-correct`; it does not discharge it (VER18 6.7 lists what stays open).
 
+## The sweep of the specification: does anything notice an edit of `step`? (VER04y slice 9)
+
+The netlist sweep above edits gates. `gen-step-mutation` edits the **specification**: the Warrant ISA machine of
+`code/specs/hardware/ingot4-isa.warrant`, one small change at a time (`==` for `!=`, a negated or stuck condition, a
+flipped literal bit, a neighbouring register, swapped branches or arguments, ...). Each edit ends in one of:
+
+| outcome | how it is shown |
+|---|---|
+| ill-typed | the checker refuses the edited document |
+| equivalent | a miter of the two `step` functions is UNSAT and `drat-check` accepts the proof (`sat-equal`; `inv-equal` where `isa_inv` holds; `ext-equal` where also the absent second byte is 0) |
+| caught by the claim | at a solver witness, the edited document's micro-architecture no longer matches it (run by the evaluator) |
+| caught by the netlist | at a solver witness, the CPU netlist does not do what the edited `step` says; this refutes edits of helpers both machines call, which the claim cannot see |
+| **survivor** | none of the above, including a solver budget that ran out. The sweep fails |
+
+The committed `receipts/step-mutation.txt` holds the totals, a digest of the per-edit table and every line that is not a
+plain claim catch. Bounds: 8,192 edits, 10,000 conflicts per solve, 200,000 AND nodes per miter. The whole sweep takes
+about 40 s on one core and BUILD runs all of it.
+
 ## The physical boundary: one clock, reset from `rst` (A5, #22228)
 
 `gate.single-clock-domain` and `gate.reset.async-controls-state-independent` were declared. They are now `checked` per netlist.
@@ -740,6 +758,8 @@ cargo run --release -- gen-cpu-frame             # the first-byte frame claims, 
 cargo run --release -- check-cpu-frame           # ... and the byte-for-byte check of it
 cargo run --release -- gen-mutation [--sample]   # the mutation audit, receipts/mutation[-sample].txt (minutes)
 cargo run --release -- check-mutation [--sample] # ... and the byte-for-byte check of it
+cargo run --release -- gen-step-mutation          # the sweep of the Warrant `step`, receipts/step-mutation.txt
+cargo run --release -- check-step-mutation        # ... and the byte-for-byte check of it
 cargo run --release -- gen-adequacy-evidence     # receipts/mutation.txt -> evidence/hw-adequacy.json
 cargo run --release -- check-adequacy-evidence   # ... and the byte-for-byte check of it
 cargo run --release -- gen-boundary              # clock/reset structural checks, receipts/boundary.txt

@@ -111,7 +111,8 @@ pub fn top_source(w: usize) -> Result<Netlist, String> {
     build_top(w).map_err(|e| format!("cpu netlist w{w}: {e:?}"))
 }
 
-fn flat_top(w: usize) -> Result<FlatNetlist, String> {
+/// The flat CPU top at width `w`.
+pub fn flat_top(w: usize) -> Result<FlatNetlist, String> {
     from_netlist(&top_source(w)?).map_err(|e| format!("cpu netlist w{w}: {e:?}"))
 }
 

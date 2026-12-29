@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (VER04y slice 9, #21625: mutation sweep of the Warrant `step` model)
+
+- `gen-step-mutation` and `check-step-mutation` verbs, `src/step_sweep.rs` and `receipts/step-mutation.txt`: every single edit
+  of the Ingot-4 ISA machine (`code/specs/hardware/ingot4-isa.warrant`), 1,950 edits, 56 refused by the checker, 1,838 refuted by
+  the document's own claim, 47 refuted by the CPU netlist (edits of helpers both machines share), 9 shown equivalent with a
+  DRAT-checked certificate (8 `sat-equal`, 1 `inv-equal`), no survivor. A budget that runs out is a survivor. Every 64th
+  claim-refuted edit is also run through `warrant_machine::discharge_document` and must be refused.
+- BUILD and BUILD_windows run `check-step-mutation`. New path dependencies: the Warrant front end, `warrant-bitblast`,
+  `warrant-machine`; `bit-blaster`, `cdcl-sat` and `hnl-aig` move from dev-dependencies. No new third-party dependency is used in the repository; `regex` enters
+  this program's lock file through the in-repository `grammar-tools`.
+- `cpu::flat_top` is public.
+- No byte of the earlier receipts or of `evidence/` changes.
+
 ## Unreleased (#22657: `check-flatten` parser hardening, follow-up to A4 #22635 and A5 #22658)
 
 - `check-flatten` now binds or refuses every `hnlf-sha256:` on a `claim` or `mutation` line. An identity under a key other than
