@@ -580,6 +580,7 @@ def _installed_handoff(plan):
         _installed_command_identity_bound(row)
     _output_byte_bound(compact_bytes(plan), 65536)
     _installed_run_root_bindings(plan["commands"], _installed_run_root(binding))
+    _sources(plan["source_files"], 17)
 
 
 def _installed_commands(plan, context):
