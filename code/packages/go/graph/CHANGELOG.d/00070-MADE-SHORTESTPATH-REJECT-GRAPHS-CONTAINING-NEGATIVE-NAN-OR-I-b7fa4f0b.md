@@ -1,0 +1,1 @@
+- Made `ShortestPath` reject graphs containing negative, NaN, or infinite edge weights before query shortcuts or Dijkstra traversal. Stored weights and minimum-spanning-tree behavior remain unchanged.

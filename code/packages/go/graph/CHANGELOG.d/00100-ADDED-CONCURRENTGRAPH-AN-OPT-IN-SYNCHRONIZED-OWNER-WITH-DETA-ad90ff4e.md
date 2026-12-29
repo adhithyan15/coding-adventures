@@ -1,0 +1,1 @@
+- Added `ConcurrentGraph`, an opt-in synchronized owner with detached read-only snapshots, independent edge cursors, and consistent behavior when handles are copied.

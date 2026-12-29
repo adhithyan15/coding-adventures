@@ -1,0 +1,1 @@
+- Added bounded sequential-model histories, copied-handle reader/writer schedules, snapshot ownership checks, and a time-bounded concurrent graph fuzz target.
