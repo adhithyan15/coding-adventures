@@ -7,6 +7,8 @@ def make_controls(
     installed_controller,
     SourceBindingError,
     compact_bytes,
+    fake_root,
+    sha,
 ):
     class InstalledSourceOnlyPreProbeControls(unittest.TestCase):
         """Synthetic controls selected only by the explicit AST runner."""
@@ -261,5 +263,106 @@ def make_controls(
             self.assertEqual(observed["probe_calls"], 1)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_test_source_digests_reuse_selected_bindings(self):
+            with tempfile.TemporaryDirectory(
+                dir="/dev/shm", prefix="nn59-source-only-113cdb1f-"
+            ) as temporary:
+                root = Path(temporary)
+                inputs = tuple(
+                    root / name
+                    for name in ("dataset.jsonl", "run-config.json", "graph.json")
+                )
+                for path, raw in zip(inputs, (b"fake dataset", b"fake config", b"fake graph"), strict=True):
+                    path.write_bytes(raw)
+                profile = cli_tests.InstalledCliProfile(
+                    root / "python", root, inputs, "a" * 40,
+                    "Python 3.13.17", root / "captures",
+                )
+                base_observer, good_reader, selected_paths = inert_source_binding(
+                    profile.source_revision, "b" * 40
+                )
+                source_reads = []
+                fake_root.calls.clear()
+                case_root = root / "owned-case"
+                child = case_root / "owned-child"
+                cleanup_calls = []
+
+                class Observer:
+                    def current_commit_tree(self):
+                        return profile.source_revision, "b" * 40
+                    def selected_tree_entries(self, tree, paths):
+                        return base_observer.selected_tree_entries(tree, paths)
+
+                def source_reader(selected_root, path, limit):
+                    source_reads.append(path)
+                    return good_reader(selected_root, path, limit)
+
+                def context_provider(run_id):
+                    return compact_bytes({
+                        "run_id": run_id,
+                        "source_revision": profile.source_revision,
+                        "source_files": [],
+                    }).decode("utf-8")
+
+                def probe(_executable, _cwd):
+                    return {
+                        "version": "3.13.17", "abi": "cpython-313", "platform": "linux",
+                        "path": str(root / "python"), "sha256": "b" * 64,
+                        "purelib": str(root / "site"),
+                    }
+
+                class Case:
+                    def __init__(self):
+                        self.root = case_root
+                        self.run_root = case_root / "run-root"
+                    def setUp(self):
+                        self.root.mkdir()
+                        self.run_root.mkdir()
+                        child.write_bytes(b"owned")
+                    def doCleanups(self):
+                        cleanup_calls.append("cleanup")
+                        child.unlink(missing_ok=True)
+                        self.run_root.rmdir()
+                        self.root.rmdir()
+                    def tearDown(self):
+                        pass
+
+                case = Case()
+                plan, capture, captured = installed_controller(
+                    profile,
+                    {"artifact_manifest_sha256": "c" * 64, "qualification_sha256": "d" * 64},
+                    source_revision=profile.source_revision,
+                    probe_observer=probe,
+                    case_factory=lambda _name: case,
+                    context_provider=context_provider,
+                    git_observer=Observer(),
+                    source_reader=source_reader,
+                )
+                expected = {
+                    path: sha(good_reader(fake_root, path, 262144)[0])
+                    for path in selected_paths[-3:]
+                }
+                plan_sources = {
+                    row["path"]: row["sha256"]
+                    for row in plan["source_files"]
+                    if row["path"] in expected
+                }
+                plan_origins = {
+                    row["path"]: row["sha256"]
+                    for row in plan["test_origins"]
+                }
+                self.assertEqual(
+                    plan_sources,
+                    expected,
+                    f"test-source plan digests must reuse selected bindings; ROOT reads: {fake_root.calls!r}",
+                )
+                self.assertEqual(plan_origins, expected)
+                self.assertEqual(fake_root.calls, [])
+                self.assertEqual(len(source_reads), 34)
+                self.assertEqual(captured, [])
+                self.assertEqual(cleanup_calls, [])
+                self.assertTrue(child.exists())
+                self.assertEqual(capture.__name__, "capture")
 
     return InstalledSourceOnlyPreProbeControls
