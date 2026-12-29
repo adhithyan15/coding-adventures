@@ -50,9 +50,15 @@ def line_fields(line: bytes) -> dict[str, str]:
     """A boot line's key=value words, escaped for printing."""
     pairs = (f.split(b"=", 1) for f in line.split() if b"=" in f)
     return {
-        printable(k.decode("latin-1")): printable(v.decode("latin-1"))
-        for k, v in pairs
+        printable(k.decode("latin-1")): printable(v.decode("latin-1")) for k, v in pairs
     }
+
+
+# What a build may record as dispatch_region (placement.py; "none" is what
+# build.sh writes for Board VM's native builds, which have no loop to place).
+DISPATCH_REGIONS = ("iram", "flash", "ram", "mixed", "none")
+# The only modes with no dispatch loop.
+NO_DISPATCH_MODES = ("native", "handwritten")
 # How each interpreter's variants are named in the chunks and the raw files.
 INTERPRETERS = {
     "micropython": ("mpy", ("bytecode", "native", "viper")),
@@ -136,9 +142,7 @@ def boot_flash_problem(path: Path, build: dict[str, str]) -> str | None:
     built with. Every boot line must carry both fields; a board that says
     nothing is not measured, and one that disagrees ran another image."""
     lines = [
-        line
-        for line in path.read_bytes().split(b"\n")
-        if line.startswith(b"#BVMBOOT ")
+        line for line in path.read_bytes().split(b"\n") if line.startswith(b"#BVMBOOT ")
     ]
     if not lines:
         return "no boot chunk, so no flash clock"
@@ -172,9 +176,7 @@ def gate_problems(interpreter: str | None, board: str, boot: dict) -> list[str]:
 def boot_gates_problem(path: Path, interpreter: str, board: str) -> str | None:
     """gate_problems over every boot line of a collect file."""
     lines = [
-        line
-        for line in path.read_bytes().split(b"\n")
-        if line.startswith(b"#BVMBOOT ")
+        line for line in path.read_bytes().split(b"\n") if line.startswith(b"#BVMBOOT ")
     ]
     if not lines:
         return "no boot chunk, so no core or integer width"

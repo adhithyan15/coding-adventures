@@ -23,8 +23,7 @@ from pathlib import Path
 
 import analyze
 import compare
-import compare_interp
-from test_compare_interp import sealed, write_runs
+from test_compare_interp import compare_main, compare_runs, sealed, write_runs
 
 HERE = Path(__file__).resolve().parent
 FLASH_FIELDS = {"flash_hz": "80000000", "flash_mode": "qio"}
@@ -199,10 +198,8 @@ class Comparisons(unittest.TestCase):
             end = text.index("#BVMTRACE")
             line = text[start:end].split("\n")[0] + " extra_features=small-endpoint\n"
             path.write_text(text[:start] + sealed(line) + text[end:])
-            _, problems = compare_interp.compare(a, b)
-            _, varied = compare_interp.compare(
-                a, b, vary=frozenset({"extra_features"})
-            )
+            _, problems = compare_runs(a, b)
+            _, varied = compare_runs(a, b, vary=frozenset({"extra_features"}))
         self.assertTrue(any("extra_features" in p for p in problems), problems)
         self.assertEqual(varied, [])
 
@@ -272,7 +269,7 @@ class Comparisons(unittest.TestCase):
             a, b = write_runs(Path(d))
             out = Path(d) / "t.md"
             with contextlib.redirect_stdout(io.StringIO()):
-                compare_interp.main(
+                compare_main(
                     [
                         "x",
                         str(a),

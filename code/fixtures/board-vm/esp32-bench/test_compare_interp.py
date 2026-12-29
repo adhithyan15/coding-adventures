@@ -10,6 +10,7 @@ Run: python3 test_compare_interp.py
 from __future__ import annotations
 
 import copy
+import functools
 import importlib.util
 import json
 import tempfile
@@ -18,6 +19,7 @@ from pathlib import Path
 
 import compare_interp as ci
 import oracle
+import publish_copy
 
 _spec = importlib.util.spec_from_file_location(
     "control_fixtures",
@@ -27,6 +29,11 @@ fixtures = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fixtures)
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+# The made-up runs are short, to keep these tests quick: the number a real
+# comparison needs is injected, and Trials below checks the real default.
+T = 3
+compare_runs = functools.partial(ci.compare, trials_required=T)
+compare_main = functools.partial(ci.main, trials_required=T)
 fnv1a = ci.analyze.fnv1a
 
 
@@ -105,44 +112,48 @@ def collect(
     return "".join(out)
 
 
-def add_controls(run: Path, meta: dict, board: str = "esp32") -> None:
+def add_controls(run: Path, meta: dict, board: str = "esp32", trials=T) -> None:
     """The controls a sweep leaves, refused, and their record in `meta`."""
     (run / "controls").mkdir(exist_ok=True)
     meta["controls"] = {}
     for name in ci.common.controls.REQUIRED[meta["interpreter"]]:
         raw = f"controls/m-mix-{name}.txt"
         boot = f"#BVMBOOT board={board} core=1"
-        (run / raw).write_text(fixtures.control_collect(name, board, "m", 3, boot))
+        (run / raw).write_text(fixtures.control_collect(name, board, "m", trials, boot))
         meta["controls"][name] = {"raw": raw, "sha256": ci.common.sha256(run / raw)}
 
 
-def write_runs(root: Path, hz20=240_000_000, hz21=240_000_000, board21="esp32"):
+def write_runs(
+    root: Path, hz20=240_000_000, hz21=240_000_000, board21="esp32", trials=T
+):
     a, b = root / "bvm20", root / "bvm21"
     (a / "raw").mkdir(parents=True)
     (b / "raw").mkdir(parents=True)
     for run in (a, b):
         meta = {"status": "complete", "dirty_files_at_start": 0, "finished": "t"}
-        meta.update(trials=3, commit=COMMIT)
+        meta.update(trials=trials, commit=COMMIT)
         if run == b:
             meta["interpreter"] = "micropython"
             meta["build"] = build_record("micropython")
-            add_controls(run, meta, board21)
+            add_controls(run, meta, board21, trials)
         (run / "meta.json").write_text(json.dumps(meta))
     for m in ci.BVM20_MODES:
         for wl in ci.WORKLOADS:
             key = ci.analyze.footprint_key(m, wl)
             (a / "raw" / f"footprint-{key}.txt").write_text(FOOT)
+    # What publish_copy.py leaves: the Board VM run compared is a published copy.
+    (a / "REDACTIONS.md").write_text("# Redactions\n")
     gaps = {"live": 5000, "embedded": 5000, "native": 60, "handwritten": 60}
     gaps.update({"mpy_bytecode": 1200, "mpy_native": 800, "mpy_viper": 400})
     mpy = ci.common.modes("micropython")
     for wl in ci.WORKLOADS:
         for m in ci.BVM20_MODES:
             (a / "raw" / f"{m}-{wl}.txt").write_text(
-                collect("esp32", m, wl, hz20, 3, gaps[m])
+                collect("esp32", m, wl, hz20, trials, gaps[m])
             )
         for m in mpy:
             (b / "raw" / f"{m}-{wl}.txt").write_text(
-                collect(board21, m, wl, hz21, 3, gaps[m])
+                collect(board21, m, wl, hz21, trials, gaps[m])
             )
     return a, b
 
@@ -153,7 +164,7 @@ def write_espruino_run(
     c = root / engine
     (c / "raw").mkdir(parents=True)
     meta = {"status": "complete", "dirty_files_at_start": 0, "finished": "t"}
-    meta.update(trials=3, commit=COMMIT)
+    meta.update(trials=T, commit=COMMIT)
     meta["interpreter"] = engine
     meta["build"] = build_record(engine)
     add_controls(c, meta)
@@ -161,7 +172,7 @@ def write_espruino_run(
     for wl in ci.WORKLOADS:
         for m in ci.common.modes(engine):
             (c / "raw" / f"{m}-{wl}.txt").write_text(
-                collect("esp32", m, wl, hz, 3, 9000, extra(m))
+                collect("esp32", m, wl, hz, T, 9000, extra(m))
             )
     return c
 
@@ -169,7 +180,7 @@ def write_espruino_run(
 class CompareInterp(unittest.TestCase):
     def test_a_complete_pair_of_runs_compares(self):
         with tempfile.TemporaryDirectory() as d:
-            rows, problems = ci.compare(*write_runs(Path(d)))
+            rows, problems = compare_runs(*write_runs(Path(d)))
         self.assertEqual(problems, [])
         self.assertEqual(len(rows), 21)
         toggle = {r["mode"]: r for r in rows if r["workload"] == "toggle"}
@@ -181,19 +192,19 @@ class CompareInterp(unittest.TestCase):
 
     def test_a_different_clock_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
-            _, problems = ci.compare(*write_runs(Path(d), hz21=160_000_000))
+            _, problems = compare_runs(*write_runs(Path(d), hz21=160_000_000))
         self.assertTrue(any("different clocks" in p for p in problems))
 
     def test_a_different_board_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
-            _, problems = ci.compare(*write_runs(Path(d), board21="pico"))
+            _, problems = compare_runs(*write_runs(Path(d), board21="pico"))
         self.assertTrue(any("different boards" in p for p in problems))
 
     def test_a_missing_cell_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
             (b / "raw" / "mpy_viper-mix.txt").unlink()
-            _, problems = ci.compare(a, b)
+            _, problems = compare_runs(a, b)
         self.assertIn("mpy_viper mix: no traces (mpy_viper-mix.txt)", problems)
 
     def test_a_trial_off_the_oracle_is_refused(self):
@@ -204,9 +215,10 @@ class CompareInterp(unittest.TestCase):
             # but not what the workload must do.
             text = path.read_text().replace("\n2 2 1 ", "\n2 2 0 ", 1)
             path.write_text(reseal(text))
-            _, problems = ci.compare(a, b)
+            _, problems = compare_runs(a, b)
         self.assertTrue(
-            any(p.startswith("mpy_native toggle: 2 of 3") for p in problems), problems
+            any(p.startswith(f"mpy_native toggle: {T - 1} of {T}") for p in problems),
+            problems,
         )
 
     def test_a_corrupt_trial_is_refused(self):
@@ -215,9 +227,10 @@ class CompareInterp(unittest.TestCase):
             path = b / "raw" / "mpy_bytecode-pulse.txt"
             # One flipped digit, the sum left as it was: corrupt in transit.
             path.write_text(path.read_text().replace(" 100 ", " 101 ", 1))
-            _, problems = ci.compare(a, b)
+            _, problems = compare_runs(a, b)
         self.assertTrue(
-            any(p.startswith("mpy_bytecode pulse: 2 of 3") for p in problems), problems
+            any(p.startswith(f"mpy_bytecode pulse: {T - 1} of {T}") for p in problems),
+            problems,
         )
 
     def test_a_refused_file_is_named_without_its_absolute_path(self):
@@ -228,9 +241,9 @@ class CompareInterp(unittest.TestCase):
             a, b = write_runs(root)
             path = b / "raw" / "mpy_viper-pulse.txt"
             path.write_text("no boot chunk here\n")
-            _, problems = ci.compare(a, b)
+            _, problems = compare_runs(a, b)
             out = root / "report.md"
-            self.assertEqual(ci.main(["x", str(a), str(b), "--out", str(out)]), 1)
+            self.assertEqual(compare_main(["x", str(a), str(b), "--out", str(out)]), 1)
             report = out.read_text() + out.with_suffix(".json").read_text()
         self.assertIn(
             "mpy_viper pulse: bvm21/raw/mpy_viper-pulse.txt: no intact #BVMBOOT chunk,"
@@ -244,7 +257,7 @@ class CompareInterp(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
             (b / "meta.json").unlink()
-            _, problems = ci.compare(a, b)
+            _, problems = compare_runs(a, b)
         self.assertIn(
             "bvm21: no meta.json, so not known to be complete or clean", problems
         )
@@ -261,7 +274,7 @@ class CompareInterp(unittest.TestCase):
                     }
                 )
             )
-            _, problems = ci.compare(a, b)
+            _, problems = compare_runs(a, b)
         self.assertIn("bvm21: run status is failed", problems)
         self.assertIn(
             "bvm21: made from a tree with uncommitted files:  M core/bench_core.c",
@@ -271,16 +284,16 @@ class CompareInterp(unittest.TestCase):
     def test_main_exits_non_zero_on_a_problem_and_zero_without(self):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
-            self.assertEqual(ci.main(["x", str(a), str(b)]), 0)
+            self.assertEqual(compare_main(["x", str(a), str(b)]), 0)
             (b / "raw" / "mpy_viper-pulse.txt").unlink()
-            self.assertEqual(ci.main(["x", str(a), str(b)]), 1)
+            self.assertEqual(compare_main(["x", str(a), str(b)]), 1)
 
 
 class CompareEspruino(unittest.TestCase):
     def test_both_interpreters_beside_bvm20(self):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
-            rows, problems = ci.compare(a, b, write_espruino_run(Path(d)))
+            rows, problems = compare_runs(a, b, write_espruino_run(Path(d)))
         self.assertEqual(problems, [])
         self.assertEqual(len(rows), 30)
         toggle = {r["mode"]: r for r in rows if r["workload"] == "toggle"}
@@ -290,7 +303,7 @@ class CompareEspruino(unittest.TestCase):
     def test_espruino_alone_compares(self):
         with tempfile.TemporaryDirectory() as d:
             a, _ = write_runs(Path(d))
-            rows, problems = ci.compare(a, write_espruino_run(Path(d)))
+            rows, problems = compare_runs(a, write_espruino_run(Path(d)))
         self.assertEqual(problems, [])
         self.assertEqual(len(rows), 21)
 
@@ -310,13 +323,13 @@ class CompareEspruino(unittest.TestCase):
                     Path(d),
                     extra=lambda m, o=old, n=new: espruino_boot(m).replace(o, n),
                 )
-                _, problems = ci.compare(a, c)
+                _, problems = compare_runs(a, c)
                 self.assertTrue(any(why in p for p in problems), problems)
 
     def test_espruino_at_160_mhz_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             a, _ = write_runs(Path(d))
-            _, problems = ci.compare(a, write_espruino_run(Path(d), hz=160_000_000))
+            _, problems = compare_runs(a, write_espruino_run(Path(d), hz=160_000_000))
         self.assertTrue(any("different clocks" in p for p in problems))
 
     def test_a_missing_espruino_cell_and_a_second_run_are_refused(self):
@@ -324,7 +337,7 @@ class CompareEspruino(unittest.TestCase):
             a, _ = write_runs(Path(d))
             c = write_espruino_run(Path(d))
             (c / "raw" / "espruino_flash-mix.txt").unlink()
-            _, problems = ci.compare(a, c, c)
+            _, problems = compare_runs(a, c, c)
         self.assertIn(
             "espruino_flash mix: no traces (espruino_flash-mix.txt)", problems
         )
@@ -346,7 +359,7 @@ class Admission(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
             edit(a, b)
-            return ci.compare(a, b)
+            return compare_runs(a, b)
 
     def assertRefused(self, mode: str, why: str, rows, problems):
         self.assertTrue(any(why in p for p in problems), problems)
@@ -400,7 +413,9 @@ class Admission(unittest.TestCase):
             path.write_text(text[: text.rindex("#BVMTRACE")])
 
         rows, problems = self.compare(one_short)
-        self.assertRefused("mpy_viper", "2 trials in the file, 3 asked", rows, problems)
+        self.assertRefused(
+            "mpy_viper", f"{T - 1} trials in the file, {T} asked", rows, problems
+        )
 
         def fewer_everywhere(a, b):
             path = b / "raw" / "mpy_viper-toggle.txt"
@@ -408,16 +423,16 @@ class Admission(unittest.TestCase):
 
         rows, problems = self.compare(fewer_everywhere)
         self.assertRefused(
-            "mpy_viper", "collected 2 trials, the run says 3", rows, problems
+            "mpy_viper", f"collected 2 trials, the run says {T}", rows, problems
         )
 
     def test_a_board_vm_run_with_another_count_admits_nothing(self):
         def edit(a, b):
-            edit_meta(a, lambda m: m.update(trials=4))
+            edit_meta(a, lambda m: m.update(trials=T + 1))
 
         rows, problems = self.compare(edit)
         self.assertEqual(rows, [])
-        self.assertTrue(any("the run says 4" in p for p in problems), problems)
+        self.assertTrue(any(f"the run says {T + 1}" in p for p in problems), problems)
 
     def test_a_wrong_workload_name_is_refused(self):
         for old, new, why in (
@@ -457,19 +472,26 @@ class Admission(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
             record: dict = {}
-            _, problems = ci.compare(a, b, record=record)
+            _, problems = compare_runs(a, b, record=record)
             self.assertEqual(problems, [])
             sha = ci.common.sha256(a / "meta.json")
+            raws = {p.name: ci.common.sha256(p) for p in (a / "raw").iterdir()}
             self.assertEqual(
-                record, {"run": "bvm20", "meta_sha256": sha, "commit": COMMIT}
+                record,
+                {
+                    "run": "bvm20",
+                    "commit": COMMIT,
+                    "meta_sha256": sha,
+                    "raw_sha256": raws,
+                },
             )
             out = Path(d) / "t.md"
-            self.assertEqual(ci.main(["x", str(a), str(b), "--out", str(out)]), 0)
+            self.assertEqual(compare_main(["x", str(a), str(b), "--out", str(out)]), 0)
             self.assertIn(sha, out.read_text())
             written = json.loads(out.with_suffix(".json").read_text())
             self.assertEqual(written["compared_with"], record)
             edit_meta(a, lambda m: m.pop("commit"))
-            _, problems = ci.compare(a, b)
+            _, problems = compare_runs(a, b)
             self.assertIn("bvm20: meta.json names no commit", problems)
 
     def test_a_run_with_no_flashed_control_record_is_refused(self):
@@ -484,7 +506,7 @@ class Admission(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))
             edit_meta(b, lambda m: m.pop("controls"))
-            self.assertEqual(ci.main(["x", str(a), str(b)]), 1)
+            self.assertEqual(compare_main(["x", str(a), str(b)]), 1)
 
     def test_a_control_record_is_judged_again_from_its_raw_file(self):
         def passing(a, b):
@@ -533,7 +555,7 @@ class Admission(unittest.TestCase):
             c = write_espruino_run(Path(d))
             for path in (c / "raw").iterdir():
                 self.rewrite(path, " core=1", " core=0")
-            rows, problems = ci.compare(a, c)
+            rows, problems = compare_runs(a, c)
         self.assertEqual(problems, [])
         self.assertIn("0", {r["core"] for r in rows})
 
@@ -546,6 +568,129 @@ class Admission(unittest.TestCase):
         self.assertIn("native mix: no dispatch placement recorded", problems)
 
 
+class Records(unittest.TestCase):
+    """What a run's own record must say, and nothing absent is assumed."""
+
+    def problems(self, run: int, edit, **options):
+        with tempfile.TemporaryDirectory() as d:
+            runs = write_runs(Path(d))
+            edit_meta(runs[run], edit)
+            return compare_runs(*runs, **options)[1]
+
+    def test_a_record_with_a_field_missing_is_refused(self):
+        for run, name in ((0, "bvm20"), (1, "bvm21")):
+            for field, why in (
+                ("status", ": run status is not recorded"),
+                ("dirty_files_at_start", ": meta.json records no dirty_files_at_start"),
+                ("commit", ": meta.json names no commit"),
+                ("trials", ": meta.json's trials is not a positive whole number: None"),
+            ):
+                with self.subTest(run=name, field=field):
+                    # "finished" is there: it says nothing about success.
+                    got = self.problems(run, lambda m, f=field: m.pop(f))
+                    self.assertIn(name + why, got)
+        got = self.problems(1, lambda m: m.pop("interpreter"))
+        self.assertIn("bvm21: meta.json names no interpreter", got)
+        got = self.problems(1, lambda m: m.update(interpreter=["micropython"]))
+        self.assertIn("bvm21: meta.json names no interpreter", got)
+
+    def test_trials_that_are_not_a_number_are_a_problem_not_a_crash(self):
+        for run, name in ((0, "bvm20"), (1, "bvm21")):
+            for value in ("3", 3.0, True, -3):
+                with self.subTest(run=name, value=value):
+                    got = self.problems(run, lambda m, v=value: m.update(trials=v))
+                    self.assertIn(
+                        f"{name}: meta.json's trials is not a positive whole "
+                        f"number: {value!r}",
+                        got,
+                    )
+
+    def test_a_published_comparison_needs_30_trials(self):
+        self.assertEqual(ci.TRIALS_REQUIRED, 30)
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))  # 3 trials
+            rows, problems = ci.compare(a, b)
+            self.assertEqual(rows, [])
+            for name in ("bvm20", "bvm21"):
+                self.assertIn(
+                    f"{name}: 3 trials per cell, a published comparison needs 30",
+                    problems,
+                )
+            self.assertEqual(ci.main(["x", str(a), str(b)]), 1)
+            out = Path(d) / "t.md"
+            args = ["x", str(a), str(b), "--out", str(out), "--not-for-publication"]
+            self.assertEqual(ci.main(args), 0)
+            lines = [x for x in out.read_text().split("\n") if x.startswith("| ")]
+            body = [
+                x for x in lines if not x.startswith(("| Workload", "| Build", "| -"))
+            ]
+            self.assertGreater(len(body), 21)
+            for line in body:
+                self.assertIn("NOT FOR PUBLICATION", line.split("|")[1])
+            written = json.loads(out.with_suffix(".json").read_text())
+            for row in written["rows"] + written["builds"]:
+                self.assertIs(row["not_for_publication"], True)
+
+    def test_30_trials_publish(self):
+        with tempfile.TemporaryDirectory() as d:
+            rows, problems = ci.compare(*write_runs(Path(d), trials=30))
+        self.assertEqual(problems, [])
+        self.assertEqual(len(rows), 21)
+        self.assertNotIn("NOT FOR PUBLICATION", ci.table(rows))
+
+    def test_two_boot_chunks_in_one_cell_are_refused(self):
+        for run, mode in ((0, "live"), (1, "mpy_native")):
+            with self.subTest(mode), tempfile.TemporaryDirectory() as d:
+                runs = write_runs(Path(d))
+                path = runs[run] / "raw" / f"{mode}-mix.txt"
+                text = path.read_text()
+                start = text.index("#BVMBOOT")
+                end = text.index("\n", text.index("#SUM ", start)) + 1
+                path.write_text(text[:end] + text[start:end] + text[end:])
+                rows, problems = compare_runs(*runs)
+                self.assertIn(f"{mode} mix: 2 boot chunks, not one", problems)
+                self.assertEqual([r for r in rows if r["mode"] == mode], [])
+
+    def test_a_dispatch_region_outside_the_list_is_refused(self):
+        for region in ("psram", "none"):
+            with self.subTest(region):
+                got = self.problems(
+                    1, lambda m, r=region: m["build"].update(dispatch_region=r)
+                )
+                self.assertIn(f"mpy_native mix: dispatch_region={region}", got)
+
+    def test_only_a_published_copys_hashes_are_printed(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            record: dict = {}
+            compare_runs(a, b, record=record)
+            raw = a / "raw" / "live-mix.txt"
+            self.assertEqual(record["raw_sha256"][raw.name], ci.common.sha256(raw))
+            # 12 cells and 10 footprints.
+            self.assertEqual(len(record["raw_sha256"]), 22)
+            # The same run with the host's log beside it is not the copy.
+            (a / "bench.log").write_text("MAC: 02:00:aa:00:00:01\n")
+            _, problems = compare_runs(a, b, record=record)
+            self.assertTrue(any("not a publish_copy.py copy" in p for p in problems))
+            out = Path(d) / "t.md"
+            args = ["x", str(a), str(b), "--out", str(out), "--not-for-publication"]
+            self.assertEqual(compare_main(args), 0)
+            text = out.read_text() + out.with_suffix(".json").read_text()
+            for path in (a / "meta.json", raw):
+                self.assertNotIn(ci.common.sha256(path), text)
+
+    def test_publish_copys_output_is_a_published_copy(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            (a / "bench.log").write_text("built\n")
+            copy = Path(d) / "published"
+            publish_copy.make_copy(a, copy, "/Users/someone", "somehost")
+            record: dict = {}
+            _, problems = compare_runs(copy, b, record=record)
+        self.assertEqual(problems, [])
+        self.assertIn("raw_sha256", record)
+
+
 class CompareHosted(unittest.TestCase):
     """A hosted engine: its boot line's width, load_cycles and call region."""
 
@@ -553,14 +698,14 @@ class CompareHosted(unittest.TestCase):
         c = root / engine
         (c / "raw").mkdir(parents=True)
         meta = {"status": "complete", "dirty_files_at_start": 0, "finished": "t"}
-        meta.update(trials=3, commit=COMMIT, interpreter=engine)
+        meta.update(trials=T, commit=COMMIT, interpreter=engine)
         meta["build"] = build_record(engine)
         add_controls(c, meta)
         (c / "meta.json").write_text(json.dumps(meta))
         for wl in ci.WORKLOADS:
             for mode in ci.common.modes(engine):
                 text = collect(
-                    "esp32", mode, wl, 240_000_000, 3, 500, f" int_bits={int_bits}"
+                    "esp32", mode, wl, 240_000_000, T, 500, f" int_bits={int_bits}"
                 )
                 if facts:
                     text += sealed(
@@ -572,16 +717,16 @@ class CompareHosted(unittest.TestCase):
     def compare(self, **kwargs):
         with tempfile.TemporaryDirectory() as d:
             a, _ = write_runs(Path(d))
-            return ci.compare(a, self.write(Path(d), **kwargs))
+            return compare_runs(a, self.write(Path(d), **kwargs))
 
     def test_a_hosted_row_leaves_trial_1_out_of_its_call_region(self):
         rows, problems = self.compare(engine="lua", int_bits="64")
         self.assertEqual(problems, [])
         hosted = [r for r in rows if r["mode"].startswith("lua_")]
-        self.assertEqual({r["call_us"]["n"] for r in hosted}, {2})
+        self.assertEqual({r["call_us"]["n"] for r in hosted}, {T - 1})
         self.assertEqual({r["load_cycles"] for r in hosted}, {777})
         native = next(r for r in rows if r["mode"] == "native")
-        self.assertEqual(native["call_us"]["n"], 3)
+        self.assertEqual(native["call_us"]["n"], T)
         self.assertIn("leaves trial 1 out", ci.table(rows))
 
     def test_another_width_than_the_modes_is_refused(self):

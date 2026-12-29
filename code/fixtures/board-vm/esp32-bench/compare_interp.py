@@ -146,27 +146,82 @@ def cell_digest(path: Path, mode: str, workload: str, count: int) -> str:
         raise ValueError("a number is not an unsigned 32-bit one") from None
 
 
+# A published comparison has at least this many trials in every cell (BVM20:
+# "Each timing cell is 30 trials"). Fewer is for looking at, and says so.
+TRIALS_REQUIRED = 30
+NOT_PUBLISHABLE = "NOT FOR PUBLICATION"
+
+
+def trial_count(meta: dict) -> int:
+    """meta.json's trials, or 0 if it is not a positive whole number."""
+    count = meta.get("trials")
+    return count if type(count) is int and count > 0 else 0
+
+
+def trials_problems(run: Path, meta: dict, needed: int) -> list[str]:
+    count = trial_count(meta)
+    if not count:
+        return [
+            (
+                f"{run.name}: meta.json's trials is not a positive whole number: "
+                f"{meta.get('trials')!r}"
+            )
+        ]
+    if count < needed:
+        return [
+            (
+                f"{run.name}: {count} trials per cell, a published comparison "
+                f"needs {needed}"
+            )
+        ]
+    return []
+
+
+def is_published_copy(run: Path) -> bool:
+    """Whether publish_copy.py made this directory: it writes REDACTIONS.md
+    and leaves the host's log and the images behind."""
+    return (run / "REDACTIONS.md").is_file() and not any(
+        (run / private).exists() for private in ("bench.log", "build")
+    )
+
+
 def read_meta(run: Path) -> dict:
     path = run / "meta.json"
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def compared_run(bvm20: Path) -> tuple[dict, list[str]]:
+def compared_run(
+    bvm20: Path, not_for_publication: bool = False
+) -> tuple[dict, list[str]]:
     """Which Board VM run a comparison used: its directory's name (not its
-    path, which would name a person's machine), its meta.json's SHA-256 and
-    the commit that file names."""
+    path, which would name a person's machine), the commit its meta.json
+    names, and the SHA-256 of that file and of every raw file.
+
+    The hashes are only ever those of a published copy (publish_copy.py).
+    A hash of an unredacted file, printed beside its redacted copy, would let
+    a reader test guesses at what was removed (a MAC address has little
+    entropy), so none is taken of any other directory."""
     path = bvm20 / "meta.json"
     if not path.exists():
         return {"run": bvm20.name}, []  # run_problems reports it
     meta = read_meta(bvm20)
-    record = {
-        "run": bvm20.name,
-        "meta_sha256": common.sha256(path),
-        "commit": meta.get("commit"),
-    }
+    record = {"run": bvm20.name, "commit": meta.get("commit")}
+    problems = []
     if not record["commit"]:
-        return record, [f"{bvm20.name}: meta.json names no commit"]
-    return record, []
+        problems.append(f"{bvm20.name}: meta.json names no commit")
+    if is_published_copy(bvm20):
+        record["meta_sha256"] = common.sha256(path)
+        record["raw_sha256"] = {
+            p.name: common.sha256(p)
+            for p in sorted((bvm20 / "raw").iterdir())
+            if p.is_file()
+        }
+    elif not not_for_publication:
+        problems.append(
+            f"{bvm20.name}: not a publish_copy.py copy; compare the published "
+            "copy, whose hashes can be printed"
+        )
+    return record, problems
 
 
 def control_problems(run: Path, interpreter: str, meta: dict, board: str) -> list[str]:
@@ -191,7 +246,7 @@ def control_problems(run: Path, interpreter: str, meta: dict, board: str) -> lis
         _, _, trials, boots = analyze.parse_collect(path)
         problems += [
             f"{run.name}: {why}"
-            for why in common.controls.judge(name, trials, meta.get("trials", 0))
+            for why in common.controls.judge(name, trials, trial_count(meta))
         ]
         if not boots or any(b.get("board") != board for b in boots):
             problems.append(f"{what}: not shown to have run on a {board}")
@@ -203,29 +258,30 @@ WORKLOADS = ["mix", "toggle", "pulse"]
 
 
 def run_problems(run: Path) -> list[str]:
-    """Why a run's own record does not let it be compared."""
+    """Why a run's own record does not let it be compared. Nothing absent is
+    assumed to be well."""
     path = run / "meta.json"
     if not path.exists():
         return [f"{run.name}: no meta.json, so not known to be complete or clean"]
     meta = json.loads(path.read_text())
     problems = []
-    if (
-        meta.get("status", "complete" if "finished" in meta else "unfinished")
-        != "complete"
-    ):
-        problems.append(f"{run.name}: run status is {meta.get('status', 'unfinished')}")
-    if meta.get("dirty_files_at_start", 0):
+    if meta.get("status") != "complete":
+        problems.append(
+            f"{run.name}: run status is {meta.get('status', 'not recorded')}"
+        )
+    dirty = meta.get("dirty_files_at_start")
+    if type(dirty) is not int:
+        problems.append(f"{run.name}: meta.json records no dirty_files_at_start")
+    elif dirty:
         files = ", ".join(meta.get("dirty_at_start", [])) or "not recorded"
         problems.append(f"{run.name}: made from a tree with uncommitted files: {files}")
     return problems
 
 
-def interpreter_of(run: Path) -> str:
-    """The interpreter a BVM21 run's record names. Records written before
-    there was a second one name none: they are MicroPython's."""
-    path = run / "meta.json"
-    meta = json.loads(path.read_text()) if path.exists() else {}
-    return meta.get("interpreter", "micropython")
+def interpreter_of(run: Path) -> str | None:
+    """The interpreter a BVM21 run's record names, if it names one."""
+    named = read_meta(run).get("interpreter")
+    return named if isinstance(named, str) and named else None
 
 
 def footprints(run: Path) -> dict:
@@ -244,7 +300,7 @@ def builds(bvm20: Path, *bvm21: Path) -> list[dict]:
     for run in bvm21:
         path = run / "meta.json"
         meta = json.loads(path.read_text()) if path.exists() else {}
-        out.append({"build": interpreter_of(run), **meta.get("build", {})})
+        out.append({"build": interpreter_of(run) or "unknown", **meta.get("build", {})})
     return out
 
 
@@ -255,14 +311,20 @@ def compare(
     allow_unknown: bool = False,
     images: list | None = None,
     record: dict | None = None,
+    not_for_publication: bool = False,
+    trials_required: int = TRIALS_REQUIRED,
 ):
     """(rows, problems): one row per (workload, mode) found, except the modes
     whose digests do not all match. `images`, if given, receives (what,
     record) for every boot line and build record; `record`, the Board VM run
-    compared with."""
+    compared with. `not_for_publication` admits fewer than TRIALS_REQUIRED
+    trials and an unpublished Board VM run, and marks every row.
+    `trials_required` is for tests, whose made-up runs are short."""
+    needed = 1 if not_for_publication else trials_required
     rows, boards, clocks, found, cells = [], set(), set(), [], []
     problems = run_problems(bvm20)
-    compared, why = compared_run(bvm20)
+    problems += trials_problems(bvm20, read_meta(bvm20), needed)
+    compared, why = compared_run(bvm20, not_for_publication)
     problems += why
     if record is not None:
         record.update(compared)
@@ -271,7 +333,14 @@ def compare(
     for run in bvm21:
         problems += run_problems(run)
         interpreter = interpreter_of(run)
-        if interpreter not in common.INTERPRETERS:
+        meta = read_meta(run)
+        if meta:
+            problems += trials_problems(run, meta, needed)
+            if not meta.get("commit"):
+                problems.append(f"{run.name}: meta.json names no commit")
+        if interpreter is None:
+            problems.append(f"{run.name}: meta.json names no interpreter")
+        elif interpreter not in common.INTERPRETERS:
             problems.append(f"{run.name}: unknown interpreter {interpreter}")
         elif interpreter in seen:
             problems.append(f"{run.name}: a second run of {interpreter}")
@@ -279,10 +348,12 @@ def compare(
             seen.add(interpreter)
             runs.append((run, interpreter, common.modes(interpreter)))
     # Board VM's own live digest of each workload, what every other is held to.
-    live, live_count = {}, read_meta(bvm20).get("trials")
+    live, live_count = {}, trial_count(read_meta(bvm20))
     withheld = set()
     for wl in WORKLOADS:
         try:
+            if live_count < needed:
+                raise ValueError(f"Board VM's run has too few trials: {live_count}")
             live[wl] = cell_digest(
                 bvm20 / "raw" / f"live-{wl}.txt", "live", wl, live_count
             )
@@ -317,8 +388,10 @@ def compare(
                     problems.append(f"{mode} {wl}: {why}")
                     withheld.add(mode)
                     continue
-                count = meta.get("trials")
+                count = trial_count(meta)
                 try:
+                    if count < needed:
+                        raise ValueError(f"too few trials: {count}")
                     mine = cell_digest(path, mode, wl, count)
                     want = oracle_digest(wl, count)
                     if not (mine == want and mine == live.get(wl)):
@@ -329,6 +402,14 @@ def compare(
                     problems.append(f"{mode} {wl}: {e}")
                     withheld.add(mode)
                 boot = cell["boot"]
+                # One collection is one boot. A second chunk means the board
+                # restarted, or files were joined: which one the trials ran
+                # under is then not known.
+                if len(cell["boots"]) != 1:
+                    problems.append(
+                        f"{mode} {wl}: {len(cell['boots'])} boot chunks, not one"
+                    )
+                    withheld.add(mode)
                 if interpreter in common.ESPRUINO_OPT:
                     prefix = common.INTERPRETERS[interpreter][0]
                     variant = mode.removeprefix(f"{prefix}_")
@@ -354,6 +435,10 @@ def compare(
                 ).get("dispatch_region")
                 if not placed:
                     problems.append(f"{mode} {wl}: no dispatch placement recorded")
+                elif placed not in common.DISPATCH_REGIONS or (
+                    placed == "none" and mode not in common.NO_DISPATCH_MODES
+                ):
+                    problems.append(f"{mode} {wl}: dispatch_region={placed}")
                 boards.add(boot.get("board"))
                 clocks.add(boot.get("cpu_hz"))
                 found += [(f"{mode} {wl}", b) for b in cell["boots"]]
@@ -411,6 +496,9 @@ def compare(
         board = next(iter(boards)) if len(boards) == 1 else None
         problems += control_problems(run, interpreter, read_meta(run), board)
     rows = [r for r in rows if r["mode"] not in withheld]
+    if not_for_publication:
+        for r in rows:
+            r["not_for_publication"] = True
     for mode in sorted(withheld):
         problems.append(f"{mode}: rows withheld")
     if images is not None:
@@ -445,6 +533,12 @@ def compare(
     return rows, problems
 
 
+def labelled(row: dict, first_cell: str) -> str:
+    """A table row's first cell, saying if the row may not be published."""
+    mark = f" ({NOT_PUBLISHABLE})" if row.get("not_for_publication") else ""
+    return first_cell + mark
+
+
 def table(rows) -> str:
     out = [
         (
@@ -473,7 +567,8 @@ def table(rows) -> str:
         load = r.get("load_cycles")
         loaded = f"{load:,}" if load is not None else "–"
         out.append(
-            f"| {r['workload']} | {r['mode']} | {r['match']}/{r['requested']} "
+            f"| {labelled(r, r['workload'])} | {r['mode']} "
+            f"| {r['match']}/{r['requested']} "
             f"| {cycles(r['cycles_per_iteration_net'])} "
             f"| {cycles(r['cycles_per_iteration'])} | {region} | {gaps} "
             f"| {times(r.get('x_native_net'))} | {times(r.get('x_native'))} "
@@ -499,13 +594,17 @@ def build_table(rows: list[dict]) -> str:
             r.get(k, "–")
             for k in ("opt_flags", "idf_version", "flash_hz", "flash_mode")
         ]
-        out.append(f"| {r['build']} | " + " | ".join(values) + " |")
+        first = labelled(r, r["build"])
+        out.append(f"| {first} | " + " | ".join(values) + " |")
     return "\n".join(out) + "\n"
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], trials_required: int = TRIALS_REQUIRED) -> int:
+    draft = "--not-for-publication" in argv[1:]
     try:
-        args, vary, allow_unknown = analyze.take_flags(argv[1:])
+        args, vary, allow_unknown = analyze.take_flags(
+            [a for a in argv[1:] if a != "--not-for-publication"]
+        )
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
@@ -521,10 +620,19 @@ def main(argv: list[str]) -> int:
     compared: dict = {}
     runs = [Path(a) for a in args]
     rows, problems = compare(
-        *runs, vary=vary, allow_unknown=allow_unknown, images=images, record=compared
+        *runs,
+        vary=vary,
+        allow_unknown=allow_unknown,
+        images=images,
+        record=compared,
+        not_for_publication=draft,
+        trials_required=trials_required,
     )
     note = analyze.variable_note(images, vary, allow_unknown)
     made = builds(*runs)
+    if draft:
+        for r in made:
+            r["not_for_publication"] = True
     text = "\n".join(
         analyze.annotate((table(rows) + "\n" + build_table(made)).split("\n"), note)
     )
@@ -533,6 +641,10 @@ def main(argv: list[str]) -> int:
         f"{compared.get('meta_sha256', 'none')}, commit "
         f"{compared.get('commit') or 'none'}.\n"
     )
+    if compared.get("raw_sha256"):
+        text += "\nIts raw files, SHA-256:\n\n" + "".join(
+            f"* `{name}` {digest}\n" for name, digest in compared["raw_sha256"].items()
+        )
     if problems:
         text += "\nNot comparable:\n\n" + "".join(f"* {p}\n" for p in problems)
     print(text, end="")
