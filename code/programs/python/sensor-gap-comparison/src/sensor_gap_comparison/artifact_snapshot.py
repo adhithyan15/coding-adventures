@@ -27,8 +27,6 @@ _SIMPLE_FAMILIES = ("carry-forward", "neighbor-change")
 
 def _require_nonnegative(value: object, name: str) -> None:
     """Reject booleans, non-finite numbers, and negative validation metrics."""
-    if type(value) not in (int, float):
-        raise ValueError(f"{name} must be a finite nonnegative number")
     if type(value) is int:
         try:
             converted = float(value)
