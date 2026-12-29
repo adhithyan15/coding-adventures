@@ -109,23 +109,28 @@ every number reported, as Board VM's upload is.
 
 ## Running it
 
+wasm3 is at v0.9.0 and WAMR at WAMR-2.4.6. The build also needs what
+`build.sh` does: `BVM_ESP32_TOOLS`, `BVM_UNO_R4_ARDUINO` and
+`BVM_ARDUINO_CLI`. For another board, say `pico` or `uno_r4` in place of
+`esp32`. Images are built in a new private directory, never a predictable
+`/tmp` path.
+
 ```sh
 export BVM_WASI_SDK=/path/to/wasi-sdk-35.0-arm64-macos
-export BVM_WASM3_DIR=/path/to/wasm3            # at v0.9.0
-export BVM_WAMR_DIR=/path/to/wasm-micro-runtime # at WAMR-2.4.6
+export BVM_WASM3_DIR=/path/to/wasm3
+export BVM_WAMR_DIR=/path/to/wasm-micro-runtime
 export BVM_BENCH_HOST=/path/to/bvm-bench
-# and build.sh's: BVM_ESP32_TOOLS, BVM_UNO_R4_ARDUINO, BVM_ARDUINO_CLI
-work=$(mktemp -d)   # private: never build or flash from a predictable /tmp path
-bvm-bench emit "$work/emit"
-./build_wasm.sh wasm3 esp32 "$work/emit" "$work/wasm3-esp32"   # or pico, uno_r4
-./build_wasm.sh wamr_fast esp32 "$work/emit" "$work/wamr_fast-esp32"
+work=$(mktemp -d) && [ -d "$work" ] &&
+    bvm-bench emit "$work/emit" &&
+    ./build_wasm.sh wasm3 esp32 "$work/emit" "$work/wasm3-esp32" &&
+    ./build_wasm.sh wamr_fast esp32 "$work/emit" "$work/wamr_fast-esp32"
 ```
 
 Then, on the board (one image per workload, so each cell flashes one; `$work`
 as above):
 
 ```sh
-python3 sweep.py wasm3 esp32 <port> 240000000 30 "$work/wasm3-esp32" <new-run-dir>
+python3 sweep.py wasm3 esp32 <port> 240000000 30 "${work:?}/wasm3-esp32" <new-run-dir>
 python3 ../../compare_interp.py <bvm20-run-dir> <new-run-dir> [<other-bvm21-runs>...]
 ```
 
@@ -153,8 +158,10 @@ must read the same settings back.
 
 ## Testing without a board
 
+`test_wasm.py` needs `BVM_WASI_SDK`, `BVM_WASM3_DIR` and `BVM_WAMR_DIR`.
+
 ```sh
-python3 -I test_wasm.py "$work/emit"   # needs BVM_WASI_SDK, BVM_WASM3_DIR, BVM_WAMR_DIR
+python3 -I test_wasm.py "${work:?}/emit"
 python3 -I test_sweep.py
 ```
 

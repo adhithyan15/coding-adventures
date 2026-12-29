@@ -45,13 +45,16 @@ Both are built at Board VM's flash clock (80 MHz QIO), not Espruino's stock
 
 ## Running it
 
+The source is Espruino RELEASE_2V29 (commit 6106910b) and the SDK is
+ESP-IDF v4.4.8. The image is built in a new private directory, never a
+predictable `/tmp` path.
+
 ```sh
-# Source: Espruino RELEASE_2V29 (commit 6106910b). SDK: ESP-IDF v4.4.8.
 export BVM_ESPRUINO_DIR=/path/to/espruino
 export IDF_PATH=/path/to/esp-idf-v4.4.8 IDF_TOOLS_PATH=/path/to/espressif-tools
-work=$(mktemp -d)   # private: never build or flash from a predictable /tmp path
-bvm-bench emit "$work/emit"
-./build_espruino.sh esp32 "$work/emit" "$work/esp32"
+work=$(mktemp -d) && [ -d "$work" ] &&
+    bvm-bench emit "$work/emit" &&
+    ./build_espruino.sh esp32 "$work/emit" "$work/esp32"
 ```
 
 `python` on `PATH` must be the interpreter ESP-IDF's tools were installed
@@ -59,16 +62,18 @@ with. Then, on the board (`$work` as above):
 
 ```sh
 export BVM_BENCH_HOST=/path/to/bvm-bench
-BVM_ESP32_TOOLS=/path/to/esptool-dir ./flash_espruino.sh "$work/esp32" <port>
-python3 sweep.py <port> 240000000 30 "$work/esp32" <new-run-dir>
+BVM_ESP32_TOOLS=/path/to/esptool-dir ./flash_espruino.sh "${work:?}/esp32" <port>
+python3 sweep.py <port> 240000000 30 "${work:?}/esp32" <new-run-dir>
 python3 ../../compare_interp.py <bvm20-run-dir> <new-run-dir> [<micropython-run-dir>]
 ```
 
 ## Testing without a board
 
+`test_workloads.py` needs node.
+
 ```sh
-python3 test_workloads.py                       # needs node
-work=$(mktemp -d) && bvm-bench emit "$work/emit" &&
+python3 test_workloads.py
+work=$(mktemp -d) && [ -d "$work" ] && bvm-bench emit "$work/emit" &&
     ./build_espruino.sh linux "$work/emit" "$work/linux" &&
     python3 test_espruino_linux.py "$work/linux/espruino"
 ```
@@ -99,7 +104,7 @@ path would let another local user plant one.
 
 ```sh
 here=$PWD
-work=$(mktemp -d) && echo "$work" &&
+work=$(mktemp -d) && [ -d "$work" ] && echo "$work" &&
     "$BVM_BENCH_HOST" emit "$work/emit" &&
     ./build_espruino.sh linux "$work/emit" "$work/linux" &&
     for san in address thread; do
@@ -116,9 +121,9 @@ work=$(mktemp -d) && echo "$work" &&
                         ESPRUINO_WRAPPERSOURCES=libs/bvmbench/jswrap_bvmbench.c) ||
             break
     done
-ASAN_OPTIONS="log_path=$work/address/report" \
+ASAN_OPTIONS="log_path=${work:?}/address/report" \
     python3 test_espruino_linux.py "$work/address/src/bin/espruino"
-TSAN_OPTIONS="log_path=$work/thread/report" \
+TSAN_OPTIONS="log_path=${work:?}/thread/report" \
     python3 test_espruino_linux.py "$work/thread/src/bin/espruino"
 ```
 
