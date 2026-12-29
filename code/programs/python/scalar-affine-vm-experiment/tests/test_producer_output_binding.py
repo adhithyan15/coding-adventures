@@ -2472,7 +2472,7 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
             if scenario == "limit_edge":
                 longest_context = {**base, "run_id": "checkpoint-137"}
                 longest_raw = json.dumps(longest_context, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
-                base["packages"][0]["name"] += "x" * (4096 - len(longest_raw.encode("utf-8")))
+                base["source_files"][0]["path"] += "x" * (4096 - len(longest_raw.encode("utf-8")))
 
             class InertOwnedCase:
                 def __init__(self):

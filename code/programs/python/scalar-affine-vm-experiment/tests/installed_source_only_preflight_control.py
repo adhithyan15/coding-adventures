@@ -531,14 +531,14 @@ def make_controls(
 
         def test_default_plan_eight_packages_hands_off(self):
             packages = [
-                {"name": None, "version": ""},
-                {"name": 1, "version": "x" * 32},
-                {"name": "synthetic", "version": "v2"},
-                {"name": [], "version": ""},
-                {"name": {}, "version": "x" * 32},
-                {"name": False, "version": "0"},
-                {"name": "", "version": ""},
-                {"name": "arbitrary", "version": "value"},
+                {"name": "zeta", "version": ""},
+                {"name": "alpha", "version": "x" * 32},
+                {"name": "mu", "version": "v2"},
+                {"name": "beta", "version": ""},
+                {"name": "omega", "version": "x" * 32},
+                {"name": "gamma", "version": "0"},
+                {"name": "eta", "version": ""},
+                {"name": "delta", "version": "value"},
             ]
             observed = self._default_plan_invoke(packages_value=packages)
             self.assertTrue(observed["handed_off"])
@@ -604,6 +604,55 @@ def make_controls(
                 {"name": "first", "version": "1.0"},
                 {"name": "second", "version": "x" * 33},
             ])
+
+        def _assert_package_name_refusal(self, packages_value):
+            observed = self._default_plan_invoke(packages_value=packages_value)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "invalid package name")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_nontext_package_name_refuses_and_cleans(self):
+            self._assert_package_name_refusal([{"name": 7, "version": "1.0"}])
+
+        def test_default_plan_empty_package_name_refuses_and_cleans(self):
+            self._assert_package_name_refusal([{"name": "", "version": "1.0"}])
+
+        def test_default_plan_nonascii_package_name_refuses_and_cleans(self):
+            self._assert_package_name_refusal([{"name": "synthétic", "version": "1.0"}])
+
+        def test_default_plan_49byte_package_name_refuses_and_cleans(self):
+            self._assert_package_name_refusal([{"name": "x" * 49, "version": "1.0"}])
+
+        def test_default_plan_later_bad_package_name_refuses_and_cleans(self):
+            self._assert_package_name_refusal([
+                {"name": "first", "version": "1.0"},
+                {"name": "x" * 49, "version": "1.0"},
+            ])
+
+        def test_default_plan_48byte_package_name_hands_off(self):
+            package = {"name": "x" * 48, "version": "1.0"}
+            observed = self._default_plan_invoke(packages_value=[package])
+            self.assertTrue(observed["handed_off"])
+            self.assertEqual(observed["context_packages"], [package])
+            self.assertEqual(observed["cleanup_calls"], [])
+            self.assertTrue(observed["child_exists"])
+
+        def test_default_plan_version_error_precedes_name_error(self):
+            observed = self._default_plan_invoke(packages_value=[
+                {"name": "", "version": "1.0"},
+                {"name": "second", "version": 7},
+            ])
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "invalid package version")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
 
         def test_default_plan_package_shape_error_precedes_version_pass(self):
             observed = self._default_plan_invoke(packages_value=[
