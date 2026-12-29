@@ -9,6 +9,7 @@ def make_controls(
     compact_bytes,
     fake_root,
     sha,
+    installed_context_parser=None,
 ):
     class InstalledSourceOnlyPreProbeControls(unittest.TestCase):
         """Synthetic controls selected only by the explicit AST runner."""
@@ -402,5 +403,24 @@ def make_controls(
             self.assertIsInstance(observed["error"], SourceBindingError)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
+
+        def test_pure_installed_context_parser_entrypoint(self):
+            self.assertIsNotNone(installed_context_parser, "pure parser entrypoint is absent")
+            if installed_context_parser is None:
+                return
+            document = {"run_id": "full-run", "source_revision": "a" * 40, "source_files": []}
+            raw = compact_bytes(document).decode("utf-8")
+            self.assertEqual(installed_context_parser(raw, "full-run", "control"), document)
+            with self.assertRaisesRegex(ValueError, "context provider must return text"):
+                installed_context_parser(None, "full-run", "control")
+            with self.assertRaisesRegex(ValueError, "exceeds 4096-byte context limit"):
+                installed_context_parser("x" * 4097, "full-run", "control")
+            with self.assertRaisesRegex(ValueError, "exceeds 4096-byte context limit"):
+                installed_context_parser("é" * 2049, "full-run", "control")
+            with self.assertRaisesRegex(ValueError, "must use canonical compact JSON"):
+                installed_context_parser(raw + " ", "full-run", "control")
+            wrong_run = compact_bytes({**document, "run_id": "other-run"}).decode("utf-8")
+            with self.assertRaisesRegex(ValueError, "run_id mismatch"):
+                installed_context_parser(wrong_run, "full-run", "control")
 
     return InstalledSourceOnlyPreProbeControls
