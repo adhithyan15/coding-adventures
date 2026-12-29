@@ -88,7 +88,7 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 
 	// ── Phase 1: Import-level rules ───────────────────────────────────────
 	// Some imports imply a capability regardless of which functions are called.
-	for _, rule := range ImportRules {
+	for _, rule := range importRules {
 		if localName, present := imports[rule.ImportPath]; present {
 			// The import is present. Check if any actual usage of this import
 			// exists (avoid flagging unused imports that the compiler would reject
@@ -110,7 +110,7 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 	}
 
 	// ── Phase 2: Call-level rules ─────────────────────────────────────────
-	// Walk all call expressions and match against CallRules.
+	// Walk all call expressions and match against callRules.
 	ast.Inspect(f, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -138,7 +138,7 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 		funcName := sel.Sel.Name
 		pkgLocalName := pkgIdent.Name
 
-		for _, rule := range CallRules {
+		for _, rule := range callRules {
 			localName, present := imports[rule.ImportPath]
 			if !present {
 				continue
@@ -217,7 +217,7 @@ func detectGoStatements(
 }
 
 // detectSpecialCalls handles capability detection for patterns that don't fit
-// the simple pkg.Func(...) model used by CallRules:
+// the simple pkg.Func(...) model used by callRules:
 //
 //   - os.Stdout.Write(p)     → stdout:write:*
 //   - os.Stdin.Read(p)       → stdin:read:*

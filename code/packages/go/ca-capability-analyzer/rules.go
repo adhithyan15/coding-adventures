@@ -67,12 +67,13 @@ type callCapabilityRule struct {
 	Evidence string
 }
 
-// ImportRules is the table of import-level rules. Exported so tests can inspect
-// it and verify completeness.
+// importRules is the table of import-level rules. It is unexported so that no
+// code outside this file's package can repoint or drop a rule; tests inspect a
+// copy through ImportRules().
 //
 // Each entry fires as soon as the given import path appears in the file's
 // import list, regardless of which functions are called.
-var ImportRules = []importCapabilityRule{
+var importRules = []importCapabilityRule{
 	// ── Network ──────────────────────────────────────────────────────────────
 	// "net" is the low-level networking package. Any file that imports it is
 	// doing socket-level I/O.
@@ -93,14 +94,15 @@ var ImportRules = []importCapabilityRule{
 	{ImportPath: "crypto/rand", Capability: "rand:read:*", Evidence: `import "crypto/rand"`},
 }
 
-// CallRules is the table of call-level rules. Exported so tests can inspect it.
+// callRules is the table of call-level rules. Unexported for the same reason as
+// importRules; tests inspect a copy through CallRules().
 //
 // Each entry fires when a specific function from a specific import is called.
 // The analyzer checks both that the import is active AND that the function is
 // called; neither condition alone is sufficient for call-level rules.
 //
 // Rules are grouped by capability category for readability.
-var CallRules = []callCapabilityRule{
+var callRules = []callCapabilityRule{
 	// ── Filesystem reads (fs:read:*) ──────────────────────────────────────
 	// os.Open opens a file for reading. It returns an *os.File which can
 	// subsequently be read with Read/ReadAt/ReadDir. The open itself is
@@ -205,12 +207,25 @@ var unseededRandFunctions = map[string][]string{
 	},
 }
 
+// ImportRules returns a fresh copy of the import-level rules. Each rule is a
+// struct of strings, so copying the slice copies everything: writing to the
+// result cannot change what the analyzer detects.
+func ImportRules() []importCapabilityRule {
+	return append([]importCapabilityRule(nil), importRules...)
+}
+
+// CallRules returns a fresh copy of the call-level rules, including the
+// randomness rules that init appends.
+func CallRules() []callCapabilityRule {
+	return append([]callCapabilityRule(nil), callRules...)
+}
+
 // init appends one rand:read:* call rule per unseeded top-level function, so
 // the table above stays the single readable list.
 func init() {
 	for _, importPath := range []string{"math/rand", "math/rand/v2"} {
 		for _, name := range unseededRandFunctions[importPath] {
-			CallRules = append(CallRules, callCapabilityRule{
+			callRules = append(callRules, callCapabilityRule{
 				ImportPath:   importPath,
 				FunctionName: name,
 				Capability:   "rand:read:*",

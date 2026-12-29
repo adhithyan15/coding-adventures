@@ -953,21 +953,21 @@ func TestNewViolationCAP002(t *testing.T) {
 
 // TestImportRulesNotEmpty verifies that ImportRules has entries.
 func TestImportRulesNotEmpty(t *testing.T) {
-	if len(ImportRules) == 0 {
+	if len(ImportRules()) == 0 {
 		t.Error("ImportRules must not be empty")
 	}
 }
 
 // TestCallRulesNotEmpty verifies that CallRules has entries.
 func TestCallRulesNotEmpty(t *testing.T) {
-	if len(CallRules) == 0 {
+	if len(CallRules()) == 0 {
 		t.Error("CallRules must not be empty")
 	}
 }
 
 // TestCallRules_AllHaveEvidence verifies that every CallRule has non-empty Evidence.
 func TestCallRules_AllHaveEvidence(t *testing.T) {
-	for _, rule := range CallRules {
+	for _, rule := range CallRules() {
 		if rule.Evidence == "" {
 			t.Errorf("CallRule for %s.%s has empty Evidence", rule.ImportPath, rule.FunctionName)
 		}
