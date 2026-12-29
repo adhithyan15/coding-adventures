@@ -31,10 +31,13 @@ with a positive count. CR/LF, NUL and Unicode need separate emission evidence.
 The count repeats the WHOLE decoded literal: `'ab'{2}` denotes `abab`, not
 `abb`. No general PEG, capture or nullable-repeat compatibility is claimed.
 
-Diagnostic categories distinguish these refusals: a count of exactly `0` is
+Diagnostic categories were specified at implementation. Within a source the
+shared parser otherwise accepts, a count of exactly `0` is
 `UnsupportedSemantics`, a leading zero is `Syntax` (upstream refuses it too),
-and a count or digit length above its limit is `AnalysisLimit`. The first two
-were added at implementation: reporting them as an exhausted budget misled.
+and a count or digit length above its limit is `AnalysisLimit`. Such a count in
+a source the parser rejects is `Syntax`. Unterminated quotes and unbalanced or
+nested braces are `Syntax`; no budget category is used for a refusal that no
+caller limit could change.
 
 ## 1. Pinned source and reference obligations
 
@@ -92,6 +95,11 @@ recognizer, regex parsing/transpilation, unchecked CST assumption or generated
 output shortcut is allowed. Grammar projection/generation occurs only in the
 implementation phase after this plan and reference protocol are reviewed.
 
+The token grammar also has an `UNTERMINATED` token, added after review: an
+unclosed quote takes the rest of the source. Without it every later quote
+restarted a failing scan to the end, so lexing was quadratic and unpriced. It
+is the second of two catch-all tokens that no grammar rule references.
+
 Admission stages remain independent and ordered:
 
 1. Existing source-byte, piece (including trivia/EOF), descriptor and coordinate
@@ -112,7 +120,8 @@ Admission stages remain independent and ordered:
    prepays one further visit per count byte for later bounded source/CST count
    correlation. That correlation consumes its credit without another charge;
    it does not rescan or re-accumulate the numeric value. A very long digit token is refused before integer,
-   AST or diagnostic allocation; errors use bounded static text and exact
+   AST or diagnostic allocation (the shared parser sees only its kind, with the
+   text cleared, to classify the source around it); errors use bounded static text and exact
    admitted spans. Parser recursion/depth retains its independent hard limit.
 3. CST-to-AST conversion validates each expected rule, ordinal, kind and exact
    source range. Admit AST nodes, child-slot/storage bytes, decoded literal

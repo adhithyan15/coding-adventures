@@ -5,7 +5,56 @@ This records finite CPU Boolean/selected-span qualification of the explicit
 ([SAFEX36](../../../specs/SAFEX36-pomsky-positive-exact-count.md)). It is the
 first time this source was compiled or run.
 
-## Identities
+The first section describes the current source. The sections under "Earlier
+source" record the run at `0b775d2fb5`, which independent review failed on four
+findings; its results are not results of the current source.
+
+## Current source: after review
+
+- Source and test commit: `dc91c9e968222e52f0eb0135f02e46f9f54f0aa8`, tree
+  `5d7d5f25e57303760061c689e61defb4b12aa94b`. Later commits change Markdown
+  only. Merged main and toolchain are as recorded below.
+
+### Review findings and fixes
+
+1. Lexing was quadratic on repeated quote-backslash pairs: each quote restarted
+   a `COOKED_TEXT` scan to the end of the source. An `UNTERMINATED` token now
+   takes the rest of the source. A regression test admits such sources with a
+   two-piece budget (three with a leading letter), so a second scan position
+   would be refused; it fails against the previous projection. Raising limits
+   does not bypass the five-token or piece ceilings.
+2. Unterminated quotes were `NotImplemented`; they are `Syntax`.
+3. Nested braces were `AnalysisLimit`; unbalanced or nested braces are `Syntax`.
+4. Zero and over-limit counts were classified before the structure was known.
+   A refused count is now reported only when the shared parser accepts the
+   source around it, and its text is cleared before the parser sees it.
+
+The excluded-source test now asserts each category.
+
+A one-off release-build timing, not a benchmark or a test assertion: 64 KiB of
+quote-backslash pairs parsed in 1.4 ms and 1 MiB in 8.5 ms. Review measured
+321 ms and 22.4 s before the fix.
+
+A source whose `#` comment holds an unmatched quote is reported as `Syntax`,
+although upstream reads it as a comment. It was refused either way.
+
+The sibling profiles were not examined or changed for the same lexing cost.
+
+### Commands and results
+
+Run from `code/packages/rust` at `dc91c9e968`, all exit status 0.
+
+| Command | Result |
+| --- | --- |
+| `bash -e safex-pomsky/BUILD` | 91 tests/doctests passed, 0 failed, 0 ignored; capability check passed with 4 unanalyzed dependencies (VER08a G-1) |
+| `cargo fmt -p safex-pomsky -- --check` | clean |
+| `cargo clippy --locked -p safex-pomsky --all-targets -- -D warnings` | clean |
+| `cargo llvm-cov --locked -p safex-pomsky --summary-only` | `exact.rs` 644/689 lines (93.47%), crate 3004/3087 (97.31%) |
+
+`safex-vm` and `safex-rosie` were not rerun: nothing they depend on changed.
+The fixture's 36 eligible sources and 846 scope cells pass unchanged.
+
+## Earlier source: identities
 
 - Source and test commit: `0b775d2fb52b6d3493e70a161045290e900d7445`, tree
   `4180bc52c7518ff010efb62b5701019eb1359e00`. Later commits change Markdown only.
@@ -17,7 +66,7 @@ first time this source was compiled or run.
   `cargo 1.100.0 (3acc79c0c 2026-11-05)`, `cargo-llvm-cov 0.9.0`,
   aarch64-apple-darwin.
 
-## Changes needed after the first compile
+## Earlier source: changes needed after the first compile
 
 - Main had added `case` to `NodeKind::Literal`; lowering now states
   `CaseMode::Exact`, and the shape test asserts it.
@@ -30,7 +79,7 @@ first time this source was compiled or run.
 The 17 tests written before the first run all passed once the `case` field was
 supplied. No expectation in them was relaxed.
 
-## Commands and results
+## Earlier source: commands and results
 
 Run from `code/packages/rust`, all exit status 0.
 
@@ -51,7 +100,7 @@ because it reports every file outside the checkout as unreadable. Its
 `inventory --rev HEAD` mode, run at `71feea433b`, lists no finding under
 `safex-pomsky`. CI's full-tree run remains the gate.
 
-## Fixture
+## Earlier source: fixture
 
 All 48 sources of
 [`exact-count-observations.json`](fixtures/exact-count-observations.json) run:
@@ -61,7 +110,7 @@ agree across the official observation, the independent byte-repetition model,
 the official compiler accepts. The other 5 were refused upstream. The fixture
 is retained evidence; no external compiler or matcher ran during these tests.
 
-## Negative controls
+## Earlier source: negative controls
 
 - Exact and one-under boundaries for source bytes, pieces, descriptor bytes,
   coordinate work, pre-CST work, count digits, count, parser depth, CST visits,
@@ -82,7 +131,7 @@ Spacing inside the braces (`'a'{ 3 }`) is accepted, because SAFEX36 section 0
 allows the four trivia bytes around every token. Spacing that splits the digits
 is refused.
 
-## Coverage
+## Earlier source: coverage
 
 `cargo llvm-cov`, debug test profile: `exact.rs` 624/668 lines (93.41%),
 both exact projections 100%, crate total 2976/3058 lines (97.32%). This is not

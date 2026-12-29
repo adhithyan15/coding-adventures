@@ -246,8 +246,10 @@ loader, external fallback, target hint, SIMD or new executor selection. Broader
 operations reached through the immutable checked-pattern getter retain their
 core contract; no additional dialect parity is claimed.
 
-A count of zero is refused as `UnsupportedSemantics`, a leading zero as
-`Syntax`, and a count above the limit as `AnalysisLimit`.
+In an otherwise well-formed source, a count of zero is refused as
+`UnsupportedSemantics`, a leading zero as `Syntax`, and a count above the limit
+as `AnalysisLimit`. Unterminated quotes and unbalanced or nested braces are
+`Syntax`.
 
 Retained official observations cover 48 sources, 84 child invocations, 282 text
 observations and 846 scope cells. Of those sources, 36 are eligible here and 12
