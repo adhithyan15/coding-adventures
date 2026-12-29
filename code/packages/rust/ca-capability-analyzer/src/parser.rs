@@ -1519,14 +1519,16 @@ impl Sink<'_> {
     }
 
     /// Record a device finding (`pair` is `None` for UNRESOLVED) once per place.
-    fn device(&mut self, line: usize, col: usize, pair: Option<(&'static str, &'static str)>, evidence: String) {
+    /// The evidence is only copied when the finding is new, and is cut to one
+    /// short printable line.
+    fn device(&mut self, line: usize, col: usize, pair: Option<(&'static str, &'static str)>, evidence: &str) {
         if self.seen.insert((line, col, format!("d:{pair:?}"))) {
             self.result.device.push(DeviceFinding {
                 file: self.file.to_string(),
                 line,
                 col,
                 pair,
-                evidence,
+                evidence: device::printable_evidence(evidence),
             });
         }
     }
@@ -1539,7 +1541,7 @@ impl Sink<'_> {
         evidence: &str,
     ) {
         for &pair in pairs {
-            self.device(line, col, Some(pair), evidence.to_string());
+            self.device(line, col, Some(pair), evidence);
         }
     }
 
@@ -3540,7 +3542,7 @@ fn device_link_attribute(sink: &mut Sink, toks: &[Token], at: usize) {
                     sink.device_pairs(line, col, pairs, &format!("link(name = \"{name}\")"));
                 }
             }
-            _ => sink.device(line, col, None, "link name is not a string literal".into()),
+            _ => sink.device(line, col, None, "link name is not a string literal"),
         }
     }
 }
@@ -3560,13 +3562,22 @@ fn device_link_directive(sink: &mut Sink, line: usize, col: usize, text: &str) {
         return;
     }
     if directive.contains('{') {
-        sink.device(line, col, None, format!("computed link directive: {directive}"));
+        let start: String = directive.chars().take(device::MAX_EVIDENCE).collect();
+        sink.device(line, col, None, &format!("computed link directive: {start}"));
         return;
     }
-    for word in directive.split(['=', ',', ' ', ':']) {
-        if let Some(pairs) = device::linked_library(word) {
-            sink.device_pairs(line, col, pairs, directive);
+    // Collect the distinct pairs first: a hostile directive can name the same
+    // library a hundred thousand times.  The set of pairs is small and fixed.
+    let mut found: Vec<(&'static str, &'static str)> = Vec::new();
+    for pairs in directive.split(['=', ',', ' ', ':']).filter_map(device::linked_library) {
+        for pair in pairs {
+            if !found.contains(pair) {
+                found.push(*pair);
+            }
         }
+    }
+    for pair in found {
+        sink.device(line, col, Some(pair), directive);
     }
 }
 
@@ -3643,10 +3654,10 @@ fn device_helper(sink: &mut Sink, toks: &[Token], br: &Brackets, j: usize, line:
             let evidence = format!("Command::new(\"{program}\")");
             sink.device_pairs(line, col, pairs, &evidence);
             if opaque {
-                sink.device(line, col, None, format!("{evidence} runs a script or another program"));
+                sink.device(line, col, None, &format!("{evidence} runs a script or another program"));
             }
         }
-        _ => sink.device(line, col, None, "Command::new with a program name chosen at run time".into()),
+        _ => sink.device(line, col, None, "Command::new with a program name chosen at run time"),
     }
 }
 

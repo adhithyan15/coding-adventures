@@ -42,6 +42,33 @@ impl DeviceMode {
     }
 }
 
+/// Longest evidence string, in characters.
+pub const MAX_EVIDENCE: usize = 120;
+
+/// One printable line of at most [`MAX_EVIDENCE`] characters.
+///
+/// Evidence quotes the analysed source, which must not be able to forge a line
+/// of the report.  Only a bounded prefix is examined, so the cost does not grow
+/// with the length of a hostile string.
+pub fn printable_evidence(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    for c in chars.by_ref().take(MAX_EVIDENCE + 1) {
+        let hidden = c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        if hidden {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    if chars.next().is_some() || out.chars().count() > MAX_EVIDENCE {
+        out = out.chars().take(MAX_EVIDENCE - 3).collect();
+        out.push_str("...");
+    }
+    out
+}
+
 /// One device finding: either a pair, or something that could be any pair.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DeviceFinding {

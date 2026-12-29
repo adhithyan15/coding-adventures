@@ -79,6 +79,8 @@ categories"): audio, clipboard, GPU, serial, Bluetooth, HID and notification.
 
 A computed program name, a shell or `env` as the program, and a computed link
 name are **UNRESOLVED**: never a clean pass, and no declaration covers them.
+Evidence is escaped and cut to 120 characters, and a repeated library name is
+recorded once, so a hostile string costs linear time.
 
 Until Spec 13 slice S5 these findings are printed as `NOT PASSED (report-only)`
 and the exit status is unchanged. Use `--device-mode enforce` to make them fail.
@@ -86,8 +88,9 @@ The `--check-module` and `--verify-cert` modes do not print them.
 
 Limits: this is a lexical analyzer. Programs started through other APIs
 (`libc::execvp`), programs named in a wrapper such as `sudo`, a
-`Command::new` hidden behind a re-export it cannot follow, and dependencies
-that themselves reach devices are not seen.
+`Command::new` hidden behind a re-export it cannot follow, a dependency
+renamed in the workspace manifest, and dependencies that themselves reach
+devices are not seen.
 
 ## Reading the output: "pass" does not mean "no unsafe"
 

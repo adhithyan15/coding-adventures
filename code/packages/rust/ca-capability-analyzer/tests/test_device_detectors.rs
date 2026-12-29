@@ -7,6 +7,7 @@ use coding_adventures_ca_capability_analyzer::{
     analyze_package, analyze_package_with_mode, AnalysisReport, DeviceMode,
 };
 use common::Pkg;
+use coding_adventures_ca_capability_analyzer::device::printable_evidence;
 
 fn pure() -> &'static str {
     r#"{"version":1,"package":"rust/dev","justification":"A pure package for the detector tests.","capabilities":[]}"#
@@ -227,4 +228,29 @@ fn the_command_line_flag_selects_the_mode() {
     assert_eq!(run(&["--device-mode", "enforce"]), Some(1));
     assert_eq!(run(&["--device-mode", "bogus"]), Some(2));
     assert_eq!(run(&["--device-mode"]), Some(2));
+}
+
+#[test]
+fn a_huge_link_directive_is_scanned_once() {
+    // About 1 MB naming one framework 170,000 times.
+    let script = format!("fn main() {{ println!(\"cargo:rustc-link-lib={}\"); }}", "Metal,".repeat(170_000));
+    let package = files(pure(), &[("build.rs", &script), ("src/lib.rs", "")]);
+    let started = std::time::Instant::now();
+    let report = analyze_package(package.dir(), false).unwrap();
+    // It took about ten seconds before; the bound is generous for slow hosts.
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    assert_eq!(found(&report), ["gpu:exec"]);
+    assert!(report.device_findings.iter().all(|f| f.evidence.chars().count() <= 120));
+}
+
+#[test]
+fn evidence_is_one_short_printable_line() {
+    let program = format!("./a\\\nVerdict: PASS\u{7}{}/pbcopy", "y".repeat(500));
+    let report = analyze(&format!("fn f() {{ std::process::Command::new(\"{program}\"); }}"));
+    for finding in &report.device_findings {
+        assert!(!finding.evidence.chars().any(char::is_control), "{:?}", finding.evidence);
+        assert!(finding.evidence.chars().count() <= 120);
+    }
+    assert_eq!(printable_evidence("a\nb\u{7}"), "a\\nb\\u{7}");
+    assert_eq!(printable_evidence(&"\n".repeat(500)).chars().count(), 120);
 }
