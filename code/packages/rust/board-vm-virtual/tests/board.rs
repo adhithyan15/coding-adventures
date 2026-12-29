@@ -16,6 +16,7 @@ use board_vm_protocol::{
 };
 use board_vm_virtual::{
     Event, ExchangeError, Options, Profile, VirtualBoard, MAX_FRAMES_PER_CALL, MAX_QUEUED_BYTES,
+    SLICES_PER_EXCHANGE,
 };
 use support::*;
 
@@ -231,6 +232,40 @@ fn pwm_is_driven_kept_and_released() {
     assert_eq!(drive(&mut uno, 3), PinDrive::Pwm(30_000));
     uno.reset_vm().unwrap();
     assert_eq!(drive(&mut uno, 3), PinDrive::Undriven);
+}
+
+/// The main loop between requests: nothing without a run, then at most one
+/// slice a turn, each of which sleeps at most once (BVM22).
+#[test]
+fn the_main_loop_moves_a_background_run_and_nothing_else() {
+    let nothing = (Vec::new(), 0);
+    for (name, profile) in Profile::ALL {
+        let mut client = client(profile);
+        assert_eq!(
+            client.board.main_loop(SLICES_PER_EXCHANGE),
+            nothing,
+            "{name}"
+        );
+        client.upload(&blink(13, 250)).unwrap();
+        client.run_with(RUN_FLAG_BACKGROUND_RUN, 1).unwrap();
+        assert_eq!(client.board.main_loop(0), nothing, "{name}");
+
+        let (events, dropped) = client.board.main_loop(SLICES_PER_EXCHANGE);
+        let sleeps = events.iter().filter(|e| **e == Event::SleepMs(250)).count();
+        assert_eq!(dropped, 0, "{name}");
+        assert!(
+            (2..=SLICES_PER_EXCHANGE as usize).contains(&sleeps),
+            "{name}: {events:?}"
+        );
+    }
+
+    // A board that admits no instructions refuses the slice and does nothing.
+    let options = Options {
+        max_budget: 0,
+        ..Options::default()
+    };
+    let mut none = client_with(Profile::Esp32, options);
+    assert_eq!(none.board.main_loop(SLICES_PER_EXCHANGE), nothing);
 }
 
 /// Sleeping on the board moves the host's clock, and the host's moves the
