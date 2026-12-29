@@ -264,9 +264,9 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def test_default_plan_test_source_digests_reuse_selected_bindings(self):
+        def _default_plan_invoke(self, inventory_mismatch=None):
             with tempfile.TemporaryDirectory(
-                dir="/dev/shm", prefix="nn59-plan-sources-2cdd7420-"
+                dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
                 root = Path(temporary)
                 inputs = tuple(
@@ -287,6 +287,15 @@ def make_controls(
                 case_root = root / "owned-case"
                 child = case_root / "owned-child"
                 cleanup_calls = []
+                context_rows = sorted(
+                    ({"path": path, "sha256": sha(good_reader(fake_root, path, 262144)[0])}
+                     for path in selected_paths[:-3]),
+                    key=lambda row: row["path"],
+                )
+                if inventory_mismatch == "digest":
+                    context_rows[0] = {**context_rows[0], "sha256": "f" * 64}
+                elif inventory_mismatch == "count":
+                    context_rows.pop()
 
                 class Observer:
                     def current_commit_tree(self):
@@ -302,7 +311,7 @@ def make_controls(
                     return compact_bytes({
                         "run_id": run_id,
                         "source_revision": profile.source_revision,
-                        "source_files": [],
+                        "source_files": context_rows,
                     }).decode("utf-8")
 
                 def probe(_executable, _cwd):
@@ -329,16 +338,24 @@ def make_controls(
                         pass
 
                 case = Case()
-                plan, capture, captured = installed_controller(
-                    profile,
-                    {"artifact_manifest_sha256": "c" * 64, "qualification_sha256": "d" * 64},
-                    source_revision=profile.source_revision,
-                    probe_observer=probe,
-                    case_factory=lambda _name: case,
-                    context_provider=context_provider,
-                    git_observer=Observer(),
-                    source_reader=source_reader,
-                )
+                try:
+                    plan, capture, captured = installed_controller(
+                        profile,
+                        {"artifact_manifest_sha256": "c" * 64, "qualification_sha256": "d" * 64},
+                        source_revision=profile.source_revision,
+                        probe_observer=probe,
+                        case_factory=lambda _name: case,
+                        context_provider=context_provider,
+                        git_observer=Observer(),
+                        source_reader=source_reader,
+                    )
+                except SourceBindingError as error:
+                    return {
+                        "handed_off": False, "error": error,
+                        "source_reads": len(source_reads), "root_reads": list(fake_root.calls),
+                        "cleanup_calls": list(cleanup_calls), "child_exists": child.exists(),
+                        "context_rows": context_rows,
+                    }
                 expected = {
                     path: sha(good_reader(fake_root, path, 262144)[0])
                     for path in selected_paths[-3:]
@@ -352,17 +369,38 @@ def make_controls(
                     row["path"]: row["sha256"]
                     for row in plan["test_origins"]
                 }
-                self.assertEqual(
-                    plan_sources,
-                    expected,
-                    f"test-source plan digests must reuse selected bindings; ROOT reads: {fake_root.calls!r}",
-                )
-                self.assertEqual(plan_origins, expected)
-                self.assertEqual(fake_root.calls, [])
-                self.assertEqual(len(source_reads), 34)
-                self.assertEqual(captured, [])
-                self.assertEqual(cleanup_calls, [])
-                self.assertTrue(child.exists())
-                self.assertEqual(capture.__name__, "capture")
+                return {
+                    "handed_off": True, "plan_sources": plan_sources,
+                    "plan_origins": plan_origins, "expected": expected,
+                    "source_reads": len(source_reads), "root_reads": list(fake_root.calls),
+                    "cleanup_calls": list(cleanup_calls), "child_exists": child.exists(),
+                    "captured": captured, "capture": capture, "context_rows": context_rows,
+                }
+
+        def test_default_plan_test_source_digests_reuse_selected_bindings(self):
+            observed = self._default_plan_invoke()
+            self.assertTrue(observed["handed_off"])
+            self.assertEqual(observed["plan_sources"], observed["expected"])
+            self.assertEqual(observed["plan_origins"], observed["expected"])
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["captured"], [])
+            self.assertEqual(observed["cleanup_calls"], [])
+            self.assertTrue(observed["child_exists"])
+            self.assertEqual(observed["capture"].__name__, "capture")
+
+        def test_default_plan_stale_context_source_digest_refuses_and_cleans(self):
+            observed = self._default_plan_invoke("digest")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], SourceBindingError)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_wrong_context_source_count_refuses_and_cleans(self):
+            observed = self._default_plan_invoke("count")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], SourceBindingError)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
 
     return InstalledSourceOnlyPreProbeControls
