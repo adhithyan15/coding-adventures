@@ -273,6 +273,12 @@ module CodingAdventures
         assert_equal 1, transport.frames.length
       end
 
+      def test_an_echoed_store_program_is_not_the_boards_reply
+        transport = FaultyTransport.new(fault: {1 => ->(frame, _board) { frame.dup }})
+        error = assert_raises(ProtocolError) { connect(transport).session.store_program }
+        assert_match(/echoed a request/, error.message)
+      end
+
       def test_an_error_with_request_id_0_is_the_answer_and_another_id_is_not
         error = [3, 0, 0, 0].pack("vvvV") + FakeWire.string("frame CRC mismatch")
         reply = lambda do |id|

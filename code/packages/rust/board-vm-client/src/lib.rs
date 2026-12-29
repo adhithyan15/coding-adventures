@@ -1286,6 +1286,42 @@ mod tests {
         }
     }
 
+    /// A shorted TX and RX: the request comes straight back.
+    struct EchoTransport;
+
+    impl RawFrameTransport for EchoTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            response_out[..request.len()].copy_from_slice(request);
+            Ok(request.len())
+        }
+    }
+
+    #[test]
+    fn an_echoed_request_is_never_the_boards_answer() {
+        // The program steps, RESET_VM and BOOTLOADER_REBOOT are answered with
+        // the request's own message type: only the flag tells an echo apart.
+        type Call = fn(&mut BoardVmClient<EchoTransport, 256, 512, 512>) -> Result<(), ClientError>;
+        let calls: [Call; 9] = [
+            |client| client.hello(1).map(drop),
+            |client| client.query_caps().map(drop),
+            |client| client.upload_program(1, &[0; 8]).map(drop),
+            |client| client.run_background(1, 10).map(drop),
+            |client| client.run(1, 0, 10, 0).map(drop),
+            |client| client.stop().map(drop),
+            |client| client.reset_vm(),
+            |client| client.ping(),
+            |client| client.reboot_to_bootloader(),
+        ];
+        for call in calls {
+            let mut client = BoardVmClient::new(EchoTransport);
+            assert_eq!(call(&mut client), Err(ClientError::ResponseNotMarked));
+        }
+    }
+
     #[test]
     fn reset_vm_returns_correlated_cleanup_error_and_can_retry() {
         let board_error = reference_raw_frame(

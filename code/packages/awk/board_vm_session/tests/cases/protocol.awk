@@ -160,6 +160,12 @@ BEGIN {
     check(bvm_open(config), "open exit5")
     check(!bvm_close(), "non-zero exit"); is(BVM_ERROR, "the session ended with status '5'", "message")
 
+    # Its own request line coming back is not a reply.
+    check(open_fake(banner() "\n@echo"), "open echo")
+    check(!bvm_upload_asm(1, "halt"), "echoed upload refused")
+    is(BVM_ERROR_KIND, "bad_response", "echo kind")
+    bvm_close()
+
     # One reply too many: caught by the next verb, or at close.
     check(open_fake(banner() "\n@esc ok ping\\nok ping\nok reset"), "open")
     check(bvm_ping(), "first"); check(!bvm_reset(), "stale reply found")

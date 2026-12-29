@@ -28,6 +28,23 @@ describe("client", function()
             bvm.argv{ console_prefix = "#BVM", port = "/dev/x" })
     end)
 
+    it("refuses its own request line coming back", function()
+        -- A shorted or looped-back program: what was written is what is read.
+        for _, call in ipairs({
+            function(board) return board:upload(board:program(function(p) p:sleep(1) end)) end,
+            function(board) return board:ping() end,
+            function(board) return board:stop() end,
+        }) do
+            local process = fake.new({ fake.BANNER })
+            local read = process.read_line
+            function process:read_line()
+                return read(self) or self.written[#self.written]
+            end
+            local board = bvm.open{ process = process }
+            assert.are.equal("bad_response", fake.failure(call, board).kind)
+        end
+    end)
+
     it("refuses bad options", function()
         for _, options in ipairs({ false, {}, { endpiont = "sim://" },
             { launcher = "board-vm-session" } }) do

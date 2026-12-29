@@ -9,6 +9,7 @@
 #   @hang         answer nothing, for a long time
 #   @stubborn     the same, ignoring TERM
 #   @exit N       exit with status N
+#   @echo         print the request back, as a looped-back line would
 # Every request received is appended to <file>.log. Past the end of the
 # script, `quit` is answered properly.
 script=
@@ -20,6 +21,7 @@ line_number=1
 act() {
     case $1 in
     '@hang') exec sleep 30 ;;
+    '@echo') printf '%s\n' "$request" ;;
     '@stubborn')
         trap '' TERM
         i=0
