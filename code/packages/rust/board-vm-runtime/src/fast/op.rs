@@ -105,6 +105,7 @@ pub const fn word(op: u8, a: u8, b: u8, c: u8) -> u32 {
     op as u32 | (a as u32) << 8 | (b as u32) << 16 | (c as u32) << 24
 }
 
+// dispatch-form: begin (hashed, see `DISPATCH_FORM`)
 /// `R`, the most any word may charge of itself (BVM25, "What a dispatched
 /// word may charge").
 pub const MAX_CHARGE: u8 = 4;
@@ -121,6 +122,7 @@ pub const fn charge(code: u8) -> u8 {
         _ => 1,
     }
 }
+// dispatch-form: end
 
 /// Whether the word takes a count, and so ends a flush segment.
 pub const fn charges(code: u8) -> bool {
@@ -173,6 +175,7 @@ impl Binary {
         Self::Lt,
     ];
 
+    // dispatch-form: begin (hashed, see `DISPATCH_FORM`)
     pub const fn apply(self, a: u32, b: u32) -> u32 {
         match self {
             Self::Add => a.wrapping_add(b),
@@ -187,4 +190,5 @@ impl Binary {
             Self::Lt => (a < b) as u32,
         }
     }
+    // dispatch-form: end
 }

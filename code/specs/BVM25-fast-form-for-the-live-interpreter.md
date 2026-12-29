@@ -851,6 +851,22 @@ only at a check point or inside an owed sleep.
   offset `code.len()`) and releases. A **resume** asked for more than
   `u32::MAX - H` instructions runs `u32::MAX - H`: only a background run can
   be resumed, so this only pauses it sooner.
+* **Timed slices, as built (step 5.3).**
+  `Runtime::run_module_fast_timed_slice` is the timed entry. The slice entry,
+  the test after a waiting call and the untimed finish of an owed sleep are
+  the stack interpreter's own functions, so the clock is read and the HAL
+  slept at the same places in both loops. In a timed slice `SLEEP` hands its
+  duration to that test instead of sleeping, `NOW` records its reading as
+  one the runtime saw, and a `BRIDGE` naming `time.sleep_ms` or
+  `time.now_ms` is a board fault (each has a word of its own). The count used
+  by the stopped-clock test is exact at a call, because the call's word takes
+  everything pending. `SLEEP_LAST` pauses only when its sleep is owed, and a
+  slice resumed there runs its `HALT` even with a limit of 0, as the stack
+  interpreter does with nothing left to run. A timed run whose limit leaves
+  no headroom starts in the stack interpreter; a paused one is cut to
+  `u32::MAX - H`. An error raised outside the loop (a later quantum of an
+  owed sleep, or a clock found stopped at slice entry) takes its offset from
+  a replay of the pause word.
 * **What invalidates a saved cursor.** Starting any run (in either form, of
   any slot), any release (BVM22's release table, however it was reached),
   `RESET_VM`, and any write to the cache each invalidate every saved paused
@@ -986,7 +1002,8 @@ of instructions, if the measured dilution proves unacceptable.
   any error the arm returns has its offset replaced by the replayed one
   before it leaves the runtime. No path reports the placeholder; a test
   faults every bridged call and checks the offset.
-* **Replay is for two cases only**: a fault's offset, and a halt whose stack
+* **Replay is for two cases only**: a fault's offset (an owed sleep's and a
+  stopped clock's included), and a halt whose stack
   is kept. For the second, the replay stops at the halting word, and the
   picture there says for each stack position its single type (the image is
   keepable) and where its value is: its home slot, a constant, or a local.
@@ -1293,7 +1310,7 @@ the work breakdown) before any of it is on a board.
    | a full handle table (`ResourceBusy`), stale handles, `DUP`, `SWAP` and `OVER` over every pair of entry kinds (small constant, literal, local, home) with mixed handle and integer types, before a call, before a jump and before a `LOCAL_SET` of a referenced local | the picture |
    | a handle reused after 255 reopens, **once closed by `gpio.close` and once by a bridged closing call**, wrong-kind handles | "Handles" |
    | the persistent-handles entry (one handle on the stack at entry), with and without a kept stack | entry state |
-   | L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting. **The sleep-splitting part stays open until work item 5**: owed sleeps (BVM27 W5) the fast loop has no timed slices until step 5.3 | pauses |
+   | L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting. **The sleep-splitting part stays open until work item 5**: owed sleeps (BVM27 W5) the timed comparison requires the two loops to make the same quanta | pauses |
    | the same suite on a 32-bit target | `usize` is 64 bits on the host and 32 on every board |
    | the same suite at `max_stack` 16 and 32 | the frame, masks and temporary differ by port |
    | programs that keep values on the stack across joins and after dead code | compilers leave the stack empty at joins, so a structured generator alone never tests the translator there |

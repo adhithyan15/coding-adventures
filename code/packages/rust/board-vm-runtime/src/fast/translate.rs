@@ -254,6 +254,7 @@ impl Translator<'_, '_> {
         Ok(())
     }
 
+    // dispatch-form: begin (hashed, see `DISPATCH_FORM`)
     /// Write one `COUNT` word taking as much of the pending count as the
     /// segment so far allows.
     fn count_word(&mut self) -> Result<(), NoImage> {
@@ -288,6 +289,7 @@ impl Translator<'_, '_> {
         self.since = 0;
         Ok(n as u8)
     }
+    // dispatch-form: end
 
     fn mov(&mut self, dest: u8, source: u8) -> Result<(), NoImage> {
         if dest == source {

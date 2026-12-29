@@ -38,11 +38,15 @@
 //! on values the image supplies is total: nothing here can panic, whatever
 //! the words are.
 //!
-//! ## Not here yet
+//! ## Timed slices
 //!
-//! Timed slices (BVM27 W5: the wall limit after a waiting call, owed sleeps,
-//! the stopped-clock test) are BVM25 step 5.3. A timed entry runs the stack
-//! interpreter.
+//! BVM27 2.2's rules are not written again here: the slice entry
+//! (`enter_timed`), the test after a waiting call (`after_timed_call`) and
+//! the untimed finish of an owed sleep (`leave_timing`) are the stack
+//! interpreter's own, so both loops read the clock and sleep at the same
+//! places. What differs is where a run is: a word, not a source offset. An
+//! error raised before its offset is known carries a placeholder, replaced
+//! by the replay's before it leaves.
 
 use board_vm_ir::{
     signature::{call_signature, gpio_mode_is_valid, HandleKind as Kind, TypeSet},
@@ -53,13 +57,20 @@ use super::op;
 use super::translate::{replay, Entry, Hit, Workspace};
 use super::{ImageInfo, ImageKey, ImageSlot, NoImage, Port, Request, FRAME_SLOTS};
 use crate::{
-    hal_error_kind, is_fresh, BoardHal, ByteBuffer, Handle, HandleKind, Level, RunCursor, RunEnd,
-    RunReport, RunStatus, Runtime, RuntimeError, RuntimeErrorKind, Slot, Value,
+    hal_error_kind, is_fresh,
+    timed::{AfterCall, TimedEntry},
+    BoardHal, ByteBuffer, Handle, HandleKind, Level, RunCursor, RunEnd, RunReport, RunStatus,
+    Runtime, RuntimeError, RuntimeErrorKind, SliceLimits, Slot, Value, CAP_TIME_NOW_MS,
+    CAP_TIME_SLEEP_MS,
 };
 
-/// The offset a bridged arm is given. It never leaves this module: a fault's
-/// offset is replaced by the replayed one.
+/// The offset a bridged arm or a sleep is given: "the call that paused or
+/// faulted". It never leaves this module: a fault's offset is replaced by the
+/// replayed one.
 const PLACEHOLDER_IP: usize = usize::MAX;
+
+/// The same for "the next instruction of a paused run".
+const NEXT_IP: usize = usize::MAX - 1;
 
 /// Why a new run is not the fast form's; the stack interpreter runs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,6 +200,11 @@ impl<'a> FastForm<'a> {
     fn headroom(&self) -> u32 {
         255 * self.image.words.len() as u32
     }
+
+    fn word(&self, at: u16) -> u32 {
+        let words = &self.image.words;
+        words[usize::from(at) & (words.len() - 1)]
+    }
 }
 
 fn encode_handle(handle: Handle) -> u32 {
@@ -248,6 +264,7 @@ struct Machine<'f> {
     mask: usize,
 }
 
+// dispatch-form: begin (hashed, see `DISPATCH_FORM`)
 impl Machine<'_> {
     fn index(&self, slot: u8) -> usize {
         (usize::from(slot) & self.mask) % FRAME_SLOTS
@@ -261,6 +278,7 @@ impl Machine<'_> {
         let index = self.index(slot);
         self.frame[index] = value;
     }
+    // dispatch-form: end
 
     /// "Closing rewrites the copies": every slot the masks name that equals
     /// the closed handle becomes its generation-0 tombstone.
@@ -323,6 +341,199 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
             .map_err(FastRunError::Run)
     }
 
+    /// [`Self::run_module_fast_slice`] for one timed slice (BVM27 2.2): as
+    /// [`Self::run_module_timed_slice`], in the fast form when it can be.
+    /// A port's `limits.instructions` above `u32::MAX - H` leaves the run to
+    /// the stack interpreter.
+    pub fn run_module_fast_timed_slice(
+        &mut self,
+        form: &mut FastForm<'_>,
+        module: &Module<'_>,
+        workspace: &mut Workspace,
+        cursor: &mut RunCursor,
+        limits: &SliceLimits,
+        keep: bool,
+    ) -> Result<RunReport, FastRunError> {
+        let end = RunEnd {
+            background: true,
+            keep,
+        };
+        let resuming = cursor.fast != 0;
+        if !resuming
+            && (!is_fresh(cursor)
+                || self
+                    .fast_refusal(form, module, limits.instructions, end)
+                    .is_some())
+        {
+            return self
+                .run_module_timed_slice(module, cursor, limits, keep)
+                .map_err(FastRunError::Run);
+        }
+        let flagged = module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0;
+        let end = RunEnd {
+            keep: keep || flagged,
+            ..end
+        };
+        let (key, from) = if resuming {
+            let Some(paused) = self.take_paused(form, cursor) else {
+                return Err(self.invalidated(cursor));
+            };
+            let Some(word) = paused.pause_word else {
+                // Nothing has run: this is still the start of the run. What
+                // the cursor saw of the clock stays.
+                let clock = cursor.clock;
+                *cursor = RunCursor::new();
+                cursor.clock = clock;
+                return self
+                    .run_module_fast_timed_slice(form, module, workspace, cursor, limits, keep);
+            };
+            (paused.key, Some((paused.pc, word)))
+        } else {
+            self.fast_paused = None;
+            self.ensure_cleanup_complete().map_err(FastRunError::Run)?;
+            let Some(key) = form.image.key() else {
+                return Err(FastRunError::Run(lost(module)));
+            };
+            (key, None)
+        };
+        self.timed_fast(form, module, workspace, cursor, key, end, limits, from)
+            .map_err(FastRunError::Run)
+    }
+
+    /// One timed slice of a fast run: from its start (`from` is `None`) or
+    /// from a pause.
+    #[allow(clippy::too_many_arguments)]
+    fn timed_fast(
+        &mut self,
+        form: &mut FastForm<'_>,
+        module: &Module<'_>,
+        workspace: &mut Workspace,
+        cursor: &mut RunCursor,
+        key: ImageKey,
+        end: RunEnd,
+        limits: &SliceLimits,
+        from: Option<(u32, u16)>,
+    ) -> Result<RunReport, RuntimeError> {
+        let next = if from.is_some() { NEXT_IP } else { 0 };
+        let entry = match self.enter_timed(cursor.clock, limits, next) {
+            Ok(entry) => entry,
+            Err(error) => {
+                self.end_timed(cursor);
+                let pause_word = from.map(|(_, word)| word);
+                let error = locate(form, module, workspace, key, pause_word, error);
+                return self.fail_fast(cursor, error);
+            }
+        };
+        // Code remains after every pause but the one at a last sleep.
+        let at_end = from.is_some_and(|(_, word)| is_last_sleep(form.word(word)));
+        match (entry, from) {
+            (TimedEntry::Asleep, Some((pc, word))) => {
+                self.end_timed(cursor);
+                Ok(self.pause_again(form, cursor, pc, key, word))
+            }
+            (
+                TimedEntry::Run {
+                    woke_late: true, ..
+                },
+                Some((pc, word)),
+            ) if !at_end => {
+                self.end_timed(cursor);
+                Ok(self.pause_again(form, cursor, pc, key, word))
+            }
+            // A run that has not started owes no sleep.
+            (TimedEntry::Asleep, None) => Err(lost(module)),
+            (TimedEntry::Run { budget, .. }, None) => {
+                if budget == 0 {
+                    self.clear_locals();
+                    self.pause_fast(form, cursor, 0, key, None);
+                    self.end_timed(cursor);
+                    return Ok(self.report(RunStatus::BudgetExceeded, 0, Value::Unit));
+                }
+                self.prepare_fast(form);
+                self.slice_fast(form, module, workspace, cursor, key, budget, end, 0, None)
+            }
+            (TimedEntry::Run { budget, .. }, Some((pc, word))) => {
+                let budget = budget.min(u32::MAX - form.headroom());
+                self.slice_fast(
+                    form,
+                    module,
+                    workspace,
+                    cursor,
+                    key,
+                    budget,
+                    end,
+                    pc,
+                    Some(word),
+                )
+            }
+        }
+    }
+
+    /// Record the same pause again, for a slice that ran nothing.
+    fn pause_again(
+        &mut self,
+        form: &mut FastForm<'_>,
+        cursor: &mut RunCursor,
+        pc: u32,
+        key: ImageKey,
+        word: u16,
+    ) -> RunReport {
+        self.pause_fast(form, cursor, pc, key, Some(word));
+        let mut report = self.report(
+            RunStatus::BudgetExceeded,
+            cursor.instructions_executed,
+            cursor.return_value,
+        );
+        report.stack_depth = op::pause_depth(form.word(word));
+        report
+    }
+
+    /// The end of a run that failed outside the loop.
+    fn fail_fast(
+        &mut self,
+        cursor: &mut RunCursor,
+        error: RuntimeError,
+    ) -> Result<RunReport, RuntimeError> {
+        *cursor = RunCursor::new();
+        Err(release_after(self, error.ip).err().unwrap_or(error))
+    }
+
+    /// The paused run `cursor` names, if `form` can still run it.
+    fn take_paused(&mut self, form: &FastForm<'_>, cursor: &RunCursor) -> Option<Paused> {
+        let paused = self.fast_paused.take()?;
+        let holds = paused.serial == cursor.fast
+            && paused.serial == form.holds
+            && Some(paused.key) == form.image.key()
+            && paused.key.capabilities == self.hal.capabilities()
+            && (paused.pause_word.is_none() || self.stack_len == 0);
+        holds.then_some(paused)
+    }
+
+    /// End a run whose cursor no longer names one.
+    fn invalidated(&mut self, cursor: &mut RunCursor) -> FastRunError {
+        *cursor = RunCursor::new();
+        // A release that fails leaves cleanup pending, which refuses every
+        // later run.
+        let _ = self.release_all();
+        FastRunError::CursorInvalidated
+    }
+
+    /// What a new run finds: a zeroed frame, and the entry handle moved into
+    /// its slot.
+    fn prepare_fast(&mut self, form: &mut FastForm<'_>) {
+        let entry = match &self.stack[..self.stack_len] {
+            [Slot::Handle(handle)] => Some(*handle),
+            _ => None,
+        };
+        self.clear_locals();
+        form.frame = [0; FRAME_SLOTS];
+        if let Some(handle) = entry {
+            form.frame[usize::from(Port::STACK_BASE)] = encode_handle(handle);
+            self.stack = [Slot::Unit; S];
+            self.stack_len = 0;
+        }
+    }
+
     /// Why a new run of `module` with these limits would not be the fast
     /// form's. `None` means it would.
     pub fn fast_refusal(
@@ -382,13 +593,9 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
             keep: end.keep || flagged,
             ..end
         };
-        let entry = match &self.stack[..self.stack_len] {
-            [Slot::Handle(handle)] => Some(*handle),
-            _ => None,
-        };
-        self.clear_locals();
         if instruction_budget == 0 {
             // A slice of nothing executes nothing and takes nothing.
+            self.clear_locals();
             if end.background {
                 self.pause_fast(form, cursor, 0, key, None);
             } else if let Err(error) = self.release_all() {
@@ -396,12 +603,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
             }
             return Ok(self.report(RunStatus::BudgetExceeded, 0, Value::Unit));
         }
-        form.frame = [0; FRAME_SLOTS];
-        if let Some(handle) = entry {
-            form.frame[usize::from(Port::STACK_BASE)] = encode_handle(handle);
-            self.stack = [Slot::Unit; S];
-            self.stack_len = 0;
-        }
+        self.prepare_fast(form);
         self.slice_fast(
             form,
             module,
@@ -424,20 +626,8 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         instruction_budget: u32,
         end: RunEnd,
     ) -> Result<RunReport, FastRunError> {
-        let paused = self.fast_paused.filter(|paused| {
-            paused.serial == cursor.fast
-                && paused.serial == form.holds
-                && Some(paused.key) == form.image.key()
-                && paused.key.capabilities == self.hal.capabilities()
-                && (paused.pause_word.is_none() || self.stack_len == 0)
-        });
-        self.fast_paused = None;
-        let Some(paused) = paused else {
-            *cursor = RunCursor::new();
-            // A release that fails leaves cleanup pending, which refuses
-            // every later run.
-            let _ = self.release_all();
-            return Err(FastRunError::CursorInvalidated);
+        let Some(paused) = self.take_paused(form, cursor) else {
+            return Err(self.invalidated(cursor));
         };
         if paused.pause_word.is_none() {
             // Nothing has run: this is still the start of the run.
@@ -450,6 +640,18 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                 instruction_budget,
                 end,
             );
+        }
+        // A run left inside a sleep by a timed slice sleeps the rest of it.
+        if let Err(error) = self.leave_timing(cursor) {
+            let error = locate(
+                form,
+                module,
+                workspace,
+                paused.key,
+                paused.pause_word,
+                error,
+            );
+            return self.fail_fast(cursor, error).map_err(FastRunError::Run);
         }
         // A paused run is a background run, so a shorter slice than asked
         // for only pauses sooner.
@@ -511,6 +713,9 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         let (stop, next_pc, counted) =
             self.execute_fast(form, module, key.port, limit, pc, pause_word);
         cursor.instructions_executed = cursor.instructions_executed.saturating_add(counted);
+        self.counter = self.counter.wrapping_add(counted);
+        // Before anything that may reset the cursor.
+        self.end_timed(cursor);
         let ran = Ran {
             stop,
             next_pc,
@@ -530,6 +735,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         outcome
     }
 
+    // dispatch-form: begin (hashed, see `DISPATCH_FORM`)
     /// The loop. Returns how it stopped, where to go on, and the instructions
     /// this slice counted.
     fn execute_fast(
@@ -554,8 +760,10 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         #[cfg(feature = "fast-test-hooks")]
         let mut steps = 0u64;
 
-        // Check point: slice entry. Only a limit of 0 stops here.
-        if counter <= headroom {
+        // Check point: slice entry. Only a limit of 0 stops here, and only
+        // while code remains: after a last sleep there is just the `HALT`.
+        let at_end = pause_word.is_some_and(|word| is_last_sleep(words[usize::from(word) & wrap]));
+        if counter <= headroom && !at_end {
             let word = usize::from(pause_word.unwrap_or(0));
             return (Stop::Budget { word }, entry_pc, 0);
         }
@@ -600,10 +808,21 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                     }
                 }};
             }
-            // The check point after a waiting call.
+            // The check point after a waiting call `$id`, BVM27's two tests.
+            // A timed slice also sleeps and reads the clock here; a long
+            // sleep pauses whether or not code remains.
             macro_rules! waited {
-                () => {{
-                    if counter <= headroom {
+                ($id:expr, $code_remains:expr) => {{
+                    let mut late = false;
+                    if self.active.is_some() {
+                        let executed = start.wrapping_sub(counter);
+                        match self.after_timed_call($id, PLACEHOLDER_IP, $code_remains, executed) {
+                            Ok(AfterCall::SleepOwed) => break Stop::Budget { word: at },
+                            Ok(AfterCall::Returned { wall_passed }) => late = wall_passed,
+                            Err(error) => break fault(at, error.kind),
+                        }
+                    }
+                    if $code_remains && (counter <= headroom || late) {
                         break Stop::Budget { word: at };
                     }
                 }};
@@ -685,15 +904,24 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                 op::SLEEP | op::SLEEP_LAST => {
                     count!(b);
                     let duration = machine.get(a) as u16;
-                    call!(self.hal.sleep_ms(duration).map_err(hal_error_kind));
-                    if code == op::SLEEP {
-                        waited!();
+                    // A timed slice sleeps in `after_timed_call`.
+                    if let Some(slice) = self.active.as_mut() {
+                        slice.asked_sleep_ms = duration;
+                    } else {
+                        call!(self.hal.sleep_ms(duration).map_err(hal_error_kind));
                     }
+                    waited!(CAP_TIME_SLEEP_MS, code == op::SLEEP);
                 }
                 op::NOW => {
                     count!(b);
                     let now = self.hal.now_ms();
                     machine.set(a, now);
+                    // The program's own reading counts as one the runtime
+                    // saw.
+                    let count = self.counter.wrapping_add(start.wrapping_sub(counter));
+                    if let Some(slice) = self.active.as_mut() {
+                        slice.saw(now, count);
+                    }
                 }
                 op::BRIDGE => {
                     count!(c);
@@ -703,6 +931,8 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                     // The capability test is made again, at run time.
                     let row = call_signature(id)
                         .filter(|_| self.hal.capabilities().supports(id))
+                        // Sleeping and the clock have words of their own.
+                        .filter(|_| !matches!(id, CAP_TIME_SLEEP_MS | CAP_TIME_NOW_MS))
                         .filter(|row| row.operands.len() == arguments && arguments <= 8);
                     let Some(row) = row else {
                         break fault(at, RuntimeErrorKind::BoardFault);
@@ -739,7 +969,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                         machine.tombstone(handle, locals, stack);
                     }
                     if b & op::BRIDGE_CHECK_POINT != 0 {
-                        waited!();
+                        waited!(id, true);
                     }
                 }
                 op::HALT => {
@@ -767,6 +997,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         };
         (stop, (pc & wrap) as u32, start.wrapping_sub(counter))
     }
+    // dispatch-form: end
 
     /// Apply the release table, rebuilding from the replay only what the
     /// image does not store.
@@ -789,10 +1020,7 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
             |workspace: &mut Workspace, word| replay(module, key.port, size, word, workspace);
         // A replay that fails ends the run with a board fault. It is never
         // reported at offset 0, and no partial stack is written.
-        let lost = RuntimeError {
-            ip: module.code.len(),
-            kind: RuntimeErrorKind::BoardFault,
-        };
+        let lost = lost(module);
         match stop {
             #[cfg(feature = "fast-test-hooks")]
             Stop::DidNotEnd => {
@@ -875,6 +1103,48 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
             self.push(value, PLACEHOLDER_IP).ok()?;
         }
         Some(())
+    }
+}
+
+/// What a run that cannot say where it was ends with: a board fault at
+/// offset `code.len()`, which is no instruction's.
+fn lost(module: &Module<'_>) -> RuntimeError {
+    RuntimeError {
+        ip: module.code.len(),
+        kind: RuntimeErrorKind::BoardFault,
+    }
+}
+
+/// Whether a pause at `word` leaves no code to run.
+fn is_last_sleep(word: u32) -> bool {
+    word.to_le_bytes()[0] & op::OP_MASK as u8 == op::SLEEP_LAST
+}
+
+/// Give an error raised outside the loop its source offset.
+fn locate(
+    form: &FastForm<'_>,
+    module: &Module<'_>,
+    workspace: &mut Workspace,
+    key: ImageKey,
+    pause_word: Option<u16>,
+    error: RuntimeError,
+) -> RuntimeError {
+    if error.ip != PLACEHOLDER_IP && error.ip != NEXT_IP {
+        return error;
+    }
+    let size = form.image.words.len();
+    let hit =
+        pause_word.and_then(|word| replay(module, key.port, size, usize::from(word), workspace));
+    match hit {
+        Some(hit) if error.ip == NEXT_IP => RuntimeError {
+            ip: hit.resume_ip,
+            ..error
+        },
+        Some(hit) => RuntimeError {
+            ip: hit.ip,
+            ..error
+        },
+        None => lost(module),
     }
 }
 

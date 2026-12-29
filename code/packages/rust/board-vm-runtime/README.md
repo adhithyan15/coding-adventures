@@ -113,8 +113,8 @@ boundary validation to the module APIs.
 loop a second form: a validated module is translated once into 32-bit words
 that run without tags, stack pointer or operand decoding.
 `Runtime::run_module_fast_slice` runs such an image, and runs the stack
-interpreter whenever the fast form cannot do the run exactly. No board crate
-enables it yet, and it has no timed slices.
+interpreter whenever the fast form cannot do the run exactly. `run_module_fast_timed_slice` is the
+timed entry. No board crate enables it yet.
 
 | Feature | Adds |
 | --- | --- |

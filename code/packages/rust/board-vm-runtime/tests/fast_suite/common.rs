@@ -58,6 +58,10 @@ pub struct Rec {
     pub fail_at: Option<(u32, HalError)>,
     pub fail_close: bool,
     pub now: Cell<u32>,
+    /// How far one reading of the clock moves it; `None` is 7.
+    pub tick: Option<u32>,
+    /// Whether a sleep moves the clock by what it asked for.
+    pub sleep_moves: bool,
     pub reads: u32,
     /// The capability set the board reports; `None` is [`caps`].
     pub board: Option<CapabilitySet>,
@@ -153,10 +157,15 @@ impl BoardHal for Rec {
         self.call("close", token, 0)
     }
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
-        self.call("sleep", duration_ms.into(), 0)
+        self.call("sleep", duration_ms.into(), 0)?;
+        if self.sleep_moves {
+            self.now
+                .set(self.now.get().wrapping_add(duration_ms.into()));
+        }
+        Ok(())
     }
     fn now_ms(&self) -> u32 {
-        let now = self.now.get().wrapping_add(7);
+        let now = self.now.get().wrapping_add(self.tick.unwrap_or(7));
         self.now.set(now);
         now
     }
@@ -425,7 +434,7 @@ fn new_vm(module: &Module<'_>, plan: Plan) -> Vm {
 }
 
 /// A module that leaves one GPIO handle on the stack, for a flagged module.
-fn leave_a_handle(vm: &mut Vm) {
+pub fn leave_a_handle(vm: &mut Vm) {
     let mut asm = Assembler::new();
     asm.op(Op::PushU8(9))
         .op(Op::PushU8(1))

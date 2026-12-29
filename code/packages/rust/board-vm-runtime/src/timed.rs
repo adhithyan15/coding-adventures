@@ -102,6 +102,13 @@ pub const DISPATCH_FORM: DispatchForm = DispatchForm {
 #[cfg(test)]
 const DISPATCH_SOURCE_HASH: u64 = 0xb965_4f58_64ad_4955;
 
+/// The same for what a `fast-form` build adds: the fast loop with its test
+/// after a waiting call (`fast/run.rs`), the operations it applies and the
+/// charge table (`fast/op.rs`), and the translator's rule that enforces the
+/// table (`fast/translate.rs`).
+#[cfg(test)]
+const FAST_SOURCE_HASH: u64 = 0xfde2_8970_58d5_bf73;
+
 /// The limits of one timed slice, chosen by the caller. A port's values come
 /// from its `PORT_LIMITS` (BVM27 W1, not built yet); the runtime has no
 /// defaults of its own.
@@ -174,7 +181,7 @@ impl ActiveSlice {
     }
 
     /// Note a clock reading. A new one starts both stuck-clock counts again.
-    fn saw(&mut self, now: u32, count: u32) {
+    pub(crate) fn saw(&mut self, now: u32, count: u32) {
         if now != self.stuck.at_ms {
             self.stuck = StuckWords {
                 at_ms: now,
@@ -269,13 +276,7 @@ where
             });
         }
         let outcome = self.timed_slice(code, const_pool, cursor, limits);
-        // Cleared on every path, so an untimed run that follows is untimed.
-        if let Some(slice) = self.active.take() {
-            cursor.clock = RunClock {
-                stuck: Some(slice.stuck),
-                owed: slice.owed,
-            };
-        }
+        self.end_timed(cursor);
         self.finish(outcome, cursor, end)
     }
 
@@ -287,17 +288,43 @@ where
         cursor: &mut RunCursor,
         limits: &SliceLimits,
     ) -> Result<RunReport, RuntimeError> {
+        match self.enter_timed(cursor.clock, limits, cursor.ip)? {
+            TimedEntry::Asleep => Ok(self.paused(cursor)),
+            // A sleep that just ended is a call that just returned: check
+            // point 3. Its instruction half is the interpreter's own
+            // slice-entry check, which stops a zero budget, so only the wall
+            // half is made here. (`ip < len` only saves a slice: a run that
+            // ended pauses once more and then halts.)
+            TimedEntry::Run {
+                woke_late: true, ..
+            } if cursor.ip < code.len() => Ok(self.paused(cursor)),
+            TimedEntry::Run { budget, .. } => {
+                self.run_code_slice_with_const_pool(code, const_pool, cursor, budget)
+            }
+        }
+    }
+
+    /// BVM27 2.2's slice entry, for either loop: read the clock, start the
+    /// slice, pay what an owed sleep still owes, and test for a stopped
+    /// clock. `next_ip` is where the run's next instruction is, for that
+    /// last fault. The caller ends the slice with [`Self::end_timed`].
+    pub(crate) fn enter_timed(
+        &mut self,
+        clock: RunClock,
+        limits: &SliceLimits,
+        next_ip: usize,
+    ) -> Result<TimedEntry, RuntimeError> {
         let count = self.counter;
         let now = self.hal.now_ms();
         let mut slice = ActiveSlice {
             limits: *limits,
             start_ms: now,
-            stuck: cursor.clock.stuck.unwrap_or(StuckWords {
+            stuck: clock.stuck.unwrap_or(StuckWords {
                 at_ms: now,
                 slept_ms: 0,
                 count_at: count,
             }),
-            owed: cursor.clock.owed,
+            owed: clock.owed,
             asked_sleep_ms: 0,
         };
         slice.saw(now, count);
@@ -315,7 +342,7 @@ where
             if t.wrapping_sub(owed.start_ms) < u32::from(owed.duration_ms) {
                 // Still asleep. The instruction test is not made: nothing
                 // can run until the sleep ends.
-                return Ok(self.paused(cursor));
+                return Ok(TimedEntry::Asleep);
             }
             if let Some(slice) = self.active.as_mut() {
                 slice.owed = None;
@@ -330,7 +357,7 @@ where
         };
         if since > limits.stuck_clock_instructions {
             return Err(RuntimeError {
-                ip: cursor.ip,
+                ip: next_ip,
                 kind: RuntimeErrorKind::ClockStuck,
             });
         }
@@ -341,18 +368,21 @@ where
         let budget = limits
             .instructions
             .min((limits.stuck_clock_instructions - since).saturating_add(1));
+        Ok(TimedEntry::Run {
+            budget,
+            woke_late: woke_at.is_some_and(|t| t.wrapping_sub(now) >= limits.wall_ms),
+        })
+    }
 
-        // A sleep that just ended is a call that just returned: check point 3.
-        // Its instruction half is the interpreter's own slice-entry check,
-        // which stops a zero budget, so only the wall half is made here.
-        // (`ip < len` only saves a slice: a run that ended pauses once more
-        // and then halts.)
-        if let Some(t) = woke_at {
-            if cursor.ip < code.len() && t.wrapping_sub(now) >= limits.wall_ms {
-                return Ok(self.paused(cursor));
-            }
+    /// Put what the slice saw of the clock back in the cursor. Cleared on
+    /// every path, so an untimed run that follows is untimed.
+    pub(crate) fn end_timed(&mut self, cursor: &mut RunCursor) {
+        if let Some(slice) = self.active.take() {
+            cursor.clock = RunClock {
+                stuck: Some(slice.stuck),
+                owed: slice.owed,
+            };
         }
-        self.run_code_slice_with_const_pool(code, const_pool, cursor, budget)
     }
 
     fn paused(&self, cursor: &RunCursor) -> RunReport {
@@ -434,7 +464,7 @@ where
 
     /// What a timed run does about the clock when a call returns.
     #[inline(never)]
-    fn after_timed_call(
+    pub(crate) fn after_timed_call(
         &mut self,
         capability_id: u16,
         ip: usize,
@@ -511,7 +541,16 @@ where
     }
 }
 
-enum AfterCall {
+/// What a slice's entry found.
+pub(crate) enum TimedEntry {
+    /// An owed sleep is still not over: nothing may run.
+    Asleep,
+    /// Run for at most `budget` instructions, unless an owed sleep that just
+    /// ended used up the wall time (`woke_late`) and code remains.
+    Run { budget: u32, woke_late: bool },
+}
+
+pub(crate) enum AfterCall {
     /// A long sleep was started and is not over.
     SleepOwed,
     Returned {
@@ -523,7 +562,7 @@ enum AfterCall {
 mod tests {
     extern crate std;
 
-    use super::{Dispatch, DISPATCH_FORM, DISPATCH_SOURCE_HASH};
+    use super::{Dispatch, DISPATCH_FORM, DISPATCH_SOURCE_HASH, FAST_SOURCE_HASH};
     use std::vec::Vec;
 
     /// The code between each pair of markers, hashed with 64-bit FNV-1a:
@@ -567,6 +606,17 @@ mod tests {
             hash, DISPATCH_SOURCE_HASH,
             "{hash:#x}; see DISPATCH_SOURCE_HASH"
         );
+    }
+
+    #[test]
+    fn the_fast_loop_is_the_one_its_form_names() {
+        let (hash, regions) = hash_marked(&[
+            include_str!("fast/run.rs"),
+            include_str!("fast/op.rs"),
+            include_str!("fast/translate.rs"),
+        ]);
+        assert_eq!(regions, 5);
+        assert_eq!(hash, FAST_SOURCE_HASH, "{hash:#x}; see FAST_SOURCE_HASH");
     }
 
     #[test]
