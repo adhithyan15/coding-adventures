@@ -91,4 +91,24 @@ reviewed.
 
 Independent correctness and security review passed at exact staged tree
 `4cdb45cd0ea2f173f3d09834724ed0ec5d6004d7`; CI-S19 history review,
-warehouse upload, and remote verification remain pending.
+warehouse upload, and remote verification were pending at feature commit.
+The exact implementation `c840789f53bd4607335a5047eb59d8ce21482253`
+was later independently fetched from
+`warehouse/cpp-graph-iterative-cycle-main` with tree `166957412adf237ec658a017f9e9b6e448ff229d`
+and no local/remote blob difference. The separate NN49 selector fix, hosted
+CI, PR, and merge remain pending.
+
+The later four-document backlog/receipt update was evaluated separately on
+disposable metadata simulation `39363d8403ec19047cced6b58eac1ba728627764`
+at tree `bb5c4be1c266e1d0733a24c2477b16f5cb5c1a14`, diff-base the
+remote-verified implementation `c840789f`. The normal validated plan found
+6,538 packages, zero changed packages and 62 affected through the
+repository-wide `unknown/products` input, with orphan checks OK; all 33
+special jobs were false, including NN49 and the OS/Forme suites. Plan
+log/JSON SHAs are `9576ea08`/`c83da269`. The final metadata tree differs
+from that simulation only in this plan evidence account. The 62 affected
+packages are planner selections, not executed BUILDs.
+
+Independent metadata review passed at exact staged tree
+`f3aa71b42363b92364d27093d723b0994d5453da`; the metadata CI-S19
+history scan and final warehouse remote verification remain pending.
