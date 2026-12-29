@@ -87,6 +87,8 @@ describe("a real session", function()
                 expected[#expected + 1] = event
             end
         end
+        -- A run that halts releases its handles (BVM22).
+        expected[#expected + 1] = "gpio_close:13"
         assert.are.same(expected, report.events)
         assert.are.equal("stopped", board:stop().status)
         assert.are.equal("loopback-uno-r4", board:hello().board)
