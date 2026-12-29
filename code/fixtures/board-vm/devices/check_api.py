@@ -91,6 +91,35 @@ def _finite(text: str) -> float:
     return value
 
 
+# The fixture and its schema nest about ten deep.  The limit is stated here
+# because interpreters disagree: some parsers recurse and give up near a
+# thousand levels, others (Python 3.14) do not give up at all.
+MAX_DEPTH = 800
+
+
+def _too_deep(text: str) -> bool:
+    """Whether brackets outside strings nest more than ``MAX_DEPTH`` deep."""
+    depth = 0
+    in_string = escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > MAX_DEPTH:
+                return True
+        elif char in "]}":
+            depth -= 1
+    return False
+
+
 def load_json(text: str) -> object:
     """Parse ``text``; raise ``ValueError`` on anything ambiguous.
 
@@ -98,6 +127,8 @@ def load_json(text: str) -> object:
     same way: ``RecursionError`` is not a ``ValueError``, and letting it
     escape would turn a hostile file into a crash instead of a "no".
     """
+    if _too_deep(text):
+        raise ValueError("nested too deeply to read")
     try:
         return json.loads(
             text,
