@@ -1067,6 +1067,20 @@ program names to their semantic pair, in addition to `proc:exec`:
 | `notify-send` | `notification:write` |
 | `osascript` | `notification:write`, and UNRESOLVED (a script can do far more) |
 
+**Choices made in S3.**
+
+- Each analyzer defaults to report-only and takes `--device-mode enforce`.
+  Findings are kept apart from the enforced results, so exit status, effect
+  certificates and generated modules do not change.
+- A declared pair covers its findings. No declaration covers UNRESOLVED.
+- `window.`, `self.`, `globalThis.`, `?.` and literal brackets resolve to the
+  named pair. Destructuring a device off a host object reports the pair and
+  also UNRESOLVED, because the local it binds is not followed.
+- A shell or `env` as the program name is UNRESOLVED. So is a spawn function,
+  or an importer, passed around as a value.
+- A device crate imported under another name in `Cargo.toml` is reported.
+- A TypeScript `// nolint` comment does not silence a device finding.
+
 **Coverage gaps.** These are unchecked, not passed:
 
 - Go and OCaml need the pair tables only, because no device use was found in
@@ -1089,8 +1103,14 @@ program names to their semantic pair, in addition to `proc:exec`:
   `sh -c "pbcopy"`, or a name held in a struct field as in `vault-pm-cli-host`)
   is not mapped. A computed program name is UNRESOLVED for device pairs, and a
   path-qualified name is matched by its basename.
-- No analyzer is yet required to flag `localStorage` or IndexedDB, so
-  `web-storage:` declarations are checked by review only.
+- Only the TypeScript analyzer flags browser storage (`localStorage`,
+  `sessionStorage`, IndexedDB), and report-only. It cannot tell which store is
+  used, so any declared `web-storage:<name>` with the same action covers a
+  finding. In the other lanes `web-storage:` is checked by review only.
+- A lexical or syntactic analyzer does not see devices reached by dependencies,
+  by process APIs it does not list, or behind wrappers such as `sudo`. The
+  TypeScript analyzer also passes a computed `document.createElement(tag)` and a
+  `document` handed on as a value.
 
 ### Integration with Build System
 
