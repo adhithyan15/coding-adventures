@@ -131,7 +131,6 @@ members = [
     "board-vm-link-faults",
     "board-vm-device",
     "board-vm-loopback",
-    "board-vm-qualification-lab",
     "board-vm-ir",
     "board-vm-runtime",
     "board-vm-esp32",
