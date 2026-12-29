@@ -210,6 +210,29 @@ class PublicApiTests(unittest.TestCase):
         self.assertEqual(bytes(caller_buffer), expected)
 
 
+    def test_decode_releases_caller_buffer_after_caught_validation_errors(self) -> None:
+        wire = reference_encode(122, 1, b"r" * 16, b"p" * 16, [])
+        cases = (
+            (wire[:51], "wire image is truncated or noncontiguous"),
+            # The final byte belongs to the only unoccupied slot.
+            (wire[:-1] + b"\x01", "unoccupied slot is not zero padded"),
+        )
+        for invalid_wire, message in cases:
+            with self.subTest(message=message):
+                caller_buffer = bytearray(invalid_wire)
+                try:
+                    neural_probe_trace.decode(caller_buffer)
+                except ValueError as error:
+                    retained_error = error
+                else:
+                    self.fail("invalid wire image must be refused")
+
+                # Keep the exception and its traceback alive while resizing.
+                self.assertEqual(str(retained_error), message)
+                self.assertIsNotNone(retained_error.__traceback__)
+                caller_buffer.append(0)
+
+
 class DecodeBudgetCeilingTests(unittest.TestCase):
     def test_reader_ceiling_checks_declared_budget_independent_of_wire_size(
         self,
