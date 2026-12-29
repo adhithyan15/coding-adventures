@@ -383,6 +383,7 @@ func TestIngot4ClaimEditSelectsWarrantMachine(t *testing.T) {
 		{Name: "rust/warrant-bitblast", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/warrant-machine", Language: "rust"},
+		{Name: "rust/ingot4-proofs", Language: "rust"},
 	}
 	for _, f := range []string{"code/specs/hardware/ingot4-isa.warrant", "code/specs/hardware/ingot4-isa.receipt"} {
 		got, err := repositoryInputConsumersForChange([]string{f}, packages, "all")
@@ -396,6 +397,29 @@ func TestIngot4ClaimEditSelectsWarrantMachine(t *testing.T) {
 	for _, f := range []string{"code/specs/hardware/nibble-alu.warrant", "code/specs/hardware/ingot4-isa.warrant.bak", "code/specs/hardware2/ingot4-isa.warrant"} {
 		got, err := repositoryInputConsumersForChange([]string{f}, packages, "all")
 		if err != nil || got["rust/warrant-machine"] {
+			t.Errorf("%s selected %v (err %v)", f, got, err)
+		}
+	}
+}
+
+// ingot4-proofs sweeps every edit of the Ingot-4 document's `step` and compares a committed
+// receipt, so an edit to the document alone must select it. The claim's .receipt does not.
+func TestIngot4DocumentEditSelectsIngot4Proofs(t *testing.T) {
+	// Every consumer of the document must be discovered, or selection fails closed.
+	packages := []discovery.Package{
+		{Name: "rust/warrant-bitblast", Language: "rust"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/warrant-machine", Language: "rust"},
+		{Name: "rust/ingot4-proofs", Language: "rust"},
+	}
+	doc := "code/specs/hardware/ingot4-isa.warrant"
+	got, err := repositoryInputConsumersForChange([]string{doc}, packages, "all")
+	if err != nil || !got["rust/ingot4-proofs"] {
+		t.Errorf("%s selected %v, want ingot4-proofs (err %v)", doc, got, err)
+	}
+	for _, f := range []string{"code/specs/hardware/ingot4-isa.receipt", "code/specs/hardware/ingot4-isa.warrant.bak"} {
+		got, err := repositoryInputConsumersForChange([]string{f}, packages, "all")
+		if err != nil || got["rust/ingot4-proofs"] {
 			t.Errorf("%s selected %v (err %v)", f, got, err)
 		}
 	}

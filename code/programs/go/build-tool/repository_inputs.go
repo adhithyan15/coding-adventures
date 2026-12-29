@@ -3239,6 +3239,15 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    warrantMachineIngot4Paths,
 	},
 	{
+		// ingot4-proofs includes the Ingot-4 Warrant document at compile time and its BUILD
+		// sweeps every single edit of its `step` (receipts/step-mutation.txt).
+		name:     "rust/ingot4-proofs",
+		language: "rust",
+		inputs:   "the Ingot-4 Warrant document its step mutation sweep edits",
+		matches:  isIngot4ProofsDocumentInput,
+		paths:    ingot4ProofsDocumentPaths,
+	},
+	{
 		name:      "rust/ca-assurance-report",
 		language:  "rust",
 		inputs:    "the VER13 catalogue and proposal, ingot4 hardware manifest and receipts, adopter evidence, Warrant lanes, fixed-point evidence and compiled weakness registry its tests read",
@@ -4507,6 +4516,14 @@ var warrantMachineIngot4Paths = []string{
 // isWarrantMachineIngot4Input reports whether a changed path is one of those two files.
 func isWarrantMachineIngot4Input(changed string) bool {
 	return slices.Contains(warrantMachineIngot4Paths, changed)
+}
+
+// ingot4ProofsDocumentPaths is the file rust/ingot4-proofs includes from outside its package.
+var ingot4ProofsDocumentPaths = []string{"code/specs/hardware/ingot4-isa.warrant"}
+
+// isIngot4ProofsDocumentInput reports whether a changed path is that file.
+func isIngot4ProofsDocumentInput(changed string) bool {
+	return slices.Contains(ingot4ProofsDocumentPaths, changed)
 }
 
 // isWarrantDocument reports whether a changed path is a Warrant document, in
