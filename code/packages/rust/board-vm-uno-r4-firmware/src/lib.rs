@@ -1744,7 +1744,7 @@ mod uart_server_source {
 
 /// The images are target-only code with no host seam at their top, so these
 /// read their source. The list of images is not written here: it is every
-/// file in `src/bin` with a `cortex_m_rt::entry`, so a new one cannot be left
+/// file in `src/bin` but the named host tools, so a new one cannot be left
 /// out of a list.
 #[cfg(test)]
 mod image_source {
@@ -1752,29 +1752,215 @@ mod image_source {
     use std::string::String;
     use std::vec::Vec;
 
-    /// (binary name, source) of every image.
-    fn images() -> Vec<(String, String)> {
+    /// The binaries in `src/bin` that run on the host. Every other file
+    /// there is a board image, whatever it says about itself.
+    const HOST_TOOLS: [&str; 2] = ["uno-r4-image-check", "uno-r4-wifi-serialusb-artifact"];
+
+    /// `source` without comments and without what is inside its string and
+    /// character literals, so a call that is only mentioned is not found.
+    fn code_of(source: &str) -> String {
+        let chars: Vec<char> = source.chars().collect();
+        let at = |i: usize| chars.get(i).copied().unwrap_or('\0');
+        let mut code = String::new();
+        let mut i = 0;
+        while i < chars.len() {
+            match (chars[i], at(i + 1)) {
+                ('/', '/') => {
+                    while i < chars.len() && chars[i] != '\n' {
+                        i += 1;
+                    }
+                }
+                ('/', '*') => {
+                    let mut depth = 0;
+                    loop {
+                        match (at(i), at(i + 1)) {
+                            ('/', '*') => (depth, i) = (depth + 1, i + 2),
+                            ('*', '/') => (depth, i) = (depth - 1, i + 2),
+                            ('\0', _) => break,
+                            _ => i += 1,
+                        }
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                }
+                ('r', '"' | '#') if (i + 1..).map(at).find(|&c| c != '#') == Some('"') => {
+                    let hashes = (i + 1..).take_while(|&j| at(j) == '#').count();
+                    i += hashes + 2;
+                    while i < chars.len()
+                        && !(chars[i] == '"' && (1..=hashes).all(|j| at(i + j) == '#'))
+                    {
+                        i += 1;
+                    }
+                    i += hashes + 1;
+                    code.push_str("\"\"");
+                }
+                ('"', _) => {
+                    i += 1;
+                    while i < chars.len() && chars[i] != '"' {
+                        i += if chars[i] == '\\' { 2 } else { 1 };
+                    }
+                    i += 1;
+                    code.push_str("\"\"");
+                }
+                ('\'', next) if next == '\\' || at(i + 2) == '\'' => {
+                    i += if next == '\\' { 3 } else { 2 };
+                    while i < chars.len() && chars[i] != '\'' {
+                        i += 1;
+                    }
+                    i += 1;
+                    code.push_str("' '");
+                }
+                (c, _) => {
+                    code.push(c);
+                    i += 1;
+                }
+            }
+        }
+        code
+    }
+
+    /// The top-level statements of the board's `main`, each with the
+    /// attributes on it and its white space collapsed.
+    fn statements(source: &str) -> Vec<String> {
+        let code = code_of(source);
+        let (_, body) = code.split_once("fn main() -> ! {").expect("a main");
+        let (mut statements, mut current, mut depth) = (Vec::new(), String::new(), 0);
+        let mut chars = body.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '{' | '(' | '[' => depth += 1,
+                '}' | ')' | ']' if depth == 0 => break,
+                '}' | ')' | ']' => depth -= 1,
+                _ => {}
+            }
+            current.push(c);
+            // A statement ends at a `;`, or at the brace closing a block
+            // that nothing continues.
+            let next = {
+                let mut ahead = chars.clone();
+                while ahead.peek().is_some_and(|c| c.is_whitespace()) {
+                    ahead.next();
+                }
+                ahead.collect::<String>()
+            };
+            let block_ends =
+                c == '}' && !next.starts_with([';', '.', ',', '?']) && !next.starts_with("else");
+            if depth == 0 && (c == ';' || block_ends) {
+                let words: Vec<_> = current.split_whitespace().collect();
+                statements.push(words.join(" "));
+                current.clear();
+            }
+        }
+        statements
+    }
+
+    const CONSTRUCTORS: &str = "unsafe { board_vm_run_constructors() };";
+    const VENDOR_CLOCK: &str = "#[cfg(board_vm_uno_r4_arduino_usb_link)] set_vendor_core_clock();";
+
+    fn runs_constructors_first(statements: &[String]) -> bool {
+        statements
+            .iter()
+            .find(|statement| *statement != VENDOR_CLOCK)
+            .is_some_and(|first| first == CONSTRUCTORS)
+    }
+
+    /// A VM image with no host: check, and on a fault stay there.
+    fn stops_on_a_bad_clock(statements: &[String]) -> bool {
+        checks_before_backend(
+            statements,
+            &["if boot_clock::check().is_err() { boot_clock::show_fault(); }"],
+        )
+    }
+
+    /// A server: check, and tell the device to refuse runs.
+    fn refuses_runs_on_a_bad_clock(statements: &[String]) -> bool {
+        checks_before_backend(statements, &["let boot_clock = boot_clock::check();"])
+            && statements.iter().any(|statement| {
+                statement
+                    == "if let Err(fault) = boot_clock { device.refuse_runs(fault.reason()); }"
+            })
+    }
+
+    fn checks_before_backend(statements: &[String], wanted: &[&str]) -> bool {
+        let backend = statements
+            .iter()
+            .position(|statement| statement.contains("LedBackend::new()"));
+        let check = statements
+            .iter()
+            .position(|statement| wanted.contains(&statement.as_str()));
+        matches!((check, backend), (Some(check), Some(backend)) if check < backend)
+    }
+
+    /// (binary name, source) of every file in `src/bin`.
+    fn binaries() -> Vec<(String, String)> {
         let manifest = include_str!("../Cargo.toml");
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
-        let mut images: Vec<_> = std::fs::read_dir(directory)
+        let mut binaries: Vec<_> = std::fs::read_dir(directory)
             .expect("list src/bin")
             .map(|entry| entry.expect("a directory entry").path())
-            .filter_map(|path| {
+            .map(|path| {
                 // A directory or anything else here would be an image this
                 // cannot see into.
                 let file = path.file_name().unwrap().to_str().unwrap();
                 assert!(path.is_file() && file.ends_with(".rs"), "{file}");
-                let source = std::fs::read_to_string(&path).expect("read an image");
-                let entry = source.contains("cortex_m_rt::entry");
+                let source = std::fs::read_to_string(&path).expect("read a binary");
                 let declared = std::format!("\"\npath = \"src/bin/{file}\"");
                 let at = manifest.find(&declared).expect("declared in Cargo.toml");
                 let name = manifest[..at].rsplit('"').next().unwrap();
-                entry.then(|| (String::from(name), source))
+                (String::from(name), source)
             })
             .collect();
-        images.sort();
-        assert!(images.len() >= 8, "the images were not found");
+        binaries.sort();
+        binaries
+    }
+
+    /// (binary name, source) of every image.
+    fn images() -> Vec<(String, String)> {
+        let (tools, images): (Vec<_>, Vec<_>) = binaries()
+            .into_iter()
+            .partition(|(name, _)| HOST_TOOLS.contains(&name.as_str()));
+        assert_eq!(tools.len(), HOST_TOOLS.len(), "a host tool has gone");
+        for (name, source) in tools {
+            // Any way of importing `#[entry]` names the crate.
+            assert!(!code_of(&source).contains("cortex_m_rt"), "{name}");
+        }
         images
+    }
+
+    #[test]
+    fn a_call_that_is_only_mentioned_does_not_count() {
+        let main = |body: &str| std::format!("fn main() -> ! {{ {body} loop {{}} }}");
+        let good = "unsafe { board_vm_run_constructors() };
+            if boot_clock::check().is_err() { boot_clock::show_fault(); }
+            let b = LedBackend::new();";
+        let found = statements(&main(good));
+        assert!(runs_constructors_first(&found) && stops_on_a_bad_clock(&found));
+        for bad in [
+            "// unsafe { board_vm_run_constructors() };",
+            "/* /* */ unsafe { board_vm_run_constructors() }; */",
+            "let s = \"unsafe { board_vm_run_constructors() };\";",
+            "let s = r#\"\" unsafe { board_vm_run_constructors() };\"#;",
+            "#[cfg(any())] unsafe { board_vm_run_constructors() };",
+            "if false { unsafe { board_vm_run_constructors() }; }",
+        ] {
+            assert!(!runs_constructors_first(&statements(&main(bad))), "{bad}");
+        }
+        for bad in [
+            "let _ = boot_clock::check();",
+            "// if boot_clock::check().is_err() { boot_clock::show_fault(); }",
+            "if false { if boot_clock::check().is_err() { boot_clock::show_fault(); } }",
+            "#[cfg(any())] if boot_clock::check().is_err() { boot_clock::show_fault(); }",
+            "if boot_clock::check().is_err() { }",
+        ] {
+            let found = statements(&main(&std::format!("{bad} let b = LedBackend::new();")));
+            assert!(!stops_on_a_bad_clock(&found), "{bad}");
+            assert!(!refuses_runs_on_a_bad_clock(&found), "{bad}");
+        }
+        let unused = "let boot_clock = boot_clock::check(); let b = LedBackend::new();
+            // if let Err(fault) = boot_clock { device.refuse_runs(fault.reason()); }";
+        assert!(!refuses_runs_on_a_bad_clock(&statements(&main(unused))));
+        assert_eq!(code_of("a('\"', '\\'', '/') // x"), "a(' ', ' ', ' ') ");
     }
 
     /// Every image runs the C++ constructors before it does anything else
@@ -1782,41 +1968,35 @@ mod image_source {
     #[test]
     fn every_image_runs_the_constructors_first() {
         for (name, source) in images() {
-            let body = source.split("fn main() -> ! {").nth(1).expect("a main");
-            let first = body
-                .lines()
-                .map(str::trim)
-                .find(|line| {
-                    !line.is_empty()
-                        && !line.starts_with("//")
-                        && *line != "set_vendor_core_clock();"
-                        && !line.starts_with("#[cfg")
-                })
-                .expect("a statement");
-            assert_eq!(first, "unsafe { board_vm_run_constructors() };", "{name}");
+            assert!(runs_constructors_first(&statements(&source)), "{name}");
         }
     }
 
     /// Every image checks the boot clock before it builds a backend (which
     /// reads the clock), unless it is listed here as running no program.
+    /// This reads the source; that the constructor call is really in the
+    /// linked image, whatever `cfg` says, is the image check's job.
     #[test]
     fn every_image_that_runs_a_program_checks_the_boot_clock_first() {
         // The raw blink is what BVM26's board check times to measure the
-        // clock; the constructor probe only blinks what the table did.
-        let run_no_program = ["uno-r4-constructor-probe", "uno-r4-wifi-raw-blink-probe"];
+        // clock, the clock probe reports what the check reads, and the
+        // constructor probe only blinks what the table did.
+        let run_no_program = [
+            "uno-r4-clock-probe",
+            "uno-r4-constructor-probe",
+            "uno-r4-wifi-raw-blink-probe",
+        ];
         for (name, source) in images() {
             if run_no_program.contains(&name.as_str()) {
-                assert!(!source.contains("UnoR4Board"), "{name}");
+                assert!(!code_of(&source).contains("UnoR4Board"), "{name}");
                 continue;
             }
-            let check = source.find("boot_clock::check()").expect(&name);
-            let backend = source.find("LedBackend::new()").expect(&name);
-            assert!(check < backend, "{name}");
+            let statements = statements(&source);
             if name.ends_with("-server") {
-                assert!(source.contains("device.refuse_runs(fault.reason());"));
-                assert!(source.contains("fault_led_step"), "{name}");
+                assert!(refuses_runs_on_a_bad_clock(&statements), "{name}");
+                assert!(code_of(&source).contains("fault_led_step"), "{name}");
             } else {
-                assert!(source.contains("boot_clock::show_fault();"), "{name}");
+                assert!(stops_on_a_bad_clock(&statements), "{name}");
             }
         }
     }

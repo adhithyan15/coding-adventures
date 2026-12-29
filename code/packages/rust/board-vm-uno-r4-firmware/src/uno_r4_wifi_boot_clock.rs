@@ -1,14 +1,16 @@
-//! The registers behind [`board_vm_uno_r4::boot_clock`], which decides and is
-//! tested on the host (#24266). The clock selection is only read. The
-//! reference is AGT0 counting LOCO: LOCO is started if the bootloader left it
-//! stopped, and stays running. AGT0 is borrowed for the window: stopped if it
-//! was running, then given back its mode registers, counter and running
-//! state, and its module stop bit. Its reload value cannot be read, so it is
-//! left at the counter value found.
+//! The registers behind [`board_vm_uno_r4::boot_clock`], which decides, and
+//! [`board_vm_uno_r4::boot_timer`], which borrows the timer; both are tested
+//! on the host (#24266). The clock selection is only read. The reference is
+//! AGT0 counting LOCO: LOCO is started if the bootloader left it stopped, and
+//! stays running. AGT0 is stopped afterwards with its mode registers and
+//! module stop bit as found. **It is never restarted**: a timer the
+//! bootloader left running stays stopped, its underflow and compare flags
+//! cleared, because its period cannot be read back.
 
 use core::ptr::{read_volatile, write_volatile};
 
 use board_vm_uno_r4::boot_clock::{self, BootClockFault, BootClockProbe, ClockRegisters};
+use board_vm_uno_r4::boot_timer::{self, AgtRegisters};
 
 use crate::uno_r4_wifi_clock as clock;
 use crate::uno_r4_wifi_led::UnoR4WifiLed;
@@ -19,17 +21,10 @@ const SCKSCR: *const u8 = 0x4001_E026 as *const u8;
 /// Option-function select register 1, in flash.
 const OFS1: *const u32 = 0x0000_0404 as *const u32;
 const MSTPCRD: *mut u32 = 0x4004_7008 as *mut u32;
-/// Module stop bit of AGT0.
-const MSTPD_AGT0: u32 = 1 << 3;
 const AGT0_COUNTER: *mut u16 = 0x4008_4000 as *mut u16;
 const AGT0_CR: *mut u8 = 0x4008_4008 as *mut u8;
 const AGT0_MR1: *mut u8 = 0x4008_4009 as *mut u8;
 const AGT0_MR2: *mut u8 = 0x4008_400A as *mut u8;
-const AGTCR_TSTART: u8 = 1 << 0;
-const AGTCR_TCSTF: u8 = 1 << 1;
-const AGTCR_TSTOP: u8 = 1 << 2;
-/// Timer mode, count source LOCO.
-const AGTMR1_TIMER_LOCO: u8 = 0b100 << 4;
 
 const PRCR: *mut u16 = 0x4001_E3FE as *mut u16;
 const LOCOCR: *mut u8 = 0x4001_E490 as *mut u8;
@@ -38,45 +33,61 @@ const PRCR_KEY: u16 = 0xA500;
 const PRCR_PRC0: u16 = 1 << 0;
 const LOCOCR_LCSTP: u8 = 1 << 0;
 
-/// AGT0 as it was found.
-#[derive(Clone, Copy)]
-struct Borrowed {
-    module_stop: u32,
-    running: bool,
-    mode1: u8,
-    mode2: u8,
-    counter: u16,
+/// The clock selection as it is now. Reads only.
+pub fn registers() -> ClockRegisters {
+    unsafe {
+        ClockRegisters {
+            sckscr: read_volatile(SCKSCR),
+            sckdivcr: read_volatile(SCKDIVCR),
+            ofs1: read_volatile(OFS1),
+        }
+    }
+}
+
+struct Agt0;
+
+impl AgtRegisters for Agt0 {
+    fn module_stop(&mut self) -> u32 {
+        unsafe { read_volatile(MSTPCRD) }
+    }
+    fn set_module_stop(&mut self, value: u32) {
+        unsafe { write_volatile(MSTPCRD, value) }
+    }
+    fn control(&mut self) -> u8 {
+        unsafe { read_volatile(AGT0_CR) }
+    }
+    fn set_control(&mut self, value: u8) {
+        unsafe { write_volatile(AGT0_CR, value) }
+    }
+    fn mode1(&mut self) -> u8 {
+        unsafe { read_volatile(AGT0_MR1) }
+    }
+    fn set_mode1(&mut self, value: u8) {
+        unsafe { write_volatile(AGT0_MR1, value) }
+    }
+    fn mode2(&mut self) -> u8 {
+        unsafe { read_volatile(AGT0_MR2) }
+    }
+    fn set_mode2(&mut self, value: u8) {
+        unsafe { write_volatile(AGT0_MR2, value) }
+    }
+    fn counter(&mut self) -> u16 {
+        unsafe { read_volatile(AGT0_COUNTER) }
+    }
+    fn set_counter(&mut self, value: u16) {
+        unsafe { write_volatile(AGT0_COUNTER, value) }
+    }
 }
 
 #[derive(Default)]
 struct Registers {
     /// Set once AGT0 has been taken.
-    borrowed: Option<Borrowed>,
-}
-
-/// Force AGT0 to stop, and wait for its status to say so: the mode registers
-/// may not be written before. Bounded, because with its count source stopped
-/// it never does.
-unsafe fn stop_timer() {
-    unsafe {
-        write_volatile(AGT0_CR, AGTCR_TSTOP);
-        for _ in 0..boot_clock::POLL_LIMIT {
-            if read_volatile(AGT0_CR) & AGTCR_TCSTF == 0 {
-                break;
-            }
-        }
-    }
+    taken: Option<boot_timer::Taken>,
 }
 
 impl BootClockProbe for Registers {
     fn registers(&mut self) -> ClockRegisters {
-        unsafe {
-            ClockRegisters {
-                sckscr: read_volatile(SCKSCR),
-                sckdivcr: read_volatile(SCKDIVCR),
-                ofs1: read_volatile(OFS1),
-            }
-        }
+        registers()
     }
 
     fn oscillator_running(&mut self) -> bool {
@@ -95,25 +106,7 @@ impl BootClockProbe for Registers {
     }
 
     fn start_timer(&mut self) {
-        unsafe {
-            let module_stop = read_volatile(MSTPCRD);
-            write_volatile(MSTPCRD, module_stop & !MSTPD_AGT0);
-            let running = read_volatile(AGT0_CR) & (AGTCR_TSTART | AGTCR_TCSTF) != 0;
-            if running {
-                stop_timer();
-            }
-            self.borrowed = Some(Borrowed {
-                module_stop,
-                running,
-                mode1: read_volatile(AGT0_MR1),
-                mode2: read_volatile(AGT0_MR2),
-                counter: read_volatile(AGT0_COUNTER),
-            });
-            write_volatile(AGT0_MR1, AGTMR1_TIMER_LOCO);
-            write_volatile(AGT0_MR2, 0);
-            write_volatile(AGT0_COUNTER, 0xFFFF);
-            write_volatile(AGT0_CR, AGTCR_TSTART);
-        }
+        self.taken = Some(boot_timer::take(&mut Agt0));
     }
 
     fn cpu_cycles(&mut self) -> u32 {
@@ -131,17 +124,8 @@ impl BootClockProbe for Registers {
 pub fn check() -> Result<u32, BootClockFault> {
     let mut registers = Registers::default();
     let result = boot_clock::check(&mut registers);
-    if let Some(found) = registers.borrowed {
-        unsafe {
-            stop_timer();
-            write_volatile(AGT0_MR1, found.mode1);
-            write_volatile(AGT0_MR2, found.mode2);
-            write_volatile(AGT0_COUNTER, found.counter);
-            if found.running {
-                write_volatile(AGT0_CR, AGTCR_TSTART);
-            }
-            write_volatile(MSTPCRD, found.module_stop);
-        }
+    if let Some(taken) = registers.taken {
+        boot_timer::give_back(&mut Agt0, taken);
     }
     result
 }

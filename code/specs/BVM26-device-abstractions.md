@@ -1646,8 +1646,9 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   against later ones.
 - **The boot clock check** (#24266,
   `board_vm_uno_r4::boot_clock`). Every image that runs a program calls it
-  before the clock is read or a peripheral configured (not the raw-blink or
-  constructor probes, which run none; the raw blink is what check 3 times).
+  before the clock is read or a peripheral configured (not the raw-blink,
+  constructor or clock probes, which run none; the raw blink is what check 3
+  times).
   It reads, and never writes, the selection: `SCKSCR.CKSEL` 0 = HOCO,
   `SCKDIVCR` `ICK` 0, `PCKA` 0 (SCI9, SPI), `PCKB` 1, `PCKC` 0 (ADC timing),
   `PCKD` 0 (PWM), `FCK` 1, and `OFS1.HOCOFRQ1` 4 = 48 MHz, which is what the
@@ -1656,8 +1657,16 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   clocked from LOCO, starting and ending on a tick edge. A LOCO the
   bootloader left stopped is started (`LOCOCR.LCSTP`, under `PRCR.PRC0`),
   given 1 ms to settle, and left running; only one that still does not tick
-  is refused. AGT0 is given back its mode, counter and running state (its
-  reload value cannot be read). The accepted range is **39.3 to 59.9 MHz**:
+  is refused. AGT0 is borrowed (`boot_timer`) and **not restored as found if
+  it was running**: the forced stop (`TSTOP`) sets its counter to 0xFFFF and
+  clears its underflow and compare flags, and its period is in a reload
+  register that cannot be read, so it is **left stopped** rather than
+  restarted with a guessed one. Its mode registers and module stop bit are
+  put back; a timer found stopped also gets its counter value back (which
+  becomes its reload value). Nothing in these images uses AGT0. The order
+  used (`MR2` cleared before `MR1`, both written only while `TCSTF` is 0,
+  `TCSTF` = 1 awaited after `TSTART`) is **from memory, to check against the
+  manual**. The accepted range is **39.3 to 59.9 MHz**:
   LOCO about +-15% and HOCO +-2% (**from memory, to check against the RA4M1
   manual**, as are `OFS1`'s address, 0x404, and LOCO's stabilisation time,
   about 100 us) let a good board read 40.9 to 57.6 MHz, and the bounds widen
@@ -1666,20 +1675,42 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   from 64 MHz, which the frequency selection does.
 - **An unfit board.** A stopped LOCO or cycle counter, or any mismatch: a
   server still answers `HELLO`, and every `RUN` is `board_fault` with a
-  `boot clock: ...` message. The link may be dead at a wrong clock (the UART
+  `boot clock: ...` message. A wrong selection names the field, what was read
+  and what was expected, for example
+  `boot clock: SCKDIVCR.PCKD is 7, expected 0` (the first that differs, of
+  `SCKSCR.CKSEL`, `ICK`, `PCKA`, `PCKB`, `PCKC`, `PCKD`, `FCK` and
+  `OFS1.HOCOFRQ1`). The link may be dead at a wrong clock (the UART
   server's baud rate, above all), so every image that checks also blinks D13:
   five short flashes, then dark, every 2.5 s of the board's own time; steady
   means the cycle counter does not move. Images with no host do nothing but
   blink. **`HELLO` and `CAPS_REPORT` have no field for this state**, so a
   host learns it only from the refused `RUN`; adding one is a protocol change
   left for later. **Unverified on a board** (checks 10 and 11 below).
+  **If the board shows that the bootloader leaves a different selection** (not
+  implemented): the check stays exact, because the drivers' timing constants
+  are fixed at compile time, and the firmware makes the selection true before
+  checking it. It writes `SCKDIVCR` with the expected dividers under
+  `PRCR.PRC0`, and the check that follows is the read-back. This needs the
+  manual's rules on write order and settling first (from memory: a slower
+  divider must be in place before a faster source is selected, and `ICK` may
+  never be slower than the peripheral clocks allow). A wrong *source*, or a
+  wrong `OFS1` frequency, is not covered by this and stays a refusal.
+- **The clock probe** (`uno-r4-clock-probe`). No VM and no check: it reads
+  `SCKSCR`, `SCKDIVCR` and `OFS1` and repeats them for ever, as a line at
+  115200 baud on SCI9 (the port the USB bridge carries)
+  and as blinks of D13 (`clock_report`: each hex digit as that many short
+  flashes, 0 as one long one). A wrong PCLKA can garble the line; the blinks
+  do not depend on the clock except for their speed.
 - **C++ global constructors** (#24278). cortex-m-rt goes straight to `main`,
   so `Wire`, `Wire1` and `SPI` were never constructed, and the unplaced
   `.init_array` made the raw binary 512 MB. `board_vm_init_array.x` keeps the
   table in flash, every image calls
   `constructors::board_vm_run_constructors` first (before the boot clock
   check: these constructors only store pins and settings), and
-  `image_layout` checks each linked image. That hardware I2C and SPI now work
+  `image_layout` checks each linked image. The source tests that require the
+  call read code, not comments, and cannot evaluate `cfg`; a call compiled
+  out is caught by the linked check, which requires a call of the walker in
+  the image. That hardware I2C and SPI now work
   is **unverified on a board** (checks 8 and 12 below).
 - One owner per pin is the runtime's rule (BVM22): GPIO, PWM and a bus cannot
   hold the same pin.
@@ -1733,11 +1764,14 @@ SerialUSB server:
 10. **The boot clock check's assumptions** (#24266), to check against the
     RA4M1 manual and on the board: LOCO's accuracy (+-15% assumed) and
     stabilisation time (about 100 us assumed), and `OFS1`'s address (0x404
-    assumed) with `HOCOFRQ1`'s 48 MHz encoding. All from memory.
+    assumed) with `HOCOFRQ1`'s 48 MHz encoding; and AGT's register order:
+    `MR2` before `MR1`, mode writes only with `TCSTF` = 0, `TCSTF` = 1 before
+    the first read, and what `TSTOP` resets. All from memory.
 11. **The boot clock check itself**: a normal boot accepts `RUN`, from a cold
     start and after a reset, and the measured frequency is recorded. A
-    `boot clock:` refusal on a good board is recorded with its message, and
-    the registers it read (`SCKSCR`, `SCKDIVCR`, `OFS1`) with it: the
+    `boot clock:` refusal on a good board is recorded with its message.
+    Flash `uno-r4-clock-probe` and record `SCKSCR`, `SCKDIVCR` and `OFS1`,
+    from the serial line or the blinks, whether or not the check refuses: the
     dividers expected are the core's, not measured bootloader values. Check
     the fault blink's look once, by building with a wrong expectation.
 12. **Constructors** (#24278): flash `uno-r4-constructor-probe` first; a slow

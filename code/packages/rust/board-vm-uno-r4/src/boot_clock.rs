@@ -145,13 +145,85 @@ pub trait BootClockProbe {
     fn reference_ticks(&mut self) -> u16;
 }
 
+/// One field of the clock selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClockField {
+    Source,
+    Ick,
+    Pcka,
+    Pckb,
+    Pckc,
+    Pckd,
+    Fck,
+    HocoFrequency,
+}
+
+/// The eight messages a field can give, one for each value three bits hold.
+/// Built at compile time: the board has nothing to format with, and the host
+/// is told both what was read and what was expected.
+macro_rules! reasons {
+    ($field:literal, $expected:literal) => {
+        reasons!(@ $field, $expected, "0" "1" "2" "3" "4" "5" "6" "7")
+    };
+    (@ $field:literal, $expected:literal, $($read:literal)*) => {
+        [$(concat!("boot clock: ", $field, " is ", $read, ", expected ", $expected)),*]
+    };
+}
+
+impl ClockField {
+    pub const ALL: [Self; 8] = [
+        Self::Source,
+        Self::Ick,
+        Self::Pcka,
+        Self::Pckb,
+        Self::Pckc,
+        Self::Pckd,
+        Self::Fck,
+        Self::HocoFrequency,
+    ];
+
+    /// The field's three bits as read.
+    pub const fn read(self, registers: ClockRegisters) -> u8 {
+        let value = match self {
+            Self::Source => registers.sckscr as u32,
+            Self::Ick => registers.sckdivcr >> 24,
+            Self::Pcka => registers.sckdivcr >> 12,
+            Self::Pckb => registers.sckdivcr >> 8,
+            Self::Pckc => registers.sckdivcr >> 4,
+            Self::Pckd => registers.sckdivcr,
+            Self::Fck => registers.sckdivcr >> 28,
+            Self::HocoFrequency => registers.ofs1 >> 12,
+        };
+        (value & 0b111) as u8
+    }
+
+    pub const fn expected(self) -> u8 {
+        self.read(ClockRegisters::EXPECTED)
+    }
+
+    const fn reason(self, read: u8) -> &'static str {
+        let table = match self {
+            Self::Source => reasons!("SCKSCR.CKSEL", "0"),
+            Self::Ick => reasons!("SCKDIVCR.ICK", "0"),
+            Self::Pcka => reasons!("SCKDIVCR.PCKA", "0"),
+            Self::Pckb => reasons!("SCKDIVCR.PCKB", "1"),
+            Self::Pckc => reasons!("SCKDIVCR.PCKC", "0"),
+            Self::Pckd => reasons!("SCKDIVCR.PCKD", "0"),
+            Self::Fck => reasons!("SCKDIVCR.FCK", "1"),
+            Self::HocoFrequency => reasons!("OFS1.HOCOFRQ1", "4"),
+        };
+        table[(read & 0b111) as usize]
+    }
+}
+
 /// Why the VM must not start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootClockFault {
-    Source,
-    CpuDivider,
-    PeripheralDivider,
-    HocoFrequency,
+    /// A field of the selection is not what the images assume.
+    Selection {
+        field: ClockField,
+        read: u8,
+    },
     /// The reference timer did not tick, so nothing was measured.
     ReferenceStopped,
     /// The cycle counter did not move across the window.
@@ -165,10 +237,7 @@ impl BootClockFault {
     /// What the host is told with the `board_fault`.
     pub const fn reason(self) -> &'static str {
         match self {
-            Self::Source => "boot clock: system clock is not HOCO",
-            Self::CpuDivider => "boot clock: CPU clock is divided",
-            Self::PeripheralDivider => "boot clock: peripheral divider is wrong",
-            Self::HocoFrequency => "boot clock: HOCO is not set to 48 MHz",
+            Self::Selection { field, read } => field.reason(read),
             Self::ReferenceStopped => "boot clock: reference oscillator is stopped",
             Self::CounterStopped => "boot clock: cycle counter is stopped",
             Self::Frequency { .. } => "boot clock: CPU frequency is out of tolerance",
@@ -176,20 +245,15 @@ impl BootClockFault {
     }
 }
 
-/// Question 1: the selection, field by field.
+/// Question 1: the selection, field by field; the first that differs.
 pub fn check_registers(registers: ClockRegisters) -> Result<(), BootClockFault> {
-    let field = |shift: u32| (registers.sckdivcr >> shift) & 0b111;
-    if registers.sckscr & 0b111 != 0 {
-        Err(BootClockFault::Source)
-    } else if field(24) != 0 {
-        Err(BootClockFault::CpuDivider)
-    } else if [field(28), field(12), field(8), field(4), field(0)] != [1, 0, 1, 0, 0] {
-        Err(BootClockFault::PeripheralDivider)
-    } else if (registers.ofs1 >> 12) & 0b111 != 4 {
-        Err(BootClockFault::HocoFrequency)
-    } else {
-        Ok(())
+    for field in ClockField::ALL {
+        let read = field.read(registers);
+        if read != field.expected() {
+            return Err(BootClockFault::Selection { field, read });
+        }
     }
+    Ok(())
 }
 
 /// Poll until the reference has moved on from `seen`.
@@ -479,40 +543,50 @@ mod tests {
         assert_eq!(check(&mut probe), Err(BootClockFault::CounterStopped));
     }
 
+    /// Every value of every field: all but the expected one is refused,
+    /// before anything is measured, naming what was read and expected.
     #[test]
     fn each_wrong_selection_is_named_before_anything_is_measured() {
         let good = ClockRegisters::EXPECTED;
-        let divided = |shift: u32, value: u32| ClockRegisters {
-            sckdivcr: (good.sckdivcr & !(0b111 << shift)) | (value << shift),
-            ..good
-        };
-        let mut wrong = std::vec![
-            (ClockRegisters { sckscr: 1, ..good }, BootClockFault::Source),
-            (divided(24, 1), BootClockFault::CpuDivider),
-            (divided(12, 1), BootClockFault::PeripheralDivider),
-            (divided(8, 0), BootClockFault::PeripheralDivider),
-            (divided(4, 1), BootClockFault::PeripheralDivider),
-            (divided(0, 1), BootClockFault::PeripheralDivider),
-            (divided(0, 7), BootClockFault::PeripheralDivider),
-            (divided(28, 0), BootClockFault::PeripheralDivider),
-        ];
-        // HOCO at 24, 32 and 64 MHz.
-        for hocofrq in [0, 2, 5] {
-            wrong.push((
-                ClockRegisters {
-                    ofs1: hocofrq << 12,
+        let with = |field: ClockField, value: u8| {
+            let set =
+                |word: u32, shift: u32| (word & !(0b111 << shift)) | (u32::from(value) << shift);
+            let divider = |shift| ClockRegisters {
+                sckdivcr: set(good.sckdivcr, shift),
+                ..good
+            };
+            match field {
+                ClockField::Source => ClockRegisters {
+                    sckscr: value,
                     ..good
                 },
-                BootClockFault::HocoFrequency,
-            ));
-        }
-        for (registers, fault) in wrong {
-            let mut probe = fake(48_000_000, 32_768);
-            probe.registers = registers;
-            assert_eq!(check(&mut probe), Err(fault));
-            assert_eq!(probe.elapsed, 0, "nothing measured for {fault:?}");
-            assert_eq!((probe.started_at, probe.timer_at), (None, None));
-            assert!(fault.reason().starts_with("boot clock: "));
+                ClockField::Ick => divider(24),
+                ClockField::Pcka => divider(12),
+                ClockField::Pckb => divider(8),
+                ClockField::Pckc => divider(4),
+                ClockField::Pckd => divider(0),
+                ClockField::Fck => divider(28),
+                ClockField::HocoFrequency => ClockRegisters {
+                    ofs1: set(good.ofs1, 12),
+                    ..good
+                },
+            }
+        };
+        let mut messages = std::collections::BTreeSet::new();
+        for field in ClockField::ALL {
+            for read in (0..8).filter(|&read| read != field.expected()) {
+                let mut probe = fake(48_000_000, 32_768);
+                probe.registers = with(field, read);
+                let fault = BootClockFault::Selection { field, read };
+                assert_eq!(check(&mut probe), Err(fault));
+                assert_eq!(probe.elapsed, 0, "nothing measured for {fault:?}");
+                assert_eq!((probe.started_at, probe.timer_at), (None, None));
+                let reason = fault.reason();
+                assert!(reason.starts_with("boot clock: S") || reason.contains("OFS1"));
+                let ends = std::format!(" is {read}, expected {}", field.expected());
+                assert!(reason.ends_with(&ends), "{reason}");
+                assert!(messages.insert(reason), "{reason}");
+            }
         }
         // Bits outside the fields do not matter.
         let noisy = ClockRegisters {

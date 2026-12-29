@@ -1002,6 +1002,8 @@ pub trait UnoR4Backend {
 }
 
 pub mod boot_clock;
+pub mod boot_timer;
+pub mod clock_report;
 pub mod cycle_clock;
 pub mod wifi_gpio;
 

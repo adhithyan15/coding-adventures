@@ -30,6 +30,10 @@ board-vm-host = { path = "../board-vm-host" }
 path = "src/lib.rs"
 
 [[bin]]
+name = "uno-r4-clock-probe"
+path = "src/bin/uno_r4_clock_probe.rs"
+
+[[bin]]
 name = "uno-r4-constructor-probe"
 path = "src/bin/uno_r4_constructor_probe.rs"
 

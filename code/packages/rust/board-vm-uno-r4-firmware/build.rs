@@ -23,7 +23,8 @@ const UNO_R4_RAM_ORIGIN: u32 = 0x2000_0000;
 const UNO_R4_RAM_BYTES: u32 = 0x8000;
 const INIT_ARRAY_LINKER_SCRIPT: &str = "board_vm_init_array.x";
 const ARDUINO_USB_ARCHIVE: &str = "board_vm_uno_r4_arduino_usb";
-const FIRMWARE_BINS: [&str; 8] = [
+const FIRMWARE_BINS: [&str; 9] = [
+    "uno-r4-clock-probe",
     "uno-r4-wifi-ejected-blink",
     "uno-r4-constructor-probe",
     "uno-r4-vm-blink-smoke",
