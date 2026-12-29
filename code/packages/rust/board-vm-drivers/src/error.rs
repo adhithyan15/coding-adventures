@@ -14,58 +14,152 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-/// Builds [`ErrorKind`] from one table, so the name, the effect and the list
-/// cannot disagree. A test compares it with the K1 API fixture.
-macro_rules! error_kinds {
-    ($($variant:ident $name:literal $effect:ident $message:literal;)*) => {
-        /// The kind of a [`DeviceError`] (BVM26's kind table).
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum ErrorKind {
-            $($variant,)*
-        }
-
-        impl ErrorKind {
-            /// Every kind, in the order of BVM26's table.
-            pub const ALL: &'static [ErrorKind] = &[$(Self::$variant),*];
-
-            /// The kind's name, as every language spells it.
-            pub const fn name(self) -> &'static str {
-                match self { $(Self::$variant => $name,)* }
-            }
-
-            /// Whether the board may have acted.
-            pub const fn effect(self) -> Effect {
-                match self { $(Self::$variant => Effect::$effect,)* }
-            }
-
-            /// A sentence for a person.
-            pub const fn message(self) -> &'static str {
-                match self { $(Self::$variant => $message,)* }
-            }
-        }
-    };
+/// The kind of a [`DeviceError`] (BVM26's kind table).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorKind {
+    Config,
+    UnsupportedBoard,
+    RuleTooLarge,
+    Busy,
+    Closed,
+    ScheduleExhausted,
+    BoardRefused,
+    BoardFault,
+    BoardFeatureDisagreement,
+    WrongChip,
+    Calibration,
+    NotReady,
+    ReadingOutOfRange,
+    ConfigLost,
+    MalformedReading,
+    Link,
+    BoardReset,
+    BoardUnsafe,
+    Internal,
 }
 
-error_kinds! {
-    Config "config" NotSent "a bad option, value, pin, bus, address or double claim";
-    UnsupportedBoard "unsupported_board" NotSent "the board cannot do this";
-    RuleTooLarge "rule_too_large" NotSent "the module is too large for the board";
-    Busy "busy" NotSent "something else occupies the board";
-    Closed "closed" NotSent "the device or session is closed";
-    ScheduleExhausted "schedule_exhausted" NotSent "the schedule ran out of tick numbers";
-    BoardRefused "board_refused" Unknown "the board refused the run";
-    BoardFault "board_fault" Unknown "the board reported a fault of its own";
-    BoardFeatureDisagreement "board_feature_disagreement" NotSent "the board refused what its own feature set promised";
-    WrongChip "wrong_chip" Unknown "the chip id is not the expected part";
-    Calibration "calibration" Unknown "the calibration block is unusable";
-    NotReady "not_ready" Unknown "the part did not become ready";
-    ReadingOutOfRange "reading_out_of_range" Unknown "the reading cannot be converted or is out of range";
-    ConfigLost "config_lost" Unknown "the part's configuration no longer matches";
-    MalformedReading "malformed_reading" Unknown "the board returned data of the wrong type or length";
-    Link "link" Unknown "the link to the board failed";
-    BoardReset "board_reset" Unknown "the board restarted or another host took the session";
-    BoardUnsafe "board_unsafe" NotSent "a reset failed: power-cycle the board";
-    Internal "internal" Unknown "a defect in this library";
+/// Name, effect and message of each kind, in the order of the enum. A test
+/// compares names and effects with the K1 API fixture.
+const KINDS: [(&str, Effect, &str); 19] = [
+    (
+        "config",
+        Effect::NotSent,
+        "a bad option, value, pin, bus, address or double claim",
+    ),
+    (
+        "unsupported_board",
+        Effect::NotSent,
+        "the board cannot do this",
+    ),
+    (
+        "rule_too_large",
+        Effect::NotSent,
+        "the module is too large for the board",
+    ),
+    ("busy", Effect::NotSent, "something else occupies the board"),
+    ("closed", Effect::NotSent, "the device or session is closed"),
+    (
+        "schedule_exhausted",
+        Effect::NotSent,
+        "the schedule ran out of tick numbers",
+    ),
+    (
+        "board_refused",
+        Effect::Unknown,
+        "the board refused the run",
+    ),
+    (
+        "board_fault",
+        Effect::Unknown,
+        "the board reported a fault of its own",
+    ),
+    (
+        "board_feature_disagreement",
+        Effect::NotSent,
+        "the board refused what its own feature set promised",
+    ),
+    (
+        "wrong_chip",
+        Effect::Unknown,
+        "the chip id is not the expected part",
+    ),
+    (
+        "calibration",
+        Effect::Unknown,
+        "the calibration block is unusable",
+    ),
+    (
+        "not_ready",
+        Effect::Unknown,
+        "the part did not become ready",
+    ),
+    (
+        "reading_out_of_range",
+        Effect::Unknown,
+        "the reading cannot be converted or is out of range",
+    ),
+    (
+        "config_lost",
+        Effect::Unknown,
+        "the part's configuration no longer matches",
+    ),
+    (
+        "malformed_reading",
+        Effect::Unknown,
+        "the board returned data of the wrong type or length",
+    ),
+    ("link", Effect::Unknown, "the link to the board failed"),
+    (
+        "board_reset",
+        Effect::Unknown,
+        "the board restarted or another host took the session",
+    ),
+    (
+        "board_unsafe",
+        Effect::NotSent,
+        "a reset failed: power-cycle the board",
+    ),
+    ("internal", Effect::Unknown, "a defect in this library"),
+];
+
+impl ErrorKind {
+    /// Every kind, in the order of BVM26's table.
+    pub const ALL: [ErrorKind; 19] = [
+        Self::Config,
+        Self::UnsupportedBoard,
+        Self::RuleTooLarge,
+        Self::Busy,
+        Self::Closed,
+        Self::ScheduleExhausted,
+        Self::BoardRefused,
+        Self::BoardFault,
+        Self::BoardFeatureDisagreement,
+        Self::WrongChip,
+        Self::Calibration,
+        Self::NotReady,
+        Self::ReadingOutOfRange,
+        Self::ConfigLost,
+        Self::MalformedReading,
+        Self::Link,
+        Self::BoardReset,
+        Self::BoardUnsafe,
+        Self::Internal,
+    ];
+
+    /// The kind's name, as every language spells it.
+    pub const fn name(self) -> &'static str {
+        KINDS[self as usize].0
+    }
+
+    /// Whether the board may have acted.
+    pub const fn effect(self) -> Effect {
+        KINDS[self as usize].1
+    }
+
+    /// A sentence for a person.
+    pub const fn message(self) -> &'static str {
+        KINDS[self as usize].2
+    }
 }
 
 /// Whether the board may have acted.

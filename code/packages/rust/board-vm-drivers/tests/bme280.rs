@@ -666,3 +666,24 @@ fn data_that_a_vanished_part_leaves_behind_is_malformed() {
         assert_eq!(error.raw.as_ref().map(Vec::len), Some(8));
     }
 }
+
+/// The second block is checked on its own: with a good first block, zeros for
+/// the second would make every humidity 0.
+#[test]
+fn a_blank_second_calibration_block_is_refused() {
+    let c = *open_default_calibration();
+    for fill in [0x00, 0xFF] {
+        let mut image = image(&c, 519_888, 415_148, 30_000);
+        for register in 0xE1..=0xE7 {
+            image.set(register, fill);
+        }
+        let (bus, clock) = bench(
+            Part::Scripted(ScriptedPart::Registers(image)),
+            FaultPlan::new(),
+        );
+        let mut session = session(&bus, clock);
+        let mut sensor = sensor(&mut session);
+        let error = sensor.open(&mut session).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Calibration, "{fill:#x}");
+    }
+}

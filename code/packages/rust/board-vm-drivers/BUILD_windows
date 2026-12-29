@@ -1,0 +1,7 @@
+# needs-toolchain: python
+python -B tools/differential.py --check
+cargo test --locked -p board-vm-drivers -- --nocapture
+cargo clippy --locked -p board-vm-drivers --all-targets -- -D warnings
+set "RUSTDOCFLAGS=-D warnings" && cargo doc --locked -p board-vm-drivers --no-deps
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
+echo WARNING: coverage NOT measured on this platform: the 95 percent line gate needs Linux with cargo-tarpaulin.

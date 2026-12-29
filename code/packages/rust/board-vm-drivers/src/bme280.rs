@@ -428,7 +428,11 @@ impl Driver for Bme280 {
                 Err(_) => self.malformed(bytes),
             },
             (State::BlockB, TxResult::Bytes(bytes)) => match <[u8; 7]>::try_from(bytes) {
-                Ok(block) if !all_ones(&block) => {
+                // Each block is checked on its own. A part that lost power
+                // between the two reads returns zeros for the second while it
+                // starts up; taken with a good first block that would make
+                // every later humidity 0, with no error.
+                Ok(block) if !all_ones(&block) && block != [0; 7] => {
                     let calibration = Calibration::parse(&self.block_a, &block);
                     if let Err(kind) = calibration.check() {
                         self.settle();
@@ -443,7 +447,10 @@ impl Driver for Bme280 {
                 }
                 Ok(_) => {
                     self.settle();
-                    fail(ErrorKind::Calibration, "the calibration block is all 0xFF")
+                    fail(
+                        ErrorKind::Calibration,
+                        "the second calibration block is blank",
+                    )
                 }
                 Err(_) => self.malformed(bytes),
             },

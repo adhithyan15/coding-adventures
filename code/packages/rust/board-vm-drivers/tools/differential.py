@@ -21,7 +21,7 @@ FIXTURES = HERE.parents[3] / "fixtures" / "board-vm" / "devices"
 OUT = HERE.parent / "tests" / "data" / "bme280_differential.txt"
 sys.path.insert(0, str(FIXTURES))
 
-import bme280_reference as reference  # noqa: E402
+import bme280_reference as reference
 
 SEED = 0xB280
 CASES = 4000
@@ -61,7 +61,11 @@ def cases() -> str:
                 rng.randint(18_000, 45_000),
             )
         else:
-            adc = (rng.randrange(1 << 20), rng.randrange(1 << 20), rng.randrange(1 << 16))
+            adc = (
+                rng.randrange(1 << 20),
+                rng.randrange(1 << 20),
+                rng.randrange(1 << 16),
+            )
         try:
             out = reference.compensate(cal, *adc)
             expect = f"{out['temperature']} {out['pressure']} {out['humidity']}"
@@ -75,11 +79,11 @@ def cases() -> str:
 def main() -> int:
     text = cases()
     if "--check" in sys.argv[1:]:
-        if not OUT.exists() or OUT.read_text() != text:
+        if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
             print(f"{OUT} is stale: run python3 tools/differential.py")
             return 1
         return 0
-    OUT.write_text(text)
+    OUT.write_text(text, encoding="utf-8", newline="\n")
     return 0
 
 
