@@ -59,6 +59,16 @@ class Reading(unittest.TestCase):
         with self.assertRaisesRegex(Unmeasured, "no known kind"):
             read_sections(listing((".rwtext.run", 2)), ())
 
+    def test_a_section_without_a_leading_dot_is_refused(self):
+        for name in ("ramfunc", "IRAM0"):
+            with self.subTest(name), self.assertRaisesRegex(Unmeasured, "no known kind"):
+                read_sections(listing((".text.a", 1), (name, 64)), ())
+
+    def test_a_line_that_is_not_understood_is_refused(self):
+        for line in ("two words 4 0", "name x 0", "stray"):
+            with self.subTest(line), self.assertRaisesRegex(Unmeasured, "not understood"):
+                read_sections(listing((".text.a", 1)) + line + "\n", ())
+
     def test_a_missing_size_symbol_is_refused(self):
         with self.assertRaisesRegex(Unmeasured, "BVM_SIZE_WORKSPACE"):
             read_sections(listing((".text.a", 1)), ("BVM_SIZE_WORKSPACE",))

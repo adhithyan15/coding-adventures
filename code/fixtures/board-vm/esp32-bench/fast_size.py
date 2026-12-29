@@ -128,6 +128,11 @@ def read_sections(size_output: str, symbol_names: tuple[str, ...]) -> Sections:
 
     ``compiler_builtins`` is left out: a static library carries all of it,
     whatever is used, so it says nothing about either build.
+
+    Only the member headings, the column headings and the totals are passed
+    over. Every other line must be a section of a known kind: a section need
+    not be named with a leading dot (``ramfunc``, ``IRAM0``), and one passed
+    over for its name would be RAM counted nowhere.
     """
     kinds = {"flash": 0, "instr_ram": 0, "data_ram": 0}
     symbols: dict[str, int] = {}
@@ -138,8 +143,12 @@ def read_sections(size_output: str, symbol_names: tuple[str, ...]) -> Sections:
             member = header[1]
             continue
         fields = line.split()
-        if len(fields) != 3 or not fields[0].startswith(".") or not fields[1].isdigit():
+        if not fields or fields == ["section", "size", "addr"]:
             continue
+        if len(fields) == 2 and fields[0] == "Total" and fields[1].isdigit():
+            continue
+        if len(fields) != 3 or not fields[1].isdigit():
+            raise Unmeasured(f"a line of llvm-size's output is not understood: {line!r}")
         if member is None:
             raise Unmeasured("a section before any archive member")
         if member.startswith("compiler_builtins-"):
