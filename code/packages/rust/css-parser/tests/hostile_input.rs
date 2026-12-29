@@ -36,6 +36,20 @@
 //! default for a spawned thread), so a guard that trips too late shows up here
 //! as an abort rather than being hidden by the test harness's bigger stack.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
+)]
+
 use coding_adventures_css_lexer::create_css_lexer;
 use coding_adventures_css_parser::try_parse_css;
 use hostile_input_mutations::{
@@ -46,6 +60,10 @@ use hostile_input_mutations::{
 const FULL_SWEEP_CHARS: usize = 400;
 const MAX_PREFIXES: usize = 200;
 const DEEP: usize = 100_000;
+/// Nesting depth for inputs that must reach the parser's depth guard: far past
+/// the cap (128 rules), but within the default limit of 262144 tokens, which
+/// refuses a `DEEP` input before the parser sees it.
+const PARSER_DEEP: usize = 20_000;
 /// Size of the second and later flat chains (the first uses `DEEP`): they
 /// exercise other grammar productions, and a debug build parses ~1e5 tokens slowly.
 const MID_CHAIN: usize = 20_000;
@@ -215,7 +233,7 @@ fn assert_refused(src: String, what: &'static str, expect: Expect) {
         Expect::DepthRefused => {
             let err = outcome.expect_err(&format!("{what}: 1e5-deep input must not parse"));
             assert!(
-                err.contains(parser::grammar_parser::DEPTH_EXCEEDED_MESSAGE),
+                err.contains("nests deeper than supported"),
                 "{what}: expected the depth refusal, got: {err}"
             );
         }
@@ -286,24 +304,24 @@ fn hostile_snippets_spliced_at_every_char_boundary_lane_3() {
 const UNTERMINATED_PAIRS: &[(char, char)] =
     &[('(', ')'), ('{', '}'), ('[', ']'), ('"', '"'), ('\'', '\'')];
 
-/// 1e5 nested `{ }` blocks (nested qualified rules).
+/// 20k nested `{ }` blocks (nested qualified rules).
 #[test]
 fn deep_block_nesting() {
-    let src = nest_in("", "a {", "}", DEEP, "", "");
+    let src = nest_in("", "a {", "}", PARSER_DEEP, "", "");
     assert_refused(src, "deep_block_nesting", Expect::DepthRefused);
 }
 
-/// 1e5 nested `@media screen { ... }` blocks.
+/// 20k nested `@media screen { ... }` blocks.
 #[test]
 fn deep_at_rule_nesting() {
-    let src = nest_in("", "@media screen {", "}", DEEP, "a { b: c }", "");
+    let src = nest_in("", "@media screen {", "}", PARSER_DEEP, "a { b: c }", "");
     assert_refused(src, "deep_at_rule_nesting", Expect::DepthRefused);
 }
 
-/// 1e5 nested `calc(` function calls in a declaration value.
+/// 20k nested `calc(` function calls in a declaration value.
 #[test]
 fn deep_function_nesting() {
-    let src = nest_in("a { width: ", "calc(", ")", DEEP, "1", "; }");
+    let src = nest_in("a { width: ", "calc(", ")", PARSER_DEEP, "1", "; }");
     assert_refused(src, "deep_function_nesting", Expect::DepthRefused);
 }
 
@@ -321,10 +339,10 @@ fn deep_bracket_nesting() {
     assert_refused(src, "deep_bracket_nesting", Expect::AnyErr);
 }
 
-/// 1e5 nested `:not(` selectors.
+/// 20k nested `:not(` selectors.
 #[test]
 fn deep_pseudo_not_nesting() {
-    let src = nest_in("a", ":not(", ")", DEEP, "b", " { c: d }");
+    let src = nest_in("a", ":not(", ")", PARSER_DEEP, "b", " { c: d }");
     assert_refused(src, "deep_pseudo_not_nesting", Expect::DepthRefused);
 }
 
@@ -371,6 +389,13 @@ fn flat_value_chain() {
     let src = build(MID_CHAIN);
     on_small_stack(move || sweep(&src));
     assert_scales_linearly(build, sweep, "flat_value_chain");
+}
+
+/// 1e5 nested blocks exceed the token limit: still an `Err`, not a crash.
+#[test]
+fn deepest_block_nesting_is_refused() {
+    let src = nest_in("", "a {", "}", DEEP, "", "");
+    assert_refused(src, "deepest_block_nesting_is_refused", Expect::AnyErr);
 }
 
 /// Unterminated deep nesting: the closers never arrive, so a recursive

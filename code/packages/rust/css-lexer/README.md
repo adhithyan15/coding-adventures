@@ -29,15 +29,26 @@ css-parser       (consumes tokens to build AST)
 ## Usage
 
 ```rust
-use coding_adventures_css_lexer::{create_css_lexer, tokenize_css};
+use coding_adventures_css_lexer::{create_css_lexer, decode_css_escapes, try_tokenize_css};
 
-// Quick tokenization — returns a Vec<Token>
-let tokens = tokenize_css("body { color: red; }");
+// Quick tokenization — returns Result<Vec<Token>, LexerError>
+let tokens = try_tokenize_css("body { color: red; }").expect("valid CSS");
+
+// Escapes are kept as written; decode identifiers when comparing them
+assert_eq!(decode_css_escapes(r"md\:flex"), "md:flex");
 
 // Or get the lexer object for more control
 let mut lexer = create_css_lexer("h1 { font-size: 16px; }");
 let tokens = lexer.tokenize().expect("tokenization failed");
 ```
+
+## Untrusted input
+
+Stylesheets are network input, so this crate never panics on them (CWE-248).
+Text that is not a CSS token, such as an unterminated string or a stray `$`, is
+returned as an error. CSS escapes, non-ASCII identifiers, form feed and a
+leading byte order mark are handled as described in
+`code/specs/16-css-parser.md`.
 
 ## Token types
 
@@ -52,6 +63,24 @@ The CSS lexer produces these token categories:
 - **PERCENTAGE** — percentage values like `50%`
 - **Delimiters** — `{`, `}`, `(`, `)`, `[`, `]`, `:`, `;`, `,`
 - **EOF** — end of file
+
+## Limits and contract
+
+`try_tokenize_css` accepts at most `MAX_CSS_SOURCE_BYTES` (2 MiB) and
+`MAX_CSS_TOKENS` (262144); past either is a `LexerError`, never a truncated
+list. `create_css_lexer` is the raw lexer and applies no limits.
+
+The contract is stated in
+[`css-lexer.warrant`](../../../specs/css-lexer.warrant).
+
+Both limits are defaults. `try_tokenize_css_with_options` takes a
+`CssLexerOptions` to raise or lower them; a parser needs about 1.6 KB of memory
+per token at its peak.
+
+## Weakness classes
+
+The CWE classes this package declares, each attacked by a `cwe_<id>_` test, are
+listed in [`css-lexer.hardening.json`](../../../specs/css-lexer.hardening.json).
 
 ## Hostile-input tests
 

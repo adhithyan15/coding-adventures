@@ -8,5 +8,37 @@ description = "CSS lexer — tokenizes CSS source code using the grammar-driven 
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
 
+# Only to check the token patterns in a test; not shipped by this entry.
 [dev-dependencies]
+regex = "1"
+# Hostile-input sweep (tests/hostile_input.rs).
 hostile-input-mutations = { path = "../hostile-input-mutations" }
+
+# The no-panic and numeric sets of the hardening standard (BR10 3.9). Tests
+# relax them at the top of each test file.
+[lints.rust]
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+get_unwrap = "deny"
+unwrap_in_result = "deny"
+panic_in_result_fn = "deny"
+exit = "deny"
+let_underscore_must_use = "deny"
+mem_forget = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_precision_loss = "deny"
+float_cmp = "deny"
+integer_division_remainder_used = "deny"

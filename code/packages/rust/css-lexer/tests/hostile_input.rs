@@ -36,6 +36,20 @@
 //! default for a spawned thread), so a guard that trips too late shows up here
 //! as an abort rather than being hidden by the test harness's bigger stack.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
+)]
+
 use coding_adventures_css_lexer::create_css_lexer;
 use hostile_input_mutations::{
     delete_each, duplicate_each, locate_spans, nest_in, operator_chain, prefixes,

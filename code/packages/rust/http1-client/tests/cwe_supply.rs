@@ -157,6 +157,20 @@ fn shipped(manifest: &str) -> BTreeMap<String, Option<String>> {
         .collect()
 }
 
+/// A directory the host named, respelled with `/`, the one separator `join`
+/// splits at.
+///
+/// Cargo writes `CARGO_MANIFEST_DIR` the host's way. On Windows that is
+/// `D:\a\repo\http1-client`, which holds no `/` at all: `join` would take it
+/// for a single part, the first `..` of a manifest would throw all of it away,
+/// and the walk would look for `http-core/Cargo.toml` under whatever directory
+/// the test happened to run in. Windows accepts `/` in such a path, so
+/// respelling it loses nothing. The separator is handed in rather than looked
+/// up, so that the Windows case is tested on every host.
+fn slashed(directory: &str, separator: char) -> String {
+    directory.replace(separator, "/")
+}
+
 /// `base` followed by `path`, with `.` and `..` resolved.
 fn join(base: &str, path: &str) -> String {
     let mut parts: Vec<&str> = base.split('/').collect();
@@ -204,11 +218,20 @@ fn fixture(crates: &[(&str, &str)]) -> (BTreeSet<String>, Vec<String>) {
 
 #[test]
 fn cwe_1104_no_dependency_in_the_shipped_closure_comes_from_a_registry() {
-    let root = env!("CARGO_MANIFEST_DIR");
-    let (seen, foreign) = closure(root, &|path| std::fs::read_to_string(path).unwrap());
+    let root = slashed(env!("CARGO_MANIFEST_DIR"), std::path::MAIN_SEPARATOR);
+    let (seen, foreign) = closure(&root, &|path| std::fs::read_to_string(path).unwrap());
     assert_eq!(foreign, Vec::<String>::new());
     let names: Vec<&str> = seen.iter().map(|d| d.rsplit('/').next().unwrap()).collect();
     assert_eq!(names, ["http-core", "http1", "http1-client", "tcp-client", "url-parser"]);
+}
+
+/// A Windows directory keeps its parents when a manifest climbs out of it.
+#[test]
+fn cwe_1104_control_a_windows_directory_is_climbed_one_part_at_a_time() {
+    let windows = r"D:\a\repo\top";
+    assert_eq!(join(&slashed(windows, '\\'), "../low"), "D:/a/repo/low");
+    // Control: unrespelled, the whole directory is lost to the one `..`.
+    assert_eq!(join(windows, "../low"), "low");
 }
 
 /// Every table form that ships, two crates below the one asked about.
