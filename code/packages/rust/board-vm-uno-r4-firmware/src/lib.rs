@@ -9,7 +9,10 @@ use board_vm_protocol::{ProgramFormat, BOOT_RUN_AT_BOOT, BOOT_RUN_IF_NO_HOST, BO
 use board_vm_runtime::{BoardHal, RunReport, RunStatus, Runtime, RuntimeError, RuntimeErrorKind};
 
 pub mod arduino_usb_link;
+pub mod constructors;
 pub mod ejected_blink;
+#[cfg(not(target_arch = "arm"))]
+pub mod image_layout;
 #[cfg(target_arch = "arm")]
 pub mod scripted_probe_stream;
 #[cfg(all(test, not(target_arch = "arm")))]
@@ -1760,6 +1763,39 @@ mod boot_clock_source {
         }
         for source in servers {
             assert!(source.contains("device.refuse_runs(fault.reason());"));
+        }
+    }
+}
+
+/// Every image runs the C++ constructors before it does anything else (#24278;
+/// the serial USB server sets one variable first, #24262). The linked images
+/// are checked too ([`image_layout`]); this covers the one that cannot be
+/// built without the Arduino core.
+#[cfg(test)]
+mod constructor_source {
+    #[test]
+    fn every_image_runs_the_constructors_first() {
+        for source in [
+            include_str!("bin/uno_r4_constructor_probe.rs"),
+            include_str!("bin/uno_r4_vm_blink_smoke.rs"),
+            include_str!("bin/uno_r4_wifi_raw_blink_probe.rs"),
+            include_str!("bin/uno_r4_wifi_stream_handshake_probe.rs"),
+            include_str!("bin/uno_r4_wifi_stream_session_probe.rs"),
+            include_str!("bin/uno_r4_wifi_uart_server.rs"),
+            include_str!("bin/uno_r4_wifi_serialusb_server.rs"),
+        ] {
+            let body = source.split("fn main() -> ! {").nth(1).expect("a main");
+            let first = body
+                .lines()
+                .map(str::trim)
+                .find(|line| {
+                    !line.is_empty()
+                        && !line.starts_with("//")
+                        && *line != "set_vendor_core_clock();"
+                        && !line.starts_with("#[cfg")
+                })
+                .expect("a statement");
+            assert_eq!(first, "unsafe { board_vm_run_constructors() };");
         }
     }
 }

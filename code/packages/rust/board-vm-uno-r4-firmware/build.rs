@@ -21,8 +21,10 @@ const UNO_R4_SKETCH_FLASH_ORIGIN: u32 = 0x0000_4000;
 const UNO_R4_CODE_FLASH_BYTES: u32 = 0x0004_0000;
 const UNO_R4_RAM_ORIGIN: u32 = 0x2000_0000;
 const UNO_R4_RAM_BYTES: u32 = 0x8000;
+const INIT_ARRAY_LINKER_SCRIPT: &str = "board_vm_init_array.x";
 const ARDUINO_USB_ARCHIVE: &str = "board_vm_uno_r4_arduino_usb";
-const FIRMWARE_BINS: [&str; 6] = [
+const FIRMWARE_BINS: [&str; 7] = [
+    "uno-r4-constructor-probe",
     "uno-r4-vm-blink-smoke",
     "uno-r4-wifi-raw-blink-probe",
     "uno-r4-wifi-stream-handshake-probe",
@@ -39,9 +41,18 @@ fn main() {
         let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is set by Cargo"));
         write_memory_x(&out_dir);
 
+        // The constructor tables' place, which link.x does not give (#24278).
+        println!("cargo:rerun-if-changed={INIT_ARRAY_LINKER_SCRIPT}");
+        fs::copy(
+            INIT_ARRAY_LINKER_SCRIPT,
+            out_dir.join(INIT_ARRAY_LINKER_SCRIPT),
+        )
+        .expect("copy the constructor table linker script");
+
         println!("cargo:rustc-link-search={}", out_dir.display());
         for firmware_bin in FIRMWARE_BINS {
             println!("cargo:rustc-link-arg-bin={firmware_bin}=-Tlink.x");
+            println!("cargo:rustc-link-arg-bin={firmware_bin}=-T{INIT_ARRAY_LINKER_SCRIPT}");
         }
 
         if env_enabled(ARDUINO_USB_LINK_ENV_VAR) {

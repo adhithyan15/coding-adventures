@@ -8,6 +8,7 @@ mod firmware {
     use board_vm_uart::UartByteStream;
     use board_vm_uno_r4::wifi_gpio::PfsRegisters;
     use board_vm_uno_r4::{wifi_firmware, UnoR4Board};
+    use board_vm_uno_r4_firmware::constructors::board_vm_run_constructors;
     use board_vm_uno_r4_firmware::uno_r4_wifi_backend::UnoR4WifiLedBackend;
     use board_vm_uno_r4_firmware::uno_r4_wifi_boot_clock as boot_clock;
     use board_vm_uno_r4_firmware::uno_r4_wifi_clock as clock;
@@ -19,6 +20,8 @@ mod firmware {
 
     #[cortex_m_rt::entry]
     fn main() -> ! {
+        // SAFETY: first thing in main, once (#24278).
+        unsafe { board_vm_run_constructors() };
         // Before the clock is read or a peripheral configured (#24266). At a
         // wrong clock this server's baud rate may be wrong too, and then only
         // the refusal to run protects the board.

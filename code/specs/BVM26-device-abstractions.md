@@ -1664,6 +1664,14 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   VM. **Unverified on a board**: in particular that the bootloader leaves
   LOCO running (if not, every boot is refused and the message says so), and
   the figure measured.
+- **C++ global constructors** (#24278). cortex-m-rt goes straight to `main`,
+  so `Wire`, `Wire1` and `SPI` were never constructed, and the unplaced
+  `.init_array` made the raw binary 512 MB. `board_vm_init_array.x` keeps the
+  table in flash, every image calls
+  `constructors::board_vm_run_constructors` first (before the boot clock
+  check: these constructors only store pins and settings), and
+  `image_layout` checks each linked image. That hardware I2C and SPI now work
+  is **unverified on a board** (checks 8 and 10 below).
 - One owner per pin is the runtime's rule (BVM22): GPIO, PWM and a bus cannot
   hold the same pin.
 - Each pin is driven through its own `PmnPFS` register
@@ -1713,6 +1721,8 @@ SerialUSB server:
    trip, is also a check of 48 MHz independent of step 3's sleep: another
    code path, timed by the same counter. It is a coarse one, since host
    jitter is a few milliseconds.
+10. **Constructors** (#24278): flash `uno-r4-constructor-probe` first; a slow
+    blink (1 s period) means the table was walked, a fast one that it was not.
 
 **As built (F2b).** `VirtualBoard::from_scenario` parses one statement a line
 (`#` comments); the crate's `src/scenario.rs` tables every statement, key and

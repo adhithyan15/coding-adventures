@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use board_vm_uno_r4_firmware::image_layout::sample::Sample;
+
 const CLI: &str = env!("CARGO_BIN_EXE_uno-r4-wifi-serialusb-artifact");
 const CHILD_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CAPTURE_BYTES: usize = 16 * 1024;
@@ -251,6 +253,17 @@ exit 93
             .expect("list owned sandbox")
             .map(|entry| entry.unwrap().file_name())
             .collect();
+        // The only thing an orchestration run may find in the target
+        // directory is the image the test put there.
+        if self.target_dir.exists() {
+            let release = self.elf_path().parent().unwrap().to_path_buf();
+            let built: Vec<_> = fs::read_dir(release)
+                .expect("list the release directory")
+                .map(|entry| entry.unwrap().path())
+                .collect();
+            assert_eq!(built, [self.elf_path()]);
+            root_entries.retain(|name| name != "owned-target");
+        }
         root_entries.sort();
         let mut expected_root_entries = vec![
             OsString::from("bin"),
@@ -296,6 +309,18 @@ exit 93
             .collect()
     }
 
+    /// Stand in for what the faked compiler would have linked.
+    fn write_linked_image(&self, sample: Sample) {
+        let elf = self.elf_path();
+        fs::create_dir_all(elf.parent().unwrap()).expect("create owned target directory");
+        fs::write(elf, sample.build()).expect("write the sample image");
+    }
+
+    fn elf_path(&self) -> PathBuf {
+        self.target_dir
+            .join("thumbv7em-none-eabihf/release/uno-r4-wifi-serialusb-server")
+    }
+
     fn invoke_orchestration(
         &self,
         label: &str,
@@ -320,15 +345,16 @@ exit 93
         args.push("--port".to_string());
         args.push(FAKE_PORT.to_string());
         assert!(!args.iter().any(|arg| arg == "--upload"));
+        if !self.elf_path().exists() {
+            self.write_linked_image(Sample::default());
+        }
         let arg_refs: Vec<_> = args.iter().map(String::as_str).collect();
         self.invoke_with_scenario(label, &arg_refs, "execute", failure_stage, FAKE_PORT)
     }
 
     fn expected_orchestration_invocations(&self, stages: &[&str]) -> Vec<String> {
         const FAKE_PORT: &str = "sentinel-not-a-real-port";
-        let elf = self
-            .target_dir
-            .join("thumbv7em-none-eabihf/release/uno-r4-wifi-serialusb-server");
+        let elf = self.elf_path();
         let bin = elf.with_extension("bin");
         let mut expected = vec![
             invocation_record("rustup", &["which", "--toolchain", "stable", "rustc"]),
@@ -591,6 +617,7 @@ fn missing_port_smoke_refusals_do_not_run_unplanned_commands() {
         "--arduino-cli",
         execute_sandbox.arduino_cli.to_str().unwrap(),
     ];
+    execute_sandbox.write_linked_image(Sample::default());
     let execute_result = execute_sandbox.invoke_with_scenario(
         "execute-missing-port",
         &execute_args,
@@ -744,6 +771,43 @@ fn actual_cli_runs_owned_no_upload_stages_and_stops_on_failures() {
         "explicit missing objcopy must be a launch error without PATH fallback or smoke; status={missing_objcopy_status:?}, log={missing_objcopy_records:?}, stdout={missing_objcopy_stdout:?}, stderr={missing_objcopy_stderr:?}"
     );
     missing_objcopy_sandbox.assert_no_unexpected_files("missing-objcopy");
+}
+
+/// An image that cannot be flashed, or whose constructors nothing runs, stops
+/// the run before objcopy (#24278).
+#[test]
+fn a_bad_linked_image_is_never_converted_or_flashed() {
+    for (label, sample, reason) in [
+        (
+            "in-ram",
+            Sample {
+                table_address: 0x2000_0AB0,
+                table_load: 0x2000_0AB0,
+                ..Sample::default()
+            },
+            "outside flash",
+        ),
+        (
+            "not-walked",
+            Sample {
+                call_walker: false,
+                ..Sample::default()
+            },
+            "nothing calls",
+        ),
+    ] {
+        let sandbox = OwnedSandbox::new();
+        sandbox.write_linked_image(sample);
+        let output = sandbox.invoke_orchestration(label, "", &sandbox.objcopy, true);
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(reason), "{stderr}");
+        sandbox.assert_invocations(
+            &sandbox.expected_orchestration_invocations(&["build"]),
+            "a bad image must not reach objcopy",
+        );
+        sandbox.assert_no_unexpected_files(label);
+    }
 }
 
 #[test]

@@ -4,6 +4,12 @@
   "package": "rust/board-vm-uno-r4-firmware",
   "capabilities": [
     {
+      "category": "fs",
+      "action": "read",
+      "target": "linked Uno R4 ELF images in the cargo target directory",
+      "justification": "The host tools uno-r4-image-check and uno-r4-wifi-serialusb-artifact read each linked image to check it before it is converted or flashed."
+    },
+    {
       "category": "hardware",
       "action": "read",
       "target": "Arduino Uno R4 WiFi UART and USB CDC device interfaces",

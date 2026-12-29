@@ -323,3 +323,22 @@ arduino-cli upload \
   -i target/thumbv7em-none-eabihf/release/uno-r4-vm-blink-smoke.bin \
   --upload-property runtime.tools.bossac-1.9.1-arduino5.path=/tmp/arduino-bossa/bin
 ```
+
+## C++ constructors and the image check
+
+cortex-m-rt goes straight to `main`, so the firmware runs the C++ global
+constructors itself: `board_vm_init_array.x` keeps their table in flash and
+every image calls `constructors::board_vm_run_constructors` first. Without it
+the Arduino core's `Wire`, `Wire1` and `SPI` are zeroed memory (#24278).
+
+`uno-r4-image-check` reads linked images and fails unless everything loads
+inside the sketch's flash (so `objcopy -O binary` stays under 240 KiB), the
+constructor table is in flash and bounded by the walker's symbols, and the
+walker is called. The package `BUILD` runs it on the images that need no
+Arduino core, including `uno-r4-constructor-probe`, which has a constructor;
+the artifact tool runs it on the SerialUSB image before `objcopy`.
+
+```sh
+cargo run -p board-vm-uno-r4-firmware --bin uno-r4-image-check -- <elf>...
+```
+

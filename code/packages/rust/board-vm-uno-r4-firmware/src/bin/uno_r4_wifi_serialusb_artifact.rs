@@ -55,6 +55,11 @@ fn main() -> std::process::ExitCode {
     if let Err(code) = run_command(&run.options.build_command()) {
         return code;
     }
+    // Before objcopy: a section loaded outside flash makes a 512 MB file, and
+    // a constructor nothing runs leaves Wire and SPI dead (#24278).
+    if let Err(code) = check_linked_image(&run.options.elf_path()) {
+        return code;
+    }
     if let Err(code) = run_command(&run.options.objcopy_command()) {
         return code;
     }
@@ -116,6 +121,21 @@ fn main() -> std::process::ExitCode {
     }
 
     ExitCode::SUCCESS
+}
+
+#[cfg(not(target_arch = "arm"))]
+fn check_linked_image(elf: &std::path::Path) -> Result<(), ExitCode> {
+    use board_vm_uno_r4_firmware::image_layout::check_image;
+
+    let fault = match std::fs::read(elf) {
+        Ok(image) => match check_image(&image) {
+            Ok(_) => return Ok(()),
+            Err(fault) => fault.to_string(),
+        },
+        Err(error) => error.to_string(),
+    };
+    eprintln!("error: {}: {fault}", elf.display());
+    Err(ExitCode::FAILURE)
 }
 
 #[cfg(not(target_arch = "arm"))]

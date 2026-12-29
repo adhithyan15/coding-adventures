@@ -6,6 +6,7 @@ mod firmware {
     use board_vm_device::{DeviceStreamPoll, DEFAULT_BACKGROUND_INSTRUCTION_SLICE};
     use board_vm_runtime::{BoardHal, Level};
     use board_vm_uno_r4::UnoR4Board;
+    use board_vm_uno_r4_firmware::constructors::board_vm_run_constructors;
     use board_vm_uno_r4_firmware::serial_usb_server::{
         serial_usb_endpoint, serve_serial_usb_available,
     };
@@ -26,6 +27,9 @@ mod firmware {
         // Before any call into the Arduino core or the FSP (#24262).
         #[cfg(board_vm_uno_r4_arduino_usb_link)]
         set_vendor_core_clock();
+        // Wire, Wire1 and SPI are not usable before this.
+        // SAFETY: first thing in main, once (#24278).
+        unsafe { board_vm_run_constructors() };
         // Before the clock is read or a peripheral configured (#24266).
         let boot_clock = boot_clock::check();
 
