@@ -14,21 +14,13 @@ show nothing about a board.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Self
 
 from . import board_vm_native as _native
 
 SIM_ENDPOINT_SCHEME = "sim://"
-
-#: The host target that each virtual profile stands for.
-SIM_BOARD_IDS = {
-    "uno-r4-wifi": "arduino-uno-r4-wifi",
-    "esp32": "esp32-devkit-v1",
-    "pico": "raspberry-pi-pico",
-    "pico-w": "raspberry-pi-pico-w",
-}
-
 
 def is_sim_endpoint(endpoint: object) -> bool:
     return isinstance(endpoint, str) and endpoint.startswith(SIM_ENDPOINT_SCHEME)
@@ -41,9 +33,9 @@ class SimTransportError(OSError):
 class SimDeviceError(RuntimeError):
     """A sensor read failed.  ``kind`` is the driver's stable error name."""
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, kind: str, message: str) -> None:
         super().__init__(message)
-        self.kind = message.split(":", 1)[0]
+        self.kind = kind
 
 
 @dataclass(frozen=True)
@@ -78,11 +70,7 @@ class SimTransport:
         except RuntimeError as error:
             raise ValueError(str(error)) from error
         self.endpoint = endpoint
-        self.profile, self.label = _native.sim_describe(self._handle)
-
-    @property
-    def board_id(self) -> str:
-        return SIM_BOARD_IDS[self.profile]
+        self.profile, self.label, self.board_id = _native.sim_describe(self._handle)
 
     def transact(self, frame: bytes, timeout_ms: int | None = None) -> bytes:
         """Send one request frame and return the frame that answers it.
@@ -90,28 +78,26 @@ class SimTransport:
         The board answers at once or not at all, so ``timeout_ms`` is unused.
         """
         handle = self._open_handle()
-        try:
-            return _native.sim_transact(handle, bytes(frame))
-        except RuntimeError as error:
-            raise SimTransportError(f"Board VM {self.label}: {error}") from error
+        return self._call(lambda: _native.sim_transact(handle, bytes(frame)))
 
     def events(self) -> SimEvents:
         """The pin activity since the last call."""
-        listed, dropped = _native.sim_events(self._open_handle())
+        handle = self._open_handle()
+        listed, dropped = self._call(lambda: _native.sim_events(handle))
         return SimEvents(tuple(listed), dropped)
 
     def read_bme280(self, bus: int = 0, address: int = 0x76) -> dict[str, SimChannel]:
         """Read a BME280 with the Rust driver: ``temperature``, ``pressure``,
-        ``humidity``.  It resets the VM first, so a background run ends."""
+        ``humidity``.
+
+        Provisional until the device layer (BVM26 P1a).  It resets the VM,
+        so a background run ends, and it replaces stored program slot 1.
+        """
         handle = self._open_handle()
-        try:
-            channels = _native.sim_read_bme280(handle, bus, address)
-        except RuntimeError as error:
-            raise SimDeviceError(str(error)) from error
-        return {
-            name: SimChannel(unit, scale, value)
-            for name, unit, scale, value in channels
-        }
+        kind, result = self._call(lambda: _native.sim_read_bme280(handle, bus, address))
+        if kind is not None:
+            raise SimDeviceError(kind, result)
+        return {name: SimChannel(unit, scale, value) for name, unit, scale, value in result}
 
     def is_open(self) -> bool:
         return self._handle is not None
@@ -130,6 +116,12 @@ class SimTransport:
 
     def __del__(self) -> None:
         self.close()
+
+    def _call(self, work: Callable[[], Any]) -> Any:
+        try:
+            return work()
+        except RuntimeError as error:
+            raise SimTransportError(f"Board VM {self.label}: {error}") from error
 
     def _open_handle(self) -> int:
         if self._handle is None:

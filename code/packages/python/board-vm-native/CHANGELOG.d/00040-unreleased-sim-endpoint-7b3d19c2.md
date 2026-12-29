@@ -5,3 +5,6 @@
   names the failure). `port=`, `via=`, `transport=`, `flash=` and pick options
   are refused with a `sim://` endpoint, and `flash()` on a simulated board
   raises.
+- A panic in a `sim://` call raises instead of aborting the interpreter, and
+  closes that board. `read_bme280` is provisional until BVM26 P1a and replaces
+  stored program slot 1.

@@ -105,9 +105,10 @@ print(reading["temperature"].value / reading["temperature"].scale)
   reply does not fit a frame (use `smoke(query_caps=False)`; `smoke=True` on
   `connect` does this), and it has no GPIO input.
 - `read_bme280` returns integers with a unit and a scale, or raises
-  `SimDeviceError` with the driver's error name in `kind`. It resets the VM,
-  so a background run ends. It is a simulator call only; the device layer for
-  real boards (BVM26 section 9, P1a) is not built yet.
+  `SimDeviceError` with the driver's error name in `kind`. It is
+  **provisional** until the device layer for real boards (BVM26 section 9,
+  P1a), which will replace it. It resets the VM, so a background run ends, and
+  it uploads to program slot 1, **replacing the stored program** there.
 
 ## Frames
 

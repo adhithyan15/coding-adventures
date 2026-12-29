@@ -15,7 +15,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use board_vm_session::sim::SimSession;
+use board_vm_session::sim::{contain_panic, SimSession};
 use board_vm_session::transport::EventSource;
 use python_bridge::*;
 
@@ -31,6 +31,9 @@ fn table() -> &'static Table {
 
 /// Run `work` on the board behind `handle`, with the interpreter lock
 /// released. A run is bounded by the virtual board's budget ceiling.
+///
+/// A panic must not cross the C ABI, where it would abort the interpreter: it
+/// becomes an error, and the board, which may be half changed, is forgotten.
 unsafe fn with_board<T>(
     handle: u64,
     work: impl FnOnce(&mut SimSession) -> Result<T, String>,
@@ -38,10 +41,14 @@ unsafe fn with_board<T>(
     without_gil(|| {
         // The table lock is let go before the board is used.
         let entry = lock(table()).get(&handle).cloned();
-        match entry {
-            Some(entry) => work(&mut lock(&entry)),
-            None => Err("the simulated board is closed".to_owned()),
-        }
+        let Some(entry) = entry else {
+            return Err("the simulated board is closed".to_owned());
+        };
+        let outcome = contain_panic(|| work(&mut lock(&entry)));
+        outcome.unwrap_or_else(|panic| {
+            lock(table()).remove(&handle);
+            Err(panic)
+        })
     })
 }
 
@@ -51,7 +58,7 @@ unsafe extern "C" fn py_sim_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyO
     let Some(endpoint) = parse_text(args, 0, "endpoint") else {
         return ptr::null_mut();
     };
-    match without_gil(|| SimSession::open(&endpoint)) {
+    match without_gil(|| contain_panic(|| SimSession::open(&endpoint)).and_then(|board| board)) {
         Ok(board) => {
             let handle = NEXT.fetch_add(1, Ordering::Relaxed);
             lock(table()).insert(handle, Arc::new(Mutex::new(board)));
@@ -61,16 +68,20 @@ unsafe extern "C" fn py_sim_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyO
     }
 }
 
-/// `sim_describe(handle)`: `(profile, label)`.
+/// `sim_describe(handle)`: `(profile, label, board_id)`.
 unsafe extern "C" fn py_sim_describe(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
-    match with_board(handle, |board| Ok((board.profile(), board.label()))) {
-        Ok((profile, label)) => {
-            let tuple = PyTuple_New(2);
+    let described = with_board(handle, |board| {
+        Ok((board.profile(), board.label(), board.board_id()))
+    });
+    match described {
+        Ok((profile, label, board_id)) => {
+            let tuple = PyTuple_New(3);
             PyTuple_SetItem(tuple, 0, str_to_py(profile));
             PyTuple_SetItem(tuple, 1, str_to_py(&label));
+            PyTuple_SetItem(tuple, 2, str_to_py(board_id));
             tuple
         }
         Err(message) => fail(&message),
@@ -108,8 +119,9 @@ unsafe extern "C" fn py_sim_events(_module: PyObjectPtr, args: PyObjectPtr) -> P
     }
 }
 
-/// `sim_read_bme280(handle, bus, address)`: a list of
-/// `(channel, unit, scale, value)`, read by the Rust driver.
+/// `sim_read_bme280(handle, bus, address)`, read by the Rust driver:
+/// `(None, [(channel, unit, scale, value), ...])`, or `(kind, message)` when
+/// the driver refuses, with its stable error name as its own value.
 unsafe extern "C" fn py_sim_read_bme280(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
@@ -120,25 +132,44 @@ unsafe extern "C" fn py_sim_read_bme280(_module: PyObjectPtr, args: PyObjectPtr)
     let Some(address) = parse_arg_u8(args, 2, "address") else {
         return ptr::null_mut();
     };
-    let reading = with_board(handle, |board| {
-        board
-            .read_bme280(bus, address)
-            .map_err(|error| error.to_string())
-    });
+    let reading = match with_board(handle, |board| Ok(board.read_bme280(bus, address))) {
+        Ok(reading) => reading,
+        Err(message) => return fail(&message),
+    };
+    let tuple = PyTuple_New(2);
     match reading {
         Ok(reading) => {
             let channels = reading.channels();
             let list = PyList_New(channels.len() as isize);
             for (index, channel) in channels.iter().enumerate() {
-                let tuple = PyTuple_New(4);
-                PyTuple_SetItem(tuple, 0, str_to_py(channel.name));
-                PyTuple_SetItem(tuple, 1, str_to_py(channel.unit));
-                PyTuple_SetItem(tuple, 2, PyLong_FromLong(channel.scale.into()));
-                PyTuple_SetItem(tuple, 3, PyLong_FromLong(channel.value.into()));
-                PyList_SetItem(list, index as isize, tuple);
+                let entry = PyTuple_New(4);
+                PyTuple_SetItem(entry, 0, str_to_py(channel.name));
+                PyTuple_SetItem(entry, 1, str_to_py(channel.unit));
+                PyTuple_SetItem(entry, 2, PyLong_FromLong(channel.scale.into()));
+                PyTuple_SetItem(entry, 3, PyLong_FromLong(channel.value.into()));
+                PyList_SetItem(list, index as isize, entry);
             }
-            list
+            PyTuple_SetItem(tuple, 0, py_none());
+            PyTuple_SetItem(tuple, 1, list);
         }
+        Err(error) => {
+            PyTuple_SetItem(tuple, 0, str_to_py(error.kind.name()));
+            PyTuple_SetItem(tuple, 1, str_to_py(&error.to_string()));
+        }
+    }
+    tuple
+}
+
+/// `sim_panic_probe(handle)`: a deliberate panic while the board is held, so
+/// the tests can prove the net: it must raise, and the process must live.
+unsafe extern "C" fn py_sim_panic_probe(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+    let Some(handle) = parse_handle(args) else {
+        return ptr::null_mut();
+    };
+    match with_board(handle, |_| -> Result<(), String> {
+        panic!("sim_panic_probe: a deliberate panic")
+    }) {
+        Ok(()) => py_none(),
         Err(message) => fail(&message),
     }
 }
@@ -148,21 +179,25 @@ unsafe extern "C" fn py_sim_close(_module: PyObjectPtr, args: PyObjectPtr) -> Py
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
-    without_gil(|| lock(table()).remove(&handle));
-    py_none()
+    let dropped = without_gil(|| contain_panic(|| drop(lock(table()).remove(&handle))));
+    match dropped {
+        Ok(()) => py_none(),
+        Err(message) => fail(&message),
+    }
 }
 
 type Function = unsafe extern "C" fn(PyObjectPtr, PyObjectPtr) -> PyObjectPtr;
 
 /// The entries this module adds to the extension's method table.
-pub(crate) fn methods() -> [PyMethodDef; 6] {
-    let table: [(&'static [u8], Function); 6] = [
+pub(crate) fn methods() -> [PyMethodDef; 7] {
+    let table: [(&'static [u8], Function); 7] = [
         (b"sim_open\0", py_sim_open),
         (b"sim_describe\0", py_sim_describe),
         (b"sim_transact\0", py_sim_transact),
         (b"sim_events\0", py_sim_events),
         (b"sim_read_bme280\0", py_sim_read_bme280),
         (b"sim_close\0", py_sim_close),
+        (b"sim_panic_probe\0", py_sim_panic_probe),
     ];
     table.map(|(name, function)| PyMethodDef {
         ml_name: name.as_ptr() as *const c_char,

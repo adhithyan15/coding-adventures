@@ -59,7 +59,10 @@ class TestSimSmoke:
     def test_the_other_profiles_are_unqualified_too(self):
         for profile in ("pico", "pico-w"):
             connection = _connect(f"sim://{profile}")
-            assert connection.board_id == sdk.sim_link.SIM_BOARD_IDS[profile]
+            assert connection.board_id == {
+                "pico": "raspberry-pi-pico",
+                "pico-w": "raspberry-pi-pico-w",
+            }[profile]
             assert "unqualified profile" in connection.transport.label
 
     def test_a_named_board_must_match_the_endpoint(self):
@@ -142,6 +145,31 @@ class TestSimSensor:
             SimTransport(BME280).read_bme280(bus=256)
         with raises(ValueError):
             SimTransport(BME280).read_bme280(address=-1)
+
+
+class TestSimSensorEffects:
+    def test_a_read_ends_a_background_run_and_closes_its_pin(self):
+        with SimTransport(BME280) as board:
+            session = Session(transport=board)
+            session.blink(pin=13, high_ms=250, low_ms=250)
+            session.hello()
+            assert any(w.startswith("gpio_write:13") for w in board.events().listed)
+
+            board.read_bme280()
+            assert "gpio_close:13" in board.events().listed
+            session.hello()
+            session.hello()
+            assert board.events().listed == ()
+
+    def test_a_native_panic_raises_and_closes_the_board(self):
+        board = SimTransport("sim://")
+        with raises(RuntimeError, match="native_panic"):
+            sdk.board_vm_native.sim_panic_probe(board._handle)
+        with raises(SimTransportError):
+            board.events()
+        board.close()
+        # The interpreter and the other boards are fine.
+        assert SimTransport("sim://").events().listed == ()
 
 
 class TestSimEndpoint:
