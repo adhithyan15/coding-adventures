@@ -326,6 +326,8 @@ build_output.txt
 /code/programs/typescript/engram-electron/CHANGELOG.md
 /code/packages/rust/jit-loader-macos/CHANGELOG.md
 /code/packages/rust/twig-aot/CHANGELOG.md
+/code/packages/rust/wasm-types/CHANGELOG.md
+/code/packages/rust/wasm-opcodes/CHANGELOG.md
 /code/packages/rust/html-lexer/CHANGELOG.md
 /code/packages/rust/html-tree-builder/CHANGELOG.md
 /code/packages/rust/state-machine-tokenizer/CHANGELOG.md
