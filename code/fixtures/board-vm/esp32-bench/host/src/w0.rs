@@ -23,7 +23,7 @@ use board_vm_ir::{CapabilitySet, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
 use board_vm_protocol::{RUN_FLAG_BACKGROUND_RUN, RUN_FLAG_RESET_VM_BEFORE_RUN};
 
 use crate::bench::Target;
-use crate::link::{reset_and_sync, Clock, Fallible, Link, SerialPorts};
+use crate::link::{chunk_intact, reset_and_sync, Clock, Fallible, Link, SerialPorts};
 use crate::workloads::{BOARD_MAX_STACK, LED, MODE_OUTPUT};
 
 type Client<'c> = BoardVmClient<Link<'c>, 512, 768, 768>;
@@ -153,6 +153,11 @@ fn chunk(link: &mut Link<'_>, log: &mut String, prefix: &str) -> Fallible<String
     for _ in 0..64 {
         let chunk = String::from_utf8_lossy(&link.next_text()?).into_owned();
         if chunk.starts_with(prefix) {
+            // These figures size safety constants: a damaged digit must end
+            // the measurement, not pass as a number.
+            if !chunk_intact(chunk.as_bytes()) {
+                return Err(format!("the {prefix} chunk failed its #SUM").into());
+            }
             return Ok(chunk);
         }
         if chunk.starts_with("#BVMRESET") {
@@ -477,6 +482,40 @@ mod tests {
         assert_eq!(field(line, "got"), Some(12));
         assert_eq!(field(line, "in_order"), Some(7));
         assert_eq!(field(line, "absent"), None);
+    }
+
+    /// A link that hands out one prepared reply.
+    struct Replay(Vec<u8>);
+
+    impl crate::link::ByteLink for Replay {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.len().min(buf.len());
+            buf[..n].copy_from_slice(&self.0[..n]);
+            self.0.drain(..n);
+            Ok(n)
+        }
+        fn write_all(&mut self, _: &[u8]) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn take(reply: Vec<u8>) -> Fallible<String> {
+        let clock = crate::os::SystemClock::new();
+        let mut link = Link::new(Box::new(Replay(reply)), &clock);
+        chunk(&mut link, &mut String::new(), "#BVMW0 rx")
+    }
+
+    #[test]
+    fn a_chunk_with_a_bad_sum_ends_the_measurement() {
+        let mut good = crate::link::seal(b"#BVMW0 rx got=512\n");
+        good.push(0);
+        assert!(take(good.clone()).is_ok());
+        let at = good.iter().position(|&b| b == b'5').unwrap();
+        good[at] = b'4';
+        assert!(take(good).is_err());
     }
 
     #[test]
