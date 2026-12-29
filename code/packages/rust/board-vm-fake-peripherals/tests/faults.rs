@@ -505,3 +505,95 @@ fn random_traffic_is_deterministic_and_recovers() {
         assert!(id == [0x60] || id == [0x6C]);
     }
 }
+
+/// A transaction of address, register and four data bytes takes 90 us a byte:
+/// the address ends at 90, the register at 180, data byte `i` at 270 + 90 i.
+fn interrupt_at(
+    at_us: u64,
+    faults: FaultPlan,
+    reset: bool,
+) -> (Result<(), BusError>, [u8; 4], u64) {
+    let clock = VirtualClock::new();
+    let mut bus = setup(&clock, faults);
+    if reset {
+        bus.schedule_board_reset(at_us);
+    }
+    let mut into = [0x11; 4];
+    let result = bus.i2c_write_read(1, BME, &[0x88], &mut into);
+    let stopped = clock.now_us();
+    // And it recovers.
+    clock.elapse_us(10_000);
+    assert_eq!(id(&mut bus), Ok([0x60]));
+    (result, into, stopped)
+}
+
+#[test]
+fn a_board_reset_inside_a_transaction_fails_it() {
+    for (at, stopped) in [(1, 90), (100, 180), (300, 360), (540, 540)] {
+        let (result, into, when) = interrupt_at(at, FaultPlan::new(), true);
+        assert_eq!(result, Err(BusError::BoardReset), "{at}");
+        assert_eq!((into, when), ([0xFF; 4], stopped), "{at}");
+    }
+    // After the last byte, the transaction has already happened.
+    let (result, into, _) = interrupt_at(541, FaultPlan::new(), true);
+    assert_eq!((result, into[0]), (Ok(()), 0x70));
+}
+
+#[test]
+fn an_unplug_or_power_blink_inside_a_transaction_fails_it() {
+    let cases = [
+        (50, BusError::AddressNack),
+        (100, BusError::DataNack { index: 0 }),
+        (200, BusError::ReadNack { index: 0 }),
+        (400, BusError::ReadNack { index: 2 }),
+    ];
+    for (at, error) in cases {
+        for plan in [
+            FaultPlan::new().unplugged(at, Some(5_000)),
+            // Gone and back again before the transaction would have ended.
+            FaultPlan::new().unplugged(at, Some(at + 1)),
+            FaultPlan::new().power_cycle_at(at),
+        ] {
+            let (result, into, _) = interrupt_at(at, plan, false);
+            assert_eq!((result, into), (Err(error), [0xFF; 4]), "{at}");
+        }
+    }
+}
+
+#[test]
+fn bytes_written_before_the_interruption_stay_and_the_rest_do_not() {
+    let clock = VirtualClock::new();
+    let mut bus = setup(&clock, FaultPlan::new());
+    // The board resets while the second register number is on the wire; the
+    // part stays powered and keeps the first pair.
+    bus.schedule_board_reset(300);
+    assert_eq!(
+        bus.i2c_write(1, BME, &[0xF5, 0xA0, 0xF4, 0x24]),
+        Err(BusError::BoardReset)
+    );
+    assert_eq!(read(&mut bus, BME, 0xF4), Ok([0x00, 0xA0]));
+}
+
+#[test]
+fn a_reset_during_a_failing_transaction_wins() {
+    let kind = FaultKind::AddressNack;
+    let mut plans = vec![(BME, once(0, kind)), (0x10, FaultPlan::new())];
+    plans.push((BME, FaultPlan::new().unplugged(0, None)));
+    for (address, plan) in plans {
+        let clock = VirtualClock::new();
+        let mut bus = setup(&clock, plan);
+        bus.schedule_board_reset(1);
+        assert_eq!(bus.i2c_write(1, address, &[0]), Err(BusError::BoardReset));
+        assert_eq!(bus.boots(), 1);
+    }
+    let clock = VirtualClock::new();
+    let config = BusConfig {
+        stretch_limit_us: Some(10),
+        ..BusConfig::default()
+    };
+    let mut bus = FakeBus::new(&clock, config);
+    let stretch = FaultKind::ClockStretch { us_per_byte: 20 };
+    attach(&mut bus, BME, bme(Environment::default()), once(0, stretch));
+    bus.schedule_board_reset(1);
+    assert_eq!(id(&mut bus), Err(BusError::BoardReset));
+}

@@ -41,12 +41,21 @@ pub const PINS: usize = 48;
 pub const PIN_LOG: usize = 128;
 
 /// Why an operation failed.
+///
+/// When an I2C transaction fails, the whole read buffer is filled with 0xFF:
+/// bytes received before the failure are not to be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BusError {
     /// No part acknowledged the address.
     AddressNack,
     /// A written byte was not acknowledged; `index` counts from 0.
     DataNack {
+        index: usize,
+    },
+    /// The part dropped off the bus (unplugged, or its power blinked) before
+    /// read byte `index`. A real controller may not notice this and read ones
+    /// with no error; the fake reports it so that a test cannot miss it.
+    ReadNack {
         index: usize,
     },
     ArbitrationLost,
@@ -463,11 +472,13 @@ impl<'p> FakeBus<'p> {
         // bus can still be borrowed to pass time and reset the board.
         let at = self.slot(bus, address);
         let Some((at, mut slot)) = at.and_then(|at| self.slots[at].take().map(|s| (at, s))) else {
-            self.byte_time(0);
-            return Err(BusError::AddressNack);
+            return Err(self.fail_after_a_byte(BusError::AddressNack));
         };
         let result = self.converse(&mut slot, write, read);
         self.slots[at] = Some(slot);
+        if result.is_err() {
+            read.fill(0xFF);
+        }
         result
     }
 
@@ -483,9 +494,9 @@ impl<'p> FakeBus<'p> {
             slot.part.target().power_cycle(powered_at);
         }
         if !slot.faults.present(now) {
-            self.byte_time(0);
-            return Err(BusError::AddressNack);
+            return Err(self.fail_after_a_byte(BusError::AddressNack));
         }
+        let started = now;
         let register = write
             .first()
             .copied()
@@ -498,33 +509,79 @@ impl<'p> FakeBus<'p> {
             .filter(|&limit| plan.stretch_us > limit)
         {
             self.clock.elapse_us(u64::from(limit));
-            return Err(BusError::Timeout);
+            return Err(self.reset_or(BusError::Timeout));
         }
 
-        let target = slot.part.target();
         let mut now = self.byte_time(plan.stretch_us); // the address byte
+        self.still_there(&slot.faults, started, now, BusError::AddressNack)?;
+        let target = slot.part.target();
         if plan.power_cycle {
             target.power_cycle(now);
         }
         target.inject(plan.data);
         target.start(now);
+        // Time passes before each byte moves, and anything can happen in it.
         let mut result = Ok(());
         for (index, &byte) in write.iter().enumerate() {
             now = self.byte_time(plan.stretch_us);
-            if plan.nack_at == Some(index) || !target.write_byte(now, byte) {
-                result = Err(BusError::DataNack { index });
+            let error = BusError::DataNack { index };
+            result = self.still_there(&slot.faults, started, now, error);
+            if result.is_ok() && (plan.nack_at == Some(index) || !target.write_byte(now, byte)) {
+                result = Err(error);
+            }
+            if result.is_err() {
                 break;
             }
         }
         if result.is_ok() {
-            for byte in read.iter_mut() {
+            for (index, byte) in read.iter_mut().enumerate() {
                 now = self.byte_time(plan.stretch_us);
+                let error = BusError::ReadNack { index };
+                result = self.still_there(&slot.faults, started, now, error);
+                if result.is_err() {
+                    break;
+                }
                 *byte = target.read_byte(now);
             }
         }
         target.stop(now);
         target.inject(Override::default());
         result
+    }
+
+    /// Fail with `error` if the part went away during a transaction, or with
+    /// [`BusError::BoardReset`] if a scheduled reset came due.
+    fn still_there(
+        &mut self,
+        faults: &FaultPlan,
+        started_us: u64,
+        now_us: u64,
+        error: BusError,
+    ) -> Result<(), BusError> {
+        let boots = self.boots;
+        self.run_due_reset();
+        if self.boots != boots {
+            Err(BusError::BoardReset)
+        } else if faults.interrupted(started_us, now_us) {
+            Err(error)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// `error`, unless the board reset in the meantime.
+    fn reset_or(&mut self, error: BusError) -> BusError {
+        let now = self.clock.now_us();
+        match self.still_there(&FaultPlan::new(), now, now, error) {
+            Err(reset) => reset,
+            Ok(()) => error,
+        }
+    }
+
+    /// A transaction that dies at its first byte.
+    fn fail_after_a_byte(&mut self, error: BusError) -> BusError {
+        self.byte_time(0);
+        self.reset_or(error)
     }
 
     /// Faults that stop a transaction before the part hears anything are
@@ -544,12 +601,10 @@ impl<'p> FakeBus<'p> {
                     return Err(BusError::NoResponse);
                 }
                 FaultKind::ArbitrationLost => {
-                    self.byte_time(0);
-                    return Err(BusError::ArbitrationLost);
+                    return Err(self.fail_after_a_byte(BusError::ArbitrationLost));
                 }
                 FaultKind::AddressNack => {
-                    self.byte_time(0);
-                    return Err(BusError::AddressNack);
+                    return Err(self.fail_after_a_byte(BusError::AddressNack));
                 }
                 FaultKind::DataNack { after } => plan.nack_at = Some(usize::from(after)),
                 FaultKind::ClockStretch { us_per_byte } => {

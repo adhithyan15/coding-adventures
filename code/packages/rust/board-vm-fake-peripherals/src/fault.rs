@@ -187,6 +187,13 @@ impl FaultPlan {
         }
     }
 
+    /// Did the part lose power or its wires after `start_us`, up to and
+    /// including `now_us`? (At `start_us` itself the transaction never began.)
+    pub(crate) fn interrupted(&self, start_us: u64, now_us: u64) -> bool {
+        let during = |at: u64| at > start_us && at <= now_us;
+        self.unplug.is_some_and(|(from, _)| during(from)) || self.power_cycle_at.is_some_and(during)
+    }
+
     /// A timed power-on that has come due (reported once), with its time.
     pub(crate) fn due_power_on(&mut self, now_us: u64) -> Option<u64> {
         let mut due = None;
