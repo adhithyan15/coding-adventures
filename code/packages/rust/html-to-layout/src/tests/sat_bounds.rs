@@ -20,7 +20,11 @@ fn prove_impossible(g: &Aig, violation: Edge) {
     let mut cnf = Cnf::new(0);
     Tseitin::new().assert_true(g, violation, &mut cnf);
     let mut solver = Solver::from_cnf_with_proof(&cnf);
-    assert_eq!(solver.solve(), SolveResult::Unsat, "there is a counterexample");
+    assert_eq!(
+        solver.solve(),
+        SolveResult::Unsat,
+        "there is a counterexample"
+    );
     let proof = solver.proof().expect("proof logging is on").to_drat_text();
     drat_check::check(&write_dimacs(&cnf), &proof).expect("the kernel rejects the proof");
 }

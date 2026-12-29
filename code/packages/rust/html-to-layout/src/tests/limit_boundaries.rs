@@ -61,7 +61,8 @@ fn author_stylesheets_are_refused_by_the_builder_and_ignored_by_the_cascade() {
         };
         assert_eq!(root_computed_style(&context).color, expected, "{count}");
     }
-    let bad = HtmlStyleContext::with_author_stylesheets(mosaic_html_theme(), ["p{color:red;}", "$"]);
+    let bad =
+        HtmlStyleContext::with_author_stylesheets(mosaic_html_theme(), ["p{color:red;}", "$"]);
     assert!(bad.is_err());
 }
 
@@ -69,7 +70,10 @@ fn author_stylesheets_are_refused_by_the_builder_and_ignored_by_the_cascade() {
 fn inline_style_bytes() {
     for (bytes, accepted) in around(limits::MAX_INLINE_STYLE_BYTES) {
         let declaration = "color:red;/*";
-        let style = format!("{declaration}{}*/", "x".repeat(bytes - declaration.len() - 2));
+        let style = format!(
+            "{declaration}{}*/",
+            "x".repeat(bytes - declaration.len() - 2)
+        );
         assert_eq!(style.len(), bytes);
         let parsed = parse_inline_declarations(&style);
         assert_eq!(parsed.is_ok(), accepted, "{bytes}");
@@ -149,9 +153,8 @@ fn var_syntax() {
         ("--a".to_string(), words("1px")),
         ("--loop".to_string(), words("var( --loop )")),
     ]);
-    let resolve = |value: &str| {
-        resolve_css_value(&words(value), &properties).map(|tokens| tokens.join(" "))
-    };
+    let resolve =
+        |value: &str| resolve_css_value(&words(value), &properties).map(|tokens| tokens.join(" "));
     assert_eq!(resolve("a var( --a ) b"), Some("a 1px b".into()));
     assert_eq!(resolve("VAR( --a )"), Some("1px".into()));
     assert_eq!(resolve("var( --no , 2px )"), Some("2px".into()));
@@ -182,18 +185,26 @@ fn grid_tracks() {
         let expected = count.min(limit);
         assert_eq!(length(format!("repeat({count}, 1px)")), expected);
         assert_eq!(length("1px ".repeat(count)), expected);
-        assert_eq!(length(format!("1px repeat({count}, 1px)")), limit.min(count + 1));
-        assert_eq!(length(format!("repeat({count}, 1px) 1px")), limit.min(count + 1));
-        assert_eq!(length(format!("repeat(2, {})", "1px ".repeat(count))), limit);
+        assert_eq!(
+            length(format!("1px repeat({count}, 1px)")),
+            limit.min(count + 1)
+        );
+        assert_eq!(
+            length(format!("repeat({count}, 1px) 1px")),
+            limit.min(count + 1)
+        );
+        assert_eq!(
+            length(format!("repeat(2, {})", "1px ".repeat(count))),
+            limit
+        );
     }
     assert_eq!(parse_track_list(""), None);
-    assert_eq!(parse_track("minmax(1px, 2fr)"), GridTrack::parse("minmax(1px, 2fr)").ok());
+    assert_eq!(
+        parse_track("minmax(1px, 2fr)"),
+        GridTrack::parse("minmax(1px, 2fr)").ok()
+    );
     assert_eq!(parse_track("min-content"), Some(GridTrack::MinContent));
-    for (value, clamped) in [
-        (limit - 1, limit - 1),
-        (limit, limit),
-        (limit + 1, limit),
-    ] {
+    for (value, clamped) in [(limit - 1, limit - 1), (limit, limit), (limit + 1, limit)] {
         assert_eq!(positive_clamped(&value.to_string(), limit), Some(clamped));
     }
     for invalid in ["", "0", "-1", "+1", "1.5", "x"] {
@@ -207,7 +218,10 @@ fn lengths_and_font_sizes() {
     for (written, computed) in [(max - 1.0, max - 1.0), (max, max), (max + 1.0, max)] {
         let value = vec![format!("{written}px")];
         assert_eq!(parse_css_length(&value), Some(computed));
-        assert_eq!(parse_css_length_in_context(&value, 1.0, 1.0, 1.0), Some(computed));
+        assert_eq!(
+            parse_css_length_in_context(&value, 1.0, 1.0, 1.0),
+            Some(computed)
+        );
     }
     for invalid in ["infpx", "nanpx", "-1px", "1", "px"] {
         assert_eq!(parse_css_length(&words(invalid)), None, "{invalid}");

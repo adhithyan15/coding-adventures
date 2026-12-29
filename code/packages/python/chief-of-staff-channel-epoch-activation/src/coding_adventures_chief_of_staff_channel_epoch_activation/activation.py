@@ -388,6 +388,12 @@ class EpochActivationStore:
         request: ActiveEpochAppendRequest,
         plaintext: bytes,
     ) -> EpochReservation:
+        """Reserve one publish using only the epoch authoritative in D18S v2.
+
+        The channel holds at most one pending reservation.  Keep the returned
+        header: if this publish is given up, release it with
+        ``abandon_pending_at(reservation.header.sequence)``.
+        """
         self._require_definition(definition, False)
         if request.originator_id != definition.originator.agent_id:
             _fail("invalid_plan")
@@ -445,6 +451,25 @@ class EpochActivationStore:
         plaintext: bytes,
         signing_key: OriginatorSigningKey,
     ) -> D18Message:
+        """Encrypt, idempotently persist, and clear one exact reservation.
+
+        **Recovering from a failed commit.**  An error does not say how far the
+        commit got: the reservation may still be pending, and the message may
+        already be stored.  Calling this again with the same arguments is
+        always safe, and completes the publish unless another writer has since
+        reserved.  In that case it raises ``invalid_plan``, even though the
+        message may already be stored.  To give the publish up instead, call
+        ``abandon_pending_at(reservation.header.sequence)``.  It leaves any
+        other writer's reservation alone.  A message already stored stays
+        stored.
+
+        Neither that ``invalid_plan`` nor ``abandon_pending_at`` returning
+        ``False`` means "not published".  Check the message slot at your
+        sequence before publishing again.
+
+        Do not recover with ``abandon_pending``: by the time it runs, the
+        pending reservation may be someone else's.
+        """
         self._require_definition(definition, False)
         header = reservation.header
         if (
@@ -491,12 +516,59 @@ class EpochActivationStore:
         return message
 
     def abandon_pending(self) -> MessageHeader | None:
+        """Clear whatever reservation is pending, keeping its sequence consumed.
+
+        Returns the abandoned header, or ``None`` when nothing was pending.
+
+        **Unsafe for recovery.**  It cannot tell whose reservation it clears.
+        A caller cleaning up after its own failed publish can, by the time
+        this runs, clear another writer's newer reservation and make that
+        writer's commit fail.  Use ``abandon_pending_at`` for recovery, and
+        this only when no other writer can exist.
+        """
+        return self._abandon_pending_if(lambda _pending: True)
+
+    def abandon_pending_at(self, sequence: int) -> bool:
+        """Clear the pending reservation only if it is at ``sequence``.
+
+        This is the recovery path for a caller that holds the header it
+        reserved.  Sequences are never reused, so the sequence names exactly
+        one reservation::
+
+            pending before   abandon_pending_at(4)   pending after   returns
+            4                                        none            True
+            5                                        5               False
+            none                                     none            False
+
+        ``next_sequence`` is preserved, so the abandoned sequence stays
+        consumed.  A ``sequence`` that is not a u64 integer is refused with
+        ``corrupt_record``, as this package's codecs refuse it.
+        """
+        if (
+            not isinstance(sequence, int)
+            or isinstance(sequence, bool)
+            or not 0 <= sequence <= MAX_U64
+        ):
+            _fail("corrupt_record")
+        abandoned = self._abandon_pending_if(
+            lambda pending: pending.sequence == sequence
+        )
+        return abandoned is not None
+
+    def _abandon_pending_if(
+        self, matches: Callable[[MessageHeader], bool]
+    ) -> MessageHeader | None:
+        """The one bounded CAS loop behind both abandon operations.
+
+        ``matches`` is asked again on every attempt: losing the CAS means the
+        state changed, possibly to hold a different reservation.
+        """
         for _ in range(MAX_EPOCH_CAS_ATTEMPTS):
             record = self._state_record()
             if record is None:
                 _fail("not_initialized")
             state = self._decode_v2_state_record(record)
-            if state.pending_header is None:
+            if state.pending_header is None or not matches(state.pending_header):
                 return None
             updated = state.with_pending(self._channel_id, state.next_sequence)
             try:
