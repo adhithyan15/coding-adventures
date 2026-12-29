@@ -1,0 +1,233 @@
+#!/bin/bash
+# BVM21: build one board's images for one WebAssembly runtime.
+#
+#   build_wasm.sh <runtime> <board> <emit-dir> <out-dir>
+#
+# <runtime>  wasm3          wasm3 v0.9.0, its interpreter
+#            wamr_classic   WAMR 2.4.6, classic interpreter
+#            wamr_fast      WAMR 2.4.6, fast interpreter
+#            wamr_aot       WAMR 2.4.6, the module compiled ahead of time by
+#                           wamrc to the board's machine code, run by WAMR's
+#                           AOT loader (Board VM's ejection to C, for wasm)
+# <board>    esp32 | pico | uno_r4
+# <emit-dir> where `bvm-bench emit` wrote bvm_native.h
+#
+# For each workload (toggle, mix, pulse) this compiles workloads/<wl>.c once
+# to a freestanding wasm32 module with the WASI SDK, checks the module
+# (wasm_module.py), and builds a firmware image with ../../build.sh in its
+# "hosted" mode: the BVM20 bench core and the board's BVM20 port, with
+# bench_workload() running the module under the runtime (hosts/). Every
+# effect is therefore timed by exactly the code that times Board VM's.
+#
+# Writes into <out-dir>:
+#   <wl>/module.wasm      the module (and <wl>/module.aot for wamr_aot)
+#   <wl>/hosted/          what build.sh staged beside the core
+#   <wl>/image/           build.sh's output: image, footprint.txt
+#   images.sha256         SHA-256 of each image
+#   firmware.sha256       SHA-256 of images.sha256: the one hash a run
+#                         records for the set (sweep_common.start_run)
+#   build.txt             sources, SDK and settings, for record_env.sh
+#
+# Inputs, all required:
+#   BVM_WASI_SDK      wasi-sdk-35.0 (its VERSION file is checked)
+#   BVM_WASM3_DIR     a wasm3 checkout at v0.9.0                [wasm3]
+#   BVM_WAMR_DIR      a wasm-micro-runtime checkout at WAMR-2.4.6 [wamr_*]
+#   BVM_WAMRC         wamrc 2.4.6                                [wamr_aot]
+#   and build.sh's own (BVM_BENCH_HOST, BVM_ESP32_TOOLS, ...).
+#
+# Neither checkout is edited: the runtime's sources are copied into
+# <wl>/hosted/. Each runtime source is compiled through a one-line wrapper
+# (hosted_<runtime>_<file>.c) that sets the optimisation level the runtime's
+# own embedded builds use (-O3: wasm3's ESP32 and Arduino examples, WAMR's
+# release builds) with `#pragma GCC optimize`, so the bench's own files keep
+# the board's flags, exactly as in BVM20's builds.
+set -euo pipefail
+if [[ $# -ne 4 ]]; then
+    echo "usage: build_wasm.sh <wasm3|wamr_classic|wamr_fast|wamr_aot> <esp32|pico|uno_r4> <emit-dir> <out-dir>" >&2
+    exit 2
+fi
+runtime=$1 board=$2
+case "$runtime" in
+    wasm3) mode_name=wasm3_interp ;;
+    wamr_classic | wamr_fast | wamr_aot) mode_name=$runtime ;;
+    *) echo "build_wasm.sh: runtime $runtime is not wasm3, wamr_classic, wamr_fast or wamr_aot" >&2; exit 2 ;;
+esac
+case "$board" in esp32 | pico | uno_r4) ;; *) echo "build_wasm.sh: bad board $board" >&2; exit 2 ;; esac
+here=$(cd "$(dirname "$0")" && pwd)
+bench=$(cd "$here/../.." && pwd)
+
+# ----- Pinned inputs: every version a replicator needs, checked here ---------
+wasi=$(cd "${BVM_WASI_SDK:?set BVM_WASI_SDK to wasi-sdk-35.0}" && pwd)
+wasi_version=$(head -1 "$wasi/VERSION")
+if [[ $wasi_version != 35.0* ]]; then
+    echo "build_wasm.sh: $wasi is WASI SDK ${wasi_version:-of unknown version}, not 35.0" >&2
+    exit 1
+fi
+case "$runtime" in
+wasm3)
+    src=$(cd "${BVM_WASM3_DIR:?set BVM_WASM3_DIR to a wasm3 v0.9.0 checkout}" && pwd)
+    want=0cd38327f0c721e75172f4f1eeb55854dc0517af # tag v0.9.0
+    ;;
+wamr_*)
+    src=$(cd "${BVM_WAMR_DIR:?set BVM_WAMR_DIR to a WAMR-2.4.6 checkout}" && pwd)
+    want=0fa421193212b3fb45c7f59ec53662cc2851fcc7 # tag WAMR-2.4.6
+    ;;
+esac
+got=$(git -C "$src" rev-parse HEAD)
+if [[ $got != "$want" ]]; then
+    echo "build_wasm.sh: $src is at $got, not $want" >&2
+    exit 1
+fi
+# A tag's commit is not the whole story: an edited checkout must not pass.
+if [[ -n $(git -C "$src" status --porcelain --untracked-files=no) ]]; then
+    echo "build_wasm.sh: $src has local changes" >&2
+    exit 1
+fi
+if [[ $runtime == wamr_aot ]]; then
+    wamrc=${BVM_WAMRC:?set BVM_WAMRC to wamrc 2.4.6}
+    wamrc_version=$("$wamrc" --version 2>&1 | head -1)
+    [[ $wamrc_version == *2.4.6* ]] \
+        || { echo "build_wasm.sh: $wamrc is '$wamrc_version', not 2.4.6" >&2; exit 1; }
+fi
+
+emit=$(cd "$3" && pwd)
+[[ -f $emit/bvm_native.h ]] || { echo "build_wasm.sh: no bvm_native.h in $3" >&2; exit 1; }
+mkdir -p "$4"
+out=$(cd "$4" && pwd)
+# This script deletes and rewrites <wl>/ and its records inside <out-dir>,
+# so it only works in a directory it made itself (marked below) or an empty
+# one, as build.sh does. The listing is assigned on its own line so that
+# set -e stops the script if ls fails.
+marker="$out/.bvm-wasm-build"
+if [[ ! -e "$marker" ]]; then
+    contents=$(ls -A "$out")
+    if [[ -n "$contents" ]]; then
+        echo "$out is not empty and is not a build_wasm.sh output directory; refusing to write there" >&2
+        exit 2
+    fi
+    echo "made by build_wasm.sh; safe for it to rewrite" > "$marker"
+fi
+# No input may sit inside <out-dir>, where this script deletes. Compared by
+# file identity (-ef) all the way up, so symlinks, `..` and the
+# case-insensitive macOS file system cannot hide a match.
+inside_out() {
+    local p
+    p=$(cd -P "$1" && pwd -P)
+    while :; do
+        [[ $p -ef $out ]] && return 0
+        [[ $p == / ]] && return 1
+        p=$(dirname "$p")
+    done
+}
+for input in "$src" "$wasi" "$emit" "$here"; do
+    if inside_out "$input"; then
+        echo "build_wasm.sh: $input is inside $out, where this build deletes" >&2
+        exit 2
+    fi
+done
+rm -rf "$out/toggle" "$out/mix" "$out/pulse" "$out/images.sha256" "$out/firmware.sha256" "$out/build.txt"
+
+# The optimisation level of the runtime's sources (see the header).
+opt=${BVM_WASM_OPT:-3}
+[[ $opt =~ ^(0|1|2|3|s)$ ]] || { echo "build_wasm.sh: BVM_WASM_OPT must be 0-3 or s" >&2; exit 2; }
+
+# ----- The runtime's sources and configuration for this board ---------------
+# stage_runtime <hosted-dir>: copy the runtime's sources into <hosted-dir>
+# and write its wrappers and bvm_wasm_config.h.
+stage_runtime() {
+    local dir=$1 f name
+    case "$runtime" in
+    wasm3)
+        mkdir -p "$dir/wasm3"
+        cp "$src/source/"*.h "$dir/wasm3/"
+        # The interpreter, without its WASI and libc bindings: a workload
+        # imports nothing but the five bvm effects.
+        for name in m3_bind m3_code m3_compile m3_core m3_env m3_exec m3_function \
+            m3_info m3_module m3_parse m3_validate; do
+            cp "$src/source/$name.c" "$dir/wasm3/"
+            cat > "$dir/hosted_wasm3_$name.c" <<C
+/* Generated by build_wasm.sh: wasm3's source/$name.c at -O$opt (see there). */
+#pragma GCC optimize ("O$opt")
+#include "bvm_wasm_config.h"
+#include "wasm3/$name.c"
+C
+        done
+        cp "$here/hosts/wasm3_host.c" "$dir/bench_workload.c"
+        {
+            echo "/* Generated by build_wasm.sh: wasm3's configuration on $board. */"
+            echo "#ifndef BVM_WASM_CONFIG_H"
+            echo "#define BVM_WASM_CONFIG_H"
+            case "$board" in
+            esp32 | uno_r4)
+                echo "/* Arduino builds define ARDUINO (and ESP32 on the ESP32), which"
+                echo "   select wasm3's own embedded defaults (m3_config_platforms.h):"
+                echo "   1 KiB code pages, no cascaded opcodes, terse errors, malloc."
+                echo "   On the ESP32 wasm3 also places its operations in IRAM. */"
+                ;;
+            pico)
+                echo "/* The Pico's port is not an Arduino build, so wasm3 would pick its"
+                echo "   desktop defaults (32 KiB code pages). These are the embedded"
+                echo "   defaults the Arduino boards get (m3_config_platforms.h), and,"
+                echo "   with no malloc in the bench's Rust port, wasm3's fixed heap. */"
+                echo "#define d_m3CascadedOpcodes 0"
+                echo "#define d_m3VerboseErrorMessages 0"
+                echo "#define d_m3MaxConstantTableSize 64"
+                echo "#define d_m3MaxFunctionStackHeight 128"
+                echo "#define d_m3MaxNativeStack 0"
+                echo "#define d_m3CodePageAlignSize 1024"
+                echo "#define d_m3FixedHeap (48 * 1024)"
+                ;;
+            esac
+            echo "#define BVM_WASM3_STACK_BYTES 1024u"
+            echo "#endif"
+        } > "$dir/bvm_wasm_config.h"
+        ;;
+    *)
+        echo "build_wasm.sh: $runtime is not built yet" >&2
+        exit 1
+        ;;
+    esac
+}
+
+# ----- One image per workload ------------------------------------------------
+clang="$wasi/bin/clang"
+for wl in toggle mix pulse; do
+    dir="$out/$wl"
+    mkdir -p "$dir/hosted" "$dir/image"
+    # Freestanding wasm32 (no WASI, no C library), MVP features only, no
+    # stack (-z stack-size=0) and no initial memory: the workloads keep
+    # every value in locals. --strip-all drops the name and producers
+    # sections, which no runtime reads.
+    "$clang" --target=wasm32-unknown-unknown -mcpu=mvp -O2 -nostdlib \
+        -Wl,--no-entry -Wl,-z,stack-size=0 -Wl,--initial-memory=0 -Wl,--strip-all \
+        -I "$here/workloads" -o "$dir/module.wasm" "$here/workloads/$wl.c"
+    python3 -I "$here/wasm_module.py" header "$dir/module.wasm" "$dir/hosted/bvm_wasm_module.h"
+    stage_runtime "$dir/hosted"
+    BVM_BENCH_HOSTED_DIR="$dir/hosted" BVM_BENCH_HOSTED_MODE="$mode_name" \
+        "$bench/build.sh" "$board" hosted "$wl" "$dir/image" > "$dir/build.log" 2>&1 \
+        || { tail -30 "$dir/build.log" >&2; echo "build_wasm.sh: $board $wl failed" >&2; exit 1; }
+    case "$board" in
+        esp32 | uno_r4) image="$dir/image/bvm_bench.ino.bin" ;;
+        pico) image="$dir/image/bvm_bench.bin" ;;
+    esac
+    echo "$(shasum -a 256 < "$image" | cut -c1-64)  $wl/image/$(basename "$image")" >> "$out/images.sha256"
+    echo "$board $runtime $wl: $(grep -E '^(program_bytes|static_ram_bytes)=' "$dir/image/footprint.txt" | paste -sd' ' -)"
+done
+(cd "$out" && shasum -a 256 images.sha256 | cut -c1-64 > firmware.sha256)
+
+# ----- What a replicator needs, for record_env.sh -----------------------------
+{
+    echo "runtime=$runtime mode=$mode_name board=$board"
+    echo "runtime_source_commit=$got"
+    echo "runtime_opt=-O$opt"
+    echo "wasi_sdk=$wasi_version"
+    echo "wasi_clang=$("$clang" --version | head -1)"
+    [[ $runtime == wamr_aot ]] && echo "wamrc=$wamrc_version"
+    for wl in toggle mix pulse; do
+        echo "module_$wl=$(shasum -a 256 < "$out/$wl/module.wasm" | cut -c1-64) $(wc -c < "$out/$wl/module.wasm" | tr -d ' ')"
+        grep -E '^(program_bytes|static_ram_bytes|image_bytes|image_sha256)=' "$out/$wl/image/footprint.txt" \
+            | sed "s/^/${wl}_/"
+    done
+    echo "images_sha256=$(cat "$out/firmware.sha256")"
+} > "$out/build.txt"
+cat "$out/build.txt"

@@ -1,0 +1,346 @@
+"""BVM21: the WebAssembly workloads and runtimes, checked on the host.
+
+    BVM_WASI_SDK=... BVM_WASM3_DIR=... python3 test_wasm.py <emit-dir>
+
+<emit-dir> is where `bvm-bench emit` wrote bvm_native.h. With no board:
+
+* each workload (workloads/<wl>.c) is compiled exactly as build_wasm.sh
+  compiles it, passes wasm_module.py's check, and, run by each runtime's
+  host glue (hosts/) with the host's C compiler, produces the oracle's
+  events and result (oracle.py, the same check as check_host.py);
+* the glue fails closed: a workload whose effect is refused, or that calls
+  an effect with an argument out of range, ends faulted; a module that
+  does not export "workload" fails to load and every trial is faulted;
+* wasm_module.py refuses modules a workload must not be: other imports, a
+  wrong signature, memory, data, a start function, other exports.
+
+The trace comes from ../../host_check.c, the recording hooks check_host.py
+uses, so these runs are checked by the same code as BVM20's simulated stage.
+A runtime whose source variable is unset is reported as skipped and the
+script exits 1: a missing runtime is never a pass.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BENCH = HERE.parents[1]
+
+
+def _load(name: str, path: Path):
+    # Loaded from its file, so no import path is changed for anyone else.
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+oracle = _load("oracle", BENCH / "oracle.py")
+wasm_module = _load("wasm_module", HERE / "wasm_module.py")
+
+EMIT = None  # set by main()
+WASI = os.environ.get("BVM_WASI_SDK")
+WASM3 = os.environ.get("BVM_WASM3_DIR")
+
+WASM3_SOURCES = [
+    "m3_bind",
+    "m3_code",
+    "m3_compile",
+    "m3_core",
+    "m3_env",
+    "m3_exec",
+    "m3_function",
+    "m3_info",
+    "m3_module",
+    "m3_parse",
+    "m3_validate",
+]
+
+
+def compile_wasm(source: Path, out: Path) -> Path:
+    """Compile one C file as build_wasm.sh does."""
+    subprocess.run(
+        [
+            str(Path(WASI) / "bin" / "clang"),
+            "--target=wasm32-unknown-unknown",
+            "-mcpu=mvp",
+            "-O2",
+            "-nostdlib",
+            "-Wl,--no-entry",
+            "-Wl,-z,stack-size=0",
+            "-Wl,--initial-memory=0",
+            "-Wl,--strip-all",
+            "-I",
+            str(HERE / "workloads"),
+            "-o",
+            str(out),
+            str(source),
+        ],
+        check=True,
+    )
+    return out
+
+
+def parse_trace(text: str):
+    lines = text.strip().splitlines()
+    head = next(line for line in lines if line.startswith("return"))
+    events = [
+        tuple(int(x) for x in line.split())
+        for line in lines
+        if not line.startswith("return")
+    ]
+    fields = dict(f.split("=") for f in head.split()[1:])
+    return events, (int(fields["kind"]), int(fields["value"])), int(fields["status"])
+
+
+class Wasm3Host:
+    """wasm3 and hosts/wasm3_host.c, built for the host around one module."""
+
+    def __init__(self, workdir: Path):
+        self.workdir = workdir
+        self.objects = []
+        # wasm3 once, with the embedded defaults the Pico build uses (the
+        # Arduino boards get the same ones from wasm3's own platform file).
+        config = workdir / "bvm_wasm_config.h"
+        config.write_text(
+            "#define d_m3CascadedOpcodes 0\n#define d_m3VerboseErrorMessages 0\n"
+            "#define d_m3MaxConstantTableSize 64\n#define d_m3MaxFunctionStackHeight 128\n"
+            "#define d_m3MaxNativeStack 0\n#define d_m3CodePageAlignSize 1024\n"
+            "#define BVM_WASM3_STACK_BYTES 1024u\n"
+        )
+        for name in WASM3_SOURCES:
+            obj = workdir / f"{name}.o"
+            subprocess.run(
+                [
+                    "cc",
+                    "-std=gnu11",
+                    "-O2",
+                    "-w",
+                    "-include",
+                    str(config),
+                    "-I",
+                    str(Path(WASM3) / "source"),
+                    "-c",
+                    str(Path(WASM3) / "source" / f"{name}.c"),
+                    "-o",
+                    str(obj),
+                ],
+                check=True,
+            )
+            self.objects.append(obj)
+        (workdir / "wasm3").mkdir(exist_ok=True)
+        for header in (Path(WASM3) / "source").glob("*.h"):
+            (workdir / "wasm3" / header.name).write_bytes(header.read_bytes())
+
+    def run(self, module: Path) -> str:
+        """Link the glue around `module` and run one trial."""
+        tag = module.stem
+        build = self.workdir / tag
+        build.mkdir(exist_ok=True)
+        header = build / "bvm_wasm_module.h"
+        header.write_text(wasm_module.header(module.read_bytes(), writable=False))
+        exe = build / "run"
+        # The glue is the bench's own code: the strictest warnings, as the
+        # Pico compiles it.
+        subprocess.run(
+            [
+                "cc",
+                "-std=gnu11",
+                "-O2",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-I",
+                str(build),
+                "-I",
+                str(self.workdir),
+                "-I",
+                str(EMIT),
+                str(BENCH / "host_check.c"),
+                str(HERE / "hosts" / "wasm3_host.c"),
+                *map(str, self.objects),
+                "-o",
+                str(exe),
+            ],
+            check=True,
+        )
+        r = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
+        return r.stdout
+
+
+@unittest.skipUnless(WASI and WASM3, "needs BVM_WASI_SDK and BVM_WASM3_DIR")
+class TestWasm3(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+        cls.host = Wasm3Host(cls.dir)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def module(self, name: str, source: str | None = None) -> Path:
+        path = HERE / "workloads" / f"{name}.c"
+        if source is not None:
+            path = self.dir / f"{name}.c"
+            path.write_text('#include "bvm_imports.h"\n' + source)
+        return compile_wasm(path, self.dir / f"{name}.wasm")
+
+    def test_workloads_match_the_oracle(self):
+        for name in oracle.WORKLOADS:
+            with self.subTest(workload=name):
+                module = self.module(name)
+                self.assertEqual(wasm_module.problems(module.read_bytes()), [])
+                events, ret, status = parse_trace(self.host.run(module))
+                want_events, want_ret = oracle.expected(name)
+                self.assertEqual(status, 0)
+                self.assertEqual(events, want_events)
+                self.assertEqual(ret, want_ret)
+
+    def test_a_refused_effect_faults_the_trial(self):
+        # Pin 3 is outside the bench's pin policy: the hook refuses it.
+        module = self.module(
+            "bad_pin",
+            'BVM_EXPORT("workload") void workload(void)'
+            " { gpio_open(3, 1); gpio_write(2, 1); }",
+        )
+        events, _, status = parse_trace(self.host.run(module))
+        self.assertEqual(status, 1)
+        self.assertEqual(events, [])  # nothing after the trap ran
+
+    def test_an_argument_out_of_range_faults_before_the_hook(self):
+        # 65538 would wrap to pin 2 if it were narrowed instead of checked.
+        module = self.module(
+            "wide_pin",
+            'BVM_EXPORT("workload") void workload(void) { gpio_open(65538, 1); }',
+        )
+        events, _, status = parse_trace(self.host.run(module))
+        self.assertEqual((events, status), ([], 1))
+        module = self.module(
+            "negative_sleep",
+            'BVM_EXPORT("workload") void workload(void) { sleep_ms(-1); }',
+        )
+        events, _, status = parse_trace(self.host.run(module))
+        self.assertEqual((events, status), ([], 1))
+
+    def test_a_module_without_workload_never_runs(self):
+        module = self.module(
+            "no_workload", 'BVM_EXPORT("other") void other(void) { gpio_open(2, 1); }'
+        )
+        self.assertIn(
+            'no exported function "workload"', wasm_module.problems(module.read_bytes())
+        )
+        events, _, status = parse_trace(self.host.run(module))
+        self.assertEqual((events, status), ([], 1))
+
+
+@unittest.skipUnless(WASI, "needs BVM_WASI_SDK")
+class TestModuleCheck(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def problems(self, source: str, *flags: str) -> list[str]:
+        path = self.dir / "m.c"
+        path.write_text('#include "bvm_imports.h"\n' + source)
+        out = self.dir / "m.wasm"
+        subprocess.run(
+            [
+                str(Path(WASI) / "bin" / "clang"),
+                "--target=wasm32-unknown-unknown",
+                "-mcpu=mvp",
+                "-O2",
+                "-nostdlib",
+                "-Wl,--no-entry",
+                "-Wl,--strip-all",
+                "-I",
+                str(HERE / "workloads"),
+                *flags,
+                "-o",
+                str(out),
+                str(path),
+            ],
+            check=True,
+        )
+        return wasm_module.problems(out.read_bytes())
+
+    def test_refusals(self):
+        other = (
+            '__attribute__((import_module("env"), import_name("x"))) void x(void);\n'
+            'BVM_EXPORT("workload") void workload(void) { x(); }'
+        )
+        self.assertIn("import env.x is not a bvm effect", self.problems(other))
+        wrong = (
+            '__attribute__((import_module("bvm"), import_name("gpio_read")))'
+            " void r(int, int);\n"
+            'BVM_EXPORT("workload") void workload(void) { r(1, 2); }'
+        )
+        self.assertTrue(
+            any("bvm.gpio_read has type" in p for p in self.problems(wrong))
+        )
+        # Without -z stack-size=0 and --initial-memory=0 the linker gives
+        # the module memory, and a static array gives it data.
+        data = (
+            "static volatile int table[4] = {1, 2, 3, 4};\n"
+            'BVM_EXPORT("workload") int workload(void) { return table[gpio_read(4)]; }'
+        )
+        found = self.problems(data)
+        self.assertTrue(any("linear memory" in p for p in found), found)
+        self.assertIn("a data section", found)
+        start = (
+            'BVM_EXPORT("workload") void workload(void) {}\n'
+            '__attribute__((export_name("extra"))) void extra(void) {}'
+        )
+        self.assertIn(
+            "unexpected export 'extra'",
+            self.problems(start, "-Wl,-z,stack-size=0", "-Wl,--initial-memory=0"),
+        )
+        two = 'BVM_EXPORT("workload") void workload(int pin) { gpio_open(pin, 1); }'
+        self.assertTrue(
+            any(
+                '"workload" has type' in p
+                for p in self.problems(
+                    two, "-Wl,-z,stack-size=0", "-Wl,--initial-memory=0"
+                )
+            )
+        )
+
+    def test_malformed_input(self):
+        self.assertEqual(
+            wasm_module.problems(b"\0asm\x01\0\0\0\x01\x05\x01"),
+            ["malformed module: truncated"],
+        )
+        self.assertEqual(
+            wasm_module.problems(b"\x7fELF\x01\x01\x01\0"),
+            ["not a WebAssembly version 1 module"],
+        )
+        self.assertEqual(
+            wasm_module.problems(b"\0asm\x01\0\0\0\x0d\x00"),
+            ["unknown section id 13", 'no exported function "workload"'],
+        )
+
+
+def main() -> int:
+    global EMIT
+    if len(sys.argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    EMIT = Path(sys.argv[1]).resolve()
+    result = unittest.main(argv=[sys.argv[0], "-v"], exit=False).result
+    # A runtime that could not be tested is not a pass.
+    return 0 if result.wasSuccessful() and not result.skipped else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
