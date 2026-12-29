@@ -81,6 +81,27 @@ or the `call_table!` entries, the table in BVM22 and, for a feature,
 The validator and the protocol do not use this module yet (BVM22 migration
 step 3).
 
+## The signature table
+
+`signature` writes down, once, what every instruction and capability takes off
+the stack, what it leaves and how it can fail. `validate` reads its stack
+effects; `board-vm-runtime`'s interpreter is checked against every row by
+test.
+
+```rust
+use board_vm_ir::{signature::{call_signature, FaultCause}, CAP_GPIO_OPEN};
+
+let open = call_signature(CAP_GPIO_OPEN).unwrap();
+assert_eq!(open.name, "gpio.open");
+assert_eq!(open.operands.len(), 2); // mode on top, then the pin
+// A mode above 3 faults with only the mode popped.
+assert_eq!(open.faults[0].cause, FaultCause::GpioModeOutOfRange);
+assert_eq!(open.faults[0].popped, 1);
+// A range fault names its operand and can be tested on a constant.
+assert_eq!(open.faults[0].operand, Some(0));
+assert_eq!(open.faults[0].cause.admits(4, 64), Some(false));
+```
+
 ## Source-bound capability evidence
 
 `code/specs/board-vm-ir.warrant` binds the public

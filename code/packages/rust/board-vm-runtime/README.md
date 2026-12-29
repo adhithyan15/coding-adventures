@@ -60,6 +60,13 @@ and the owned slot available for retry. Handle generations remain eight-bit;
 the runtime does not promise globally unique numeric values for copies retained
 outside the active stack.
 
+Which types each instruction and capability accepts, what it pushes and how
+it faults is written down in `board_vm_ir::signature` (BVM25, "One signature
+table"). The interpreter is not generated from it; `src/signature_tests.rs`
+drives every row through the dispatch loop, including each fault with the
+number of operands it leaves popped, and a compile-time assertion keeps the
+"returns at once" list equal to the table's.
+
 The `tests/validation.rs` integration suite checks public runtime error paths
 and finite input boundaries independently of the decoder/runtime implementation.
 The scoped LLVM coverage run exercised 839 of 993 lines in `src/lib.rs`; this
