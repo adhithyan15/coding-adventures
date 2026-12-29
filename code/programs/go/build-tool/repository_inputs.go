@@ -654,6 +654,7 @@ var (
 		"code/specs/fixtures/warrant-syntax-v1",
 		"code/specs/fixtures/warrant-syntax-v2",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
+		"code/specs/fixtures/warrant-profile-machine-check-v1",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1",
 		"code/scripts/warrant_syntax_corpus.py",
 		"code/scripts/tests/test_warrant_syntax_corpus.py",
@@ -722,6 +723,7 @@ var (
 		"code/specs/fixtures/warrant-syntax-v1",
 		"code/specs/fixtures/warrant-syntax-v2",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
+		"code/specs/fixtures/warrant-profile-machine-check-v1",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1",
 	}
 	warrantGrammarReaderGlobs = []string{
@@ -2025,10 +2027,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/programs/vos-link",
 		language: "rust",
-		inputs:   "the vos_contract and vos_document grammar pairs vos-manifest embeds, and the Cargo.toml and vos.toml of every vos-* crate, which its BUILD sweeps outside Cargo (check-publish, VOS-D104)",
-		matches:  func(changed string) bool { return isVosGrammarInput(changed) || isVosPublishInput(changed) },
-		paths:    vosGrammarPaths,
-		globs:    vosPublishGlobs,
+		inputs:   "the vos_contract and vos_document grammar pairs vos-manifest embeds, and the Cargo.toml and vos.toml of every vos-* crate, which its BUILD sweeps outside Cargo (check-publish, VOS-D104), and the hardware-profile refusal document its lane test embeds",
+		matches: func(changed string) bool {
+			return isVosGrammarInput(changed) || isVosPublishInput(changed) || isVosHardwareRefusalInput(changed)
+		},
+		paths: append(append([]string(nil), vosGrammarPaths...), vosHardwareRefusalPaths...),
+		globs: vosPublishGlobs,
 	},
 	// PIF-INPUT-001: pif-prelude's generator test embeds the committed output;
 	// it is not a Cargo dependency edge and must be selected directly on edits.
@@ -3234,9 +3238,60 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		// dependents, so it needs a row of its own.
 		name:     "rust/warrant-machine",
 		language: "rust",
-		inputs:   "the Ingot-4 claim document and receipt its BUILD and tests check",
-		matches:  isWarrantMachineIngot4Input,
-		paths:    warrantMachineIngot4Paths,
+		inputs:   "the Ingot-4 claim document and receipt its BUILD and tests check, and the two-clock refinement fixture its sources and tests embed",
+		matches:  isWarrantMachineSpecInput,
+		paths:    warrantMachineSpecPaths,
+	},
+	{
+		name:      "rust/cpu-lockstep",
+		language:  "rust",
+		inputs:    "the Ingot-4 golden program corpus its integration test reads",
+		matches:   isIngot4GoldenInput,
+		paths:     ingot4GoldenPaths,
+		treePaths: ingot4GoldenPaths,
+	},
+	{
+		name:      "rust/ingot4-isa",
+		language:  "rust",
+		inputs:    "the Ingot-4 golden program corpus its lockstep test embeds",
+		matches:   isIngot4GoldenInput,
+		paths:     ingot4GoldenPaths,
+		treePaths: ingot4GoldenPaths,
+	},
+	{
+		name:     "rust/programs/vos-model-sat",
+		language: "rust",
+		inputs:   "the hardware-profile refusal document its lane test embeds",
+		matches:  isVosHardwareRefusalInput,
+		paths:    vosHardwareRefusalPaths,
+	},
+	{
+		name:     "rust/test-bootstrap",
+		language: "rust",
+		inputs:   "the fuzz-v1 and pbt-v1 corpora its tests embed",
+		matches:  isTestBootstrapRustCorpusInput,
+		paths:    testBootstrapRustCorpusPaths,
+	},
+	{
+		name:     "rust/twig-type-checker",
+		language: "rust",
+		inputs:   "the Warrant documents its binding tests embed",
+		matches:  isTwigTypeCheckerWarrantInput,
+		paths:    twigTypeCheckerWarrantPaths,
+	},
+	{
+		name:     "rust/warrant-corpus-gen",
+		language: "rust",
+		inputs:   "the specifications and fixtures its tests embed",
+		matches:  isWarrantCorpusGenEmbeddedInput,
+		paths:    warrantCorpusGenEmbeddedPaths,
+	},
+	{
+		name:     "rust/warrant-ir",
+		language: "rust",
+		inputs:   "the hash-functions Warrant document its proof test embeds",
+		matches:  isWarrantIRHashFunctionsInput,
+		paths:    warrantIRHashFunctionsPaths,
 	},
 	{
 		name:      "rust/ca-assurance-report",
@@ -4497,16 +4552,79 @@ func isWarrantBitblastHardwareInput(changed string) bool {
 	return isUnderExactInputTree(changed, warrantBitblastHardwarePaths[0])
 }
 
-// warrantMachineIngot4Paths are the two files rust/warrant-machine reads from outside its
-// package directory to re-derive the Ingot-4 claim.
-var warrantMachineIngot4Paths = []string{
+// warrantMachineSpecPaths are the files rust/warrant-machine reads from outside its
+// package directory: the Ingot-4 claim and receipt it re-derives, and the one corpus
+// fixture its unit and integration tests embed with include_str!.
+var warrantMachineSpecPaths = []string{
+	"code/specs/fixtures/warrant-profile-machine-check-v1/pos-refines-two-clock.warrant",
 	"code/specs/hardware/ingot4-isa.receipt",
 	"code/specs/hardware/ingot4-isa.warrant",
 }
 
-// isWarrantMachineIngot4Input reports whether a changed path is one of those two files.
-func isWarrantMachineIngot4Input(changed string) bool {
-	return slices.Contains(warrantMachineIngot4Paths, changed)
+// isWarrantMachineSpecInput reports whether a changed path is one of those files.
+func isWarrantMachineSpecInput(changed string) bool {
+	return slices.Contains(warrantMachineSpecPaths, changed)
+}
+
+// The rows below cover Rust crates that embed a file under code/specs with
+// include_str!. The file is outside the crate and is no Cargo edge, so nothing
+// else selects the crate when only that file changes.
+
+// ingot4GoldenPaths is the golden program corpus (Intel HEX images and expected
+// traces) rust/ingot4-isa's lockstep test and rust/cpu-lockstep's integration test read.
+var ingot4GoldenPaths = []string{"code/specs/data/ingot4/golden"}
+
+func isIngot4GoldenInput(changed string) bool {
+	return isUnderExactInputTree(changed, ingot4GoldenPaths[0])
+}
+
+// vosHardwareRefusalPaths is the document vos-link and vos-model-sat embed to
+// check that their lanes refuse the hardware profile.
+var vosHardwareRefusalPaths = []string{"code/specs/fixtures/warrant-profile-hardware-v1/lane-refusal.warrant"}
+
+func isVosHardwareRefusalInput(changed string) bool {
+	return slices.Contains(vosHardwareRefusalPaths, changed)
+}
+
+var testBootstrapRustCorpusPaths = []string{
+	"code/specs/fixtures/fuzz-v1/cases.tfv",
+	"code/specs/fixtures/pbt-v1/cases.tfv",
+}
+
+func isTestBootstrapRustCorpusInput(changed string) bool {
+	return slices.Contains(testBootstrapRustCorpusPaths, changed)
+}
+
+var twigTypeCheckerWarrantPaths = []string{
+	"code/specs/twig-refinement-branch-consequence.warrant",
+	"code/specs/twig-return-admission.warrant",
+}
+
+func isTwigTypeCheckerWarrantInput(changed string) bool {
+	return slices.Contains(twigTypeCheckerWarrantPaths, changed)
+}
+
+// warrantCorpusGenEmbeddedPaths are the files rust/warrant-corpus-gen's tests embed
+// that warrantCorpusGenPaths (its --check and reproduced fixtures) does not list.
+var warrantCorpusGenEmbeddedPaths = []string{
+	"code/specs/VER04r-warrant-corpus-v2.md",
+	"code/specs/fixtures/ct-compare-warrant-v1/cases.tfv",
+	"code/specs/fixtures/warrant-profile-hardware-v1/lane-refusal.warrant",
+	"code/specs/fixtures/warrant-profile-machine-v1/lane-refusal.warrant",
+	"code/specs/hash-functions.warrant",
+	"code/specs/vos-sched-any.warrant",
+	"code/specs/vos-sched-fp-bitmap.warrant",
+	"code/specs/zeroize.warrant",
+}
+
+func isWarrantCorpusGenEmbeddedInput(changed string) bool {
+	return slices.Contains(warrantCorpusGenEmbeddedPaths, changed)
+}
+
+var warrantIRHashFunctionsPaths = []string{"code/specs/hash-functions.warrant"}
+
+func isWarrantIRHashFunctionsInput(changed string) bool {
+	return slices.Contains(warrantIRHashFunctionsPaths, changed)
 }
 
 // isWarrantDocument reports whether a changed path is a Warrant document, in
@@ -4544,6 +4662,8 @@ func isWarrantGrammarInput(changed string) bool {
 		// ADL-001a: the profile-header and `realizes` diagnostics corpus that
 		// tests/profile_algorithm.rs reads from disk.
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-profile-algorithm-v1/") ||
+		// VER04y: tests/machine_checker.rs reads every entry of this corpus.
+		strings.HasPrefix(changed, "code/specs/fixtures/warrant-profile-machine-check-v1/") ||
 		// WX-E: the pinned vector tables the package's tests load (the pin in
 		// the .warrant document fails closed when these bytes change).
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-vectors-synthetic-v1/") ||

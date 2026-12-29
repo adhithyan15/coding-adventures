@@ -172,6 +172,7 @@ func TestWarrantGrammarProviderTreeHashFlowsThroughProtocolHashDeps(t *testing.T
 		"code/specs/fixtures/warrant-syntax-v1",
 		"code/specs/fixtures/warrant-syntax-v2",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
+		"code/specs/fixtures/warrant-profile-machine-check-v1",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1",
 	}) {
 		t.Fatalf("provider tree set = %v", warrantGrammarTreePaths)

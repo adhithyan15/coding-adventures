@@ -375,7 +375,7 @@ func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 			// VER04r S4: the independent oracle parses the spec and gates the corpus.
 			want["python/warrant-oracle"] = true
 		}
-		if isWarrantCorpusGenInput(input) {
+		if isWarrantCorpusGenInput(input) || isWarrantCorpusGenEmbeddedInput(input) {
 			// CV2-S3d: the generator's BUILD runs --check against the committed v2 fixture.
 			want["rust/warrant-corpus-gen"] = true
 		}

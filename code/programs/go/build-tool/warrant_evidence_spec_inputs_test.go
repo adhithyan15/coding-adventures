@@ -25,6 +25,7 @@ func TestWarrantSpecEditSelectsTheCrateThatChecksEvidenceAgainstIt(t *testing.T)
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/warrant-corpus-gen", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
+		{Name: "rust/warrant-ir", Language: "rust"},
 		// the ct-compare spec also feeds the shared lane artifacts
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "python/warrant-corpus", Language: "python"},
@@ -48,8 +49,12 @@ func TestWarrantSpecEditSelectsTheCrateThatChecksEvidenceAgainstIt(t *testing.T)
 	for _, crate := range crates {
 		spec := "code/specs/" + crate + ".warrant"
 		want := map[string]bool{"rust/" + crate: true, "rust/warrant-grammar": true}
-		if adopters[spec] {
+		// warrant-corpus-gen regenerates its adopters and embeds some other documents.
+		if adopters[spec] || isWarrantCorpusGenEmbeddedInput(spec) {
 			want["rust/warrant-corpus-gen"] = true
+		}
+		if isWarrantIRHashFunctionsInput(spec) {
+			want["rust/warrant-ir"] = true
 		}
 		if isWarrantOracleInput(spec) {
 			want["python/warrant-oracle"] = true
