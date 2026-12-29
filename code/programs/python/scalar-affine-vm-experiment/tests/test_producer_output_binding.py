@@ -1554,7 +1554,12 @@ def installed_input_snapshot(profile):
 
 
 def installed_controller(
-    profile, artifact_reference, *, source_revision=None, probe_observer=None
+    profile,
+    artifact_reference,
+    *,
+    source_revision=None,
+    probe_observer=None,
+    case_factory=None,
 ):
     """Observe final physical records and reuse all three existing oracle bodies.
 
@@ -1579,7 +1584,8 @@ def installed_controller(
         Path(runtime["path"]), profile.cwd, profile.inputs,
         profile.source_revision, runtime_label, profile.captures,
     )
-    case = cli_tests.PublicLifecycleCliTests(TESTS[0].split(".")[-1])
+    make_case = cli_tests.PublicLifecycleCliTests if case_factory is None else case_factory
+    case = make_case(TESTS[0].split(".")[-1])
     case.execution_profile = profile
     case.setUp()
     cleanup = case.doCleanups
