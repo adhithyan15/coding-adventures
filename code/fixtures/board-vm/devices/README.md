@@ -13,8 +13,11 @@ It sits below those packages and above nothing: it is data.
 | --- | --- |
 | `api.json` | the contract |
 | `api.schema.json` | its shape (JSON Schema, a small subset) |
-| `check_api.py` | schema, invariants `I01`-`I20`, and agreement with the spec's tables |
-| `test_check_api.py` | negative controls: each rule must reject a broken fixture |
+| `check_api.py` | schema, invariants `I01`-`I23`, agreement with BVM26's tables, and with the kinds and codes of BVM04h and BVM01 |
+| `test_check_api.py` | negative controls: each rule must reject a broken fixture; and a sweep that nudges every number, flag and named error |
+| `bme280_reference.py` | the BME280 arithmetic of BVM26 section 10, in plain Python: exact integers, with a width check after every step |
+| `bme280_vectors.json` | its vectors: the data sheet's worked example, ordinary readings, range and skip cases, hostile calibrations |
+| `test_bme280_reference.py` | the vectors against the reference, against the data sheet's floating-point formulas, and against error kinds written by hand |
 
 ## Reading it
 
@@ -42,7 +45,7 @@ It sits below those packages and above nothing: it is data.
 
 ```bash
 python3 check_api.py                 # "api.json: ok", or a list of problems
-python3 -m unittest test_check_api   # the checker's own tests
+python3 -m unittest test_check_api test_bme280_reference
 ```
 
 A package test loads the file and compares its public surface with it:
@@ -58,15 +61,30 @@ print([o["name"] for o in led["options"] if o.get("required") is True])
 
 ## Limits
 
-- The checker compares these with the spec's tables: error kinds, effects and
-  the session kinds they come from; operator names and inputs; kind channels;
-  driver names; tick fields; every channel's unit, scale and range; every
-  device option's values; unit suffixes; state shapes; driver features; rule
-  names. The rest (handle and bus ranges, schedule and retry limits, error
-  fields, refusals) is in the spec's prose and was transcribed by hand.
-- The session kinds of BVM04h are a list inside `check_api.py`, not read from
-  that spec. If BVM04h gains a kind, add it there.
-- A change to the spec alone does not re-run this `BUILD`; run it after editing
-  BVM26.
+- **A spec-only edit does not run this `BUILD`.** The Go build tool maps a
+  changed file to a package by its path, and to extra packages only through
+  the inputs registered in the build tool's `repository_inputs.go`. This
+  package is not registered there, so a change to BVM26, BVM04h or BVM01 alone
+  rebuilds nothing here. Run the two commands above after editing any of the
+  three. Registering them is a build-tool change and is not done.
+- What the checker ties to BVM26's tables: error kinds, effects and the
+  session kinds they come from; the board code table; what each operation
+  raises and whether it exchanges frames; error field names; operator names
+  and inputs; kind channels; driver names, features and largest read; tick
+  fields; every channel's unit, scale and range; every option's unit, values
+  and whether it is required; the bus, schedule and other numeric limits;
+  unit suffixes; state shapes; rule names; the refusals of section 6; and
+  that the I2C bound stays a proposal while owner question 15 is open.
+- The sweep in `test_check_api.py` moves every integer by one, flips every
+  boolean and swaps every named error, one at a time, and requires a
+  complaint each time: 154 integers, 110 booleans and every error reference
+  are held. Strings are not all held: 825 of 955 single-string changes are
+  caught. The rest are argument and field names that appear only in the
+  spec's prose (`source`, `output`, `module_bytes`), and free text such as
+  `meaning`. Those were transcribed by hand.
 - The validator implements only the keywords the schema uses and rejects any
   other.
+- `bme280_reference.py` is a reference for vectors, not the driver. Its
+  vectors' values are cross-checked against the data sheet's floating-point
+  formulas (0.02 degC, 5 Pa, 0.01 %RH); the 32-bit pressure form differs from
+  the floating-point one by up to 3.7 Pa in these vectors.
