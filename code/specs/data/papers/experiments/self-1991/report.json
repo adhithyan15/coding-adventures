@@ -1,0 +1,993 @@
+{
+  "cache_entry": "holder identity; read the current value on each hit",
+  "cache_key": [
+    "receiver",
+    "selector",
+    "global_generation"
+  ],
+  "case_count": 12,
+  "cases": [
+    {
+      "cache_fills": 0,
+      "edit_classifications": 0,
+      "edits": [],
+      "generation_bumps": 0,
+      "guard_checks": 0,
+      "name_probes": 24,
+      "policy": "uncached",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 2,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 3,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 4,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 6,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 7,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 8,
+          "value": 10
+        }
+      ],
+      "schedule": "stable",
+      "value_reads": 8,
+      "weighted_cost": 240
+    },
+    {
+      "cache_fills": 1,
+      "edit_classifications": 0,
+      "edits": [],
+      "generation_bumps": 0,
+      "guard_checks": 8,
+      "name_probes": 3,
+      "policy": "conservative",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 2,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 3,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 4,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 6,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 7,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 8,
+          "value": 10
+        }
+      ],
+      "schedule": "stable",
+      "value_reads": 8,
+      "weighted_cost": 39
+    },
+    {
+      "cache_fills": 1,
+      "edit_classifications": 0,
+      "edits": [],
+      "generation_bumps": 0,
+      "guard_checks": 8,
+      "name_probes": 3,
+      "policy": "selective",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 2,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 3,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 4,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 6,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 7,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 8,
+          "value": 10
+        }
+      ],
+      "schedule": "stable",
+      "value_reads": 8,
+      "weighted_cost": 39
+    },
+    {
+      "cache_fills": 0,
+      "edit_classifications": 0,
+      "edits": [
+        {
+          "before_send": 2,
+          "kind": "value",
+          "object": "G",
+          "value": 11
+        },
+        {
+          "before_send": 3,
+          "kind": "value",
+          "object": "G",
+          "value": 12
+        },
+        {
+          "before_send": 4,
+          "kind": "value",
+          "object": "G",
+          "value": 13
+        },
+        {
+          "before_send": 5,
+          "kind": "value",
+          "object": "G",
+          "value": 14
+        },
+        {
+          "before_send": 6,
+          "kind": "value",
+          "object": "G",
+          "value": 15
+        },
+        {
+          "before_send": 7,
+          "kind": "value",
+          "object": "G",
+          "value": 16
+        },
+        {
+          "before_send": 8,
+          "kind": "value",
+          "object": "G",
+          "value": 17
+        }
+      ],
+      "generation_bumps": 0,
+      "guard_checks": 0,
+      "name_probes": 24,
+      "policy": "uncached",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 2,
+          "value": 11
+        },
+        {
+          "holder": "G",
+          "send": 3,
+          "value": 12
+        },
+        {
+          "holder": "G",
+          "send": 4,
+          "value": 13
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 14
+        },
+        {
+          "holder": "G",
+          "send": 6,
+          "value": 15
+        },
+        {
+          "holder": "G",
+          "send": 7,
+          "value": 16
+        },
+        {
+          "holder": "G",
+          "send": 8,
+          "value": 17
+        }
+      ],
+      "schedule": "value-edits",
+      "value_reads": 8,
+      "weighted_cost": 240
+    },
+    {
+      "cache_fills": 8,
+      "edit_classifications": 7,
+      "edits": [
+        {
+          "before_send": 2,
+          "kind": "value",
+          "object": "G",
+          "value": 11
+        },
+        {
+          "before_send": 3,
+          "kind": "value",
+          "object": "G",
+          "value": 12
+        },
+        {
+          "before_send": 4,
+          "kind": "value",
+          "object": "G",
+          "value": 13
+        },
+        {
+          "before_send": 5,
+          "kind": "value",
+          "object": "G",
+          "value": 14
+        },
+        {
+          "before_send": 6,
+          "kind": "value",
+          "object": "G",
+          "value": 15
+        },
+        {
+          "before_send": 7,
+          "kind": "value",
+          "object": "G",
+          "value": 16
+        },
+        {
+          "before_send": 8,
+          "kind": "value",
+          "object": "G",
+          "value": 17
+        }
+      ],
+      "generation_bumps": 7,
+      "guard_checks": 8,
+      "name_probes": 24,
+      "policy": "conservative",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 2,
+          "value": 11
+        },
+        {
+          "holder": "G",
+          "send": 3,
+          "value": 12
+        },
+        {
+          "holder": "G",
+          "send": 4,
+          "value": 13
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 14
+        },
+        {
+          "holder": "G",
+          "send": 6,
+          "value": 15
+        },
+        {
+          "holder": "G",
+          "send": 7,
+          "value": 16
+        },
+        {
+          "holder": "G",
+          "send": 8,
+          "value": 17
+        }
+      ],
+      "schedule": "value-edits",
+      "value_reads": 8,
+      "weighted_cost": 270
+    },
+    {
+      "cache_fills": 1,
+      "edit_classifications": 7,
+      "edits": [
+        {
+          "before_send": 2,
+          "kind": "value",
+          "object": "G",
+          "value": 11
+        },
+        {
+          "before_send": 3,
+          "kind": "value",
+          "object": "G",
+          "value": 12
+        },
+        {
+          "before_send": 4,
+          "kind": "value",
+          "object": "G",
+          "value": 13
+        },
+        {
+          "before_send": 5,
+          "kind": "value",
+          "object": "G",
+          "value": 14
+        },
+        {
+          "before_send": 6,
+          "kind": "value",
+          "object": "G",
+          "value": 15
+        },
+        {
+          "before_send": 7,
+          "kind": "value",
+          "object": "G",
+          "value": 16
+        },
+        {
+          "before_send": 8,
+          "kind": "value",
+          "object": "G",
+          "value": 17
+        }
+      ],
+      "generation_bumps": 0,
+      "guard_checks": 8,
+      "name_probes": 3,
+      "policy": "selective",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 2,
+          "value": 11
+        },
+        {
+          "holder": "G",
+          "send": 3,
+          "value": 12
+        },
+        {
+          "holder": "G",
+          "send": 4,
+          "value": 13
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 14
+        },
+        {
+          "holder": "G",
+          "send": 6,
+          "value": 15
+        },
+        {
+          "holder": "G",
+          "send": 7,
+          "value": 16
+        },
+        {
+          "holder": "G",
+          "send": 8,
+          "value": 17
+        }
+      ],
+      "schedule": "value-edits",
+      "value_reads": 8,
+      "weighted_cost": 46
+    },
+    {
+      "cache_fills": 0,
+      "edit_classifications": 0,
+      "edits": [
+        {
+          "before_send": 3,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 5,
+          "kind": "parent",
+          "object": "R",
+          "parent": "G"
+        },
+        {
+          "before_send": 7,
+          "kind": "parent",
+          "object": "R",
+          "parent": "P"
+        }
+      ],
+      "generation_bumps": 0,
+      "guard_checks": 0,
+      "name_probes": 18,
+      "policy": "uncached",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 2,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 3,
+          "value": 20
+        },
+        {
+          "holder": "P",
+          "send": 4,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 6,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 7,
+          "value": 20
+        },
+        {
+          "holder": "P",
+          "send": 8,
+          "value": 20
+        }
+      ],
+      "schedule": "shadow-parent",
+      "value_reads": 8,
+      "weighted_cost": 180
+    },
+    {
+      "cache_fills": 4,
+      "edit_classifications": 3,
+      "edits": [
+        {
+          "before_send": 3,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 5,
+          "kind": "parent",
+          "object": "R",
+          "parent": "G"
+        },
+        {
+          "before_send": 7,
+          "kind": "parent",
+          "object": "R",
+          "parent": "P"
+        }
+      ],
+      "generation_bumps": 3,
+      "guard_checks": 8,
+      "name_probes": 9,
+      "policy": "conservative",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 2,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 3,
+          "value": 20
+        },
+        {
+          "holder": "P",
+          "send": 4,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 6,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 7,
+          "value": 20
+        },
+        {
+          "holder": "P",
+          "send": 8,
+          "value": 20
+        }
+      ],
+      "schedule": "shadow-parent",
+      "value_reads": 8,
+      "weighted_cost": 108
+    },
+    {
+      "cache_fills": 4,
+      "edit_classifications": 3,
+      "edits": [
+        {
+          "before_send": 3,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 5,
+          "kind": "parent",
+          "object": "R",
+          "parent": "G"
+        },
+        {
+          "before_send": 7,
+          "kind": "parent",
+          "object": "R",
+          "parent": "P"
+        }
+      ],
+      "generation_bumps": 3,
+      "guard_checks": 8,
+      "name_probes": 9,
+      "policy": "selective",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 2,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 3,
+          "value": 20
+        },
+        {
+          "holder": "P",
+          "send": 4,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 10
+        },
+        {
+          "holder": "G",
+          "send": 6,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 7,
+          "value": 20
+        },
+        {
+          "holder": "P",
+          "send": 8,
+          "value": 20
+        }
+      ],
+      "schedule": "shadow-parent",
+      "value_reads": 8,
+      "weighted_cost": 108
+    },
+    {
+      "cache_fills": 0,
+      "edit_classifications": 0,
+      "edits": [
+        {
+          "before_send": 2,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 3,
+          "kind": "remove",
+          "object": "P"
+        },
+        {
+          "before_send": 4,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 5,
+          "kind": "remove",
+          "object": "P"
+        },
+        {
+          "before_send": 6,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 7,
+          "kind": "remove",
+          "object": "P"
+        },
+        {
+          "before_send": 8,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        }
+      ],
+      "generation_bumps": 0,
+      "guard_checks": 0,
+      "name_probes": 20,
+      "policy": "uncached",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 2,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 3,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 4,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 6,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 7,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 8,
+          "value": 20
+        }
+      ],
+      "schedule": "shadow-churn",
+      "value_reads": 8,
+      "weighted_cost": 200
+    },
+    {
+      "cache_fills": 8,
+      "edit_classifications": 7,
+      "edits": [
+        {
+          "before_send": 2,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 3,
+          "kind": "remove",
+          "object": "P"
+        },
+        {
+          "before_send": 4,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 5,
+          "kind": "remove",
+          "object": "P"
+        },
+        {
+          "before_send": 6,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 7,
+          "kind": "remove",
+          "object": "P"
+        },
+        {
+          "before_send": 8,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        }
+      ],
+      "generation_bumps": 7,
+      "guard_checks": 8,
+      "name_probes": 20,
+      "policy": "conservative",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 2,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 3,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 4,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 6,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 7,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 8,
+          "value": 20
+        }
+      ],
+      "schedule": "shadow-churn",
+      "value_reads": 8,
+      "weighted_cost": 230
+    },
+    {
+      "cache_fills": 8,
+      "edit_classifications": 7,
+      "edits": [
+        {
+          "before_send": 2,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 3,
+          "kind": "remove",
+          "object": "P"
+        },
+        {
+          "before_send": 4,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 5,
+          "kind": "remove",
+          "object": "P"
+        },
+        {
+          "before_send": 6,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        },
+        {
+          "before_send": 7,
+          "kind": "remove",
+          "object": "P"
+        },
+        {
+          "before_send": 8,
+          "kind": "add",
+          "object": "P",
+          "value": 20
+        }
+      ],
+      "generation_bumps": 7,
+      "guard_checks": 8,
+      "name_probes": 20,
+      "policy": "selective",
+      "resolutions": [
+        {
+          "holder": "G",
+          "send": 1,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 2,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 3,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 4,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 5,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 6,
+          "value": 20
+        },
+        {
+          "holder": "G",
+          "send": 7,
+          "value": 10
+        },
+        {
+          "holder": "P",
+          "send": 8,
+          "value": 20
+        }
+      ],
+      "schedule": "shadow-churn",
+      "value_reads": 8,
+      "weighted_cost": 230
+    }
+  ],
+  "citation_id": "paper_self_1987",
+  "cost_weights": {
+    "cache_fill_cost_units_per_fill": 1,
+    "edit_classification_cost_units_per_edit": 1,
+    "generation_bump_cost_units_per_bump": 1,
+    "guard_check_cost_units_per_check": 1,
+    "name_probe_cost_units_per_probe": 10
+  },
+  "evidence_kind": "original synthetic model output",
+  "format": "self-slot-holder-cache-experiment/v1",
+  "initial_parent_chain": [
+    "R",
+    "P",
+    "G"
+  ],
+  "initial_slot": {
+    "holder": "G",
+    "value": 10
+  },
+  "objects": [
+    "R",
+    "P",
+    "G"
+  ],
+  "observation_count": 96,
+  "selector": "x",
+  "semantics_basis": "1991 revision; not the 1987 original",
+  "sends_per_schedule": 8
+}
