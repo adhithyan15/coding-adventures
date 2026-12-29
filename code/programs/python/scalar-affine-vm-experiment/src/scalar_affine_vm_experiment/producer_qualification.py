@@ -36,6 +36,12 @@ def _validate_installed_context_fields(context, platform):
         name = package["name"]
         if type(name) is not str or not name or not name.isascii() or len(name.encode()) > 48:
             raise ContractError("invalid package name")
+    previous_name = None
+    for package in packages:
+        name = package["name"]
+        if previous_name is not None and name <= previous_name:
+            raise ContractError("packages must be sorted by unique name")
+        previous_name = name
 
 
 def _parse_installed_provider_context(raw, expected_run_id, label):
