@@ -333,8 +333,8 @@ the Arduino core's `Wire`, `Wire1` and `SPI` are zeroed memory (#24278).
 
 `uno-r4-image-check` reads linked images and fails unless everything loads
 inside the sketch's flash (so `objcopy -O binary` stays under 240 KiB), the
-constructor table is in flash and bounded by the walker's symbols, and the
-walker is called. The package `BUILD` runs it on the images that need no
+constructor table is in flash and bounded by the walker's symbols, the
+walker is called, and at least 8 KiB of flash is left free. The package `BUILD` runs it on the images that need no
 Arduino core, including `uno-r4-constructor-probe`, which has a constructor;
 the artifact tool runs it on the SerialUSB image before `objcopy`.
 

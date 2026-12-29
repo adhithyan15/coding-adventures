@@ -134,3 +134,23 @@ fn thumb_branches_decode_forwards_and_back() {
     assert_eq!(branch_target(0x4000, 0x4770, 0x4770), None);
     assert_eq!(branch_target(0x4000, 0xF000, 0x8002), None);
 }
+
+#[test]
+fn an_image_must_leave_headroom_in_flash() {
+    // The sample's table is the last thing it loads: two words.
+    let ending_free = |free| {
+        let table = FLASH_END - free - 8;
+        check(Sample {
+            table_address: table,
+            table_load: table,
+            ..Sample::default()
+        })
+    };
+    assert!(ending_free(FLASH_HEADROOM).is_ok());
+    for free_bytes in [FLASH_HEADROOM - 4, 0] {
+        assert_eq!(
+            ending_free(free_bytes),
+            Err(ImageFault::NoHeadroom { free_bytes })
+        );
+    }
+}

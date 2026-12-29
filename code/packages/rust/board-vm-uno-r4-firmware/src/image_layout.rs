@@ -11,6 +11,9 @@
 //!    before anything: `lib.rs` reads each image's source for the order.
 //! 4. Is there no `.init` or `.ctors` section? Those are the older ways to
 //!    run code before `main`; nothing here runs them.
+//! 5. Is there still room to grow? An image within [`FLASH_HEADROOM`] of the
+//!    end of flash fails now, while there is room to fix it, and not on the
+//!    change that no longer links.
 //!
 //! Every odd shape is a fault: an image this cannot read is not passed.
 //!
@@ -26,6 +29,8 @@ use std::vec::Vec;
 /// The sketch's flash: after the bootloader, to the end of code flash.
 pub const FLASH_START: u32 = 0x0000_4000;
 pub const FLASH_END: u32 = 0x0004_0000;
+/// What an image must leave free at the end of flash.
+pub const FLASH_HEADROOM: u32 = 8 * 1024;
 /// The walker every image must call ([`crate::constructors`]).
 pub const WALKER: &str = "board_vm_run_constructors";
 const TABLE_START: &str = "__board_vm_ctors_start";
@@ -63,6 +68,10 @@ pub enum ImageFault {
     WalkerNeverCalled,
     /// An `.init` or `.ctors` section, which nothing runs.
     UnrunInitializers,
+    /// Less than [`FLASH_HEADROOM`] of flash is left.
+    NoHeadroom {
+        free_bytes: u32,
+    },
 }
 
 impl core::fmt::Display for ImageFault {
@@ -81,6 +90,10 @@ impl core::fmt::Display for ImageFault {
             Self::MissingSymbol(name) => write!(out, "no symbol {name}"),
             Self::WalkerNeverCalled => write!(out, "nothing calls {WALKER}"),
             Self::UnrunInitializers => write!(out, ".init or .ctors, which nothing runs"),
+            Self::NoHeadroom { free_bytes } => write!(
+                out,
+                "{free_bytes} bytes of flash left, under the {FLASH_HEADROOM} kept free"
+            ),
         }
     }
 }
@@ -296,6 +309,10 @@ pub fn check_image(elf: &[u8]) -> Result<ImageReport, ImageFault> {
     let walker = symbol(elf, &sections, WALKER)? & !1;
     if !calls(elf, &sections, walker)? {
         return Err(ImageFault::WalkerNeverCalled);
+    }
+    let free_bytes = FLASH_END - highest;
+    if free_bytes < FLASH_HEADROOM {
+        return Err(ImageFault::NoHeadroom { free_bytes });
     }
     Ok(ImageReport {
         binary_bytes: highest - lowest,
