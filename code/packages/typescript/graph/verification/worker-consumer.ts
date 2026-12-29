@@ -21,6 +21,8 @@ try {
   assert.equal(await owner.degree("A"), 1);
   assert.deepEqual(await owner.bfs("A"), ["A", "B"]);
   assert.deepEqual(await owner.dfs("A"), ["A", "B"]);
+  assert.equal(await owner.isConnected(), true);
+  assert.deepEqual(await owner.connectedComponents(), [["A", "B"]]);
   assert.equal(await owner.setGraphProperty("site", "external"), 3);
   assert.deepEqual(await owner.graphProperties(), { site: "external" });
   assert.equal(await owner.setNodeProperty("A", "kind", "origin"), 4);
@@ -47,10 +49,14 @@ try {
   assert.equal(await owner.degree("A"), 0);
   assert.deepEqual(await owner.bfs("A"), ["A"]);
   assert.deepEqual(await owner.dfs("B"), ["B"]);
+  assert.equal(await owner.isConnected(), false);
+  assert.deepEqual(await owner.connectedComponents(), [["A"], ["B"]]);
   assert.equal(await owner.hasEdge("A", "B"), false);
   await assert.rejects(owner.edgeWeight("A", "B"), /Edge not found/);
   assert.equal(await owner.removeNode("A"), 12);
   assert.deepEqual((await owner.snapshot()).nodes.map((node) => node.label), ["B"]);
+  assert.equal(await owner.isConnected(), true);
+  assert.deepEqual(await owner.connectedComponents(), [["B"]]);
   // This compile-only branch also checks that the installed declaration rejects
   // object labels at a strict external call site.
   if (false) {

@@ -1,7 +1,7 @@
 /** The sole mutable Graph lives here, on a dedicated Node worker thread. */
 import { parentPort, workerData } from "node:worker_threads";
 import { Graph, type GraphPropertyBag } from "./graph.js";
-import { bfs, dfs } from "./algorithms.js";
+import { bfs, connectedComponents, dfs, isConnected } from "./algorithms.js";
 import {
   assertLabel,
   assertPropertyKey,
@@ -52,7 +52,7 @@ port.on("message", (raw: unknown) => {
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return;
 
   try {
-    let value: number | boolean | string[] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot;
+    let value: number | boolean | string[] | string[][] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot;
     switch (request.kind) {
       case "addNode": {
         assertLabel(request.label);
@@ -124,6 +124,12 @@ port.on("message", (raw: unknown) => {
       case "dfs":
         assertLabel(request.label);
         value = dfs(graph, request.label);
+        break;
+      case "isConnected":
+        value = isConnected(graph);
+        break;
+      case "connectedComponents":
+        value = connectedComponents(graph).map((component) => [...component]);
         break;
       case "graphProperties":
         value = graph.graphProperties();

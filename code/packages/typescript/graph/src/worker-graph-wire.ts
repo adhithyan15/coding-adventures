@@ -30,6 +30,7 @@ export type WorkerGraphRequest =
       properties: GraphPropertyBag;
     }
   | { id: number; kind: "snapshot" }
+  | { id: number; kind: "isConnected" | "connectedComponents" }
   | { id: number; kind: "removeNode"; label: string }
   | { id: number; kind: "removeEdge"; left: string; right: string }
   | { id: number; kind: "hasNode"; label: string }
@@ -48,7 +49,7 @@ export type WorkerGraphRequest =
   | { id: 0; kind: "close" };
 
 export type WorkerGraphReply =
-  | { id: number; ok: true; value: number | boolean | string[] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot | null }
+  | { id: number; ok: true; value: number | boolean | string[] | string[][] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot | null }
   | { id: number; ok: false; error: string };
 
 export function assertRepr(value: unknown): asserts value is GraphRepr {

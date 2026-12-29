@@ -68,6 +68,8 @@ try {
   console.log(await owner.degree("London")); // 1
   console.log(await owner.bfs("London")); // ["London", "Paris"]
   console.log(await owner.dfs("London")); // ["London", "Paris"]
+  console.log(await owner.isConnected()); // true
+  console.log(await owner.connectedComponents()); // [["London", "Paris"]]
   await owner.setGraphProperty("region", "Europe");
   await owner.setNodeProperty("London", "kind", "capital");
   await owner.setEdgeProperty("Paris", "London", "weight", 2);
@@ -109,6 +111,12 @@ string arrays without advancing revision. They match the ordinary graph
 algorithms' sorted-neighbor order for each representation. Distinct labels
 that collate equally retain the representation's neighbor iteration order.
 See [`DT00L`](../../../specs/DT00L-typescript-graph-worker-traversal-reads.md).
+Connectivity and component reads each run as one worker request, leave the
+revision unchanged, and return detached values. An empty graph is connected
+and has no components. Component seeds and members follow the ordinary graph
+algorithms' locale-aware order; tied labels can retain representation-specific
+insertion order. See
+[`DT00M`](../../../specs/DT00M-typescript-graph-worker-connectivity-reads.md).
 Queued requests complete before orderly close. Rejected inputs do not reach
 the worker. The protocol and its limits are specified in
 [`DT00H`](../../../specs/DT00H-typescript-graph-worker-owner.md).

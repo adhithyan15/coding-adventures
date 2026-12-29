@@ -19,7 +19,7 @@ import {
 
 export type { WorkerGraphSnapshot } from "./worker-graph-wire.js";
 
-type Pending = { resolve(value: number | boolean | string[] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot): void; reject(reason: Error): void };
+type Pending = { resolve(value: number | boolean | string[] | string[][] | Array<[string, number]> | GraphPropertyBag | WorkerGraphSnapshot): void; reject(reason: Error): void };
 type State = "open" | "closing" | "closed" | "failed";
 type CallRequest =
   | { kind: "addNode"; label: string; properties: GraphPropertyBag }
@@ -27,6 +27,7 @@ type CallRequest =
   | { kind: "removeNode" | "hasNode" | "neighbors" | "neighborsWeighted" | "degree" | "bfs" | "dfs"; label: string }
   | { kind: "removeEdge" | "hasEdge" | "edgeWeight"; left: string; right: string }
   | { kind: "graphProperties" }
+  | { kind: "isConnected" | "connectedComponents" }
   | { kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
   | { kind: "removeGraphProperty"; key: string }
   | { kind: "nodeProperties"; label: string }
@@ -174,6 +175,14 @@ export class WorkerGraph {
     } catch (error) {
       return Promise.reject(error);
     }
+  }
+
+  isConnected(): Promise<boolean> {
+    return this.request({ kind: "isConnected" }) as Promise<boolean>;
+  }
+
+  connectedComponents(): Promise<string[][]> {
+    return this.request({ kind: "connectedComponents" }) as Promise<string[][]>;
   }
 
   graphProperties(): Promise<GraphPropertyBag> {

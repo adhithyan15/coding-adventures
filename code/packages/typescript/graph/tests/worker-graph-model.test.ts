@@ -97,6 +97,23 @@ class OrderedModel {
     return result;
   }
 
+  /** Separate adjacency-map component oracle. Do not query Graph or snapshots. */
+  components(repr: GraphRepr): string[][] {
+    const unseen = new Set(this.nodes.keys());
+    const result: string[][] = [];
+    while (unseen.size > 0) {
+      const seed = [...unseen].sort((a, b) => a.localeCompare(b))[0];
+      const members = this.traverse(seed, repr, "bfs")!;
+      result.push(members);
+      for (const member of members) unseen.delete(member);
+    }
+    return result;
+  }
+
+  isConnected(repr: GraphRepr): boolean {
+    return this.components(repr).length <= 1;
+  }
+
   removeEdge(left: string, right: string): number | undefined {
     if (!this.hasEdge(left, right)) return undefined;
     if (this.edges.get(left)?.delete(right) !== true) this.edges.get(right)?.delete(left);
@@ -291,6 +308,8 @@ async function replay(owner: WorkerGraph, model: OrderedModel, repr: GraphRepr, 
     }
   }
   assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
+  assert.deepEqual(await owner.connectedComponents(), model.components(repr));
+  assert.equal(await owner.isConnected(), model.isConnected(repr));
   for (const start of [labels[bytes[0] % labels.length], labels[bytes[bytes.length - 1] % labels.length]]) {
     for (const kind of ["bfs", "dfs"] as const) {
       const expected = model.traverse(start, repr, kind);
@@ -404,6 +423,8 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
           assert.deepEqual(await owner.dfs(start), model.traverse(start, repr, "dfs"));
         }
         assert.equal((await owner.snapshot()).revision, model.revision);
+        assert.deepEqual(await owner.connectedComponents(), model.components(repr));
+        assert.equal(await owner.isConnected(), model.isConnected(repr));
       } finally {
         await owner.close();
       }
@@ -421,6 +442,8 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
       assert.equal(await owner.addEdge("root", "é", 1), model.addEdge("root", "é", 1));
       assert.deepEqual(await owner.bfs("root"), model.traverse("root", repr, "bfs"));
       assert.deepEqual(await owner.dfs("root"), model.traverse("root", repr, "dfs"));
+      assert.deepEqual(await owner.connectedComponents(), model.components(repr));
+      assert.equal(await owner.isConnected(), model.isConnected(repr));
     } finally {
       await owner.close();
     }

@@ -1,0 +1,1 @@
+- Add opt-in WorkerGraph `isConnected` and `connectedComponents` reads as one worker request each. Preserve ordinary empty-graph and representation-aware component order, detached nested results, and unchanged revision. Verify with an independent ordered adjacency model, finite states, replayed histories, mixed real-time checks, negative controls, and a strict packed consumer.
