@@ -1344,3 +1344,7 @@ mod compacting_entry_snapshot_tests;
 #[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
 #[path = "minor_compacting_entry_snapshot_tests.rs"]
 mod minor_compacting_entry_snapshot_tests;
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+#[path = "nonmoving_minor_entry_snapshot_tests.rs"]
+mod nonmoving_minor_entry_snapshot_tests;
