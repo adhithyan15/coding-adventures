@@ -324,6 +324,17 @@ def _output_commands(rows, context):
     )
 
 
+def _output_context_sources(context_rows, sources):
+    _need(type(context_rows) is list, "planned context sources")
+    _need(type(sources) is dict, "planned context sources")
+    for row in context_rows:
+        _record(row, ("path", "sha256"))
+        path = row["path"]
+        digest = row["sha256"]
+        _need(type(path) is str and type(digest) is str, "planned context sources")
+        _need(sources.get(path) == digest, "planned context sources")
+
+
 def _output_context(plan, installed=False):
     from .lifecycle import validate_context
 
@@ -331,7 +342,7 @@ def _output_context(plan, installed=False):
     _need(context["source_revision"] == plan["source_revision"], "planned context revision")
     _need(context["run_id"] == "full-run" and context["runtime"] == "Python " + plan["tool"]["version"], "planned context runtime/run")
     sources = {r["path"]: r["sha256"] for r in plan["source_files"]}
-    _need(all(sources.get(r["path"]) == r["sha256"] for r in context["source_files"]), "planned context sources")
+    _output_context_sources(context["source_files"], sources)
     expected = [
         *[{"test_id": test, "path": TEST_PATH, "sha256": sources.get(TEST_PATH)} for test in (TESTS if installed else TESTS[:1])],
         {"test_id": "nn59-instrumented-cli", "path": INSTRUMENT_PATH, "sha256": sources.get(INSTRUMENT_PATH)},
@@ -581,6 +592,10 @@ def _installed_handoff(plan):
     _output_byte_bound(compact_bytes(plan), 65536)
     _installed_run_root_bindings(plan["commands"], _installed_run_root(binding))
     _sources(plan["source_files"], 17)
+    sources = {row["path"]: row["sha256"] for row in plan["source_files"]}
+    context = plan["context"]
+    _need(type(context) is dict, "planned context sources")
+    _output_context_sources(context.get("source_files"), sources)
 
 
 def _installed_commands(plan, context):
