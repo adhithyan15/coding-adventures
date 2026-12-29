@@ -341,6 +341,15 @@ exchanges, including the one between the primary and the fallback
 resolver), so the answer depends only on the arguments. For the fallback
 capability the whole call is counted, not each resolver's share.
 
+The rule and its two constants are defined once, in `board-vm-ir`
+(`dns_call_wait_is_bounded`), which both sides of the wire already depend
+on. The runtime applies it when the call executes. `board-vm-host`'s
+program writers for these two capabilities apply the same function when
+they write the program and return `HostError::ProgramTooLarge`, so a host
+built from this repository does not emit a call that the board would
+refuse. A test in each crate compares its behaviour with the rule written
+out in 64-bit arithmetic for every argument.
+
 `HandleToken` is private to the board adapter. The portable VM only sees compact
 `Handle` ids.
 
@@ -988,7 +997,13 @@ The package-level validation record includes these concrete domains:
   at most 65,535 ms, and a call one over is refused with no board event at
   all. Negative controls: without the sleep cap, or without the exchange
   cap, three tests fail; with the fallback call checking each resolver's
-  share instead of the whole call, two fail. A last generator feeds
+  share instead of the whole call, two fail.
+  `board-vm-host` checks its two writers against the same arithmetic over
+  the same full range, and `board-vm-device/tests/dns_wait_agreement.rs`
+  runs writer and runtime side by side: equal answers for every attempt
+  count at every backoff near a boundary, with the runtime given the bytes
+  an unchecked host would have sent whenever the host refuses. Negative
+  control: a fallback writer that counts one resolver fails both. A last generator feeds
   random bytes (not valid programs) and requires no panic, the bound, and
   the same stopping points when the run is repeated. These are seeded pseudo-random tests, repeatable from the
   seed; they are not coverage-guided fuzzing.
@@ -1089,9 +1104,9 @@ The package-level validation record includes these concrete domains:
 
   | | default | `meter-in-memory` |
   | --- | --- | --- |
-  | lines executed by at least one test | 4,296 of 4,320 (99.44%) | 4,299 of 4,320 (99.51%) |
-  | of which production code, before the test module | 1,728 of 1,744 (99.08%) | 1,731 of 1,744 (99.25%) |
-  | `llvm-cov`'s summary figure | 4,112 of 4,320 (95.19%) | 4,115 of 4,320 (95.25%) |
+  | lines executed by at least one test | 4,290 of 4,314 (99.44%) | 4,293 of 4,314 (99.51%) |
+  | of which production code, before the test module | 1,722 of 1,738 (99.08%) | 1,725 of 1,738 (99.25%) |
+  | `llvm-cov`'s summary figure | 4,106 of 4,314 (95.18%) | 4,109 of 4,314 (95.25%) |
 
   The summary figure is lower for a reason that has nothing to do with what
   the tests run. `Runtime<H, STACK, HANDLES>` is generic, the tests use 26
