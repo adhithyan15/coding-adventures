@@ -968,3 +968,13 @@ fn a_pin_has_one_owner_across_gpio_buses_and_outputs() {
         }
     }
 }
+
+/// `storage_size` is answered from the table, so it has no backend call for
+/// the slot to refuse: the board checks the slot itself. `Recorder` has no
+/// storage.
+#[test]
+fn a_board_without_storage_reports_no_storage_size() {
+    let mut board = UnoR4Board::wifi(Recorder::default());
+    assert_eq!(board.storage_size(0), Err(HalError::UnsupportedMode));
+    assert!(board.backend().touches.is_empty());
+}

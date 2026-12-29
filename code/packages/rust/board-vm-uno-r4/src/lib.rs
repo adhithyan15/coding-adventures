@@ -813,6 +813,18 @@ where
         &mut self.backend
     }
 
+    /// `UnsupportedMode` unless this board offers the feature. The slot
+    /// already answers for a backend without it; this also answers for a
+    /// variant without it, on the calls that name no interface (a socket
+    /// token is not checked against the variant otherwise).
+    fn offered(capability: bool) -> Result<(), HalError> {
+        if capability {
+            Ok(())
+        } else {
+            Err(HalError::UnsupportedMode)
+        }
+    }
+
     /// The error a failed open returns: its own, if the release that undid
     /// it succeeded; otherwise `BoardFault`, after the fault-stop hook has
     /// undriven every pin (what the open attached may still be driven, and
@@ -1022,7 +1034,10 @@ where
         <B::Storage>::storage_read(&mut self.backend, region, offset, len)
     }
 
+    /// Answered from the table, not the backend, but only by a board that
+    /// has storage.
     fn storage_size(&mut self, region: u16) -> Result<u32, HalError> {
+        Self::offered(Self::CAPABILITIES.storage)?;
         storage_region_size(self.target(), region)
     }
 
@@ -1040,26 +1055,31 @@ where
     }
 
     fn network_tcp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
+        Self::offered(Self::CAPABILITIES.network_tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::write_network_tcp(&mut self.backend, socket, byte)
     }
 
     fn network_tcp_read(&mut self, token: u32) -> Result<u8, HalError> {
+        Self::offered(Self::CAPABILITIES.network_tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::read_network_tcp(&mut self.backend, socket)
     }
 
     fn network_tcp_connected(&mut self, token: u32) -> Result<bool, HalError> {
+        Self::offered(Self::CAPABILITIES.network_tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::connected_network_tcp(&mut self.backend, socket)
     }
 
     fn network_tcp_available(&mut self, token: u32) -> Result<bool, HalError> {
+        Self::offered(Self::CAPABILITIES.network_tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::available_network_tcp(&mut self.backend, socket)
     }
 
     fn network_tcp_close(&mut self, token: u32) -> Result<(), HalError> {
+        Self::offered(Self::CAPABILITIES.network_tcp)?;
         let socket = normalize_network_socket(token)?;
         <B::Tcp>::close_network_tcp(&mut self.backend, socket)
     }
@@ -1078,31 +1098,37 @@ where
     }
 
     fn network_udp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
+        Self::offered(Self::CAPABILITIES.network_udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::write_network_udp(&mut self.backend, socket, byte)
     }
 
     fn network_udp_read(&mut self, token: u32) -> Result<u8, HalError> {
+        Self::offered(Self::CAPABILITIES.network_udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::read_network_udp(&mut self.backend, socket)
     }
 
     fn network_udp_write_bytes(&mut self, token: u32, bytes: &[u8]) -> Result<(), HalError> {
+        Self::offered(Self::CAPABILITIES.network_udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::write_network_udp_bytes(&mut self.backend, socket, bytes)
     }
 
     fn network_udp_read_bytes(&mut self, token: u32, len: u8) -> Result<ByteBuffer, HalError> {
+        Self::offered(Self::CAPABILITIES.network_udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::read_network_udp_bytes(&mut self.backend, socket, len)
     }
 
     fn network_udp_available(&mut self, token: u32) -> Result<bool, HalError> {
+        Self::offered(Self::CAPABILITIES.network_udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::available_network_udp(&mut self.backend, socket)
     }
 
     fn network_udp_close(&mut self, token: u32) -> Result<(), HalError> {
+        Self::offered(Self::CAPABILITIES.network_udp)?;
         let socket = normalize_network_socket(token)?;
         <B::Udp>::close_network_udp(&mut self.backend, socket)
     }
@@ -3353,6 +3379,26 @@ mod tests {
             wifi.network_udp_open(1, 0xc0a8_012a, 0x1235),
             Err(HalError::InvalidPin)
         );
+    }
+
+    /// The Minima has no WiFi module, so no socket call reaches even a
+    /// backend that has sockets, open or not.
+    #[test]
+    fn network_socket_token_calls_are_refused_without_a_wifi_module() {
+        let mut minima = UnoR4Board::minima(FakeBackend::new());
+        let refused = Err(HalError::UnsupportedMode);
+        assert_eq!(minima.network_tcp_write(1, 0), refused);
+        assert_eq!(minima.network_tcp_read(1).map(|_| ()), refused);
+        assert_eq!(minima.network_tcp_connected(1).map(|_| ()), refused);
+        assert_eq!(minima.network_tcp_available(1).map(|_| ()), refused);
+        assert_eq!(minima.network_tcp_close(1), refused);
+        assert_eq!(minima.network_udp_write(1, 0), refused);
+        assert_eq!(minima.network_udp_read(1).map(|_| ()), refused);
+        assert_eq!(minima.network_udp_write_bytes(1, &[0]), refused);
+        assert_eq!(minima.network_udp_read_bytes(1, 1).map(|_| ()), refused);
+        assert_eq!(minima.network_udp_available(1).map(|_| ()), refused);
+        assert_eq!(minima.network_udp_close(1), refused);
+        assert!(minima.backend().events.is_empty());
     }
 
     #[test]
