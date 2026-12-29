@@ -244,9 +244,10 @@ func (g *Graph) Edges() []WeightedEdge {
 		for row := 0; row < len(g.nodeList); row++ {
 			for col := row; col < len(g.nodeList); col++ {
 				if g.matrix[row][col] != 0 {
+					left, right := canonicalEndpoints(g.nodeList[row], g.nodeList[col])
 					result = append(result, WeightedEdge{
-						Left:   g.nodeList[row],
-						Right:  g.nodeList[col],
+						Left:   left,
+						Right:  right,
 						Weight: g.matrix[row][col],
 					})
 				}

@@ -1,0 +1,1 @@
+- Canonicalized finite adjacency-matrix `Edges()` endpoint labels before sorting, matching adjacency-list results across node registration orders; bounded independent edge-model, replayable fuzz, old-source mutant and strict external-consumer checks accompany the one-hunk fix.

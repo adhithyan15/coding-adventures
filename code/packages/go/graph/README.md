@@ -56,6 +56,11 @@ left endpoint, then right endpoint; each result retains the edge's weight.
 The graph stores one edge per endpoint pair, so parallel edges are not
 representable. Self-loops are supported and are never bridges.
 
+`Edges()` returns canonical endpoint labels for finite undirected edges in
+both representations, including when matrix nodes were registered in
+reverse lexical order. Existing snapshot edge reads observe the same
+result. Non-finite weight ordering is outside this bounded parity check.
+
 The package tests also exhaust all 729 four-node graphs whose edges are absent,
 weight 1, or weight 2 against an independent simple-path oracle for both
 representations and every endpoint pair. The native Go fuzz target bounds input

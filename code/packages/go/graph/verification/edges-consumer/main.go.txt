@@ -1,0 +1,62 @@
+package main
+
+import (
+	"fmt"
+	"reflect"
+
+	graph "github.com/adhithyan15/coding-adventures/code/packages/go/graph"
+)
+
+func collect(iterator *graph.EdgeIterator) []graph.WeightedEdge {
+	var result []graph.WeightedEdge
+	for {
+		edge, ok := iterator.Next()
+		if !ok {
+			if edge != (graph.WeightedEdge{}) {
+				panic("nonzero exhaustion")
+			}
+			return result
+		}
+		result = append(result, edge)
+	}
+}
+
+func main() {
+	expected := []graph.WeightedEdge{{Left: "alpha", Right: "zeta", Weight: -2}, {Left: "mu", Right: "zeta", Weight: 3}, {Left: "zeta", Right: "zeta", Weight: 4}}
+	for _, repr := range []graph.GraphRepr{graph.AdjacencyList, graph.AdjacencyMatrix} {
+		g := graph.New(repr)
+		owner := graph.NewConcurrentGraph(repr)
+		for _, node := range []string{"zeta", "mu", "alpha"} {
+			g.AddNode(node)
+			if err := owner.AddNode(node); err != nil {
+				panic(err)
+			}
+		}
+		for _, edge := range []graph.WeightedEdge{{Left: "zeta", Right: "mu", Weight: 3}, {Left: "zeta", Right: "alpha", Weight: -2}, {Left: "zeta", Right: "zeta", Weight: 4}} {
+			g.AddEdge(edge.Left, edge.Right, edge.Weight)
+			if err := owner.AddEdge(edge.Left, edge.Right, edge.Weight); err != nil {
+				panic(err)
+			}
+		}
+		if got := g.Edges(); !reflect.DeepEqual(got, expected) {
+			panic(fmt.Sprintf("sequential %v: %#v", repr, got))
+		}
+		before := owner.Snapshot()
+		if got := before.Edges(); !reflect.DeepEqual(got, expected) {
+			panic(fmt.Sprintf("snapshot %v: %#v", repr, got))
+		}
+		if got := collect(before.EdgesIterator()); !reflect.DeepEqual(got, expected) {
+			panic("iterator order")
+		}
+		if err := owner.RemoveEdge("zeta", "alpha"); err != nil {
+			panic(err)
+		}
+		if got := collect(before.EdgesIterator()); !reflect.DeepEqual(got, expected) {
+			panic("detached iterator")
+		}
+		if got := owner.Snapshot().Edges(); len(got) != 2 || got[0] != expected[1] || got[1] != expected[2] {
+			panic("post-write edges")
+		}
+	}
+	fmt.Println("strict external Go Edges parity consumer PASS")
+}
