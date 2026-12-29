@@ -36,6 +36,7 @@ import {
   docSlug,
   headingDigest,
   joinDocShards,
+  listDocShardNames,
   readDocShards,
   splitDocument,
 } from "../src/doc-shard.js";
@@ -1315,6 +1316,38 @@ describe("ordering", () => {
     // Deterministic: Map insertion order must not leak into the result.
     const reversed = new Map([...shards.entries()].reverse());
     expect(joinDocShards(reversed, PLAN)).toBe(joinDocShards(shards, PLAN));
+  });
+
+  it("orders shards that SHARE a rank by full filename, whichever was written first", () => {
+    // CI-S20 R2 (issue #24243): a repeated rank is allowed, so the tie-break is
+    // a contract. `AB` and `A-B` differ only past the rank; '-' (0x2D) sorts
+    // below every letter, and the digest decides between equal slugs.
+    const tied = [
+      ["00010-A-B-559aead0.md", "## A-B\n"],
+      ["00010-AB-11111111.md", "## AB one\n"],
+      ["00010-AB-22222222.md", "## AB two\n"],
+    ] as const;
+    const tmp = mkdtempSync(join(tmpdir(), "doc-shard-tie-"));
+    try {
+      [tied, [...tied].reverse()].forEach((written, index) => {
+        const root = join(tmp, String(index));
+        const dir = join(root, "x", "DOC.d");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, DOC_META_SHARD), "# T\n");
+        for (const [name, body] of written) writeFileSync(join(dir, name), body);
+
+        const document = join(root, "x", "DOC.md");
+        expect(listDocShardNames(document, PLAN)).toEqual([
+          ...tied.map(([name]) => name),
+          DOC_META_SHARD,
+        ]);
+        // Oldest-first reads that order forwards, newest-first backwards.
+        expect(unshardDocument(root, OLDEST_FIRST)).toBe("# T\n## A-B\n## AB one\n## AB two\n");
+        expect(unshardDocument(root, PLAN)).toBe("# T\n## AB two\n## AB one\n## A-B\n");
+      });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("REFUSES rather than silently re-ordering when the rank space is exhausted", () => {
