@@ -25,9 +25,11 @@
 //! * **Stack.** The validator computes the stack's depth before anything
 //!   runs, so overflow is refused at upload rather than met at run time.
 //! * **Memory.** Nothing allocates at run time. What can be exhausted is the
-//!   program store (refused at PROGRAM_BEGIN) and the resource table: a loop
-//!   that opens a pin again and again is stopped by the second open, and the
-//!   run's end releases what it held.
+//!   program store (refused at PROGRAM_BEGIN). A loop that opens one pin
+//!   again and again is stopped by the second open (the pin is busy), and the
+//!   run's end releases what it held. It does not fill the handle table: the
+//!   bench image opens only two pins. A full table is tested on the host, in
+//!   `board-vm-runtime/tests/faulting_hal.rs`.
 //!
 //! The limits differ by board (ESP32 and Pico: 32 stack values, 8,192
 //! program bytes; Uno R4: 16 and 4,096), so every case exceeds the largest.
@@ -119,7 +121,9 @@ pub fn cases() -> Fallible<Vec<Case>> {
     // Memory: a program store overflow. Size is all that matters.
     let big = vec![0; TOO_BIG];
 
-    // Memory: open the same output again and again, never closing.
+    // Resources: open the same output again and again, never closing. The
+    // second open finds the pin busy. (The handle table itself cannot be
+    // filled on the bench image, which lets a program open two pins only.)
     let mut handles = Assembler::new();
     let top = handles.label();
     handles
@@ -158,7 +162,7 @@ pub fn cases() -> Fallible<Vec<Case>> {
             Outcome::UploadRefused(PAYLOAD_TOO_LARGE),
         ),
         case(
-            "handle-exhaustion",
+            "pin-reopen",
             module(2, &handles)?,
             Outcome::RunRefused(INVALID_PROGRAM),
         ),
@@ -230,6 +234,24 @@ pub fn run_cases(client: &mut Client<'_>, cases: &[Case]) -> Fallible<(String, b
         }
     }
     Ok((log, passed))
+}
+
+/// `text` with every control character but the newline escaped.
+///
+/// The log holds the board's own boot chunk, and a board (or a corrupted
+/// line) can put terminal escape sequences in it: clear the screen, retitle
+/// the window, write the clipboard (OSC 52). The file keeps the bytes as
+/// they came; only what is printed goes through here.
+pub fn printable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() && c != '\n' {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Reset a board running the live image and put every case to it.
@@ -317,6 +339,23 @@ mod tests {
         assert!(!passed, "{log}");
         assert!(log.contains("not controllable"), "{log}");
         assert_eq!(log.matches("result=").count(), 1, "{log}");
+    }
+
+    #[test]
+    fn what_a_board_sends_cannot_drive_the_terminal() {
+        // ESC sequences, an OSC with its BEL, a carriage return, and the
+        // one-byte C1 form of CSI.
+        let hostile = "#BVMBOOT \x1b[2J\x1b]52;c;aGk=\x07\r\u{9b}31m ok\nnext\n";
+        let shown = printable(hostile);
+        assert!(
+            shown.chars().all(|c| c == '\n' || !c.is_control()),
+            "{shown:?}"
+        );
+        assert_eq!(
+            shown,
+            "#BVMBOOT \\u{1b}[2J\\u{1b}]52;c;aGk=\\u{7}\\r\\u{9b}31m ok\nnext\n"
+        );
+        assert_eq!(printable("plain µs text\n"), "plain µs text\n");
     }
 
     #[test]

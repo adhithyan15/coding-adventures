@@ -209,7 +209,7 @@ fn main() -> Fallible<()> {
             let target = target(&args[1])?;
             let (log, passed) = faults::faults(&ports, &clock, &target, &args[2])?;
             fs::write(&args[3], &log)?;
-            print!("{log}");
+            print!("{}", faults::printable(&log));
             if passed {
                 Ok(())
             } else {
