@@ -894,8 +894,8 @@ the host when the rule is built, and `plan()` shows the code chosen.
 | `blink(led)` | the LED changes state, starting on | none |
 
 Every rule is finished with `.loop(pause_ms, times)`: `pause_ms` is 0..65535
-(a `u16`), `times` is 1..65535. `times="forever"` is `config` in `foreground`
-and for any mode the board does not run. A rule's devices are constructed and
+(a `u16`), `times` is 1..65535. `times="forever"` is `config` in
+`foreground`. A rule's devices are constructed and
 **not opened**, and belong to no `System`; `deploy` claims their handles for
 the run. When the loop ends, the module drives each output's safe state and
 halts; the halt releases the pin.
@@ -1113,7 +1113,12 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | From above (user code) | Expected |
 | --- | --- |
 | Misspelled option; `period=` for `period_ms=` | `config`, lists valid names; nothing sent |
-| `above_c=3000` | `config`: outside the part's range |
+| `above_c=3000` | `config`: outside the channel's range (§10) |
+| An input pin with no `pull`; a PWM LED with no `brightness_permille`, or with 0; `brightness_permille` on a GPIO handle | `config`; nothing sent |
+| An actuator's name, an unknown name or no name in a schedule; no `count`, or a count of 0 | `config`; nothing sent |
+| `retry` on an actuator; a retry count of 0 or 6 | `config`; nothing sent |
+| `threshold` on a `bool` channel or one §10 does not list; a `poll` whose `want` has a bit outside `mask` | `config`; nothing sent |
+| A rule looped forever in the foreground | `config`; nothing sent |
 | Bus 7, address 0x80, reserved pin, A4 as analog with I²C bus 0 claimed, one handle claimed twice | `config`; nothing sent |
 | Sensor read or rule while an actuator is open, no `held_resources` | `unsupported_board` ("outputs are not held"); nothing sent |
 | `scan()` while an actuator is claimed | `config`; nothing sent |
