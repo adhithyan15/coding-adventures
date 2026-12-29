@@ -38,9 +38,15 @@ static inline int bench_u32_from_i64(int64_t v, uint32_t *out) {
 }
 
 /* The same for a language whose numbers are doubles: also refused if v has a
-   fraction, or is a NaN or an infinity (the first test is false for a NaN). */
+   fraction, or is a NaN or an infinity (the first test is false for a NaN).
+
+   The bounds are integers cast to double, never floating literals: some
+   ports (MicroPython's renesas-ra) compile with -fsingle-precision-constant,
+   which makes 4294967295.0 the float 4294967296.0, so "v <= 4294967295.0"
+   would let 2^32 through and converting it is undefined. */
 static inline int bench_u32_from_double(double v, uint32_t *out) {
-  if (!(v >= 0.0 && v <= 4294967295.0)) return 0;
+  const double first_too_big = (double)(UINT64_C(1) << 32);
+  if (!(v >= (double)0 && v < first_too_big)) return 0;
   uint32_t whole = (uint32_t)v;
   if ((double)whole != v) return 0;
   *out = whole;
