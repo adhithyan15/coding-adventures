@@ -315,16 +315,26 @@ def write_meta(run_dir: Path, meta: dict) -> None:
 
 # What espruino-put says of every upload that succeeds.
 UPLOAD_LINE = re.compile(
-    r"^espruino-put: took (\d+) attempt\(s\), (\d+) restart\(s\)$", re.MULTILINE
+    r"^espruino-put: took ([0-9]+) attempt\(s\), ([0-9]+) restart\(s\)$", re.MULTILINE
 )
 
 
-def upload_record(said: str) -> dict[str, int] | None:
-    """{"attempts", "restarts"} from espruino-put's error output, if there."""
-    found = UPLOAD_LINE.search(said)
-    if not found or int(found[1]) < 1:
+def _upload_cost(attempts: int, restarts: int) -> dict[str, int] | None:
+    """The record of an upload that succeeded, or None if it cannot be one:
+    it took at least one attempt, and the last attempt was not ended by a
+    restart, so restarts are fewer than attempts."""
+    if attempts < 1 or not 0 <= restarts < attempts:
         return None
-    return {"attempts": int(found[1]), "restarts": int(found[2])}
+    return {"attempts": attempts, "restarts": restarts}
+
+
+def upload_record(said: str) -> dict[str, int] | None:
+    """{"attempts", "restarts"} from espruino-put's error output: exactly one
+    such line, saying something possible."""
+    found = UPLOAD_LINE.findall(said)
+    if len(found) != 1:
+        return None
+    return _upload_cost(int(found[0][0]), int(found[0][1]))
 
 
 def recorded_upload(meta: dict, stem: str) -> dict[str, int] | None:
@@ -337,9 +347,7 @@ def recorded_upload(meta: dict, stem: str) -> dict[str, int] | None:
     attempts, restarts = entry.get("attempts"), entry.get("restarts")
     if type(attempts) is not int or type(restarts) is not int:
         return None
-    if attempts < 1 or restarts < 0:
-        return None
-    return {"attempts": attempts, "restarts": restarts}
+    return _upload_cost(attempts, restarts)
 
 
 def run_controls(

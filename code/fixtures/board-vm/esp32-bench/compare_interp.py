@@ -250,6 +250,12 @@ def control_problems(run: Path, interpreter: str, meta: dict, board: str) -> lis
         ]
         if not boots or any(b.get("board") != board for b in boots):
             problems.append(f"{what}: not shown to have run on a {board}")
+        # An Espruino control is uploaded like a cell, and owes the same record.
+        if (
+            interpreter in common.ESPRUINO_OPT
+            and common.recorded_upload(meta, path.stem) is None
+        ):
+            problems.append(f"{what}: no record of its upload")
     return problems
 
 
@@ -402,6 +408,14 @@ def compare(
                     problems.append(f"{mode} {wl}: {e}")
                     withheld.add(mode)
                 boot = cell["boot"]
+                # What a run must carry depends on its board (BOARD_BUILD_KEYS),
+                # which the run names itself; its cells must agree.
+                if interpreter is not None and boot.get("board") != meta.get("board"):
+                    problems.append(
+                        f"{mode} {wl}: its boot chunk is not from the board the "
+                        "run names"
+                    )
+                    withheld.add(mode)
                 # One collection is one boot. A second chunk means the board
                 # restarted, or files were joined: which one the trials ran
                 # under is then not known.
@@ -495,7 +509,10 @@ def compare(
         if not build:
             problems.append(f"{run.name}: no build record (flags, IDF, flash clock)")
             continue
-        board = "esp32" if "esp32" in boards else next(iter(boards), None)
+        board = meta.get("board")
+        if not isinstance(board, str) or not board:
+            problems.append(f"{run.name}: meta.json names no board")
+            continue
         problems += [
             f"{run.name}: build record {why}"
             for why in common.build_problems(build, interpreter, board)
@@ -548,6 +565,16 @@ def labelled(row: dict, first_cell: str) -> str:
     return first_cell + mark
 
 
+# Marks a main-table row whose upload was not clean. The cell is not tainted:
+# what ran was checked byte for byte against the host's files.
+RETRIED = "†"
+
+
+def retried(row: dict) -> bool:
+    cost = row.get("upload")
+    return bool(cost) and (cost["attempts"] > 1 or cost["restarts"] > 0)
+
+
 def table(rows) -> str:
     out = [
         (
@@ -576,7 +603,8 @@ def table(rows) -> str:
         load = r.get("load_cycles")
         loaded = f"{load:,}" if load is not None else "–"
         out.append(
-            f"| {labelled(r, r['workload'])} | {r['mode']} "
+            f"| {labelled(r, r['workload'])}{f' {RETRIED}' if retried(r) else ''} "
+            f"| {r['mode']} "
             f"| {r['match']}/{r['requested']} "
             f"| {cycles(r['cycles_per_iteration_net'])} "
             f"| {cycles(r['cycles_per_iteration'])} | {region} | {gaps} "
@@ -588,6 +616,11 @@ def table(rows) -> str:
         out.append(
             "\nA hosted engine is created and loaded inside its first trial, so "
             "its call region leaves trial 1 out (one trial fewer)."
+        )
+    if any(retried(r) for r in rows):
+        out.append(
+            f"\n{RETRIED} Uploading this cell took more than one attempt, or the "
+            "board restarted during it (see the upload table)."
         )
     return "\n".join(out) + "\n"
 

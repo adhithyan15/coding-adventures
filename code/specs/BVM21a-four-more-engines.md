@@ -999,12 +999,16 @@ the text above, or says something the text left open:
   rule is the control: a component not already on disk fails the build.
   Those components are pinned by the port's lockfile, not by our script; the
   build record carries the SHA-256 of each component's directory
-  (`managed_components`), and a MicroPython ESP32 record without them is
+  (`managed_components`), and a MicroPython ESP32 record without them (the
+  board being the one the run's record names, which its cells must agree with) is
   refused.
 * **Upload costs.** `espruino-put` always says how many attempts an upload
   took and how many of them a board restart ended. The Espruino sweep records
   both per raw file, `compare_interp.py` prints them and withholds a cell with
-  no record. On the Linux build, which only the harness test runs, uploads can
+  no record, for a control as for a cell. A record that cannot be (no
+  attempt, or as many restarts as attempts) counts as none. A cell that took
+  more than one attempt is marked on its main-table row and kept. On the Linux
+  build, which only the harness test runs, uploads can
   crash the interpreter (an unlocked input buffer filled from a second
   thread, confirmed with sanitizers); the test counts crashes and restarts
   per cell.

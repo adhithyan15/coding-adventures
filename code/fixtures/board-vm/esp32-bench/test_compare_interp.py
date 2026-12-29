@@ -136,6 +136,7 @@ def write_runs(
         meta.update(trials=trials, commit=COMMIT)
         if run == b:
             meta["interpreter"] = "micropython"
+            meta["board"] = board21
             meta["build"] = build_record("micropython")
             add_controls(run, meta, board21, trials)
         (run / "meta.json").write_text(json.dumps(meta))
@@ -168,13 +169,12 @@ def write_espruino_run(
     meta = {"status": "complete", "dirty_files_at_start": 0, "finished": "t"}
     meta.update(trials=T, commit=COMMIT)
     meta["interpreter"] = engine
+    meta["board"] = "esp32"
     meta["build"] = build_record(engine)
     add_controls(c, meta)
-    meta["uploads"] = {
-        f"{m}-{wl}": {"attempts": 1, "restarts": 0}
-        for wl in ci.WORKLOADS
-        for m in ci.common.modes(engine)
-    }
+    stems = [f"{m}-{wl}" for wl in ci.WORKLOADS for m in ci.common.modes(engine)]
+    stems += [Path(x["raw"]).stem for x in meta["controls"].values()]
+    meta["uploads"] = {s: {"attempts": 1, "restarts": 0} for s in stems}
     (c / "meta.json").write_text(json.dumps(meta))
     for wl in ci.WORKLOADS:
         for m in ci.common.modes(engine):
@@ -707,14 +707,51 @@ class RecordedCosts(unittest.TestCase):
             edit_meta(c, lambda m: m["uploads"][key].update(attempts=3, restarts=2))
             out = Path(d) / "t.md"
             self.assertEqual(compare_main(["x", str(a), str(c), "--out", str(out)]), 0)
-            self.assertIn("| espruino_ram mix | 3 | 2 |", out.read_text())
+            text = out.read_text()
+            self.assertIn("| espruino_ram mix | 3 | 2 |", text)
+            # The one retried cell is marked in the main table, and kept.
+            marked = [x for x in text.split("\n") if x.startswith("| mix † ")]
+            self.assertEqual(len(marked), 1, text)
+            self.assertIn("| espruino_ram |", marked[0])
+            self.assertIn("† Uploading this cell took more than one attempt", text)
             for entry in (None, {}, {"attempts": 0, "restarts": 0},
-                          {"attempts": "1", "restarts": 0}):  # fmt: skip
+                          {"attempts": "1", "restarts": 0},
+                          {"attempts": 2, "restarts": 2}):  # fmt: skip
                 with self.subTest(entry):
                     edit_meta(c, lambda m, e=entry: m["uploads"].update({key: e}))
                     rows, problems = compare_runs(a, c)
                     self.assertIn("espruino_ram mix: no record of its upload", problems)
                     self.assertNotIn("espruino_ram", {r["mode"] for r in rows})
+
+    def test_clean_uploads_are_not_marked(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, _ = write_runs(Path(d))
+            rows, problems = compare_runs(a, write_espruino_run(Path(d)))
+        self.assertEqual(problems, [])
+        self.assertNotIn(ci.RETRIED, ci.table(rows))
+
+    def test_every_controls_upload_must_be_recorded(self):
+        for name in ("mix255", "plus32"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                a, _ = write_runs(Path(d))
+                c = write_espruino_run(Path(d))
+                edit_meta(c, lambda m, n=name: m["uploads"].pop(f"m-mix-{n}"))
+                _, problems = compare_runs(a, c)
+                self.assertIn(
+                    f"espruino: control {name}: no record of its upload", problems
+                )
+
+    def test_a_run_names_its_board_and_its_cells_agree(self):
+        for board, why in (
+            (None, "bvm21: meta.json names no board"),
+            ("pico", "mpy_native mix: its boot chunk is not from the board"),
+        ):
+            with self.subTest(board), tempfile.TemporaryDirectory() as d:
+                a, b = write_runs(Path(d))
+                edit_meta(b, lambda m, n=board: m.update(board=n))
+                edit_meta(b, lambda m: m["build"].pop("managed_components"))
+                _, problems = compare_runs(a, b)
+                self.assertTrue(any(why in p for p in problems), problems)
 
     def test_micropythons_esp32_build_must_hash_its_components(self):
         for named, why in (
@@ -746,7 +783,7 @@ class CompareHosted(unittest.TestCase):
         c = root / engine
         (c / "raw").mkdir(parents=True)
         meta = {"status": "complete", "dirty_files_at_start": 0, "finished": "t"}
-        meta.update(trials=T, commit=COMMIT, interpreter=engine)
+        meta.update(trials=T, commit=COMMIT, interpreter=engine, board="esp32")
         meta["build"] = build_record(engine)
         add_controls(c, meta)
         (c / "meta.json").write_text(json.dumps(meta))

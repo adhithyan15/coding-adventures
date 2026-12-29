@@ -233,7 +233,16 @@ class Sweep(unittest.TestCase):
         )
 
     def test_an_upload_that_does_not_say_what_it_took_fails(self):
-        for said in ("", "espruino-put: took 2 attempts\n"):
+        one = "espruino-put: took 1 attempt(s), 0 restart(s)\n"
+        for said in (
+            "",
+            "espruino-put: took 2 attempts\n",
+            "espruino-put: took 0 attempt(s), 0 restart(s)\n",
+            "espruino-put: took 2 attempt(s), 2 restart(s)\n",
+            "espruino-put: took 1 attempt(s), 1 restart(s)\n",
+            "espruino-put: took \u0662 attempt(s), 0 restart(s)\n",  # not [0-9]
+            one + one,
+        ):
             with self.subTest(said), tempfile.TemporaryDirectory() as d:
                 code, meta, calls = self.sweep(Path(d), good_boot, put_says=said)
                 self.assertEqual((code, meta["status"]), (1, "failed"))
