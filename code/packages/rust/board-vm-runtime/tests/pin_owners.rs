@@ -424,3 +424,63 @@ fn an_adc_read_on_a_held_pin_is_refused() {
         );
     }
 }
+
+/// Every line of a bus is held, not only its first. The pairs above all
+/// meet on [`PIN`], which is each bus's first line, so a check that looked
+/// at one line would pass them; here the other owner takes each line in
+/// turn: SCK is the third line of SPI bus 0 (pin 10), SDA's partner the
+/// second of I2C bus 0 (pin 6), and so on. In both orders the second owner
+/// is refused with `ResourceBusy` before the HAL is asked.
+#[test]
+fn every_line_of_a_bus_is_held_not_only_the_first() {
+    let buses = [
+        (Owner::I2c, &[PIN, 6][..]),
+        (Owner::Spi, &[PIN, 9, 10][..]),
+        (Owner::Uart, &[PIN, 7][..]),
+        (Owner::Can, &[PIN, 8][..]),
+    ];
+    for (bus, lines) in buses {
+        for &line in lines {
+            for pin_owner in [Owner::Gpio, Owner::Pwm, Owner::Dac] {
+                for pin_first in [true, false] {
+                    let (first, second) = if pin_first {
+                        (pin_owner.ops(line, 0), bus.ops(PIN, 1))
+                    } else {
+                        (bus.ops(PIN, 0), pin_owner.ops(line, 1))
+                    };
+                    let name = if pin_first {
+                        format!("{pin_owner:?} on {line}, then {bus:?}")
+                    } else {
+                        format!("{bus:?}, then {pin_owner:?} on {line}")
+                    };
+                    let mut ops = first.clone();
+                    ops.extend(second);
+                    let mut vm = Vm::new(OwnerHal::default());
+                    let error = run(&mut vm, &ops, RunEnd::FOREGROUND).expect_err(&name);
+                    assert_eq!(error.kind, RuntimeErrorKind::ResourceBusy, "{name}");
+                    assert_eq!(
+                        vm.hal().calls,
+                        1,
+                        "{name}: the second owner reached the HAL"
+                    );
+                    assert!(vm.hal().driven.is_empty(), "{name}");
+                }
+            }
+        }
+    }
+}
+
+/// A chip select on any line of an open bus is refused too: SPI bus 1's
+/// transfer may not use SPI bus 0's SCK (pin 10) as its chip select.
+#[test]
+fn a_chip_select_on_any_line_of_an_open_bus_is_refused() {
+    for line in [PIN, 9, 10] {
+        let mut ops = Owner::Spi.ops(PIN, 0);
+        ops.extend(Owner::ChipSelect.ops(line, 1));
+        let mut vm = Vm::new(OwnerHal::default());
+        let error = run(&mut vm, &ops, RunEnd::FOREGROUND).unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::ResourceBusy, "line {line}");
+        // Bus 0 and bus 1 opened; the transfer never ran.
+        assert_eq!(vm.hal().calls, 2, "line {line}");
+    }
+}
