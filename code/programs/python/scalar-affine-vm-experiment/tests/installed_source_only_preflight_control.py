@@ -269,13 +269,16 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__", artifact_reference=None, site_root_value="__safe_site_root__"):
+        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__", artifact_reference=None, site_root_value="__safe_site_root__", input_dir_name=None):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
                 root = Path(temporary)
+                input_root = root if input_dir_name is None else root / input_dir_name
+                if input_dir_name is not None:
+                    input_root.mkdir()
                 inputs = tuple(
-                    root / name
+                    input_root / name
                     for name in ("dataset.jsonl", "run-config.json", "graph.json")
                 )
                 for path, raw in zip(inputs, (b"fake dataset", b"fake config", b"fake graph"), strict=True):
@@ -787,6 +790,15 @@ def make_controls(
                 site_root_value="relative/path",
                 artifact_reference={"artifact_manifest_sha256": "bad", "qualification_sha256": "d" * 64},
             )
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("installed absolute path", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_backslash_input_dir_refuses_and_cleans(self):
+            observed = self._default_plan_invoke(input_dir_name="input\\owned")
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
             self.assertIn("installed absolute path", str(observed["error"]))
