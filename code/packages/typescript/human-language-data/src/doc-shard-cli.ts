@@ -438,11 +438,6 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
-    path: "code/packages/rust/board-vm-client/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
     path: "code/packages/rust/board-vm-loopback/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
@@ -486,22 +481,48 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   // tests' move to budget stops at backward jumps. Each had one `## Unreleased`
   // section, which becomes its first shard.
   {
-    path: "code/packages/rust/board-vm-loopback/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
     path: "code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
   {
-    path: "code/packages/rust/board-vm-tcp-server/CHANGELOG.md",
+    path: "code/packages/rust/board-vm-host/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  // Board VM V2 train B: shard directories that started sharded and had no plan.
+  {
+    path: "code/fixtures/board-vm/devices/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
   {
-    path: "code/packages/rust/board-vm-host/CHANGELOG.md",
+    path: "code/fixtures/board-vm/esp32-bench/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-arduino/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-esp32-firmware/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-fake-peripherals/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-pico-firmware/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-targets/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
@@ -558,11 +579,6 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   },
   {
     path: "code/packages/rust/board-vm-stream/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    path: "code/packages/rust/board-vm-uno-r4-uart/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },

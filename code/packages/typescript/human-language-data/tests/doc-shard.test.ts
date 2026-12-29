@@ -189,6 +189,14 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/board-vm-esp32/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-pico/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4/CHANGELOG.md": 0,
+  // Board VM V2 train B: shard directories that started sharded and had no plan.
+  "code/fixtures/board-vm/devices/CHANGELOG.md": 5,
+  "code/fixtures/board-vm/esp32-bench/CHANGELOG.md": 4,
+  "code/packages/rust/board-vm-arduino/CHANGELOG.md": 5,
+  "code/packages/rust/board-vm-esp32-firmware/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-fake-peripherals/CHANGELOG.md": 1,
+  "code/packages/rust/board-vm-pico-firmware/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-targets/CHANGELOG.md": 0,
   // Board VM V2 train A: shard directories that started sharded and had no plan.
   "code/packages/awk/board_vm_session/CHANGELOG.md": 1,
   "code/packages/elixir/board_vm/CHANGELOG.md": 3,
@@ -202,12 +210,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/board-vm-session/CHANGELOG.md": 9,
   "code/packages/rust/board-vm-stream/CHANGELOG.md": 0,
   // One `## Unreleased` section each when they were sharded.
-  "code/packages/rust/board-vm-loopback/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.md": 0,
-  "code/packages/rust/board-vm-tcp-server/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-host/CHANGELOG.md": 0,
-  "code/packages/rust/board-vm-client/CHANGELOG.md": 0,
-  "code/packages/rust/board-vm-uno-r4-uart/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-language-core/CHANGELOG.md": 0,
   "code/sites/landing-page/CHANGELOG.md": 5,
   // CSS pipeline changelogs (#23118): small, but every CSS fix appends to them.

@@ -180,6 +180,14 @@ jobs:
               'code/packages/rust/board-vm-esp32/CHANGELOG.d/*.md'
               'code/packages/rust/board-vm-pico/CHANGELOG.d/*.md'
               'code/packages/rust/board-vm-uno-r4/CHANGELOG.d/*.md'
+              'code/packages/rust/board-vm-language-core/CHANGELOG.d/*.md'
+              'code/fixtures/board-vm/devices/CHANGELOG.d/*.md'
+              'code/fixtures/board-vm/esp32-bench/CHANGELOG.d/*.md'
+              'code/packages/rust/board-vm-arduino/CHANGELOG.d/*.md'
+              'code/packages/rust/board-vm-esp32-firmware/CHANGELOG.d/*.md'
+              'code/packages/rust/board-vm-fake-peripherals/CHANGELOG.d/*.md'
+              'code/packages/rust/board-vm-pico-firmware/CHANGELOG.d/*.md'
+              'code/packages/rust/board-vm-targets/CHANGELOG.d/*.md'
               'code/packages/rust/board-vm-browser/CHANGELOG.d/*.md'
               'code/packages/rust/board-vm-loopback/CHANGELOG.d/*.md'
               'code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.d/*.md'
@@ -456,6 +464,14 @@ jobs:
             code/packages/rust/board-vm-esp32/CHANGELOG.md \
             code/packages/rust/board-vm-pico/CHANGELOG.md \
             code/packages/rust/board-vm-uno-r4/CHANGELOG.md \
+            code/packages/rust/board-vm-language-core/CHANGELOG.md \
+            code/fixtures/board-vm/devices/CHANGELOG.md \
+            code/fixtures/board-vm/esp32-bench/CHANGELOG.md \
+            code/packages/rust/board-vm-arduino/CHANGELOG.md \
+            code/packages/rust/board-vm-esp32-firmware/CHANGELOG.md \
+            code/packages/rust/board-vm-fake-peripherals/CHANGELOG.md \
+            code/packages/rust/board-vm-pico-firmware/CHANGELOG.md \
+            code/packages/rust/board-vm-targets/CHANGELOG.md \
             code/packages/rust/board-vm-browser/CHANGELOG.md \
             code/packages/rust/board-vm-loopback/CHANGELOG.md \
             code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.md \
