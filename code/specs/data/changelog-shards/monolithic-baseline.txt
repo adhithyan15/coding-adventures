@@ -1296,7 +1296,6 @@ code/packages/go/gfm-parser
 code/packages/go/gmnaa-io-batch-monitor
 code/packages/go/gpu-core
 code/packages/go/grammar-tools
-code/packages/go/graph
 code/packages/go/hamurabi
 code/packages/go/hash-functions
 code/packages/go/haskell-lexer
@@ -1356,7 +1355,6 @@ code/packages/go/json-serializer
 code/packages/go/json-value
 code/packages/go/jvm-class-file
 code/packages/go/jvm-simulator
-code/packages/go/kiln-plugin
 code/packages/go/lattice-ast-to-css
 code/packages/go/lattice-lexer
 code/packages/go/lattice-parser
@@ -2761,7 +2759,6 @@ code/packages/perl/zstd
 code/packages/python/aarch64-gatelevel
 code/packages/python/aarch64-simulator
 code/packages/python/activation-functions
-code/packages/python/actor
 code/packages/python/aes
 code/packages/python/aes-modes
 code/packages/python/affine2d
@@ -3072,7 +3069,6 @@ code/packages/python/macsyma-compiler
 code/packages/python/macsyma-lexer
 code/packages/python/macsyma-parser
 code/packages/python/macsyma-runtime
-code/packages/python/manchester-baby-simulator
 code/packages/python/markov-chain
 code/packages/python/matrix
 code/packages/python/matrix-rust-python
@@ -3358,8 +3354,6 @@ code/packages/ruby/cpu_pipeline
 code/packages/ruby/cpu_simulator
 code/packages/ruby/csharp_lexer
 code/packages/ruby/csharp_parser
-code/packages/ruby/css_lexer
-code/packages/ruby/css_parser
 code/packages/ruby/csv_parser
 code/packages/ruby/dartmouth-basic-ir-compiler
 code/packages/ruby/dartmouth_basic_lexer
@@ -3571,14 +3565,12 @@ code/packages/ruby/x509_extension
 code/packages/ruby/xml_lexer
 code/packages/ruby/zip
 code/packages/ruby/zstd
-code/packages/rust/aarch64-backend
 code/packages/rust/aarch64-encoder
 code/packages/rust/aarch64-gatelevel
 code/packages/rust/aarch64-simulator
 code/packages/rust/actionscript-compiler
 code/packages/rust/actor
 code/packages/rust/adj-constraint-solver
-code/packages/rust/adj-provenance-graph
 code/packages/rust/adjudication-adversarial
 code/packages/rust/adjudication-audit-trail
 code/packages/rust/adjudication-clarification
@@ -3600,7 +3592,6 @@ code/packages/rust/algol-lexer
 code/packages/rust/algol-parser
 code/packages/rust/alpha-axp-gatelevel
 code/packages/rust/alpha-axp-simulator
-code/packages/rust/aot-core
 code/packages/rust/aot-debug
 code/packages/rust/apl-lexer
 code/packages/rust/apl-parser
@@ -3674,7 +3665,6 @@ code/packages/rust/bloom-filter
 code/packages/rust/board-vm-bluetooth
 code/packages/rust/board-vm-browser
 code/packages/rust/board-vm-cli
-code/packages/rust/board-vm-client
 code/packages/rust/board-vm-device
 code/packages/rust/board-vm-host
 code/packages/rust/board-vm-ir
@@ -3809,8 +3799,6 @@ code/packages/rust/cpu-simulator
 code/packages/rust/csharp-lexer
 code/packages/rust/csharp-parser
 code/packages/rust/csprng
-code/packages/rust/css-lexer
-code/packages/rust/css-parser
 code/packages/rust/csv-parser
 code/packages/rust/cuda-compute
 code/packages/rust/curve25519
@@ -3882,8 +3870,6 @@ code/packages/rust/dsp-stft
 code/packages/rust/dsp-wavelets
 code/packages/rust/dynval-runtime
 code/packages/rust/ed25519
-code/packages/rust/edsac-gatelevel
-code/packages/rust/edsac-simulator
 code/packages/rust/embeddable-http-server
 code/packages/rust/engram-anki-package
 code/packages/rust/engram-capi
@@ -3941,8 +3927,6 @@ code/packages/rust/game-rollback-net
 code/packages/rust/garbage-collector
 code/packages/rust/gate-netlist-format
 code/packages/rust/gba-hardware-bridge
-code/packages/rust/gc-core
-code/packages/rust/gc-core-capi
 code/packages/rust/gdsii-writer
 code/packages/rust/ge225-backend
 code/packages/rust/ge225-encoder
@@ -3986,11 +3970,8 @@ code/packages/rust/hnl-builder
 code/packages/rust/hnl-flat
 code/packages/rust/hnl-flat-check
 code/packages/rust/hnl-verilog
-code/packages/rust/html-lexer
 code/packages/rust/html-renderer
-code/packages/rust/html-to-layout
 code/packages/rust/html-to-paint
-code/packages/rust/html-tree-builder
 code/packages/rust/http-core
 code/packages/rust/http-digest-auth
 code/packages/rust/http1
@@ -3998,7 +3979,6 @@ code/packages/rust/http1-chunk-data-frame
 code/packages/rust/http1-chunk-size-line
 code/packages/rust/http1-chunked-body-budget
 code/packages/rust/http1-chunked-wire-budget
-code/packages/rust/http1-client
 code/packages/rust/http1-empty-trailer-section
 code/packages/rust/http1-fixed-request-body
 code/packages/rust/http1-request-header-field
@@ -4030,7 +4010,6 @@ code/packages/rust/idl-repl
 code/packages/rust/idl-runtime
 code/packages/rust/idl-to-semantic-ir
 code/packages/rust/ieee802154-core
-code/packages/rust/ieee802154-security
 code/packages/rust/iir-builtin-lowering
 code/packages/rust/iir-codegen-adapters
 code/packages/rust/iir-coverage
@@ -4038,19 +4017,12 @@ code/packages/rust/iir-coverage-json
 code/packages/rust/iir-coverage-lcov
 code/packages/rust/iir-linker
 code/packages/rust/iir-refinement-pass
-code/packages/rust/iir-to-beam
-code/packages/rust/iir-to-cil-bytecode
-code/packages/rust/iir-to-jvm-class-file
-code/packages/rust/iir-to-llvm
-code/packages/rust/iir-to-wasm
 code/packages/rust/iir-type-checker
 code/packages/rust/image-codec-arw
 code/packages/rust/image-codec-bmp
 code/packages/rust/image-codec-cr2
 code/packages/rust/image-codec-dng
-code/packages/rust/image-codec-gif
 code/packages/rust/image-codec-ico
-code/packages/rust/image-codec-jpeg
 code/packages/rust/image-codec-jxl
 code/packages/rust/image-codec-nef
 code/packages/rust/image-codec-orf
@@ -4107,7 +4079,6 @@ code/packages/rust/intel8086-backend
 code/packages/rust/intel8086-encoder
 code/packages/rust/intel8086-gatelevel
 code/packages/rust/intel8086-simulator
-code/packages/rust/interpreter-ir
 code/packages/rust/interrupt-handler
 code/packages/rust/iocp
 code/packages/rust/ipc
@@ -4122,11 +4093,7 @@ code/packages/rust/ir-to-jvm-class-file
 code/packages/rust/ir-to-wasm-compiler
 code/packages/rust/ir-to-wasm-validator
 code/packages/rust/irc-framing
-code/packages/rust/irc-net-reactor
 code/packages/rust/irc-net-stdlib
-code/packages/rust/irc-proto
-code/packages/rust/irc-server
-code/packages/rust/irc-server-capi
 code/packages/rust/itf
 code/packages/rust/j-lexer
 code/packages/rust/j-parser
@@ -4143,7 +4110,6 @@ code/packages/rust/javascript-parser
 code/packages/rust/javascript-to-semantic-ir
 code/packages/rust/javascript-tokens
 code/packages/rust/jit-compiler
-code/packages/rust/jit-core
 code/packages/rust/jit-profiling-insights
 code/packages/rust/jni-bridge
 code/packages/rust/journal-core
@@ -4227,8 +4193,6 @@ code/packages/rust/macsyma-runtime
 code/packages/rust/macsyma-to-semantic-ir
 code/packages/rust/macsyma-vm
 code/packages/rust/macsyma-wasm
-code/packages/rust/manchester-baby-gatelevel
-code/packages/rust/manchester-baby-simulator
 code/packages/rust/maple-iir-compiler
 code/packages/rust/maple-lexer
 code/packages/rust/maple-parser
@@ -4340,7 +4304,6 @@ code/packages/rust/nib-semantic-tokens
 code/packages/rust/nib-semantics
 code/packages/rust/nib-type-checker
 code/packages/rust/nib-wasm-compiler
-code/packages/rust/node-bridge
 code/packages/rust/note-audio
 code/packages/rust/note-frequency
 code/packages/rust/number-format-core
@@ -4479,7 +4442,6 @@ code/packages/rust/repl
 code/packages/rust/required-capabilities-compiler
 code/packages/rust/resp-protocol
 code/packages/rust/rigidbody-6dof
-code/packages/rust/riscv-backend
 code/packages/rust/riscv-encoder
 code/packages/rust/riscv-gatelevel
 code/packages/rust/riscv-rv64i-gatelevel
@@ -4683,7 +4645,6 @@ code/packages/rust/state-machine-markup-json-deserializer
 code/packages/rust/state-machine-markup-json-serializer
 code/packages/rust/state-machine-markup-serializer
 code/packages/rust/state-machine-source-compiler
-code/packages/rust/state-machine-tokenizer
 code/packages/rust/storage-core
 code/packages/rust/storage-fs
 code/packages/rust/storage-local-folder
@@ -4881,7 +4842,6 @@ code/packages/rust/vis-geometric-estimation
 code/packages/rust/vis-pattern-scanning
 code/packages/rust/visicalc-mosaic-app
 code/packages/rust/vm-concurrency
-code/packages/rust/vm-core
 code/packages/rust/vm-debug
 code/packages/rust/vm-runtime
 code/packages/rust/vm-type-suggestions
@@ -4896,17 +4856,11 @@ code/packages/rust/vos-sched-fp-bitmap
 code/packages/rust/vos-sched-rr
 code/packages/rust/vos-shape-check
 code/packages/rust/vos-thread-contract
-code/packages/rust/wasm-execution
 code/packages/rust/wasm-guest-microbenchmark
 code/packages/rust/wasm-leb128
-code/packages/rust/wasm-module-encoder
 code/packages/rust/wasm-module-parser
-code/packages/rust/wasm-opcodes
 code/packages/rust/wasm-runtime
 code/packages/rust/wasm-simulator
-code/packages/rust/wasm-types
-code/packages/rust/wasm-validator
-code/packages/rust/wasm-wast-parser
 code/packages/rust/wav-sink
 code/packages/rust/wave
 code/packages/rust/weather-agent-e2e
@@ -5006,9 +4960,6 @@ code/packages/rust/x509-time
 code/packages/rust/x509-validity
 code/packages/rust/x509-webpki-root-anchor-selection
 code/packages/rust/x509-webpki-roots-snapshot
-code/packages/rust/x86-64-gatelevel
-code/packages/rust/x86-simulator
-code/packages/rust/x86_64-backend
 code/packages/rust/x86_64-encoder
 code/packages/rust/xls
 code/packages/rust/xls-writer
@@ -5379,7 +5330,6 @@ code/packages/typescript/forme-transforms
 code/packages/typescript/forme-types
 code/packages/typescript/fp-arithmetic
 code/packages/typescript/fpga
-code/packages/typescript/fuzz
 code/packages/typescript/game-clock
 code/packages/typescript/game-input-frame
 code/packages/typescript/garbage-collector
@@ -5389,7 +5339,6 @@ code/packages/typescript/gf929
 code/packages/typescript/gfm-parser
 code/packages/typescript/gpu-core
 code/packages/typescript/gradient-descent
-code/packages/typescript/grammar-tools
 code/packages/typescript/graph
 code/packages/typescript/hash-functions
 code/packages/typescript/hash-map
@@ -5461,7 +5410,6 @@ code/packages/typescript/layout-ir
 code/packages/typescript/layout-text-measure-canvas
 code/packages/typescript/layout-text-measure-estimated
 code/packages/typescript/layout-to-paint
-code/packages/typescript/lexer
 code/packages/typescript/lisp-lexer
 code/packages/typescript/lisp-parser
 code/packages/typescript/loss-functions
@@ -5515,10 +5463,8 @@ code/packages/typescript/paint-vm
 code/packages/typescript/paint-vm-ascii
 code/packages/typescript/paint-vm-svg
 code/packages/typescript/parallel-execution-engine
-code/packages/typescript/parser
 code/packages/typescript/path-raster
 code/packages/typescript/pbkdf2
-code/packages/typescript/pbt
 code/packages/typescript/pcm-audio
 code/packages/typescript/pdf417
 code/packages/typescript/percussion-kit
@@ -5610,7 +5556,6 @@ code/packages/typescript/vhdl-parser
 code/packages/typescript/vigenere-cipher
 code/packages/typescript/virtual-machine
 code/packages/typescript/virtual-memory
-code/packages/typescript/vite-plugin-lattice
 code/packages/typescript/vm-core
 code/packages/typescript/wasm-execution
 code/packages/typescript/wasm-leb128
@@ -5636,7 +5581,6 @@ code/packages/wasm/bitset
 code/packages/wasm/csharp-lexer
 code/packages/wasm/csharp-parser
 code/packages/wasm/css-lexer
-code/packages/wasm/css-parser
 code/packages/wasm/dartmouth-basic-lexer
 code/packages/wasm/dartmouth-basic-parser
 code/packages/wasm/excel-lexer
@@ -5768,7 +5712,6 @@ code/programs/python/ircd
 code/programs/python/macsyma-repl
 code/programs/python/parrot
 code/programs/python/pipeline-visualizer
-code/programs/python/scalar-affine-vm-experiment
 code/programs/python/unix-tools
 code/programs/python/xor-hidden-layer-demo
 code/programs/ruby/conduit-hello
@@ -5795,7 +5738,6 @@ code/programs/rust/ingot4-golden
 code/programs/rust/ingot4-proofs
 code/programs/rust/ingot4-tt-package
 code/programs/rust/instagram-filters
-code/programs/rust/ircd
 code/programs/rust/markdown-reader
 code/programs/rust/md2docx
 code/programs/rust/mermaid-to-diagram-ir
