@@ -10,16 +10,14 @@
 #![allow(dead_code)]
 
 use board_vm_drivers::plan::{BoardProfile, I2cRoute, PinCaps};
-use board_vm_drivers::session::{
-    BoardLink, Clock, LinkFailure, RunReply, RunStatus, Value,
-};
+use board_vm_drivers::session::{BoardLink, Clock, LinkFailure, RunReply, RunStatus, Value};
 use board_vm_drivers::transaction::Bytes;
 use board_vm_drivers::{compile::UploadCap, ResourcePlan, Session};
 use board_vm_fake_peripherals::{BusError, FakeBus, PeripheralBus, Timebase, VirtualClock};
 use board_vm_ir::features::{Feature, FeatureSet};
 use board_vm_ir::{parse_module, CapabilitySet};
 use board_vm_runtime::{
-    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, RuntimeErrorKind, Runtime,
+    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, Runtime, RuntimeErrorKind,
 };
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -196,10 +194,10 @@ impl BoardHal for Hal {
         len: u8,
     ) -> Result<ByteBuffer, HalError> {
         let mut into = vec![0; usize::from(len)];
-        let result = self
-            .bus
-            .borrow_mut()
-            .i2c_write_read(bus as u8, address as u8, write, &mut into);
+        let result =
+            self.bus
+                .borrow_mut()
+                .i2c_write_read(bus as u8, address as u8, write, &mut into);
         self.answer(result)?;
         ByteBuffer::from_slice(&into).map_err(|_| HalError::UnsupportedMode)
     }

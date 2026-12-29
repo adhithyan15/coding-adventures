@@ -26,7 +26,9 @@
 //! checked to fit the type the data sheet gives it. A value that does not fit
 //! is `reading_out_of_range`, never a wrapped number.
 
-use crate::driver::{all_ones, Channel, Driver, Fault, Reading, Request, Requirements, Step, TxResult};
+use crate::driver::{
+    all_ones, Channel, Driver, Fault, Reading, Request, Requirements, Step, TxResult,
+};
 use crate::error::ErrorKind;
 use crate::transaction::BusTransaction;
 use board_vm_ir::features::{Feature, FeatureSet};
@@ -75,9 +77,8 @@ impl Calibration {
         let s = |i: usize| i16::from_le_bytes([a[i], a[i + 1]]);
         // H4 and H5 are 12-bit two's complement sharing the byte at 0xE5: put
         // the twelve bits at the top of an i16 and shift back to sign-extend.
-        let twelve = |high: u8, low: u8| {
-            (((u16::from(high) << 4) | u16::from(low)) << 4) as i16 >> 4
-        };
+        let twelve =
+            |high: u8, low: u8| (((u16::from(high) << 4) | u16::from(low)) << 4) as i16 >> 4;
         Self {
             t1: u(0),
             t2: s(2),
@@ -436,10 +437,9 @@ impl Driver for Bme280 {
                     // Kept aside until the configuration writes succeed.
                     self.state = State::Configure;
                     self.calibration = Some(calibration);
-                    let step = run(BusTransaction::new()
+                    run(BusTransaction::new()
                         .write(&[0xF2, 0x01])
-                        .and_then(|t| t.write(&[0xF5, 0x00])));
-                    step
+                        .and_then(|t| t.write(&[0xF5, 0x00])))
                 }
                 Ok(_) => {
                     self.settle();

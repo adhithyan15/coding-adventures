@@ -20,10 +20,10 @@
 //!
 //! | Module | What it holds |
 //! | --- | --- |
-//! | [`transaction`] | [`BusTransaction`](transaction::BusTransaction), the one I²C primitive |
+//! | [`transaction`] | [`BusTransaction`], the one I²C primitive |
 //! | [`compile`] | turning a transaction into Board VM bytecode, and the upload cap |
 //! | [`plan`] | the BVM18 resource plan and the sealed grants |
-//! | [`driver`] | the sans-I/O driver contract and [`Reading`](driver::Reading) |
+//! | [`driver`] | the sans-I/O driver contract and [`Reading`] |
 //! | [`bme280`], [`lsm6dsox`] | the two sensors |
 //! | [`session`] | the executor: the only code that talks to a board |
 //! | [`error`] | BVM26's one error taxonomy and the board code table |

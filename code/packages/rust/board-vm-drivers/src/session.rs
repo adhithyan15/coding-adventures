@@ -18,7 +18,7 @@ use crate::compile::{self, Module, UploadCap};
 use crate::driver::{Driver, Reading, Request, Step, TxResult};
 use crate::error::{classify_board_code, AnswerTo, DeviceError, ErrorKind, ResetOutcome};
 use crate::plan::{I2cDevice, ResourcePlan};
-use crate::transaction::{Bytes, BusTransaction, ResultSpec};
+use crate::transaction::{BusTransaction, Bytes, ResultSpec};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -220,41 +220,11 @@ impl<'a, L: BoardLink, C: Clock> Session<'a, L, C> {
         error
     }
 
-    fn failed(failure: LinkFailure, answer: AnswerTo, module: &Module) -> DeviceError {
-        match failure {
-            LinkFailure::Transport => DeviceError::new(ErrorKind::Link),
-            LinkFailure::Board { code, offset } => {
-                let mut error = DeviceError::new(classify_board_code(code, answer));
-                error.board_code = Some(code);
-                if answer == AnswerTo::Run {
-                    error.offset = offset;
-                    error.step = offset
-                        .and_then(|at| module.action_at(at))
-                        .map(|action| describe(action, module.target));
-                }
-                error
-            }
-        }
-    }
-
-    fn exchange(&mut self, module: &Module) -> Result<RunReply, DeviceError> {
-        if self.loaded.as_deref() != Some(module.bytes.as_slice()) {
-            self.loaded = None;
-            if let Err(failure) = self.link.upload(&module.bytes) {
-                return Err(Self::failed(failure, AnswerTo::Upload, module));
-            }
-            self.loaded = Some(module.bytes.clone());
-        }
-        self.link
-            .run(module.instruction_budget)
-            .map_err(|failure| Self::failed(failure, AnswerTo::Run, module))
-    }
-
     /// Run a module with the link timeout raised over its worst case.
     fn timed(&mut self, module: &Module) -> Result<RunReply, DeviceError> {
         let previous = self.link.timeout_ms();
         if module.worst_case_ms <= previous {
-            return self.exchange(module);
+            return exchange(&mut self.link, &mut self.loaded, module);
         }
         if module.worst_case_ms > MAX_LINK_TIMEOUT_MS {
             return Err(DeviceError::because(
@@ -268,13 +238,11 @@ impl<'a, L: BoardLink, C: Clock> Session<'a, L, C> {
                 "the link cannot wait long enough for this transaction",
             ));
         }
-        // The guard borrows only the link; the exchange needs the rest of the
-        // session, so restore explicitly on every return below.
-        let reply = self.exchange(module);
         let mut raised = Raised {
             link: &mut self.link,
             previous: Some(previous),
         };
+        let reply = exchange(raised.link, &mut self.loaded, module);
         match (raised.restore(), reply) {
             (Ok(()), reply) => reply,
             (Err(_), Ok(_)) => Err(DeviceError::new(ErrorKind::Link)),
@@ -292,11 +260,12 @@ impl<'a, L: BoardLink, C: Clock> Session<'a, L, C> {
         transaction: &BusTransaction,
     ) -> Result<Outcome, DeviceError> {
         let (bus, address) = (device.bus(), device.address());
-        self.execute_inner(device, transaction).map_err(|mut error| {
-            error.bus = Some(bus);
-            error.address = Some(address);
-            error
-        })
+        self.execute_inner(device, transaction)
+            .map_err(|mut error| {
+                error.bus = Some(bus);
+                error.address = Some(address);
+                error
+            })
     }
 
     fn execute_inner(
@@ -388,6 +357,40 @@ impl<'a, L: BoardLink, C: Clock> Session<'a, L, C> {
     }
 }
 
+/// The error a failed request is, with where the board said it was.
+fn failed(failure: LinkFailure, answer: AnswerTo, module: &Module) -> DeviceError {
+    match failure {
+        LinkFailure::Transport => DeviceError::new(ErrorKind::Link),
+        LinkFailure::Board { code, offset } => {
+            let mut error = DeviceError::new(classify_board_code(code, answer));
+            error.board_code = Some(code);
+            if answer == AnswerTo::Run {
+                error.offset = offset;
+                error.step = offset
+                    .and_then(|at| module.action_at(at))
+                    .map(|action| describe(action, module.target));
+            }
+            error
+        }
+    }
+}
+
+/// Upload the module, unless the board already holds exactly it, and run it.
+fn exchange<L: BoardLink>(
+    link: &mut L,
+    loaded: &mut Option<Vec<u8>>,
+    module: &Module,
+) -> Result<RunReply, DeviceError> {
+    if loaded.as_deref() != Some(module.bytes.as_slice()) {
+        *loaded = None;
+        link.upload(&module.bytes)
+            .map_err(|failure| failed(failure, AnswerTo::Upload, module))?;
+        *loaded = Some(module.bytes.clone());
+    }
+    link.run(module.instruction_budget)
+        .map_err(|failure| failed(failure, AnswerTo::Run, module))
+}
+
 /// "reading register 0xD0 at 0x76 on bus 1".
 fn describe(action: compile::Action, (bus, address): (u8, u8)) -> String {
     use compile::Action;
@@ -477,7 +480,9 @@ impl<D: Driver> Sensor<D> {
                 "the board lacks a feature this driver needs",
             ))
         } else {
-            session.now().and_then(|_| self.drive(session, Request::Open))
+            session
+                .now()
+                .and_then(|_| self.drive(session, Request::Open))
         };
         result.map_err(|error| self.located(error, "open"))?;
         self.open = true;

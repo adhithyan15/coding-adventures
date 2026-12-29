@@ -6,7 +6,7 @@ use board_vm_drivers::bme280::{compensate, Calibration};
 use board_vm_drivers::error::{Effect, ErrorKind};
 use board_vm_drivers::{Bme280, DeviceError, Sensor};
 use board_vm_fake_peripherals::{
-    BusConfig, Bme280 as FakeBme280, Environment, Extreme, FakeBus, FaultKind, FaultPlan,
+    Bme280 as FakeBme280, BusConfig, Environment, Extreme, FakeBus, FaultKind, FaultPlan,
     FaultRule, Part, RegisterMap, ScriptedPart, Selector, Signal, Timebase, VirtualClock,
 };
 use std::cell::RefCell;
@@ -29,7 +29,10 @@ fn bench(part: Part<'static>, faults: FaultPlan) -> (Bus, &'static VirtualClock)
 }
 
 fn fake(faults: FaultPlan) -> (Bus, &'static VirtualClock) {
-    bench(Part::Bme280(FakeBme280::new(Environment::default())), faults)
+    bench(
+        Part::Bme280(FakeBme280::new(Environment::default())),
+        faults,
+    )
 }
 
 fn sensor(session: &mut TestSession) -> Sensor<Bme280> {
@@ -52,8 +55,15 @@ fn assert_located(error: &DeviceError, operation: &str) {
 
 #[test]
 fn reads_the_environment_and_the_times() {
-    for (t, p, h) in [(2500, 101_325, 45_000), (-1500, 90_000, 10_000), (6000, 108_000, 90_000)] {
-        let (bus, clock) = bench(Part::Bme280(FakeBme280::new(env(t, p, h))), FaultPlan::new());
+    for (t, p, h) in [
+        (2500, 101_325, 45_000),
+        (-1500, 90_000, 10_000),
+        (6000, 108_000, 90_000),
+    ] {
+        let (bus, clock) = bench(
+            Part::Bme280(FakeBme280::new(env(t, p, h))),
+            FaultPlan::new(),
+        );
         let (mut session, mut sensor) = open(&bus, clock);
         let reading = sensor.read(&mut session).expect("read");
         assert!((reading.value("temperature").unwrap() - t).abs() <= 2);
@@ -63,9 +73,17 @@ fn reads_the_environment_and_the_times() {
         // The raw bytes are the data block, and the integers follow from them.
         let d = reading.raw();
         assert_eq!(d.len(), 8);
-        let adc = |i: usize| (i32::from(d[i]) << 12) | (i32::from(d[i + 1]) << 4) | i32::from(d[i + 2] >> 4);
+        let adc = |i: usize| {
+            (i32::from(d[i]) << 12) | (i32::from(d[i + 1]) << 4) | i32::from(d[i + 2] >> 4)
+        };
         let calibration = *sensor.driver().calibration().expect("open");
-        let expected = compensate(&calibration, adc(3), adc(0), i32::from(u16::from_be_bytes([d[6], d[7]]))).unwrap();
+        let expected = compensate(
+            &calibration,
+            adc(3),
+            adc(0),
+            i32::from(u16::from_be_bytes([d[6], d[7]])),
+        )
+        .unwrap();
         assert_eq!(reading.value("temperature"), Some(expected.temperature));
         assert_eq!(reading.value("pressure"), Some(expected.pressure));
         assert_eq!(reading.value("humidity"), Some(expected.humidity));
@@ -99,9 +117,15 @@ fn a_missing_device_is_board_refused_and_names_the_step() {
     assert_eq!(error.effect(), Effect::Unknown);
     assert_eq!(error.board_code, Some(0x0200));
     assert!(error.offset.is_some());
-    assert_eq!(error.step.as_deref(), Some("reading register 0xD0 at 0x76 on bus 1"));
+    assert_eq!(
+        error.step.as_deref(),
+        Some("reading register 0xD0 at 0x76 on bus 1")
+    );
     assert_located(&error, "open");
-    assert_eq!(sensor.read(&mut session).unwrap_err().kind, ErrorKind::Closed);
+    assert_eq!(
+        sensor.read(&mut session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
 }
 
 #[test]
@@ -136,11 +160,20 @@ fn a_reset_that_fails_makes_the_board_unsafe() {
     let (bus, clock) = fake(faults);
     let (mut session, mut sensor) = open(&bus, clock);
     sensor.read(&mut session).unwrap_err();
-    session.link_mut().fail.push_back((Call::Reset, board_vm_drivers::session::LinkFailure::Transport));
-    assert_eq!(sensor.read(&mut session).unwrap_err().kind, ErrorKind::BoardUnsafe);
+    session.link_mut().fail.push_back((
+        Call::Reset,
+        board_vm_drivers::session::LinkFailure::Transport,
+    ));
+    assert_eq!(
+        sensor.read(&mut session).unwrap_err().kind,
+        ErrorKind::BoardUnsafe
+    );
     let runs = session.link_mut().counts.runs;
     let error = sensor.read(&mut session).unwrap_err();
-    assert_eq!((error.kind, error.effect()), (ErrorKind::BoardUnsafe, Effect::NotSent));
+    assert_eq!(
+        (error.kind, error.effect()),
+        (ErrorKind::BoardUnsafe, Effect::NotSent)
+    );
     assert_eq!(session.link_mut().counts.runs, runs);
 }
 
@@ -156,8 +189,14 @@ fn a_stuck_bus_is_link_then_closed_and_a_new_session_recovers() {
     let (bus, clock) = fake(faults);
     let (mut session, mut sensor) = open(&bus, clock);
     let error = sensor.read(&mut session).unwrap_err();
-    assert_eq!((error.kind, error.effect()), (ErrorKind::Link, Effect::Unknown));
-    assert_eq!(sensor.read(&mut session).unwrap_err().kind, ErrorKind::Closed);
+    assert_eq!(
+        (error.kind, error.effect()),
+        (ErrorKind::Link, Effect::Unknown)
+    );
+    assert_eq!(
+        sensor.read(&mut session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
     bus.borrow_mut().clear_stuck(1);
     let (mut session, mut sensor) = open(&bus, clock);
     sensor.read(&mut session).expect("recovered");
@@ -193,7 +232,10 @@ fn blank_calibration_is_refused_at_open() {
         let mut sensor = sensor(&mut session);
         let error = sensor.open(&mut session).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Calibration, "{fill:#x}");
-        assert_eq!(sensor.read(&mut session).unwrap_err().kind, ErrorKind::Closed);
+        assert_eq!(
+            sensor.read(&mut session).unwrap_err().kind,
+            ErrorKind::Closed
+        );
     }
 }
 
@@ -203,7 +245,12 @@ fn measuring_that_never_clears_is_not_ready_after_exactly_five_reads() {
     let clock = leak_clock();
     let mut inner = FakeBus::new(clock, BusConfig::default());
     inner
-        .attach(1, 0x76, Part::Bme280(FakeBme280::new(Environment::default())), faults)
+        .attach(
+            1,
+            0x76,
+            Part::Bme280(FakeBme280::new(Environment::default())),
+            faults,
+        )
         .unwrap();
     let bus = Rc::new(RefCell::new(inner));
     let (mut session, mut sensor) = open(&bus, clock);
@@ -215,7 +262,10 @@ fn measuring_that_never_clears_is_not_ready_after_exactly_five_reads() {
     let spent = clock.now_us() - before;
     assert!((14_000..20_000).contains(&spent), "{spent}");
     // Still open: a second try is allowed and answers the same way.
-    assert_eq!(sensor.read(&mut session).unwrap_err().kind, ErrorKind::NotReady);
+    assert_eq!(
+        sensor.read(&mut session).unwrap_err().kind,
+        ErrorKind::NotReady
+    );
 }
 
 #[test]
@@ -249,7 +299,10 @@ fn a_part_that_lost_power_reports_no_value_until_reopened() {
     sensor.read(&mut session).unwrap();
     clock.elapse_us(3_000_000);
     // Humidity oversampling reset to "skipped": no number is made up.
-    assert_eq!(sensor.read(&mut session).unwrap_err().kind, ErrorKind::NotReady);
+    assert_eq!(
+        sensor.read(&mut session).unwrap_err().kind,
+        ErrorKind::NotReady
+    );
     sensor.open(&mut session).expect("reopen");
     sensor.read(&mut session).expect("reads again");
 }
@@ -262,7 +315,10 @@ fn an_unplugged_part_fails_and_replugging_and_reopening_works() {
     );
     let (mut session, mut sensor) = open(&bus, clock);
     clock.elapse_us(2_500_000);
-    assert_eq!(sensor.read(&mut session).unwrap_err().kind, ErrorKind::BoardRefused);
+    assert_eq!(
+        sensor.read(&mut session).unwrap_err().kind,
+        ErrorKind::BoardRefused
+    );
     clock.elapse_us(3_000_000);
     sensor.open(&mut session).expect("reopen");
     sensor.read(&mut session).expect("reads again");
@@ -275,8 +331,14 @@ fn a_board_reset_between_reads_is_board_reset() {
     sensor.read(&mut session).unwrap();
     bus.borrow_mut().reset_board();
     let error = sensor.read(&mut session).unwrap_err();
-    assert_eq!((error.kind, error.board_code), (ErrorKind::BoardReset, Some(0x0007)));
-    assert_eq!(sensor.read(&mut session).unwrap_err().kind, ErrorKind::Closed);
+    assert_eq!(
+        (error.kind, error.board_code),
+        (ErrorKind::BoardReset, Some(0x0007))
+    );
+    assert_eq!(
+        sensor.read(&mut session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
 }
 
 #[test]
@@ -286,7 +348,10 @@ fn closing_sends_nothing_and_a_closed_sensor_refuses_to_read() {
     let before = session.link_mut().counts;
     sensor.close();
     let error = sensor.read(&mut session).unwrap_err();
-    assert_eq!((error.kind, error.effect()), (ErrorKind::Closed, Effect::NotSent));
+    assert_eq!(
+        (error.kind, error.effect()),
+        (ErrorKind::Closed, Effect::NotSent)
+    );
     assert_eq!(session.link_mut().counts, before);
 }
 
@@ -296,8 +361,18 @@ fn closing_sends_nothing_and_a_closed_sensor_refuses_to_read() {
 fn image(c: &Calibration, adc_t: i32, adc_p: i32, adc_h: i32) -> RegisterMap {
     let mut a = [0u8; 26];
     let words = [
-        c.t1, c.t2 as u16, c.t3 as u16, c.p1, c.p2 as u16, c.p3 as u16, c.p4 as u16,
-        c.p5 as u16, c.p6 as u16, c.p7 as u16, c.p8 as u16, c.p9 as u16,
+        c.t1,
+        c.t2 as u16,
+        c.t3 as u16,
+        c.p1,
+        c.p2 as u16,
+        c.p3 as u16,
+        c.p4 as u16,
+        c.p5 as u16,
+        c.p6 as u16,
+        c.p7 as u16,
+        c.p8 as u16,
+        c.p9 as u16,
     ];
     for (i, word) in words.iter().enumerate() {
         a[2 * i..2 * i + 2].copy_from_slice(&word.to_le_bytes());
@@ -333,7 +408,9 @@ fn every_fixture_vector_gives_the_same_answer_through_the_board() {
     for v in &vectors {
         // Values a register cannot hold cannot be put on a wire.
         let Some(c) = v.calibration else { continue };
-        let part = Part::Scripted(ScriptedPart::Registers(image(&c, v.adc_t, v.adc_p, v.adc_h)));
+        let part = Part::Scripted(ScriptedPart::Registers(image(
+            &c, v.adc_t, v.adc_p, v.adc_h,
+        )));
         let (bus, clock) = bench(part, FaultPlan::new());
         let mut session = session(&bus, clock);
         let mut sensor = sensor(&mut session);
@@ -342,7 +419,12 @@ fn every_fixture_vector_gives_the_same_answer_through_the_board() {
             .and_then(|()| sensor.read(&mut session));
         match (&v.expect, result) {
             (Ok(want), Ok(got)) => {
-                assert_eq!(got.value("temperature"), Some(want.temperature), "{}", v.name);
+                assert_eq!(
+                    got.value("temperature"),
+                    Some(want.temperature),
+                    "{}",
+                    v.name
+                );
                 assert_eq!(got.value("pressure"), Some(want.pressure), "{}", v.name);
                 assert_eq!(got.value("humidity"), Some(want.humidity), "{}", v.name);
             }
@@ -429,7 +511,8 @@ fn every_fixture_vector_matches_the_arithmetic_alone() {
         match v.calibration {
             None => assert_eq!(v.expect, Err("calibration".into()), "{}", v.name),
             Some(c) => {
-                let got = compensate(&c, v.adc_t, v.adc_p, v.adc_h).map_err(|k| k.name().to_owned());
+                let got =
+                    compensate(&c, v.adc_t, v.adc_p, v.adc_h).map_err(|k| k.name().to_owned());
                 assert_eq!(got, v.expect, "{}", v.name);
             }
         }
@@ -457,8 +540,7 @@ fn floating(c: &Calibration, adc_t: i32, adc_p: i32, adc_h: i32) -> (f64, f64, f
     let v = t_fine - 76800.0;
     let mut h = (f64::from(adc_h) - (f(c.h4) * 64.0 + f(c.h5) / 16384.0 * v))
         * (f(c.h2) / 65536.0
-            * (1.0 + f64::from(c.h6) / 67108864.0 * v
-                * (1.0 + f64::from(c.h3) / 67108864.0 * v)));
+            * (1.0 + f64::from(c.h6) / 67108864.0 * v * (1.0 + f64::from(c.h3) / 67108864.0 * v)));
     h *= 1.0 - f64::from(c.h1) * h / 524288.0;
     (t_fine / 5120.0, p, h.clamp(0.0, 100.0))
 }
@@ -470,9 +552,21 @@ fn plausible_vectors_agree_with_the_floating_point_formulas() {
         let c = v.calibration.unwrap();
         let got = compensate(&c, v.adc_t, v.adc_p, v.adc_h).unwrap();
         let (t, p, h) = floating(&c, v.adc_t, v.adc_p, v.adc_h);
-        assert!((f64::from(got.temperature) / 100.0 - t).abs() <= 0.02, "{}", v.name);
-        assert!((f64::from(got.pressure) - p).abs() <= 6.0, "{}: {p}", v.name);
-        assert!((f64::from(got.humidity) / 1000.0 - h).abs() <= 0.1, "{}: {h}", v.name);
+        assert!(
+            (f64::from(got.temperature) / 100.0 - t).abs() <= 0.02,
+            "{}",
+            v.name
+        );
+        assert!(
+            (f64::from(got.pressure) - p).abs() <= 6.0,
+            "{}: {p}",
+            v.name
+        );
+        assert!(
+            (f64::from(got.humidity) / 1000.0 - h).abs() <= 0.1,
+            "{}: {h}",
+            v.name
+        );
         checked += 1;
     }
     assert!(checked >= 5);
@@ -562,7 +656,10 @@ fn data_that_a_vanished_part_leaves_behind_is_malformed() {
         for register in from..=0xFE {
             image.set(register, 0xFF);
         }
-        let (bus, clock) = bench(Part::Scripted(ScriptedPart::Registers(image)), FaultPlan::new());
+        let (bus, clock) = bench(
+            Part::Scripted(ScriptedPart::Registers(image)),
+            FaultPlan::new(),
+        );
         let (mut session, mut sensor) = open(&bus, clock);
         let error = sensor.read(&mut session).unwrap_err();
         assert_eq!(error.kind, ErrorKind::MalformedReading, "{from:#x}");

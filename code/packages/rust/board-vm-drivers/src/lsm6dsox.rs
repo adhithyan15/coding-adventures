@@ -23,7 +23,9 @@
 //!
 //! 0x1A..0x1D are not read: they are interrupt source registers.
 
-use crate::driver::{all_ones, Channel, Driver, Fault, Reading, Request, Requirements, Step, TxResult};
+use crate::driver::{
+    all_ones, Channel, Driver, Fault, Reading, Request, Requirements, Step, TxResult,
+};
 use crate::error::{DeviceError, ErrorKind};
 use crate::transaction::BusTransaction;
 use board_vm_ir::features::{Feature, FeatureSet};
@@ -156,7 +158,11 @@ impl Lsm6dsox {
     }
 
     fn settle(&mut self) {
-        self.state = if self.open { State::Idle } else { State::Closed };
+        self.state = if self.open {
+            State::Idle
+        } else {
+            State::Closed
+        };
     }
 
     fn malformed(&mut self, bytes: &[u8]) -> Step {

@@ -6,8 +6,8 @@ use board_vm_drivers::error::{Effect, ErrorKind};
 use board_vm_drivers::lsm6dsox::{die_centi_c, Lsm6dsoxOptions};
 use board_vm_drivers::{Lsm6dsox, Sensor};
 use board_vm_fake_peripherals::{
-    BusConfig, Extreme, FakeBus, FaultKind, FaultPlan, FaultRule, Lsm6dsox as FakeImu, Motion, Part,
-    RegisterMap, ScriptedPart, Selector, Signal, Timebase,
+    BusConfig, Extreme, FakeBus, FaultKind, FaultPlan, FaultRule, Lsm6dsox as FakeImu, Motion,
+    Part, RegisterMap, ScriptedPart, Selector, Signal, Timebase,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -17,7 +17,10 @@ fn options(a: i64, g: i64, r: i64) -> Lsm6dsoxOptions {
     Lsm6dsoxOptions::new(a, g, r).expect("options")
 }
 
-fn bench(part: Part<'static>, faults: FaultPlan) -> (Bus, &'static board_vm_fake_peripherals::VirtualClock) {
+fn bench(
+    part: Part<'static>,
+    faults: FaultPlan,
+) -> (Bus, &'static board_vm_fake_peripherals::VirtualClock) {
     let clock = leak_clock();
     let mut bus = FakeBus::new(clock, BusConfig::default());
     bus.attach(1, 0x6A, part, faults).expect("attach");
@@ -26,13 +29,25 @@ fn bench(part: Part<'static>, faults: FaultPlan) -> (Bus, &'static board_vm_fake
 
 fn motion() -> Motion {
     Motion {
-        accel_mg: [Signal::constant(-250), Signal::constant(100), Signal::constant(1000)],
-        gyro_mdps: [Signal::constant(10_000), Signal::constant(-20_000), Signal::constant(500)],
+        accel_mg: [
+            Signal::constant(-250),
+            Signal::constant(100),
+            Signal::constant(1000),
+        ],
+        gyro_mdps: [
+            Signal::constant(10_000),
+            Signal::constant(-20_000),
+            Signal::constant(500),
+        ],
         temperature_centi_c: Signal::constant(3125),
     }
 }
 
-fn open(bus: &Bus, clock: &'static board_vm_fake_peripherals::VirtualClock, o: Lsm6dsoxOptions) -> (TestSession, Sensor<Lsm6dsox>) {
+fn open(
+    bus: &Bus,
+    clock: &'static board_vm_fake_peripherals::VirtualClock,
+    o: Lsm6dsoxOptions,
+) -> (TestSession, Sensor<Lsm6dsox>) {
     let mut session = session(bus, clock);
     let handle = session.plan_mut().i2c_device(1, 0x6A).expect("claim");
     let mut sensor = Sensor::new(Lsm6dsox::new(o), handle);
@@ -50,7 +65,10 @@ fn every_option_combination_reads_the_motion() {
                 let reading = sensor.read(&mut session).expect("read");
                 let near = |name: &str, want: i32, step: i32| {
                     let got = reading.value(name).unwrap();
-                    assert!((got - want).abs() <= step, "{a}g {g}dps {r}Hz {name}: {got} vs {want}");
+                    assert!(
+                        (got - want).abs() <= step,
+                        "{a}g {g}dps {r}Hz {name}: {got} vs {want}"
+                    );
                 };
                 // One count of the converter at this range, in thousandths.
                 let accel_step = a as i32 / 2 * 61 / 1000 + 1;
@@ -98,7 +116,13 @@ fn known_answers_from_the_sensitivities() {
 #[test]
 fn the_registers_hold_what_the_data_sheet_says_for_each_option() {
     for (a, fs_xl) in [(2, 0), (16, 1), (4, 2), (8, 3)] {
-        for (g, fs_g) in [(125, 0b0010), (250, 0), (500, 0b0100), (1000, 0b1000), (2000, 0b1100)] {
+        for (g, fs_g) in [
+            (125, 0b0010),
+            (250, 0),
+            (500, 0b0100),
+            (1000, 0b1000),
+            (2000, 0b1100),
+        ] {
             for (r, odr) in [(26, 2), (52, 3), (104, 4), (208, 5)] {
                 let part = Part::Scripted(ScriptedPart::Registers(
                     RegisterMap::new().with_reset(0x0F, &[0x6C]),
@@ -117,9 +141,20 @@ fn the_registers_hold_what_the_data_sheet_says_for_each_option() {
 
 #[test]
 fn options_outside_their_sets_are_config() {
-    for (a, g, r) in [(3, 250, 104), (2, 200, 104), (2, 250, 100), (0, 0, 0), (258, 250, 104), (2, 65_661, 104), (-2, 250, 104)] {
+    for (a, g, r) in [
+        (3, 250, 104),
+        (2, 200, 104),
+        (2, 250, 100),
+        (0, 0, 0),
+        (258, 250, 104),
+        (2, 65_661, 104),
+        (-2, 250, 104),
+    ] {
         let error = Lsm6dsoxOptions::new(a, g, r).unwrap_err();
-        assert_eq!((error.kind, error.effect()), (ErrorKind::Config, Effect::NotSent));
+        assert_eq!(
+            (error.kind, error.effect()),
+            (ErrorKind::Config, Effect::NotSent)
+        );
     }
 }
 
@@ -169,13 +204,19 @@ fn a_nack_is_refused_and_an_absent_part_is_named() {
     let (mut session, mut sensor) = open(&bus, clock, options(2, 250, 104));
     let error = sensor.read(&mut session).unwrap_err();
     assert_eq!(error.kind, ErrorKind::BoardRefused);
-    assert_eq!(error.step.as_deref(), Some("reading register 0x20 at 0x6A on bus 1"));
+    assert_eq!(
+        error.step.as_deref(),
+        Some("reading register 0x20 at 0x6A on bus 1")
+    );
     sensor.read(&mut session).expect("next read");
 }
 
 #[test]
 fn an_all_ones_block_is_malformed_and_an_all_zero_one_is_not_ready() {
-    for (fill, kind) in [(0xFFu8, ErrorKind::MalformedReading), (0x00, ErrorKind::NotReady)] {
+    for (fill, kind) in [
+        (0xFFu8, ErrorKind::MalformedReading),
+        (0x00, ErrorKind::NotReady),
+    ] {
         let part = Part::Scripted(ScriptedPart::Registers(
             RegisterMap::new()
                 .with_reset(0x0F, &[0x6C])
@@ -210,6 +251,9 @@ fn reading_before_open_is_closed() {
     let mut session = session(&bus, clock);
     let handle = session.plan_mut().i2c_device(1, 0x6A).unwrap();
     let mut sensor = Sensor::new(Lsm6dsox::new(options(2, 250, 104)), handle);
-    assert_eq!(sensor.read(&mut session).unwrap_err().kind, ErrorKind::Closed);
+    assert_eq!(
+        sensor.read(&mut session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
     assert_eq!(session.link_mut().counts.runs, 0);
 }

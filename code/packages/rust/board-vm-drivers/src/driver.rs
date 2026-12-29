@@ -13,7 +13,7 @@
 //! serve every language and be tested by handing it bytes.
 
 use crate::error::ErrorKind;
-use crate::transaction::{Bytes, BusTransaction};
+use crate::transaction::{BusTransaction, Bytes};
 use board_vm_ir::features::FeatureSet;
 
 /// What the caller wants.
