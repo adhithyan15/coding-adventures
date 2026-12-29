@@ -161,7 +161,9 @@ jumps, taken, with a negative offset. `CALL` runs a board capability and
 continues at the next instruction; there are no bytecode subroutines, indirect
 jumps or handlers. Any instruction that could move control backwards in some
 other way must be added to the runtime's budget check points (BVM03,
-"Instruction Budget"), which rely on this.
+"Instruction Budget"), which rely on this. The runtime also checks its budget
+when a capability call that may have waited returns, so a new capability is
+a check point unless BVM03 lists it as one that returns at once.
 
 ### Locals and unsigned integer operations
 

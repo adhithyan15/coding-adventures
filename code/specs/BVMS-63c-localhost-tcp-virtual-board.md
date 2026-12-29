@@ -93,11 +93,13 @@ The listener and accepted sockets are nonblocking. Reuse
 `DeviceStreamEndpoint` and `DeviceByteStream`: one frame dispatch per poll,
 fixed arrays, read budget `WIRE_BYTES + 1`, decoded payload admission at 256
 bytes, foreground RUN admission at 100,000, and background execution in
-slices of one lap. The runtime checks an instruction budget only at slice
-entry and immediately after a taken backward jump (BVM03, "Instruction
-Budget"), and the device gives every background slice a budget of 1, so a
-slice runs from the program's cursor to the first backward jump it takes, or
-to the program's end. A background `RUN` runs one such slice immediately,
+slices of at most one lap. The runtime checks an instruction budget only at
+slice entry, immediately after a taken backward jump, and when a capability
+call that may have waited returns (BVM03, "Instruction Budget"), and the
+device gives every background slice a budget of 1, so a slice runs from the
+program's cursor to the first backward jump it takes, the first waiting call
+that returns (`time.sleep_ms` in the fixture), or the program's end. A slice
+therefore sleeps at most once, and `STOP` is served between any two sleeps. A background `RUN` runs one such slice immediately,
 whatever budget it requests (a requested zero included), and each eligible
 poll schedules at most one more, whatever budget is configured. The
 configured scheduled budget must still be positive and at most 100,000, and
@@ -106,11 +108,16 @@ instructions, `L` being the program's code length in bytes, so the most
 background work one poll can cause is `2L`: the `RUN` slice and the slice
 scheduled after serving it. Reports are cumulative, and tests compare
 per-slice deltas before saturation. No wall-time claim follows from
-instruction counts.
+instruction counts beyond the one-waiting-call rule.
+
+The foreground admission limit of 100,000 is a fuel limit, and a fuel limit
+is rounded up to a check point: a foreground run granted `b` instructions
+executes at most `b - 1 + L`. The server caps `L` at its program capacity, so
+the most a foreground `RUN` can execute is `99,999 + L`.
 
 The tests do not carry these numbers as literals. `tests/owned_lifecycle.rs`
 holds a reference model (`lap_model`) that interprets the fixture module's
-bytes with its own opcode table and the two rules above, sharing no code
+bytes with its own opcode table and the rules above, sharing no code
 with the runtime, the IR crate or the device. Every per-slice expectation
 (instructions executed, stack depth, virtual time, open handles, the ordered
 board calls, the offset of a scripted write fault, the bytes of the

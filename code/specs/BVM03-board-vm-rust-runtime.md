@@ -555,12 +555,42 @@ BVM02 has exactly one way to move to a lower code offset: a taken `JUMP_S8`,
 `JUMP_IF_FALSE_S8` or `JUMP_IF_TRUE_S8` with a negative offset. There are no
 bytecode subroutines (`CALL` invokes a board capability and returns to the
 next instruction), no indirect jumps and no exception handlers. A slice has
-two kinds of check point:
+three kinds of check point:
 
 1. **Slice entry**, before the first instruction.
 2. **Immediately after a taken jump whose offset is negative.** The jump has
    executed: its condition is popped, the instruction is counted and the
    instruction offset is its target.
+3. **Immediately after a capability call that may have waited returns
+   successfully.** The call has executed and is counted; the instruction
+   offset is the instruction after it.
+
+Check points 1 and 2 bound how many instructions a slice executes. Check
+point 3 bounds how long it can take. Without it a program that never jumps
+backward is one uninterrupted slice, and its calls can wait: `PUSH_U16 65535`
+followed by `DUP; CALL time.sleep_ms` repeated sleeps for 65.5 seconds every
+three bytes, about 49 hours in an 8 KB program. A device that runs its
+background work between two looks at the transport would not answer `STOP`,
+`RESET_VM` or `PING` in that time.
+
+A capability **returns at once** when it only reads or writes a register.
+There are five, and they are what a tight loop is made of:
+
+| Capability | Why it cannot wait |
+| --- | --- |
+| `gpio.open`, `gpio.write`, `gpio.read`, `gpio.close` | pin registers |
+| `time.now_ms` | reads a counter |
+
+**Every other capability may wait** and is a check point: `time.sleep_ms`;
+the converters and buses (`pwm`, `adc`, `dac`, `i2c`, `spi`, `uart`, `can`,
+the LED matrix); the clock, watchdog and storage calls; and every `network.*`
+call. Some of these are quick on some boards. The rule lists the calls that
+never wait rather than the ones that do, so that a capability added later is
+a check point until it is shown to belong in the table: an unclassified
+capability costs one comparison, never the bound.
+
+A call that fails ends the slice with its error, as before; it is not a
+check point.
 
 The test is the sign of the offset, not the target. Offset `-1` targets the
 jump's own operand byte, which is ahead of where the jump started, but it is
@@ -588,7 +618,8 @@ number of instructions `E` the slice executes satisfies:
 | `b >= 1` | `E <= b - 1 + L` |
 
 Proof. Call the instructions executed between two consecutive check points a
-*block*. Inside a block no taken jump has a negative offset, so each
+*block*. Check point 3 only ever ends a block early, so it is enough to
+consider check points 1 and 2. Inside a block no taken jump has a negative offset, so each
 instruction continues at a higher offset than its own: a fall-through goes to
 `next_ip`, and a taken jump with offset `>= 0` goes to `next_ip` or beyond.
 The instructions of a block therefore start at strictly increasing offsets,
@@ -599,6 +630,23 @@ that did not stop the slice saw fewer than `b` instructions executed, at most
 A block that ends in a backward jump is shorter than `L` by at least one
 (the jump is two bytes), so a slice that ends in `BudgetExceeded` has executed
 at most `b + L - 2`. The table's bound is the one that holds for every ending.
+
+### The wall-time bound
+
+Let `b >= 1`. A slice makes **at most one waiting call after its budget is
+reached**: the first call that may wait and returns with at least `b`
+instructions executed ends the slice, unless it was the program's last
+instruction, in which case the program has ended. With `b = 1` the budget is
+reached by the first instruction, so the slice makes at most one waiting
+call in all.
+
+So the time a budget-1 slice takes is at most the time of `L` instructions
+of pure dispatch plus the longest single capability call. The longest
+`time.sleep_ms` is 65.535 seconds (its argument is a `u16`); the other calls
+are bounded by the board's HAL, which owns their timeouts. The runtime
+cannot shorten a single call: a program that sleeps 65 seconds in one call
+keeps the board for 65 seconds, and a host that needs a shorter answer time
+must refuse such programs at admission or bound the sleep in the HAL.
 
 Consequences a caller can rely on:
 
@@ -611,31 +659,36 @@ Consequences a caller can rely on:
 - **Determinism.** Where a slice stops depends only on the code, the budget,
   the starting cursor and what the board returns. Two runs of the same program
   on the same inputs stop at the same instruction.
-- **Straight-line code is not interrupted.** A program, or the rest of one,
-  with no backward jump left to take runs to its end even if that is more
-  than `b` instructions, and reports `Halted` with its exact count. This is
-  the one behaviour that differs from the per-instruction check, which
-  stopped such a program at exactly `b`.
+- **Straight-line code that only computes is not interrupted.** A program,
+  or the rest of one, with no backward jump left to take and no waiting call
+  left to make runs to its end even if that is more than `b` instructions,
+  and reports `Halted` with its exact count. This is the one behaviour that
+  differs from the per-instruction check, which stopped such a program at
+  exactly `b`. Such a stretch is at most `L` instructions of pure dispatch.
+- **A fuel limit is rounded up to a check point.** A caller that grants a
+  run `b` instructions has granted up to `b - 1 + L`. An admission policy
+  that needs a hard ceiling `c` must grant `b = c - L + 1` (and refuse when
+  that is not positive), or state its limit as rounded.
 - **Background slices.** `run_module_slice` and `run_admitted_module_slice`
-  yield within `b - 1 + L` instructions of their slice budget `b`. `L` is at
-  most the board's program capacity. A slice no longer yields part-way through
-  straight-line code, so a straight-line stretch of capability calls
-  (for example `time.sleep_ms`) is one uninterrupted stretch of wall time;
-  the instruction budget never bounded wall time, and a program that needs to
-  stay responsive between sleeps must loop.
-- **A budget of 1 is one lap.** With `b = 1` the first check point a slice
-  reaches after executing anything ends it, so the slice runs from its
-  cursor to the first backward jump the program takes: the rest of the lap
-  it is in. A program that takes no backward jump runs to its end. Such a
-  slice executes at most `L` instructions. This is the smallest slice there
-  is, and it is what a device gives background work:
+  yield within `b - 1 + L` instructions of their slice budget `b`, and after
+  at most one waiting call once `b` is reached. `L` is at most the board's
+  program capacity.
+- **A budget of 1 is at most one lap.** With `b = 1` the first check point a
+  slice reaches after executing anything ends it, so the slice runs from its
+  cursor to the first backward jump the program takes or the first waiting
+  call that returns, whichever comes first. A loop that makes no waiting
+  call runs one lap per slice; a loop that sleeps twice per lap, like blink,
+  takes two slices per lap. A program that does neither runs to its end.
+  Such a slice executes at most `L` instructions and waits at most once. This
+  is the smallest slice there is, and it is what a device gives background
+  work:
   `board-vm-device`'s `DEFAULT_BACKGROUND_INSTRUCTION_SLICE` is 1, and
   `poll_background` clamps any larger request to it. The reason is latency.
   A budget `b > 1` runs two laps of any loop that is `b - 1` instructions
   long, and the laps' sleeps with them; the earlier default of 13 ran two
   laps of the 11-instruction blink loop, about a second, between two looks
-  at the transport. One lap is the least a slice can do, so it is the most
-  often a device can return to its host. The cost is throughput for programs
+  at the transport. A budget-1 slice is the least a slice can do, so it is
+  the most often a device can return to its host. The cost is throughput for programs
   with very short laps, which do little work per poll; a board that wants
   to trade the other way raises the constant.
 
