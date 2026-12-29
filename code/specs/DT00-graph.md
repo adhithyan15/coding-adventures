@@ -498,6 +498,14 @@ Components: [{A, B, C}, {D, E}, {F}]   ← three disconnected islands
 
 Time: O(V + E).
 
+### `is_bipartite(graph) → bool`
+
+A graph is bipartite when its vertices can be assigned two colors so every
+edge joins opposite colors. The query covers every connected component. Empty
+graphs and isolates are bipartite; a self-loop is not. Weights do not affect
+two-colorability. The C++ implementation uses an iterative queue and returns
+false on a loop or an edge between equally colored vertices.
+
 ### `has_cycle(graph) → bool`
 
 An undirected graph has a cycle if DFS finds a "back edge" — an edge to a node already
@@ -791,6 +799,9 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
   Otherwise ignore isolates, require connected edge-bearing support and zero or
   two odd-degree vertices, count loops twice in degree and once in traversal,
   and validate the returned deterministic route consumes each simple edge once.
+- is_bipartite: include empty and isolated graphs, self-loops, odd/even cycles,
+  disconnected components, weights that do not alter the result, exhaustive
+  small color assignments, and an independent parity-constraint oracle.
 - vertex_connectivity: return zero for empty/singleton or disconnected graphs;
   otherwise return the minimum number of non-endpoint vertices whose removal
   separates a surviving pair. Complete graphs return V-1 (including K2=1).
