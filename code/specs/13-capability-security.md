@@ -379,11 +379,18 @@ The matcher rule is not a formality. The existing path matchers read a target
 that contains `:` and no `/` as `host:port`, so `1050:*` handed to one would
 match every product from that vendor, and `service:*` every Bluetooth service.
 
+The language-neutral fixture
+`code/specs/fixtures/capability-security-v1/targets.json` is the executable form
+of these grammars and of the matching rules below. Every validator tests the
+valid and invalid rows, and every matcher tests the match rows.
+
 **Serial targets.** A serial target is a label (no `/`, `\`, `:` or `*`, and
 not `COM<n>`), `COM<n>` with no glob, or an absolute path under `/dev/`. A glob
 may appear only as `*` inside the final segment, after a literal prefix of
 `tty` or `cu.` plus at least one character. `**`, `.` or `..` segments and `\\.\` forms
-are rejected. The backend MUST resolve symlinks, match the RESOLVED path, and
+are rejected. So that the grammar stays closed, every path segment matches
+`[A-Za-z0-9._-]+`, with `*` as the only extra character and only in a glob, and
+empty segments and trailing slashes are rejected. The backend MUST resolve symlinks, match the RESOLVED path, and
 refuse anything that is not a serial character device. A path or glob never
 covers a label, and a label never covers a path. In a glob, `*` matches zero or
 more characters other than `/`; the requested path is always literal. `COM<n>`
@@ -476,9 +483,10 @@ string. No other fs target, including `*` and `**`, covers one. Only `read` and
 `write` are valid with this form. Every validator MUST reject the whole
 manifest if an `fs` target starting with `web-storage:` does not match this
 form, including a glob or an action other than `read` or `write`. Path
-providers MUST refuse it. These rules are
-enforced from S2; until then they are unenforced (see the coverage gaps under
-Layer 4).
+providers MUST refuse it. An analyzer MUST NOT treat a `web-storage:`
+declaration as covering a detected filesystem read or write. An OS sandbox
+planner MUST report a `web-storage:` rule as unsupported, since no kernel rule
+or host broker reaches browser storage.
 
 #### Closed category/action contract
 
@@ -498,18 +506,25 @@ form of this table. It lists the categories, the action union, the allowed
 pairs, and the expected number of invalid cross-pairs. Its schema is
 `code/specs/schemas/capability_taxonomy.schema.json`.
 
-**Rollout status.** The fixture, the schemas and the code still hold the
-original 11 categories, 25 pairs and 162 invalid cross-pairs. They reach the
-numbers above in slice S2 (see [Device category rollout](#device-category-rollout)).
-Schema-conforming validators reject device pairs until S2. The TypeScript
-(`src/manifest.ts`) and Python (`normalize_capability`) analyzer loaders
-currently accept any category:action pair, a known fail-open gap that S2 closes,
-so no package may declare a device pair before S2.
+**Rollout status.** Slice S2 moved the fixture, the schemas, the validators and
+the matchers to 36 pairs, 270 invalid cross-pairs and the target grammars above.
+The analyzer escape tables for the device categories arrive in S3, and no
+package declares a device pair until S4 (see
+[Device category rollout](#device-category-rollout)).
 
 The manifest `version` stays `1`: the change only adds values. A
 schema-conforming validator that predates it rejects the new pairs; it never
-misreads them. The two analyzer loaders named above do not conform yet and
-accept them without checking.
+misreads them.
+
+The TypeScript and Python analyzer loaders also accept their own closed list of
+legacy string shorthands (for example `net:socket` or `process:exec`). Any other
+string, and any object entry whose pair is not in the table above, rejects the
+whole manifest.
+
+The D18 Chief of Staff `SKILL.md` parser accepts a subset of the pairs and
+rejects the rest, including every device pair. That is fail-closed, not
+complete: its permission mapping would silently drop a device pair, so it must
+not accept one until it can grant it.
 
 Every manifest schema and every ingestion or enforcement boundary MUST:
 
@@ -1061,14 +1076,14 @@ program names to their semantic pair, in addition to `proc:exec`:
   categories. The first adopting packages use hand-written injected bridges.
 - `AudioOutput.play(buffer)` does not express speech synthesis. A package that
   speaks text declares `audio:write` and uses its own narrow injected bridge.
-- After S2 the Go cage generator will accept the new pairs but fail closed when
-  asked to generate them, until a follow-up.
-- After S2 the Rust OS sandboxes will refuse every device category (Unsupported,
-  or `RCG006`, the existing "declared capability cannot be enforced" code) until
-  each one is lowered.
-- Until S2 the device target grammar and the `web-storage:` rules are
-  unenforced, and the existing path matchers would apply their own, wider,
-  meaning to these strings.
+- The Go cage generator accepts the new pairs but fails closed when asked to
+  generate them or a `web-storage:` target, until a follow-up.
+- The Rust OS sandboxes refuse every device category and `web-storage:` targets
+  (Unsupported, or `RCG006`, the existing "declared capability cannot be
+  enforced" code) until each one is lowered.
+- The Go cage generator's wildcard `fs` methods refuse `web-storage:` paths in
+  newly generated files only. Files generated before S2 are refreshed when they
+  are next regenerated.
 - A helper named at run time or inside a shell string (for example
   `sh -c "pbcopy"`, or a name held in a struct field as in `vault-pm-cli-host`)
   is not mapped. A computed program name is UNRESOLVED for device pairs, and a
@@ -1508,23 +1523,23 @@ another layer silently drops.
 
 | Slice | Content |
 |-------|---------|
-| S1 | This specification. The code is unchanged: schemas hold 25 pairs, and the TypeScript and Python analyzer loaders check none. |
+| S1 | This specification. The code was unchanged: schemas held 25 pairs, and the TypeScript and Python analyzer loaders checked none. |
 | S2 | One change: the schema, the fixture, every validator, generator and matcher move to 36 pairs together, with the target grammars and `web-storage:` rules enforced. `1050:*` and `service:*` are negative tests. |
 | S3 | The analyzer escape tables above, with their negative controls. Starts report-only. |
 | S4 | The first declarations: the audio packages. |
 | S5 | The existing serial, GPU, HID, Bluetooth, clipboard and notification users declare; S3 becomes blocking. |
 
-**S2** also closes drift that predates this amendment:
+**S2** also closed drift that predated this amendment:
 
-- `chief-of-staff-agent-manifest` (Rust) `valid_capability` lacks `rand`,
+- `chief-of-staff-agent-manifest` (Rust) `valid_capability` lacked `rand`,
   `thread` and `ui`.
-- The TypeScript analyzer's manifest loader (`src/manifest.ts`) accepts any
+- The TypeScript analyzer's manifest loader (`src/manifest.ts`) accepted any
   category or action string.
-- The Python analyzer's manifest loader likewise passes an unrecognised pair
+- The Python analyzer's manifest loader likewise passed an unrecognised pair
   through as `category:action` instead of rejecting the manifest.
 
-Other specifications that quote the 25-pair count (D21, OCAML06, VER08c and
-`capability-cage-rust`) are updated in the same change.
+Other specifications that quoted the 25-pair count (D21, OCAML06, VER08c and
+`capability-cage-rust`) were updated in the same change.
 
 **S3** starts report-only, back to back with S4, and becomes blocking when S5
 lands. It includes the helper-program mapping. A report-only finding is shown as **not passed**, never

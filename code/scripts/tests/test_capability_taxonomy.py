@@ -16,6 +16,15 @@ SCHEMA_ROOT = REPO_ROOT / "code/specs/schemas"
 FIXTURE_PATH = (
     REPO_ROOT / "code/specs/fixtures/capability-security-v1/taxonomy.json"
 )
+TARGETS_PATH = REPO_ROOT / "code/specs/fixtures/capability-security-v1/targets.json"
+
+# One grammar-valid target per category, so that a rejection in a pair test is
+# caused by the pair and never by the target.
+SAMPLE_TARGETS = {
+    "clipboard": "default",
+    "notification": "default",
+    "serial": "COM3",
+}
 
 
 class CapabilityTaxonomyTest(unittest.TestCase):
@@ -42,14 +51,14 @@ class CapabilityTaxonomyTest(unittest.TestCase):
         actions = self.taxonomy["all_actions"]
         valid_count = sum(len(allowed) for allowed in categories.values())
         invalid_count = len(categories) * len(actions) - valid_count
-        self.assertEqual(25, valid_count)
-        self.assertEqual(162, invalid_count)
+        self.assertEqual(36, valid_count)
+        self.assertEqual(270, invalid_count)
         self.assertEqual(self.taxonomy["expected_valid_pair_count"], valid_count)
         self.assertEqual(
             self.taxonomy["expected_invalid_cross_pair_count"], invalid_count
         )
 
-    def test_both_manifest_schemas_accept_all_25_valid_pairs(self) -> None:
+    def test_both_manifest_schemas_accept_all_36_valid_pairs(self) -> None:
         for schema_name, schema in self.manifest_schemas.items():
             validator = jsonschema.Draft202012Validator(schema)
             for category, actions in self.taxonomy["categories"].items():
@@ -64,7 +73,7 @@ class CapabilityTaxonomyTest(unittest.TestCase):
                         )
                         self.assertEqual([], [error.message for error in errors])
 
-    def test_both_manifest_schemas_reject_all_162_invalid_cross_pairs(self) -> None:
+    def test_both_manifest_schemas_reject_all_270_invalid_cross_pairs(self) -> None:
         for schema_name, schema in self.manifest_schemas.items():
             validator = jsonschema.Draft202012Validator(schema)
             for category, allowed in self.taxonomy["categories"].items():
@@ -84,7 +93,15 @@ class CapabilityTaxonomyTest(unittest.TestCase):
     def test_both_manifest_schemas_reject_unknown_vocabulary(self) -> None:
         for schema_name, schema in self.manifest_schemas.items():
             validator = jsonschema.Draft202012Validator(schema)
-            for category, action in (("filesystem", "read"), ("fs", "destroy")):
+            for category, action in (
+                ("filesystem", "read"),
+                ("fs", "destroy"),
+                ("device", "read"),
+                ("device", "write"),
+                ("camera", "read"),
+                ("audio", "read"),
+                ("hid", "read"),
+            ):
                 with self.subTest(
                     schema=schema_name, category=category, action=action
                 ):
@@ -94,6 +111,36 @@ class CapabilityTaxonomyTest(unittest.TestCase):
                         )
                     )
                     self.assertTrue(errors, "unknown vocabulary must fail closed")
+
+    def test_device_categories_are_closed_and_named(self) -> None:
+        # Spelled out independently of the fixture, so that a fixture edit
+        # cannot quietly widen or narrow the device pairs.
+        categories = self.taxonomy["categories"]
+        self.assertEqual(["write"], categories["audio"])
+        self.assertEqual(["read", "write"], categories["clipboard"])
+        self.assertEqual(["exec"], categories["gpu"])
+        self.assertEqual(["read", "write"], categories["serial"])
+        self.assertEqual(["list", "connect"], categories["bluetooth"])
+        self.assertEqual(["list", "connect"], categories["hid"])
+        self.assertEqual(["write"], categories["notification"])
+        self.assertNotIn("device", categories)
+        self.assertNotIn("camera", categories)
+
+    def test_both_manifest_schemas_enforce_the_target_grammars(self) -> None:
+        cases = json.loads(TARGETS_PATH.read_text(encoding="utf-8"))
+        self.assertGreater(len(cases["invalid"]), 100)
+        for schema_name, schema in self.manifest_schemas.items():
+            validator = jsonschema.Draft202012Validator(schema)
+            for expected, rows in ((True, cases["valid"]), (False, cases["invalid"])):
+                for category, action, target in rows:
+                    # net targets are narrower in agent manifests; no row is net.
+                    manifest = self.manifest(schema_name, category, action, target)
+                    with self.subTest(
+                        schema=schema_name, row=(category, action, target)
+                    ):
+                        self.assertEqual(
+                            expected, not list(validator.iter_errors(manifest))
+                        )
 
     def test_nondeterminism_categories_are_closed_and_named(self) -> None:
         # VER00 section 6.3 adds rand, thread and ui so a simulated host can
@@ -390,11 +437,13 @@ class CapabilityTaxonomyTest(unittest.TestCase):
         self.assertTrue(manifest["justification"].strip())
 
     @staticmethod
-    def manifest(schema_name: str, category: str, action: str) -> dict[str, Any]:
+    def manifest(
+        schema_name: str, category: str, action: str, target: str | None = None
+    ) -> dict[str, Any]:
         capability = {
             "category": category,
             "action": action,
-            "target": "*",
+            "target": SAMPLE_TARGETS.get(category, "*") if target is None else target,
             "justification": "Exhaustive taxonomy conformance fixture.",
         }
         if schema_name == "required":

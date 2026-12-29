@@ -95,7 +95,7 @@ agree on every published test case.
 
 ## Capability Taxonomy
 
-The taxonomy is fixed by the spec at 11 categories and 17 actions (D21 added
+The taxonomy is fixed by the spec at 18 categories and 17 actions (D21 added
 `rand`, `thread` and `ui`, with `spawn`, `message` and `event`, for VER00
 §6.3). New
 categories require a spec amendment (and a corresponding update to the
@@ -115,6 +115,13 @@ pub enum Category {
     Rand,
     Thread,
     Ui,
+    Audio,
+    Clipboard,
+    Gpu,
+    Serial,
+    Bluetooth,
+    Hid,
+    Notification,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -154,11 +161,25 @@ stdout   write
 rand     read
 thread   spawn, message
 ui       read, write, event
+audio          write
+clipboard      read, write
+gpu            exec
+serial         read, write
+bluetooth      list, connect
+hid            list, connect
+notification   write
 ```
 
-These 25 pairs are the whole taxonomy. The crate has no secure wrappers for
-`rand`, `thread` or `ui` yet (it has them only for `fs` and `env`); manifests
-using them load and validate, and `CapabilitySurfaceSummary` counts them.
+These 36 pairs are the whole taxonomy. The crate has no secure wrappers for
+`rand`, `thread`, `ui` or the seven device categories yet (it has them only for
+`fs` and `env`); manifests using them load and validate, and
+`CapabilitySurfaceSummary` counts them.
+
+Device targets and `fs` `web-storage:` targets have the closed grammars of Spec
+13 ("Device categories", "Browser persistence"). `Capability::new` rejects any
+other target with `InvalidCombination::InvalidTargetFormat`, and `Manifest::has`
+matches them with `match_capability_target`: whole strings, plus the lone `*`
+and the restricted serial glob. They never reach the path or host:port matcher.
 
 Constructing a `Capability` with an invalid (category, action) pair
 returns `Err(InvalidCombination)`. The manifest loader rejects manifests

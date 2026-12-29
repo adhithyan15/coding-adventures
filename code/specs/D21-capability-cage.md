@@ -55,7 +55,7 @@ gaps (a parameter-scoped `arg:` target, `rename`, `watch`, and others) that need
 │                    │                          │ any code in the package  │
 │                    │                          │ can use SecureFile.read  │
 ├────────────────────┼──────────────────────────┼──────────────────────────┤
-│ Hundreds of        │ FilePermission, Socket   │ 11 categories, 17 actions│
+│ Hundreds of        │ FilePermission, Socket   │ 18 categories, 17 actions│
 │ permission classes │ Permission, Property     │ The entire taxonomy fits │
 │                    │ Permission, Runtime      │ on one page.             │
 │                    │ Permission...            │                          │
@@ -90,8 +90,9 @@ gaps (a parameter-scoped `arg:` target, `rename`, `watch`, and others) that need
 Capability Cage (D21)
 │
 ├── defines ──► Capability Taxonomy
-│                └── 11 categories (fs, net, proc, env, ffi, time, stdin, stdout,
-│                │                  rand, thread, ui)
+│                └── 18 categories (fs, net, proc, env, ffi, time, stdin, stdout,
+│                │                  rand, thread, ui, audio, clipboard, gpu,
+│                │                  serial, bluetooth, hid, notification)
 │                └── 17 actions (read, write, create, delete, list, connect, ...)
 │                └── Targets with glob matching
 │
@@ -159,7 +160,9 @@ Capability
 ═══════════════════════════════════════════════════════════════
 ┌──────────────────┬─────────────────────────────────────────┐
 │ category         │ One of: fs, net, proc, env, ffi, time,   │
-│                  │ stdin, stdout, rand, thread, ui           │
+│                  │ stdin, stdout, rand, thread, ui, audio,   │
+│                  │ clipboard, gpu, serial, bluetooth, hid,   │
+│                  │ notification                              │
 │ action           │ One of: read, write, create, delete,      │
 │                  │ list, connect, listen, dns, exec, fork,   │
 │                  │ signal, call, load, sleep, spawn,         │
@@ -199,7 +202,7 @@ Capability
 }
 ```
 
-**No AllPermission.** The `category` field is an enum with exactly 11 values. The `action`
+**No AllPermission.** The `category` field is an enum with exactly 18 values. The `action`
 field is an enum with exactly 17 values. There is no "all" value in either enum. To get
 broad access, you must enumerate every `category:action` pair individually — making
 escalation loud, visible in diffs, and impossible to hide.
@@ -209,8 +212,8 @@ escalation loud, visible in diffs, and impossible to hide.
 ### The Capability Taxonomy
 
 The taxonomy defines what OS-level operations exist in the system. It is deliberately
-small — 11 categories and 17 actions — so that a human can read and understand a complete
-manifest in under 30 seconds. Only 25 of the 187 category/action combinations are valid
+small — 18 categories and 17 actions — so that a human can read and understand a complete
+manifest in under 30 seconds. Only 36 of the 306 category/action combinations are valid
 pairs; the rest are rejected, so `fs:spawn` or `ui:sleep` can never be declared.
 
 **Contrast with Java:** Java's SecurityManager had hundreds of permission classes

@@ -12,7 +12,14 @@
     "stdout": ["write"],
     "rand": ["read"],
     "thread": ["spawn", "message"],
-    "ui": ["read", "write", "event"]
+    "ui": ["read", "write", "event"],
+    "audio": ["write"],
+    "clipboard": ["read", "write"],
+    "gpu": ["exec"],
+    "serial": ["read", "write"],
+    "bluetooth": ["list", "connect"],
+    "hid": ["list", "connect"],
+    "notification": ["write"]
   },
   "all_actions": [
     "read",
@@ -33,6 +40,6 @@
     "message",
     "event"
   ],
-  "expected_valid_pair_count": 25,
-  "expected_invalid_cross_pair_count": 162
+  "expected_valid_pair_count": 36,
+  "expected_invalid_cross_pair_count": 270
 }

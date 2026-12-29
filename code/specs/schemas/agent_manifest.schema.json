@@ -212,7 +212,7 @@
       "properties": {
         "category": {
           "type": "string",
-          "enum": ["fs", "net", "proc", "env", "ffi", "time", "stdin", "stdout", "rand", "thread", "ui"],
+          "enum": ["fs", "net", "proc", "env", "ffi", "time", "stdin", "stdout", "rand", "thread", "ui", "audio", "clipboard", "gpu", "serial", "bluetooth", "hid", "notification"],
           "description": "The kind of OS resource being accessed. Same categories as Spec 13."
         },
         "action": {
@@ -231,7 +231,7 @@
         "target": {
           "type": "string",
           "minLength": 1,
-          "description": "The specific resource being accessed. Format depends on category: fs uses paths with globs, net connect uses an exact host:port and net dns an exact host name, with no wildcards or IP literals (D18V V-A0), proc uses command names, env uses variable names, thread uses worker roles, ui uses view or DOM subtree names; time, stdin, stdout and rand use '*'. Same format as Spec 13, except that net is narrower."
+          "description": "The specific resource being accessed. Format depends on category: fs uses paths with globs, net connect uses an exact host:port and net dns an exact host name, with no wildcards or IP literals (D18V V-A0), proc uses command names, env uses variable names, thread uses worker roles, ui uses view or DOM subtree names; time, stdin, stdout and rand use '*'. Device categories and fs web-storage targets follow Spec 13's closed grammars. Same format as Spec 13, except that net is narrower."
         },
         "justification": {
           "type": "string",
@@ -307,8 +307,82 @@
                 "category": { "const": "ui" },
                 "action": { "enum": ["read", "write", "event"] }
               }
+            },
+            {
+              "properties": {
+                "category": { "const": "audio" },
+                "action": { "const": "write" }
+              }
+            },
+            {
+              "properties": {
+                "category": { "const": "clipboard" },
+                "action": { "enum": ["read", "write"] }
+              }
+            },
+            {
+              "properties": {
+                "category": { "const": "gpu" },
+                "action": { "const": "exec" }
+              }
+            },
+            {
+              "properties": {
+                "category": { "const": "serial" },
+                "action": { "enum": ["read", "write"] }
+              }
+            },
+            {
+              "properties": {
+                "category": { "const": "bluetooth" },
+                "action": { "enum": ["list", "connect"] }
+              }
+            },
+            {
+              "properties": {
+                "category": { "const": "hid" },
+                "action": { "enum": ["list", "connect"] }
+              }
+            },
+            {
+              "properties": {
+                "category": { "const": "notification" },
+                "action": { "const": "write" }
+              }
             }
           ]
+        },
+        {
+          "if": {"properties": {"category": {"enum": ["audio", "gpu"]}}, "required": ["category"]},
+          "then": {"properties": {"target": {"pattern": "^(?:\\*|[A-Za-z0-9][A-Za-z0-9._-]*)(?![\\s\\S])"}}}
+        },
+        {
+          "if": {"properties": {"category": {"enum": ["clipboard", "notification"]}}, "required": ["category"]},
+          "then": {"properties": {"target": {"pattern": "^default(?![\\s\\S])"}}}
+        },
+        {
+          "if": {"properties": {"category": {"const": "serial"}}, "required": ["category"]},
+          "then": {"properties": {"target": {"pattern": "^(?:(?!default(?![\\s\\S]))[A-Za-z0-9][A-Za-z0-9._-]*|/dev/(?:(?!\\.\\.?/)[A-Za-z0-9._-]+/)*(?:(?!\\.\\.?(?![\\s\\S]))[A-Za-z0-9._-]+|(?:tty|cu\\.)[A-Za-z0-9._-]+\\*(?:[A-Za-z0-9._-]+\\*)*[A-Za-z0-9._-]*))(?![\\s\\S])"}}}
+        },
+        {
+          "if": {"properties": {"category": {"const": "bluetooth"}}, "required": ["category"]},
+          "then": {"properties": {"target": {"pattern": "^(?:\\*|service:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?!default(?![\\s\\S]))[A-Za-z0-9][A-Za-z0-9._-]*)(?![\\s\\S])"}}}
+        },
+        {
+          "if": {"properties": {"category": {"const": "hid"}}, "required": ["category"]},
+          "then": {"properties": {"target": {"pattern": "^(?:\\*|[0-9a-f]{4}:[0-9a-f]{4}|usage:[0-9a-f]{4}:[0-9a-f]{4})(?![\\s\\S])"}}}
+        },
+        {
+          "if": {
+            "properties": {"category": {"const": "fs"}, "target": {"type": "string", "pattern": "^web-storage:"}},
+            "required": ["category", "target"]
+          },
+          "then": {
+            "properties": {
+              "action": {"enum": ["read", "write"]},
+              "target": {"pattern": "^web-storage:[A-Za-z0-9._-]+(?![\\s\\S])"}
+            }
+          }
         }
       ]
     }

@@ -24,7 +24,7 @@
     },
     "categories": {
       "type": "object",
-      "required": ["fs", "net", "proc", "env", "ffi", "time", "stdin", "stdout", "rand", "thread", "ui"],
+      "required": ["fs", "net", "proc", "env", "ffi", "time", "stdin", "stdout", "rand", "thread", "ui", "audio", "clipboard", "gpu", "serial", "bluetooth", "hid", "notification"],
       "additionalProperties": false,
       "properties": {
         "fs": {
@@ -59,6 +59,27 @@
         },
         "ui": {
           "$ref": "#/$defs/actions"
+        },
+        "audio": {
+          "$ref": "#/$defs/actions"
+        },
+        "clipboard": {
+          "$ref": "#/$defs/actions"
+        },
+        "gpu": {
+          "$ref": "#/$defs/actions"
+        },
+        "serial": {
+          "$ref": "#/$defs/actions"
+        },
+        "bluetooth": {
+          "$ref": "#/$defs/actions"
+        },
+        "hid": {
+          "$ref": "#/$defs/actions"
+        },
+        "notification": {
+          "$ref": "#/$defs/actions"
         }
       }
     },
@@ -67,11 +88,11 @@
     },
     "expected_valid_pair_count": {
       "type": "integer",
-      "const": 25
+      "const": 36
     },
     "expected_invalid_cross_pair_count": {
       "type": "integer",
-      "const": 162
+      "const": 270
     }
   },
   "$defs": {

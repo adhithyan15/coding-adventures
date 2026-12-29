@@ -80,7 +80,7 @@ Everything below was read on `origin/main` at the time of writing, with a `file:
 
 Two consequences:
 
-* The Spec 13 taxonomy is the only vocabulary a new analyzer should speak: 11 categories and 25 category/action pairs, closed (`13-capability-security.md:270-319`, `:319-352`), with the JSON schema at `code/specs/schemas/required_capabilities.schema.json`.
+* The Spec 13 taxonomy is the only vocabulary a new analyzer should speak: 18 categories and 36 category/action pairs, closed (`13-capability-security.md`, "Capability Taxonomy" and "Closed category/action contract"), with the JSON schema at `code/specs/schemas/required_capabilities.schema.json`.
 * The analyzers do **not** share one machine-readable output today. Rust prints text with a trailing `SUMMARY` line; the TypeScript analyzer has a `--json` flag with its own shape. Section 7 therefore defines the contract rather than pretending a common one exists.
 
 ### 2.2 How `ca-assurance-report` uses analyzers today (an important correction)
@@ -239,7 +239,7 @@ A `CAP003` is a construct the tool can see but cannot examine, never waivable by
 
 ## 6. The rule-table format
 
-One JSON file per lane, `code/specs/data/capability-rules/<lane>.json`, validated by `code/specs/data/capability-rules/rule-table.schema.json` (JSON Schema 2020-12, written with the implementation; the shape is fixed here). The tool refuses a rule table that fails the schema, has a duplicate rule id, or names a capability pair outside the 25 closed pairs: exit `2`.
+One JSON file per lane, `code/specs/data/capability-rules/<lane>.json`, validated by `code/specs/data/capability-rules/rule-table.schema.json` (JSON Schema 2020-12, written with the implementation; the shape is fixed here). The tool refuses a rule table that fails the schema, has a duplicate rule id, or names a capability pair outside the 36 closed pairs: exit `2`.
 
 ### 6.1 Shape
 
@@ -312,7 +312,7 @@ One JSON file per lane, `code/specs/data/capability-rules/<lane>.json`, validate
 | `closed-world-identifiers` | S3 | mandatory for every lane except c and cpp (section 17.1); every identifier must be declared in the package or listed in `identifier_allowlist` (or a prelude-export field naming the prelude names allowed) | planned until a scope pass exists |
 | `semantic` | S3/S4 | `planned` only, until a resolver or type pass exists |
 
-* `capability`: one of the closed 25 Spec 13 pairs, so a finding means exactly what it means in the other analyzers. A rule that detects a banned construct instead carries `banned_construct`, a lane-scoped id (`unsafe_code`, `inline_assembly`, `foreign_linkage`, `dynamic_eval`, `dynamic_dispatch`, `unsafe_deserialization`, ...).
+* `capability`: one of the closed 36 Spec 13 pairs, so a finding means exactly what it means in the other analyzers. A rule that detects a banned construct instead carries `banned_construct`, a lane-scoped id (`unsafe_code`, `inline_assembly`, `foreign_linkage`, `dynamic_eval`, `dynamic_dispatch`, `unsafe_deserialization`, ...).
 * `emit`: `CAP001` for a capability finding, `CAP002` for a banned construct, `CAP003` for an unanalysable one.
 * `weakness`: the CWE ids or VER15a lane-threat ids the rule helps close; used only to build the evidence mapping of section 8. It is documentation, never a verdict.
 * `control`: path to the negative-control fixture (section 11). **Required for every `active` rule**; the loader refuses an active rule without one.

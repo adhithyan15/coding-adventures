@@ -57,7 +57,7 @@ channel so a growing file cannot force an unbounded allocation.
 
 `required_capabilities.json` is loaded only from the package root. An absent
 manifest is the Spec 13 zero-capability profile. A present manifest must be a
-schema-v1 object with the closed 25 category/action pairs. Unknown fields,
+schema-v1 object with the closed 36 category/action pairs. Unknown fields,
 missing fields, duplicate capabilities, invalid pairs, empty targets, short
 justifications, non-OCaml banned exceptions, and malformed JSON are errors.
 
