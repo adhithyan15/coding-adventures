@@ -738,8 +738,8 @@ release operations as well as writes. No firmware image links these crates.
   counts only writes long enough to take it.
 - A fault the part or pin cannot act out is refused when the plan is handed
   over, and `took_effect` reports how often each rule changed something.
-  `NeverReady` holds back a result that was asked for; an idle part still
-  reads idle. `connect` does not overwrite a pin's fault plan.
+  `NeverReady` holds back new results (the data registers keep the old ones);
+  an idle part still reads idle. `connect` does not overwrite a pin's fault plan.
 - A part that goes away inside a transaction (unplug or power blink) looks as
   it does to a real controller: `AddressNack` during an address byte,
   `DataNack` during a written byte, and during a read **success with 0xFF**

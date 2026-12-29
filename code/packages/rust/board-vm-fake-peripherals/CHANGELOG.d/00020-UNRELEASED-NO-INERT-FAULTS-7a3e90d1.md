@@ -21,3 +21,6 @@
 - `connect` keeps a pin's existing plan, or returns `PinHasFaults`.
 - `NeverReady` counts only when a status or data read saw a result held back;
   an idle BME280 no longer reads "measuring" under it.
+- A stuck LSM6DSOX holds its old sample in the output registers instead of
+  showing live data.
+- A timed unplug is refused on a part that takes no power cycle (a script).
