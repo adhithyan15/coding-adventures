@@ -231,6 +231,24 @@ describe("the panic net", function()
         }))
     end)
 
+    -- `#` of a sparse table can be any of its borders, 2^40 among them.
+    it("sizes nothing from a sparse table's length", function()
+        local sparse = {}
+        for power = 0, 40 do
+            sparse[1 << power] = "/dev/cu.a"
+        end
+        for _, call in ipairs({
+            function() return native.classify_devices(sparse) end,
+            function() return native.bluetooth_endpoint_candidates(sparse) end,
+            function()
+                return native.bluetooth_endpoint_candidates({ { id = "a", service_uuids = sparse } })
+            end,
+        }) do
+            assert.is_false((pcall(call)))
+        end
+        assert.is_table(native.classify_devices({ "/dev/cu.a" }))
+    end)
+
     it("sees a function made outside the net", function()
         local rogue = read("../src/lib.rs")
             .. '\nunsafe extern "C" fn lua_rogue() {}\nluaL_Reg { func: Some(lua_rogue) }\n'

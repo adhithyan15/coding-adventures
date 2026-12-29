@@ -152,8 +152,10 @@ unsafe fn read_string_table(
     }
     let index = absolute_index(L, index);
     check_plain(L, index, name)?;
+    // A border, not a count: a sparse table's can be 2^40 and more, so nothing
+    // is sized from it. The first hole is refused.
     let len = lua_rawlen(L, index);
-    let mut values = Vec::with_capacity(len as usize);
+    let mut values = Vec::new();
     for i in 1..=len {
         lua_rawgeti(L, index, i);
         let value = get_str(L, -1).ok_or_else(|| Raise(format!("{name}[{i}] must be a string")))?;
@@ -228,7 +230,7 @@ unsafe fn read_u8_array_field(
     check_plain(L, -1, key)?;
 
     let len = lua_rawlen(L, -1);
-    let mut values = Vec::with_capacity(len as usize);
+    let mut values = Vec::new();
     for i in 1..=len {
         lua_rawgeti(L, -1, i);
         let mut isnum = 0;
@@ -254,7 +256,7 @@ unsafe fn read_bluetooth_discovered_devices(
     let table_index = absolute_index(L, index);
     check_plain(L, table_index, "devices")?;
     let len = lua_rawlen(L, table_index);
-    let mut devices = Vec::with_capacity(len as usize);
+    let mut devices = Vec::new();
     for i in 1..=len {
         lua_rawgeti(L, table_index, i);
         if lua_type(L, -1) != LUA_TTABLE {

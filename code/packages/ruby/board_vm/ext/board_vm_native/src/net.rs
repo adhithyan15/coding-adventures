@@ -230,6 +230,7 @@ pub(crate) fn elements(value: VALUE, message: &str) -> Result<Elements, Stop> {
     }
     // SAFETY: an Array; allocating the copy may raise.
     let array = protect(|| unsafe { rb_ary_dup(array) })?;
+    // The copy's own length: nothing is asked of a method that could lie.
     let len = protect(|| ruby_bridge::array_len(array))?;
     Ok(Elements { array, len })
 }

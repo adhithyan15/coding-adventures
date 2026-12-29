@@ -138,6 +138,11 @@ extern "C" {
     pub fn rb_ary_new() -> VALUE;
     pub fn rb_ary_push(ary: VALUE, item: VALUE) -> VALUE;
     pub fn rb_ary_entry(ary: VALUE, offset: c_long) -> VALUE;
+    pub fn rb_ary_subseq(ary: VALUE, start: c_long, len: c_long) -> VALUE;
+    pub fn rb_check_array_type(value: VALUE) -> VALUE;
+    pub fn rb_str_dup(str: VALUE) -> VALUE;
+    pub fn rb_ascii8bit_encoding() -> *const c_void;
+    pub fn rb_enc_associate(obj: VALUE, encoding: *const c_void) -> VALUE;
 
     // -- Symbol interning --------------------------------------------------
     //
@@ -199,9 +204,7 @@ extern "C" {
     pub fn rb_raise(exc_class: VALUE, fmt: *const c_char, ...) -> !;
 
     // -- String length (for str_from_rb) -----------------------------------
-    // Part of the Ruby C-API binding surface; declared for completeness even
-    // though no caller wires it yet.
-    #[allow(dead_code)]
+    /// The length in characters, which calls no method.
     fn rb_str_strlen(str: VALUE) -> c_long;
 
     // -- Runtime literals ---------------------------------------------------
@@ -323,27 +326,30 @@ pub fn bytes_to_rb(bytes: &[u8]) -> VALUE {
 /// Convert a Ruby String VALUE to an owned Rust byte buffer.
 ///
 /// Unlike `str_from_rb`, this preserves embedded NUL bytes and invalid UTF-8.
+///
+/// The length is Ruby's own count, never the answer of a method such as
+/// `bytesize`, which the String's owner can override to name more bytes than
+/// there are. It is read from a private copy (which shares the bytes until
+/// either changes) marked as binary, where characters are bytes.
 pub fn bytes_from_rb(val: VALUE) -> Option<Vec<u8>> {
     unsafe {
         let mut v = val;
-        let ptr = rb_string_value_ptr(&mut v);
-        if ptr.is_null() {
+        // Converts with `to_str`, or raises TypeError.
+        if rb_string_value_ptr(&mut v).is_null() {
             return None;
         }
-
-        let mid = rb_intern(c"bytesize".as_ptr());
-        let len_val = rb_funcallv(v, mid, 0, std::ptr::null());
-        let len = rb_num2long(len_val);
-        if len < 0 {
+        let mut copy = rb_str_dup(v);
+        rb_enc_associate(copy, rb_ascii8bit_encoding());
+        let len = rb_str_strlen(copy);
+        let ptr = rb_string_value_ptr(&mut copy);
+        if ptr.is_null() || len < 0 {
             return None;
         }
-
-        let ptr = rb_string_value_ptr(&mut v);
-        if ptr.is_null() {
-            return None;
-        }
-
-        Some(slice::from_raw_parts(ptr as *const u8, len as usize).to_vec())
+        let bytes = slice::from_raw_parts(ptr as *const u8, len as usize).to_vec();
+        // As C's `RB_GC_GUARD`: the copy stays where the collector looks until
+        // its bytes have been read.
+        std::ptr::read_volatile(&copy);
+        Some(bytes)
     }
 }
 
@@ -361,19 +367,39 @@ pub fn array_push(array: VALUE, item: VALUE) {
     unsafe { rb_ary_push(array, item); }
 }
 
-/// Get the length of a Ruby Array.
+/// Get the length of a Ruby Array; 0 for what is not an Array.
 ///
-/// We cannot use `rb_array_len` (static inline in Ruby 3.x headers, not
-/// exported) or `rb_ary_length` (defined as a static function in array.c,
-/// also not exported in Ruby 3.4). Instead we call the Ruby `length` method
-/// via `rb_funcallv`, which is always exported and works on all Ruby versions.
+/// The length is the Array's own, never the answer of `length`, which an
+/// Array's owner can override to say anything: a negative or huge one used to
+/// panic, hang or exhaust memory.
+///
+/// Ruby's `RARRAY_LEN` is inline in its headers and not exported, and its
+/// layout differs between versions. `rb_ary_subseq(array, start, 0)` is
+/// exported, calls no method, and is nil exactly when `start` is past the end,
+/// so the length is the last `start` that is not, found by bisection.
 pub fn array_len(array: VALUE) -> usize {
+    // SAFETY: the check returns its argument only for an Array, so the calls
+    // below are made on one.
     unsafe {
-        // rb_intern caches the ID after the first call — no performance concern.
-        let mid = rb_intern(c"length".as_ptr());
-        // rb_funcallv with argc=0 and null argv calls array.length with no args.
-        let len_val = rb_funcallv(array, mid, 0, std::ptr::null());
-        rb_num2long(len_val) as usize
+        if rb_check_array_type(array) != array {
+            return 0;
+        }
+        let nil = nil_value();
+        let within = |start: c_long| rb_ary_subseq(array, start, 0) != nil;
+        let (mut low, mut high): (c_long, c_long) = (0, 1);
+        while within(high) && high < c_long::MAX / 2 {
+            low = high;
+            high *= 2;
+        }
+        while high - low > 1 {
+            let middle = low + (high - low) / 2;
+            if within(middle) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        low as usize
     }
 }
 

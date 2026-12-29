@@ -245,20 +245,50 @@ class TestPanicNet < Minitest::Test
   end
 
   # An element's `to_str` is Ruby code: it may empty the Array being read,
-  # and collect. What is still to be converted must survive that.
+  # collect, and fill the freed slots. What is still to be converted must
+  # survive that. A child, since what went wrong here crashed.
   def test_an_array_emptied_while_it_is_read_is_still_read_whole
-    paths = []
-    emptying = Object.new
-    emptying.define_singleton_method(:to_str) do
-      paths.clear
-      GC.start
-      "/dev/cu.usbmodem1111"
-    end
-    paths << emptying << "/dev/cu.usbmodem#{"2" * 100}"
-    found = CodingAdventures::BoardVM::Native.classify_devices(paths).inspect
-    assert_includes found, "/dev/cu.usbmodem1111"
-    assert_includes found, "/dev/cu.usbmodem#{"2" * 100}"
-    assert_empty paths # the control: it really was emptied
+    out, err, status = in_a_child(<<~'RUBY')
+      paths = []
+      emptying = Object.new
+      emptying.define_singleton_method(:to_str) do
+        paths.clear
+        GC.start
+        10_000.times { |i| "junk#{i}" * 8 }
+        GC.start
+        "/dev/cu.usbmodem0"
+      end
+      paths << emptying
+      1.upto(80) { |i| paths << +"/dev/cu.usbmodem#{i}#{"2" * 40}" }
+      found = native.classify_devices(paths).inspect
+      missing = (1..80).reject { |i| found.include?("/dev/cu.usbmodem#{i}#{"2" * 40}") }
+      puts "#{paths.size} #{missing.size}"
+    RUBY
+    assert status.success?, "#{status}: #{err}"
+    assert_equal "0 0\n", out # emptied, and nothing lost
+  end
+
+  # `length` and `bytesize` are methods an Array's or String's owner can
+  # override. Neither is asked: a lie changes nothing.
+  def test_a_lying_length_or_bytesize_is_not_believed
+    out, err, status = in_a_child(<<~'RUBY')
+      plain = ["/dev/cu.usbmodem1"]
+      session = native::Session.new
+      expected = native.classify_devices(plain)
+      written = session.spi_write_module(1, "A".b, 8)
+      [-1, 0, 32, 1 << 42, 1 << 62].each do |lie|
+        paths = plain.dup
+        paths.define_singleton_method(:length) { lie }
+        paths.define_singleton_method(:size) { lie }
+        abort "length #{lie}" unless native.classify_devices(paths) == expected
+        byte = "A".b
+        byte.define_singleton_method(:bytesize) { lie }
+        abort "bytesize #{lie}" unless session.spi_write_module(1, byte, 8) == written
+      end
+      puts "ok"
+    RUBY
+    assert status.success?, "#{status}: #{err}"
+    assert_equal "ok\n", out
   end
 
   # ruby-bridge's C functions are entered by Ruby too. It has one.
