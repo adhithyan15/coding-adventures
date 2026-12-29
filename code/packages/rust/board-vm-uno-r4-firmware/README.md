@@ -345,12 +345,12 @@ cargo run -p board-vm-uno-r4-firmware --bin uno-r4-image-check -- <elf>...
 
 ## The clock probe
 
-`uno-r4-clock-probe` runs no VM and no check. It reads `SCKSCR`, `SCKDIVCR`
-and `OFS1` and repeats them for ever over the board's USB cable (SCI9 through
+`uno-r4-clock-probe` runs no VM and no check. It reads `SCKSCR`, `SCKDIVCR`,
+`OFS1` and `HOCOCR2` and repeats them for ever over the board's USB cable (SCI9 through
 the ESP32-S3 bridge, 115200 8N1) and as blinks of D13:
 
 ```text
-BVMCLK SCKSCR=00 SCKDIVCR=10000100 OFS1=FFFFCFFF
+BVMCLK SCKSCR=00 SCKDIVCR=10000100 OFS1=FFFFCFFF HOCOCR2=20
 ```
 
 Flash it when a board refuses `RUN` with `boot clock: ...` (BVM26 check 11).

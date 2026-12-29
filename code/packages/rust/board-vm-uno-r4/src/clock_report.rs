@@ -6,10 +6,10 @@
 //! As a line, over whichever serial link the image has:
 //!
 //! ```text
-//! BVMCLK SCKSCR=00 SCKDIVCR=10000100 OFS1=FFFFCFFF
+//! BVMCLK SCKSCR=00 SCKDIVCR=10000100 OFS1=FFFFCFFF HOCOCR2=20
 //! ```
 //!
-//! And on the LED, for when no link comes up: the same eighteen hex digits in
+//! And on the LED, for when no link comes up: the same twenty hex digits in
 //! the same order. A digit is that many short flashes, zero is one long one;
 //! a short dark gap separates digits, a long one registers, and the longest
 //! ends the report.
@@ -25,12 +25,13 @@ pub const DIGIT_GAP_MS: u32 = 1_200;
 pub const WORD_GAP_MS: u32 = 2_500;
 pub const END_GAP_MS: u32 = 5_000;
 
-/// The three registers as (name, value, hex digits).
-fn words(registers: ClockRegisters) -> [(&'static str, u32, u32); 3] {
+/// The four registers as (name, value, hex digits).
+fn words(registers: ClockRegisters) -> [(&'static str, u32, u32); 4] {
     [
         ("SCKSCR", u32::from(registers.sckscr), 2),
         ("SCKDIVCR", registers.sckdivcr, 8),
         ("OFS1", registers.ofs1, 8),
+        ("HOCOCR2", u32::from(registers.hococr2), 2),
     ]
 }
 
@@ -90,15 +91,16 @@ mod tests {
         sckscr: 0x01,
         sckdivcr: 0x1000_0107,
         ofs1: 0xFFFF_CFF3,
+        hococr2: 0x28,
     };
 
     #[test]
-    fn the_line_carries_all_three_registers() {
+    fn the_line_carries_all_four_registers() {
         let mut out = [0; REPORT_BYTES];
         let len = report_line(SEEN, &mut out);
         assert_eq!(
             &out[..len],
-            b"BVMCLK SCKSCR=01 SCKDIVCR=10000107 OFS1=FFFFCFF3\r\n"
+            b"BVMCLK SCKSCR=01 SCKDIVCR=10000107 OFS1=FFFFCFF3 HOCOCR2=28\r\n"
         );
         assert!(len <= 64, "one USB packet");
     }
@@ -120,6 +122,6 @@ mod tests {
             (false, FLASH_GAP_MS | END_GAP_MS) => {}
             other => panic!("{other:?}"),
         });
-        assert_eq!(words, ["01", "10000107", "FFFFCFF3"]);
+        assert_eq!(words, ["01", "10000107", "FFFFCFF3", "28"]);
     }
 }

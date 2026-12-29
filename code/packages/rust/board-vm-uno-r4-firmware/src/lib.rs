@@ -2010,6 +2010,22 @@ mod image_source {
         assert!(read > binaries().len(), "the library was not read");
     }
 
+    /// The register read is target-only code, and the decision it feeds is
+    /// tested with fakes, so check that no register is stood in for.
+    #[test]
+    fn the_clock_check_reads_every_register_it_decides_on() {
+        let code = code_of(include_str!("uno_r4_wifi_boot_clock.rs"));
+        for read in [
+            "sckscr: read_volatile(SCKSCR),",
+            "sckdivcr: read_volatile(SCKDIVCR),",
+            "ofs1: read_volatile(OFS1),",
+            "hococr2: read_volatile(HOCOCR2),",
+        ] {
+            assert!(code.contains(read), "{read}");
+        }
+        assert!(code.contains("const HOCOCR2: *const u8 = 0x4001_E000 as *const u8;"));
+    }
+
     /// Every image runs the C++ constructors before it does anything else
     /// (#24278; the serial USB server sets one variable first, #24262).
     #[test]

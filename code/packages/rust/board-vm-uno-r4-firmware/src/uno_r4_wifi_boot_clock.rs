@@ -34,6 +34,8 @@ const AGT0_CMB: *mut u16 = 0x4008_4004 as *mut u16;
 /// 36 us. No clock or counter is assumed, since they are what is in doubt.
 const SOURCE_CYCLE_TURNS: u32 = 4_000;
 
+/// HOCO control register 2: the HOCO frequency in force.
+const HOCOCR2: *const u8 = 0x4001_E000 as *const u8;
 const PRCR: *mut u16 = 0x4001_E3FE as *mut u16;
 const LOCOCR: *mut u8 = 0x4001_E490 as *mut u8;
 /// The key a `PRCR` write needs, and the bit that opens the clock registers.
@@ -48,6 +50,7 @@ pub fn registers() -> ClockRegisters {
             sckscr: read_volatile(SCKSCR),
             sckdivcr: read_volatile(SCKDIVCR),
             ofs1: read_volatile(OFS1),
+            hococr2: read_volatile(HOCOCR2),
         }
     }
 }

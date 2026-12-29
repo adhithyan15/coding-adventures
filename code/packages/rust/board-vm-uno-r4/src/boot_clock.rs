@@ -18,7 +18,14 @@
 //! | `SCKDIVCR.PCKC`    | 0       | the ADC's conversion timing            |
 //! | `SCKDIVCR.PCKD`    | 0       | the PWM timers                         |
 //! | `SCKDIVCR.FCK`     | 1       | the flash interface at half            |
-//! | `OFS1.HOCOFRQ1`    | 4       | HOCO is 48 MHz                         |
+//! | `HOCOCR2.HCFRQ1`   | 4       | HOCO is running at 48 MHz              |
+//! | `OFS1.HOCOFRQ1`    | 4       | and reset asked for 48 MHz             |
+//!
+//! `HOCOCR2` is what sets the HOCO's frequency. Reset loads it from `OFS1`,
+//! and software can change it while HOCO is stopped (RA4M1 hardware manual,
+//! R01UH0887EJ0110 Rev.1.10, §8.2.10 p.142), so `OFS1` alone says only what
+//! it was. `OFS1` is kept as a cross-check: if the two disagree, the reason
+//! names both.
 //!
 //! These are what the Arduino core's `bsp_clock_cfg.h` configures. The
 //! images do not run its clock setup, so they rely on the bootloader having
@@ -50,8 +57,9 @@
 //!
 //! [`MIN_HZ`] and [`MAX_HZ`] are those two ends widened by
 //! [`MARGIN_PERMILLE`], 4%: 39.3 to 59.9 MHz. It catches a wrong source or
-//! divider (8, 16, 24 or 32 MHz). It cannot separate 48 from 64 MHz, which
-//! differ only in the frequency selection that question 1 reads exactly.
+//! divider (8, 16, 24 or 32 MHz). **It cannot separate 48 from 64 MHz**: with
+//! LOCO at the top of its range (37.6832 kHz) a 64 MHz CPU reads 55.7 MHz,
+//! inside the bounds. Only question 1's read of `HOCOCR2` refuses that.
 //! Neither question says how accurate HOCO is to better than LOCO; that is
 //! measured against a host by BVM26's hardware check.
 //!
@@ -118,6 +126,7 @@ pub struct ClockRegisters {
     pub sckscr: u8,
     pub sckdivcr: u32,
     pub ofs1: u32,
+    pub hococr2: u8,
 }
 
 impl ClockRegisters {
@@ -126,6 +135,7 @@ impl ClockRegisters {
         sckscr: 0,
         sckdivcr: (1 << 28) | (1 << 8),
         ofs1: 4 << 12,
+        hococr2: 4 << 3,
     };
 }
 
@@ -154,12 +164,18 @@ pub enum ClockField {
     Pckc,
     Pckd,
     Fck,
+    /// The HOCO frequency in force, in `HOCOCR2`.
     HocoFrequency,
+    /// The HOCO frequency reset loads, in `OFS1`.
+    HocoResetFrequency,
 }
 
 /// The eight messages a field can give, one for each value three bits hold.
 /// Built at compile time: the board has nothing to format with, and the host
 /// is told both what was read and what was expected.
+///
+/// The two HOCO frequency fields can also disagree; [`hoco_pairs`] holds the
+/// message for each pair of values.
 macro_rules! reasons {
     ($field:literal, $expected:literal) => {
         reasons!(@ $field, $expected, "0" "1" "2" "3" "4" "5" "6" "7")
@@ -169,8 +185,40 @@ macro_rules! reasons {
     };
 }
 
+/// `[hococr2][ofs1]`: a message naming both HOCO frequency fields. When
+/// `HOCOCR2` is wrong it is named first; when it is right, `OFS1` is.
+macro_rules! hoco_pairs {
+    () => {
+        hoco_pairs!(@rows "0" "1" "2" "3" "5" "6" "7")
+    };
+    (@rows $($h:literal)*) => {
+        [
+            hoco_pairs!(@wrong "0"), hoco_pairs!(@wrong "1"),
+            hoco_pairs!(@wrong "2"), hoco_pairs!(@wrong "3"),
+            hoco_pairs!(@right "0" "1" "2" "3" "4" "5" "6" "7"),
+            hoco_pairs!(@wrong "5"), hoco_pairs!(@wrong "6"),
+            hoco_pairs!(@wrong "7"),
+        ]
+    };
+    (@wrong $h:literal) => {
+        hoco_pairs!(@row $h, "0" "1" "2" "3" "4" "5" "6" "7")
+    };
+    (@row $h:literal, $($o:literal)*) => {
+        [$(concat!(
+            "boot clock: HOCOCR2.HCFRQ1 is ", $h, ", expected 4 (OFS1.HOCOFRQ1 is ", $o, ")"
+        )),*]
+    };
+    (@right $($o:literal)*) => {
+        [$(concat!(
+            "boot clock: OFS1.HOCOFRQ1 is ", $o, ", expected 4 (HOCOCR2.HCFRQ1 is 4)"
+        )),*]
+    };
+}
+
+const HOCO_PAIRS: [[&str; 8]; 8] = hoco_pairs!();
+
 impl ClockField {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Source,
         Self::Ick,
         Self::Pcka,
@@ -179,6 +227,7 @@ impl ClockField {
         Self::Pckd,
         Self::Fck,
         Self::HocoFrequency,
+        Self::HocoResetFrequency,
     ];
 
     /// The field's three bits as read.
@@ -191,7 +240,8 @@ impl ClockField {
             Self::Pckc => registers.sckdivcr >> 4,
             Self::Pckd => registers.sckdivcr,
             Self::Fck => registers.sckdivcr >> 28,
-            Self::HocoFrequency => registers.ofs1 >> 12,
+            Self::HocoFrequency => (registers.hococr2 >> 3) as u32,
+            Self::HocoResetFrequency => registers.ofs1 >> 12,
         };
         (value & 0b111) as u8
     }
@@ -209,7 +259,8 @@ impl ClockField {
             Self::Pckc => reasons!("SCKDIVCR.PCKC", "0"),
             Self::Pckd => reasons!("SCKDIVCR.PCKD", "0"),
             Self::Fck => reasons!("SCKDIVCR.FCK", "1"),
-            Self::HocoFrequency => reasons!("OFS1.HOCOFRQ1", "4"),
+            Self::HocoFrequency => reasons!("HOCOCR2.HCFRQ1", "4"),
+            Self::HocoResetFrequency => reasons!("OFS1.HOCOFRQ1", "4"),
         };
         table[(read & 0b111) as usize]
     }
@@ -222,6 +273,12 @@ pub enum BootClockFault {
     Selection {
         field: ClockField,
         read: u8,
+    },
+    /// `HOCOCR2` and `OFS1` give different HOCO frequencies, so at least one
+    /// is not 48 MHz.
+    HocoDisagreement {
+        hococr2: u8,
+        ofs1: u8,
     },
     /// The reference timer did not tick, so nothing was measured.
     ReferenceStopped,
@@ -237,6 +294,9 @@ impl BootClockFault {
     pub const fn reason(self) -> &'static str {
         match self {
             Self::Selection { field, read } => field.reason(read),
+            Self::HocoDisagreement { hococr2, ofs1 } => {
+                HOCO_PAIRS[(hococr2 & 0b111) as usize][(ofs1 & 0b111) as usize]
+            }
             Self::ReferenceStopped => "boot clock: reference oscillator is stopped",
             Self::CounterStopped => "boot clock: cycle counter is stopped",
             Self::Frequency { .. } => "boot clock: CPU frequency is out of tolerance",
@@ -249,6 +309,15 @@ pub fn check_registers(registers: ClockRegisters) -> Result<(), BootClockFault> 
     for field in ClockField::ALL {
         let read = field.read(registers);
         if read != field.expected() {
+            let hococr2 = ClockField::HocoFrequency.read(registers);
+            let ofs1 = ClockField::HocoResetFrequency.read(registers);
+            let about_hoco = matches!(
+                field,
+                ClockField::HocoFrequency | ClockField::HocoResetFrequency
+            );
+            if about_hoco && hococr2 != ofs1 {
+                return Err(BootClockFault::HocoDisagreement { hococr2, ofs1 });
+            }
             return Err(BootClockFault::Selection { field, read });
         }
     }
@@ -565,14 +634,14 @@ mod tests {
                 ClockField::Pckc => divider(4),
                 ClockField::Pckd => divider(0),
                 ClockField::Fck => divider(28),
-                ClockField::HocoFrequency => ClockRegisters {
-                    ofs1: set(good.ofs1, 12),
-                    ..good
-                },
+                ClockField::HocoFrequency | ClockField::HocoResetFrequency => {
+                    unreachable!("tested as a pair")
+                }
             }
         };
         let mut messages = std::collections::BTreeSet::new();
-        for field in ClockField::ALL {
+        let selection = &ClockField::ALL[..7];
+        for &field in selection {
             for read in (0..8).filter(|&read| read != field.expected()) {
                 let mut probe = fake(48_000_000, 32_768);
                 probe.registers = with(field, read);
@@ -581,7 +650,7 @@ mod tests {
                 assert_eq!(probe.elapsed, 0, "nothing measured for {fault:?}");
                 assert_eq!((probe.started_at, probe.timer_at), (None, None));
                 let reason = fault.reason();
-                assert!(reason.starts_with("boot clock: S") || reason.contains("OFS1"));
+                assert!(reason.starts_with("boot clock: S"), "{reason}");
                 let ends = std::format!(" is {read}, expected {}", field.expected());
                 assert!(reason.ends_with(&ends), "{reason}");
                 assert!(messages.insert(reason), "{reason}");
@@ -592,7 +661,68 @@ mod tests {
             sckscr: 0xF8,
             sckdivcr: good.sckdivcr | 0x000F_0000,
             ofs1: good.ofs1 | 0xFFFF_8FFF,
+            hococr2: good.hococr2 | 0xC7,
         };
         assert_eq!(check_registers(noisy), Ok(()));
+    }
+
+    fn hoco(hococr2: u8, ofs1: u8) -> ClockRegisters {
+        ClockRegisters {
+            hococr2: hococr2 << 3,
+            ofs1: u32::from(ofs1) << 12,
+            ..ClockRegisters::EXPECTED
+        }
+    }
+
+    /// All 64 pairs of HOCO frequency values: only 48 MHz in both passes, and
+    /// a disagreement names both.
+    #[test]
+    fn each_wrong_hoco_frequency_is_refused_naming_what_was_read() {
+        let mut messages = std::collections::BTreeSet::new();
+        for hococr2 in 0..8 {
+            for ofs1 in 0..8 {
+                let mut probe = fake(48_000_000, 32_768);
+                probe.registers = hoco(hococr2, ofs1);
+                if (hococr2, ofs1) == (4, 4) {
+                    assert!(check(&mut probe).is_ok());
+                    continue;
+                }
+                let fault = check(&mut probe).expect_err("refused");
+                assert_eq!(probe.elapsed, 0, "nothing measured for {fault:?}");
+                let reason = fault.reason();
+                let in_force = std::format!("HOCOCR2.HCFRQ1 is {hococr2}");
+                let reset = std::format!("OFS1.HOCOFRQ1 is {ofs1}");
+                if hococr2 == ofs1 {
+                    let field = ClockField::HocoFrequency;
+                    assert_eq!(fault, BootClockFault::Selection { field, read: ofs1 });
+                    assert_eq!(reason, std::format!("boot clock: {in_force}, expected 4"));
+                } else {
+                    assert_eq!(fault, BootClockFault::HocoDisagreement { hococr2, ofs1 });
+                    assert!(reason.contains(&in_force), "{reason}");
+                    assert!(reason.contains(&reset), "{reason}");
+                    assert!(reason.contains(", expected 4"), "{reason}");
+                }
+                assert!(messages.insert(reason), "{reason}");
+            }
+        }
+        assert_eq!(messages.len(), 63);
+    }
+
+    /// The case only the `HOCOCR2` read catches: reset asked for 48 MHz,
+    /// software then set 64, and a fast LOCO makes it measure in range.
+    #[test]
+    fn a_64_mhz_hoco_passes_the_measurement_and_not_the_register_read() {
+        let mut probe = fake(64_000_000, 37_683);
+        let measured = check(&mut probe).expect("the measurement cannot tell");
+        assert!((55_600_000..55_800_000).contains(&measured), "{measured}");
+        let mut probe = fake(64_000_000, 37_683);
+        probe.registers = hoco(5, 4);
+        assert_eq!(
+            check(&mut probe),
+            Err(BootClockFault::HocoDisagreement {
+                hococr2: 5,
+                ofs1: 4
+            })
+        );
     }
 }
