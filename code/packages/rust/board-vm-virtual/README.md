@@ -34,6 +34,25 @@ assert!(outcome.events.is_empty());
 sources, set fault plans, and look at what a pin is doing.
 `board.restart()` is the reset button.
 
+## Scenarios
+
+A board can be described as text: what is wired to it and what goes wrong.
+The crate reads no file; pass the string.
+
+```rust
+use board_vm_virtual::{Options, SharedClock, VirtualBoard};
+
+let text = "board uno-r4-wifi
+i2c 0 0x76 bme280 seed=7 temperature_centi_c=2900..3100
+adc A0 ramp 0..65535 step=256
+fault i2c 0 0x76 nack register=0xF7 at=5";
+let board = VirtualBoard::from_scenario(text, SharedClock::default(), Options::default()).unwrap();
+```
+
+The statements, keys and fault kinds are tabled at the top of
+`src/scenario.rs`. Anything else is refused with its line number, and the
+text is bounded (16 KiB, 256 lines, 512 bytes a line).
+
 ## It is no kinder than a board
 
 | Behaviour | Where it comes from |

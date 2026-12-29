@@ -1541,6 +1541,20 @@ board esp32          # unqualified: not evidence about a board
 gpio 4 button press_at_ms=100,900 bounce_us=500
 ```
 
+**As built (F2b).** `VirtualBoard::from_scenario` parses one statement a line
+(`#` comments); the crate's `src/scenario.rs` tables every statement, key and
+fault kind, and that table is the vocabulary.
+
+- `board` comes first and once. An `i2c` part is declared before its faults;
+  a pin may have faults without being wired.
+- A physical value `a..b` is **uniform seeded noise within the range**, not a
+  ramp: the line names no duration.
+- A `script` part takes register reset values only; the expected-transaction
+  script borrows its data and has no scenario form.
+- Times are milliseconds from when the scenario is loaded, at most one day.
+- Bounds: 16 KiB, 256 lines, 512 bytes a line, 16 presses a button, 8 faults
+  a part or pin. A fault the part or pin cannot act out is refused.
+
 ### Faults from both sides
 
 | From above (user code) | Expected |

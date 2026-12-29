@@ -40,6 +40,8 @@
 //!
 //! ## Using it
 //!
+//! [`VirtualBoard::from_scenario`] wires one from text.
+//!
 //! ```
 //! use board_vm_virtual::{Profile, SharedClock, VirtualBoard};
 //!
