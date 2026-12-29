@@ -39,9 +39,10 @@
 //!
 //! ## Tolerance
 //!
-//! LOCO is the coarse one: about +-15% against HOCO's +-2% (both **from
-//! memory, to check against the RA4M1 manual**). A good board can therefore
-//! read
+//! LOCO is the coarse one: within +-15% (27.8528 to 37.6832 kHz) against
+//! HOCO's +-2% or better (RA4M1 hardware manual, R01UH0887EJ0110 Rev.1.10,
+//! Table 48.22 pp.1340-1341; user trimming, `LOCOUTCR` and `HOCOUTCR`, is
+//! assumed untouched). A good board can therefore read
 //!
 //! ```text
 //!   48 MHz * 0.98 / 1.15 = 40.9 MHz   to   48 MHz * 1.02 / 0.85 = 57.6 MHz
@@ -69,13 +70,11 @@ pub const WINDOW_TICKS: u16 = 328;
 /// is 30 us; a poll is at least a cycle, so this is over 2 ms at 48 MHz.
 pub const POLL_LIMIT: u32 = 100_000;
 /// The wait after starting LOCO: 1 ms at 48 MHz. Its stabilisation time is
-/// about 100 us at most (**from memory, to check against the RA4M1 manual**),
-/// so this is ten times that.
+/// 100 us at most (Table 48.22 p.1340), so this is ten times that.
 pub const STABILISE_CYCLES: u32 = 48_000;
 /// What the CPU should run at.
 pub const NOMINAL_HZ: u32 = 48_000_000;
-/// The oscillators' accuracies, in thousandths (**from memory, to check
-/// against the RA4M1 manual**).
+/// The oscillators' accuracies, in thousandths (Table 48.22 pp.1340-1341).
 pub const HOCO_TOLERANCE_PERMILLE: u32 = 20;
 pub const LOCO_TOLERANCE_PERMILLE: u32 = 150;
 /// Room beyond the worst a good board can read.

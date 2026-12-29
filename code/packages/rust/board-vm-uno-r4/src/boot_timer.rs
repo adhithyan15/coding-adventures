@@ -2,42 +2,67 @@
 //!
 //! [`crate::boot_clock`] needs a timer counting LOCO for 10 ms. This takes
 //! AGT0 for that and hands it back, over an injected register file, so the
-//! order of the writes is tested on the host.
+//! order of the accesses is tested on the host.
+//!
+//! Citations are to the RA4M1 hardware manual, R01UH0887EJ0110 Rev.1.10
+//! (section, then page).
+//!
+//! ## The rules
+//!
+//! | rule | where |
+//! |---|---|
+//! | Mode registers change only with `TSTART` = 0 and `TCSTF` = 0 | §23.4.3 p.537, §23.2.9 p.522 |
+//! | `TCK` changes only with `CKS` = 000b, then wait a count-source cycle | §23.2.6 note 3 p.520 |
+//! | After a mode change the four flags are undefined: write 0 before starting | §23.4.3 p.537 |
+//! | After `TSTART` changes, touch nothing but `TCSTF` until it follows (3 cycles) | §23.4.1 p.536 |
+//! | After a forced stop, wait a count-source cycle before further access | §23.4.6 p.537 |
+//! | In low-power mode (`LPM` = 1) the counter, compare and control registers are off limits | §23.2.6 p.520 |
+//! | With a LOCO count source, `MSTPD3` is 1 except while accessing AGT0; counting goes on | §23.4.10 p.538, §10.2.5 note 2 p.178 |
+//! | Some resets leave AGT registers as they were: write all that are relied on | §23.4.8 p.538 |
+//!
+//! ## The sequence
 //!
 //! ```text
-//!   take                               give_back
-//!   ----                               ---------
-//!   open the module clock              force stop, wait TCSTF = 0
-//!   running? force stop, wait          MR2 = 0, MR1, MR2 as found
-//!   save MR1, MR2 (and the counter     counter as found, if it was stopped
-//!     only if it was stopped)          module stop bit as found
-//!   MR2 = 0, then MR1 = LOCO
-//!   counter = 0xFFFF, TSTART
-//!   wait TCSTF = 1
+//!   take                               read_counter     give_back
+//!   ----                               ------------     ---------
+//!   MSTPD3 = 0                         MSTPD3 = 0       MSTPD3 = 0
+//!   leave low-power mode, if in it     TCSTF = 1?       stop, wait TCSTF = 0
+//!   stop, wait TCSTF = 0               read             CKS = 000, wait, MR1
+//!   save what will be written          MSTPD3 = 1       the other registers
+//!   CKS = 000, wait, TCK = LOCO, wait                   MR2 as found
+//!   no pins, no compare, counter FFFF                   MSTPD3 as found
+//!   flags = 0, TSTART, wait TCSTF = 1
+//!   MSTPD3 = 1
 //! ```
 //!
 //! **A timer found running is left stopped.** Its period is in the reload
-//! register, which cannot be read, and the forced stop (`TSTOP`) sets the
-//! counter to 0xFFFF; restarting it would run it with a guessed period. The
-//! forced stop also clears its underflow and compare flags. A timer found
-//! stopped gets its mode and counter back, and the counter value becomes its
-//! reload value, for the same reason. Nothing in these images uses AGT0.
+//! register, which cannot be read (§23.2.1 p.516: reads give the counter),
+//! and writing the counter while stopped writes the reload register too
+//! (§23.3.1 p.523). Restarting it would run it with a guessed period. A timer
+//! found stopped also gets its counter value back, which becomes its reload
+//! value. Either way the status flags are left **undefined** by the mode
+//! changes: whoever starts AGT0 next must write 0 to them first (§23.4.3
+//! p.537). Nothing in these images uses AGT0, and no AGT0 interrupt is
+//! enabled.
 //!
-//! The order rules (mode registers only while stopped, `MR2` cleared before
-//! `MR1`, `TCSTF` waited for before the counter is read) are **from memory, to
-//! check against the RA4M1 manual**.
+//! The stop is the ordinary one (`TSTART` = 0), which keeps the counter. The
+//! forced stop (`TSTOP`, which sets the counter to 0xFFFF, §23.2.1 p.516,
+//! and clears `TSTART` and `TCSTF` but no status flag, §23.2.4 pp.517-518) is used only when the status does not
+//! follow, as with a count source that is not running.
 
 use crate::boot_clock::POLL_LIMIT;
 
 pub const AGTCR_TSTART: u8 = 1 << 0;
 pub const AGTCR_TCSTF: u8 = 1 << 1;
 pub const AGTCR_TSTOP: u8 = 1 << 2;
-/// `AGTMR1`: timer mode, count source LOCO.
+/// `AGTMR1`: timer mode, count source AGTLCLK, which is LOCO.
 pub const AGTMR1_TIMER_LOCO: u8 = 0b100 << 4;
+/// `AGTMR2`: low-power mode. `CKS` is bits 2 to 0.
+pub const AGTMR2_LPM: u8 = 1 << 7;
 /// AGT0's module stop bit in `MSTPCRD`.
 pub const MSTPD_AGT0: u32 = 1 << 3;
 
-/// AGT0 and its module stop register.
+/// AGT0, its module stop register, and a way to wait.
 pub trait AgtRegisters {
     fn module_stop(&mut self) -> u32;
     fn set_module_stop(&mut self, value: u32);
@@ -47,8 +72,21 @@ pub trait AgtRegisters {
     fn set_mode1(&mut self, value: u8);
     fn mode2(&mut self) -> u8;
     fn set_mode2(&mut self, value: u8);
+    fn io_control(&mut self) -> u8;
+    fn set_io_control(&mut self, value: u8);
+    fn event_select(&mut self) -> u8;
+    fn set_event_select(&mut self, value: u8);
+    fn compare_select(&mut self) -> u8;
+    fn set_compare_select(&mut self, value: u8);
+    fn compare_a(&mut self) -> u16;
+    fn set_compare_a(&mut self, value: u16);
+    fn compare_b(&mut self) -> u16;
+    fn set_compare_b(&mut self, value: u16);
     fn counter(&mut self) -> u16;
     fn set_counter(&mut self, value: u16);
+    /// Wait at least one cycle of the count source: 36 us for the slowest
+    /// LOCO (27.85 kHz, Table 48.22 p.1340).
+    fn wait_source_cycle(&mut self);
 }
 
 /// AGT0 as it was found.
@@ -57,199 +95,143 @@ pub struct Taken {
     module_stop: u32,
     mode1: u8,
     mode2: u8,
+    io_control: u8,
+    event_select: u8,
+    compare_select: u8,
+    compare_a: u16,
+    compare_b: u16,
     /// `None` if it was running: then the counter is not given back.
     counter: Option<u16>,
 }
 
-/// Poll until `TCSTF` reads as `counting`. Bounded: with the count source
-/// stopped it never changes, which the measurement then reports.
-fn wait_for_status(agt: &mut impl AgtRegisters, counting: bool) {
-    for _ in 0..POLL_LIMIT {
-        if (agt.control() & AGTCR_TCSTF != 0) == counting {
-            return;
-        }
-    }
+/// Make AGT0's registers accessible.
+fn open(agt: &mut impl AgtRegisters) {
+    let value = agt.module_stop();
+    agt.set_module_stop(value & !MSTPD_AGT0);
+}
+
+/// Stop AGT0's module clock again. A LOCO count carries on.
+fn close(agt: &mut impl AgtRegisters) {
+    let value = agt.module_stop();
+    agt.set_module_stop(value | MSTPD_AGT0);
+}
+
+/// Poll, reading only the control register, until `TCSTF` agrees with
+/// `counting`. Bounded: with the count source stopped it never changes.
+fn status_reaches(agt: &mut impl AgtRegisters, counting: bool) -> bool {
+    (0..POLL_LIMIT).any(|_| (agt.control() & AGTCR_TCSTF != 0) == counting)
 }
 
 fn force_stop(agt: &mut impl AgtRegisters) {
     agt.set_control(AGTCR_TSTOP);
-    wait_for_status(agt, false);
+    agt.wait_source_cycle();
+}
+
+/// Leave AGT0 with `TSTART` = 0 and `TCSTF` = 0.
+fn stop(agt: &mut impl AgtRegisters) {
+    // A start or stop may be on its way: let it arrive before writing.
+    let started = agt.control() & AGTCR_TSTART != 0;
+    if !status_reaches(agt, started) {
+        force_stop(agt);
+    } else if started {
+        agt.set_control(0);
+        if !status_reaches(agt, false) {
+            force_stop(agt);
+        }
+    }
+}
+
+/// Write the two mode registers in the order the count source needs: the
+/// divider to 000b, a wait, then `TCK`, then another wait.
+fn set_source(agt: &mut impl AgtRegisters, mode1: u8) {
+    agt.set_mode2(0);
+    agt.wait_source_cycle();
+    agt.set_mode1(mode1);
+    agt.wait_source_cycle();
 }
 
 /// Start AGT0 counting LOCO down from 0xFFFF.
 pub fn take(agt: &mut impl AgtRegisters) -> Taken {
     let module_stop = agt.module_stop();
-    agt.set_module_stop(module_stop & !MSTPD_AGT0);
-    let running = agt.control() & (AGTCR_TSTART | AGTCR_TCSTF) != 0;
-    if running {
-        force_stop(agt);
+    open(agt);
+
+    // Low-power mode hides the control register, so it has to be found, in
+    // `AGTMR2`, and left before anything can be known about the count. That
+    // one read and write cannot wait for the status. Only that bit is
+    // changed, and the manual asks for two count-source cycles afterwards.
+    let mode2 = agt.mode2();
+    if mode2 & AGTMR2_LPM != 0 {
+        agt.set_mode2(mode2 & !AGTMR2_LPM);
+        agt.wait_source_cycle();
+        agt.wait_source_cycle();
     }
+
+    let running = agt.control() & (AGTCR_TSTART | AGTCR_TCSTF) != 0;
+    stop(agt);
+    let counter = (!running).then(|| {
+        // The first read after leaving low-power mode is not valid.
+        if mode2 & AGTMR2_LPM != 0 {
+            let _ = agt.counter();
+        }
+        agt.counter()
+    });
     let taken = Taken {
         module_stop,
         mode1: agt.mode1(),
-        mode2: agt.mode2(),
-        counter: if running { None } else { Some(agt.counter()) },
+        mode2,
+        io_control: agt.io_control(),
+        event_select: agt.event_select(),
+        compare_select: agt.compare_select(),
+        compare_a: agt.compare_a(),
+        compare_b: agt.compare_b(),
+        counter,
     };
-    agt.set_mode2(0);
-    agt.set_mode1(AGTMR1_TIMER_LOCO);
+
+    set_source(agt, AGTMR1_TIMER_LOCO);
+    agt.set_io_control(0);
+    agt.set_event_select(0);
+    agt.set_compare_select(0);
+    agt.set_compare_a(0xFFFF);
+    agt.set_compare_b(0xFFFF);
     agt.set_counter(0xFFFF);
+    agt.set_control(0);
     agt.set_control(AGTCR_TSTART);
-    wait_for_status(agt, true);
+    // If it never counts, `read_counter` sees that and says so.
+    status_reaches(agt, true);
+    close(agt);
     taken
+}
+
+/// The counter of a taken AGT0; 0xFFFF, as at the start, if it is not
+/// counting.
+pub fn read_counter(agt: &mut impl AgtRegisters) -> u16 {
+    open(agt);
+    let value = if agt.control() & AGTCR_TCSTF != 0 {
+        agt.counter()
+    } else {
+        0xFFFF
+    };
+    close(agt);
+    value
 }
 
 /// Stop AGT0 and put back what can be: never running again.
 pub fn give_back(agt: &mut impl AgtRegisters, taken: Taken) {
-    force_stop(agt);
-    agt.set_mode2(0);
-    agt.set_mode1(taken.mode1);
-    agt.set_mode2(taken.mode2);
+    open(agt);
+    stop(agt);
+    set_source(agt, taken.mode1);
+    agt.set_io_control(taken.io_control);
+    agt.set_event_select(taken.event_select);
+    agt.set_compare_select(taken.compare_select);
+    agt.set_compare_a(taken.compare_a);
+    agt.set_compare_b(taken.compare_b);
     if let Some(counter) = taken.counter {
         agt.set_counter(counter);
     }
+    // Last: it may put low-power mode back.
+    agt.set_mode2(taken.mode2);
     agt.set_module_stop(taken.module_stop);
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Status reads before `TCSTF` follows `TSTART`.
-    const LAG: u32 = 3;
-
-    /// An AGT that panics on the accesses the hardware would mishandle.
-    struct Fake {
-        module_stop: u32,
-        started: bool,
-        counting: bool,
-        lag: u32,
-        source_runs: bool,
-        mode1: u8,
-        mode2: u8,
-        counter: u16,
-        flags: u8,
-    }
-
-    fn idle() -> Fake {
-        Fake {
-            module_stop: MSTPD_AGT0 | 1,
-            started: false,
-            counting: false,
-            lag: 0,
-            source_runs: true,
-            mode1: 0x41,
-            mode2: 0x02,
-            counter: 1234,
-            flags: 0,
-        }
-    }
-
-    impl Fake {
-        fn open(&self) {
-            assert_eq!(self.module_stop & MSTPD_AGT0, 0, "module is stopped");
-        }
-        fn stopped(&self) {
-            self.open();
-            assert!(!self.started && !self.counting, "mode write while counting");
-        }
-    }
-
-    impl AgtRegisters for Fake {
-        fn module_stop(&mut self) -> u32 {
-            self.module_stop
-        }
-        fn set_module_stop(&mut self, value: u32) {
-            self.module_stop = value;
-        }
-        fn control(&mut self) -> u8 {
-            self.open();
-            if self.counting != self.started && (self.source_runs || !self.started) {
-                if self.lag == 0 {
-                    self.counting = self.started;
-                } else {
-                    self.lag -= 1;
-                }
-            }
-            u8::from(self.started) | (u8::from(self.counting) << 1) | self.flags
-        }
-        fn set_control(&mut self, value: u8) {
-            self.open();
-            self.started = value & AGTCR_TSTART != 0;
-            self.lag = LAG;
-            if value & AGTCR_TSTOP != 0 {
-                (self.started, self.counter, self.flags) = (false, 0xFFFF, 0);
-            }
-        }
-        fn mode1(&mut self) -> u8 {
-            self.open();
-            self.mode1
-        }
-        fn set_mode1(&mut self, value: u8) {
-            self.stopped();
-            assert_eq!(self.mode2, 0, "MR1 written before MR2 was cleared");
-            self.mode1 = value;
-        }
-        fn mode2(&mut self) -> u8 {
-            self.open();
-            self.mode2
-        }
-        fn set_mode2(&mut self, value: u8) {
-            self.stopped();
-            self.mode2 = value;
-        }
-        fn counter(&mut self) -> u16 {
-            self.open();
-            self.counter
-        }
-        fn set_counter(&mut self, value: u16) {
-            self.open();
-            self.counter = value;
-        }
-    }
-
-    #[test]
-    fn a_stopped_timer_is_borrowed_and_given_back() {
-        let mut agt = idle();
-        let taken = take(&mut agt);
-        assert!(agt.counting, "counting before the first read");
-        assert_eq!(
-            (agt.mode1, agt.mode2, agt.counter),
-            (AGTMR1_TIMER_LOCO, 0, 0xFFFF)
-        );
-        give_back(&mut agt, taken);
-        assert!(!agt.started && !agt.counting);
-        assert_eq!((agt.mode1, agt.mode2, agt.counter), (0x41, 0x02, 1234));
-        assert_eq!(agt.module_stop, MSTPD_AGT0 | 1);
-    }
-
-    #[test]
-    fn a_running_timer_is_left_stopped_and_its_counter_not_guessed() {
-        let mut agt = Fake {
-            module_stop: 1,
-            started: true,
-            counting: true,
-            flags: 0xE0,
-            ..idle()
-        };
-        let taken = take(&mut agt);
-        give_back(&mut agt, taken);
-        assert!(!agt.started && !agt.counting);
-        assert_eq!((agt.mode1, agt.mode2), (0x41, 0x02));
-        // What the forced stop left, not the 1234 it was counting at.
-        assert_eq!((agt.counter, agt.flags), (0xFFFF, 0));
-        assert_eq!(agt.module_stop, 1);
-    }
-
-    #[test]
-    fn with_the_count_source_stopped_the_waits_still_end() {
-        let mut agt = Fake {
-            source_runs: false,
-            ..idle()
-        };
-        let taken = take(&mut agt);
-        assert!(!agt.counting);
-        give_back(&mut agt, taken);
-        assert!(!agt.started);
-        assert_eq!(agt.counter, 1234);
-    }
-}
+mod tests;

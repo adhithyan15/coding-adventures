@@ -2,10 +2,9 @@
 //! [`board_vm_uno_r4::boot_timer`], which borrows the timer; both are tested
 //! on the host (#24266). The clock selection is only read. The reference is
 //! AGT0 counting LOCO: LOCO is started if the bootloader left it stopped, and
-//! stays running. AGT0 is stopped afterwards with its mode registers and
-//! module stop bit as found. **It is never restarted**: a timer the
-//! bootloader left running stays stopped, its underflow and compare flags
-//! cleared, because its period cannot be read back.
+//! stays running. `boot_timer` cites the manual for how AGT0 is driven, and
+//! says what is given back: **AGT0 is never restarted**, so a timer the
+//! bootloader left running stays stopped.
 
 use core::ptr::{read_volatile, write_volatile};
 
@@ -25,6 +24,15 @@ const AGT0_COUNTER: *mut u16 = 0x4008_4000 as *mut u16;
 const AGT0_CR: *mut u8 = 0x4008_4008 as *mut u8;
 const AGT0_MR1: *mut u8 = 0x4008_4009 as *mut u8;
 const AGT0_MR2: *mut u8 = 0x4008_400A as *mut u8;
+const AGT0_IOC: *mut u8 = 0x4008_400C as *mut u8;
+const AGT0_ISR: *mut u8 = 0x4008_400D as *mut u8;
+const AGT0_CMSR: *mut u8 = 0x4008_400E as *mut u8;
+const AGT0_CMA: *mut u16 = 0x4008_4002 as *mut u16;
+const AGT0_CMB: *mut u16 = 0x4008_4004 as *mut u16;
+/// Loop turns that outlast a count-source cycle: each takes at least one CPU
+/// cycle, so 4000 is over 60 us even at 64 MHz, and LOCO's longest cycle is
+/// 36 us. No clock or counter is assumed, since they are what is in doubt.
+const SOURCE_CYCLE_TURNS: u32 = 4_000;
 
 const PRCR: *mut u16 = 0x4001_E3FE as *mut u16;
 const LOCOCR: *mut u8 = 0x4001_E490 as *mut u8;
@@ -71,11 +79,47 @@ impl AgtRegisters for Agt0 {
     fn set_mode2(&mut self, value: u8) {
         unsafe { write_volatile(AGT0_MR2, value) }
     }
+    fn io_control(&mut self) -> u8 {
+        unsafe { read_volatile(AGT0_IOC) }
+    }
+    fn set_io_control(&mut self, value: u8) {
+        unsafe { write_volatile(AGT0_IOC, value) }
+    }
+    fn event_select(&mut self) -> u8 {
+        unsafe { read_volatile(AGT0_ISR) }
+    }
+    fn set_event_select(&mut self, value: u8) {
+        unsafe { write_volatile(AGT0_ISR, value) }
+    }
+    fn compare_select(&mut self) -> u8 {
+        unsafe { read_volatile(AGT0_CMSR) }
+    }
+    fn set_compare_select(&mut self, value: u8) {
+        unsafe { write_volatile(AGT0_CMSR, value) }
+    }
+    fn compare_a(&mut self) -> u16 {
+        unsafe { read_volatile(AGT0_CMA) }
+    }
+    fn set_compare_a(&mut self, value: u16) {
+        unsafe { write_volatile(AGT0_CMA, value) }
+    }
+    fn compare_b(&mut self) -> u16 {
+        unsafe { read_volatile(AGT0_CMB) }
+    }
+    fn set_compare_b(&mut self, value: u16) {
+        unsafe { write_volatile(AGT0_CMB, value) }
+    }
     fn counter(&mut self) -> u16 {
         unsafe { read_volatile(AGT0_COUNTER) }
     }
     fn set_counter(&mut self, value: u16) {
         unsafe { write_volatile(AGT0_COUNTER, value) }
+    }
+    fn wait_source_cycle(&mut self) {
+        for _ in 0..SOURCE_CYCLE_TURNS {
+            // SAFETY: does nothing.
+            unsafe { core::arch::asm!("nop") };
+        }
     }
 }
 
@@ -115,7 +159,7 @@ impl BootClockProbe for Registers {
 
     /// AGT counts down from 0xFFFF; turn that into ticks counted.
     fn reference_ticks(&mut self) -> u16 {
-        0xFFFF - unsafe { read_volatile(AGT0_COUNTER) }
+        0xFFFF - boot_timer::read_counter(&mut Agt0)
     }
 }
 
