@@ -127,7 +127,7 @@ sample k i2c.write(addr, [F4 25])                trigger one forced measurement
          i2c.transfer(addr, [F7], 8)             raw
          adc_T == 0x80000 -> emit(4, k); skip to the sleep
          compensate; emit(1, T); emit(2, P); emit(3, H)
-         k == 0 -> thr = T
+         thr_set == 0 -> thr = T; thr_set = 1   the first valid sample sets it
          gpio.write(out, T > thr)                signed comparison
          d = start + (k+1)*P - now_ms; 0 < d <= P -> sleep_ms(d)
 end      gpio.close(out); i2c.close; return count of samples with T > thr
@@ -138,7 +138,10 @@ Error results are distinct small integers returned with `RETURN_TOP`
 (`E_CHIP_ID` = 0xE001, `E_TIMEOUT` = 0xE002, `E_CALIB` = 0xE003); a VM or
 hook fault is a fault, not a returned value.
 
-The threshold is the first sample's temperature. A BME280's temperature
+The threshold is the first valid sample's temperature; an explicit flag
+says whether it is set, so a skipped first sample cannot leave it at zero.
+The flag needs a local; see the note on `MAX_LOCALS` under
+[Dependencies](#dependencies). A BME280's temperature
 output moves by a few hundredths of a degree between samples, so the pin
 depends on the data on real hardware too, and the oracle can still check
 every write.
@@ -358,11 +361,52 @@ specified there before it is built.
 | D2 | `TRUNC_U16`: `a -> u16` (`a & 0xFFFF`, as a C cast) | BVM02 | Integer results are `u32`, and `pwm.write` and `time.sleep_ms` take `u16`, so a computed duty or delay cannot be passed today |
 | D3 | `DIV_U32`: `a b -> u32`; `b = 0` is a new `DivideByZero` fault | BVM02, BVM03 | BME280 pressure divides. A division loop in bytecode would measure the workaround, not the deployment |
 | D4 | `SAR_U32`: arithmetic shift right | BVM02 | The datasheet shifts signed values. It can be emulated with three operations, but then the module and the ejected C pay for an emulation the hand-written C does not |
-| D5 | `program.emit_event` (0x70) with code and a feature bit: `event_id: u16, value: u32 -> unit`. The bench HAL records it in the trace | BVM02, BVM22 | The workloads report computed values. BVM22 notes 0x70 has no code and no bit |
+| D5 | `program.emit_event` (0x70) with code and a feature bit: `event_id: u16, value: u32 -> unit`. It never blocks: the HAL puts the event in a fixed-size buffer, and when that is full it drops the event and counts the drop. An event is data for the host, never a command to it. It is a check point under BVM03's budget rules, like every call that is not a register access. The bench HAL records it in the trace | BVM02, BVM03, BVM22 | The workloads report computed values. BVM22 notes 0x70 has no code and no bit |
 | D6 | Typed bus errors: `HalError` gains `BusNack`, `BusTimeout`, `BusStuck`, mirrored in `RuntimeErrorKind` and the protocol's error codes | BVM03, BVM01 | Today every bus failure is `BoardFault`, so the fault matrix cannot tell a missing device from a locked bus. BVM18 asks for these outcomes |
-| D7 | `native_c` admission for `i2c.*`, `spi.*`, `adc.read`, `pwm.write`, `emit_event`, `bytes` values, and D1–D4 | BVM20 "Native ejection admission" | Ejection admits only GPIO and time today |
+| D7 | `native_c` admission for `i2c.*`, `spi.*`, `adc.read`, `pwm.write`, `emit_event`, `bytes` values, and D1–D4, with the safety obligations [below](#what-ejected-c-must-prove-or-check-d7) | BVM20 "Native ejection admission" | Ejection admits only GPIO and time today |
 | D8 | Pin interrupts ([below](#pin-interrupts-what-has-to-exist)) | BVM02, BVM03, BVM22 | Only the interrupt variant of `irq-latency` |
-| D9 | Bus routes and flags in the host tables ([Wiring](#wiring)) | BVM22, board descriptor crates | `admit` must prove each constant pin and bus |
+| D9 | Bus routes and flags in the host tables ([Wiring](#wiring)), compiled into the firmware as well. BVM22's list of facts the firmware compiles in (GPIO modes, ADC, PWM and DAC flags, reserved flags, the bus list, `PIN_COUNT`) gains the `interrupt` flag and each SPI bus's allowed chip-select pins. The board checks every CS pin passed to `spi.transfer`: not reserved, not a transport pin, not a signal of any bus, and a valid output; otherwise `InvalidPin` before any hardware is touched. Release returns every CS pin a program used to an undriven input | BVM22, board descriptor crates | `admit` must prove each constant pin and bus; the board must refuse what a hostile host sends |
+
+**Where D8 starts from.** `MAX_CALL_SLEEP_MS`, the budget check points and
+the per-board wait `T` that this document cites are on the branch
+`claude/board-vm-budget-horizon` (pushed at `e4e3012717`), not yet on
+`main`. They must land before D8 or with it.
+
+**D2–D4 in the shared analyses.** The new opcodes enter the one stack-effect
+table that the validator, `admit`'s typed-pin analysis and `native_c` share,
+in the same change that adds them. `admit` treats their results as unknown
+integers unless it folds them exactly from constants. An opcode any of
+these analyses does not model makes every call site in the module Unknown,
+as BVM22 requires for an unfinished analysis. A `DivideByZero` or
+`BYTES_GET_U8` index fault goes through `release_all` like every other
+run-time fault (BVM22 property P10), and P10's generated programs include
+both.
+
+`TRUNC_U16` truncates as a C cast does; that is intended, and a program that
+needs a range check writes one.
+
+### What ejected C must prove or check (D7)
+
+Ejected C has no interpreter underneath to catch a mistake. So `native_c`
+admits a module that uses these calls only if, for each one, the C it emits
+either holds by proof or checks at run time and fails exactly as the VM
+fails. No path may reach undefined behaviour.
+
+| Obligation | How the ejected C meets it |
+| --- | --- |
+| Every VM fault has the same fault in C | The function returns the same fault result at the same instruction. The host check compares the fault kind and offset between the VM and the ejected C for every fault-matrix row |
+| `BYTES_GET_U8` stays in bounds | A constant index below a length known at that point is proven; any other index is compared with the value's length, and out of range is the VM's index fault |
+| Division by zero | A divisor not proven non-zero is tested first; zero is `DivideByZero` |
+| Received bytes are defined | Each receive buffer is zeroed before the hook call, so a short or failed transfer never leaves uninitialized bytes in a `bytes` value |
+| Lengths fit the VM's buffers | Every write length and `read_length` is proven at most 32 (`MAX_BYTE_BUFFER_LEN`) or checked before the hook call. The hooks take `uint8_t` lengths, which allow 255, so the C must not rely on them to refuse |
+| Buses, pins and CS are fixed | Bus ids, GPIO pins, CS pins, ADC pins and PWM pins are proven constant, and `admit(.., Shipping)` proves each against the host table, as for `gpio.open` today |
+| Every exit releases | Every exit of the ejected function (normal return, a fault, a failed hook call) runs a generated release inside the ejected image, equivalent to BVM22's `release_all`: close handles, undrive PWM and CS pins, disarm interrupts, and run bus recovery on a bus whose last call failed. The bench does not do this for it. The hand-written C does the same, in its own code |
+
+Each row has a negative admission test (a module that breaks it is refused,
+with the reason) and a fault-injection test (the fake returns the failure,
+and the ejected C ends with the VM's fault and nothing left open or driven).
+The bench's hook layer only checks, after every run of every deployment,
+that nothing is left open; a leftover resource fails the trial.
 
 Opcode numbers 0x6C–0x6F are free and are the proposal for D1–D4. The final
 numbers belong to the BVM02 change. Following
@@ -370,7 +414,8 @@ numbers belong to the BVM02 change. Following
 none of this keeps an old path.
 
 `MAX_LOCALS` = 8 is tight for `sensor-log` (two calibration buffers, two
-handles, the loop counter, the threshold, the schedule start and `t_fine`).
+handles, the loop counter, the threshold and its flag, the schedule start
+and `t_fine`: nine).
 If the assembled module does not fit, the choice is between raising
 `MAX_LOCALS` and recomputing from the calibration buffers; that is decided in
 the BVM02 change, with the measured cost of each.
@@ -405,6 +450,27 @@ that waits on events says so in its header.
 `pin_interrupts`. Its release arm is `irq_disarm`, run on every event
 BVM22's release table lists. Closing a GPIO handle disarms it first.
 
+**Board-side checks.** The board does not trust the host's `admit`:
+
+- `irq_arm` refuses, with `InvalidPin` and no hardware touched, a pin whose
+  compiled-in `interrupt` flag is clear (D9), a reserved or transport pin, and
+  a handle not opened as an input;
+- `irq_wait` or `irq_disarm` on a handle that is not armed is a defined
+  error (`UnsupportedMode`), not a wait for ever and not a no-op;
+- arming clears the latch, so an edge from before the arm is never
+  reported;
+- BVM22's fault-stop hook masks every pin interrupt before it stops.
+
+**Edge storms.** The handler counts edges per pin. After 256 edges since the
+last `irq_wait`, it masks its own pin and sets an overflow flag; the next
+`irq_wait` reports the saturated count and unmasks. So a storm costs at most
+256 handler entries between two waits, and the main loop keeps running. When
+a program stops: a halt without keep, a fault, `STOP` and `RESET_VM` disarm
+every pin through release. A halt with keep, or a paused background slice,
+leaves armed pins armed, and the storm mask still applies to them. F18
+asserts that during a sustained storm the board still answers `STOP`
+within its stated time.
+
 **Runtime.** `gpio.irq_wait` is a waiting call, so it is a check point
 under BVM03's budget rules, and it waits at most `timeout_ms`, which is
 within `MAX_CALL_SLEEP_MS`. The latch is fixed-size per pin; an edge storm
@@ -414,8 +480,10 @@ section. For the benchmark, `irq_wait` spins on the latch rather than
 sleeping the CPU, in every deployment, so wake-up time from sleep does not
 enter the latency.
 
-**Host.** `admit` treats a pin passed to `gpio.irq_arm` like a GPIO open
-and requires the host table's `interrupt` flag for it. On the Uno R4 WiFi
+**Host.** `admit` follows each handle passed to `gpio.irq_arm` back to the
+`gpio.open` that made it, by the same forward analysis it uses for typed
+pins, and requires the host table's `interrupt` flag for that pin. A
+handle it cannot trace makes the call site Unknown. On the Uno R4 WiFi
 the descriptor marks D2 and D3 only; any other pin needs the RA4M1 IRQ map
 checked first.
 
@@ -470,10 +538,19 @@ Pico). The analyzer gives the time on the wire. Ports whose driver allows
 it may also stamp the cycle counter at START and STOP; those stamps are
 reported as optional, labelled, and not used for cross-board comparison.
 
-The hooks also track what is open, and after every run in every deployment
-they close it (and run `port_i2c_recover` on a bus whose last call failed),
-so a faulted run of ejected or hand-written C leaves the bus as the VM's
-release would.
+Release is the program's own image's job in every deployment: the VM's
+`release_all`, or the generated release in ejected C
+([D7](#what-ejected-c-must-prove-or-check-d7)), or the hand-written C's own.
+The hooks track what is open only to check it: after every run, anything
+still open or driven fails the trial.
+
+`T` bounds the whole transaction, including any `port_i2c_recover` it
+triggers. Each port configures its driver's timeouts explicitly; an
+Arduino `Wire` left at its defaults can block without one, and clock
+stretching on every byte adds up across a transaction, so the timeout covers
+the transaction, not one byte. A driver return code the port does not know
+maps to a fault, never to success. No wall-time claim is made for a port
+until F5–F7 pass on the wire with the emulated target.
 
 ### Trace format
 
@@ -558,6 +635,7 @@ reference: `i2c`, `spi` with the board's recorded CPOL/CPHA, `pwm`).
 `analyzer_align.py`, Python with no packages like the rest of the bench,
 reads the decoded export. The raw capture and the export go into the run
 directory under `raw/analyzer/`, and their SHA-256 into `environment.txt`.
+Only the export is published by default ([the wiring record](#the-wiring-record)).
 
 **Aligning analyzer time with board cycles.** The two clocks are
 independent and drift (tens of ppm, which is tens of microseconds per
@@ -580,11 +658,18 @@ second), so one offset is not enough.
    uncertainty. Every decoded bus transaction must lie inside its hook
    window, and its bytes (address, R/W, data, ACK/NACK) must equal the
    trace's. A write-then-read must show a repeated START.
+5. The match is one to one inside the sync window. Every edge on an output
+   channel, every decoded transaction and every PWM duty change between the
+   start and end marks must belong to exactly one trace event, and every
+   trace event that should appear on a wire must have exactly one. An
+   unexplained edge or transaction fails the trial. Signals the board does
+   not drive (the stimulus) are excluded by channel, from the wiring record.
 
 **Negative controls.** The cross-check must reject: a trace with one bus
 byte changed; a GPIO edge moved outside its window; a fit with the rate
 error set to 200 ppm; a trial number that does not match; a STOP where a
-repeated START belongs.
+repeated START belongs; a capture with one extra transaction; a capture
+with one extra edge on an output channel.
 
 ## Oracles
 
@@ -595,7 +680,7 @@ bounds from what the trace recorded.
 
 | Workload | Structure | Arithmetic, from the trace's own bytes | Timing bounds |
 | --- | --- | --- | --- |
-| `sensor-log` | The init sequence with exact write bytes; per sample: trigger `[F4 25]`, `SLEEP(10)`, 1..K status reads (all but the last with `measuring` set, `SLEEP(1)` between), an 8-byte read at 0xF7, three emits, one GPIO write, then a sleep. Exact handles, addresses, lengths | T, P, H of every sample equal the oracle's compensation of the recorded raw and calibration bytes, exactly. The GPIO level equals `T > T_0`. The return value equals the count | Each sleep argument equals the deadline minus the recorded `now_ms` value. Each sleep hook lasts at least its argument and less than argument + 1 ms + the port's stated slack. Lateness above `P` is a late sample |
+| `sensor-log` | The init sequence with exact write bytes; per sample: trigger `[F4 25]`, `SLEEP(10)`, 1..K status reads (all but the last with `measuring` set, `SLEEP(1)` between), an 8-byte read at 0xF7, three emits, one GPIO write, then a sleep. Exact handles, addresses, lengths. On hardware runs, exactly S compensated samples: any `emit(4)` fails the trial | T, P, H of every sample equal the oracle's compensation of the recorded raw and calibration bytes, exactly. The GPIO level equals `T > thr`, with `thr` the first valid sample's T. The return value equals the count | Each sleep argument equals the deadline minus the recorded `now_ms` value. Each sleep hook lasts at least its argument and less than argument + 1 ms + the port's stated slack. Lateness above `P` is a late sample |
 | `imu-burst` | Init writes exact; `N` reads of 12 bytes at 0x22 (I²C `w=[22]`, SPI `w=[A2]`) | The two sums equal the oracle's sums of the recorded bytes | None beyond completion |
 | `imu-paced` | As above, each read preceded by 1..K status reads, the last with `XLDA` set | As above | None; the read intervals are a measure |
 | `adc-filter` | `N + 1` ADC reads, each followed by one PWM write | Every duty equals the oracle's filter over the recorded samples; final emit and return value equal | Paced variant: as `sensor-log`'s sleeps |
@@ -604,7 +689,19 @@ bounds from what the trace recorded.
 The oracle also flags, without failing the trial: readings outside the
 part's range (−40–85 °C, 300–1100 hPa, 0–100 %RH), identical raw bytes
 on every sample (a frozen sensor), and an ADC stuck at a rail. Those point
-to wiring or a part, not to a deployment.
+to wiring or a part, not to a deployment. Every flag is listed per trial in
+`summary.md` and `summary.json`, and a run with any flag cannot have status
+"Complete"; its status names the flags.
+
+**Tolerances.** Everything the oracle computes from the trace is compared
+exactly. The only tolerances are these, each stated once in `oracle.py`
+with its reason, and each with a negative control just outside it:
+
+| Quantity | Tolerance |
+| --- | --- |
+| Floating-point cross-check of T, P, H | Within the integer form's resolution: 0.01 °C, 1 Pa (the 32-bit form), 1/1024 %RH, plus the float form's own stated error |
+| Sleep duration | At least the argument; at most argument + 1 ms + the port's stated slack, and that slack is capped at 1 ms; a port that needs more fails the bound |
+| Analyzer alignment | One sample period plus the edge's before–after window plus the fit's residual, as in the alignment steps |
 
 **Replay: the same inputs into all four builds.** On hardware each trial
 reads different sensor values, so outputs cannot be compared across
@@ -612,8 +709,14 @@ deployments directly. So one hardware trial's bytes-read and analog
 samples per workload and board are recorded, then replayed, by the fake
 device models in replay mode, into all four builds, on the host and on the
 board ([below](#fakes-first)). The four traces must be identical apart
-from timestamps. That is the strongest fidelity check, and it uses real
-calibration constants and real noise.
+from the fields listed as ignored: `t_in`, `t_out`, the values returned by
+`time.now_ms` and the sleep arguments derived from them, and the repeat
+counts of `EV_READ_RUN`. A replay must also be non-empty and must consume
+every recorded input; a replay that ends early, asks for an input the
+recording lacks, or leaves inputs unread fails. Negative controls: a
+replay with one input dropped, one extra, and one changed byte. Replay is the
+strongest fidelity check, and it uses real calibration constants and real
+noise.
 
 ## Fakes first
 
@@ -651,6 +754,21 @@ A new library crate, `code/packages/rust/board-vm-fake-peripherals`:
 The crate is injected, never reached for: the bench's `RecordingHal` takes a
 `FakeBus` as a parameter, and nothing in the crate chooses a backend.
 
+**Keeping fakes out of real images.**
+
+- The firmware's `sim-peripherals` feature is off by default and exists
+  only in the bench fixture's firmware, not in a board's product firmware.
+- A check in `check.sh` fails if any image other than a `sim-peripherals`
+  bench image, and in particular any ejected or embedded image, links
+  `board-vm-fake-peripherals` (by dependency graph and by symbol).
+- A `sim-peripherals` image says so in its boot line (`sim_peripherals=1`);
+  every other bench image says `sim_peripherals=0`. `analyze.py` takes the
+  evidence class from that field and fails closed: a boot chunk without it
+  is not analysed.
+- Fault and replay control (choosing a `FaultPlan`, loading a replay) exists
+  only in bench images, as bench text commands; it is not a Board VM
+  protocol message and is not reachable from a program.
+
 ### Four places the same models run
 
 | Where | What it exercises | Evidence class |
@@ -658,7 +776,7 @@ The crate is injected, never reached for: the bench's `RecordingHal` takes a
 | Host, Rust: `RecordingHal` with a `FakeBus` | The VM, the runtime's release, the modules | simulated |
 | Host, C: `host_check.c` links a static library exporting the `port_*` bus functions over the same `FakeBus` | Ejected and hand-written C, the shared hooks, with UBSan | simulated |
 | On the board: the firmware library built with a `sim-peripherals` feature routes the `port_*` bus functions to `FakeBus` | All four deployments on the real CPU, the trace and wire format, the stack and memory budget; replay of hardware captures | device-instrumented, simulated peripheral |
-| On the wire: a spare RP2040 runs the device models as a real I²C/SPI target (PIO-driven, so it can NACK, stretch and hold SDA low on command) | The ports' real drivers and their error mapping, which no other stage reaches; real bus timing with injected faults | device-instrumented and physically observed |
+| On the wire: a spare RP2040 runs the device models as a real I²C/SPI target (PIO-driven, so it can NACK, stretch and hold SDA low on command). It drives SDA and SCL open-drain only, never high, and the real sensors are disconnected from that bus while it is attached | The ports' real drivers and their error mapping, which no other stage reaches; real bus timing with injected faults | device-instrumented and physically observed |
 
 The first three need no new hardware. The fourth is optional and comes
 last.
@@ -687,7 +805,7 @@ For every fault: inject it, assert the handling, assert the recovery.
 | F15 | ADC at a rail; ADC error (source; HAL) | Rail: matches oracle, analysis flags it. Error: fault at that call | Next trial matching |
 | F16 | PWM write error (HAL) | Fault at that call | Next trial matching |
 | F17 | Sleep overshoots by 5 ms (fake clock) | The oracle's timing bound reports a port timing fault: a negative control for the bound | — |
-| F18 | Edge storm: 1,000 edges while busy; bounce; edge during disarm (edge source) | `irq_wait` returns a saturated count; no growth; no edge after disarm is reported | Next trial matching |
+| F18 | Edge storm: 1,000 edges while busy; bounce; edge during disarm; a sustained storm for 10 s at the fastest rate the source makes (edge source) | `irq_wait` returns a saturated count; the pin is masked after 256 edges; no growth; no edge after disarm is reported; during the sustained storm the board answers `STOP` within its stated time | Next trial matching |
 | F19 | One trace byte or level corrupted (recorder) | Oracle rejects the trial: a negative control for the oracle | — |
 
 F1–F18 run in all four places that apply (F5–F7 on the wire only with the
@@ -735,6 +853,11 @@ host's strap warning is expected.
   SPI.
 - The analyzer probes the board side, and its ground goes to each board's
   GND. The stimulus board shares that ground.
+- Never let two push-pull outputs drive one line. INT1 and the stimulus
+  are both push-pull: where they share an input (D3 on the Uno R4), only
+  one is connected at a time, and the wiring record says which. A line that
+  could ever have two drivers gets a series resistor (1 kΩ) on each, or the
+  sources are set open-drain with one pull-up.
 
 ### Pull-ups
 
@@ -759,15 +882,28 @@ run and never edited after it:
 - translator, stimulus board, analyzer class, channel map, threshold and
   sample rate per workload.
 
+The file has a strict schema, checked in beside `bench.py`: a version, the
+fields above with their types, and nothing else. An unknown key, a missing
+field or a wrong type refuses the run.
+
 Before the run, `bench.py` checks every connection against the host table:
 an SDA or SCL pin must be on a route of that bus, an ADC pin must have ADC,
 a stimulus pin must have the interrupt flag where the interrupt variant
-runs, and nothing may use the sync pin. Then a self-check trial reads each
-part's chip id and the analyzer must see the sync header. A failure stops
-the run before any measured trial. `wiring.json` is hashed into
-`environment.txt` and is on `publish_copy.py`'s allowlist (it holds no
-identifiers). Photos of the setup stay private; their metadata identifies
-the camera and place.
+runs, and nothing may use the sync pin. It also requires every signal the
+selected workloads need to be present, and at most one driver on each
+line. Then a self-check trial reads each part's chip id and the analyzer
+must see the sync header. A failure stops the run before any measured
+trial. `wiring.json` is hashed into `environment.txt`. It is on
+`publish_copy.py`'s allowlist, and like every allowlisted file it goes
+through that script's identifier scan, since an operator's free-text field
+could hold one.
+
+Raw analyzer captures stay private by default, like `bench.log`; the
+decoded exports the analysis uses are published. A raw capture is
+published only when exported on purpose and passed through the same scan.
+Photos of the setup stay private: their metadata identifies the camera and
+place, and the image can show the room. That is the recommendation for
+open question 8, which stays open for the owner.
 
 ### Host table changes (D9)
 
@@ -868,4 +1004,5 @@ are not bus times and are never reported as such.
    `time.now_ms`'s 1 ms steps. Is that the loop to measure, or should a
    microsecond clock (`time.now_us`) be added first?
 8. **Photos of the wiring** in published evidence (stripped of metadata),
-   or private only?
+   or private only? Recommendation: private only; the wiring record and
+   the decoded captures carry what a replicator needs.
