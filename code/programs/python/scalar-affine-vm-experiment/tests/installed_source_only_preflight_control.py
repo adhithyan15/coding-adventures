@@ -283,7 +283,7 @@ def make_controls(
             )
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
-            self.assertIn("unknown/missing/unordered fields", str(observed["error"]))
+            self.assertIn("record type/count", str(observed["error"]))
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["probe_calls"], 1)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
