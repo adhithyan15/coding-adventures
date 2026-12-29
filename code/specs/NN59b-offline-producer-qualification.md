@@ -1009,3 +1009,13 @@ membership; this is not a full context validator or exact-coverage rule. Guard
 malformed list, record keys, and non-text values through the existing bounded
 `_need`/`_record` mechanisms, with mismatches reported as `planned context
 sources`. This adds no file access, role binding, or authority.
+
+### Installed test-origin record shape before handoff
+
+After the existing context-source membership check, validate the completed
+installed plan's `test_origins` as a list of no more than `len(TESTS) + 2`
+records, using the existing `test origin cardinality` diagnostic. Share the
+consumer's exact `{test_id, path, sha256}` row-shape loop as `_origin_records(rows)`;
+the consumer retains its exact cardinality and full equality checks in their
+existing order. This handoff check adds no value, path, digest, or authority
+validation, and continues to allow fewer or empty injected origin rows.
