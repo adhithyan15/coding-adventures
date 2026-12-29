@@ -558,8 +558,7 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     (
         "stack-runs-a-fast-cursor",
         "the stack interpreter takes a fast cursor",
-        [(LIB, "if cursor.fast == 0 {\n            return Ok(());",
-          "if true {\n            return Ok(());")],
+        [(LIB, "if cursor.fast == 0 {\n", "if true {\n")],
     ),
     (
         "resume-serial-unchecked",
@@ -591,6 +590,124 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         "check-charge-target",
         "the image check lets a segment run through a jump target",
         [(CHECK, "if marks.marked(index) {\n                allowed = 0;\n            }\n", "")],
+    ),
+    # Step 5.3, timed slices.
+    (
+        "timed-last-sleep-not-owed",
+        "a long last sleep does not pause the run",
+        [(RUN, "waited!(CAP_TIME_SLEEP_MS, code == op::SLEEP);",
+          "if code == op::SLEEP {\n                        waited!(CAP_TIME_SLEEP_MS, true);\n                    }")],
+    ),
+    (
+        "timed-sleep-no-test",
+        "no check point after a sleep",
+        [(RUN, "waited!(CAP_TIME_SLEEP_MS, code == op::SLEEP);", "")],
+    ),
+    (
+        "timed-bridge-no-test",
+        "no check point after a waiting bridged call",
+        [(RUN, "waited!(id, true);", "")],
+    ),
+    (
+        "timed-bridge-wall-untested",
+        "a waiting bridged call never reads the clock",
+        [(RUN, "waited!(id, true);", "if counter <= headroom {\n                            break Stop::Budget { word: at };\n                        }")],
+    ),
+    (
+        "timed-count-misses-the-block",
+        "the after-call test counts from the slice's start",
+        [(RUN, "let executed = start.wrapping_sub(counter);", "let executed = 0;")],
+    ),
+    (
+        "timed-now-not-seen",
+        "the program's own clock reading is not one the runtime saw",
+        [(RUN, "slice.saw(now, count);", "let _ = (slice, count);")],
+    ),
+    (
+        "timed-now-count-stale",
+        "a clock reading is recorded at the slice's starting count",
+        [(RUN, "let count = self.counter.wrapping_add(start.wrapping_sub(counter));",
+          "let count = self.counter;")],
+    ),
+    (
+        "timed-counter-not-kept",
+        "a fast slice's instructions are not added to the runtime's count",
+        [(RUN, "self.counter = self.counter.wrapping_add(counted);\n", "")],
+    ),
+    (
+        "timed-sleeps-twice",
+        "a timed sleep is slept in the loop as well",
+        [(RUN, "slice.asked_sleep_ms = duration;",
+          "slice.asked_sleep_ms = duration;\n                        call!(self.hal.sleep_ms(duration).map_err(hal_error_kind));")],
+    ),
+    (
+        "timed-woke-late-ignored",
+        "a sleep that used up the wall time does not end the slice",
+        [(RUN, ") if !at_end => {", ") if !at_end && false => {")],
+    ),
+    (
+        "timed-last-sleep-pauses-again",
+        "a run woken from its last sleep pauses once more",
+        [(RUN, ") if !at_end => {", ") => {")],
+    ),
+    (
+        "timed-last-sleep-spent",
+        "a run resumed after its last sleep needs a budget to halt",
+        [(RUN, "if counter <= headroom && !at_end {", "if counter <= headroom {")],
+    ),
+    (
+        "timed-budget-not-cut",
+        "a resumed slice may exceed the counter's headroom",
+        [(RUN, "let budget = budget.min(u32::MAX - form.headroom());", "")],
+    ),
+    (
+        "timed-error-offset-unreplayed",
+        "a fault at slice entry keeps its placeholder offset",
+        [(RUN, "if error.ip != PLACEHOLDER_IP && error.ip != NEXT_IP {", "if true {")],
+    ),
+    (
+        "timed-stuck-names-the-call",
+        "a clock found stopped at slice entry names the paused call",
+        [(RUN, "ip: hit.resume_ip,", "ip: hit.ip,")],
+    ),
+    (
+        "untimed-resume-cuts-a-sleep",
+        "an untimed resume forgets what is owed of a sleep",
+        [(RUN, "if let Err(error) = self.leave_timing(cursor) {",
+          "if let Err(error) = Ok::<(), RuntimeError>(()) {")],
+    ),
+    (
+        "program-slot-unchecked",
+        "another program's image is run",
+        [(RUN, "key.slot == self.slot && key.generation == self.generation",
+          "key.generation == self.generation")],
+    ),
+    (
+        "program-generation-unchecked",
+        "an older upload's image is run",
+        [(RUN, "key.slot == self.slot && key.generation == self.generation",
+          "key.slot == self.slot")],
+    ),
+    (
+        "resume-program-unchecked",
+        "a paused run goes on as another program",
+        [(RUN, "&& program.is(paused.key)", "")],
+    ),
+    (
+        "fallback-reason-lost",
+        "a fallback records no reason",
+        [(RUN, "self.ran_in = Some(RanIn::Stack(refusal));", "let _ = refusal;")],
+    ),
+    (
+        "stack-run-still-says-fast",
+        "a stack interpreter run leaves the record saying fast",
+        [(LIB, "self.ran_in = Some(fast::RanIn::Stack(None));", "")],
+    ),
+    (
+        "refused-run-keeps-record",
+        "an entry that refused keeps the last record",
+        [(LIB, "            self.ran_in = None;\n        }\n    }\n",
+          "        }\n    }\n")],
     ),
 ]
 
