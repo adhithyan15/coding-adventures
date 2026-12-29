@@ -310,3 +310,27 @@ fn a_background_run_that_halts_in_a_later_slice_releases_unless_kept() {
         assert!(device.hal().open.is_empty());
     }
 }
+
+/// A budget stop releases everything, every time, with no RESET_VM between
+/// runs. The device has four handle slots ([`Device`]'s last parameter), so
+/// a budget stop that leaked even one handle would fill the table by the
+/// fifth run and the next open would fail. Three hundred runs is far past
+/// that point; each must end with nothing open on the board or the stack,
+/// and every run must have opened pin 2 afresh (300 opens, none refused).
+#[test]
+fn many_budget_ended_runs_without_a_reset_never_fill_the_handle_table() {
+    let mut device = device();
+    upload(&mut device, &held_pin_module(), "held");
+    for run in 0..300 {
+        let header = report(&mut device, &run_frame(0, 3), "budget");
+        assert_eq!(header.status, RunStatus::BudgetExceeded, "run {run}");
+        assert_eq!(
+            (header.open_handles, header.stack_depth),
+            (0, 0),
+            "run {run}"
+        );
+        assert!(device.hal().open.is_empty(), "run {run}");
+    }
+    assert!(!device.runtime().holds_resources());
+    assert_eq!(device.hal().opened.len(), 300);
+}
