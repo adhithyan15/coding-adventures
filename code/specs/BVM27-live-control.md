@@ -602,11 +602,11 @@ measurements:
 | Live image as measured (the Uno R4's includes the bench's 2,048-byte VM stack) | 41,180 | 29,260 | 22,852 |
 | With wire 271 and raw 265 (measured: 1,248 less) | 39,932 | 28,012 | 21,604 |
 | The VM stack at 4,096 instead of 2,048 ([4.5](#w0-baseline-measured-2026-12-28)) | | | +2,048 |
-| Staging, one slot, the record and the run state (the table above: 216), less what they replace, which W0 did not size separately | at most +216 | at most +216 | at most +216 |
+| Staging, one slot, the record and the run state (the table above: 216, as of W5), less what they replace, which W0 did not size separately | +216 | +216 | +216 |
 | A second arena's worth, if W15 adopts it | +8,192 | +8,192 | +0 |
-| Expected, by arithmetic | at most 48,340 | at most 36,420 | at most 23,868, plus a guard if one is needed |
+| Expected as of W5, by arithmetic; W6b's budgets and waiting request are not in it | 48,340 | 36,420 | 23,868, plus a guard if one is needed |
 | A guard region below the VM stack, only if the stack cannot be placed lowest in RAM ([4.5](#w0-baseline-measured-2026-12-28)) | | | +0, or the largest frame rounded up (W7) |
-| Left of the Uno R4's 32,768 for its 1 KB main stack and the core's heap | | | at least 8,900, less the guard |
+| Left of the Uno R4's 32,768 for its 1 KB main stack and the core's heap | | | 8,900 as of W5, less the guard |
 
 W13 records the real figures, for each Uno R4 image (the UART bridge server
 and the SerialUSB server, whose static RAM W0 did not measure), and the
@@ -617,7 +617,7 @@ qualification table has run. The pass line is numeric:
 static RAM + main stack (1,024 unless W7 grows it) + heap high-water + 1,024 (never used) <= 32,768
 ```
 
-With the expected 23,868 bytes of static RAM that allows a heap high-water
+With the 23,868 bytes expected as of W5 of static RAM that allows a heap high-water
 of 6,852, less any guard and any growth of the main stack. An image that does not report its heap high-water does not pass. If BVM25's
 image is larger than its source, the Uno R4's `M` falls below 4,096 and the
 larger boards' `A` rises; both are decided in W15, with measurements.
@@ -1398,6 +1398,11 @@ does not run timed slices yet, and no port passes limits.
 | `hal.executed` inside `read_clock()` | W9a |
 | `SliceLimits` filled from `PORT_LIMITS`; until then no image detects a stopped clock | W1, W6b |
 | The DNS retry backoff as an owed sleep: those calls still sleep in one slice | not scheduled |
+
+**Negative controls.** `code/scripts/check_board_vm_timed_mutants.py` breaks
+the runtime half of these rules one way at a time and requires a test to
+fail ([4.4](#44-negative-controls)). It covers what W5 built; the controls
+that need the counted clock are open with their tests.
 
 **Where it differs from the text above and from
 [BVM03](BVM03-board-vm-rust-runtime.md).**
@@ -2185,7 +2190,9 @@ upload and run succeed), on every port profile, from a seeded plan.
 
 ### 4.4 Negative controls
 
-Each must make the named test fail.
+Each must make the named test fail. For the runtime half of 2.2 (parts of
+L5, L7, L23 and L24), `code/scripts/check_board_vm_timed_mutants.py` applies
+such controls and checks that they do.
 
 | Test | Controls |
 | --- | --- |

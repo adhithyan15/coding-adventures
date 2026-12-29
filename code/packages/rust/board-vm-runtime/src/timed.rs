@@ -88,6 +88,10 @@ pub const DISPATCH_FORM: DispatchForm = DispatchForm {
 /// `lib.rs` and here. Comments, blank lines and indentation are left out, so
 /// it changes only when the code does. If the edit can change timing, add a
 /// [`Dispatch`] variant; if it cannot, update this in a commit that says why.
+///
+/// `after_timed_call`, `read_clock` and `hal_sleep` sit outside the markers.
+/// That is acceptable because they never run per instruction: only on waiting
+/// calls, and (the clock read) once a slice.
 #[cfg(test)]
 const DISPATCH_SOURCE_HASH: u64 = 0xb965_4f58_64ad_4955;
 

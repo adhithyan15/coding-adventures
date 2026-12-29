@@ -28,6 +28,14 @@ cursor resumes it. The caller owns the run's total budget: when
 run is over and the caller releases it. A clock that stops moving ends the run
 with `ClockStuck`. BVM27 2.2 has the rules and what is still open.
 
+The tests of these rules have their own negative controls: a script breaks
+the clock accounting one way at a time, in a scratch copy, and requires a
+test to fail each time. It is run by hand, from `code/packages/rust`:
+
+```sh
+python3 ../../scripts/check_board_vm_timed_mutants.py --check
+```
+
 `reset_vm()` returns an error if an owned GPIO or TCP/UDP socket cannot be
 closed. The runtime retains failed tokens for retry and blocks bytecode until a
 later reset releases them. The temporary UDP socket used by DNS exchange follows
