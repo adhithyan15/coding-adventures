@@ -2254,6 +2254,11 @@ where
         // check; a refused release refuses this RUN.
         self.discard_background()?;
         let keep = run.flags & RUN_FLAG_KEEP_HANDLES_AFTER_RUN != 0;
+        // Whatever the runtime still holds now, after the optional reset and
+        // the discard, an earlier run kept. If this run is then refused a
+        // pin or bus with `ResourceBusy`, the answer says so and names the
+        // way out (see `BoardFault::KeptBusy`).
+        let kept_before = self.runtime.holds_resources();
 
         let module = parse_module(&self.program[..self.program_len])
             .map_err(|_| BoardFault::InvalidBytecode)?;
@@ -2270,8 +2275,9 @@ where
                 started_ms,
                 keep,
             });
-            let report =
-                self.run_background_slice(limit_background_budget(run.instruction_budget))?;
+            let report = self
+                .run_background_slice(limit_background_budget(run.instruction_budget))
+                .map_err(|fault| fault.blaming_kept_handles(kept_before))?;
             return write_run_report_response(report, request.request_id, payload_out, frame_out);
         }
 
@@ -2285,7 +2291,9 @@ where
                 keep,
             },
         );
-        let report = self.after_run(result)?;
+        let report = self
+            .after_run(result)
+            .map_err(|fault| fault.blaming_kept_handles(kept_before))?;
         write_run_report_response(
             BackgroundRunReport::from_runtime(
                 run.program_id,
@@ -2913,6 +2921,16 @@ enum BoardFault {
     },
     Hal(HalError),
     Runtime(RuntimeError),
+    /// A `ResourceBusy` in a run that started while something an earlier
+    /// run kept (with `RUN_FLAG_KEEP_HANDLES_AFTER_RUN`) was still held.
+    /// The usual cause is "open, write, keep" run twice: the second run's
+    /// open of the same pin finds the kept handle (BVM22, "One owner per
+    /// pin"). The code and offset are those of any `ResourceBusy` run fault;
+    /// only the words differ, so the host is told the cause and the way out
+    /// (STOP or RESET_VM between the runs, or close the handle first)
+    /// instead of "resource busy". The fault's release has already freed
+    /// what was kept.
+    KeptBusy(RuntimeError),
     Cleanup(RuntimeError),
     /// `RESET_VM` reset the VM, but only by abandoning these.
     Abandoned(Abandoned),
@@ -2976,6 +2994,26 @@ impl From<ProtocolError> for BoardFault {
 }
 
 impl BoardFault {
+    /// A run's `ResourceBusy`, told apart when the run started holding what
+    /// an earlier run kept (`kept_before`); every other fault is unchanged.
+    ///
+    /// | fault                  | kept_before | becomes        |
+    /// |------------------------|-------------|----------------|
+    /// | `Runtime(ResourceBusy)`| true        | `KeptBusy`     |
+    /// | `Runtime(ResourceBusy)`| false       | itself         |
+    /// | anything else          | either      | itself         |
+    fn blaming_kept_handles(self, kept_before: bool) -> Self {
+        match self {
+            Self::Runtime(error)
+                if kept_before
+                    && error.kind == board_vm_runtime::RuntimeErrorKind::ResourceBusy =>
+            {
+                Self::KeptBusy(error)
+            }
+            other => other,
+        }
+    }
+
     /// How a run's runtime error reaches the host.
     ///
     /// A run the runtime refused to *start* because the operand stack is not
@@ -3012,6 +3050,7 @@ impl BoardFault {
             ) => ERROR_INVALID_PROGRAM,
             Self::Hal(HalError::BoardFault) => ERROR_BOARD_FAULT,
             Self::Cleanup(_) | Self::Abandoned(_) => ERROR_BOARD_FAULT,
+            Self::KeptBusy(_) => ERROR_INVALID_PROGRAM,
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => ERROR_INVALID_BYTECODE,
@@ -3023,7 +3062,7 @@ impl BoardFault {
 
     fn bytecode_offset(self) -> u32 {
         match self {
-            Self::Runtime(error) => error.ip as u32,
+            Self::Runtime(error) | Self::KeptBusy(error) => error.ip as u32,
             // A release that failed at the end of a run keeps the offset
             // where the run stopped; any other cleanup failure has none.
             Self::Cleanup(error)
@@ -3051,15 +3090,27 @@ impl BoardFault {
             Self::Hal(HalError::BoardFault) => "board fault",
             Self::Cleanup(_) => "resource cleanup failed",
             Self::Abandoned(abandoned) => abandoned_message(abandoned),
+            Self::KeptBusy(_) => KEPT_BUSY_MESSAGE,
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => "invalid bytecode",
                 board_vm_runtime::RuntimeErrorKind::BoardFault => "board fault",
+                // A pin, bus or handle slot this run already holds.
+                board_vm_runtime::RuntimeErrorKind::ResourceBusy => "resource busy",
                 _ => "runtime rejected program",
             },
         }
     }
 }
+
+/// The words of a run refused a pin or bus while something an earlier run
+/// kept is still held ([`BoardFault::KeptBusy`]). They say what is true
+/// whenever they are sent (an earlier run's handles or PWM, DAC or matrix
+/// outputs are held) and the way out, without claiming that a kept handle is
+/// the owner the run collided with: the runtime's `ResourceBusy` does not say
+/// which owner it found.
+pub const KEPT_BUSY_MESSAGE: &str =
+    "resource busy while kept handles or outputs are held: STOP, RESET_VM or close them";
 
 /// The error message for a `RESET_VM` that reset the VM by abandoning
 /// resources the fault-stop hook cannot reach: which kinds, in words.

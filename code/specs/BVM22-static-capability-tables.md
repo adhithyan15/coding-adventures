@@ -537,6 +537,16 @@ keeps a pin cannot simply be run twice: a `STOP` or `RESET_VM`, or a close
 in the program, has to come between the runs. This bears on BVM26, whose
 persistent handles meet the same rule.
 
+The host is told so. A run that is refused with `ResourceBusy` after it
+started with kept handles or outputs held is answered with the usual
+`INVALID_PROGRAM` code and the offset of the refused call. Its message
+names the cause and the way out: "resource busy while kept handles or
+outputs are held: STOP, RESET_VM or close them". The runtime does not say
+which owner it collided with, so the words state only what is certain. A
+`ResourceBusy` with nothing kept says "resource busy", in place of the
+generic "runtime rejected program". The device and the loopback board
+answer alike.
+
 **The SPI chip select.** `spi.transfer` names its chip-select pin per call,
 with no handle of its own; the port drives it for the transfer and records
 it, so the bus's close (or the fault-stop hook) undrives it. The runtime

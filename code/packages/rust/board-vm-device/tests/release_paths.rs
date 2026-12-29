@@ -22,7 +22,9 @@
 
 mod common;
 
-use board_vm_device::{BackgroundRunError, ERROR_BOARD_FAULT};
+use board_vm_device::{
+    BackgroundRunError, ERROR_BOARD_FAULT, ERROR_INVALID_PROGRAM, KEPT_BUSY_MESSAGE,
+};
 use board_vm_ir::{Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE, CAP_TIME_SLEEP_MS};
 use board_vm_protocol::*;
 use board_vm_runtime::{HalError, RuntimeError, RuntimeErrorKind};
@@ -333,4 +335,103 @@ fn many_budget_ended_runs_without_a_reset_never_fill_the_handle_table() {
     }
     assert!(!device.runtime().holds_resources());
     assert_eq!(device.hal().opened.len(), 300);
+}
+
+/// Open pin 2, drop the handle and halt: with the keep flag the handle stays
+/// open in the table, with nothing on the stack, so the next run starts at
+/// its entry depth and opens pin 2 again.
+fn open_drop_halt_module() -> Vec<u8> {
+    let code = assemble(&OPEN_PIN_2_DROP_HALT);
+    module(0, 8, &code, &[])
+}
+
+const OPEN_PIN_2_DROP_HALT: [Op; 5] = [
+    Op::PushU16(2),
+    Op::PushU8(1),
+    Op::CallU16(CAP_GPIO_OPEN),
+    Op::Drop,
+    Op::Halt,
+];
+
+/// The error a RUN gets, whole: (code, offset, message).
+fn run_error(device: &mut Device, flags: u8, ctx: &str) -> (u16, u32, String) {
+    let payload = expect_type(device, &run_frame(flags, 100), MessageType::ERROR, ctx);
+    let error = decode_error_payload(&payload).unwrap();
+    (error.code, error.bytecode_offset, error.message.to_string())
+}
+
+/// "Open, keep" run twice: the second run's open of pin 2 finds the handle
+/// the first kept (BVM22, "One owner per pin"). The host is told so and
+/// the way out, under the code and offset of any `ResourceBusy` fault; the
+/// fault released the kept handle, so a third run opens the pin again.
+/// The same holds for a background RUN's first slice. A RUN with
+/// `RESET_VM_BEFORE_RUN` releases the kept handle before it starts, so it
+/// is not refused at all.
+#[test]
+fn a_reopen_of_a_kept_pin_is_told_why_it_is_busy() {
+    // The words are the device's and the loopback's alike; each crate pins them.
+    assert_eq!(
+        KEPT_BUSY_MESSAGE,
+        "resource busy while kept handles or outputs are held: STOP, RESET_VM or close them"
+    );
+    let keep = RUN_FLAG_KEEP_HANDLES_AFTER_RUN;
+    let call_offset = assemble(&OPEN_PIN_2_DROP_HALT[..2]).len() as u32;
+    for background in [false, true] {
+        let ctx = if background {
+            "background"
+        } else {
+            "foreground"
+        };
+        let mut device = device();
+        upload(&mut device, &open_drop_halt_module(), ctx);
+        let header = report(&mut device, &run_frame(keep, 100), ctx);
+        assert_eq!(header.status, RunStatus::Halted, "{ctx}");
+        assert_eq!((header.open_handles, header.stack_depth), (1, 0), "{ctx}");
+
+        let flags = keep
+            | if background {
+                RUN_FLAG_BACKGROUND_RUN
+            } else {
+                0
+            };
+        let (code, offset, message) = run_error(&mut device, flags, ctx);
+        assert_eq!(code, ERROR_INVALID_PROGRAM, "{ctx}");
+        assert_eq!(offset, call_offset, "{ctx}");
+        assert_eq!(message, KEPT_BUSY_MESSAGE, "{ctx}");
+        assert!(device.hal().open.is_empty(), "{ctx}: the fault kept pin 2");
+        assert!(!device.runtime().holds_resources(), "{ctx}");
+        assert!(!device.is_background_running(), "{ctx}");
+
+        let header = report(&mut device, &run_frame(keep, 100), ctx);
+        assert_eq!(header.status, RunStatus::Halted, "{ctx}: after the fault");
+        let header = report(
+            &mut device,
+            &run_frame(keep | RUN_FLAG_RESET_VM_BEFORE_RUN, 100),
+            ctx,
+        );
+        assert_eq!(
+            header.status,
+            RunStatus::Halted,
+            "{ctx}: with a reset first"
+        );
+        report(&mut device, &stop_frame(), ctx);
+        assert!(device.hal().open.is_empty(), "{ctx}");
+    }
+}
+
+/// With nothing kept, a pin a run already holds is plain "resource busy":
+/// the kept-handle words are only for a run that started holding something.
+#[test]
+fn a_run_that_takes_its_own_pin_twice_is_plain_resource_busy() {
+    let mut ops = OPEN_PIN_2_DROP_HALT[..4].to_vec();
+    ops.extend_from_slice(&OPEN_PIN_2_DROP_HALT);
+    let mut device = device();
+    upload(&mut device, &module(0, 8, &assemble(&ops), &[]), "twice");
+    let second_call = assemble(&ops[..6]).len() as u32;
+    let (code, offset, message) = run_error(&mut device, 0, "twice");
+    assert_eq!(
+        (code, offset, message.as_str()),
+        (ERROR_INVALID_PROGRAM, second_call, "resource busy")
+    );
+    assert!(device.hal().open.is_empty());
 }
