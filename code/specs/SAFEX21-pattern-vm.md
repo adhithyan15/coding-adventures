@@ -132,9 +132,29 @@ budgets, a validator rule and evidence (SAFEX00).
 **Implementation status (`safex-vm`).** `Intersect` and `Except`
 are variants of the Rust `NodeKind` with the payloads above, so that they take
 part in the tree rules (§4.1) and every consumer of the tree has to name them.
-They are still refused at compile time (`SFX-M1-001`), as are the other
-unbuilt kinds. `Limits::max_determinization_states` (default 4,096) exists
-and nothing reads it yet.
+`RunSame` and `Intersect` are refused at compile time (`SFX-M1-001`), as are
+the other unbuilt kinds.
+
+`Except` compiles when the excluded child is a list of literals (any other is
+`SFX-M1-001`), and not in a pattern with `SameText`. It adds **no
+instruction**. The excluded side's automaton is its keyword trie plus one dead
+state; the program holds one copy of the child's code for each, with a
+consuming instruction split into one branch per character the trie tells
+apart. Code from which the block cannot be left is dropped; a block that
+nothing can leave is two position tests that contradict each other.
+
+Its admission is priced during validation, before the product is built, with
+checked arithmetic. With `n` child instructions, `c` of them classes, and `C`
+excluded characters: `C + 2` states against `max_determinization_states`
+(summed over the pattern); at most `2n(C + 2) + 6c(C + 1) + 2` instructions
+against `max_instructions`; and at most `(C + 2)(R + 1)` class ranges for each
+set of `R` ranges, against `max_compile_steps` and `max_program_bytes`. These
+are bounds: a block whose bound does not fit is refused even if the built code
+would have. `P` in the cost model is the built program's, and `K` is 1.
+
+The ambiguity check reads the product as ordinary instructions. The block has
+no choice sites there, so each of its two sides is also checked on its own, as
+a whole-text pattern, on the same pair of budgets.
 
 The IR has no backreference, recursion, atomic, possessive, conditional or
 code node. A front end that meets one of those either maps its *job* to a

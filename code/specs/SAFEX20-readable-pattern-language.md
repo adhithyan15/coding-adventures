@@ -356,6 +356,34 @@ cost factor.
 | `nested OPEN and CLOSE, at most D deep, containing X` | `(?R)`, balancing groups | D is at most `max_nesting_depth_match`. Unbounded nesting is a grammar, not a pattern (§10) |
 | `optionally wrapped in OPEN and CLOSE: X` | `(\()?\d+(?(1)\))` | Expanded into two branches |
 
+**`except` removes spans, not places.** `X, except Y` matches a span that `X`
+matches and that is not, as a whole, one of the texts of `Y`. Its match policy
+is that of any step: among the spans it allows, leftmost-longest chooses. So in
+`anywhere in the text` and `at the start of the text`,
+`ascii letters, except "foo"` on `"foo"` finds `"fo"`: the span `foo` is
+excluded and a shorter one is not. The regex form avoids this with `\b`. To
+exclude whole words, write `X as a whole word, except Y`.
+
+A compiler warns (`SFX-PRIM-010-W`) when an `except` in one of those two
+scopes is not held in place by other steps and one of its excluded texts,
+searched alone, still gives a match, and shows that text and the part found. A
+step holds if it is a position test or a window, or cannot match the empty
+text. In a search the block needs one before it and one after it (a step after
+it alone still lets the start move: `"oo;"` is found in `"foo;"`); at the
+start of the text, one after it.
+
+**Implementation status (`safex-vm`).** `except` exists where `Y` is a list of
+literals (a literal, or a choice of such lists). It is built at compile time as
+the product of `X`'s program with the keyword trie of `Y`, and uses only
+instructions the VM already has, so matching costs what it costs anywhere else
+(`K` = 1). Any other `Y`, and `all of`, are not implemented (`SFX-M1-001`), and
+neither is `except` in a pattern with `the same text as`. The ambiguity check
+reads the product and also checks `X` and `Y` each as a whole-text pattern, on
+the same budgets, for branches that overlap; inside a block, which branch of
+`X` matched is otherwise not part of the result. The warning is
+`safex_vm::except_prefix_traps`; the SafeX front end does not lower to this
+form yet.
+
 Atomic groups and possessive quantifiers have **no** SafeX equivalent, and none
 is needed: they exist to stop backtracking, and the engine is designed never to backtrack.
 
@@ -947,7 +975,7 @@ All SAFEX00 budgets apply unchanged. v1 adds:
 |---|---|---|
 | `max_ambiguity_check_steps` | Work in the §7 product construction, and again for the §7.5 list check | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
 | `max_ambiguity_check_bytes` | Bytes the §7 check may keep, and again for the §7.5 list check | `AmbiguityCheckLimit` (`SFX-LIM-007`) |
-| `max_determinization_states` | States built for `except` and `all of` | `CompileLimit` |
+| `max_determinization_states` | States built for `except` and `all of`, summed over the pattern (`safex-vm` default: 4,096; a list of `C` excluded characters is charged `C + 2`) | `CompileLimit` |
 | `max_choice_expansion` | **Cumulative** branches created by `the same NAME`, `optionally wrapped in` and counter expansion, across the whole pattern, including nested uses that multiply. It is charged in advance, before anything is materialized | `CompileLimit` |
 | `max_parameter_bytes` | The bytes of each parameter value, checked before instantiation | `InputLimit` |
 | `max_counter_value` | The largest count for `the same count of` | `RepetitionLimit` |

@@ -260,6 +260,44 @@ unambiguous (`SFX-LIM-007`); it never accepts an ambiguous one in our tests.
 character each, the content is one character or set, and a delimiter is never
 content. The program grows linearly with the depth and nothing recurses.
 
+## `except`
+
+`NodeKind::Except { child, excluded }` matches a span that `child` matches and
+that is not one of the texts of `excluded`, which for now must be a list of
+literals. It is what `(?!foo\b)\w+` is used for, without look-ahead: the
+compiler builds the product of the child's program with the list's keyword
+trie, so the VM runs ordinary instructions, one thread for each at a position.
+
+```rust
+use safex_vm::{except_prefix_traps, CheckedPattern, Extent, Ir, Limits};
+
+// anywhere in the text: ascii letters, except "if"
+let mut ir = Ir::new();
+let letters = ir.set(&[('a', 'z')]);
+let word = ir.repeat(letters, 1, None);
+let keyword = ir.literal("if");
+let root = ir.except(word, keyword);
+let pattern = ir.finish(root, Extent::Search);
+
+let checked = CheckedPattern::compile(&pattern, Limits::default())?;
+// The span "if" is excluded. A part of it is not.
+assert_eq!(checked.find("if")?.map(|m| m.span), Some(0..1));
+let traps = except_prefix_traps(&pattern, Limits::default())?;
+assert_eq!(traps[0].returned, Some(0..1));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`except` removes spans, not places. Put windows or steps around it to exclude
+whole words; `except_prefix_traps` reports (`SFX-PRIM-010-W`) each block that
+a search can walk around, with the text that does it.
+
+The block is priced before it is built, against
+`max_determinization_states`, `max_instructions` and `max_program_bytes`; the
+price is a bound (`2n(C + 2) + 6c(C + 1) + 2` instructions for a child of `n`
+instructions, `c` of them classes, and `C` excluded characters). Each side is
+also checked for overlapping branches on its own. It cannot be used in a
+pattern with `the same text as`.
+
 ## Match policy
 
 The default is leftmost-longest, and a pattern is accepted only if it is

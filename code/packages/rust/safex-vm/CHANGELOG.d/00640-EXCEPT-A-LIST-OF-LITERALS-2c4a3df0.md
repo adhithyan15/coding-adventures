@@ -1,0 +1,16 @@
+# `except` a list of literals
+
+- `NodeKind::Except` compiles when the excluded side is a literal or a choice
+  of literals. The new `product` module builds the child's program times the
+  list's keyword trie at compile time; no new instruction.
+- Priced in validation before anything is built: states against
+  `max_determinization_states` (now read), a bound on instructions against
+  `max_instructions`, class ranges against the compile and byte budgets.
+- The ambiguity check also checks each side on its own for overlapping
+  branches, on the same budgets.
+- `except_prefix_traps` and `PrefixTrap` (`SFX-PRIM-010-W`) report a search
+  that can find a part of an excluded text.
+- Inside a block only plain steps are allowed (`SFX-IR-003`). Not implemented
+  (`SFX-M1-001`): any other excluded side, and `except` in a pattern with
+  `the same text as`.
+- Input generation writes the child and lets the VM reject excluded texts.
