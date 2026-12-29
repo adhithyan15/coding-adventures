@@ -1963,6 +1963,53 @@ mod image_source {
         assert_eq!(code_of("a('\"', '\\'', '/') // x"), "a(' ', ' ', ' ') ");
     }
 
+    /// Whether `source` could put code ahead of `main`: cortex-m-rt calls
+    /// `__pre_init` before memory is set up, so before the constructors and
+    /// the clock check. It is defined by the attribute, by name, or by a
+    /// symbol spelled in a string, so the two ways of doing that are refused
+    /// outright.
+    fn runs_code_before_main(source: &str) -> bool {
+        let code = code_of(source);
+        ["pre_init", "export_name", "global_asm"]
+            .iter()
+            .any(|word| code.contains(word))
+    }
+
+    /// No image, and nothing in this crate that an image links, has code that
+    /// runs before `main`. Other crates are not read here.
+    #[test]
+    fn nothing_runs_before_main() {
+        for bad in [
+            "#[cortex_m_rt::pre_init] unsafe fn early() {}",
+            "use cortex_m_rt::pre_init as early; #[early] unsafe fn f() {}",
+            "#[no_mangle] unsafe extern \"C\" fn __pre_init() {}",
+            "#[export_name = \"__pre_init\"] unsafe extern \"C\" fn early() {}",
+            "core::arch::global_asm!(\"__pre_init: bx lr\");",
+        ] {
+            assert!(runs_code_before_main(bad), "{bad}");
+        }
+        assert!(!runs_code_before_main(
+            "// #[pre_init]\n/* __pre_init */ let s = \"pre_init\";"
+        ));
+
+        let mut directories =
+            std::vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let mut read = 0;
+        while let Some(directory) = directories.pop() {
+            for entry in std::fs::read_dir(directory).expect("list the sources") {
+                let path = entry.expect("a directory entry").path();
+                if path.is_dir() {
+                    directories.push(path);
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).expect("read a source");
+                assert!(!runs_code_before_main(&source), "{}", path.display());
+                read += 1;
+            }
+        }
+        assert!(read > binaries().len(), "the library was not read");
+    }
+
     /// Every image runs the C++ constructors before it does anything else
     /// (#24278; the serial USB server sets one variable first, #24262).
     #[test]
