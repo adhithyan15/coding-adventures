@@ -309,15 +309,25 @@ every package whose language is not `rust`:
   directories excluded) that lands in a `rust` package is an edge. The root
   manifest's `dev-dependencies` are not edges, since they are already test
   triggers; a nested manifest's are, since nothing else reads them.
-* **Command rule.** Every `cargo` command of the selected BUILD front that
-  names a Rust crate is an edge: through `--manifest-path`, or the directory
-  the command runs in after `cd`; and, when that manifest is a workspace's,
-  each `-p`/`--package`. Words after `--` are not read.
+* **Command rule.** Every `cargo` command in any BUILD front of the package,
+  whichever platform it is for, follows `--manifest-path`, or the directory the
+  command runs in after `cd`; in a Rust workspace, each `-p`/`--package`.
+  `$REPO_ROOT`, `${REPO_ROOT}` and `$(git rev-parse --show-toplevel)` are the
+  repository root. Words after `--` are not read. A target in another package
+  is an edge to that package.
+* **Crates that are no package** (such as the JNI bridges BUILD-EXEMPTIONS
+  excludes). The crate's own path entries become the caller's edges, followed
+  through further such crates, and the crate's directory becomes the caller's
+  input: a change in it selects the caller, and it is part of the caller's
+  cache hash.
+* **Fail closed.** The run stops when a cargo command names a crate that does
+  not exist, names the workspace with no `-p` (with or without `--workspace`),
+  runs where there is no crate, or has a directory or manifest held in a
+  variable other than the ones above.
 
 Inference only adds edges. An inferred crate needs no sibling reference under
 BUILD Validation: cargo compiles it from source. Not inferred, so still to be
-declared: cargo run by a script that BUILD calls, a path built from a variable
-other than the working directory, and `--workspace` without `-p`.
+declared: cargo run by a script that BUILD calls.
 
 **A declared name must exist.** In the default plan, a
 `# build-tool: deps=` name that matches no discovered package, in any BUILD
@@ -337,7 +347,8 @@ hashes every file in their directory, which can only rebuild too often:
 * fixture packages: an `unknown` package below `code/fixtures/`, such as
   checked test data with a BUILD that validates it.
 
-Build-output directories and symbolic links are still skipped. Every other
+Build-output directories are still skipped. A symbolic link is refused, since
+skipping it would leave what it names out of the hash. Every other
 unclassified package is still refused with `HASH_PACKAGE_FAILED`. `-emit-plan`
 does not hash, so only a run that builds or `-dry-run`s shows such a refusal.
 

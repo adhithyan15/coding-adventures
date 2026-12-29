@@ -23,7 +23,7 @@ type edgeFixture struct {
 
 func newEdgeFixture(t *testing.T) *edgeFixture {
 	t.Helper()
-	f := &edgeFixture{t: t, root: t.TempDir()}
+	f := &edgeFixture{t: t, root: filepath.Join(t.TempDir(), "code")}
 	for _, crate := range []string{"alpha", "beta", "gamma"} {
 		name := crate
 		if crate == "gamma" {
@@ -170,9 +170,7 @@ func TestInferRustDepsCommandNegativeControls(t *testing.T) {
 		"# cargo build --manifest-path ../../rust/Cargo.toml -p alpha",
 		"echo cargo-less -p alpha",
 		"cargo build -p alpha", // runs here, not in the workspace
-		"cargo build --manifest-path ../../rust/Cargo.toml -p no-such-crate",
-		"cargo build --manifest-path ../../rust/Cargo.toml",
-		"cargo build --manifest-path $ELSEWHERE/Cargo.toml -p alpha",
+		"printf 'run cargo build -p alpha in ../../rust'",
 		"mkdir -p alpha && cargo --version",
 	} {
 		t.Run(command, func(t *testing.T) {
@@ -180,6 +178,91 @@ func TestInferRustDepsCommandNegativeControls(t *testing.T) {
 			expectDeps(t, f.infer(f.lua(command)))
 		})
 	}
+}
+
+// Each of these would drop an edge, so each is refused.
+func TestInferRustDepsRefusals(t *testing.T) {
+	for command, want := range map[string]string{
+		"cargo build --manifest-path ../../rust/Cargo.toml -p no-such-crate":           "no crate named no-such-crate",
+		"cargo build --manifest-path ../../rust/Cargo.toml -p alpha -p no-such-crate":  "no crate named no-such-crate",
+		"cargo build --manifest-path ../../rust/Cargo.toml":                            "the whole workspace",
+		"cd ../../rust && cargo test --workspace":                                      "the whole workspace",
+		"cargo build --manifest-path $ELSEWHERE/Cargo.toml -p alpha":                   "unresolved",
+		"cd \"$CRATE_DIR\" && cargo build":                                             "unresolved",
+		"REPO_ROOT=/opt && cargo build --manifest-path $REPO_ROOT/Cargo.toml -p alpha": "unresolved",
+		"cd ../../rust/absent && cargo build":                                          "no crate at",
+		"cargo build --manifest-path ../../tools/Cargo.toml":                           "no crate at",
+		"cd ~/crates/x && cargo build":                                                 "unresolved",
+	} {
+		t.Run(command, func(t *testing.T) {
+			f := newEdgeFixture(t)
+			pkg := f.lua(command)
+			_, err := InferRustDeps(pkg, append([]discovery.Package{pkg}, f.rust...))
+			var unresolved *UnresolvedCargoError
+			if !errors.As(err, &unresolved) || len(unresolved.Problems) != 1 ||
+				!strings.Contains(unresolved.Problems[0], want) {
+				t.Fatalf("got %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestInferRustDepsThroughTheRepositoryRoot(t *testing.T) {
+	for _, command := range []string{
+		"REPO_ROOT=$(git rev-parse --show-toplevel) && (cd \"$REPO_ROOT/code/packages/rust/alpha\" && cargo build)",
+		"cargo build --manifest-path \"${REPO_ROOT}/code/packages/rust/Cargo.toml\" -p alpha",
+		"cargo build --manifest-path \"$(git rev-parse --show-toplevel)/code/packages/rust/alpha/Cargo.toml\"",
+		"cd `git rev-parse --show-toplevel`/code/packages/rust/alpha && cargo build",
+	} {
+		t.Run(command, func(t *testing.T) {
+			f := newEdgeFixture(t)
+			expectDeps(t, f.infer(f.lua(command)), "rust/alpha")
+		})
+	}
+}
+
+// A crate that is no package (an excluded JNI bridge) passes its own path
+// dependencies on, through further such crates, and is itself an input.
+func TestInferCargoInputsOfCratesThatAreNoPackage(t *testing.T) {
+	f := newEdgeFixture(t)
+	f.write("packages/rust/jni/Cargo.toml", "[package]\nname = \"demo-jni\"\n[lib]\npath = \"src/lib.rs\"\n"+
+		"[dependencies]\nalpha = { path = \"../alpha\" }\nbridge = { path = \"../bridge\" }\n")
+	f.write("packages/rust/jni/src/lib.rs", "")
+	f.write("packages/rust/bridge/Cargo.toml", "[package]\nname = \"bridge\"\n[dependencies]\nbeta = { path = \"../beta\" }\n")
+	pkg := f.lua("cargo build --manifest-path ../../rust/Cargo.toml -p demo-jni")
+	inputs, err := InferCargoInputs([]discovery.Package{pkg}, append([]discovery.Package{pkg}, f.rust...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := inputs["lua/native"]
+	expectDeps(t, got.Deps, "rust/alpha", "rust/beta")
+	rust := filepath.Join(f.root, "packages", "rust")
+	expectDeps(t, got.Dirs, filepath.Join(rust, "bridge"), filepath.Join(rust, "jni"))
+}
+
+// Cargo run in another package builds that package; a crate that is in no
+// package and no workspace is an input, like an excluded one.
+func TestInferCargoInputsOutsideThePackage(t *testing.T) {
+	f := newEdgeFixture(t)
+	sibling := filepath.Join(f.root, "packages", "lua", "sibling")
+	f.write("packages/lua/sibling/Cargo.toml", "[package]\nname = \"sibling\"\n")
+	f.write("fixtures/adapter/Cargo.toml", "[package]\nname = \"adapter\"\n")
+	pkg := f.lua("(cd ../sibling && cargo build) && cargo run --manifest-path ../../../fixtures/adapter/Cargo.toml")
+	all := []discovery.Package{pkg, {Name: "lua/sibling", Language: "lua", Path: sibling}, f.rust[0]}
+	inputs, err := InferCargoInputs([]discovery.Package{pkg}, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectDeps(t, inputs["lua/native"].Deps, "lua/sibling")
+	expectDeps(t, inputs["lua/native"].Dirs, filepath.Join(f.root, "fixtures", "adapter"))
+}
+
+// What another platform's BUILD front builds selects the package everywhere.
+func TestInferRustDepsReadsEveryBuildFront(t *testing.T) {
+	f := newEdgeFixture(t)
+	pkg := f.lua("cargo build --manifest-path ../../rust/Cargo.toml -p alpha")
+	f.write("packages/lua/native/BUILD_windows", "cargo build --manifest-path ..\\..\\rust\\Cargo.toml -p beta\r\n")
+	expectDeps(t, f.infer(pkg), "rust/alpha", "rust/beta")
 }
 
 // Rust packages are read by the Cargo parser, which keeps dev-dependencies

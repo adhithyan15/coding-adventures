@@ -198,7 +198,7 @@ func languagesFor(packageNames []string, pkgByName map[string]PackageEntry) map[
 		if !ok {
 			continue
 		}
-		languages[toolchainForLanguage(pkg.Language)] = true
+		languages[ToolchainForLanguage(pkg.Language)] = true
 	}
 	return languages
 }
@@ -224,7 +224,7 @@ func shardCost(packageNames []string, pkgByName map[string]PackageEntry) int {
 
 func packageCost(pkg PackageEntry) int {
 	cost := 1 + len(pkg.BuildCommands)
-	switch toolchainForLanguage(pkg.Language) {
+	switch ToolchainForLanguage(pkg.Language) {
 	case "rust":
 		cost += 6
 	case "dotnet", "haskell", "ocaml", "swift", "typescript":
@@ -262,12 +262,25 @@ func usesTarpaulin(pkg PackageEntry) bool {
 	return false
 }
 
-func toolchainForLanguage(language string) string {
+// ToolchainForLanguage is the CI toolchain a package of a language needs. It
+// is the only such mapping: the whole-plan flags and the per-shard ones must
+// agree, or a shard lacks a toolchain its packages' plan asked for.
+func ToolchainForLanguage(language string) string {
 	switch language {
-	case "wasm", "adj":
+	case "wasm", "mosaic", "adj", "awk":
+		// A WASM wrapper is a Cargo crate, and a Mosaic package or app is
+		// tested by a Cargo smoke harness (its BUILD is `cargo test`), so
+		// both need the Rust toolchain. An ADJ rulebook package is data whose
+		// BUILD runs the Rust ADJ tooling. "awk" is not a toolchain CI
+		// installs: every runner has an awk, and an AWK package's BUILD
+		// builds the Rust program it drives.
 		return "rust"
 	case "csharp", "fsharp", "dotnet":
 		return "dotnet"
+	case "c", "cpp":
+		// C and C++ share compilers (gcc/g++, clang/clang++, cl.exe), so a
+		// single "cpp" toolchain installs the compilers for both languages.
+		return "cpp"
 	default:
 		return language
 	}

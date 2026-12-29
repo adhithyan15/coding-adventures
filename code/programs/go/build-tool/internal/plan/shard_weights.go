@@ -624,7 +624,7 @@ func resolveWeights(packages []PackageEntry, weights *ShardWeights) []float64 {
 		if !ok {
 			continue
 		}
-		toolchain := toolchainForLanguage(pkg.Language)
+		toolchain := ToolchainForLanguage(pkg.Language)
 		byToolchain[toolchain] = append(byToolchain[toolchain], seconds)
 		perCostUnit = append(perCostUnit, seconds/float64(packageCost(pkg)))
 	}
@@ -644,7 +644,7 @@ func resolveWeights(packages []PackageEntry, weights *ShardWeights) []float64 {
 	for i, pkg := range packages {
 		seconds, ok := weights.Durations[pkg.Name]
 		if !ok {
-			if typical, known := toolchainMedian[toolchainForLanguage(pkg.Language)]; known {
+			if typical, known := toolchainMedian[ToolchainForLanguage(pkg.Language)]; known {
 				seconds = typical
 			} else {
 				seconds = float64(packageCost(pkg)) * secondsPerCost

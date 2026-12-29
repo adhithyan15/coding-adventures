@@ -762,6 +762,10 @@ func selectPackageRoots(
 	statuses = statuses.WithOrdinary(modifiedNonRegular(filtered, statuses, repoRoot))
 	statuses = statuses.WithClearedFronts(clearedBuildFronts(filtered, statuses, packages, repoRoot))
 	changed, local = gitdiff.ClassifyChangedFiles(filtered, packages, repoRoot, statuses)
+	// A crate that is no package is an input of the packages that build it.
+	if err := selectCargoInputConsumers(changedFiles, packages, repoRoot, changed); err != nil {
+		return nil, nil, err
+	}
 	// External native-acceptance specifications need a producer root as well
 	// as a step gate. Otherwise CI enables the step without selecting its
 	// compiler or installing its toolchain. Keep the exact relation bounded
@@ -1271,15 +1275,24 @@ func escapeWorkflowCommandData(message string) string {
 	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(message)
 }
 
-// reportUnresolvedBuildToolDeps writes one inert line per refused name.
+// reportUnresolvedBuildToolDeps writes one inert line per refusal: a declared
+// name that matches nothing, or a cargo command whose crates cannot be told.
 func reportUnresolvedBuildToolDeps(err error) {
-	var unresolved *resolver.UnresolvedBuildToolDepsError
-	if !errors.As(err, &unresolved) {
+	header, problems := "", []string(nil)
+	var names *resolver.UnresolvedBuildToolDepsError
+	var cargo *resolver.UnresolvedCargoError
+	switch {
+	case errors.As(err, &names):
+		header, problems = "`# build-tool: deps=` names no discovered package (renamed or misspelled?):", names.Problems
+	case errors.As(err, &cargo):
+		header, problems = "cannot tell which Rust crates these build; name the crate with -p, "+
+			"use a path under the repository root, or fix the name:", cargo.Problems
+	default:
 		os.Stderr.WriteString("Error: " + logtext.Inert(err.Error()) + "\n")
 		return
 	}
-	os.Stderr.WriteString("Error: `# build-tool: deps=` names no discovered package (renamed or misspelled?):\n")
-	for _, problem := range unresolved.Problems {
+	os.Stderr.WriteString("Error: " + header + "\n")
+	for _, problem := range problems {
 		os.Stderr.WriteString("  - " + logtext.Inert(problem) + "\n")
 	}
 }
@@ -1764,8 +1777,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	// trustworthy git": detection falls back and the validators fail.
 	hostGit := newHostGit(repoRoot)
 	basePackageHasher := hashPackage
+	var cargoInputDirs map[string][]string // set once packages are discovered
 	hashPackage = func(pkg discovery.Package) (string, error) {
-		return hashPackageWithRepositoryInputs(pkg, repoRoot, basePackageHasher)
+		hash, err := hashPackageWithRepositoryInputs(pkg, repoRoot, basePackageHasher)
+		if err != nil {
+			return "", err
+		}
+		return withCargoInputHash(pkg, repoRoot, cargoInputDirs[pkg.Name], hash)
 	}
 
 	// The build starts from the code/ directory inside the repo root.
@@ -2071,6 +2089,12 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 				reportUnresolvedBuildToolDeps(err)
 				return 1
 			}
+			inputs, err := resolver.InferCargoInputs(packages, packages)
+			if err != nil {
+				reportUnresolvedBuildToolDeps(err)
+				return 1
+			}
+			cargoInputDirs = cargoInputTrees(inputs, repoRoot)
 		}
 		graph, testTriggers, err = resolver.ResolveWithTestTriggersAgainst(packages, triggerKnown)
 		if err != nil {
@@ -2403,26 +2427,7 @@ func hostLogGuard(getenv func(string) string, random io.Reader) reporter.LogGuar
 var allToolchains = discovery.CanonicalToolchains()
 
 func toolchainForPackageLanguage(language string) string {
-	switch language {
-	case "wasm", "mosaic", "adj", "awk":
-		// "awk" is not a toolchain CI installs: every runner has an awk, and
-		// an AWK package's BUILD builds the Rust program it drives.
-		// A WASM wrapper is a Cargo crate, and a Mosaic package or app is
-		// tested by a Cargo smoke harness (its BUILD is `cargo test`), so
-		// both need the Rust toolchain. "mosaic" is not a toolchain at all:
-		// left as-is it named nothing CI could install. An ADJ rulebook package
-		// is data whose BUILD runs the Rust ADJ tooling, so the same applies.
-		return "rust"
-	case "csharp", "fsharp", "dotnet":
-		return "dotnet"
-	case "c", "cpp":
-		// C and C++ share compilers (gcc/g++, clang/clang++, cl.exe), so a
-		// single "cpp" toolchain installs the compilers for both languages —
-		// mirroring the csharp/fsharp → dotnet collapse above.
-		return "cpp"
-	default:
-		return language
-	}
+	return plan.ToolchainForLanguage(language)
 }
 
 // sharedPrefixes are repo paths that, when changed, still mean ALL languages

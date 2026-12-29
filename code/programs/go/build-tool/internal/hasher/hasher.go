@@ -102,6 +102,12 @@ func collectSourceInputsChecked(pkg discovery.Package, declaredMode bool) ([]str
 		}
 	}
 
+	if sourceLanguage == wholeDirectoryProfile {
+		// "Every file" must not quietly leave one out.
+		if err := refuseLinks(pkg.Path); err != nil {
+			return nil, err
+		}
+	}
 	files := make([]string, 0)
 	err = walkSourceFiles(pkg.Path, func(path string, entry os.DirEntry) error {
 		relativePath, err := portableRelativePath(pkg.Path, path)

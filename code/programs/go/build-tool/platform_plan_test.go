@@ -27,7 +27,7 @@ func TestPlatformPlanKeepsWindowsNativeDependencyOutOfUnix(t *testing.T) {
 	}
 	if err := os.WriteFile(
 		filepath.Join(swiftPath, "BUILD_windows"),
-		[]byte("REM # build-tool: deps=rust/paint-vm-direct2d-c\r\ncd ..\\..\\rust\\paint-vm-direct2d-c && cargo build\r\n"),
+		[]byte("REM # build-tool: deps=rust/paint-vm-direct2d-c\r\necho windows\r\n"),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
