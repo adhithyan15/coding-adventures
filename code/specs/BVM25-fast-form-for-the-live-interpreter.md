@@ -957,12 +957,12 @@ conditions, and adds four of its own.
 | Array accesses bounds-checked or proven in bounds | Every index is masked to a power-of-two array; no `unsafe`; and the image check proves the fields in range without the masks |
 | (added) The image is well formed | The independent image check |
 | (added) The fast loop computes what the stack interpreter computes | The differential test, which fails closed |
+| (added) A stale handle copy cannot match a new handle | Close masks |
+| (added) A corrupted image is memory safe | `TRAP` as operation 0 and as fill; total arithmetic; masked indexes; a zero count on a taken backward jump traps; the frame is zeroed per run. **Authority is not bounded for an unchecked or post-check-corrupted image**: its words can name any call the board has, with any slot as argument. What still stands between such an image and hardware is the handle test, the bridge's capability test and the HAL's own pin checks |
 
 Note on precondition 5: the interpreter's arms are still written by hand and
 are not generated from the table. "Generated from one table" closes with
 BVM22 step 3's generated dispatch.
-| (added) A stale handle copy cannot match a new handle | Close masks |
-| (added) A corrupted image is memory safe | `TRAP` as operation 0 and as fill; total arithmetic; masked indexes; a zero count on a taken backward jump traps; the frame is zeroed per run. **Authority is not bounded for an unchecked or post-check-corrupted image**: its words can name any call the board has, with any slot as argument. What still stands between such an image and hardware is the handle test, the bridge's capability test and the HAL's own pin checks |
 
 What stays at run time: the handle test on every call that takes one, every
 check the HAL makes, value-dependent faults on computed operands, the budget
