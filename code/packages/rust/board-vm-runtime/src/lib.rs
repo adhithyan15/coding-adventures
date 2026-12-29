@@ -24,6 +24,9 @@ use board_vm_ir::{
 #[cfg(feature = "fast-form")]
 pub mod fast;
 
+mod timed;
+pub use timed::SliceLimits;
+
 #[cfg(all(feature = "fast-test-hooks", target_os = "none"))]
 compile_error!(
     "`fast-test-hooks` lets a test run words the image check never saw; it must not be in a board image"
@@ -544,6 +547,8 @@ pub struct RunCursor {
     pub ip: usize,
     pub instructions_executed: u32,
     pub return_value: Value,
+    /// What a timed run remembers between slices (see [`SliceLimits`]).
+    clock: timed::RunClock,
 }
 
 impl RunCursor {
@@ -552,6 +557,7 @@ impl RunCursor {
             ip: 0,
             instructions_executed: 0,
             return_value: Value::Unit,
+            clock: timed::RunClock::NEW,
         }
     }
 }
@@ -634,6 +640,10 @@ pub enum RuntimeErrorKind {
     /// ran; `ip` is 0. `STOP` or `RESET_VM` retries the release. The device
     /// answers `BoardFault`, "resource cleanup failed", with no offset.
     CleanupPending,
+    /// The board's clock did not move while a timed run slept, or executed,
+    /// for longer than any working clock allows (BVM27 2.2). The device
+    /// answers `BoardFault`, "board clock is not advancing".
+    ClockStuck,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -818,6 +828,12 @@ where
     /// the HAL is called. The chip select has no handle; the bus's close
     /// undrives it, so it is held until no SPI bus is open.
     chip_selects: DrivenPins,
+    /// Instructions executed by every run since boot. It wraps, and only
+    /// differences of it are used (BVM27 2.2): the report's own count
+    /// saturates, so it cannot serve.
+    counter: u32,
+    /// The timed slice running now, if any (see [`SliceLimits`]).
+    active: Option<timed::ActiveSlice>,
 }
 
 /// What a pin is being taken for, or held by (BVM22, "One owner per pin").
@@ -937,6 +953,8 @@ where
             dac_driven: DrivenPins::NONE,
             matrix_driven: false,
             chip_selects: DrivenPins::NONE,
+            counter: 0,
+            active: None,
         }
     }
 
@@ -1290,8 +1308,12 @@ where
                 kind: RuntimeErrorKind::EntryDepthMismatch,
             });
         }
-        let outcome =
-            self.run_code_slice_with_const_pool(code, const_pool, cursor, instruction_budget);
+        let outcome = match self.leave_timing(cursor) {
+            Ok(()) => {
+                self.run_code_slice_with_const_pool(code, const_pool, cursor, instruction_budget)
+            }
+            Err(error) => Err(error),
+        };
         self.finish(outcome, cursor, end)
     }
 
@@ -1397,6 +1419,7 @@ where
         cursor.ip = ip;
         cursor.return_value = return_value;
         cursor.instructions_executed = meter.add_executed_to(cursor.instructions_executed);
+        self.counter = self.counter.wrapping_add(meter.add_executed_to(0));
         let status = outcome?;
         Ok(self.report(status, cursor.instructions_executed, cursor.return_value))
     }
@@ -1510,13 +1533,25 @@ where
                 // returns, provided there is more of the program to run.
                 Op::CallU8(capability_id) => {
                     self.call(capability_id as u16, instruction_ip)?;
-                    if call_is_check_point(capability_id as u16, *ip, code.len(), meter) {
+                    if self.call_ends_slice(
+                        capability_id as u16,
+                        instruction_ip,
+                        *ip,
+                        code.len(),
+                        meter,
+                    )? {
                         return Ok(RunStatus::BudgetExceeded);
                     }
                 }
                 Op::CallU16(capability_id) => {
                     self.call(capability_id, instruction_ip)?;
-                    if call_is_check_point(capability_id, *ip, code.len(), meter) {
+                    if self.call_ends_slice(
+                        capability_id,
+                        instruction_ip,
+                        *ip,
+                        code.len(),
+                        meter,
+                    )? {
                         return Ok(RunStatus::BudgetExceeded);
                     }
                 }
@@ -1669,6 +1704,12 @@ where
             }
             CAP_TIME_SLEEP_MS => {
                 let duration_ms = self.pop_u16(ip)?;
+                // A timed run sleeps after the call returns, where the
+                // instruction count is known (`call_ends_slice`).
+                if let Some(slice) = self.active.as_mut() {
+                    slice.asked_sleep_ms = duration_ms;
+                    return Ok(());
+                }
                 self.hal.sleep_ms(duration_ms).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
@@ -5083,6 +5124,7 @@ mod tests {
                         ip: 0,
                         instructions_executed,
                         return_value: Value::Unit,
+                        ..RunCursor::new()
                     };
 
                     let report = runtime
@@ -5127,6 +5169,7 @@ mod tests {
             ip: 0,
             instructions_executed: u32::MAX,
             return_value: Value::Unit,
+            ..RunCursor::new()
         };
 
         // NOP; JUMP -3 (to 0). Budget 1 is reached by the NOP; the slice
@@ -5145,6 +5188,7 @@ mod tests {
             ip: 0,
             instructions_executed: u32::MAX,
             return_value: Value::Unit,
+            ..RunCursor::new()
         };
         let report = runtime
             .run_code_slice(&[0x01, 0x01], &mut cursor, 1, RunEnd::BACKGROUND)
@@ -5161,6 +5205,7 @@ mod tests {
             ip: 0,
             instructions_executed: u32::MAX,
             return_value: Value::Unit,
+            ..RunCursor::new()
         };
 
         // A relative jump back to byte zero loops forever unless the current
@@ -5178,6 +5223,7 @@ mod tests {
             ip: 0,
             instructions_executed: u32::MAX,
             return_value: Value::Unit,
+            ..RunCursor::new()
         };
         let report = runtime
             .run_code_slice(&[0x10, 0x11, 0x00], &mut cursor, 3, RunEnd::BACKGROUND)
@@ -5194,6 +5240,7 @@ mod tests {
             ip: 0,
             instructions_executed: u32::MAX - 2,
             return_value: Value::Unit,
+            ..RunCursor::new()
         };
 
         let first = runtime
@@ -5359,6 +5406,35 @@ mod tests {
         );
         assert_eq!(report.open_handles, 1);
         assert_eq!(runtime.hal().events, vec![Event::I2cOpen(0)]);
+    }
+
+    /// BVM27 L24: the stuck-clock test takes differences of a counter that
+    /// wraps. Started anywhere near the wrap, on a clock that never moves,
+    /// the run faults at the same count as from zero; and a run within the
+    /// limit does not.
+    #[test]
+    fn the_wrapping_instruction_counter_may_start_anywhere() {
+        let looping = [0x01, 0x01, 0x01, 0x30, 0xfb];
+        let limits = SliceLimits {
+            instructions: 13,
+            wall_ms: u32::MAX,
+            poll_interval_ms: 10,
+            stuck_clock_instructions: 100,
+        };
+        for k in 0..=200u32 {
+            let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+            runtime.counter = u32::MAX - k;
+            let mut cursor = RunCursor::new();
+            let mut last = 0;
+            let error = loop {
+                match runtime.run_code_timed_slice(&looping, &mut cursor, &limits, false) {
+                    Ok(report) => last = report.instructions_executed,
+                    Err(error) => break error,
+                }
+            };
+            assert_eq!(error.kind, RuntimeErrorKind::ClockStuck, "{k}");
+            assert_eq!(last, 104, "{k}");
+        }
     }
 
     /// `fault_stop_and_abandon` runs the hook first, then forgets
