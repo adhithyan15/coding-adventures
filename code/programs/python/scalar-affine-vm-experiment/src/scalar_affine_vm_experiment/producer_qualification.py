@@ -517,6 +517,12 @@ def _installed_path(value):
           and "\\" not in value and all(p not in ("", ".", "..") for p in value[1:].split("/")), "installed absolute path")
 
 
+def _installed_refs(binding):
+    for key in ("artifact_manifest_sha256", "qualification_sha256"):
+        _hash(binding[key])
+        _need(binding[key] != "0" * 64, "installed external reference")
+
+
 def _installed_commands(plan, context):
     """Validate a fixed physical profile without normalizing any argv token."""
     binding = _record(plan["installed"], INSTALLED_KEYS)
@@ -524,9 +530,7 @@ def _installed_commands(plan, context):
     _need((plan["tool"]["version"], plan["tool"]["abi"], plan["tool"]["platform"]) == ("3.13.17", "cpython-313", "linux"), "installed runtime profile")
     for key in ("executable", "cwd", "site_root", "instrumenter", "log_root"):
         _installed_path(binding[key])
-    for key in ("artifact_manifest_sha256", "qualification_sha256"):
-        _hash(binding[key])
-        _need(binding[key] != "0" * 64, "installed external reference")
+    _installed_refs(binding)
     inputs = binding["input_files"]
     _need(type(inputs) is list and len(inputs) == 3, "installed input bindings")
     for row, name in zip(inputs, ("dataset.jsonl", "graph.json", "run-config.json"), strict=True):
