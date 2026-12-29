@@ -621,6 +621,10 @@ After the admitted full-run context passes the existing source revision, runtime
 
 After the existing platform and packages-list type/count checks, require every package entry to be an exact object with the ordered keys `name`, `version`, using the existing lifecycle `_keys` validator. Do not validate item values, length, identity, sorting, duplicates or package contents in this slice. A malformed row at any position refuses before source identity projection and plan assembly under the existing owned-case cleanup exactly once. Keep the 4096-byte context bound unchanged, including the valid 4096-byte padded package-name control.
 
+### Installed full-run context package version values
+
+After validating every package entry's exact ordered `name`, `version` keys, make a separate pass over package versions. Each `version` must be an exact string, ASCII, and at most 32 UTF-8 bytes, matching the existing lifecycle rule; empty text is allowed. Reject a bad later row through the same bounded pass under existing owned-case cleanup exactly once. Do not validate names, package identity/order, or any additional item fields, and preserve the existing 4096-byte provider-context boundary.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
