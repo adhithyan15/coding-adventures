@@ -21,6 +21,9 @@ use board_vm_ir::{
     CAP_WATCHDOG_KICK, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, MAX_BYTE_BUFFER_LEN, MAX_LOCALS,
 };
 
+#[cfg(feature = "fast-form")]
+pub mod fast;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ByteBuffer {
     len: u8,

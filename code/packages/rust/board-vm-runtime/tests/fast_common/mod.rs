@@ -1,0 +1,1209 @@
+//! Shared by the fast-form tests and the 32-bit runner: a HAL that records
+//! everything, two ways to run one module, and a generator of programs.
+
+#![allow(dead_code)]
+
+use std::cell::Cell;
+use std::collections::BTreeSet;
+
+use board_vm_asm::Assembler;
+use board_vm_ir::{CapabilitySet, Module, Op, *};
+use board_vm_runtime::fast::model::{FastBoard, Refusal, Slice};
+use board_vm_runtime::fast::{op, ImageInfo, NoImage, Port, Request, Workspace};
+use board_vm_runtime::{
+    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd,
+    RunReport, Runtime, RuntimeError, Value,
+};
+
+pub const MAX_STACK: usize = 16;
+pub type Vm = Runtime<Rec, MAX_STACK, 4>;
+pub const WORDS: usize = 2048;
+
+pub fn port() -> Port {
+    Port::for_max_stack(MAX_STACK as u8, Rec::PIN_COUNT)
+}
+
+pub fn caps() -> CapabilitySet {
+    CapabilitySet::blink_mvp()
+        .with_pwm()
+        .with_adc()
+        .with_dac()
+        .with_i2c()
+        .with_spi()
+        .with_uart()
+        .with_led_matrix()
+        .with_can()
+        .with_rtc()
+        .with_watchdog()
+        .with_storage()
+        .with_network_tcp()
+        .with_network_udp()
+        .with_network_wifi()
+        .with_network_dns()
+}
+
+// ---------------------------------------------------------------------------
+// The recording HAL
+// ---------------------------------------------------------------------------
+
+pub type Event = (&'static str, u32, u32);
+
+/// Records every call. The `fail_at`-th fallible call returns `error` and is
+/// recorded too, so both runs must fail at the same place with the same
+/// arguments. A second failure can be injected into a later (release) call.
+#[derive(Default)]
+pub struct Rec {
+    pub events: Vec<Event>,
+    pub calls: u32,
+    pub fail_at: Option<(u32, HalError)>,
+    pub fail_close: bool,
+    pub now: Cell<u32>,
+    pub reads: u32,
+}
+
+impl Rec {
+    fn call(&mut self, name: &'static str, a: u32, b: u32) -> Result<(), HalError> {
+        self.events.push((name, a, b));
+        let index = self.calls;
+        self.calls += 1;
+        match self.fail_at {
+            Some((at, error)) if at == index => Err(error),
+            _ if self.fail_close && name.ends_with("close") => Err(HalError::ResourceBusy),
+            _ => Ok(()),
+        }
+    }
+
+    fn read_byte(&mut self) -> u8 {
+        self.reads = self.reads.wrapping_add(1);
+        (self.reads.wrapping_mul(2_654_435_761) >> 27) as u8
+    }
+}
+
+impl BoardHal for Rec {
+    const PIN_COUNT: u16 = 64;
+
+    fn capabilities(&self) -> CapabilitySet {
+        caps()
+    }
+    fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
+        self.call("open", pin.into(), mode as u32)?;
+        Ok(1000 + u32::from(pin))
+    }
+    fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
+        self.call("write", token, (level == Level::High).into())
+    }
+    fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
+        let high = self.read_byte() & 1 == 1;
+        self.call("read", token, high.into())?;
+        Ok(if high { Level::High } else { Level::Low })
+    }
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.call("close", token, 0)
+    }
+    fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
+        self.call("sleep", duration_ms.into(), 0)
+    }
+    fn now_ms(&self) -> u32 {
+        let now = self.now.get().wrapping_add(7);
+        self.now.set(now);
+        now
+    }
+    fn pwm_write(&mut self, pin: u16, duty: u16) -> Result<(), HalError> {
+        self.call("pwm", pin.into(), duty.into())
+    }
+    fn adc_read(&mut self, pin: u16) -> Result<u16, HalError> {
+        self.call("adc", pin.into(), 0)?;
+        Ok(u16::from(self.read_byte()))
+    }
+    fn dac_write_u12(&mut self, pin: u16, sample: u16) -> Result<(), HalError> {
+        self.call("dac", pin.into(), sample.into())
+    }
+    fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
+        self.call("i2c.open", bus.into(), 0)?;
+        Ok(2000 + u32::from(bus))
+    }
+    fn i2c_write_u8(&mut self, token: u32, address: u16, byte: u8) -> Result<(), HalError> {
+        self.call("i2c.write_u8", token, u32::from(address) << 8 | u32::from(byte))
+    }
+    fn i2c_read_u8(&mut self, token: u32, address: u16) -> Result<u8, HalError> {
+        self.call("i2c.read_u8", token, address.into())?;
+        Ok(self.read_byte())
+    }
+    fn i2c_write(&mut self, token: u32, address: u16, bytes: &[u8]) -> Result<(), HalError> {
+        self.call("i2c.write", token, u32::from(address) << 8 | checksum(bytes))
+    }
+    fn i2c_read(&mut self, _: u32, _: u16, _: u8) -> Result<ByteBuffer, HalError> {
+        Ok(ByteBuffer::empty())
+    }
+    fn spi_open(&mut self, bus: u16) -> Result<u32, HalError> {
+        self.call("spi.open", bus.into(), 0)?;
+        Ok(3000 + u32::from(bus))
+    }
+    fn uart_open(&mut self, bus: u16) -> Result<u32, HalError> {
+        self.call("uart.open", bus.into(), 0)?;
+        Ok(4000 + u32::from(bus))
+    }
+    fn uart_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
+        self.call("uart.write", token, byte.into())
+    }
+    fn uart_read(&mut self, token: u32) -> Result<u8, HalError> {
+        self.call("uart.read", token, 0)?;
+        Ok(self.read_byte())
+    }
+    fn can_open(&mut self, bus: u16) -> Result<u32, HalError> {
+        self.call("can.open", bus.into(), 0)?;
+        Ok(5000 + u32::from(bus))
+    }
+    fn can_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
+        self.call("can.write", token, byte.into())
+    }
+    fn can_read(&mut self, token: u32) -> Result<u8, HalError> {
+        self.call("can.read", token, 0)?;
+        Ok(self.read_byte())
+    }
+    fn led_matrix_frame(&mut self, frame: [u32; 3]) -> Result<(), HalError> {
+        self.call("matrix", frame[0] ^ frame[1].rotate_left(7), frame[2])
+    }
+    fn rtc_now(&mut self) -> Result<u32, HalError> {
+        self.call("rtc.now", 0, 0)?;
+        Ok(1_700_000_000)
+    }
+    fn rtc_set(&mut self, epoch: u32) -> Result<(), HalError> {
+        self.call("rtc.set", epoch, 0)
+    }
+    fn watchdog_configure(&mut self, timeout: u32) -> Result<(), HalError> {
+        self.call("wd.configure", timeout, 0)
+    }
+    fn watchdog_kick(&mut self) -> Result<(), HalError> {
+        self.call("wd.kick", 0, 0)
+    }
+    fn storage_size(&mut self, region: u16) -> Result<u32, HalError> {
+        self.call("storage.size", region.into(), 0)?;
+        Ok(4096)
+    }
+    fn network_tcp_open(&mut self, i: u16, ip: u32, port: u16) -> Result<u32, HalError> {
+        self.call("tcp.open", ip, u32::from(i) << 16 | u32::from(port))?;
+        Ok(6000 + u32::from(port))
+    }
+    fn network_tcp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
+        self.call("tcp.write", token, byte.into())
+    }
+    fn network_tcp_read(&mut self, token: u32) -> Result<u8, HalError> {
+        self.call("tcp.read", token, 0)?;
+        Ok(self.read_byte())
+    }
+    fn network_tcp_connected(&mut self, token: u32) -> Result<bool, HalError> {
+        self.call("tcp.connected", token, 0)?;
+        Ok(self.read_byte() & 1 == 1)
+    }
+    fn network_tcp_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.call("tcp.close", token, 0)
+    }
+    fn network_udp_open(&mut self, i: u16, ip: u32, port: u16) -> Result<u32, HalError> {
+        self.call("udp.open", ip, u32::from(i) << 16 | u32::from(port))?;
+        Ok(7000 + u32::from(port))
+    }
+    fn network_udp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
+        self.call("udp.write", token, byte.into())
+    }
+    fn network_udp_write_bytes(&mut self, token: u32, bytes: &[u8]) -> Result<(), HalError> {
+        self.call("udp.write_bytes", token, checksum(bytes))
+    }
+    fn network_udp_read(&mut self, token: u32) -> Result<u8, HalError> {
+        self.call("udp.read", token, 0)?;
+        Ok(self.read_byte())
+    }
+    fn network_udp_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.call("udp.close", token, 0)
+    }
+    fn network_wifi_status(&mut self, interface: u16) -> Result<u8, HalError> {
+        self.call("wifi.status", interface.into(), 0)?;
+        Ok(3)
+    }
+    fn network_dns_resolve(&mut self, i: u16, host: &[u8]) -> Result<u32, HalError> {
+        self.call("dns.resolve", i.into(), checksum(host))?;
+        Ok(0x0A00_0001)
+    }
+
+    fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
+        self.call("pwm.release", pin.into(), 0)
+    }
+    fn dac_release(&mut self, pin: u16) -> Result<(), HalError> {
+        self.call("dac.release", pin.into(), 0)
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        self.call("matrix.release", 0, 0)
+    }
+    fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.call("i2c.close", token, 0)
+    }
+    fn spi_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.call("spi.close", token, 0)
+    }
+    fn uart_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.call("uart.close", token, 0)
+    }
+    fn can_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.call("can.close", token, 0)
+    }
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
+    fn bus_lines(&self, _: BusKind, _: u16) -> BusLines {
+        BusLines::NONE
+    }
+}
+
+fn checksum(bytes: &[u8]) -> u32 {
+    bytes
+        .iter()
+        .fold(bytes.len() as u32, |sum, &b| sum.wrapping_mul(31).wrapping_add(b.into()))
+}
+
+// ---------------------------------------------------------------------------
+// Running one module both ways
+// ---------------------------------------------------------------------------
+
+/// How one run is made.
+#[derive(Debug, Clone, Copy)]
+pub struct Plan {
+    /// Instructions per slice.
+    pub slice: u32,
+    /// Resume after every pause until the run ends, at most this often.
+    pub max_slices: usize,
+    pub end: RunEnd,
+    pub fail_at: Option<(u32, HalError)>,
+    pub fail_close: bool,
+}
+
+impl Plan {
+    pub fn budget(slice: u32) -> Self {
+        Self {
+            slice,
+            max_slices: 1,
+            end: RunEnd::FOREGROUND,
+            fail_at: None,
+            fail_close: false,
+        }
+    }
+    pub fn kept(slice: u32) -> Self {
+        Self {
+            end: RunEnd {
+                background: false,
+                keep: true,
+            },
+            ..Self::budget(slice)
+        }
+    }
+    pub fn sliced(slice: u32, max_slices: usize) -> Self {
+        Self {
+            max_slices,
+            end: RunEnd::BACKGROUND,
+            ..Self::budget(slice)
+        }
+    }
+}
+
+/// Everything a host or a later run could see.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Observed {
+    pub reports: Vec<Result<RunReport, RuntimeError>>,
+    pub events: Vec<Event>,
+    pub stack: Vec<Value>,
+    /// What releasing afterwards does: the handles still open.
+    pub released: Vec<Event>,
+}
+
+pub fn parse(bytes: &[u8]) -> Module<'_> {
+    parse_module(bytes).expect("a module")
+}
+
+fn observe(mut vm: Vm, reports: Vec<Result<RunReport, RuntimeError>>) -> Observed {
+    // While a run is paused the stack interpreter holds its live stack and
+    // the fast form holds a frame; neither is observable by a host.
+    let paused = matches!(
+        reports.last(),
+        Some(Ok(r)) if r.status == board_vm_runtime::RunStatus::BudgetExceeded
+    );
+    let stack = if paused {
+        Vec::new()
+    } else {
+        (0..vm.stack_depth())
+            .filter_map(|i| vm.kept_value(i))
+            .collect()
+    };
+    let events = std::mem::take(&mut vm.hal_mut().events);
+    vm.hal_mut().fail_at = None;
+    vm.hal_mut().fail_close = false;
+    let _ = vm.release_all();
+    let released = std::mem::take(&mut vm.hal_mut().events);
+    Observed {
+        reports,
+        events,
+        stack,
+        released,
+    }
+}
+
+/// A fresh runtime for one run, its entry handle already on the stack if the
+/// module asks for one. Failures are armed only after that setup.
+fn new_vm(module: &Module<'_>, plan: Plan) -> Vm {
+    let mut vm = Runtime::new(Rec::default());
+    if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
+        leave_a_handle(&mut vm);
+    }
+    vm.hal_mut().fail_at = plan.fail_at;
+    vm.hal_mut().fail_close = plan.fail_close;
+    vm
+}
+
+/// A module that leaves one GPIO handle on the stack, for a flagged module.
+fn leave_a_handle(vm: &mut Vm) {
+    let mut asm = Assembler::new();
+    asm.op(Op::PushU8(9))
+        .op(Op::PushU8(1))
+        .op(call(CAP_GPIO_OPEN));
+    let code = asm.assemble_code().expect("three instructions");
+    vm.run_code_slice(
+        &code,
+        &mut RunCursor::new(),
+        100,
+        RunEnd {
+            background: false,
+            keep: true,
+        },
+    )
+    .expect("open pin 9");
+    vm.hal_mut().events.clear();
+    vm.hal_mut().calls = 0;
+}
+
+pub fn run_stack(module: &Module<'_>, plan: Plan) -> Observed {
+    let mut vm = new_vm(module, plan);
+    let mut cursor = RunCursor::new();
+    let mut reports = Vec::new();
+    for _ in 0..plan.max_slices {
+        let report = vm.run_module_slice(module, &mut cursor, plan.slice, plan.end);
+        let paused = matches!(
+            report,
+            Ok(r) if r.status == board_vm_runtime::RunStatus::BudgetExceeded
+        ) && plan.end.background;
+        reports.push(report);
+        if !paused {
+            break;
+        }
+    }
+    observe(vm, reports)
+}
+
+/// The fast form's run, on a board whose cache already holds the image.
+pub fn run_fast(
+    board: &mut FastBoard<'_>,
+    workspace: &mut Workspace,
+    module: &Module<'_>,
+    plan: Plan,
+) -> Result<Observed, Refusal> {
+    let mut vm = new_vm(module, plan);
+    let mut reports = Vec::new();
+    for index in 0..plan.max_slices {
+        let slice = Slice::instructions(plan.slice);
+        let report = if index == 0 {
+            board.run(&mut vm, module, workspace, slice, plan.end)?
+        } else {
+            board.resume(&mut vm, module, workspace, slice, plan.end)?
+        };
+        let paused = matches!(
+            report,
+            Ok(r) if r.status == board_vm_runtime::RunStatus::BudgetExceeded
+        ) && plan.end.background;
+        reports.push(report);
+        if !paused {
+            break;
+        }
+    }
+    Ok(observe(vm, reports))
+}
+
+pub fn request<'a>(module: &'a Module<'a>) -> Request<'a> {
+    Request {
+        slot: 0,
+        generation: 1,
+        module,
+        capabilities: caps(),
+        port: port(),
+    }
+}
+
+/// A board with `module` translated, or the reason it has no image.
+pub struct Bench {
+    pub words: Vec<u32>,
+    pub workspace: Box<Workspace>,
+}
+
+impl Bench {
+    pub fn new() -> Self {
+        Self {
+            words: vec![0; WORDS],
+            workspace: Box::new(Workspace::new()),
+        }
+    }
+
+    pub fn translate(&mut self, module: &Module<'_>) -> Result<(ImageInfo, Vec<u32>), NoImage> {
+        let mut board = FastBoard::new(&mut self.words);
+        let info = board.translate(request(module), &mut self.workspace)?;
+        Ok((info, board.image().words().to_vec()))
+    }
+
+    /// Run `module` under `plan` both ways and require equality. `Ok(false)`
+    /// if the module has no image or the run is not the fast form's.
+    pub fn compare(&mut self, bytes: &[u8], plan: Plan) -> Result<bool, NoImage> {
+        let module = parse(bytes);
+        let mut board = FastBoard::new(&mut self.words);
+        board.translate(request(&module), &mut self.workspace)?;
+        let fast = match run_fast(&mut board, &mut self.workspace, &module, plan) {
+            Ok(observed) => observed,
+            Err(Refusal::NotKeepable) => return Ok(false),
+            Err(refusal) => panic!("refused {refusal:?}: {bytes:02X?}"),
+        };
+        let stack = run_stack(&module, plan);
+        assert_eq!(
+            fast, stack,
+            "left: fast, right: stack; plan {plan:?}\nmodule {bytes:02X?}\nimage {}",
+            listing(board.image().words())
+        );
+        Ok(true)
+    }
+}
+
+/// The operations of an image, in order, with their literal words skipped.
+pub fn operations(words: &[u32]) -> Vec<(usize, [u8; 4])> {
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < words.len() {
+        let fields = words[index].to_le_bytes();
+        let [code, a, b, _] = fields;
+        out.push((index, fields));
+        if code == op::HALT && a == 0 {
+            break;
+        }
+        index += match code {
+            op::LOADK32 | op::GPIO_OPEN | op::GPIO_CLOSE | op::RETURN => 2,
+            c if (op::BINARY_LITERAL..op::NEZ).contains(&c) => 2,
+            op::BRIDGE => {
+                let header = words[index + 1];
+                let closes = usize::from(b & op::BRIDGE_CLOSES != 0);
+                2 + (header >> 16) as usize + 2 * closes
+            }
+            _ => 1,
+        };
+    }
+    out
+}
+
+pub fn listing(words: &[u32]) -> String {
+    operations(words)
+        .iter()
+        .map(|(i, f)| format!("\n  {i:4}: {} {} {} {}", f[0], f[1], f[2], f[3]))
+        .collect()
+}
+
+pub fn op_codes(words: &[u32]) -> BTreeSet<u8> {
+    operations(words).iter().map(|(_, f)| f[0]).collect()
+}
+
+// ---------------------------------------------------------------------------
+// The generator
+// ---------------------------------------------------------------------------
+
+/// xorshift64, so every run of a test file is identical.
+pub struct Rng(u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+    pub fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    pub fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    pub fn chance(&mut self, percent: u64) -> bool {
+        self.below(100) < percent
+    }
+}
+
+pub fn call(id: u16) -> Op {
+    Op::CallU8(id as u8)
+}
+
+/// Programs that respect the language's types, mostly. Local slots:
+///
+/// | locals | hold |
+/// |--------|------|
+/// | 0..=2  | integers |
+/// | 3      | a bool |
+/// | 4, 5   | loop counters |
+/// | 6, 7   | GPIO handles (pins 2 and 4) |
+pub struct Gen {
+    pub rng: Rng,
+    pub asm: Assembler,
+    open: [bool; 2],
+    loops: u8,
+    assigned: u8,
+    /// A few programs read locals nothing has stored, so that the type pass
+    /// has something to refuse.
+    hostile: bool,
+}
+
+const PINS: [u8; 2] = [2, 4];
+
+impl Gen {
+    pub fn new(seed: u64) -> Self {
+        let mut rng = Rng::new(seed);
+        let hostile = rng.chance(5);
+        Self {
+            rng,
+            hostile,
+            asm: Assembler::new(),
+            open: [false; 2],
+            loops: 0,
+            assigned: 0,
+        }
+    }
+
+    fn op(&mut self, op: Op) {
+        self.asm.op(op);
+    }
+
+    fn literal(&mut self) {
+        const EDGES: [u32; 12] = [
+            0,
+            1,
+            31,
+            32,
+            33,
+            255,
+            256,
+            65535,
+            65536,
+            0x7FFF_FFFF,
+            0x8000_0000,
+            u32::MAX,
+        ];
+        let v = if self.rng.chance(70) {
+            EDGES[self.rng.below(12) as usize]
+        } else {
+            self.rng.next() as u32
+        };
+        match self.rng.below(3) {
+            0 => self.op(Op::PushU8(v as u8)),
+            1 => self.op(Op::PushU16(v as u16)),
+            _ => self.op(Op::PushU32(v)),
+        }
+    }
+
+    fn binary(&mut self) {
+        const OPS: [Op; 8] = [
+            Op::AddU32,
+            Op::SubU32,
+            Op::MulU32,
+            Op::AndU32,
+            Op::OrU32,
+            Op::XorU32,
+            Op::ShlU32,
+            Op::ShrU32,
+        ];
+        let op = OPS[self.rng.below(8) as usize];
+        self.op(op);
+    }
+
+    fn int_local(&mut self) {
+        let local = self.rng.below(3) as u8;
+        if self.assigned & (1 << local) != 0 || (self.hostile && self.rng.chance(5)) {
+            self.op(Op::LocalGet(local));
+        } else {
+            self.literal();
+        }
+    }
+
+    /// Leaves one integer.
+    pub fn int(&mut self, depth: u8) {
+        let choice = if depth >= 3 {
+            self.rng.below(3)
+        } else {
+            self.rng.below(10)
+        };
+        match choice {
+            0 => self.literal(),
+            1 => self.int_local(),
+            2 => {
+                if self.rng.chance(30) {
+                    self.op(call(CAP_TIME_NOW_MS));
+                } else {
+                    self.literal();
+                }
+            }
+            3 => {
+                self.int(depth + 1);
+                self.int(depth + 1);
+                self.binary();
+            }
+            4 => {
+                self.int_local();
+                self.literal();
+                self.binary();
+            }
+            5 => {
+                self.int(depth + 1);
+                self.op(Op::Dup);
+                self.binary();
+            }
+            6 => {
+                self.int(depth + 1);
+                self.int(depth + 1);
+                self.op(Op::Over);
+                self.binary();
+                self.binary();
+            }
+            7 => {
+                self.int(depth + 1);
+                self.int(depth + 1);
+                self.op(Op::Swap);
+                self.binary();
+            }
+            8 => {
+                self.boolean(depth + 1);
+                self.op(Op::BoolToU32);
+            }
+            _ => {
+                self.int(depth + 1);
+                self.int(depth + 1);
+                self.op(Op::Drop);
+                self.op(Op::Nop);
+            }
+        }
+    }
+
+    /// Leaves one bool.
+    pub fn boolean(&mut self, depth: u8) {
+        match self.rng.below(if depth >= 3 { 1 } else { 7 }) {
+            0 => {
+                let v = if self.rng.chance(50) {
+                    Op::PushTrue
+                } else {
+                    Op::PushFalse
+                };
+                self.op(v);
+            }
+            1 | 2 => {
+                self.int(depth + 1);
+                self.int(depth + 1);
+                let cmp = if self.rng.chance(50) {
+                    Op::EqU32
+                } else {
+                    Op::LtU32
+                };
+                self.op(cmp);
+            }
+            3 => {
+                self.int(depth + 1);
+                self.op(Op::NezU32);
+            }
+            4 => {
+                if self.assigned & 8 != 0 {
+                    self.op(Op::LocalGet(3));
+                } else {
+                    self.op(Op::PushTrue);
+                }
+            }
+            _ => match self.pick(true) {
+                Some(i) => {
+                    self.op(Op::LocalGet(6 + i as u8));
+                    self.op(call(CAP_GPIO_READ));
+                }
+                None => self.op(Op::PushFalse),
+            },
+        }
+    }
+
+    fn pick(&mut self, want_open: bool) -> Option<usize> {
+        let matching: Vec<usize> = (0..2).filter(|&i| self.open[i] == want_open).collect();
+        if matching.is_empty() {
+            None
+        } else {
+            Some(matching[self.rng.below(matching.len() as u64) as usize])
+        }
+    }
+
+    fn open_call(&mut self, i: usize) {
+        self.op(Op::PushU8(PINS[i]));
+        if self.rng.chance(10) {
+            // A mode the translator cannot see, so it is tested at run time;
+            // sometimes one that does not exist.
+            let mode = if self.rng.chance(40) {
+                4 + self.rng.below(3) as u8
+            } else {
+                self.rng.below(4) as u8
+            };
+            self.op(Op::PushU8(mode));
+            self.op(Op::LocalSet(2));
+            self.assigned |= 4;
+            self.op(Op::LocalGet(2));
+        } else {
+            let mode = self.rng.below(4) as u8;
+            self.op(Op::PushU8(mode));
+        }
+        self.op(call(CAP_GPIO_OPEN));
+    }
+
+    /// A free pin opened with the handle only on the stack, shuffled, closed.
+    fn stack_handle(&mut self, i: usize) {
+        let target = self.rng.below(3) as u8;
+        let shape = self.rng.below(5);
+        match shape {
+            0 => {
+                self.open_call(i);
+                self.op(Op::Dup);
+                self.boolean(1);
+                self.op(call(CAP_GPIO_WRITE));
+                self.op(Op::Dup);
+                self.op(call(CAP_GPIO_READ));
+                self.op(Op::BoolToU32);
+                self.op(Op::LocalSet(target));
+                self.op(call(CAP_GPIO_CLOSE));
+            }
+            1 => {
+                self.open_call(i);
+                self.int(2);
+                self.op(Op::Swap);
+                self.op(call(CAP_GPIO_CLOSE));
+                self.op(Op::LocalSet(target));
+            }
+            2 => {
+                self.int(2);
+                self.open_call(i);
+                self.op(Op::Swap);
+                self.op(Op::LocalSet(target));
+                self.op(call(CAP_GPIO_CLOSE));
+            }
+            3 => {
+                // A stale copy stays on the stack across the close.
+                self.open_call(i);
+                self.op(Op::Dup);
+                self.op(call(CAP_GPIO_CLOSE));
+                // Nothing is stored in `target` on this shape.
+                if self.rng.chance(20) {
+                    self.boolean(2);
+                    self.op(call(CAP_GPIO_WRITE));
+                } else {
+                    self.op(Op::Drop);
+                }
+            }
+            _ => {
+                self.open_call(i);
+                self.int(2);
+                self.op(Op::Over);
+                self.op(call(CAP_GPIO_CLOSE));
+                self.op(Op::LocalSet(target));
+                self.op(Op::Drop);
+            }
+        }
+        if shape != 3 {
+            self.assigned |= 1 << target;
+        }
+    }
+
+    fn close_local(&mut self, i: usize) {
+        self.op(Op::LocalGet(6 + i as u8));
+        self.op(call(CAP_GPIO_CLOSE));
+    }
+
+    fn short(&mut self, v: u16) {
+        if v <= 255 && self.rng.chance(50) {
+            self.op(Op::PushU8(v as u8));
+        } else {
+            self.op(Op::PushU16(v));
+        }
+    }
+
+    fn keep_or_drop(&mut self) {
+        if self.rng.chance(60) {
+            let local = self.rng.below(3) as u8;
+            self.op(Op::LocalSet(local));
+            self.assigned |= 1 << local;
+        } else {
+            self.op(Op::Drop);
+        }
+    }
+
+    /// One bridged capability, with whatever it opens closed again where a
+    /// close exists.
+    fn bridged(&mut self) {
+        match self.rng.below(12) {
+            0 => {
+                self.short(3);
+                self.int_u16();
+                self.op(call(CAP_PWM_WRITE));
+            }
+            1 => {
+                self.short(5);
+                self.op(call(CAP_ADC_READ));
+                self.keep_or_drop();
+            }
+            2 => {
+                self.short(6);
+                self.int_u16();
+                self.op(call(CAP_DAC_WRITE_U12));
+            }
+            3 => {
+                for _ in 0..3 {
+                    self.int(2);
+                }
+                self.op(call(CAP_LED_MATRIX_FRAME));
+            }
+            4 => {
+                self.op(call(CAP_RTC_NOW));
+                self.keep_or_drop();
+                self.int(2);
+                self.op(call(CAP_RTC_SET));
+            }
+            5 => {
+                self.int(2);
+                self.op(call(CAP_WATCHDOG_CONFIGURE));
+                self.op(call(CAP_WATCHDOG_KICK));
+            }
+            6 => {
+                // I2C has no close; once per bus.
+                self.short(0);
+                self.op(call(CAP_I2C_OPEN));
+                self.op(Op::Dup);
+                self.short(0x40);
+                self.op(Op::PushU8(7));
+                self.op(call(CAP_I2C_WRITE_U8));
+                self.short(0x40);
+                self.op(call(CAP_I2C_READ_U8));
+                self.keep_or_drop();
+            }
+            7 => {
+                let (open, write, read) = match self.rng.below(2) {
+                    0 => (CAP_UART_OPEN, CAP_UART_WRITE, CAP_UART_READ),
+                    _ => (CAP_CAN_OPEN, CAP_CAN_WRITE, CAP_CAN_READ),
+                };
+                self.short(1);
+                self.op(call(open));
+                self.op(Op::Dup);
+                self.op(Op::PushU8(65));
+                self.op(call(write));
+                self.op(call(read));
+                self.keep_or_drop();
+            }
+            8 | 9 => {
+                let tcp = self.rng.chance(50);
+                self.short(0);
+                self.int(2);
+                self.short(80);
+                self.op(call(if tcp {
+                    CAP_NETWORK_TCP_OPEN
+                } else {
+                    CAP_NETWORK_UDP_OPEN
+                }));
+                self.op(Op::Dup);
+                self.op(Op::PushU8(1));
+                self.op(call(if tcp {
+                    CAP_NETWORK_TCP_WRITE
+                } else {
+                    CAP_NETWORK_UDP_WRITE
+                }));
+                if tcp {
+                    self.op(Op::Dup);
+                    self.op(call(CAP_NETWORK_TCP_CONNECTED));
+                    self.op(Op::BoolToU32);
+                    self.keep_or_drop();
+                } else {
+                    self.op(Op::Dup);
+                    self.op(Op::PushBytes { offset: 0, len: 4 });
+                    self.op(call(CAP_NETWORK_UDP_WRITE_BYTES));
+                }
+                self.op(call(if tcp {
+                    CAP_NETWORK_TCP_CLOSE
+                } else {
+                    CAP_NETWORK_UDP_CLOSE
+                }));
+            }
+            10 => {
+                self.short(0);
+                self.op(Op::PushBytes { offset: 0, len: 4 });
+                self.op(call(CAP_NETWORK_DNS_RESOLVE));
+                self.keep_or_drop();
+            }
+            _ => {
+                self.short(1);
+                self.op(call(CAP_STORAGE_SIZE));
+                self.keep_or_drop();
+                self.short(0);
+                self.op(call(CAP_NETWORK_WIFI_STATUS));
+                self.keep_or_drop();
+                self.short(0);
+                self.op(call(CAP_NETWORK_WIFI_DISCONNECT));
+            }
+        }
+    }
+
+    fn int_u16(&mut self) {
+        if self.rng.chance(50) {
+            self.short(100);
+        } else {
+            let v = self.rng.below(200) as u8;
+            self.op(Op::PushU8(v));
+        }
+    }
+
+    fn statement(&mut self, nesting: u8) {
+        match self.rng.below(if nesting >= 2 { 6 } else { 12 }) {
+            0 => {
+                let local = self.rng.below(3) as u8;
+                self.int(0);
+                self.op(Op::LocalSet(local));
+                self.assigned |= 1 << local;
+            }
+            1 => {
+                if self.rng.chance(30) {
+                    self.boolean(0);
+                    self.op(Op::LocalSet(3));
+                    self.assigned |= 8;
+                } else if let Some(i) = self.pick(true) {
+                    self.op(Op::LocalGet(6 + i as u8));
+                    self.boolean(0);
+                    self.op(call(CAP_GPIO_WRITE));
+                } else if let Some(i) = self.pick(false) {
+                    self.stack_handle(i);
+                }
+            }
+            2 => {
+                let v = self.rng.below(300) as u16;
+                self.short(v);
+                self.op(call(CAP_TIME_SLEEP_MS));
+            }
+            3 => self.bridged(),
+            4 => {
+                if let Some(i) = self.pick(false) {
+                    self.stack_handle(i);
+                }
+            }
+            5 => {
+                // A retargeted result that reads its own destination.
+                let local = self.rng.below(3) as u8;
+                if self.assigned & (1 << local) == 0 {
+                    self.literal();
+                    self.op(Op::LocalSet(local));
+                    self.assigned |= 1 << local;
+                }
+                self.int_local();
+                self.op(Op::LocalGet(local));
+                self.literal();
+                self.binary();
+                self.op(Op::LocalSet(local));
+                self.assigned |= 1 << local;
+                self.keep_or_drop();
+            }
+            6 => {
+                let otherwise = self.asm.label();
+                let end = self.asm.label();
+                let before = self.assigned;
+                self.boolean(0);
+                self.asm.jump_if_false(otherwise);
+                self.block(1, nesting);
+                let first = self.assigned;
+                self.assigned = before;
+                self.asm.jump(end);
+                self.asm.bind(otherwise);
+                self.block(1, nesting);
+                self.assigned &= first;
+                self.asm.bind(end);
+            }
+            7 | 8 => self.counted_loop(nesting),
+            9 => {
+                if nesting == 0 {
+                    if let Some(i) = self.pick(false) {
+                        self.open_call(i);
+                        self.op(Op::LocalSet(6 + i as u8));
+                        self.open[i] = true;
+                    } else if let Some(i) = self.pick(true) {
+                        self.close_local(i);
+                        self.open[i] = false;
+                    }
+                }
+            }
+            10 => {
+                // A value and a literal held across a branch.
+                let skip = self.asm.label();
+                self.int_local();
+                self.literal();
+                self.boolean(1);
+                self.asm.jump_if_true(skip);
+                self.op(Op::Nop);
+                self.asm.bind(skip);
+                self.binary();
+                self.keep_or_drop();
+            }
+            _ => {
+                let skip = self.asm.label();
+                self.boolean(0);
+                self.asm.jump_if_true(skip);
+                if self.rng.chance(50) {
+                    self.int(1);
+                    self.op(Op::ReturnTop);
+                } else {
+                    self.op(Op::Halt);
+                }
+                self.asm.bind(skip);
+            }
+        }
+    }
+
+    fn block(&mut self, count: u64, nesting: u8) {
+        for _ in 0..count {
+            self.statement(nesting + 1);
+        }
+    }
+
+    /// A loop of 1..=3 turns, tested at the top, at the bottom, or entered at
+    /// a bottom test.
+    fn counted_loop(&mut self, nesting: u8) {
+        if self.loops >= 2 {
+            return;
+        }
+        let counter = 4 + self.loops;
+        self.loops += 1;
+        let turns = 1 + self.rng.below(3) as u8;
+        self.op(Op::PushU8(turns));
+        self.op(Op::LocalSet(counter));
+        let top = self.asm.label();
+        let test = self.asm.label();
+        let exit = self.asm.label();
+        let shape = self.rng.below(3);
+        if shape == 2 {
+            self.asm.jump(test);
+        }
+        self.asm.bind(top);
+        if shape == 0 {
+            self.op(Op::LocalGet(counter));
+            self.op(Op::NezU32);
+            self.asm.jump_if_false(exit);
+        }
+        let before = self.assigned;
+        let n = 1 + self.rng.below(2);
+        self.block(n, nesting);
+        // The body of a top-tested loop may not run at all.
+        if shape != 1 {
+            self.assigned = before;
+        }
+        self.op(Op::LocalGet(counter));
+        self.op(Op::PushU8(1));
+        self.op(Op::SubU32);
+        self.op(Op::LocalSet(counter));
+        match shape {
+            0 => {
+                self.asm.jump(top);
+            }
+            1 => {
+                self.op(Op::LocalGet(counter));
+                self.op(Op::NezU32);
+                self.asm.jump_if_true(top);
+            }
+            _ => {
+                self.asm.bind(test);
+                self.op(Op::LocalGet(counter));
+                self.op(Op::NezU32);
+                self.asm.jump_if_true(top);
+            }
+        }
+        self.asm.bind(exit);
+    }
+}
+
+/// One generated module, or `None` if it does not validate (a jump that does
+/// not reach, a stack too deep).
+pub fn generate(seed: u64) -> Option<Vec<u8>> {
+    let mut g = Gen::new(seed);
+    let flagged = g.rng.chance(8);
+    if flagged {
+        // The entry handle: use it, and leave one behind.
+        g.asm.op(Op::Dup).op(Op::PushTrue).op(call(CAP_GPIO_WRITE));
+    }
+    let count = 2 + g.rng.below(6);
+    let force_loop = g.rng.chance(85);
+    for i in 0..count {
+        if force_loop && i == count / 2 {
+            g.counted_loop(0);
+        }
+        g.statement(0);
+    }
+    for i in 0..2 {
+        if g.open[i] && g.rng.chance(70) {
+            g.close_local(i);
+        }
+    }
+    match g.rng.below(3) {
+        0 => {
+            g.int(1);
+            g.asm.op(Op::ReturnTop);
+        }
+        1 => {
+            // Values left for a kept run.
+            g.int_local();
+            g.literal();
+        }
+        _ => {}
+    }
+    let flags = if flagged {
+        FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES
+    } else {
+        0
+    };
+    let code = g.asm.assemble_code().ok()?;
+    checked(wrap(MAX_STACK as u8, flags, &code, POOL))
+}
+
+/// The constant pool every generated module carries.
+pub const POOL: &[u8] = b"host";
+
+/// A BVM1 module around `code` and `pool`. The assembler writes an empty
+/// pool, so the harness wraps its code itself.
+pub fn wrap(max_stack: u8, flags: u8, code: &[u8], pool: &[u8]) -> Vec<u8> {
+    let mut module = Vec::with_capacity(code.len() + pool.len() + 16);
+    module.extend_from_slice(&MODULE_MAGIC);
+    module.extend_from_slice(&[MODULE_VERSION, flags, max_stack, 0]);
+    uleb(&mut module, code.len() as u32);
+    module.extend_from_slice(code);
+    uleb(&mut module, pool.len() as u32);
+    module.extend_from_slice(pool);
+    module
+}
+
+fn uleb(out: &mut Vec<u8>, mut value: u32) {
+    while value >= 0x80 {
+        out.push(value as u8 | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+/// The module, if the board would accept it.
+pub fn checked(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    let module = parse_module(&bytes).ok()?;
+    validate(&module, caps(), MAX_STACK as u8).ok()?;
+    Some(bytes)
+}
+
+/// Assemble a module from a closure over the assembler.
+pub fn module_of(flags: u8, build: impl FnOnce(&mut Assembler)) -> Vec<u8> {
+    let mut asm = Assembler::new();
+    build(&mut asm);
+    let code = asm.assemble_code().expect("every label is bound");
+    checked(wrap(MAX_STACK as u8, flags, &code, POOL)).expect("a valid module")
+}

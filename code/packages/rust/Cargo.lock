@@ -1272,6 +1272,7 @@ dependencies = [
 name = "board-vm-runtime"
 version = "0.1.0"
 dependencies = [
+ "board-vm-asm",
  "board-vm-ir",
 ]
 
