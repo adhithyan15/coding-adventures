@@ -107,13 +107,20 @@ jobs:
           echo "=== generated spec ==="
           head -30 /tmp/twig.spec.json
 
+      # The generator imports these in-repo packages through `file:` links, and
+      # a fresh checkout has no dist/ for any of them (directed-graph is only
+      # importable from its dist/). Leaf to root, because each one compiles
+      # against the ones above it. test_release_twig_vsix_deps.py reads the
+      # package.json files and fails if a dependency is missing or out of order.
+      - name: Build the generator's in-repo dependencies
+        run: |
+          (cd code/packages/typescript/directed-graph && npm ci --ignore-scripts --silent && npm run build)
+          (cd code/packages/typescript/state-machine && npm ci --ignore-scripts --silent && npm run build)
+          (cd code/packages/typescript/cli-builder && npm ci --ignore-scripts --silent && npm run build)
+
       - name: Regenerate twig-vscode from spec
         run: |
           rm -rf code/packages/typescript/twig-vscode
-          # cli-builder transitive deps
-          (cd code/packages/typescript/directed-graph && npm ci --ignore-scripts --silent)
-          (cd code/packages/typescript/state-machine && npm ci --ignore-scripts --silent)
-          (cd code/packages/typescript/cli-builder && npm ci --ignore-scripts --silent)
           (cd code/programs/typescript/vscode-lang-extension-generator && npm ci --ignore-scripts --silent)
           npx --prefix code/programs/typescript/vscode-lang-extension-generator \
               tsx code/programs/typescript/vscode-lang-extension-generator/src/index.ts \

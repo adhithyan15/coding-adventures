@@ -1,0 +1,6 @@
+{
+  "description": "release-twig-vscode.yml builds every in-repo file: dependency of the extension generator, leaf to root, before running it (#24156). Needs PyYAML, which only the runner system python3 provides.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_release_twig_vsix_deps.py"]
+  ]
+}
