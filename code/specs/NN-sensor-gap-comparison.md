@@ -167,13 +167,16 @@ validation ordering, and selection against the recorded complete summaries.
 An honestly failed, missing or nonpositive result returns no recipe. Invalid
 or inconsistent evidence is rejected before calling the generator.
 
-For complete coverage, each role's sample count is `N = 3 * expected_per_seed`
-because the fixed diagnostic has three seeds. The nearest-rank p95 index is
-`k = (19 * N + 19) // 20`; therefore at least `N - k + 1` absolute-error
-samples are greater than or equal to p95. Require both candidate and simple
-MAE to be at least `p95 * (N - k + 1) / N`, allowing the existing 1e-12 °C
-rounding tolerance. Validate this after the existing finite, bias, and paired
-excess checks; impossible p95/MAE pairs are rejected before generation.
+For complete coverage, the candidate and a learned linear comparator use
+`N = 3 * expected_per_seed` absolute errors. A shared carry-forward or
+neighbor-change comparator repeats each key's error across the three seeds.
+Repeating every sorted error equally preserves the mean and nearest-rank
+percentile, so use `N = expected_per_seed` for that comparator. For each
+method, the nearest-rank p95 index is `k = (19 * N + 19) // 20`. At least
+`N - k + 1` absolute errors are greater than or equal to p95, so require
+MAE to be at least `p95 * (N - k + 1) / N`, allowing the existing
+1e-12 °C rounding tolerance. Validate this after the finite, bias, and
+paired excess checks and before generation.
 
 Keep the `_bounded` numeric type guard expressible to the project mypy rules:
 accept only values whose exact built-in type is `int` or `float` before the
@@ -232,14 +235,11 @@ The recipe tests a possible failure mode on synthetic controls. Real
 installed development replay and production publication remain separate
 gates.
 
-For each complete horizon, validate the reported nearest-rank p95 against
-both sides of the mean absolute error. With `N = 3 * expected_per_seed` and
-`k = ceil(0.95 * N)`, the lower bound follows because at least `N - k + 1`
-absolute errors are at least p95. The existing check enforces that lower
-bound. Since each absolute error is capped at 1000 °C, at least `k` errors
-are no greater than p95 and the rest are no greater than 1000 °C; therefore
-MAE cannot exceed `(k * p95 + (N - k) * 1000) / N`. Reject candidate or
-simple metrics above that upper bound, allowing the existing absolute
-rounding tolerance. Keep the current finite-value, bias/excess, and lower
-bound checks in their existing order. This validates summary consistency; it
-does not reconstruct or authenticate the per-sample errors.
+For each complete horizon, use the same method-specific sample count for
+the upper bound. At least `k` absolute errors are no greater than p95 and
+the remaining absolute errors are capped at 1000 °C, so MAE cannot exceed
+`(k * p95 + (N - k) * 1000) / N`. Apply the existing absolute rounding
+tolerance and check finite values, bias and paired excess, lower bounds,
+and upper bounds in that order. Accepted diagnostics retain the same
+selection and recipe bytes. These checks establish summary consistency
+without reconstructing or authenticating the individual errors.
