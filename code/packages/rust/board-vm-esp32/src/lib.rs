@@ -638,7 +638,7 @@ where
     // generates the arms from the `features!` set.
     //
     // This board offers PWM, DAC, the LED matrix and the buses to nobody:
-    // `capabilities()` leaves them out, and the trait's `pwm_write`,
+    // `FEATURES` leaves them out, and the trait's `pwm_write`,
     // `dac_write_u12`, `led_matrix_frame` and `*_open` refuse without
     // touching a register. So none of them can be driving or open, and each
     // release below has nothing to undo. (The runtime may still call

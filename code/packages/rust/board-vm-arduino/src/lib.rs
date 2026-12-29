@@ -272,7 +272,7 @@ where
     //
     // The trait gives these no defaults, so every port states what each one
     // does; a later step generates the arms from the `features!` set. This
-    // port offers only GPIO and time (`capabilities()`), and the trait's
+    // port offers only GPIO and time (`FEATURES`), and the trait's
     // PWM, DAC, matrix and bus calls refuse without reaching the backend,
     // so none of them can be driving or open: each release has nothing to
     // undo.

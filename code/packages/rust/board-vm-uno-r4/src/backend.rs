@@ -27,7 +27,7 @@
 //!   type Pwm = Absent;    // every PWM call is UnsupportedMode
 //! ```
 //!
-//! | slot      | the feature trait | an operation             | a release | `capabilities()` |
+//! | slot      | the feature trait | an operation             | a release | `FEATURES`       |
 //! |-----------|-------------------|--------------------------|-----------|------------------|
 //! | `Present` | required          | the backend's method     | its method | set             |
 //! | `Absent`  | not looked at     | `Err(UnsupportedMode)`   | `Ok(())`  | clear            |
@@ -239,7 +239,7 @@ macro_rules! feature {
 
         #[doc = concat!("Whether a backend `B` has [`", stringify!($backend), "`].")]
         pub trait $slot<B>: sealed::Sealed + sealed::Fits<B, sealed::tags::$tag> {
-            /// `true` for [`Present`]; what `capabilities()` is built from.
+            /// `true` for [`Present`]; what `FEATURES` is built from.
             const PRESENT: bool;
             $(fn $op(backend: &mut B, $($arg: $ty),*) -> Result<$ret, HalError>;)*
             $(fn $rel(backend: &mut B, $($rarg: $rty),*) -> Result<(), HalError>;)*

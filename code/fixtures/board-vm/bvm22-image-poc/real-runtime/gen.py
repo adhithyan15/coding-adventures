@@ -1,5 +1,8 @@
 """Builds the sources for p8_real_runtime.sh in a work directory.
 
+This runs against a tree from before BVM22a step 3.1c only: what it generates
+names `CapabilitySet` and `capabilities()`, which that step removed.
+
 Given a copy of board-vm-ir (WORK/ir) and two copies of board-vm-runtime
 (WORK/runtime-plain, WORK/runtime-guarded), this:
 

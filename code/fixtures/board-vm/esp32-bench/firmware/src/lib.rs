@@ -211,7 +211,7 @@ impl BoardHal for BenchHal {
     //
     // The trait gives these no defaults (a later step generates them from
     // the `features!` set). This HAL offers GPIO and time only
-    // (`capabilities()`); PWM, DAC, the matrix and the buses are refused by
+    // (`FEATURES`); PWM, DAC, the matrix and the buses are refused by
     // the trait without a hook call, so none can be driving or open and
     // each release has nothing to undo.
     const PIN_COUNT: u16 = board::PIN_COUNT;

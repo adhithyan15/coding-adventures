@@ -538,7 +538,7 @@ pub struct Module<'a> {
 }
 
 pub fn decode_next(code: &[u8], ip: usize) -> Result<(Op, usize), DecodeError>;
-pub fn validate(module: &Module, caps: &CapabilitySet) -> Result<(), ValidateError>;
+pub fn validate(module: &Module, features: FeatureSet, max_stack: u8) -> Result<(), ValidateError>;
 ```
 
 ## Test Strategy

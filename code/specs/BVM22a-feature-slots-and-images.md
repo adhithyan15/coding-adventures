@@ -664,6 +664,28 @@ validation because the abilities changed under it (`release_p10.rs`); the
 tests that used those as a trigger keep their assertions with another
 trigger (a fault, `STORE_PROGRAM`, a new `RUN`).
 
+**As built in step 3.1c.**
+
+- The device validates at `PROGRAM_END` only. `STORE_PROGRAM` persists the
+  bytes that passed there (`program_len` is nonzero only while they are in the
+  buffer), so validating again would check the same bytes against the same
+  constant, and the count would not be one per upload.
+- `CapabilitySet` went here rather than in 3.4: nothing was left to use it.
+- `validate` asks for `udp` as well as `dns` for the `dns.exchange_udp*` calls
+  (`FeatureSet::runs_call`), as the deleted type did. Step 3.2 checks the
+  rule where each set is computed, and this goes.
+- The device still walks the calls itself before `validate`, to name the
+  offset of the first refused one in the wire error.
+- `run_admitted_module_slice` lost its `admitted_for` argument and never
+  validates.
+- A descriptor table now follows the `led_matrix` bit rather than the
+  target's matrix, so the Uno R4 bench image's `CAPS_REPORT` no longer lists
+  `led_matrix.frame`, a call that image refuses. The LED firmware images'
+  bytes are unchanged.
+- The loopback simulator's table omits `time.now_ms`, and a qualification
+  station's omits `dns.set_server`, `dns.query` and `dns.response_ipv4`; both
+  are pinned by tests as they are.
+
 **Fault injection at every layer** still has a place to stand:
 
 | Layer | Fault | Injected by |
@@ -1043,6 +1065,11 @@ found the same two holes. Both are closed here and in the proof of concept.
 | The unknown-name case had no error code | a macro "no rules expected" error | E0425, through `feature_names` |
 
 ## Reproducing
+
+The real-runtime measurement (`fixtures/board-vm/bvm22-image-poc/real-runtime/`)
+runs against a tree from before step 3.1c only: the sources it generates name
+`CapabilitySet` and `capabilities()`, which that step removed. Step 3.2 deletes
+the fixture.
 
 From `code/fixtures/board-vm/bvm22-image-poc`, with the toolchains and the
 `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` targets installed:
