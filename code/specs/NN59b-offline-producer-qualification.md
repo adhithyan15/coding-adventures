@@ -543,7 +543,7 @@ lifecycle immediately. Save its cleanup callable before calling setup. Any
 exception after factory return and before plan/capture handoff, including a
 partially failing setup, context construction, source-identity provider, plan
 assembly, or the final selected-input read, calls that cleanup exactly once.
-If cleanup also raises, preserve the original failure and add only a bounded
+If cleanup also raises, preserve the original failure and add only a
 type-name note for the cleanup failure. A factory that raises before returning
 a case creates no controller-owned case and receives no cleanup attempt. A
 successful handoff keeps cleanup with the existing returned capture lifecycle.
