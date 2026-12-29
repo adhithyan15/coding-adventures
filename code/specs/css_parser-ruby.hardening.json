@@ -1,0 +1,18 @@
+{
+  "schema": "venture-hardening-v1",
+  "package": "ruby/css_parser",
+  "kinds": ["decoder"],
+  "limits_type": null,
+  "api_shape": "whole-buffer",
+  "aggregate_budget": "caller",
+  "cwe": [
+    {"id": 248, "status": "discharged", "control": "none", "control_reason": "the attack is the hostile input itself; there is no single guard to remove"},
+    {"id": 400, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 674, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 20, "status": "discharged", "control": "none", "control_reason": "the attack is the hostile input itself; there is no single guard to remove"},
+    {"id": 1333, "status": "open", "issue": 22201}
+  ],
+  "collaborators": [],
+  "expects": [],
+  "scope": "shared-CI classes only. Venture does not ship these Ruby packages. The Ruby lexer is quadratic (#22201), so 1333 is open; the parser lexes before its nesting check."
+}

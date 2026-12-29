@@ -39,6 +39,7 @@
  */
 
 // `node:path` only joins strings; it gives no authority over the host.
+import { createHash } from "node:crypto";
 import * as path from "node:path";
 import {
   CoreParser,
@@ -943,7 +944,7 @@ export function buildTextMateGrammar(opts: GeneratorOptions): string | null {
 }
 
 // =========================================================================
-// Static files (README, CHANGELOG, BUILD, .vscodeignore, tsconfig)
+// Static files (README, CHANGELOG.d, BUILD, .vscodeignore, tsconfig)
 // =========================================================================
 
 function buildTsconfig(): string {
@@ -1062,13 +1063,36 @@ generator with the same inputs produces byte-identical output.
 `;
 }
 
-function buildChangelog(opts: GeneratorOptions): string {
+// The changelog is sharded from the first commit (CI-S20): the preamble in
+// _meta.md and one file per entry, named as doc-shard.ts names it:
+// rank, slug of the heading (60 characters), 8 hex digits of its SHA-256.
+// Hashing is pure computation, so it needs no injected port.
+function changelogHeading(opts: GeneratorOptions): string {
+  return `## ${opts.extensionVersion} - Initial release`;
+}
+
+export function changelogShardName(heading: string): string {
+  const slug = heading
+    .replace(/[^A-Za-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toUpperCase()
+    .slice(0, 60)
+    .replace(/-+$/g, "");
+  const digest = createHash("sha256").update(heading, "utf8").digest("hex").slice(0, 8);
+  return `00010-${slug || "SECTION"}-${digest}.md`;
+}
+
+function buildChangelogMeta(opts: GeneratorOptions): string {
   return `# Changelog
 
 All notable changes to the ${escapeMarkdown(opts.languageName)} VS Code extension are
 documented in this file.
 
-## ${opts.extensionVersion} - Initial release
+`;
+}
+
+function buildChangelog(opts: GeneratorOptions): string {
+  return `${changelogHeading(opts)}
 
 - Generated from \`vscode-lang-extension-generator\` (LS04).
 ${opts.lspBinary ? `- LSP integration via \`${opts.lspBinary}\`.\n` : ""}${
@@ -1172,7 +1196,8 @@ export function generate(
     [".vscodeignore", buildVscodeignore()],
     [".gitignore", buildGitignore()],
     ["README.md", buildReadme(opts)],
-    ["CHANGELOG.md", buildChangelog(opts)],
+    ["CHANGELOG.d/_meta.md", buildChangelogMeta(opts)],
+    [`CHANGELOG.d/${changelogShardName(changelogHeading(opts))}`, buildChangelog(opts)],
     ["BUILD", buildBuildScript()],
     ["BUILD_windows", buildBuildScriptWindows()],
     ["language-configuration.json", buildLanguageConfiguration(opts)],

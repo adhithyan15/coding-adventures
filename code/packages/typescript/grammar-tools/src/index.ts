@@ -43,6 +43,8 @@ export type {
   Repetition,
   Alternation,
   Sequence,
+  AdjacencyPredicate,
+  AdjacencyPredicateElement,
   GrammarElement,
   GrammarRule,
   ParserGrammar,
