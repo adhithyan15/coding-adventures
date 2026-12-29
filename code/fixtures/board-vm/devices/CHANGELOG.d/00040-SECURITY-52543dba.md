@@ -1,4 +1,4 @@
-### Security
+## Security
 
 - After `internal` the contract has the library send one best-effort
   `RESET_VM` before it closes the handles, report the outcome in a new `reset`

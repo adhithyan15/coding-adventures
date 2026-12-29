@@ -1,4 +1,4 @@
-### Changed
+## Changed
 
 - Board errors are mapped by a `board_codes` table (code and answer, with
   `board_fault` as the default) instead of two codes on two kinds; `board` is

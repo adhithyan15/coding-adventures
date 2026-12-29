@@ -1,4 +1,4 @@
-### Changed
+## Changed
 
 - The refusal row for raw authority follows BVM26 §6's new wording: raw
   authority is refused on any endpoint but a serial port or the private

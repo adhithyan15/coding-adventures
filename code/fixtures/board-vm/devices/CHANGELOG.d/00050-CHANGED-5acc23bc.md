@@ -1,4 +1,4 @@
-### Changed
+## Changed
 
 - The board code table gains BVM01's codes `0x0006` to `0x0008`, `0x0210` to
   `0x021A` and `0x0221`, each mapped to one kind: `Busy` is `busy`;

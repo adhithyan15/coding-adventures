@@ -1,4 +1,4 @@
-### Changed
+## Changed
 
 - `api.json` follows the BVM26 revision that settles the items K1 found open.
   20 of the 21 `open_items` are gone; `OQ-i2c-operation-bound` remains, with a
