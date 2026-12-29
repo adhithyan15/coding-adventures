@@ -20,7 +20,7 @@ use std::time::Duration;
 use board_vm_asm::{AsmError, Assembler};
 use board_vm_client::BoardVmClient;
 use board_vm_ir::{CapabilitySet, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
-use board_vm_protocol::RUN_FLAG_BACKGROUND_RUN;
+use board_vm_protocol::{RUN_FLAG_BACKGROUND_RUN, RUN_FLAG_RESET_VM_BEFORE_RUN};
 
 use crate::bench::Target;
 use crate::link::{reset_and_sync, Clock, Fallible, Link, SerialPorts};
@@ -367,17 +367,23 @@ pub fn measure(
                 ("pin", asm(pin_loop())?),
             ] {
                 ok("upload", client.upload_program(1, &module))?;
+                // RESET_VM_BEFORE_RUN on every run: today a foreground run that
+                // ends at its budget keeps the handles it opened, so the pin
+                // loop would fail with "runtime rejected program" on the 17th.
                 // Size the budget for a run of about one second.
                 let mut budget = 50_000u32;
                 for _ in 0..3 {
-                    let report = run(&mut client, &mut log, 0, budget)?;
+                    let report = run(&mut client, &mut log, RUN_FLAG_RESET_VM_BEFORE_RUN, budget)?;
                     let ms = report.elapsed_ms.max(1) as u64;
                     budget =
                         (report.instructions_executed as u64 * 1000 / ms).min(20_000_000) as u32;
                 }
                 for trial in 0..TRIALS {
                     let start = clock.now();
-                    let report = ok("run", client.run(1, 0, budget, 0))?;
+                    let report = ok(
+                        "run",
+                        client.run(1, RUN_FLAG_RESET_VM_BEFORE_RUN, budget, 0),
+                    )?;
                     let host_us = (clock.now() - start).as_micros();
                     // Outside the timing: the trace follows the report.
                     chunk(client.transport_mut(), &mut log, "#BVMTRACE")?;
