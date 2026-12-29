@@ -8,6 +8,7 @@
 //!   one step per transaction. Anything else is NACKed and recorded, so a test
 //!   can assert that the driver said precisely what the data sheet asks.
 
+use crate::fault::FaultKind;
 use crate::target::I2cTarget;
 
 /// A register file.
@@ -195,6 +196,12 @@ impl I2cTarget for ScriptedPart<'_> {
             map.registers = map.reset;
             map.pointer = 0;
         }
+    }
+
+    /// A scripted part has no chip id, readings or calibration of its own,
+    /// and only a register map has state that losing power could clear.
+    fn supports(&self, fault: FaultKind) -> bool {
+        matches!(self, Self::Registers(_)) && fault == FaultKind::PowerCycle
     }
 
     fn register_pointer(&self) -> Option<u8> {

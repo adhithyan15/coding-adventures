@@ -198,10 +198,7 @@ fn analog_faults_floating_pins_and_recovery() {
     let clock = VirtualClock::new();
     let mut bus = new(&clock);
     let mut plan = FaultPlan::new().unplugged(100, Some(200));
-    for (from, extreme) in [Extreme::High, Extreme::Low, Extreme::NoMeasurement]
-        .into_iter()
-        .enumerate()
-    {
+    for (from, extreme) in [Extreme::High, Extreme::Low].into_iter().enumerate() {
         plan = plan.with(FaultRule::once(
             Selector::Any,
             from as u32,
@@ -211,7 +208,7 @@ fn analog_faults_floating_pins_and_recovery() {
     let source = Input::Analog(AnalogSource::new(AnalogShape::Constant(1234), 0));
     bus.connect(14, source, plan).unwrap();
     let seen: [u16; 4] = core::array::from_fn(|_| bus.adc_sample(14).unwrap());
-    assert_eq!(seen, [u16::MAX, 0, 0, 1234]);
+    assert_eq!(seen, [u16::MAX, 0, 1234, 1234]);
     clock.elapse_us(100);
     let floating: [u16; 4] = core::array::from_fn(|_| bus.adc_sample(14).unwrap());
     assert!(floating.windows(2).any(|w| w[0] != w[1]));

@@ -5,7 +5,7 @@
 //! calls these in order and passes the time of **each byte**, because a real
 //! part can change its registers while a long read is still going on.
 
-use crate::fault::Extreme;
+use crate::fault::{Extreme, FaultKind};
 
 /// A device fault forced onto one transaction by a [`crate::FaultPlan`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -18,6 +18,15 @@ pub struct Override {
     /// programmed).
     pub calibration_fill: Option<u8>,
     /// Keep the "busy measuring" / "no new data" state.
+    pub never_ready: bool,
+}
+
+/// Which parts of an [`Override`] changed something the controller saw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Effects {
+    pub chip_id: bool,
+    pub data: bool,
+    pub calibration_fill: bool,
     pub never_ready: bool,
 }
 
@@ -37,6 +46,20 @@ pub trait I2cTarget {
     fn register_pointer(&self) -> Option<u8> {
         None
     }
+    /// Can this part act out `fault`? Asked only for the faults that happen
+    /// inside a part: wrong chip id, out of range, blank calibration, never
+    /// ready and power cycle. A plan holding one the part cannot act out is
+    /// refused when it is attached, so no fault is silently ignored.
+    ///
+    /// A part that returns true for a data fault must also implement
+    /// [`I2cTarget::inject`] and [`I2cTarget::take_effects`].
+    fn supports(&self, fault: FaultKind) -> bool {
+        matches!(fault, FaultKind::PowerCycle)
+    }
     /// Set (or clear, with the default) the faults for this transaction.
     fn inject(&mut self, _fault: Override) {}
+    /// What the injected faults changed since the last call.
+    fn take_effects(&mut self) -> Effects {
+        Effects::default()
+    }
 }

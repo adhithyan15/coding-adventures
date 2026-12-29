@@ -9,6 +9,12 @@
 //! already) and optionally by register. With the any-register selector the
 //! index is simply the part's transaction count.
 //!
+//! A plan is checked when it is handed to the bus: a fault the part or pin
+//! cannot act out is refused. [`crate::FakeBus::took_effect`] then says how
+//! often each rule really changed something, so a test can assert that the
+//! fault it meant to inject happened. A rule that was overtaken by another (a
+//! NACK behind a stuck bus) or that no transaction reached counts zero.
+//!
 //! | Kind | What the controller sees | What the part sees |
 //! | --- | --- | --- |
 //! | `AddressNack` | nobody answers | nothing |
@@ -48,6 +54,8 @@ pub enum Extreme {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FaultKind {
     AddressNack,
+    /// Counts only transactions that write more than `after` bytes: there is
+    /// no byte to refuse in any other.
     DataNack {
         after: u8,
     },
@@ -124,6 +132,7 @@ pub const MAX_RULES: usize = 8;
 pub struct FaultPlan {
     rules: [Option<FaultRule>; MAX_RULES],
     seen: [u32; MAX_RULES],
+    took_effect: [u32; MAX_RULES],
     unplug: Option<(u64, Option<u64>)>,
     replugged: bool,
     power_cycle_at: Option<u64>,
@@ -136,8 +145,12 @@ pub(crate) struct Fired {
 }
 
 impl Fired {
-    pub(crate) fn iter(&self) -> impl Iterator<Item = FaultKind> + '_ {
-        self.kinds.iter().flatten().copied()
+    /// `(rule number, kind)` of each rule that fired.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (usize, FaultKind)> + '_ {
+        self.kinds
+            .iter()
+            .enumerate()
+            .filter_map(|(rule, kind)| kind.map(|kind| (rule, kind)))
     }
 }
 
@@ -147,6 +160,7 @@ impl FaultPlan {
         Self {
             rules: [None; MAX_RULES],
             seen: [0; MAX_RULES],
+            took_effect: [0; MAX_RULES],
             unplug: None,
             replugged: false,
             power_cycle_at: None,
@@ -210,11 +224,35 @@ impl FaultPlan {
         due
     }
 
-    /// Count one transaction and report which rules apply to it.
-    pub(crate) fn fire(&mut self, register: Option<u8>) -> Fired {
+    pub(crate) fn rules(&self) -> impl Iterator<Item = FaultRule> + '_ {
+        self.rules.iter().flatten().copied()
+    }
+
+    pub(crate) fn has_timed_power_cycle(&self) -> bool {
+        self.power_cycle_at.is_some()
+    }
+
+    /// Note that rule number `rule` changed something.
+    pub(crate) fn record(&mut self, rule: usize) {
+        self.took_effect[rule] = self.took_effect[rule].saturating_add(1);
+    }
+
+    pub(crate) fn effects_of(&self, rule: usize) -> u32 {
+        self.took_effect.get(rule).copied().unwrap_or(0)
+    }
+
+    /// Count one transaction and report which rules apply to it. Rules whose
+    /// kind cannot happen in this kind of transaction (`applies` is false) do
+    /// not count it.
+    pub(crate) fn fire(
+        &mut self,
+        register: Option<u8>,
+        applies: impl Fn(FaultKind) -> bool,
+    ) -> Fired {
         let mut fired = Fired::default();
         for (slot, rule) in self.rules.iter().enumerate() {
-            let Some(rule) = rule.filter(|rule| rule.matches(register)) else {
+            let Some(rule) = rule.filter(|rule| rule.matches(register) && applies(rule.kind))
+            else {
                 continue;
             };
             if rule.active_at(self.seen[slot]) {

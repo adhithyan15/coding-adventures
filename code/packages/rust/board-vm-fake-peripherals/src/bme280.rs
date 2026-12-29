@@ -33,9 +33,9 @@
 //!   typical one. A driver that sleeps the typical time and never checks
 //!   `measuring` fails here, as it can on a real part.
 
-use crate::fault::Extreme;
+use crate::fault::{Extreme, FaultKind};
 use crate::signal::Signal;
-use crate::target::{I2cTarget, Override};
+use crate::target::{Effects, I2cTarget, Override};
 
 /// The physical world around the sensor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -285,6 +285,7 @@ pub struct Bme280 {
     converting_until: Option<u64>,
     conversions: u64,
     fault: Override,
+    effects: Effects,
 }
 
 impl Bme280 {
@@ -305,6 +306,7 @@ impl Bme280 {
             converting_until: None,
             conversions: 0,
             fault: Override::default(),
+            effects: Effects::default(),
         }
     }
 
@@ -410,7 +412,11 @@ impl Bme280 {
         let Some(done) = self.converting_until else {
             return;
         };
-        if now < done || self.fault.never_ready {
+        if now < done {
+            return;
+        }
+        if self.fault.never_ready {
+            self.effects.never_ready = true;
             return;
         }
         if self.normal_mode() {
@@ -457,21 +463,32 @@ impl Bme280 {
         }
     }
 
-    fn register(&self, now: u64, reg: u8) -> u8 {
+    /// Read one register, noting any fault that showed in it.
+    fn register(&mut self, now: u64, reg: u8) -> u8 {
         let starting = now < self.ready_at_us;
         match reg {
             0x88..=0xA1 | 0xE1..=0xE7 => match self.fault.calibration_fill {
-                Some(fill) => fill,
+                Some(fill) => {
+                    self.effects.calibration_fill = true;
+                    fill
+                }
                 None if starting => 0,
                 None => self.calibration.byte(reg),
             },
-            0xD0 => self.fault.chip_id.unwrap_or(0x60),
+            0xD0 => {
+                self.effects.chip_id |= self.fault.chip_id.is_some();
+                self.fault.chip_id.unwrap_or(0x60)
+            }
             0xF2 => self.ctrl_hum,
-            0xF3 => (u8::from(self.measuring(now)) << 3) | u8::from(starting),
+            0xF3 => {
+                self.effects.never_ready |= self.fault.never_ready;
+                (u8::from(self.measuring(now)) << 3) | u8::from(starting)
+            }
             0xF4 => self.ctrl_meas,
             0xF5 => self.config,
             0xF7..=0xFE => {
                 let at = usize::from(reg - 0xF7);
+                self.effects.data |= self.fault.data.is_some();
                 match self.fault.data {
                     None => self.data[at],
                     Some(Extreme::Low) => 0,
@@ -527,8 +544,23 @@ impl I2cTarget for Bme280 {
         Some(self.pointer)
     }
 
+    fn supports(&self, fault: FaultKind) -> bool {
+        matches!(
+            fault,
+            FaultKind::WrongChipId(_)
+                | FaultKind::OutOfRange(_)
+                | FaultKind::BlankCalibration(_)
+                | FaultKind::NeverReady
+                | FaultKind::PowerCycle
+        )
+    }
+
     fn inject(&mut self, fault: Override) {
         self.fault = fault;
+    }
+
+    fn take_effects(&mut self) -> Effects {
+        core::mem::take(&mut self.effects)
     }
 }
 

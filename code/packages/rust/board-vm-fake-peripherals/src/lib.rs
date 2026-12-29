@@ -66,4 +66,4 @@ pub use led::{Led, LedState};
 pub use lsm6dsox::{Lsm6dsox, Motion};
 pub use script::{RegisterMap, Script, ScriptStep, ScriptedPart};
 pub use signal::{noise, Signal};
-pub use target::{I2cTarget, Override};
+pub use target::{Effects, I2cTarget, Override};

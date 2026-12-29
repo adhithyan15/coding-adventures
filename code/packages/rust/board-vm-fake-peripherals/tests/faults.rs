@@ -211,11 +211,7 @@ fn out_of_range_readings_then_normal() {
         let next = measure(&mut bus, &clock);
         assert!((decode(&mut bus, next).t_centi - 2500.0).abs() < 2.0);
     }
-    for (extreme, word) in [
-        (Extreme::Low, i16::MIN),
-        (Extreme::High, i16::MAX),
-        (Extreme::NoMeasurement, 0),
-    ] {
+    for (extreme, word) in [(Extreme::Low, i16::MIN), (Extreme::High, i16::MAX)] {
         let clock = VirtualClock::new();
         let mut bus = FakeBus::new(&clock, BusConfig::default());
         let plan = FaultPlan::new().with(FaultRule::once(
@@ -372,12 +368,6 @@ fn pin_faults_and_recovery() {
         assert_eq!(bus.drive(9), PinDrive::Undriven);
         assert_eq!(bus.pwm_write(9, 100), Ok(()));
     }
-    // Faults that describe part contents do nothing to a pin.
-    let clock = VirtualClock::new();
-    let mut bus = FakeBus::new(&clock, BusConfig::default());
-    bus.set_pin_faults(9, once(0, FaultKind::NeverReady))
-        .unwrap();
-    assert_eq!(bus.gpio_write(9, Level::High), Ok(()));
 }
 
 #[test]
@@ -414,12 +404,12 @@ fn bad_addresses_buses_and_pins() {
     );
     assert_eq!(
         bus.set_pin_faults(pin, FaultPlan::new()),
-        Err(BusError::NoSuchPin)
+        Err(AttachError::NoSuchPin)
     );
     let button = Input::Button(Button::to_ground(0));
     assert_eq!(
         bus.connect(pin, button, FaultPlan::new()),
-        Err(BusError::NoSuchPin)
+        Err(AttachError::NoSuchPin)
     );
     assert_eq!(bus.drive(pin), PinDrive::Undriven);
     assert!(!bus.pin_present(pin));
@@ -596,4 +586,279 @@ fn a_reset_during_a_failing_transaction_wins() {
     attach(&mut bus, BME, bme(Environment::default()), once(0, stretch));
     bus.schedule_board_reset(1);
     assert_eq!(id(&mut bus), Err(BusError::BoardReset));
+}
+
+/// What `attach` says about a plan holding one rule of this kind.
+fn attach_with<'p>(
+    clock: &'p VirtualClock,
+    part: Part<'p>,
+    kind: FaultKind,
+) -> Result<(), AttachError> {
+    FakeBus::new(clock, BusConfig::default()).attach(1, BME, part, once(0, kind))
+}
+
+/// A BME280, an LSM6DSOX, a register map and a script, by number.
+fn nth_part<'p>(n: usize) -> Part<'p> {
+    match n {
+        0 => bme(Environment::default()),
+        1 => imu(Motion::default()),
+        2 => Part::Scripted(ScriptedPart::Registers(RegisterMap::new())),
+        _ => Part::Scripted(ScriptedPart::Script(Script::new(&[]))),
+    }
+}
+
+const CONTENT_FAULTS: [FaultKind; 6] = [
+    FaultKind::WrongChipId(0),
+    FaultKind::OutOfRange(Extreme::High),
+    FaultKind::OutOfRange(Extreme::NoMeasurement),
+    FaultKind::BlankCalibration(0),
+    FaultKind::NeverReady,
+    FaultKind::PowerCycle,
+];
+
+#[test]
+fn a_fault_a_part_cannot_act_out_is_refused() {
+    // For each part, which of `CONTENT_FAULTS` it takes.
+    let parts: [[bool; 6]; 4] = [
+        [true; 6],
+        [true, true, false, false, true, true],
+        [false, false, false, false, false, true],
+        [false; 6],
+    ];
+    let clock = VirtualClock::new();
+    for (part, supported) in parts.into_iter().enumerate() {
+        for (kind, supported) in CONTENT_FAULTS.into_iter().zip(supported) {
+            let expected = if supported {
+                Ok(())
+            } else {
+                Err(AttachError::UnsupportedFault(kind))
+            };
+            let result = attach_with(&clock, nth_part(part), kind);
+            assert_eq!(result, expected, "{part} {kind:?}");
+        }
+        // Bus and board faults happen to anything.
+        for kind in [
+            FaultKind::AddressNack,
+            FaultKind::DataNack { after: 0 },
+            FaultKind::ClockStretch { us_per_byte: 1 },
+            FaultKind::BoardReset,
+        ] {
+            assert_eq!(attach_with(&clock, nth_part(part), kind), Ok(()));
+        }
+    }
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let plan = FaultPlan::new().power_cycle_at(1);
+    assert_eq!(
+        bus.attach(1, BME, nth_part(3), plan),
+        Err(AttachError::UnsupportedPowerCycle)
+    );
+    let empty = FaultPlan::new().with(FaultRule {
+        select: Selector::Any,
+        from: 0,
+        count: Count::Times(0),
+        kind: FaultKind::AddressNack,
+    });
+    assert_eq!(
+        bus.attach(1, BME, nth_part(3), empty.clone()),
+        Err(AttachError::EmptyRule)
+    );
+    assert_eq!(bus.set_pin_faults(1, empty), Err(AttachError::EmptyRule));
+}
+
+/// A caller's model that says nothing about faults takes only a power cycle.
+#[test]
+fn a_custom_target_refuses_data_faults_by_default() {
+    struct Plain;
+    impl I2cTarget for Plain {
+        fn start(&mut self, _now_us: u64) {}
+        fn write_byte(&mut self, _now_us: u64, _byte: u8) -> bool {
+            true
+        }
+        fn read_byte(&mut self, _now_us: u64) -> u8 {
+            0
+        }
+        fn power_cycle(&mut self, _now_us: u64) {}
+    }
+    for kind in CONTENT_FAULTS {
+        let mut plain = Plain;
+        let clock = VirtualClock::new();
+        let mut bus = FakeBus::new(&clock, BusConfig::default());
+        let result = bus.attach(1, BME, Part::Custom(&mut plain), once(0, kind));
+        assert_eq!(result.is_ok(), kind == FaultKind::PowerCycle, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_fault_a_pin_cannot_act_out_is_refused() {
+    let clock = VirtualClock::new();
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let button = Input::Button(Button::to_ground(0));
+    let analog = Input::Analog(AnalogSource::new(AnalogShape::Constant(5), 0));
+    let out_of_range = FaultKind::OutOfRange(Extreme::High);
+    for kind in [
+        FaultKind::ClockStretch { us_per_byte: 1 },
+        FaultKind::PowerCycle,
+        FaultKind::WrongChipId(0),
+        FaultKind::BlankCalibration(0),
+        FaultKind::NeverReady,
+        FaultKind::OutOfRange(Extreme::NoMeasurement),
+        out_of_range,
+    ] {
+        let refused = Err(AttachError::UnsupportedFault(kind));
+        assert_eq!(bus.set_pin_faults(2, once(0, kind)), refused, "{kind:?}");
+        assert_eq!(bus.connect(2, button, once(0, kind)), refused, "{kind:?}");
+        if kind != out_of_range {
+            assert_eq!(bus.connect(3, analog, once(0, kind)), refused, "{kind:?}");
+        }
+    }
+    assert_eq!(bus.connect(3, analog, once(0, out_of_range)), Ok(()));
+    // An analog source stays connected, so its pin takes the fault later too.
+    assert_eq!(bus.set_pin_faults(3, once(0, out_of_range)), Ok(()));
+    assert_eq!(
+        bus.set_pin_faults(2, FaultPlan::new().power_cycle_at(1)),
+        Err(AttachError::UnsupportedPowerCycle)
+    );
+    let by_register = FaultPlan::new().with(FaultRule::once(
+        Selector::Register(0),
+        0,
+        FaultKind::AddressNack,
+    ));
+    assert_eq!(
+        bus.set_pin_faults(2, by_register),
+        Err(AttachError::UnsupportedSelector)
+    );
+}
+
+#[test]
+fn a_data_nack_waits_for_a_write_long_enough_to_take_it() {
+    let clock = VirtualClock::new();
+    let mut bus = setup(&clock, once(0, FaultKind::DataNack { after: 1 }));
+    bus.i2c_read(1, BME, &mut [0]).unwrap(); // nothing written
+    bus.i2c_write(1, BME, &[0xD0]).unwrap(); // one byte: no byte 1
+    assert_eq!(bus.took_effect(1, BME, 0), 0);
+    assert_eq!(
+        bus.i2c_write(1, BME, &[0xF5, 0]),
+        Err(BusError::DataNack { index: 1 })
+    );
+    assert_eq!(bus.took_effect(1, BME, 0), 1);
+    assert_eq!(bus.i2c_write(1, BME, &[0xF5, 0]), Ok(()));
+}
+
+#[test]
+fn a_stuck_bus_and_a_reset_happen_even_behind_a_nack() {
+    let stuck = FaultKind::StuckBus {
+        release_after_pulses: None,
+    };
+    for first in [FaultKind::AddressNack, FaultKind::ArbitrationLost] {
+        for (second, error) in [
+            (stuck, BusError::NoResponse),
+            (FaultKind::BoardReset, BusError::BoardReset),
+        ] {
+            let clock = VirtualClock::new();
+            let plan = once(0, first).with(FaultRule::once(Selector::Any, 0, second));
+            let mut bus = setup(&clock, plan);
+            assert_eq!(id(&mut bus), Err(error));
+            assert_eq!(bus.took_effect(1, BME, 0), 0, "the NACK was never seen");
+            assert_eq!(bus.took_effect(1, BME, 1), 1);
+        }
+    }
+    // Both at once: the board resets and the bus stays stuck.
+    let clock = VirtualClock::new();
+    let plan = once(0, stuck).with(FaultRule::once(Selector::Any, 0, FaultKind::BoardReset));
+    let mut bus = setup(&clock, plan);
+    assert_eq!(id(&mut bus), Err(BusError::BoardReset));
+    assert_eq!(id(&mut bus), Err(BusError::NoResponse));
+    assert_eq!(
+        (bus.took_effect(1, BME, 0), bus.took_effect(1, BME, 1)),
+        (1, 1)
+    );
+
+    // On a pin there is no bus to leave stuck.
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let plan = once(0, stuck).with(FaultRule::once(Selector::Any, 0, FaultKind::BoardReset));
+    bus.set_pin_faults(4, plan).unwrap();
+    assert_eq!(bus.gpio_write(4, Level::High), Err(BusError::BoardReset));
+    assert_eq!(
+        (bus.pin_took_effect(4, 0), bus.pin_took_effect(4, 1)),
+        (0, 1)
+    );
+}
+
+/// Every kind of rule: the count goes up exactly when something changed.
+#[test]
+fn took_effect_counts_only_what_changed() {
+    let clock = VirtualClock::new();
+    let cases: [(FaultKind, u8); 7] = [
+        (FaultKind::WrongChipId(0x58), 0xD0),
+        (FaultKind::BlankCalibration(0xFF), 0x88),
+        (FaultKind::OutOfRange(Extreme::High), 0xF7),
+        (FaultKind::NeverReady, 0xF3),
+        (FaultKind::PowerCycle, 0xF5),
+        (FaultKind::ClockStretch { us_per_byte: 5 }, 0xF5),
+        (FaultKind::ArbitrationLost, 0xF5),
+    ];
+    for (kind, register) in cases {
+        let plan = FaultPlan::new().with(FaultRule::forever(Selector::Any, 0, kind));
+        let mut bus = setup(&clock, plan);
+        // A register the content faults do not show in.
+        let _ = read::<1>(&mut bus, BME, 0xF2);
+        let elsewhere = bus.took_effect(1, BME, 0);
+        let content = !matches!(
+            kind,
+            FaultKind::PowerCycle | FaultKind::ClockStretch { .. } | FaultKind::ArbitrationLost
+        );
+        assert_eq!(elsewhere, u32::from(!content), "{kind:?}");
+        let _ = read::<1>(&mut bus, BME, register);
+        assert_eq!(bus.took_effect(1, BME, 0), elsewhere + 1, "{kind:?}");
+        assert_eq!(bus.took_effect(1, BME, 7), 0);
+        assert_eq!(bus.took_effect(1, BME, MAX_RULES), 0);
+    }
+    // A held conversion counts even if status is never read.
+    let mut bus = setup(&clock, once(1, FaultKind::NeverReady));
+    write(&mut bus, BME, 0xF4, 0x25);
+    clock.elapse_us(10_000);
+    write(&mut bus, BME, 0xF5, 0);
+    assert_eq!(bus.took_effect(1, BME, 0), 1);
+
+    // The accelerometer's three data faults.
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let plan = once(0, FaultKind::WrongChipId(1))
+        .with(FaultRule::forever(
+            Selector::Any,
+            0,
+            FaultKind::OutOfRange(Extreme::Low),
+        ))
+        .with(FaultRule::forever(Selector::Any, 0, FaultKind::NeverReady));
+    attach(&mut bus, IMU, imu(Motion::default()), plan);
+    reg(&mut bus, IMU, 0x0F);
+    reg(&mut bus, IMU, 0x22); // powered down: no sample to spoil
+    reg(&mut bus, IMU, 0x1E);
+    let counts = |bus: &FakeBus<'_>| [0, 1, 2].map(|rule| bus.took_effect(1, IMU, rule));
+    assert_eq!(counts(&bus), [1, 0, 1]);
+    write(&mut bus, IMU, 0x10, 0x40);
+    clock.elapse_us(100_000);
+    reg(&mut bus, IMU, 0x29);
+    assert_eq!(counts(&bus), [1, 1, 1]);
+    assert_eq!(bus.took_effect(0, IMU, 0), 0, "no such part");
+    assert_eq!(bus.pin_took_effect(PINS as u16, 0), 0);
+}
+
+#[test]
+fn pin_rules_count_only_when_they_bite() {
+    let clock = VirtualClock::new();
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let analog = Input::Analog(AnalogSource::new(AnalogShape::Constant(5), 0));
+    bus.connect(3, analog, once(0, FaultKind::OutOfRange(Extreme::High)))
+        .unwrap();
+    // A digital read cannot be out of range, so the rule waits.
+    bus.gpio_read(3, Pull::None).unwrap();
+    assert_eq!(bus.pin_took_effect(3, 0), 0);
+    assert_eq!(bus.adc_sample(3), Ok(u16::MAX));
+    assert_eq!(bus.pin_took_effect(3, 0), 1);
+    assert_eq!(bus.adc_sample(3), Ok(5));
+
+    bus.set_pin_faults(4, once(0, FaultKind::AddressNack))
+        .unwrap();
+    assert_eq!(bus.gpio_write(4, Level::High), Err(BusError::PinFault));
+    assert_eq!(bus.pin_took_effect(4, 0), 1);
 }

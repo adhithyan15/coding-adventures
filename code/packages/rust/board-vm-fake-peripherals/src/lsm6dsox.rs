@@ -22,9 +22,9 @@
 //! Not modelled: FIFO, filters, interrupts (registers 0x1A–0x1D read 0), the
 //! machine-learning core and the low-power modes.
 
-use crate::fault::Extreme;
+use crate::fault::{Extreme, FaultKind};
 use crate::signal::Signal;
-use crate::target::{I2cTarget, Override};
+use crate::target::{Effects, I2cTarget, Override};
 
 /// What the part is doing in the physical world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +93,7 @@ pub struct Lsm6dsox {
     /// The newest sample number already read: temperature, gyro, accel.
     seen: [u64; 3],
     fault: Override,
+    effects: Effects,
 }
 
 impl Lsm6dsox {
@@ -117,6 +118,7 @@ impl Lsm6dsox {
             held: [None; 7],
             seen: [0; 3],
             fault: Override::default(),
+            effects: Effects::default(),
         }
     }
 
@@ -195,10 +197,9 @@ impl Lsm6dsox {
         match self.fault.data {
             Some(Extreme::Low) => return i16::MIN,
             Some(Extreme::High) => return i16::MAX,
-            // This part has no "no measurement" code; zeros are what an
-            // unfilled register holds.
-            Some(Extreme::NoMeasurement) => return 0,
-            None => {}
+            // This part has no "no measurement" code, so it does not
+            // support that fault.
+            Some(Extreme::NoMeasurement) | None => {}
         }
         let stream = word as u64;
         let value = |signal: Signal| i64::from(signal.at(at, self.seed, stream, n));
@@ -229,6 +230,7 @@ impl Lsm6dsox {
         let at = usize::from(reg - 0x20);
         let (word, high) = (at / 2, at & 1 == 1);
         let bytes = self.word(word, now).to_le_bytes();
+        self.effects.data |= self.fault.data.is_some() && self.latest(Self::group(word), now).0 > 0;
         if !high {
             if self.ctrl3 & 0x40 != 0 {
                 self.held[word] = Some(bytes[1]);
@@ -242,11 +244,17 @@ impl Lsm6dsox {
 
     fn register(&mut self, now: u64, reg: u8) -> u8 {
         match reg {
-            0x0F => self.fault.chip_id.unwrap_or(0x6C),
+            0x0F => {
+                self.effects.chip_id |= self.fault.chip_id.is_some();
+                self.fault.chip_id.unwrap_or(0x6C)
+            }
             0x10 => self.ctrl1,
             0x11 => self.ctrl2,
             0x12 => self.ctrl3 | u8::from(now < self.resetting_until),
-            0x1E => self.status(now),
+            0x1E => {
+                self.effects.never_ready |= self.fault.never_ready;
+                self.status(now)
+            }
             0x20..=0x2D => self.output(now, reg),
             _ => self.other.get(usize::from(reg)).copied().unwrap_or(0),
         }
@@ -317,9 +325,10 @@ impl I2cTarget for Lsm6dsox {
     }
 
     fn power_cycle(&mut self, now_us: u64) {
-        let fault = self.fault;
+        let (fault, effects) = (self.fault, self.effects);
         *self = Self::new(self.motion).with_seed(self.seed);
         self.fault = fault;
+        self.effects = effects;
         self.accel_since = now_us;
         self.gyro_since = now_us;
     }
@@ -328,7 +337,21 @@ impl I2cTarget for Lsm6dsox {
         Some(self.pointer)
     }
 
+    fn supports(&self, fault: FaultKind) -> bool {
+        matches!(
+            fault,
+            FaultKind::WrongChipId(_)
+                | FaultKind::OutOfRange(Extreme::Low | Extreme::High)
+                | FaultKind::NeverReady
+                | FaultKind::PowerCycle
+        )
+    }
+
     fn inject(&mut self, fault: Override) {
         self.fault = fault;
+    }
+
+    fn take_effects(&mut self) -> Effects {
+        core::mem::take(&mut self.effects)
     }
 }

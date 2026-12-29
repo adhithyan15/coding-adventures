@@ -25,11 +25,11 @@ use crate::analog::AnalogSource;
 use crate::bme280::Bme280;
 use crate::button::Button;
 use crate::clock::Timebase;
-use crate::fault::{Extreme, FaultKind, FaultPlan, Fired};
+use crate::fault::{Count, Extreme, FaultKind, FaultPlan, Fired, Selector, MAX_RULES};
 use crate::lsm6dsox::Lsm6dsox;
 use crate::script::ScriptedPart;
 use crate::signal::noise;
-use crate::target::{I2cTarget, Override};
+use crate::target::{Effects, I2cTarget, Override};
 
 /// I2C buses are numbered `0..BUSES`.
 pub const BUSES: usize = 4;
@@ -73,7 +73,7 @@ pub enum BusError {
     NoSuchPin,
 }
 
-/// Why a part could not be attached.
+/// Why a part, input or fault plan was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttachError {
     NoSuchBus,
@@ -82,6 +82,15 @@ pub enum AttachError {
     AddressInUse,
     /// The bus already holds [`MAX_PARTS`] parts.
     Full,
+    NoSuchPin,
+    /// The plan asks for a fault this part or pin cannot act out.
+    UnsupportedFault(FaultKind),
+    /// A timed power cycle on a pin, or on a part that keeps no state.
+    UnsupportedPowerCycle,
+    /// A pin has no registers to select by.
+    UnsupportedSelector,
+    /// A rule with `Count::Times(0)` could never happen.
+    EmptyRule,
 }
 
 /// Both error types print their variant; callers own any wording shown to a
@@ -244,13 +253,97 @@ struct Pin<'p> {
     floats: u64,
 }
 
-/// What the fault rules of one I2C transaction add up to.
+/// What the fault rules of one I2C transaction add up to. The `*_rule` fields
+/// remember which rule to credit if the fault turns out to matter.
 #[derive(Default)]
 struct Plan {
     data: Override,
+    chip_id_rule: Option<usize>,
+    data_rule: Option<usize>,
+    calibration_rule: Option<usize>,
+    never_ready_rule: Option<usize>,
     stretch_us: u32,
-    nack_at: Option<usize>,
-    power_cycle: bool,
+    stretch_rules: [bool; MAX_RULES],
+    /// `(byte index, rule)`.
+    nack: Option<(usize, usize)>,
+    power_cycle_rule: Option<usize>,
+}
+
+impl Plan {
+    fn record_stretch(&self, faults: &mut FaultPlan) {
+        for (rule, &stretched) in self.stretch_rules.iter().enumerate() {
+            if stretched {
+                faults.record(rule);
+            }
+        }
+    }
+
+    fn record_effects(&self, effects: Effects, faults: &mut FaultPlan) {
+        for (happened, rule) in [
+            (effects.chip_id, self.chip_id_rule),
+            (effects.data, self.data_rule),
+            (effects.calibration_fill, self.calibration_rule),
+            (effects.never_ready, self.never_ready_rule),
+        ] {
+            if let (true, Some(rule)) = (happened, rule) {
+                faults.record(rule);
+            }
+        }
+    }
+}
+
+/// Is every rule of a pin's plan something a pin can do? Out-of-range values
+/// need a converter reading an analog source.
+fn check_pin_plan(faults: &FaultPlan, analog: bool) -> Result<(), AttachError> {
+    for rule in faults.rules() {
+        if rule.select != Selector::Any {
+            return Err(AttachError::UnsupportedSelector);
+        }
+        if rule.count == Count::Times(0) {
+            return Err(AttachError::EmptyRule);
+        }
+        let supported = match rule.kind {
+            FaultKind::AddressNack
+            | FaultKind::DataNack { .. }
+            | FaultKind::ArbitrationLost
+            | FaultKind::StuckBus { .. }
+            | FaultKind::BoardReset => true,
+            FaultKind::OutOfRange(Extreme::Low | Extreme::High) => analog,
+            _ => false,
+        };
+        if !supported {
+            return Err(AttachError::UnsupportedFault(rule.kind));
+        }
+    }
+    if faults.has_timed_power_cycle() {
+        return Err(AttachError::UnsupportedPowerCycle);
+    }
+    Ok(())
+}
+
+/// Is every rule of a part's plan something that part can do? Bus and board
+/// faults happen to any part.
+fn check_part_plan(faults: &FaultPlan, part: &dyn I2cTarget) -> Result<(), AttachError> {
+    for rule in faults.rules() {
+        if rule.count == Count::Times(0) {
+            return Err(AttachError::EmptyRule);
+        }
+        let inside_the_part = matches!(
+            rule.kind,
+            FaultKind::WrongChipId(_)
+                | FaultKind::OutOfRange(_)
+                | FaultKind::BlankCalibration(_)
+                | FaultKind::NeverReady
+                | FaultKind::PowerCycle
+        );
+        if inside_the_part && !part.supports(rule.kind) {
+            return Err(AttachError::UnsupportedFault(rule.kind));
+        }
+    }
+    if faults.has_timed_power_cycle() && !part.supports(FaultKind::PowerCycle) {
+        return Err(AttachError::UnsupportedPowerCycle);
+    }
+    Ok(())
 }
 
 /// The buses, parts and pins of one virtual board.
@@ -284,12 +377,13 @@ impl<'p> FakeBus<'p> {
         }
     }
 
-    /// Put a part on `bus` at `address`. A refused part is dropped.
+    /// Put a part on `bus` at `address`. A refused part is dropped. A plan
+    /// with a fault the part cannot act out is refused.
     pub fn attach(
         &mut self,
         bus: u8,
         address: u8,
-        part: Part<'p>,
+        mut part: Part<'p>,
         faults: FaultPlan,
     ) -> Result<(), AttachError> {
         if usize::from(bus) >= BUSES {
@@ -301,6 +395,7 @@ impl<'p> FakeBus<'p> {
         if self.slot(bus, address).is_some() {
             return Err(AttachError::AddressInUse);
         }
+        check_part_plan(&faults, part.target())?;
         let free = self.slots.iter_mut().find(|slot| slot.is_none());
         *free.ok_or(AttachError::Full)? = Some(Slot {
             bus,
@@ -323,17 +418,35 @@ impl<'p> FakeBus<'p> {
         pin: u16,
         input: Input<'p>,
         faults: FaultPlan,
-    ) -> Result<(), BusError> {
-        let slot = self.pin_mut(pin)?;
+    ) -> Result<(), AttachError> {
+        check_pin_plan(&faults, matches!(input, Input::Analog(_)))?;
+        let slot = self.pin_mut(pin).map_err(|_| AttachError::NoSuchPin)?;
         slot.input = Some(input);
         slot.faults = faults;
         Ok(())
     }
 
-    /// Give a pin without an input (an LED, say) a fault plan.
-    pub fn set_pin_faults(&mut self, pin: u16, faults: FaultPlan) -> Result<(), BusError> {
-        self.pin_mut(pin)?.faults = faults;
+    /// Give a pin a fault plan, keeping whatever is connected to it.
+    pub fn set_pin_faults(&mut self, pin: u16, faults: FaultPlan) -> Result<(), AttachError> {
+        let slot = self.pin_mut(pin).map_err(|_| AttachError::NoSuchPin)?;
+        check_pin_plan(&faults, matches!(slot.input, Some(Input::Analog(_))))?;
+        slot.faults = faults;
         Ok(())
+    }
+
+    /// How many times rule number `rule` (counted from 0 in the order it was
+    /// added) of the part at `address` changed what happened.
+    pub fn took_effect(&self, bus: u8, address: u8, rule: usize) -> u32 {
+        self.slot(bus, address)
+            .and_then(|at| self.slots[at].as_ref())
+            .map_or(0, |slot| slot.faults.effects_of(rule))
+    }
+
+    /// [`FakeBus::took_effect`] for a pin's plan.
+    pub fn pin_took_effect(&self, pin: u16, rule: usize) -> u32 {
+        self.pins
+            .get(usize::from(pin))
+            .map_or(0, |pin| pin.faults.effects_of(rule))
     }
 
     /// Microseconds since this board booted. Virtual time keeps running
@@ -501,22 +614,28 @@ impl<'p> FakeBus<'p> {
             .first()
             .copied()
             .or_else(|| slot.part.target().register_pointer());
-        let fired = slot.faults.fire(register);
-        let plan = self.plan(slot.bus, &fired)?;
+        let fired = slot.faults.fire(register, |kind| match kind {
+            FaultKind::DataNack { after } => write.len() > usize::from(after),
+            _ => true,
+        });
+        let plan = self.plan(slot.bus, &fired, &mut slot.faults)?;
         if let Some(limit) = self
             .config
             .stretch_limit_us
             .filter(|&limit| plan.stretch_us > limit)
         {
+            plan.record_stretch(&mut slot.faults);
             self.clock.elapse_us(u64::from(limit));
             return Err(self.reset_or(BusError::Timeout));
         }
 
         let mut now = self.byte_time(plan.stretch_us); // the address byte
         self.still_there(&slot.faults, started, now, BusError::AddressNack)?;
+        plan.record_stretch(&mut slot.faults);
         let target = slot.part.target();
-        if plan.power_cycle {
+        if let Some(rule) = plan.power_cycle_rule {
             target.power_cycle(now);
+            slot.faults.record(rule);
         }
         target.inject(plan.data);
         target.start(now);
@@ -526,8 +645,15 @@ impl<'p> FakeBus<'p> {
             now = self.byte_time(plan.stretch_us);
             let error = BusError::DataNack { index };
             result = self.still_there(&slot.faults, started, now, error);
-            if result.is_ok() && (plan.nack_at == Some(index) || !target.write_byte(now, byte)) {
-                result = Err(error);
+            if result.is_ok() {
+                match plan.nack {
+                    Some((at, rule)) if at == index => {
+                        slot.faults.record(rule);
+                        result = Err(error);
+                    }
+                    _ if !target.write_byte(now, byte) => result = Err(error),
+                    _ => {}
+                }
             }
             if result.is_err() {
                 break;
@@ -546,6 +672,7 @@ impl<'p> FakeBus<'p> {
         }
         target.stop(now);
         target.inject(Override::default());
+        plan.record_effects(target.take_effects(), &mut slot.faults);
         result
     }
 
@@ -584,64 +711,137 @@ impl<'p> FakeBus<'p> {
         self.reset_or(error)
     }
 
-    /// Faults that stop a transaction before the part hears anything are
-    /// errors here; the rest are collected.
-    fn plan(&mut self, bus: u8, fired: &Fired) -> Result<Plan, BusError> {
+    /// Faults that change the board or the bus happen first, whatever else
+    /// fired; then those that stop the transaction before the part hears
+    /// anything; the rest are collected for [`FakeBus::converse`].
+    fn plan(&mut self, bus: u8, fired: &Fired, faults: &mut FaultPlan) -> Result<Plan, BusError> {
+        self.board_and_bus(Some(bus), fired, faults)?;
+        for (error, wanted) in [
+            (BusError::ArbitrationLost, FaultKind::ArbitrationLost),
+            (BusError::AddressNack, FaultKind::AddressNack),
+        ] {
+            if let Some((rule, _)) = fired.iter().find(|&(_, kind)| kind == wanted) {
+                faults.record(rule);
+                return Err(self.fail_after_a_byte(error));
+            }
+        }
         let mut plan = Plan::default();
-        for kind in fired.iter() {
+        for (rule, kind) in fired.iter() {
             match kind {
-                FaultKind::BoardReset => {
-                    self.reset_board();
-                    return Err(BusError::BoardReset);
+                FaultKind::DataNack { after } => {
+                    let at = usize::from(after);
+                    if plan.nack.is_none_or(|(earlier, _)| at < earlier) {
+                        plan.nack = Some((at, rule));
+                    }
                 }
-                FaultKind::StuckBus {
-                    release_after_pulses,
-                } => {
-                    self.stuck[usize::from(bus)] = Some(release_after_pulses);
-                    return Err(BusError::NoResponse);
-                }
-                FaultKind::ArbitrationLost => {
-                    return Err(self.fail_after_a_byte(BusError::ArbitrationLost));
-                }
-                FaultKind::AddressNack => {
-                    return Err(self.fail_after_a_byte(BusError::AddressNack));
-                }
-                FaultKind::DataNack { after } => plan.nack_at = Some(usize::from(after)),
                 FaultKind::ClockStretch { us_per_byte } => {
                     plan.stretch_us = plan.stretch_us.saturating_add(us_per_byte);
+                    plan.stretch_rules[rule] = us_per_byte > 0;
                 }
-                FaultKind::WrongChipId(id) => plan.data.chip_id = Some(id),
-                FaultKind::OutOfRange(extreme) => plan.data.data = Some(extreme),
-                FaultKind::BlankCalibration(fill) => plan.data.calibration_fill = Some(fill),
-                FaultKind::NeverReady => plan.data.never_ready = true,
-                FaultKind::PowerCycle => plan.power_cycle = true,
+                FaultKind::WrongChipId(id) => {
+                    plan.data.chip_id = Some(id);
+                    plan.chip_id_rule = Some(rule);
+                }
+                FaultKind::OutOfRange(extreme) => {
+                    plan.data.data = Some(extreme);
+                    plan.data_rule = Some(rule);
+                }
+                FaultKind::BlankCalibration(fill) => {
+                    plan.data.calibration_fill = Some(fill);
+                    plan.calibration_rule = Some(rule);
+                }
+                FaultKind::NeverReady => {
+                    plan.data.never_ready = true;
+                    plan.never_ready_rule = Some(rule);
+                }
+                FaultKind::PowerCycle => plan.power_cycle_rule = Some(rule),
+                // Handled above.
+                FaultKind::AddressNack
+                | FaultKind::ArbitrationLost
+                | FaultKind::StuckBus { .. }
+                | FaultKind::BoardReset => {}
             }
         }
         Ok(plan)
     }
 
-    /// Count one pin operation against the pin's plan.
-    fn pin_fault(&mut self, pin: u16) -> Result<Fired, BusError> {
-        self.run_due_reset();
-        let fired = self.pin_mut(pin)?.faults.fire(None);
-        for kind in fired.iter() {
-            match kind {
-                FaultKind::AddressNack
-                | FaultKind::DataNack { .. }
-                | FaultKind::ArbitrationLost => return Err(BusError::PinFault),
-                FaultKind::StuckBus { .. } => return Err(BusError::NoResponse),
-                FaultKind::BoardReset => {
-                    self.reset_board();
-                    return Err(BusError::BoardReset);
-                }
-                _ => {}
+    /// Apply a stuck bus and a board reset. Both happen even when the other,
+    /// or a NACK rule, fired on the same operation. A pin has no `bus` to
+    /// leave stuck: that one operation just gets no response.
+    fn board_and_bus(
+        &mut self,
+        bus: Option<u8>,
+        fired: &Fired,
+        faults: &mut FaultPlan,
+    ) -> Result<(), BusError> {
+        let stuck = fired.iter().find_map(|(rule, kind)| match kind {
+            FaultKind::StuckBus {
+                release_after_pulses,
+            } => Some((rule, release_after_pulses)),
+            _ => None,
+        });
+        let reset = fired
+            .iter()
+            .find(|&(_, kind)| kind == FaultKind::BoardReset);
+        if let Some((rule, release_after_pulses)) = stuck {
+            if let Some(bus) = bus {
+                self.stuck[usize::from(bus)] = Some(release_after_pulses);
+            }
+            // On a pin the silence is hidden behind a reset.
+            if bus.is_some() || reset.is_none() {
+                faults.record(rule);
             }
         }
-        Ok(fired)
+        if let Some((rule, _)) = reset {
+            faults.record(rule);
+            self.reset_board();
+            return Err(BusError::BoardReset);
+        }
+        if stuck.is_some() {
+            return Err(BusError::NoResponse);
+        }
+        Ok(())
+    }
+
+    /// Count one pin operation against the pin's plan. `converting` is true
+    /// for an ADC sample, the only operation that can be out of range; the
+    /// rule and extreme come back for the caller to apply.
+    fn pin_fault(
+        &mut self,
+        pin: u16,
+        converting: bool,
+    ) -> Result<Option<(usize, Extreme)>, BusError> {
+        self.run_due_reset();
+        let mut faults = core::mem::take(&mut self.pin_mut(pin)?.faults);
+        let fired = faults.fire(None, |kind| {
+            converting || !matches!(kind, FaultKind::OutOfRange(_))
+        });
+        let result = self
+            .board_and_bus(None, &fired, &mut faults)
+            .and_then(|()| {
+                let failed = fired.iter().find(|&(_, kind)| {
+                    matches!(
+                        kind,
+                        FaultKind::AddressNack
+                            | FaultKind::DataNack { .. }
+                            | FaultKind::ArbitrationLost
+                    )
+                });
+                if let Some((rule, _)) = failed {
+                    faults.record(rule);
+                    return Err(BusError::PinFault);
+                }
+                Ok(fired.iter().find_map(|(rule, kind)| match kind {
+                    FaultKind::OutOfRange(extreme) => Some((rule, extreme)),
+                    _ => None,
+                }))
+            });
+        self.pin_mut(pin)?.faults = faults;
+        result
     }
 
     fn set_drive(&mut self, pin: u16, drive: PinDrive) -> Result<(), BusError> {
-        self.pin_fault(pin)?;
+        self.pin_fault(pin, false)?;
         let now = self.clock.now_us();
         self.pin_mut(pin)?.drive = drive;
         self.record(now, pin, PinChange::Drive(drive));
@@ -685,7 +885,7 @@ impl PeripheralBus for FakeBus<'_> {
     }
 
     fn gpio_read(&mut self, pin: u16, pull: Pull) -> Result<Level, BusError> {
-        self.pin_fault(pin)?;
+        self.pin_fault(pin, false)?;
         let now = self.clock.now_us();
         let level = |high: bool| if high { Level::High } else { Level::Low };
         let slot = &self.pins[usize::from(pin)];
@@ -716,14 +916,12 @@ impl PeripheralBus for FakeBus<'_> {
     }
 
     fn adc_sample(&mut self, pin: u16) -> Result<u16, BusError> {
-        let fired = self.pin_fault(pin)?;
-        for kind in fired.iter() {
-            if let FaultKind::OutOfRange(extreme) = kind {
-                return Ok(match extreme {
-                    Extreme::High => u16::MAX,
-                    Extreme::Low | Extreme::NoMeasurement => 0,
-                });
-            }
+        if let Some((rule, extreme)) = self.pin_fault(pin, true)? {
+            self.pin_mut(pin)?.faults.record(rule);
+            return Ok(match extreme {
+                Extreme::High => u16::MAX,
+                Extreme::Low | Extreme::NoMeasurement => 0,
+            });
         }
         let now = self.clock.now_us();
         let slot = &mut self.pins[usize::from(pin)];
