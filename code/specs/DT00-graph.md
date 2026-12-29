@@ -787,6 +787,10 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
   share a component iff they are connected originally and remain connected
   after every individual edge deletion. Include isolates as singletons; loops
   do not join nodes, and parallel edges are unsupported.
+- eulerian_trail: distinguish an edge-free successful empty trail from no trail.
+  Otherwise ignore isolates, require connected edge-bearing support and zero or
+  two odd-degree vertices, count loops twice in degree and once in traversal,
+  and validate the returned deterministic route consumes each simple edge once.
 - vertex_connectivity: return zero for empty/singleton or disconnected graphs;
   otherwise return the minimum number of non-endpoint vertices whose removal
   separates a surviving pair. Complete graphs return V-1 (including K2=1).
