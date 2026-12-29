@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 711,
+    "tracked-follow-up": 710,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1548,13 +1548,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/arithmetic/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/rust/audio-mixer-realtime/tests/runtime_capability.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -2749,41 +2742,6 @@
       "count": 2,
       "category": "tracked-follow-up",
       "reason": "JS1 seed (CI-S16 phase 1): prototype write on a class this file does not declare; migrate to an injected collaborator (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/mosaic-flux-html/tests/devtools.test.ts::JS2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/mosaic-flux-html/tests/middleware.test.ts::JS3",
-      "count": 10,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/mosaic-flux-webcomponent/tests/devtools.test.ts::JS2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/mosaic-flux-webcomponent/tests/element.test.ts::JS3",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/mosaic-flux-webcomponent/tests/middleware.test.ts::JS3",
-      "count": 10,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
     },
     {

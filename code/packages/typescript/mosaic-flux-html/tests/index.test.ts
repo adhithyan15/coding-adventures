@@ -1,6 +1,6 @@
 // index.test.ts — public surface smoke test.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import * as pkg from "../src/index.js";
 
 describe("@coding-adventures/mosaic-flux-html public surface", () => {

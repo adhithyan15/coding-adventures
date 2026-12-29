@@ -32,7 +32,7 @@ workflow input                        action                 canonical name
 ``ruby-version``                      ruby/setup-ruby        ``ruby``
 ``ghc-version`` / ``cabal-version``   haskell-actions/setup  ``ghc`` / ``cabal``
 ``sdk``                               dart-lang/setup-dart   ``dart``
-``version``                           astral-sh/setup-uv     ``uv``
+``version``                           local setup-uv         ``uv``
 ``toolchain``                         dtolnay/rust-toolchain ``rust``
 ``elixir-version`` / ``otp-version``  erlef/setup-beam       pins.json
 ``flutter-version``                   subosito/flutter-action pins.json
@@ -71,6 +71,9 @@ MISE_TOML = Path("mise.toml")
 PINS_JSON = Path("code/specs/data/toolchain-pins.json")
 WORKFLOWS = Path(".github/workflows")
 
+# Our own composite action, which replaced a third-party uv setup action.
+UV_ACTION = "./.github/actions/setup-uv"
+
 # (workflow input key, action that owns it or None for "any") -> canonical name.
 # `None` covers inputs that also appear in a job's `strategy.matrix`, where the
 # value is not inside the step that consumes it.
@@ -86,14 +89,14 @@ INPUTS: dict[tuple[str, str | None], str] = {
     ("flutter-version", None): "flutter",
     ("dotnet-version", None): "dotnet",
     ("sdk", "dart-lang/setup-dart"): "dart",
-    ("version", "astral-sh/setup-uv"): "uv",
+    ("version", UV_ACTION): "uv",
     ("toolchain", "dtolnay/rust-toolchain"): "rust",
 }
 
 # Actions that install a toolchain and float unless given an explicit version.
 REQUIRED_INPUT = {
     "dtolnay/rust-toolchain": "toolchain",
-    "astral-sh/setup-uv": "version",
+    UV_ACTION: "version",
 }
 
 # An exact version: dotted numbers (two or more parts), optionally a
@@ -122,7 +125,11 @@ KEY_VALUE = re.compile(
     r"^(?P<indent>\s*)(?:-\s+)?(?P<key>[A-Za-z_][\w-]*):\s*"
     r"(?P<quote>['\"]?)(?P<value>[^'\"#]*?)(?P=quote)\s*(?:#.*)?$"
 )
-USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<action>[^@\s]+)@")
+# A remote action is `name@ref`; a local one (`./...`) has no `@ref`. YAML lets
+# either be quoted, so the quote is not part of the name.
+USES = re.compile(
+    r"""^\s*(?:-\s+)?uses:\s*['"]?(?P<action>[^@\s#'"]+)(?=@|['"\s]|$)"""
+)
 LIST_ITEM = re.compile(r"^(?P<indent>\s*)-\s")
 
 
@@ -239,7 +246,7 @@ def scan_workflow(text: str) -> tuple[list[Input], list[Step]]:
 
     A step is a YAML list item; ``uses:`` anywhere in it names its action. The
     action is attached to every key in the item, which is what lets
-    ``version:`` mean "uv version" only inside ``astral-sh/setup-uv``.
+    ``version:`` mean "uv version" only inside our ``setup-uv`` action.
     """
 
     inputs: list[Input] = []
@@ -258,7 +265,8 @@ def scan_workflow(text: str) -> tuple[list[Input], list[Step]]:
             stack.append((len(item.group("indent")), step))
         uses = USES.match(raw)
         if uses and stack:
-            stack[-1][1].action = uses.group("action")
+            # `./dir/` runs the same local action as `./dir`.
+            stack[-1][1].action = uses.group("action").rstrip("/")
         match = KEY_VALUE.match(raw)
         if match and match.group("value"):
             action = stack[-1][1].action if stack else None
