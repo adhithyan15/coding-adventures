@@ -377,6 +377,271 @@
       "source": "warrant inventory v2 profile interface\nrecord Limits\n  bytes: List<Int 0>\nport Inventory\n  op count() -> Nat\n",
       "accept": false,
       "witnesses": []
+    },
+    {
+      "id": "promises/port-operation-and-factory",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\n\nerror IndexError\n  MISSING = 1\n  LIMIT = 2\n\nport FileIndex\n  promise concurrency: linearizable\n  op find() -> Result<List<Bytes>, IndexError> async\n    errors MISSING, LIMIT\n    promise order: ordered_by byte_order\n    promise result: fresh\n  op store(data: Bytes) -> Result<Unit, IndexError> async\n    promise input data: copied_at_call\n    errors LIMIT\n    promise partial: all_or_nothing\n\nport FileIndexFactory\n  op create() -> FileIndex\n    promise result: fresh\n",
+      "accept": true,
+      "witnesses": [
+        "interface_promise=promise concurrency : linearizable",
+        "interface_promise=promise order : ordered_by byte_order",
+        "interface_promise=promise result : fresh",
+        "interface_promise=promise input data : copied_at_call",
+        "interface_promise=promise partial : all_or_nothing",
+        "interface_operation_errors=errors MISSING , LIMIT",
+        "interface_operation=op store ( data : Bytes ) -> Result < Unit , IndexError > async promise input data : copied_at_call errors LIMIT promise partial : all_or_nothing",
+        "interface_port=port FileIndexFactory op create ( ) -> FileIndex promise result : fresh"
+      ]
+    },
+    {
+      "id": "promises/closed-dimensions-and-values",
+      "feature": "declarations",
+      "source": "warrant queues v2 profile interface\nerror QueueError\n  LIMIT = 1\nport Queues\n  promise concurrency: serialised\n  promise extensibility: closed\n  op read(buffer: Bytes) -> Result<List<Bytes>, QueueError> async\n    promise timing: completes_in_call_order\n    promise order: insertion\n    errors LIMIT\n    promise result: shared_readonly\n    promise input buffer: borrowed_until_settled\n    promise errors: first_in_listed_order\n    promise partial: prefix\n    promise deterministic\n    promise display\n  op sample() -> Float async\n    promise timing: resolves_before_next_call\n    promise tolerance: exact\n  promise order: stable\nport QueueFactory\n  promise concurrency: single_caller\n  op create() -> Queues\n",
+      "accept": true,
+      "witnesses": [
+        "interface_promise=promise concurrency : serialised",
+        "interface_promise=promise extensibility : closed",
+        "interface_promise=promise timing : completes_in_call_order",
+        "interface_promise=promise order : insertion",
+        "interface_promise=promise result : shared_readonly",
+        "interface_promise=promise input buffer : borrowed_until_settled",
+        "interface_promise=promise errors : first_in_listed_order",
+        "interface_promise=promise partial : prefix",
+        "interface_promise=promise deterministic",
+        "interface_promise=promise display",
+        "interface_promise=promise timing : resolves_before_next_call",
+        "interface_promise=promise tolerance : exact",
+        "interface_promise=promise order : stable",
+        "interface_promise=promise concurrency : single_caller"
+      ]
+    },
+    {
+      "id": "compatibility/promise-contextual-words",
+      "feature": "lexical",
+      "source": "warrant promise v1\n  example order:\n    promise(deterministic) == stable\n",
+      "accept": true,
+      "witnesses": [
+        "example=example order : promise ( deterministic ) == stable"
+      ]
+    },
+    {
+      "id": "promises/unknown-dimension",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\n    promise cardinality: unique\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/unspecified-value",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\n    promise order: unspecified\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/error-text-disallowed",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\n    promise error_text: stable\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/byte-shape-disallowed",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\n    promise byte_shape: zero_offset\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/ordered-by-missing-key",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\n    promise order: ordered_by\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/wrong-dimension-value",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\n    promise timing: stable\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/input-missing-parameter",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\n    promise input: copied_at_call\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/deterministic-extra-value",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\n    promise deterministic: true\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/repeated-error-list-separated-by-promise",
+      "feature": "declarations",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op read() -> Result<Bytes, IndexError>\n    errors MISSING\n    promise result: fresh\n    errors LIMIT\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/port-without-operation",
+      "feature": "layout",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  promise concurrency: linearizable\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "promises/unindented-row",
+      "feature": "layout",
+      "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\npromise result: fresh\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/quoted-path-and-continued-name",
+      "feature": "declarations",
+      "source": "warrant filesystem v2 profile interface\n\nrefine Name = Text where 1 <= len_utf8(x) <= 255 and not contains(x, \"/\")\n                         and x != \".\" and x != \"..\" and not contains(x, \"\\u0000\")\nrefine Path = Text where len_utf8(x) <= 4096 and absolute_portable_path(x)\n\nport FileSystem\n  op read(path: Path) -> List<Name>\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_comparison=1 <= len_utf8 ( x ) <= 255",
+        "refinement_reference=contains ( x , \"/\" )",
+        "refinement_continuation=and x != \".\" and x != \"..\" and not contains ( x , \"\\u0000\" )",
+        "refinement_reference=absolute_portable_path ( x )",
+        "interface_operation=op read ( path : Path ) -> List < Name >"
+      ]
+    },
+    {
+      "id": "text-refinements/quoted-markers-and-unicode",
+      "feature": "lexical",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where if contains(x, \"--\") then x != \"\\\"\" else contains(x, \"雪\")\n                          or x == \"\\\\\" -- a comment outside the quoted text\nport Labels\n  op current() -> Label\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_conditional=if contains ( x , \"--\" ) then x != \"\\\"\" else contains ( x , \"雪\" )",
+        "refinement_continuation=or x == \"\\\\\""
+      ]
+    },
+    {
+      "id": "text-refinements/quantifier-list-and-parentheses",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where forall n: Int 0 8 . (n < len_utf8(x) => marks(x, [\"é\", \"\"]))\nport Labels\n  op current() -> Label\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_binder=n : Int 0 8",
+        "refinement_list=[ \"é\" , \"\" ]",
+        "refinement_implication=n < len_utf8 ( x ) => marks ( x , [ \"é\" , \"\" ] )"
+      ]
+    },
+    {
+      "id": "text-refinements/typed-call-and-ordered-chain",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where (score < 2 < 5) and 0 < length_as<U64>(x) <= 32\nport Labels\n  op current() -> Label\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_comparison=score < 2 < 5",
+        "refinement_comparison=0 < length_as < U64 > ( x ) <= 32"
+      ]
+    },
+    {
+      "id": "compatibility/where-contextual-word",
+      "feature": "lexical",
+      "source": "warrant where v1\n  example where:\n    where(1) == 1\n",
+      "accept": true,
+      "witnesses": [
+        "example=example where : where ( 1 ) == 1"
+      ]
+    },
+    {
+      "id": "compatibility/v1-quoted-expression",
+      "feature": "lexical",
+      "source": "warrant labels_v1 v1\n  example quoted:\n    \"x\" == \"x\"\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "compatibility/v1-chained-comparison",
+      "feature": "declarations",
+      "source": "warrant labels_v1 v1\n  example chain:\n    1 < 2 < 3\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/missing-predicate",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/continuation-without-predicate",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where true\n                          and\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/unindented-continuation",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where true\nand false\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/non-predicate-in-continuation",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where true\n                          op extra() -> Label\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/dangling-comparator",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where 1 <= len_utf8(x) <=\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/assignment-instead-of-comparison",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where x = \"label\"\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/unterminated-quote",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where x != \"never closed\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/quote-crossing-newline",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where x != \"first\n                          second\"\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/chained-equalities",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where x == \"a\" == \"b\"\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/match-arms-and-arithmetic",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where match mark(x) with None -> len_utf8(x) + 2 * 3 < 12 | Some(value) -> x != value\nport Labels\n  op current() -> Label\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_match_arm=None -> len_utf8 ( x ) + 2 * 3 < 12",
+        "refinement_match_arm=Some ( value ) -> x != value",
+        "refinement_product=2 * 3"
+      ]
     }
   ]
 }

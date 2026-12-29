@@ -2,7 +2,7 @@
 name = "safex-rosie"
 version = "0.1.0"
 edition = "2021"
-description = "Bounded grammar-driven Rosie R0a raw syntax frontend; no matcher or fallback"
+description = "Bounded grammar-driven Rosie raw literal and ASCII class frontend for checked CPU matching"
 license = "MIT"
 repository = "https://github.com/adhithyan15/coding-adventures"
 readme = "README.md"

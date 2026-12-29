@@ -24,6 +24,11 @@ HTML source
 - `html_render_tree_to_layout_with_style_context(..., context, is_visited) -> LayoutNode`
 - `mosaic_html_theme() -> HtmlTheme`
 
+Stylesheets and `style` attributes are untrusted. `parse` returns an error, and
+never panics, for text it cannot use; a rejected sheet or attribute is dropped
+and the page still renders. Escapes in selectors and property names are decoded,
+so `.md\:flex` matches `class="md:flex"`.
+
 The adapter maps parser-supplied display categories, text, headings, images,
 hidden content, stable IDs, and resolved link/resource URLs. Browser metadata
 needed after layout is retained under `LayoutNode.ext["html"]`, so positioned
@@ -69,6 +74,36 @@ computed values, preformatted whitespace, and producer metadata into the
 shared IR; `layout-block` and `layout-inline` continue to own word
 fragmentation, baseline alignment, and semantic wrapper geometry.
 
+## Limits and hostile input
+
+The numbers live in `src/limits.rs` and are specified, with the behaviour at
+each of them, in
+[`code/specs/html-to-layout.warrant`](../../../specs/html-to-layout.warrant).
+The rule follows CSS: an out-of-range number is clamped, a selector or value
+that is too complex is invalid (it matches or applies nothing), and a
+stylesheet or `style` attribute that is too big is refused.
+
+| What | Limit | Beyond it |
+|---|---|---|
+| Stylesheet | 1 MiB, 16384 rules | `parse` returns an error |
+| Author stylesheets | 256 | the builder errors; extra ones are ignored |
+| `style` attribute | 64 KiB | ignored |
+| Selector | 128 compounds, 1024 parts | never matches |
+| Value | 4096 tokens | declaration dropped |
+| `var()` | depth 16, 1024 substitutions | declaration dropped |
+| `content` | 256 parts, 64 KiB of text | no generated box |
+| Element nesting | 128 | descendants are flattened into one level |
+| Custom properties on one element | 128 KiB | the property is unset |
+| Text `var()` copies into a value | 128 KiB | declaration dropped |
+| Selector matching, whole document | 2^27 units | no further author rules; the root's `ext["html"]` has `styleBudgetExhausted` |
+| Image-map area records, whole document | 16384, 4 MiB of text | later areas omitted; that `imageMap` has `areasOmitted` |
+| Grid tracks and lines | 1000 | clamped |
+| Length, font size, line height | 2^25 px, 10000 px, 1000 | clamped |
+
+Unsupported selectors (`+`, `~`, `:hover`, `:not()` and other unknown
+pseudo-classes) match nothing rather than matching as if the unsupported part
+were absent. Selectors match elements only; text inherits from its element.
+
 ## Verification
 
 From `code/packages/rust`:
@@ -77,3 +112,28 @@ From `code/packages/rust`:
 cargo test -p html-to-layout
 cargo clippy -p html-to-layout --all-targets -- -D warnings
 ```
+
+## History and the top layer
+
+`is_visited` may change a colour and nothing else:
+
+- A rule with `:visited` in its selector sets only `color`, the `*-color`
+  longhands and the colour inside a `background` shorthand. As in Chromium it
+  repaints what the unvisited style already has, at the unvisited opacity: it
+  cannot add a background. A value with no readable colour is ignored.
+- Matching never asks: it takes every link to be visited and notes which
+  links the match stands on, and the rule paints if all of those say yes. Each
+  link is asked about once per conversion, when first needed, which is the same
+  order for every history.
+- Every matched `:visited` rule is resolved, `var()` included, and charged to
+  the work budget whether or not it paints. Only where the colour goes differs.
+- Shadows drawn in `currentColor` keep the unvisited colour.
+
+A compound that says both `:link` and `:visited` matches nothing.
+
+Open dialogs sit above any `z-index` a page can write.
+
+## Weakness classes
+
+The CWE classes this package declares, each attacked by a `cwe_<id>_` test, are
+listed in [`html-to-layout.hardening.json`](../../../specs/html-to-layout.hardening.json).

@@ -139,6 +139,16 @@ The parser grammar AST uses TypeScript discriminated unions. Each node has a `ty
 | `repetition` | Zero-or-more: `{ x }` |
 | `optional` | Optional: `[ x ]` |
 | `group` | Explicit grouping: `( x )` |
+| `adjacency_predicate` | Check the gap at or after the next token without consuming tokens |
+
+### Token adjacency (F11)
+
+Write `@space_before`, `@newline_before`, or `@space_after_next`
+to test a token gap. Each has a `no_` form. The compiled grammar retains
+the predicate as an element, so grammar-driven parsers can use it directly.
+Validation rejects a repetition that contains a predicate and can succeed
+repeatedly without consuming input.
+[Token-adjacency specification](../../../specs/F11-grammar-token-adjacency-predicates.md)
 
 ## Development
 
