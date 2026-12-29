@@ -42,12 +42,6 @@ export function compareNodes<T>(left: T, right: T): number {
   return nodeSortKey(left).localeCompare(nodeSortKey(right));
 }
 
-function edgeKey<T>(left: T, right: T): string {
-  const leftKey = nodeSortKey(left);
-  const rightKey = nodeSortKey(right);
-  return leftKey <= rightKey ? `${leftKey}\0${rightKey}` : `${rightKey}\0${leftKey}`;
-}
-
 export class Graph<T> {
   private readonly _repr: GraphRepr;
   private readonly _adj: Map<T, Map<T, number>>;
@@ -56,7 +50,9 @@ export class Graph<T> {
   private readonly _matrix: Array<Array<number | null>>;
   private readonly _graphProperties: GraphPropertyBag;
   private readonly _nodeProperties: Map<T, GraphPropertyBag>;
-  private readonly _edgeProperties: Map<string, GraphPropertyBag>;
+  // Nested Map keys preserve the node store's identity semantics; serialized
+  // display keys can collide for distinct objects, functions, or symbols.
+  private readonly _edgeProperties: Map<T, Map<T, GraphPropertyBag>>;
 
   constructor(repr: GraphRepr = GraphRepr.ADJACENCY_LIST) {
     this._repr = repr;
@@ -115,7 +111,7 @@ export class Graph<T> {
 
       for (const neighbor of Array.from(neighbors.keys())) {
         this._adj.get(neighbor)?.delete(node);
-        this._edgeProperties.delete(edgeKey(node, neighbor));
+        this.deleteEdgeProperties(node, neighbor);
       }
 
       this._adj.delete(node);
@@ -129,7 +125,7 @@ export class Graph<T> {
     }
 
     for (const other of this._nodeList) {
-      this._edgeProperties.delete(edgeKey(node, other));
+      this.deleteEdgeProperties(node, other);
     }
 
     this._nodeIndex.delete(node);
@@ -163,9 +159,11 @@ export class Graph<T> {
     weight = 1.0,
     properties: GraphPropertyBag = {}
   ): void {
+    // Validate before creating endpoints: a rejected edge insertion must not
+    // leave nodes behind in either representation.
+    this.validateWeight(weight);
     this.addNode(left);
     this.addNode(right);
-    this.validateWeight(weight);
 
     if (this._repr === GraphRepr.ADJACENCY_LIST) {
       this._adj.get(left)!.set(right, weight);
@@ -193,7 +191,7 @@ export class Graph<T> {
 
       leftNeighbors.delete(right);
       rightNeighbors.delete(left);
-      this._edgeProperties.delete(edgeKey(left, right));
+      this.deleteEdgeProperties(left, right);
       return;
     }
 
@@ -208,7 +206,7 @@ export class Graph<T> {
 
     this._matrix[leftIndex][rightIndex] = null;
     this._matrix[rightIndex][leftIndex] = null;
-    this._edgeProperties.delete(edgeKey(left, right));
+    this.deleteEdgeProperties(left, right);
   }
 
   hasEdge(left: T, right: T): boolean {
@@ -229,18 +227,27 @@ export class Graph<T> {
     const result: WeightedEdge<T>[] = [];
 
     if (this._repr === GraphRepr.ADJACENCY_LIST) {
-      const seen = new Set<string>();
+      // Match the matrix's row/column walk so ties use node registration order,
+      // and use Map identity instead of a serialized key to visit each pair.
+      const nodeOrder = new Map<T, number>();
+      let nodeIndex = 0;
+      for (const node of this._adj.keys()) {
+        nodeOrder.set(node, nodeIndex++);
+      }
       for (const [left, neighbors] of this._adj) {
-        for (const [right, weight] of neighbors) {
-          const key = edgeKey(left, right);
-          if (seen.has(key)) {
+        const leftOrder = nodeOrder.get(left)!;
+        const orderedNeighbors = Array.from(neighbors.entries()).sort(
+          ([leftNeighbor], [rightNeighbor]) =>
+            nodeOrder.get(leftNeighbor)! - nodeOrder.get(rightNeighbor)!
+        );
+        for (const [right, weight] of orderedNeighbors) {
+          const rightOrder = nodeOrder.get(right)!;
+          if (leftOrder > rightOrder) {
             continue;
           }
-          seen.add(key);
+          const comparison = compareNodes(left, right);
           result.push(
-            compareNodes(left, right) <= 0
-              ? [left, right, weight]
-              : [right, left, weight]
+            comparison <= 0 ? [left, right, weight] : [right, left, weight]
           );
         }
       }
@@ -321,7 +328,7 @@ export class Graph<T> {
 
   edgeProperties(left: T, right: T): GraphPropertyBag {
     this.assertEdge(left, right);
-    const properties = this._edgeProperties.get(edgeKey(left, right)) ?? {};
+    const properties = this._edgeProperties.get(left)?.get(right) ?? {};
     return { ...properties, weight: this.edgeWeight(left, right) };
   }
 
@@ -348,7 +355,7 @@ export class Graph<T> {
       this.mergeEdgeProperties(left, right, { weight: 1.0 });
       return;
     }
-    delete this._edgeProperties.get(edgeKey(left, right))?.[key];
+    delete this._edgeProperties.get(left)?.get(right)?.[key];
   }
 
   neighbors(node: T): ReadonlySet<T> {
@@ -431,15 +438,51 @@ export class Graph<T> {
     right: T,
     properties: GraphPropertyBag
   ): void {
-    const key = edgeKey(left, right);
-    const existing = this._edgeProperties.get(key) ?? {};
+    const existing = this._edgeProperties.get(left)?.get(right) ?? {};
     Object.assign(existing, properties);
-    this._edgeProperties.set(key, existing);
+    this.setEdgeProperties(left, right, existing);
+  }
+
+  private setEdgeProperties(
+    left: T,
+    right: T,
+    properties: GraphPropertyBag
+  ): void {
+    let leftEdges = this._edgeProperties.get(left);
+    if (leftEdges === undefined) {
+      leftEdges = new Map();
+      this._edgeProperties.set(left, leftEdges);
+    }
+    leftEdges.set(right, properties);
+
+    let rightEdges = this._edgeProperties.get(right);
+    if (rightEdges === undefined) {
+      rightEdges = new Map();
+      this._edgeProperties.set(right, rightEdges);
+    }
+    rightEdges.set(left, properties);
+  }
+
+  private deleteEdgeProperties(left: T, right: T): void {
+    const leftEdges = this._edgeProperties.get(left);
+    leftEdges?.delete(right);
+    if (leftEdges?.size === 0) {
+      this._edgeProperties.delete(left);
+    }
+
+    const rightEdges = this._edgeProperties.get(right);
+    rightEdges?.delete(left);
+    if (rightEdges?.size === 0) {
+      this._edgeProperties.delete(right);
+    }
   }
 
   private validateWeight(weight: number): void {
     if (typeof weight !== "number" || Number.isNaN(weight)) {
       throw new Error("Edge weight must be a number");
+    }
+    if (!Number.isFinite(weight) || weight < 0) {
+      throw new Error("Edge weight must be finite and nonnegative");
     }
   }
 

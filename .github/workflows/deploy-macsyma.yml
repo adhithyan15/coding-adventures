@@ -128,7 +128,8 @@ jobs:
           name: macsyma-site
           path: code/programs/typescript/macsyma-browser-repl/dist
           if-no-files-found: error
-          retention-days: 3
+          # "Re-run failed jobs" works this long; after that re-run all jobs.
+          retention-days: 7
 
   deploy:
     if: github.event_name != 'pull_request'
@@ -143,6 +144,13 @@ jobs:
       cancel-in-progress: false
       queue: max
     steps:
+      # Only the publisher itself. No build code runs beside the write token.
+      - name: Checkout the publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: code/scripts
+
       - name: Download site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -150,9 +158,10 @@ jobs:
           path: site
 
       - name: Deploy to GitHub Pages (macsyma/ subdirectory)
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: site
-          destination_dir: macsyma
-          keep_files: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_DIR: site
+          DESTINATION_DIR: macsyma
+        run: >-
+          python3 -I code/scripts/deploy_gh_pages.py
+          --publish-dir "$PUBLISH_DIR" --destination-dir "$DESTINATION_DIR"

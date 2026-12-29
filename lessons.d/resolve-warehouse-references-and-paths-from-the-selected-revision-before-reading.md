@@ -16,3 +16,9 @@ selected-main files in its initialized delivery checkout. Do not infer absence
 from another checkout or guess abbreviated identifiers. The recovery read the
 exact shelf lesson and proved all eighteen transitive prerequisites byte-exact
 against the selected main; these read-only mistakes changed no source or data.
+
+A draft qualification later described merging a Go-only main update after tests,
+but the composition branch's recorded parent already included that update.
+Verify chronology from the branch's own parent trailer and ancestry before
+writing evidence prose; another worktree's earlier base is not this branch's
+base. The unpublished draft was corrected before review or release.

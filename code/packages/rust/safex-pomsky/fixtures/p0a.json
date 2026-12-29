@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "profile": "pomsky-v0.12.0-p0a-syntax",
+  "upstream_commit": "7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3",
+  "source_evidence": [
+    {
+      "path": "pomsky-syntax/src/lexer/tokenize.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-syntax/src/lexer/tokenize.rs",
+      "sha256": "314260ce48900391e1008e6a7c2997a4470872fc49ad1928ee0b965ba24d6bf7",
+      "bytes": 8242
+    },
+    {
+      "path": "pomsky-syntax/src/lexer/token.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-syntax/src/lexer/token.rs",
+      "sha256": "4c7a3e9c7dc2c6613038160776a563df743f0065279de9585e4d38e27f9b7efe",
+      "bytes": 3140
+    },
+    {
+      "path": "pomsky-syntax/src/parse/parser_impl.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-syntax/src/parse/parser_impl.rs",
+      "sha256": "1ed05d1bb1d3da3e383a5975d25016898acdf02e216604fb213a98349e5b6792",
+      "bytes": 32463
+    },
+    {
+      "path": "pomsky-syntax/src/parse/helper.rs",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/pomsky-syntax/src/parse/helper.rs",
+      "sha256": "039c8765783f7e7093fe8b5c0bf046cb7e905124c11ce74c7293e084dfd1e7cf",
+      "bytes": 2199
+    },
+    {
+      "path": "LICENSE-MIT",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/LICENSE-MIT",
+      "sha256": "9550eb3b48280b3f408c54c57002c0c08b6292267bb7b44051c1ce84465a5a9f",
+      "bytes": 1058
+    },
+    {
+      "path": "LICENSE-APACHE",
+      "url": "https://raw.githubusercontent.com/pomsky-lang/pomsky/7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3/LICENSE-APACHE",
+      "sha256": "811f4d4d7ae8f88090dcd14cddf1982ca75cc30b5604e6ebb636693d9b885788",
+      "bytes": 10741
+    }
+  ],
+  "provenance": "Independently authored syntax-only cases, expected values and byte ranges. Upstream source review, not official executable differential matching or mined corpus coverage. Upstream source files are hashed/cited, not shipped or run by this library.",
+  "grammars": [
+    {
+      "path": "code/grammars/pomsky/pomsky.tokens",
+      "sha256": "a028e5cafe5261862654e4df88ac862dff1f29c3a3474bffa95d463bb286c35b"
+    },
+    {
+      "path": "code/grammars/pomsky/pomsky.grammar",
+      "sha256": "ac9753d7d291835d81d4ce5f895e355d2c0bef0828d8d42bf239cbff2d0e3b9d"
+    }
+  ],
+  "cases": [
+    {
+      "id": "raw-backslash",
+      "source": "'\\n'",
+      "literals": [
+        {
+          "value": "\\n",
+          "span": [
+            0,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cooked-quote",
+      "source": "\"a\\\"b\"",
+      "literals": [
+        {
+          "value": "a\"b",
+          "span": [
+            0,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cooked-backslash",
+      "source": "\"a\\\\b\"",
+      "literals": [
+        {
+          "value": "a\\b",
+          "span": [
+            0,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "empty-sequence",
+      "source": "''\"\"",
+      "literals": [
+        {
+          "value": "",
+          "span": [
+            0,
+            2
+          ]
+        },
+        {
+          "value": "",
+          "span": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unicode-byte-range",
+      "source": "# head\r\n'🙂'",
+      "literals": [
+        {
+          "value": "🙂",
+          "span": [
+            8,
+            14
+          ]
+        }
+      ]
+    },
+    {
+      "id": "multiline-raw",
+      "source": "'a\r\nb'",
+      "literals": [
+        {
+          "value": "a\r\nb",
+          "span": [
+            0,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "comment-not-literal",
+      "source": "'a' # 'ignored'\n'b'",
+      "literals": [
+        {
+          "value": "a",
+          "span": [
+            0,
+            3
+          ]
+        },
+        {
+          "value": "b",
+          "span": [
+            16,
+            19
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hash-in-literal",
+      "source": "'#x'",
+      "literals": [
+        {
+          "value": "#x",
+          "span": [
+            0,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cooked-invalid-escape",
+      "source": "\"\\n\"",
+      "error": "SFX-POM-004"
+    },
+    {
+      "id": "trailing-punctuation",
+      "source": "'a' *",
+      "error": "SFX-POM-003"
+    },
+    {
+      "id": "unterminated",
+      "source": "'a",
+      "error": "SFX-POM-005"
+    },
+    {
+      "id": "only-comment",
+      "source": "# no expression",
+      "error": "SFX-POM-005"
+    }
+  ]
+}

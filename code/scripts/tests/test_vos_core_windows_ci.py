@@ -80,6 +80,8 @@ ONE_OFF_WINDOWS_STEPS = (
 )
 PER_ROW_WINDOWS_STEPS = (
     "Diagnose tracked root Cargo config after checkout (Windows)",
+    # #21681: every row's .git is narrowed before any package takes a D174 lease.
+    "Protect the Git directory ACL for the D174 lease (Windows)",
     "Set up Python",
     "Set up MSVC (Lua + C/C++ + Venture + LANG)",
     "Set up LuaRocks (Windows)",
