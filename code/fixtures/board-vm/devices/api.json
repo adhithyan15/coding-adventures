@@ -644,6 +644,7 @@
       {"code": 5, "bvm01_name": "BadCrc", "answer_to": "any", "kind": "link"},
       {"code": 256, "bvm01_name": "UnsupportedCapability", "answer_to": "upload", "kind": "board_feature_disagreement"},
       {"code": 257, "bvm01_name": "ResourceBusy", "answer_to": "any", "kind": "busy"},
+      {"code": 257, "bvm01_name": "ResourceBusy", "answer_to": "run", "kind": "board_refused"},
       {"code": 258, "bvm01_name": "HandleNotFound", "answer_to": "any", "kind": "internal"},
       {"code": 512, "bvm01_name": "InvalidProgram", "answer_to": "upload", "kind": "internal"},
       {"code": 512, "bvm01_name": "InvalidProgram", "answer_to": "run", "kind": "board_refused"},
@@ -656,6 +657,42 @@
       {"code": 1024, "bvm01_name": "BoardFault", "answer_to": "any", "kind": "board_fault"}
     ],
     "board_code_default": "board_fault",
+    "answers": [
+      {"name": "upload", "requests": ["PROGRAM_BEGIN", "PROGRAM_CHUNK", "PROGRAM_END"]},
+      {"name": "run", "requests": ["RUN"]},
+      {
+        "name": "any",
+        "requests": [
+          "HELLO",
+          "CAPS_QUERY",
+          "PROGRAM_BEGIN",
+          "PROGRAM_CHUNK",
+          "PROGRAM_END",
+          "RUN",
+          "STOP",
+          "RESET_VM",
+          "STORE_PROGRAM",
+          "RUN_STORED",
+          "READ_STATE",
+          "SUBSCRIBE",
+          "PING"
+        ]
+      }
+    ],
+    "specific_answer_overrides_any": true,
+    "run_statuses": [
+      {"status": "halted", "value": 0, "outcome": "ok"},
+      {"status": "running", "value": 1, "outcome": "internal"},
+      {"status": "stopped", "value": 2, "outcome": "internal"},
+      {"status": "budget_exceeded", "value": 3, "outcome": "board_refused", "after_fault": true},
+      {"status": "faulted", "value": 4, "outcome": "board_refused", "after_fault": true}
+    ],
+    "raw_authority": {
+      "session_kinds": ["unknown_op", "bad_label", "duplicate_label", "unknown_label", "invalid_module"],
+      "session_kinds_are": "config",
+      "board_codes": [512, 513, 514, 515],
+      "board_codes_are": "board_refused"
+    },
     "after": [
       {"kind": "board_fault", "sends": "RESET_VM", "handles_then": "open", "reset_fails": "board_unsafe"},
       {"kind": "internal", "sends": "RESET_VM", "handles_then": "closed", "reset_fails": "board_unsafe"},
@@ -730,6 +767,7 @@
     {"case": "retry on a user driver that has not declared its read idempotent", "errors": ["config"]},
     {"case": "led (device or rule output) with no load", "errors": ["config"]},
     {"case": "i2c on an unclaimed name; raw on or asm without raw authority; raw authority on a network or shared endpoint", "errors": ["config"]},
+    {"case": "An unknown word or label in the user's own asm, under raw authority", "errors": ["config"]},
     {"case": "A module over the upload cap; background or stored", "errors": ["rule_too_large", "unsupported_board"]},
     {"case": "read before open, after close", "errors": ["closed"]},
     {"case": "Sensor on an ESP32", "errors": ["unsupported_board"]}

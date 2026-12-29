@@ -200,6 +200,53 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
         d["errors"]["after"], "board_fault", "kind").update(handles_then="closed")),
     ("I12", "the reset outcome not reported", lambda d: drop(
         d["errors"]["fields"], "reset")),
+    ("I12", "one board code row said twice", lambda d: d["errors"][
+        "board_codes"].append(dict(d["errors"]["board_codes"][0]))),
+    ("I12", "a specific row that only repeats the any row", lambda d: pick(
+        d["errors"]["board_codes"], "run", "answer_to").update(
+            code=257, kind="busy", bvm01_name="ResourceBusy")),
+    ("spec", "a busy answer to a run treated as an admission refusal",
+     lambda d: d["errors"]["board_codes"].remove(next(
+         r for r in d["errors"]["board_codes"]
+         if r["code"] == 257 and r["answer_to"] == "run"))),
+    ("I12", "an answer class missing", lambda d: pick(
+        d["errors"]["answers"], "run").update(name="upload")),
+    ("I12", "an upload request that any does not cover", lambda d: pick(
+        d["errors"]["answers"], "upload")["requests"].append("PROGRAM_ABORT")),
+    ("I12", "a request listed twice in a class", lambda d: pick(
+        d["errors"]["answers"], "any")["requests"].append("PING")),
+    ("I12", "a request that is both an upload and a run", lambda d: pick(
+        d["errors"]["answers"], "upload")["requests"].append("RUN")),
+    ("protocol", "any leaving out a request", lambda d: pick(
+        d["errors"]["answers"], "any")["requests"].remove("READ_STATE")),
+    ("protocol", "any naming a frame the board sends", lambda d: pick(
+        d["errors"]["answers"], "any")["requests"].append("PONG")),
+    ("I12", "a faulted run counted as success", lambda d: pick(
+        d["errors"]["run_statuses"], "faulted", "status").update(outcome="ok")),
+    ("I12", "a run still running counted as success", lambda d: pick(
+        d["errors"]["run_statuses"], "running", "status").update(outcome="ok")),
+    ("I12", "no run counted as success", lambda d: pick(
+        d["errors"]["run_statuses"], "halted", "status").update(outcome="internal")),
+    ("I12", "a refused run without after-fault handling", lambda d: pick(
+        d["errors"]["run_statuses"], "faulted", "status").pop("after_fault")),
+    ("I12", "a run status mapped to no error", lambda d: pick(
+        d["errors"]["run_statuses"], "stopped", "status").update(outcome="oops")),
+    ("I12", "two run statuses with one value", lambda d: pick(
+        d["errors"]["run_statuses"], "stopped", "status").update(value=1)),
+    ("protocol", "a run status left out", lambda d: d["errors"]["run_statuses"].pop()),
+    ("protocol", "a run status BVM01 does not have", lambda d: d["errors"][
+        "run_statuses"].append({"status": "paused", "value": 5, "outcome": "internal"})),
+    ("spec", "a stopped foreground run treated as refused", lambda d: pick(
+        d["errors"]["run_statuses"], "stopped", "status").update(
+            outcome="board_refused", after_fault=True)),
+    ("I12", "raw authority excusing a kind that is not a defect", lambda d: d[
+        "errors"]["raw_authority"]["session_kinds"].append("bad_hex")),
+    ("I12", "raw authority excusing a code that is never a defect", lambda d: d[
+        "errors"]["raw_authority"]["board_codes"].append(0x0400)),
+    ("spec", "raw authority excusing fewer kinds than the spec", lambda d: d[
+        "errors"]["raw_authority"]["session_kinds"].remove("unknown_op")),
+    ("schema", "a user's bad assembly reported as a defect", lambda d: d[
+        "errors"]["raw_authority"].update(session_kinds_are="internal")),
     ("schema", "a retried error that does not exist",
      lambda d: d["system"]["retry"]["retried"].append("oops")),
     ("I12", "an error field promised but not listed",
@@ -227,7 +274,7 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
     ("I11", "a rule naming no device", lambda d: pick(
         pick(d["rules"]["builders"], "when")["args"], "source"
     ).update(device="ghost")),
-    ("I12", "a board code with two answers", lambda d: d["errors"][
+    ("spec", "an override the spec does not have", lambda d: d["errors"][
         "board_codes"].append({"code": 1, "bvm01_name": "InvalidFrame",
                                "answer_to": "run", "kind": "internal"})),
     ("I13", "skip lost without actuators",

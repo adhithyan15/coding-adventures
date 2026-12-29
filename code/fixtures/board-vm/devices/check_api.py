@@ -227,7 +227,8 @@ ERROR_REFS = {
     "count_omitted", "no_names", "unknown_name", "actuator_scheduled",
     "missing_channel", "same_names", "wrong_suffix", "bool_channel",
     "unlisted_channel", "other_unit_or_scale", "forever_in_foreground",
-    "before_open", "after_close", "then", "reset_fails",
+    "before_open", "after_close", "then", "reset_fails", "session_kinds_are",
+    "board_codes_are",
 }  # fmt: skip
 
 # Keys whose value is a *list* of error kinds.
@@ -498,16 +499,21 @@ def i12_errors(doc: dict) -> Iterator[str]:
     if "board" in owners:
         # ``board`` is not one thing: it is split by code, in board_codes.
         yield f"session kind 'board' belongs to the code table, not {owners['board']}"
-    seen: dict[int, set[str]] = {}
+    seen: dict[int, dict[str, str]] = {}
     for row in doc["errors"]["board_codes"]:
-        # ``any`` covers both answers, so it must be a code's only row.
-        answers = seen.setdefault(row["code"], set())
-        clash = row["answer_to"] in answers or "any" in answers
-        if clash or (answers and row["answer_to"] == "any"):
+        # One row for each (code, answer).  A row for ``upload`` or ``run``
+        # overrides the code's ``any`` row, so it must say something else.
+        answers = seen.setdefault(row["code"], {})
+        if row["answer_to"] in answers:
             yield f"board code {row['code']:#06x} has overlapping rows"
-        answers.add(row["answer_to"])
+        answers[row["answer_to"]] = row["kind"]
         if row["kind"] not in names:
             yield f"board code {row['code']:#06x}: unknown error {row['kind']!r}"
+    for code, answers in seen.items():
+        specific = [kind for answer, kind in answers.items() if answer != "any"]
+        if answers.get("any") in specific:
+            yield f"board code {code:#06x}: a specific row repeats the any row"
+    yield from _answers_and_statuses(doc, names, seen)
     if doc["errors"]["board_code_default"] not in names:
         yield "$.errors.board_code_default: unknown error"
     internal = _named(kinds, "internal")
@@ -529,6 +535,50 @@ def i12_errors(doc: dict) -> Iterator[str]:
             for ref in refs:
                 if ref not in names:
                     yield f"{path}.{key}: unknown error {ref!r}"
+
+
+def _answers_and_statuses(
+    doc: dict, names: set[str], codes: dict[int, dict[str, str]]
+) -> Iterator[str]:
+    """Answer classes, run statuses, and the raw-authority exception.
+
+    ``any`` must contain the other two classes, or "overrides" would mean
+    nothing.  A run has exactly one good status.  A status that maps to
+    ``board_refused`` says the board released everything, so the actuators
+    must be marked not driven (``after_fault``).  Raw authority may only
+    excuse what would otherwise be the library's own defect.
+    """
+    errors = doc["errors"]
+    classes = {entry["name"]: entry["requests"] for entry in errors["answers"]}
+    if sorted(classes) != ["any", "run", "upload"] or len(errors["answers"]) != 3:
+        yield "$.errors.answers: exactly upload, run and any"
+    for name, requests in classes.items():
+        if len(requests) != len(set(requests)):
+            yield f"$.errors.answers: {name} lists a request twice"
+        if not set(requests) <= set(classes.get("any", [])):
+            yield f"$.errors.answers: {name} has a request that any lacks"
+    if set(classes.get("upload", [])) & set(classes.get("run", [])):
+        yield "$.errors.answers: a request is both an upload and a run"
+    good = [row["status"] for row in errors["run_statuses"] if row["outcome"] == "ok"]
+    if good != ["halted"]:
+        yield "$.errors.run_statuses: halted is the one good status"
+    values = [row["value"] for row in errors["run_statuses"]]
+    if len(values) != len(set(values)):
+        yield "$.errors.run_statuses: a value is listed twice"
+    for row in errors["run_statuses"]:
+        where = f"run status {row['status']}"
+        if row["outcome"] != "ok" and row["outcome"] not in names:
+            yield f"{where}: unknown error {row['outcome']!r}"
+        if (row["outcome"] == "board_refused") != row.get("after_fault", False):
+            yield f"{where}: after-fault handling goes with board_refused, only"
+    raw = errors["raw_authority"]
+    internal = _named(errors["kinds"], "internal") or {"session_kinds": []}
+    for kind in raw["session_kinds"]:
+        if kind not in internal["session_kinds"]:
+            yield f"raw authority: {kind!r} is not one of internal's session kinds"
+    for code in raw["board_codes"]:
+        if "internal" not in codes.get(code, {}).values():
+            yield f"raw authority: board code {code:#06x} is never internal"
 
 
 def _after(doc: dict, internal: dict) -> Iterator[str]:
@@ -1178,6 +1228,50 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         for c in doc["errors"]["board_codes"]
     }
     compare("board code", found_rows, wanted_rows)
+    # Section 5: which requests each answer class covers.
+    rows = table(spec, "| Answer to | Requests |")
+    cells = {_ticked(r[0])[0]: _ticked(r[1]) for r in rows or []}
+    # The ``any`` row says "those four, and ...": it adds to the other two.
+    others = [name for key, row in cells.items() if key != "any" for name in row]
+    wanted_rows = rows and {
+        f"{key} {' '.join(sorted(row + others if key == 'any' else row))}"
+        for key, row in cells.items()
+    }
+    found_rows = {
+        f"{entry['name']} {' '.join(sorted(entry['requests']))}"
+        for entry in doc["errors"]["answers"]
+    }
+    compare("answer class", found_rows, wanted_rows)
+    if "overrides the `any` row of the same code" not in " ".join(spec.split()):
+        problems.append("spec: section 5 no longer says a specific row overrides any")
+
+    # Section 5: what each status of a run report means.
+    rows = table(spec, "| Run status | Outcome | Then |")
+    wanted_rows = rows and {
+        f"{_ticked(r[0])[0]} {_ticked(r[1])[0]} {'after a fault' in r[2] or 'the same' in r[2]}"
+        for r in rows
+    }
+    found_rows = {
+        f"{row['status']} {row['outcome']} {row.get('after_fault', False)}"
+        for row in doc["errors"]["run_statuses"]
+    }
+    compare("run status", found_rows, wanted_rows)
+
+    # Section 5: the raw-authority exception.
+    rows = table(spec, "| Under raw authority | Kind |")
+    raw = doc["errors"]["raw_authority"]
+    wanted_rows = rows and {
+        " ".join(sorted(_ticked(r[0])) + _ticked(r[1])[:1]) for r in rows
+    }
+    found_rows = {
+        " ".join(sorted(raw["session_kinds"]) + [raw["session_kinds_are"]]),
+        " ".join(
+            sorted(f"{code:#06x}" for code in raw["board_codes"])
+            + [raw["board_codes_are"]]
+        ),
+    }
+    compare("raw-authority row", found_rows, wanted_rows)
+
     # Section 5: what follows board_fault, internal and link.
     rows = table(spec, "| After | Sent first | Handles then | If that reset fails |")
     wanted_rows = rows and {
@@ -1257,6 +1351,29 @@ def protocol_problems(doc: dict, bvm04h: str, bvm01: str) -> list[str]:
             problems.append(f"protocol: board code {code:#06x} ({name}) is not mapped")
     for code in sorted(set(listed) - set(codes)):
         problems.append(f"protocol: board code {code:#06x} is not in BVM01")
+
+    # ``any`` is every request BVM01 lets a host send, no more and no fewer.
+    rows = table(bvm01, "| Type | Name | Direction | Payload |")
+    requests = {
+        _ticked(row[1])[0]
+        for row in rows or []
+        if row[2] in ("host -> board", "either") and _ticked(row[1])[0] != "PONG"
+    }
+    if not requests:
+        return [*problems, "protocol: cannot find the message types in BVM01"]
+    classes = {e["name"]: set(e["requests"]) for e in doc["errors"]["answers"]}
+    for name in sorted(requests ^ classes.get("any", set())):
+        problems.append(f"protocol: request {name} and the any class disagree")
+
+    # Every status a run report can carry has an outcome, under BVM01's value.
+    rows = table(bvm01, "| Value | Name | Meaning |")
+    statuses = {_ticked(row[1])[0]: int(_ticked(row[0])[0], 16) for row in rows or []}
+    if not statuses:
+        return [*problems, "protocol: cannot find the run statuses in BVM01"]
+    mapped = {row["status"]: row["value"] for row in doc["errors"]["run_statuses"]}
+    for name in sorted(set(statuses) | set(mapped)):
+        if statuses.get(name) != mapped.get(name):
+            problems.append(f"protocol: run status {name} disagrees with BVM01")
     return problems
 
 

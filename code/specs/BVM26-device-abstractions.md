@@ -1037,7 +1037,7 @@ the board's code, and the [board code table](#board-codes) maps every code.
 | `rule_too_large` | jump range, module size, locals | not_sent | `branch_out_of_range`, `too_many_words`, `module_too_large` |
 | `busy` | a rule occupies the board | not_sent | new, or a board code |
 | `closed` | use after `close()` or after a link error | not_sent | the client's own |
-| `board_refused` | the board answered a run with error `0x0200`. NACK, timeout and bad pin cannot be told apart until D6; the failing step is attached | unknown | a board code |
+| `board_refused` | the board answered a run with error `0x0200`, `0x0204` or `0x0101`, or with the status `budget_exceeded` or `faulted`. NACK, timeout and bad pin cannot be told apart until D6; the failing step is attached | unknown | a board code |
 | `board_fault` | error `0x0400`, a fault of the board itself, including "resource cleanup failed": an output may still be driven | unknown | a board code |
 | `board_feature_disagreement` | the board refused at upload what its own `HELLO_ACK` promised: a tooling fault, not the user's | not_sent | a board code |
 | `wrong_chip`, `calibration` | chip id or calibration block | unknown | driver |
@@ -1052,9 +1052,18 @@ the board's code, and the [board code table](#board-codes) maps every code.
 #### Board codes
 
 A board answers with one of BVM01's error codes. The kind depends on the code
-and on what was being answered: an **upload** (`PROGRAM_BEGIN`, a chunk,
-`PROGRAM_END`), a **run** (`RUN`), or **any** frame (those two, `HELLO` and
-`STOP`).
+and on the request that was being answered:
+
+| Answer to | Requests |
+| --- | --- |
+| `upload` | `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `PROGRAM_END` |
+| `run` | `RUN` |
+| `any` | every request BVM01 lets a host send: those four, and `HELLO`, `CAPS_QUERY`, `STOP`, `RESET_VM`, `STORE_PROGRAM`, `RUN_STORED`, `READ_STATE`, `SUBSCRIBE` and `PING` |
+
+V1 sends no `STORE_PROGRAM`, `RUN_STORED` or `SUBSCRIBE`; they are listed so
+that "any" means every request and stays so when one of them is first used.
+**A row for `upload` or `run` overrides the `any` row of the same code** for
+that request.
 
 | Code | BVM01 name | Answer to | Kind |
 | --- | --- | --- | --- |
@@ -1065,6 +1074,7 @@ and on what was being answered: an **upload** (`PROGRAM_BEGIN`, a chunk,
 | `0x0005` | `BadCrc` | any | `link` |
 | `0x0100` | `UnsupportedCapability` | upload | `board_feature_disagreement` |
 | `0x0101` | `ResourceBusy` | any | `busy` |
+| `0x0101` | `ResourceBusy` | run | `board_refused` |
 | `0x0102` | `HandleNotFound` | any | `internal` |
 | `0x0200` | `InvalidProgram` | upload | `internal` |
 | `0x0200` | `InvalidProgram` | run | `board_refused` |
@@ -1075,6 +1085,13 @@ and on what was being answered: an **upload** (`PROGRAM_BEGIN`, a chunk,
 | `0x0300` | `StorageUnavailable` | any | `board_fault` |
 | `0x0301` | `StorageFull` | any | `board_fault` |
 | `0x0400` | `BoardFault` | any | `board_fault` |
+
+`0x0101` has two meanings, and the request tells them apart. Before anything
+runs it is an admission refusal: something occupies the board (`busy`). As the
+answer to a `RUN` it is the module's own call that was refused, because a pin,
+bus or timer it opened is already owned (BVM22), so it is `board_refused`,
+with the reset and the [after-a-fault](#after-a-fault) handling that kind
+brings.
 
 **Anything else is `board_fault`**: a code with no row for that answer
 (`0x0100` to a run, `0x0204` to an upload) and a code BVM01 does not list.
@@ -1087,6 +1104,28 @@ answer to the `RESET_VM` that follows a `board_fault` is `board_unsafe`.
 The codes the library should never see (`0x0004`, `0x0102`, `0x0201` to
 `0x0203`, and `0x0200` at upload) are `internal`: the builder checked those
 things before sending.
+
+**A run that is answered with a report, not an error, has a status**
+(BVM01's `RunReport`), and every status has an outcome too. V1 runs only in
+the foreground, so a report that says the program is still running, or was
+stopped by a host that sent no `STOP`, is a defect.
+
+| Run status | Outcome | Then |
+| --- | --- | --- |
+| `halted` | `ok` | the results are read |
+| `running` | `internal` | a foreground run cannot return while it runs |
+| `stopped` | `internal` | nothing in V1 stops a foreground run |
+| `budget_exceeded` | `board_refused` | [after a fault](#after-a-fault): BVM22 released everything, held or kept |
+| `faulted` | `board_refused` | the same |
+
+**Under raw authority the user writes the module** (§7's `asm`), so what would
+be the library's own defect is the user's mistake. For a module assembled from
+the user's `asm` words, and only for that:
+
+| Under raw authority | Kind |
+| --- | --- |
+| the session kinds `unknown_op`, `bad_label`, `duplicate_label`, `unknown_label`, `invalid_module` | `config`: nothing was sent |
+| the board codes `0x0200` (at upload too), `0x0201`, `0x0202`, `0x0203` | `board_refused`: the board refused the user's module |
 
 #### What an operation may raise
 
@@ -1135,7 +1174,8 @@ released. A schedule under `stop` also raises whatever the failing read
 raised. Every kind that `retry` re-reads is raised by some sensor's `read`.
 
 Session errors only the library itself can cause are defects and surface as
-`internal`: the line it wrote (`empty_request`, `line_too_long`,
+`internal` (a user's own `asm` under raw authority is the exception, in the
+table above): the line it wrote (`empty_request`, `line_too_long`,
 `invalid_utf8`, `unknown_request`), its assembly (`unknown_op`, `bad_label`,
 `duplicate_label`, `unknown_label`) and its module (`invalid_module`). So that
 a user's value can never cause one, a device name is checked first: 1 to 32
@@ -1297,6 +1337,7 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | `retry` on a user driver that has not declared its read idempotent | `config`; nothing sent |
 | `led` (device or rule output) with no `load` | `config`, naming `indicator` and `power`; nothing sent |
 | `i2c` on an unclaimed name; `raw on` or `asm` without raw authority; raw authority on a network or shared endpoint | `config`; nothing sent |
+| An unknown word or label in the user's own `asm`, under raw authority | `config`, never reported as a library defect; nothing sent |
 | A module over the upload cap; `background` or `stored` | `rule_too_large`; `unsupported_board`; nothing sent |
 | `read` before `open`, after `close` | `closed` |
 | Sensor on an ESP32 | `unsupported_board` naming `i2c`; nothing sent |

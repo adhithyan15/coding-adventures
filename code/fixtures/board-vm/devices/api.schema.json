@@ -153,13 +153,21 @@
       "drivers": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["device", "features", "max_read_bytes"], "additionalProperties": false,
         "properties": {"device": {"$ref": "#/$defs/name"}, "features": {"type": "array", "minItems": 1, "items": {"enum": ["i2c", "gpio", "adc", "pwm", "time"]}},
           "one_feature_per_handle": {"const": true}, "max_read_bytes": {"type": "integer", "minimum": 0}}}}}},
-    "errors": {"type": "object", "required": ["effects", "always_present", "absent_when_not_applicable", "fields", "exchange_raises", "board_codes", "board_code_default", "after", "kinds"], "additionalProperties": false, "properties": {
+    "errors": {"type": "object", "required": ["effects", "always_present", "absent_when_not_applicable", "fields", "exchange_raises", "board_codes", "board_code_default", "answers", "specific_answer_overrides_any", "run_statuses", "raw_authority", "after", "kinds"], "additionalProperties": false, "properties": {
       "effects": {"type": "array", "items": {"enum": ["not_sent", "unknown"]}, "minItems": 2},
       "always_present": {"$ref": "#/$defs/names"}, "absent_when_not_applicable": {"const": true},
       "exchange_raises": {"const": ["busy", "unsupported_board", "board_feature_disagreement", "board_fault", "board_unsafe", "link", "internal"]},
       "board_codes": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["code", "bvm01_name", "answer_to", "kind"], "additionalProperties": false,
         "properties": {"code": {"type": "integer", "minimum": 1}, "bvm01_name": {"$ref": "#/$defs/word"}, "answer_to": {"enum": ["any", "upload", "run"]}, "kind": {"$ref": "#/$defs/name"}}}},
       "board_code_default": {"const": "board_fault"},
+      "answers": {"type": "array", "minItems": 3, "items": {"type": "object", "required": ["name", "requests"], "additionalProperties": false,
+        "properties": {"name": {"enum": ["any", "upload", "run"]}, "requests": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[A-Z][A-Z_]*$"}}}}},
+      "specific_answer_overrides_any": {"const": true},
+      "run_statuses": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["status", "value", "outcome"], "additionalProperties": false,
+        "properties": {"status": {"$ref": "#/$defs/name"}, "value": {"type": "integer", "minimum": 0}, "outcome": {"$ref": "#/$defs/name"}, "after_fault": {"const": true}}}},
+      "raw_authority": {"type": "object", "required": ["session_kinds", "session_kinds_are", "board_codes", "board_codes_are"], "additionalProperties": false, "properties": {
+        "session_kinds": {"$ref": "#/$defs/names"}, "session_kinds_are": {"const": "config"},
+        "board_codes": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}}, "board_codes_are": {"const": "board_refused"}}},
       "after": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["kind", "sends", "handles_then"], "additionalProperties": false,
         "properties": {"kind": {"$ref": "#/$defs/name"}, "sends": {"enum": ["RESET_VM", "nothing"]}, "handles_then": {"enum": ["open", "closed"]},
           "reset_fails": {"const": "board_unsafe"}}}},
