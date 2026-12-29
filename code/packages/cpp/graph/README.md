@@ -20,6 +20,10 @@ graph algorithms.
   else Dijkstra), `minimum_spanning_tree` (Kruskal + union-find), and
   `minimum_spanning_forest` for disconnected graphs and isolated nodes.
 
+`has_cycle` uses an explicit traversal stack, so long adjacency-list paths do
+not consume the process call stack. It preserves undirected parent-edge and
+self-loop behavior in both graph representations.
+
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
 `f64::total_cmp`) so ordering matches even across ±0.
