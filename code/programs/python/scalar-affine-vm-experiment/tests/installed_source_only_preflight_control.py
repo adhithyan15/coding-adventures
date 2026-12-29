@@ -353,10 +353,12 @@ def make_controls(
                         self.root.mkdir()
                         safe_run_root.mkdir()
                         child.write_bytes(b"owned")
-                        if run_root_name is not None:
-                            self.run_root = root / run_root_name
                         if case_root_name is not None:
                             self.root = Path("/") / case_root_name
+                        if run_root_name == "__case_root_runs__":
+                            self.run_root = self.root / "runs"
+                        elif run_root_name is not None:
+                            self.run_root = root / run_root_name
                     def doCleanups(self):
                         cleanup_calls.append("cleanup")
                         child.unlink(missing_ok=True)
@@ -407,6 +409,7 @@ def make_controls(
                     "captured": captured, "capture": capture, "context_rows": context_rows,
                     "context_packages": plan["context"].get("packages"),
                     "max_command_identity_size": max(len(compact_bytes(row)) for row in plan["commands"]),
+                    "plan_byte_length": len(compact_bytes(plan)),
                 }
 
         def test_default_plan_external_reference_values_refuse_and_clean(self):
@@ -849,6 +852,25 @@ def make_controls(
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
             self.assertIn("installed command identity cap", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_total_bytes_refuse_after_command_rows(self):
+            case_root_name = "/".join("r" * 102 for _ in range(10))
+            site_root = "/" + "/".join(["\x01" * 200] * 20 + ["\x01" * 75])
+            self.assertEqual(len(site_root.encode("utf-8")), 4096)
+            observed = self._default_plan_invoke(
+                case_root_name=case_root_name,
+                run_root_name="__case_root_runs__",
+                site_root_value=site_root,
+            )
+            if observed["handed_off"]:
+                self.assertGreater(observed["plan_byte_length"], 65536)
+                self.assertLessEqual(observed["max_command_identity_size"], 8192)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("output JSON byte/type cap", str(observed["error"]))
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
