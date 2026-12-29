@@ -113,6 +113,10 @@ _PROBES = frozenset({"hasattr", "builtins.hasattr"}) | _GETATTR
 
 _MAX_EVIDENCE = 120
 
+# Attributes that hand out any member of the object they are read from.
+_REFLECTION = frozenset({"__dict__", "__getattribute__"})
+_SCOPES = frozenset({"globals", "locals", "builtins.globals", "builtins.locals"})
+
 
 def _canonical(name: str) -> str:
     """``subprocess.os`` and the ``posix`` / ``nt`` modules are ``os``."""
@@ -356,8 +360,10 @@ class _DeviceScan:
             elif isinstance(node, ast.Attribute):
                 skipped.add(id(node.value))
         for node in self.nodes:
-            if isinstance(node, ast.Attribute) and node.attr == "__dict__":
+            if isinstance(node, ast.Attribute) and node.attr in _REFLECTION:
                 self.namespace(node, node.value)
+            elif isinstance(node, ast.Subscript):
+                self.scope_lookup(node)
             if isinstance(node, ast.Call):
                 self.call(node)
             elif (
@@ -409,8 +415,23 @@ class _DeviceScan:
         if name is not None:
             self.add(node, None, f"the namespace of '{name}' is read")
 
+    def scope_lookup(self, node: ast.Subscript) -> None:
+        """``globals()["os"]``: an imported module taken by its name."""
+        table = node.value
+        if not isinstance(table, ast.Call):
+            return
+        if (self.resolve(table.func) or "") not in _SCOPES:
+            return
+        key = _literal(node.slice)
+        computed = not isinstance(node.slice, ast.Constant)
+        named = key in self.names and self.sensitive(ast.Name(id=key)) is not None
+        if computed or named:
+            self.add(node, None, "a module is looked up in globals() or locals()")
+
     def getattr_call(self, node: ast.Call) -> None:
         """``getattr`` on a sensitive module, computed or handed on."""
+        if _literal(node.args[1]) in _REFLECTION:
+            self.namespace(node, node.args[0])
         if _literal(node.args[1]) is None:
             base = self.sensitive(node.args[0])
             if base is not None:

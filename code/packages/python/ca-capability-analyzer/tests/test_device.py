@@ -92,6 +92,24 @@ def test_an_importers_result_is_the_module_it_names() -> None:
     )
 
 
+def test_reflection_on_a_process_module_is_unresolved() -> None:
+    imp, unresolved = "import os\n", ["UNRESOLVED"]
+    _check(
+        [
+            (imp + "getattr(os, '__dict__')['system']('pbcopy')", unresolved),
+            (imp + "os.__getattribute__('system')('pbcopy')", unresolved),
+            (imp + "getattr(os, '__getattribute__')('system')", unresolved),
+            (imp + "globals()['os'].system('pbcopy')", unresolved),
+            (imp + "locals()[name].system('x')", unresolved),
+            (imp + "builtins.globals()['o' + 's']", unresolved),
+            # Lookalikes.
+            (imp + "globals()['VERSION']; locals()[0]; self.__dict__['x']", []),
+            ("globals()['os']; obj.__getattribute__('x')", []),
+            ("table['os']; getattr(self, '__dict__')", []),
+        ]
+    )
+
+
 def test_star_imports_of_other_modules_cost_nothing() -> None:
     count = 3000
     source = "\n".join(f"from m{i} import *" for i in range(count))
