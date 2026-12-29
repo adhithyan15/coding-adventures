@@ -328,6 +328,22 @@ module CodingAdventures
         assert_equal "/dev/fake", connection.port
       end
 
+      def test_a_write_only_transport_is_refused_before_anything_is_written
+        written = []
+        transport = Object.new
+        transport.define_singleton_method(:write) { |frame| written << frame }
+
+        [->(b) { b.session.hello }, ->(b) { b.session.store_program }, ->(b) { b.led.blink },
+          OPERATION].each do |call|
+          error = assert_raises(TransportError) { call.call(connect(transport)) }
+          assert_match(/must respond to #transact/, error.message)
+        end
+        assert_raises(TransportError) do
+          BoardVM.connect(board: :uno_r4_wifi, port: "/dev/fake", transport: transport, smoke: true)
+        end
+        assert_empty written
+      end
+
       def test_an_echoed_store_program_is_not_the_boards_reply
         transport = FaultyTransport.new(fault: {1 => ->(frame, _board) { frame.dup }})
         error = assert_raises(ProtocolError) { connect(transport).session.store_program }

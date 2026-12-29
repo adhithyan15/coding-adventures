@@ -1168,19 +1168,18 @@ module CodingAdventures
         overrides
       end
 
+      # One request, one reply.  A transport that can only write is refused
+      # before anything is written: it could never say what the board did.
       def dispatch_frame(frame, timeout_ms: nil)
-        if active_transport.respond_to?(:transact)
-          response = active_transport.transact(frame, timeout_ms: timeout_ms || self.timeout_ms)
-          # `transact` promises a reply.  nil here used to count as success.
-          raise ProtocolError, "Board VM transport returned no response" if response.nil?
-
-          response
-        elsif active_transport.respond_to?(:write)
-          active_transport.write(frame)
-          nil
-        else
-          raise TransportError, "Board VM transport must respond to #transact or #write"
+        unless active_transport.respond_to?(:transact)
+          raise TransportError, "Board VM transport must respond to #transact"
         end
+
+        response = active_transport.transact(frame, timeout_ms: timeout_ms || self.timeout_ms)
+        # `transact` promises a reply.  nil here used to count as success.
+        raise ProtocolError, "Board VM transport returned no response" if response.nil?
+
+        response
       end
 
       def read_response_frame(timeout_ms: nil)
@@ -1261,9 +1260,6 @@ module CodingAdventures
       end
 
       def decode_response(session, response)
-        # Only a write-only transport (fire and forget) yields nil.
-        return nil if response.nil?
-
         unless response.is_a?(String) && !response.empty?
           raise ProtocolError, "Board VM transport returned an unusable response: #{response.class}"
         end

@@ -157,7 +157,8 @@ background start, so the final `:run` result may have no raw or decoded
 response. Use `board.session.stop(timeout_ms: 10_000)` to stop a running loop,
 then `board.gpio.low(pin: 13)` if you want to leave the onboard LED off.
 Tests and alternate runtimes can inject any transport object that responds to
-`transact(frame, timeout_ms:)` or `write(frame)`.
+`transact(frame, timeout_ms:)` and returns the board's reply. A transport that
+can only write is refused: it could not say whether the board did anything.
 
 Scripts can avoid hard-coded serial paths when the board is discoverable:
 

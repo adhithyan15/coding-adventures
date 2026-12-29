@@ -19,18 +19,6 @@ class FakeRunner
   end
 end
 
-class FakeWriteTransport
-  attr_reader :frames
-
-  def initialize
-    @frames = []
-  end
-
-  def write(frame)
-    @frames << frame
-  end
-end
-
 class FakeTransactTransport
   attr_reader :frames, :timeout_values
 
@@ -45,6 +33,22 @@ class FakeTransactTransport
     @frames << frame
     @timeout_values << timeout_ms
     @responses.shift || @board.reply(frame)
+  end
+end
+
+# For the tests that look at the frames a call builds.  The call still needs a
+# board that answers, one that has every capability the DSL guards on.
+class FakeWriteTransport < FakeTransactTransport
+  CAPABILITIES = (FakeBoard::ALL_CAPABILITIES | %w[
+    adc.read can.open can.read can.write dac.write_u12 gpio.close gpio.high gpio.low gpio.open
+    gpio.read gpio.write i2c.open i2c.read i2c.read_u8 i2c.transfer i2c.write i2c.write_u8
+    led_matrix.frame program.store pwm.write rtc.now rtc.set spi.open spi.read spi.transfer
+    spi.write storage.read storage.size storage.write time.now time.now_ms time.sleep_ms
+    uart.open uart.read uart.write watchdog.configure watchdog.kick
+  ]).freeze
+
+  def initialize
+    super([], board: FakeBoard.new(capabilities: CAPABILITIES))
   end
 end
 

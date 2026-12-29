@@ -1038,8 +1038,8 @@ module CodingAdventures
         assert_equal 6, transport.frames.length
         assert transport.frames.all? { |frame| frame.is_a?(String) && frame.bytesize.positive? }
         assert_equal transport.frames, result.frames
-        assert_equal Array.new(6), result.responses
-        assert_equal Array.new(6), result.decoded_responses
+        assert_equal 6, result.responses.compact.length
+        assert_equal 6, result.decoded_responses.compact.length
         assert_equal [:hello, :capabilities, :program_begin, :program_chunk, :program_end, :run],
           result.results.map(&:command)
       end
