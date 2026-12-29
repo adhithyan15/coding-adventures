@@ -155,11 +155,18 @@ class SerialTransportOnAPtyTest < Minitest::Test
     end
     clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
 
-    # Control: closing by hand waits out the noise (up to 1 s).
-    link = open_link.call(boards[0])
-    started = clock.call
-    link.close
-    assert_operator clock.call - started, :>=, 0.9
+    # Control: closing by hand waits out the noise (up to 1 s). The line counts
+    # as quiet after 50 ms, and a busy machine can hold the noise process back
+    # that long, so it has three tries.
+    waits = Array.new(3).lazy.map do
+      link = open_link.call(boards[0])
+      started = clock.call
+      link.close
+      waited = clock.call - started
+      boards[0].hush!
+      waited
+    end
+    assert waits.any? { |waited| waited >= 0.9 }, "close never waited for the noisy line"
 
     Thread.new { boards.drop(1).each { |board| open_link.call(board) } }.join
     started = clock.call

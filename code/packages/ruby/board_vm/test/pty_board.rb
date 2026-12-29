@@ -52,13 +52,14 @@ class PtyBoard
 
   # From now on the board prints console text without pause. A process of its
   # own does it: a Ruby thread would stop whenever Ruby's lock is held, which
-  # is exactly when the collector's close must be measured.
+  # is exactly when the collector's close must be measured. It never sleeps:
+  # it waits only for the reader, so no late timer leaves the line quiet.
   def noise!
     script = <<~RUBY
       line = "#BVMTRACE x\\0"
       STDOUT.syswrite(line)
       STDERR.syswrite("!")
-      loop { sleep 0.005; STDOUT.syswrite(line) }
+      loop { STDOUT.syswrite(line) }
     RUBY
     started, ready = IO.pipe
     @noise = Process.spawn(RbConfig.ruby, "--disable-gems", "-e", script, out: @master, err: ready)
