@@ -1,0 +1,29 @@
+use graph::{bfs, dfs, ConcurrentGraph, ConcurrentGraphError, GraphError, GraphRepr};
+use std::thread;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    for repr in [GraphRepr::AdjacencyList, GraphRepr::AdjacencyMatrix] {
+        let owner = ConcurrentGraph::new(repr);
+        owner.add_edge("Z", "A", 0.0)?;
+        owner.add_edge("A", "B", 1.0)?;
+        owner.add_node("isolated")?;
+        owner.add_edge("B", "B", 0.0)?;
+        assert_eq!(owner.bfs_snapshot("A")?, ["A", "B", "Z"]);
+        assert_eq!(owner.dfs_snapshot("A")?, ["A", "B", "Z"]);
+        assert_eq!(owner.bfs_snapshot("isolated")?, ["isolated"]);
+        assert_eq!(owner.bfs_snapshot("missing"),
+            Err(ConcurrentGraphError::Graph(GraphError::NodeNotFound("missing".into()))));
+
+        let retained = owner.snapshot()?;
+        let writer = owner.clone();
+        thread::spawn(move || writer.add_edge("B", "C", 0.0).unwrap()).join().unwrap();
+        assert_eq!(bfs(&retained, "A")?, ["A", "B", "Z"]);
+        assert_eq!(dfs(&retained, "A")?, ["A", "B", "Z"]);
+        assert_eq!(owner.bfs_snapshot("A")?, ["A", "B", "Z", "C"]);
+        let mut detached = owner.dfs_snapshot("A")?;
+        detached.clear();
+        assert_eq!(owner.dfs_snapshot("A")?, ["A", "B", "C", "Z"]);
+    }
+    println!("copied-crate snapshot traversal consumer PASS");
+    Ok(())
+}

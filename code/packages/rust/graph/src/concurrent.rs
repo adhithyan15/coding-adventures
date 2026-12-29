@@ -9,6 +9,7 @@ use std::error::Error;
 use std::fmt;
 use std::sync::{Arc, RwLock};
 
+use crate::algorithms::{bfs, dfs};
 use crate::graph::{
     Graph, GraphError, GraphPropertyBag, GraphPropertyValue, GraphRepr, WeightedEdge,
 };
@@ -86,6 +87,18 @@ impl ConcurrentGraph {
     /// Deep-clone every backing field in one read-locked instant.
     pub fn snapshot(&self) -> Result<Graph, ConcurrentGraphError> {
         self.read(Graph::clone)
+    }
+
+    /// Traverse one detached owner state in breadth-first order.
+    pub fn bfs_snapshot(&self, start: &str) -> Result<Vec<String>, ConcurrentGraphError> {
+        let snapshot = self.snapshot()?;
+        bfs(&snapshot, start).map_err(ConcurrentGraphError::Graph)
+    }
+
+    /// Traverse one detached owner state in depth-first order.
+    pub fn dfs_snapshot(&self, start: &str) -> Result<Vec<String>, ConcurrentGraphError> {
+        let snapshot = self.snapshot()?;
+        dfs(&snapshot, start).map_err(ConcurrentGraphError::Graph)
     }
 
     pub fn add_node(&self, node: impl Into<String>) -> Result<(), ConcurrentGraphError> {

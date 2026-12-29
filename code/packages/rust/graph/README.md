@@ -10,6 +10,7 @@ Weighted undirected graph for Rust with both adjacency-list and adjacency-matrix
 - `shortest_path` and `minimum_spanning_tree`
 - `TraversalGraph` for reusing BFS/DFS helpers from other graph-shaped crates
 - Opt-in `ConcurrentGraph` with one synchronized owner and detached snapshots
+- Snapshot-atomic owner `bfs_snapshot` and `dfs_snapshot` traversal reads
 
 ## Usage
 
@@ -65,6 +66,14 @@ copies. The wrapper converts `Into<String>` inputs before locking, accepts no
 caller callback under the guard, and reports lock poisoning as
 `ConcurrentGraphError::Poisoned` instead of silently recovering. The sequential
 `Graph` and its algorithm APIs remain available as before.
+
+For a single traversal call, `bfs_snapshot(start)` and
+`dfs_snapshot(start)` clone one owner state under the read lock, then run the
+ordinary ordered algorithm after the lock is released. They return owned node
+vectors and preserve `GraphError::NodeNotFound` inside `ConcurrentGraphError`.
+They do not expose a live `TraversalGraph` implementation. A copied owner
+handle can write while an already returned snapshot is traversed; a later
+owner traversal sees the completed write.
 
 ## Checked shortest paths
 
