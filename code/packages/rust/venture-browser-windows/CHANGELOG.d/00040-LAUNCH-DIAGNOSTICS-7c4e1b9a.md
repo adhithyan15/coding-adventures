@@ -13,4 +13,6 @@
   is cut to 200 characters, and withheld if it names a path or URL.
 
 - The WinUI launch gate's timeout now reports the steps the app reached, what
-  it printed and the matching Windows Application events.
+  it printed and the matching Windows Application events. It shows the phases
+  of the last launch, however many lines later renders append, and gives the
+  event query 15 seconds before stopping it.

@@ -114,7 +114,7 @@ fn find_executable(root: &Path) -> Option<PathBuf> {
     None
 }
 
-fn application_failure_diagnostics(executable: &Path) -> String {
+fn application_failure_diagnostics(executable: &Path, capture: &Path) -> String {
     let executable_name = executable
         .file_name()
         .and_then(|name| name.to_str())
@@ -132,26 +132,56 @@ if ($events) {
     'No matching Windows Application event was recorded.'
 }
 "#;
-    let output = Command::new("powershell.exe")
+    let mut query = Command::new("powershell.exe");
+    query
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("VENTURE_ACCEPTANCE_EXE_NAME", executable_name)
-        .output();
-    match output {
-        Ok(output) => {
-            let mut diagnostics = String::from_utf8_lossy(&output.stdout).into_owned();
-            diagnostics.push_str(&String::from_utf8_lossy(&output.stderr));
-            diagnostics
+        .env("VENTURE_ACCEPTANCE_EXE_NAME", executable_name);
+    run_bounded(&mut query, capture, Duration::from_secs(15))
+}
+
+/// What `command` printed, waiting no longer than `limit` for it to finish.
+/// A diagnostic query that hangs must not hang the test. The output goes to the
+/// `capture` file, so a long answer cannot fill a pipe nobody is reading.
+fn run_bounded(command: &mut Command, capture: &Path, limit: Duration) -> String {
+    let spawned = File::create(capture).and_then(|file| {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(file.try_clone()?))
+            .stderr(Stdio::from(file))
+            .spawn()
+    });
+    let mut query = match spawned {
+        Ok(query) => query,
+        Err(error) => return format!("failed to query Windows Application events: {error}"),
+    };
+    let deadline = Instant::now() + limit;
+    loop {
+        match query.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = query.kill();
+                let _ = query.wait();
+                return format!(
+                    "the Windows Application event query timed out after {} seconds",
+                    limit.as_secs()
+                );
+            }
         }
-        Err(error) => format!("failed to query Windows Application events: {error}"),
     }
+    tail_of(capture, "the event query printed nothing")
+}
+
+/// The text of a file, or nothing if it cannot be read.
+fn text_of(path: &Path) -> String {
+    fs::read(path)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default()
 }
 
 /// The end of a text file, or a note that there is nothing to show.
 fn tail_of(path: &Path, missing: &str) -> String {
-    let text = match fs::read(path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(_) => return missing.to_string(),
-    };
+    let text = text_of(path);
     let lines: Vec<&str> = text.lines().collect();
     if lines.is_empty() {
         return missing.to_string();
@@ -159,15 +189,41 @@ fn tail_of(path: &Path, missing: &str) -> String {
     lines[lines.len().saturating_sub(60)..].join("\n")
 }
 
+/// The phase lines of the last launch: everything from the last
+/// `launch-started` marker. Every render appends to the log, so a long section
+/// is shortened in the middle, keeping both how the launch went and where the
+/// app was last heard from.
+fn last_launch_of(path: &Path) -> String {
+    let text = text_of(path);
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.is_empty() {
+        return "no package-host phase was reported".to_string();
+    }
+    let start = lines
+        .iter()
+        .rposition(|line| line.contains(r#""phase":"launch-started""#))
+        .unwrap_or(0);
+    let launch = &lines[start..];
+    if launch.len() <= 80 {
+        return launch.join("\n");
+    }
+    format!(
+        "{}\n... {} lines omitted ...\n{}",
+        launch[..60].join("\n"),
+        launch.len() - 80,
+        launch[launch.len() - 20..].join("\n")
+    )
+}
+
 /// Everything known about an app that has not written its marker: the steps
 /// its host reported (the last line is where it stopped), what it printed, and
 /// what Windows recorded about it.
 fn launch_diagnostics(executable: &Path, phase_log: &Path, app_log: &Path) -> String {
     format!(
-        "host phases, oldest first:\n{}\napp output:\n{}\nWindows Application events:\n{}",
-        tail_of(phase_log, "no package-host phase was reported"),
+        "host phases of the last launch, oldest first:\n{}\napp output:\n{}\nWindows Application events:\n{}",
+        last_launch_of(phase_log),
         tail_of(app_log, "the app printed nothing"),
-        application_failure_diagnostics(executable)
+        application_failure_diagnostics(executable, &phase_log.with_file_name("xaml-events.log"))
     )
 }
 
