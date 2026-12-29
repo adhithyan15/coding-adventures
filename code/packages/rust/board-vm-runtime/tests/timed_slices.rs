@@ -729,3 +729,24 @@ fn a_sleep_that_ends_past_the_wall_limit_ends_the_slice() {
         assert_eq!(slices, expected, "wall {wall}");
     }
 }
+
+#[test]
+fn a_tick_during_a_short_sleep_counts_from_the_sleep() {
+    // Forty NOPs; a sleep short enough not to pause; then a loop. The slice
+    // ends at the sleep, which is past its quantum.
+    let mut ops = vec![Op::Nop; 40];
+    ops.extend(sleep(5));
+    ops.extend([Op::Nop, Op::Nop, Op::JumpS8(-4)]);
+    let program = code(&ops);
+    let mut vm = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
+    let mut cursor = RunCursor::new();
+    let limits = limits(1_000, NO_WALL, 30);
+    for _ in 0..2 {
+        // Nothing has run since the clock moved, so the next slice is fine,
+        // though forty-two instructions ran in this one.
+        let report = vm
+            .run_code_timed_slice(&program, &mut cursor, &limits, false)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::BudgetExceeded);
+    }
+}
