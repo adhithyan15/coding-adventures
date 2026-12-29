@@ -369,6 +369,11 @@ impl VirtualBoard {
         self.device.as_mut().expect("a device").backend()
     }
 
+    /// Make the next `count` closes of `pin` fail; see the scenario text.
+    pub(crate) fn fail_releases(&mut self, pin: u16, count: u32) {
+        self.backend().fail_releases(pin, count);
+    }
+
     /// The hardware: attach parts, connect buttons, set faults, look at pins.
     pub fn bus(&mut self) -> &mut Bus {
         self.backend().bus()

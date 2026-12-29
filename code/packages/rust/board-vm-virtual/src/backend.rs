@@ -44,6 +44,8 @@ pub(crate) struct World {
     pub(crate) hung: bool,
     /// The mode of each pin open as GPIO.
     pub(crate) modes: [Option<GpioMode>; PINS],
+    /// How many more closes of each pin fail; `u32::MAX` for every one.
+    pub(crate) release_failures: [u32; PINS],
     pub(crate) events: Vec<Event>,
     pub(crate) max_events: usize,
     pub(crate) dropped: u64,
@@ -66,10 +68,18 @@ impl Backend {
                 epoch,
                 hung: false,
                 modes: [None; PINS],
+                release_failures: [0; PINS],
                 events: Vec::new(),
                 max_events,
                 dropped: 0,
             }),
+        }
+    }
+
+    /// Make the next `count` closes of `pin` fail (`u32::MAX`: all of them).
+    pub(crate) fn fail_releases(&mut self, pin: u16, count: u32) {
+        if let Some(left) = self.world.release_failures.get_mut(usize::from(pin)) {
+            *left = count;
         }
     }
 
@@ -185,10 +195,28 @@ impl Backend {
         Ok(())
     }
 
+    /// Fail this close if the scenario says so.  The pin stays open and
+    /// driven, so a later close (or the fault-stop hook) meets it again.
+    fn scripted_release_failure(&mut self, pin: u8) -> Result<(), HalError> {
+        let world = &mut *self.world;
+        let at = usize::from(pin);
+        let open = world.modes.get(at).is_some_and(|mode| mode.is_some());
+        match world.release_failures.get_mut(at) {
+            Some(left) if open && *left > 0 => {
+                if *left != u32::MAX {
+                    *left -= 1;
+                }
+                Err(HalError::BoardFault)
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Release a GPIO pin. A pin not open as GPIO is left alone, as the
     /// fault-stop hook asks for every pin there is.
     fn close_pin(&mut self, pin: u8) -> Result<(), HalError> {
         self.alive()?;
+        self.scripted_release_failure(pin)?;
         let open = self
             .world
             .modes

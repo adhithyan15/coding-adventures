@@ -32,6 +32,7 @@
 //! | `adc <pin> noise <a>..<b>` | `seed` |
 //! | `fault i2c <bus> <address> <kind>` | below |
 //! | `fault gpio\|adc <pin> <kind>` | below |
+//! | `fault gpio <pin> release_fails` | `count` (1): the next closes of the open pin fail, or `forever` |
 //! | `fault board reset at_ms=<t>` | |
 //!
 //! A physical value is one number, or `a..b`: uniform seeded noise within
@@ -273,6 +274,8 @@ struct Parsed<'t> {
     profile: Profile,
     parts: Vec<I2cPart<'t>>,
     pins: Vec<Pin>,
+    /// Pins whose next closes fail, and how many.
+    release_failures: Vec<(u16, u32)>,
     reset_at_us: Option<u64>,
 }
 
@@ -365,6 +368,23 @@ impl<'t> Parsed<'t> {
                     .find(|p| (p.bus, p.address) == (bus, address))
                     .ok_or("no part is declared there")?;
                 part.plan.add(line, fault(kind, rest, start_us)?)
+            }
+            ["fault", "gpio", pin, "release_fails", rest @ ..] => {
+                let pin = self.pin_number(pin)?;
+                self.reachable(Use::Gpio(pin))?;
+                let mut keys = Keys::new(rest)?;
+                let count = match keys.take("count") {
+                    Some("forever") => u32::MAX,
+                    word => {
+                        word.map_or(Ok(1), |w| number(w, u64::from(u32::MAX - 1)))? as u32
+                    }
+                };
+                keys.finish()?;
+                if self.release_failures.iter().any(|&(had, _)| had == pin) {
+                    return Err("that pin's release already fails".into());
+                }
+                self.release_failures.push((pin, count));
+                Ok(())
             }
             ["fault", family @ ("gpio" | "adc"), pin, kind, rest @ ..] => {
                 let pin = self.pin_number(pin)?;
@@ -668,6 +688,7 @@ fn parse(text: &str, start_us: u64) -> Result<Parsed<'_>, ScenarioError> {
                     profile,
                     parts: Vec::new(),
                     pins: Vec::new(),
+                    release_failures: Vec::new(),
                     reset_at_us: None,
                 });
             }
@@ -706,6 +727,10 @@ impl VirtualBoard {
                 reason: format!("the pin wired here or a fault on it: {error:?}"),
             })?;
         }
+        for (pin, count) in parsed.release_failures {
+            board.fail_releases(pin, count);
+        }
+        let bus = board.bus();
         if let Some(at) = parsed.reset_at_us {
             bus.schedule_board_reset(at);
         }
