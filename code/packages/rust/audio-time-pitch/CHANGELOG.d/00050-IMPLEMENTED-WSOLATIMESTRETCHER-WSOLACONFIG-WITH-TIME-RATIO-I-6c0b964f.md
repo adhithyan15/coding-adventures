@@ -1,0 +1,1 @@
+- Implemented `WsolaTimeStretcher` (`WsolaConfig`) with `time_ratio` in `[0.25, 4.0]`, bounded normalized cross-correlation search (`<= MAX_SEARCH_WINDOW`), periodic Hann COLA overlap-add, and per-channel streaming state for `1..=MAX_CHANNELS` (`16`).

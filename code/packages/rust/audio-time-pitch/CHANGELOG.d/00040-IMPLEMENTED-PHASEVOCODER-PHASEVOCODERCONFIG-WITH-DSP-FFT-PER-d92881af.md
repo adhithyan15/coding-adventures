@@ -1,0 +1,1 @@
+- Implemented `PhaseVocoder` (`PhaseVocoderConfig`) with `dsp-fft` per-frame STFT/ISTFT, `dsp-stft::WindowType` windowing, identity phase-locking around spectral peaks, spectral-flux transient detection with phase reset, and 16-tap Hann-windowed sinc resampling for formant-agnostic pitch shifting in `[-24.0, +24.0]` semitones.

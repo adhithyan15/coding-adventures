@@ -1,0 +1,1 @@
+- Implemented unified `TimePitchProcessor` (`TimePitchConfig`, `TimePitchMode`) with streaming `process`, `flush`, `reset`, `render_offline`, `render_offline_wav` (via `pcm-audio`), and `measure_peak_frequency_hz` (via `dsp-stft`).

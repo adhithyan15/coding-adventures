@@ -1,0 +1,1 @@
+- Initial pure, `#![forbid(unsafe_code)]`, deterministic implementation of `AUD02`.
