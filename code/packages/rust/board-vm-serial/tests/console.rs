@@ -186,3 +186,16 @@ fn a_filter_without_a_time_bound_stays_without_one() {
     let mut out = [0; 8];
     assert_eq!(filter.read(&mut out).unwrap(), 3);
 }
+
+/// The limit of a bounded filter can be changed for later exchanges.
+#[test]
+fn a_new_limit_applies_to_the_next_exchange() {
+    let (now, clock) = hand_clock();
+    let mut filter =
+        ConsoleFilter::new(Script::new(b"ab\x00"), "#BVM").with_exchange_limit(clock, 100);
+    filter.set_exchange_limit_us(500);
+    filter.write_all(b"x").unwrap();
+    now.set(400);
+    let mut out = [0; 8];
+    assert_eq!(filter.read(&mut out).unwrap(), 3);
+}

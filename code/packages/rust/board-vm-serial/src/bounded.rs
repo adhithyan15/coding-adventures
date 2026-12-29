@@ -395,14 +395,25 @@ fn open_inner(builder: SerialPortBuilder) -> serialport::Result<Box<dyn SerialPo
 /// so clones made with `try_clone` (a `dup`) share it.
 #[cfg(unix)]
 fn set_nonblocking(fd: std::os::unix::io::RawFd) -> io::Result<()> {
-    // SAFETY: `fcntl` with these commands reads and writes only the status
-    // flags of `fd`, which the caller's open port keeps alive. No pointers.
-    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    set_nonblocking_with(|command, argument| {
+        // SAFETY: the two commands used below read and write only the status
+        // flags of `fd`, which the caller's open port keeps alive. No
+        // pointers; `F_GETFL` ignores the argument.
+        unsafe { libc::fcntl(fd, command, argument) }
+    })
+}
+
+/// The steps of [`set_nonblocking`], over an `fcntl` that is passed in, so
+/// that each way it can fail is testable.
+#[cfg(unix)]
+fn set_nonblocking_with(
+    mut fcntl: impl FnMut(libc::c_int, libc::c_int) -> libc::c_int,
+) -> io::Result<()> {
+    let flags = fcntl(libc::F_GETFL, 0);
     if flags < 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: as above.
-    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+    if fcntl(libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())

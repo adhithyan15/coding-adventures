@@ -12,6 +12,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use board_vm_client::BoardVmClient;
+use board_vm_protocol::{encode_frame, encode_wire_frame, Frame, MessageType, FLAG_IS_RESPONSE};
 use board_vm_serial::console::ConsoleFilter;
 use board_vm_serial::sync::{
     bounded_frames, open_in_step, synchronise, wait_quiet, Discarded, Micros, QuietClose,
@@ -584,4 +585,50 @@ fn a_stream_with_only_the_time_bound_gives_up_on_a_dribbling_peer() {
     line.0.borrow_mut().dribble_every_us = 0;
     line.0.borrow_mut().inbox.clear();
     client.ping().expect("PING after the fault");
+}
+
+/// The whole start-up in one call: a dirty line comes out as a transport in
+/// step, and closing it leaves nothing unread.
+#[test]
+fn open_in_step_returns_a_working_transport() {
+    let line = Line::with(|state| {
+        state.decoder.extend_from_slice(&OLD_PONG[..4]);
+        state.arrive(0, OLD_ACK);
+    });
+    let transport = open_in_step(
+        line.port(),
+        "#BVM",
+        &timing(1_000),
+        line.clock(),
+        &mut nonces(),
+    )
+    .expect("in step");
+    let mut client = BoardVmClient::<_, 512, 768, 768>::new(transport);
+    client.hello(0xB0A2_D001).expect("HELLO");
+    client.ping().expect("PING");
+    drop(client);
+    assert_eq!(line.0.borrow().unread_at_close, Some(0));
+}
+
+/// A HELLO_ACK whose payload does not decode is a stale frame like any other:
+/// it is discarded, and the real answer is still found.
+#[test]
+fn a_damaged_hello_ack_is_discarded() {
+    let mut raw = [0_u8; 32];
+    let length = encode_frame(
+        &Frame {
+            flags: FLAG_IS_RESPONSE,
+            message_type: MessageType::HELLO_ACK,
+            request_id: 1,
+            payload: &[],
+        },
+        &mut raw,
+    )
+    .unwrap();
+    let mut wire = [0_u8; 48];
+    let wire_length = encode_wire_frame(&raw[..length], &mut wire).unwrap();
+    let line = Line::with(|state| state.arrive(0, &wire[..wire_length]));
+    let seen = sync(&line, 1_000).expect("in step");
+    assert!(seen.frames >= 1, "{seen:?}");
+    works(&line);
 }

@@ -75,7 +75,7 @@
     {
       "construct": "unsafe_code",
       "language": "rust",
-      "justification": "Two unsafe blocks in set_nonblocking (src/bounded.rs) call libc::fcntl on a descriptor borrowed from the open port; fcntl with these commands takes no pointers."
+      "justification": "One unsafe block in set_nonblocking (src/bounded.rs) calls libc::fcntl on a descriptor borrowed from the open port; fcntl with these commands takes no pointers."
     }
   ]
 }

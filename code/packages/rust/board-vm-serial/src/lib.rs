@@ -19,6 +19,7 @@ pub mod sync;
 use board_vm_client::{RawFrameTransport, TransportError};
 use board_vm_stream::{StreamTransport, StreamTransportError};
 pub use bounded::SerialWriteTimeout;
+use serialport::SerialPortBuilder;
 pub use serialport::{
     ClearBuffer, DataBits, FlowControl, Parity, SerialPort, SerialPortInfo, SerialPortType,
     StopBits, UsbPortInfo,
@@ -178,6 +179,18 @@ impl<S, const WIRE_BYTES: usize> BoardSerialTransport<S, WIRE_BYTES> {
 
 impl<const WIRE_BYTES: usize> BoardSerialTransport<Box<dyn SerialPort>, WIRE_BYTES> {
     pub fn open(config: &SerialConfig) -> Result<Self, SerialTransportError> {
+        // Not `builder.open()`: that hands back a port whose writes can block
+        // past the timeout. See `bounded` for the whole story.
+        Self::open_with(config, bounded::open, std::thread::sleep)
+    }
+
+    /// [`Self::open`], with the two things it asks of the host passed in: the
+    /// opening of the port and the settle pause.
+    fn open_with(
+        config: &SerialConfig,
+        open_port: impl FnOnce(SerialPortBuilder, Duration) -> serialport::Result<Box<dyn SerialPort>>,
+        pause: impl FnOnce(Duration),
+    ) -> Result<Self, SerialTransportError> {
         let mut builder = serialport::new(&config.path, config.baud_rate)
             .timeout(config.timeout)
             .data_bits(config.data_bits)
@@ -189,15 +202,13 @@ impl<const WIRE_BYTES: usize> BoardSerialTransport<Box<dyn SerialPort>, WIRE_BYT
             builder = builder.dtr_on_open(dtr_on_open);
         }
 
-        // Not `builder.open()`: that hands back a port whose writes can block
-        // past the timeout. See `bounded` for the whole story.
-        let port = bounded::open(builder, config.timeout).map_err(SerialTransportError::Open)?;
+        let port = open_port(builder, config.timeout).map_err(SerialTransportError::Open)?;
         if config.clear_on_open {
             port.clear(ClearBuffer::All)
                 .map_err(SerialTransportError::Configure)?;
         }
         if !config.settle_on_open.is_zero() {
-            std::thread::sleep(config.settle_on_open);
+            pause(config.settle_on_open);
             if config.clear_on_open {
                 port.clear(ClearBuffer::All)
                     .map_err(SerialTransportError::Configure)?;
@@ -237,17 +248,33 @@ pub fn touch_arduino_bootloader_with_timing(
     timeout: Duration,
     settle: Duration,
 ) -> Result<(), serialport::Error> {
-    let mut port = serialport::new(path, ARDUINO_BOOTLOADER_TOUCH_BAUD_RATE)
-        .timeout(timeout)
-        .dtr_on_open(true)
-        .open()?;
+    touch_with(
+        serialport::new(path, ARDUINO_BOOTLOADER_TOUCH_BAUD_RATE)
+            .timeout(timeout)
+            .dtr_on_open(true),
+        settle,
+        |builder| builder.open(),
+        std::thread::sleep,
+    )
+}
+
+/// The bootloader touch: open at the reset speed with DTR high, hold, drop
+/// DTR, close, then give the board time to come back as its bootloader. The
+/// opening of the port and the pauses are passed in.
+fn touch_with(
+    builder: SerialPortBuilder,
+    settle: Duration,
+    open_port: impl FnOnce(SerialPortBuilder) -> serialport::Result<Box<dyn SerialPort>>,
+    mut pause: impl FnMut(Duration),
+) -> Result<(), serialport::Error> {
+    let mut port = open_port(builder)?;
     port.write_data_terminal_ready(true)?;
-    std::thread::sleep(Duration::from_millis(ARDUINO_BOOTLOADER_TOUCH_DTR_HIGH_MS));
+    pause(Duration::from_millis(ARDUINO_BOOTLOADER_TOUCH_DTR_HIGH_MS));
     port.write_data_terminal_ready(false)?;
     drop(port);
 
     if !settle.is_zero() {
-        std::thread::sleep(settle);
+        pause(settle);
     }
 
     Ok(())
