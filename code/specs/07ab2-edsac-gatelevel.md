@@ -92,6 +92,10 @@ both legal operand lengths, short/long store packing, signed branches, serial
 shifts, multiplication, collation, rounding, paper-tape and teleprinter I/O,
 halt, complete snapshots, and every typed lifecycle/decode failure. Faults
 must leave all DFFs and host metadata unchanged.
+The O-then-F sequence also covers every five-bit output code at even
+set/clear and odd destinations. Its 96 paired cases compare complete frames
+and traces to an independent oracle and reject a dropped sandwich bit or a
+wrong emitted code.
 
 A transactional run fault after speculative input, memory writes, or output
 restores the complete state at the start of that call. A failed step keeps the

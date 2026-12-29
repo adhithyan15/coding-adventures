@@ -104,6 +104,10 @@ program, halt, and maximum-step exhaustion.
 - Every order family and both applicable operand lengths have direct tests.
 - Short/long packing, signed branching, serial shifts, multiplication,
   collation, round, I/O, state restoration, and lifecycle faults are covered.
+- The O-then-F sequence is checked for all 32 output codes at an even
+  destination with sandwich bit 17 set, an even destination with it clear, and
+  an odd destination: 96 paired functional/gate cases. Independent full-state
+  and trace expectations reject a lost sandwich bit and a wrong output code.
 - The functional decoder is exercised through one public `step` for every
   possible 17-bit raw order word. The test computes opcode, address, and length
   from the raw integer independently of the simulator's encoder and requires
