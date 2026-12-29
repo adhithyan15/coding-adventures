@@ -25,6 +25,40 @@ class SimEndpointTest < Minitest::Test
     )
   end
 
+  RESET_ROWS = File.expand_path("../../../../fixtures/board-vm/reset-vm/sim.tsv", __dir__)
+
+  # RESET_VM end to end (#24250), the rows every SDK runs.
+  def test_a_reset_releases_what_a_program_kept_open
+    rows = File.readlines(RESET_ROWS, chomp: true).grep_v(/\A(#|id\t)/).map { |line| line.split("\t") }
+    assert_equal 3, rows.length
+
+    rows.each do |name, scenario, closed, reply|
+      connection = connect("sim://#{scenario.tr("|", "\n")}")
+      session = connection.session
+      run_keeping = -> { session.run(reset_vm: false, keep_handles: true, background: false) }
+      session.upload_gpio_open(pin: 13, mode: :output)
+      run_keeping.call
+      # Held: running it again cannot open the pin.
+      assert_raises(BoardVM::BoardError, name) { run_keeping.call }
+      connection.transport.events
+
+      if reply == "ok"
+        session.reset_vm
+      else
+        error = assert_raises(BoardVM::BoardError, name) { session.reset_vm }
+        assert_includes error.message, reply
+      end
+      events = connection.transport.events.listed
+      assert_equal closed == "yes", events.include?("gpio_close:13"), "#{name}: #{events}"
+
+      # A new program can open it, whatever the reset had to report.
+      session.upload_gpio_open(pin: 13, mode: :output)
+      run_keeping.call
+      assert_includes connection.transport.events.listed, "gpio_open:13:output", name
+      connection.close
+    end
+  end
+
   # The control for the tests above: without sim://, this discovery is used.
   def test_the_injected_discovery_is_the_one_a_hardware_connection_uses
     assert_raises(Discovered) do
