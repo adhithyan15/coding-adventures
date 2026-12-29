@@ -286,8 +286,16 @@ mod live {
 
     struct Live {
         device: Device,
-        endpoint: DeviceStreamEndpoint<Wire>,
+        endpoint: Endpoint,
     }
+
+    /// The endpoint's buffers: today's 1,024 / 512 / 256, or, for the W0
+    /// static-RAM comparison only, the smallest sizes BVM27 2.6's assertions
+    /// allow (wire 271, raw 265).
+    #[cfg(not(feature = "small-endpoint"))]
+    type Endpoint = DeviceStreamEndpoint<Wire>;
+    #[cfg(feature = "small-endpoint")]
+    type Endpoint = DeviceStreamEndpoint<Wire, 271, 265, 256>;
 
     // Laid out by the build, not built at boot. `Some(Live { device:
     // BoardVmDevice::new(..), .. })` made the whole device a stack temporary
@@ -317,6 +325,77 @@ mod live {
             Ok(DeviceStreamPoll::Served(_)) => 1,
             Ok(DeviceStreamPoll::Idle) => 0,
             Err(_) => -1,
+        }
+    }
+
+    /// # W0 (BVM27): one slice turn, timed
+    ///
+    /// A *slice turn* is what the firmware loop does between two slices of a
+    /// running program. Today's proxy for BVM27's turn (spec 2.5) is one look
+    /// at the transport followed by one background slice of budget 1:
+    ///
+    /// ```text
+    ///   t0 ── serve_available ── t1 ── poll_background(1) ── t2
+    ///         (no byte waiting)        (run to the next check point)
+    /// ```
+    ///
+    /// The host has started a background run first, so this drives the real
+    /// device and endpoint with a real stored program. The C core clears its
+    /// trace before each turn so the `now_ms` hook always takes the same path.
+    #[cfg(feature = "w0")]
+    mod w0 {
+        use super::*;
+
+        extern "C" {
+            fn port_cycles() -> u32;
+            fn bench_w0_clear_trace();
+        }
+
+        /// Totals over one trial of `turns` turns, in CPU cycles.
+        #[repr(C)]
+        pub struct W0Turns {
+            pub serve_total: u32,
+            pub poll_total: u32,
+            pub turn_min: u32,
+            pub turn_max: u32,
+            /// Turns after which the run was still in flight.
+            pub running: u32,
+        }
+
+        /// # Safety
+        ///
+        /// Called from the C core, outside `bench_live_poll`, with `out`
+        /// pointing to a writable `W0Turns`.
+        #[no_mangle]
+        pub unsafe extern "C" fn bench_w0_turns(turns: u32, out: *mut W0Turns) {
+            let state_ptr = &raw mut STATE;
+            let state = &mut *state_ptr;
+            let mut totals = W0Turns {
+                serve_total: 0,
+                poll_total: 0,
+                turn_min: u32::MAX,
+                turn_max: 0,
+                running: 0,
+            };
+            for _ in 0..turns {
+                bench_w0_clear_trace();
+                let t0 = port_cycles();
+                let served = state.endpoint.serve_available(&mut state.device);
+                let t1 = port_cycles();
+                let polled = state.device.poll_background(1);
+                let t2 = port_cycles();
+                // A frame or a fault would make this a different measurement.
+                if !matches!(served, Ok(DeviceStreamPoll::Idle)) || !matches!(polled, Ok(Some(_))) {
+                    break;
+                }
+                let turn = t2.wrapping_sub(t0);
+                totals.serve_total = totals.serve_total.wrapping_add(t1.wrapping_sub(t0));
+                totals.poll_total = totals.poll_total.wrapping_add(t2.wrapping_sub(t1));
+                totals.turn_min = totals.turn_min.min(turn);
+                totals.turn_max = totals.turn_max.max(turn);
+                totals.running += 1;
+            }
+            *out = totals;
         }
     }
 

@@ -319,6 +319,22 @@ static int32_t parse_trial_count(const char *s) {
 
 static void run_trials(uint32_t n);
 
+#ifdef BVM_BENCH_W0
+/* BVM27 W0 (measurement builds only, see bench_w0.c): a "#M ..." command is
+   only remembered here. It arrives from inside the VM's endpoint, which is in
+   use at that moment, so the loop runs it after the poll has returned. */
+char bench_w0_command[24];
+void bench_w0_clear_trace(void) {
+  event_count = 0;
+  event_overflow = 0;
+}
+void bench_w0_out_str(const char *s) { out_str(s); }
+void bench_w0_out_kv(const char *key, uint32_t v) { out_kv(key, v); }
+void bench_w0_out_byte(uint8_t b) { out_byte(b); }
+void bench_w0_out_end_chunk(void) { out_end_chunk(); }
+void bench_w0_run(const char *line);
+#endif
+
 /* line excludes the leading '#' and the '\n'. */
 #if BVM_BENCH_MODE == BVM_MODE_INTERP
 static volatile int exit_requested;
@@ -340,6 +356,17 @@ static void handle_command(const char *line) {
     }
     case 'R': out_flush(); port_serial_flush(); port_reset(); break;
     case 'B': out_flush(); port_serial_flush(); port_bootloader(); break;
+#ifdef BVM_BENCH_W0
+    case 'M': {
+      size_t i = 0;
+      while (line[i] && i + 1 < sizeof bench_w0_command) {
+        bench_w0_command[i] = line[i];
+        i++;
+      }
+      bench_w0_command[i] = '\0';
+      break;
+    }
+#endif
 #if BVM_BENCH_MODE == BVM_MODE_INTERP
     /* Interpreter builds only: leave serve() for the language's REPL, so the
        host can upload an edited workload (BVM21 iteration latency). */
@@ -450,6 +477,12 @@ void bench_core_loop(void) {
     /* Status and return value travel in the RUN_REPORT frame. */
     emit_trial(live_trials++, 255, 255, 0, 0, t1 - t0);
   }
+#ifdef BVM_BENCH_W0
+  if (bench_w0_command[0]) {
+    bench_w0_run(bench_w0_command);
+    bench_w0_command[0] = '\0';
+  }
+#endif
 }
 
 /* ----- Embedded, native and hand-written builds ----------------------------- */

@@ -19,6 +19,11 @@ path = "src/lib.rs"
 [features]
 live = ["dep:board-vm-device"]
 embedded = []
+# BVM27 W0 measurement only, never a published image: `w0` adds the on-board
+# slice-turn timer, `small-endpoint` shrinks the endpoint buffers to measure
+# the static RAM that would save.
+w0 = ["live"]
+small-endpoint = ["live"]
 # `meter-in-memory` picks the compilation of the runtime's budget meter that
 # measured faster on the Xtensa LX6 (toggle 1,319 against 1,414 cycles per
 # gap). On the Cortex-M0+ it measured slower (1,429 against 1,346) and on the

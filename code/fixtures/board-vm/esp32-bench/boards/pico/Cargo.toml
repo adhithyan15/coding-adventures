@@ -21,6 +21,9 @@ live = ["dep:board-vm-bench-firmware", "board-vm-bench-firmware/live"]
 embedded = ["dep:board-vm-bench-firmware", "board-vm-bench-firmware/embedded"]
 native = []
 handwritten = []
+# BVM27 W0 measurement only: stack painting, the measurement commands.
+w0 = ["live", "board-vm-bench-firmware/w0"]
+small-endpoint = ["live", "board-vm-bench-firmware/small-endpoint"]
 
 [dependencies]
 board-vm-bench-firmware = { package = "board-vm-esp32-bench-firmware", path = "../../firmware", features = ["board-pico"], optional = true }

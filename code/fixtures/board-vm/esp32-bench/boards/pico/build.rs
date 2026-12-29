@@ -24,6 +24,9 @@ fn main() {
     if stage.join("bench_workload.c").exists() {
         sources.push(stage.join("bench_workload.c"));
     }
+    if stage.join("bench_w0.c").exists() {
+        sources.push(stage.join("bench_w0.c"));
+    }
     let mut objects = Vec::new();
     for src in &sources {
         println!("cargo:rerun-if-changed={}", src.display());

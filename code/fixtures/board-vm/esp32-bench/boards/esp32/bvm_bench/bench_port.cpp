@@ -48,7 +48,17 @@ size_t port_info(char *buf, size_t cap) {
                    (unsigned long)ESP.getFreeHeap(), esp_get_idf_version(),
                    ESP_ARDUINO_VERSION_MAJOR, ESP_ARDUINO_VERSION_MINOR,
                    ESP_ARDUINO_VERSION_PATCH, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-  return n < 0 ? 0 : ((size_t)n < cap ? (size_t)n : cap - 1);
+  size_t len = n < 0 ? 0 : ((size_t)n < cap ? (size_t)n : cap - 1);
+#ifdef BVM_BENCH_W0
+  /* BVM27 W0: FreeRTOS paints a task's stack when it creates it and reports
+     the bytes never used. This runs on the Arduino loop task, the one the VM
+     runs on. */
+  int more = snprintf(buf + len, cap - len, " loop_stack_bytes=%lu loop_stack_min_free=%lu",
+                      (unsigned long)getArduinoLoopTaskStackSize(),
+                      (unsigned long)uxTaskGetStackHighWaterMark(NULL));
+  if (more > 0) len += (size_t)more < cap - len ? (size_t)more : cap - len - 1;
+#endif
+  return len;
 }
 
 }  // extern "C"

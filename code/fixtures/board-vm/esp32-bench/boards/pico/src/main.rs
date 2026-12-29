@@ -93,6 +93,52 @@ fn usb_poll() {
     }
 }
 
+// ----- BVM27 W0: main-stack painting ------------------------------------------
+//
+// cortex-m-rt puts the main stack at the top of RAM, growing down towards the
+// end of the static data (`__sheap`). At boot every word between the two that
+// is below the current frame gets a pattern; the lowest word that no longer
+// holds it marks the deepest the stack has ever reached (interrupts included,
+// since they use this stack).
+//
+//   __sheap                                             _stack_start
+//   | painted ......................... | used since boot |
+#[cfg(feature = "w0")]
+mod stack {
+    const PAINT: u32 = 0xA5A5_A5A5;
+
+    extern "C" {
+        static mut __sheap: u32;
+        static mut _stack_start: u32;
+    }
+
+    pub fn paint() {
+        let mut word = &raw mut __sheap;
+        let below_frame = (cortex_m::register::msp::read() - 64) as *mut u32;
+        while word < below_frame {
+            // SAFETY: between the statics and this frame nothing is live.
+            unsafe {
+                word.write_volatile(PAINT);
+                word = word.add(1);
+            }
+        }
+    }
+
+    /// Bytes of main stack ever used, and the bytes it could have used.
+    pub fn used_and_size() -> (u32, u32) {
+        let top = &raw mut _stack_start as u32;
+        let floor = &raw mut __sheap as u32;
+        let mut word = &raw mut __sheap;
+        // SAFETY: every address read is inside the stack region.
+        unsafe {
+            while (word as u32) < top && word.read_volatile() == PAINT {
+                word = word.add(1);
+            }
+        }
+        (top - word as u32, top - floor)
+    }
+}
+
 // ----- The port layer (core/bench_port.h) ------------------------------------
 
 #[no_mangle]
@@ -270,6 +316,11 @@ pub unsafe extern "C" fn port_info(buf: *mut u8, cap: usize) -> usize {
         " chip=RP2040 chip_id={chip_id:08x} rom_version={} sdk=rp2040-hal-0.10",
         hal::rom_data::rom_version_number()
     );
+    #[cfg(feature = "w0")]
+    {
+        let (used, size) = stack::used_and_size();
+        let _ = write!(out, " main_stack_bytes={size} main_stack_used={used}");
+    }
     out.len
 }
 
@@ -292,6 +343,8 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
 
 #[entry]
 fn main() -> ! {
+    #[cfg(feature = "w0")]
+    stack::paint(); // first, while the stack is at its shallowest
     let mut pac = pac::Peripherals::take().unwrap();
     let core = pac::CorePeripherals::take().unwrap();
     let mut watchdog = hal::Watchdog::new(pac.WATCHDOG);

@@ -31,6 +31,11 @@ here=$(cd "$(dirname "$0")" && pwd)
   cargo clippy --release --locked --features live,board-uno-r4 -- -D warnings
   BVM_BENCH_EMBEDDED_MODULE=target/bvm-emit/toggle.bvm cargo clippy --release --locked --features embedded,board-uno-r4 -- -D warnings
   cargo clippy --release --locked --features live,board-pico -- -D warnings
+  # BVM27 W0's measurement and static-RAM-comparison variants.
+  for board in esp32 uno-r4 pico; do
+    cargo clippy --release --locked --features "live,w0,board-$board" -- -D warnings
+    cargo clippy --release --locked --features "live,small-endpoint,board-$board" -- -D warnings
+  done
   BVM_BENCH_EMBEDDED_MODULE=target/bvm-emit/toggle.bvm cargo clippy --release --locked --features embedded,board-pico -- -D warnings
 )
 echo "check.sh: all checks passed"
