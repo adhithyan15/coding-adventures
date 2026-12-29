@@ -1,3 +1,5 @@
+## Unreleased: a stored program is acknowledged
+
 ### Fixed
 
 - `store_program` accepts the board's reply. It has no body, so it decodes as

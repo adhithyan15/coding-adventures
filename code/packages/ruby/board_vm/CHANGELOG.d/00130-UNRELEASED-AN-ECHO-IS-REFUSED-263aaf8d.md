@@ -1,3 +1,5 @@
+## Unreleased: an echo is refused
+
 ### Tests
 
 - A request echoed back by the line is pinned as refused, including for

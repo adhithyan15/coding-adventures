@@ -1,3 +1,5 @@
+## Unreleased: sim smoke is the hardware smoke
+
 ### Fixed
 
 - `connect(..., smoke: true)` on `sim://` runs the same smoke test as on

@@ -1,3 +1,5 @@
+## Unreleased: sim endpoint
+
 - `sim://` (issue #24254): `BoardVM.connect(endpoint: "sim://...")` and
   `SimTransport` open the Rust virtual board inside the process, with no
   hardware and no device discovery. `SimTransport#events` reports pin activity

@@ -1,3 +1,5 @@
+## Unreleased: sim panic closes the board
+
 ### Security
 
 - A `sim://` board's panic handling is the shared one in `board-vm-session`,
