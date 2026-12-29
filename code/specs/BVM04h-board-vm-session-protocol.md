@@ -130,7 +130,10 @@ error (a timeout) and 7.1 applies. A read already waiting can overrun by one
 `--timeout-ms`, and the quiet close adds at most 1000 ms. A foreground run
 that stays silent for up to `--timeout-ms` and a full trace chunk in front of
 the next answer both fit; a run that needs longer needs a larger
-`--timeout-ms`, as before. For TCP the same formula is used with `--baud`
+`--timeout-ms`, as before. **Section 10 changes this for a foreground
+`run`:** its limit is BVM27's deadline for the budget that was sent plus
+the same console-chunk term, and passing it starts a recovery on the open
+connection instead of 7.1. For TCP the same formula is used with `--baud`
 (default 115200). Bluetooth endpoints exchange whole frames through the
 operating system and are not covered by this bound.
 
@@ -278,7 +281,11 @@ Values contain no spaces. In any free-text value, every byte outside
 
 `status` is one of `halted running stopped budget_exceeded faulted`. A run
 without `foreground` uses the BACKGROUND_RUN flag, so a program that uses up
-its budget reports `running`.
+its budget reports `running`. That describes version 1 as implemented, and
+it is wrong under BVM27 (section 10): `running` is only the first answer of
+a background run that has not ended yet. A background run that later
+reaches its budget **ends** with `budget_exceeded` and releases everything
+it held; the client sees that through `status`.
 
 `returns` is a comma-separated list, empty when nothing is returned, of
 `unit`, `bool:true`, `u8:N`, `u16:N`, `u32:N`, `i16:N`, `handle:N`,
@@ -326,6 +333,11 @@ as `?`.
 | `board` | the board answered with an error; `code=N` carries its code |
 | `transport` | I/O failure or timeout |
 | `protocol` | a response that could not be decoded or does not match the request |
+| `run_in_progress` | section 10: a line other than `stop`, `status` or `quit` while a foreground `run` is waiting |
+| `session_lost` | section 10: the board is in another session (another `HELLO` has happened); the outcome of the `run` is unknown and it is not sent again |
+| `reset_detected` | section 10: the board's boot nonce changed, or it answered `NoSession`; the run is gone and is not sent again |
+| `unresponsive` | section 10: no answer to `RUN_STATUS` or `STOP` after the retries of BVM27 2.8 |
+| `raw_authority` | section 11: `raw on`, `upload .. asm` or `upload .. hex` without raw authority, or raw authority asked for on a network or shared endpoint |
 
 After any error the session accepts the next line.
 
@@ -397,73 +409,141 @@ with a watchdog process, because AWK has no read timeout.
 
 ## 10. Live control (BVM27)
 
-Added for BVM27. It changes sections 4, 5, 6 and 7 when BVM27's W10 lands;
-nothing here is implemented yet.
+Added for BVM27. It changes sections 2.2, 4, 5, 6, 7 and 7.1 when BVM27's
+W10 lands; nothing here is implemented yet.
 
-**Uploads of any size the board takes.** `upload` sends a module as chunks
-of the size the board states (BVM01 `ProgramBegin`), so the 504-byte limit
-of section 6 is deleted. The limits become the board's `max_program_bytes`
-and, for `upload .. hex`, what fits in a request line: 4,087 bytes with a
-five-digit program id. `ok upload` gains `chunks`, `retries` and
-`replaced=<fresh|atomic|discarded|already_loaded>`. An upload never drops
-the loaded program unless the line ends with the word `discard_first`.
+### 10.1 Uploads
 
-**Runs.** The paragraph of section 4 that begins "Without `foreground`" is
-replaced:
+`upload` sends a module as chunks of the size the board states (BVM01
+`ProgramBegin`), so the 504-byte limit of section 6 is deleted. The limits
+become the board's `max_program_bytes` and, for `upload .. hex`, what fits
+in a request line: 4,087 bytes with a five-digit program id, or 4,080 when
+the line also ends with `discard_first`. `ok upload` gains `chunks`,
+`retries` and `replaced=<fresh|atomic|discarded|already_loaded>`. An upload
+never drops the loaded program unless the line ends with the word
+`discard_first`.
 
-- Every `run` carries the session number of the session program's own
-  `HELLO_ACK`. A client never sees or supplies it.
-- Without `foreground`, `run` starts a **background run** and is answered
-  after its first slice, with `running` or the final status. The board then
-  advances the run by itself, on every port and on `sim://` alike; the
-  line's budget limits the whole run, and no time budget is sent. A board
-  without the `background_runs` feature refuses it before anything is sent.
-- With `foreground`, the board answers when the run ends. The time budget
-  sent is `--timeout-ms`, or the board's foreground cap if that is smaller,
-  so "a foreground run must finish within `--timeout-ms`" is now enforced by
-  the board's clock and reported as `budget_exceeded`. An instruction budget
-  above the board's foreground cap is refused before anything is sent.
-- `status` is a new request: `RUN_STATUS`. It changes nothing and is how a
-  client learns that a background run ended on its own.
+### 10.2 Runs
+
+```text
+run <program_id> <instruction_budget | unlimited> [foreground]
+```
+
+The paragraph of section 4 that begins "Without `foreground`" is replaced.
+Every `run` carries the session number of the session program's own
+`HELLO_ACK`; a client never sees or supplies it.
+
+| | Without `foreground` (a background run) | With `foreground` |
+| --- | --- | --- |
+| Answered | after the first slice, with `running` or the final status | when the run ends |
+| Afterwards | the board advances the run by itself, on every port and on `sim://` alike | nothing is running |
+| `instruction_budget` sent | the line's value, limiting the whole run; `unlimited` sends `0xFFFF_FFFF` | the line's value; `unlimited` is refused with `out_of_range` before anything is sent, because a foreground run is always bounded |
+| `time_budget_ms` sent | `0xFFFF_FFFF`, which BVM01 defines as no limit | `--timeout-ms`, or the board's `max_foreground_ms` from the host table if that is smaller |
+| Refused before anything is sent | a board without the `background_runs` feature | — |
+
+- `ok run` carries `time_budget_ms=<n>`, the value that was sent, so a
+  client can see that its `--timeout-ms` was cut to the board's cap. For a
+  background run it is `4294967295`.
+- `unlimited` exists for `deploy` (section 11), whose rule runs until it is
+  stopped. It is accepted for a background run only.
+- The line's own limit on `instruction_budget` (section 6: 10,000,000) is
+  below the foreground instruction cap of every V1 port (45,000,000 and
+  up, BVM27 1.1). The session still compares the value with the host
+  table's cap, and refuses with `out_of_range` before sending if a port's
+  cap is ever smaller than the line's value.
+- The board's clock enforces a foreground run's time budget; a run that
+  reaches it is answered `budget_exceeded`, and everything it held is
+  released.
+
+### 10.3 How long a foreground run is waited for
+
+This replaces the last sentences of 2.2 for a foreground `run`. Its
+exchange limit is BVM27 2.8's deadline for the budget that was sent, plus
+2.2's console-chunk term:
+
+```text
+limit = --timeout-ms + stop_latency_ms             (2.8's base; the latency is the port's)
+        + time_budget_ms + time_budget_ms / 50 + 1 (the run, and 2% for the two clocks)
+        + 655,360,000 / baud                       (one console chunk, as in 2.2)
+```
+
+Every other request keeps 2.2's limit, with `stop_latency_ms` added
+(and `end_timeout_ms` for the last request of an upload), as BVM27 2.8
+says.
+
+**Passing the limit does not drop the connection.** The session runs
+BVM27 2.8's recovery on the connection it has: `RUN_STATUS`, repeated at
+most three times.
+
+| `RUN_STATUS` says | The `run` line is answered |
+| --- | --- |
+| nothing, three times | `err run kind=unresponsive`; then 7.1 |
+| the boot nonce changed | `err run kind=reset_detected` |
+| another session is current, or the recorded run is another session's | `err run kind=session_lost` |
+| this session's run is in flight | the session waits one more base, then sends `STOP`; the answer is the run's report, `status=stopped` |
+| this session's run has ended | `ok run` with the recorded report: only the report was lost |
+| this session, and the request never started a run | the `RUN` is sent again once, with the same request id |
+
+Section 7.1's drop-and-`HELLO` now applies only after `unresponsive` and
+after a `protocol` error, and after a `transport` error on any request
+other than a waiting foreground `run`. After `session_lost` and
+`reset_detected` the connection is kept, and the next line that needs the
+board sends `HELLO` first, which starts a new session there. In no case
+does the session program repeat a `run` on its own, except the one row
+above.
+
+### 10.4 `status`, and lines while a foreground run waits
 
 | Request | Meaning |
 |---|---|
-| `status` | read the board's last-run record |
+| `status` | read the board's last-run record (`RUN_STATUS`); changes nothing |
 | `stop` | stop the run, release everything; unchanged in meaning |
 
 | Response | Keys |
 |---|---|
-| `ok status` | `state=<none|in_flight|ended> mode=<foreground|background> end_reason=<halted|faulted|instruction_budget|time_budget|stopped|hello|discarded> dropped_responses`, then the keys of `ok run` for that run, then `code` and `detail` if it ended with an error |
+| `ok status` | `state=<none|in_flight|ended> own=<true|false> dropped_responses`; and unless `state=none`: `mode=<foreground|background> end_reason=<halted|faulted|instruction_budget|time_budget|stopped|hello|discarded>` (only when `ended`), the keys of `ok run` for that run, and `code` and `detail` if it ended with an error |
 
-**While a foreground `run` is waiting** the session reads its input. `stop`
-and `status` are accepted; any other line is answered at once with
-`err <verb> kind=run_in_progress` and does not reach the board. `status` is
-answered at once. `stop` is answered after the `run`'s own line, which then
-says `status=stopped`. Rule 2 of section 3 still holds: exactly one
-response line for each request line. The order can differ from the request
-order only in this case, and every response names its verb.
+`own=true` means the recorded run was started in this session. With
+`own=false` the record is another session's (an earlier connection of this
+client, or another host): the client may read it and must not take it for
+the outcome of its own `run`. For `state=none` the line has exactly
+`state`, `own=false` and `dropped_responses`.
 
-**Errors.** `kind=board` lines carry the board's `code` as before, which
-covers the codes BVM27 adds (BVM01: `0x0006` to `0x0008`, `0x0210` to
-`0x021A`, `0x0221`). They also carry `detail=N` when the board sent one
-(BVM01 renames `ErrorPayload.bytecode_offset` to `detail`), and `offset=N`
-when the code is a run-time or validation error, where `detail` is a
-bytecode offset. That second key is the "bytecode offset on error lines"
-BVM26 asks for; the two documents asked for one field under two names, and
-both keys are given so that neither reading is wrong.
+**While a foreground `run` is waiting** the session reads its input.
 
-New kinds, none of which has the name of a BVM26 kind:
+- `stop` and `status` are accepted. `status` is answered at once. `stop`
+  is answered after the `run`'s own line, which then says
+  `status=stopped`.
+- Only one of them is outstanding at a time (BVM01 allows one control
+  request in flight). A second `stop` or `status` line that arrives before
+  the first is answered is **held**, not refused, and is sent when the
+  first has its answer.
+- `quit`, and end of input, do not leave a foreground run going: the
+  session sends `STOP`, prints the `run`'s line (and `ok quit` for
+  `quit`), waits for the `STOP` report, and then closes as in 2.2. If the
+  `STOP` gets no answer the session closes anyway, and the board's time
+  budget ends the run. A background run is not stopped by `quit` or end of
+  input: outliving the client is what it is for.
+- Any other line is answered at once with `err <verb> kind=run_in_progress`
+  and does not reach the board.
 
-| Kind | Cause |
-|---|---|
-| `run_in_progress` | a line other than `stop` or `status` while a foreground `run` is waiting |
-| `session_lost` | the board is in another session (another `HELLO` has happened); the outcome of the `run` is unknown and it is not sent again |
-| `reset_detected` | the board's boot nonce changed, or it answered `NoSession`; the run is gone and is not sent again |
-| `unresponsive` | no answer to `RUN_STATUS` or `STOP` after the retries of BVM27 2.8 |
+Rule 2 of section 3 still holds: exactly one response line for each
+request line. The order can differ from the request order only for a
+`status` answered while a `run` waits, and every response names its verb.
 
-Section 7.1 gains one rule: after a reconnection the session is a new
-session on the board, and a `run` from before it is never repeated by the
-session program on its own.
+### 10.5 Errors
+
+`kind=board` lines carry the board's `code` as before, which covers the
+codes BVM27 adds (BVM01: `0x0006` to `0x0008`, `0x0210` to `0x021A`,
+`0x0221`). They also carry `detail=N` when the board sent one (BVM01
+renames `ErrorPayload.bytecode_offset` to `detail`), and `offset=N` when
+the code is a run-time or validation error, where `detail` is a bytecode
+offset. That second key is the "bytecode offset on error lines" BVM26 asks
+for; the two documents asked for one field under two names, and both keys
+are given so that neither reading is wrong.
+
+The four new kinds are in section 7's table. None has the name of a BVM26
+kind; BVM26 maps each to one of its own.
 
 ## 11. Devices, claims and raw authority (BVM26)
 
@@ -489,20 +569,27 @@ design; this section is what its item F3 implements.
 apart from BVM01's `READ_STATE`, which reads a VM's state and has nothing to
 do with a pin.
 
-**Bus operations act on grants; `asm` is the declared escape hatch.** This
-changes today's `upload .. asm`.
+**Bus operations act on grants; raw module bytes are the declared escape
+hatch.** This changes today's `upload`.
 
 - The `i2c` verb acts only through a **claim**: the same sealed,
   single-claim handle for one bus and address that a device holds. The line
   names a claim made earlier in the session, and the host refuses an
   address that is not claimed. An address a device holds cannot be claimed
   again.
-- `asm` words, `push_bytes` among them, have **whole-board authority**: they
-  can address any pin or bus part, whatever has been claimed. They need an
-  explicit board-level grant: the session program is opened with raw
-  authority by whoever starts it, and the session then says `raw on`. The
-  host refuses `raw on` in a session opened without it, and refuses `asm`
-  before `raw on`.
+- **Every verb that sends module bytes the caller supplied has whole-board
+  authority**: such a module can address any pin or bus part, whatever has
+  been claimed. That is `upload .. asm` (its words, `push_bytes` among
+  them), **`upload .. hex`**, the Lua client's `upload` and `upload_hex`
+  and the program builder that feeds them, the AWK client's equivalents,
+  and any verb added later that takes bytes or assembly from the caller. A
+  hex module is the same authority as assembly with the assembler skipped,
+  so it is gated the same way.
+- They need an explicit board-level grant: the session program is opened
+  with raw authority by whoever starts it, and the session then says
+  `raw on`. The host refuses `raw on` in a session opened without it, and
+  refuses each of those verbs before `raw on`, with `kind=raw_authority`
+  and nothing sent.
 - Raw authority is refused outright on any network or shared endpoint: TCP
   (localhost included), a virtual board served to more than one client, and
   the like. `raw on` is an explicit choice made again in each session, and
@@ -511,6 +598,16 @@ changes today's `upload .. asm`.
   `admit` and upload cap before it is sent. **These check the module, not
   its target:** they say a board can run it, not that the user was granted
   the address or pin it touches. Only the claim does that.
+
+**What the gate is, and is not.** The board protocol is unauthenticated
+(BVM01, "Trust model"; BVM27, owner question 9): whoever can write to the
+board's link has full control of it, with or without this program. The
+claim and raw-authority rules are checks inside one session program. They
+stop a script from touching a pin or address by mistake, and they are a
+second layer in front of the board. They are **not an isolation boundary**
+against anyone who can reach the endpoint: a second program on the same
+serial port, or any client of a TCP server, speaks BVM01 directly and none
+of this applies to it.
 
 **Error kinds.** No BVM26 kind has the name of a kind in section 7.
 `out_of_range` here means a request argument out of range, and on a session
