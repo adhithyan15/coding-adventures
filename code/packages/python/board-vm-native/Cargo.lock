@@ -97,6 +97,7 @@ version = "0.1.0"
 dependencies = [
  "board-vm-device",
  "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-runtime",
 ]
 
@@ -125,6 +126,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-line-backend"
+version = "0.1.0"
+dependencies = [
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-loopback"
 version = "0.1.0"
 dependencies = [
@@ -149,6 +157,7 @@ version = "0.1.0"
 dependencies = [
  "board-vm-device",
  "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-runtime",
 ]
 

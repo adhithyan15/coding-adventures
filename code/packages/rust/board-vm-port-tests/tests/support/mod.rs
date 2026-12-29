@@ -102,7 +102,13 @@ macro_rules! backend {
         }
     };
 }
-backend!(board_vm_esp32::Esp32Backend);
+// Braces, as below: the ESP32 slots are `Absent` too.
+backend! {
+    board_vm_esp32::Esp32Backend,
+    type I2c = board_vm_esp32::Absent;
+    type Adc = board_vm_esp32::Absent;
+    type Pwm = board_vm_esp32::Absent;
+}
 backend!(board_vm_pico::PicoBackend);
 // The chip offers no PWM, DAC, matrix or buses: every slot of the Uno R4
 // backend is `Absent`, so the board refuses those calls and there is nothing

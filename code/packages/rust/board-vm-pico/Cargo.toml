@@ -7,10 +7,12 @@ description = "Abstract Raspberry Pi Pico target descriptor and HAL adapter for 
 [dependencies]
 board-vm-device = { path = "../board-vm-device" }
 board-vm-ir = { path = "../board-vm-ir" }
+board-vm-line-backend = { path = "../board-vm-line-backend" }
 board-vm-runtime = { path = "../board-vm-runtime" }
 
 [dev-dependencies]
 board-vm-host = { path = "../board-vm-host" }
+board-vm-line-backend = { path = "../board-vm-line-backend", features = ["fakes"] }
 
 [lib]
 path = "src/lib.rs"

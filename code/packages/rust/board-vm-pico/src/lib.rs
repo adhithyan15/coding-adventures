@@ -1,5 +1,9 @@
 #![no_std]
 
+mod line_board;
+
+pub use line_board::{PicoPolicy, PicoReleased, PicoRxRing, PICO_I2C_BUS, PICO_RX_BUFFER_BYTES};
+
 use board_vm_device::{
     BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
 };
@@ -680,5 +684,34 @@ mod tests {
         assert_eq!(descriptor.board_nonce, 0xC0DE_2040);
         assert_eq!(descriptor.max_frame_payload, DEFAULT_MAX_FRAME_PAYLOAD);
         assert_eq!(descriptor.capabilities.len(), BLINK_MVP_CAPABILITIES.len());
+    }
+    // ## The `const fn`s, run again at run time
+    //
+    // The tables and the count are built at compile time, where no test sees
+    // the code run. Each is built again here and compared.
+
+    #[test]
+    fn the_pin_count_is_one_past_the_highest_pin() {
+        let table = core::hint::black_box(&PICO_DIGITAL_PINS);
+        assert_eq!(pin_count(table), 29);
+        assert_eq!(pin_count(table), PICO_PIN_COUNT);
+        assert_eq!(pin_count(&[]), 0);
+    }
+
+    #[test]
+    fn a_row_has_every_digital_use_and_adc_only_if_said() {
+        for adc in [false, true] {
+            let row = core::hint::black_box(pin(9, "label", adc, "notes"));
+            assert_eq!((row.gpio, row.label, row.notes), (9, "label", "notes"));
+            assert!(row.supports_input && row.supports_output && row.supports_pwm);
+            assert!(row.supports_pullup && row.supports_pulldown);
+            assert_eq!(row.supports_adc, adc);
+        }
+    }
+
+    #[test]
+    fn the_pico_w_table_is_the_picos_with_the_wireless_lines_reserved() {
+        let table = wireless_lines_reserved(core::hint::black_box(PICO_DIGITAL_PINS));
+        assert_eq!(table, PICO_W_DIGITAL_PINS);
     }
 }

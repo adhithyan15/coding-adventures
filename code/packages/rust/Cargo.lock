@@ -1164,6 +1164,7 @@ dependencies = [
  "board-vm-device",
  "board-vm-host",
  "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-runtime",
 ]
 
@@ -1173,6 +1174,7 @@ version = "0.1.0"
 dependencies = [
  "board-vm-device",
  "board-vm-esp32",
+ "board-vm-line-backend",
  "board-vm-protocol",
  "board-vm-runtime",
 ]
@@ -1220,6 +1222,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-line-backend"
+version = "0.1.0"
+dependencies = [
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-link-faults"
 version = "0.1.0"
 dependencies = [
@@ -1244,6 +1253,7 @@ dependencies = [
  "board-vm-device",
  "board-vm-host",
  "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-runtime",
 ]
 
@@ -1356,7 +1366,10 @@ version = "0.1.0"
 dependencies = [
  "board-vm-arduino",
  "board-vm-esp32",
+ "board-vm-ir",
+ "board-vm-line-backend",
  "board-vm-pico",
+ "board-vm-runtime",
  "board-vm-uno-r4",
 ]
 

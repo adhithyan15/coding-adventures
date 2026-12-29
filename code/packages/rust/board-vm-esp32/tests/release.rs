@@ -11,7 +11,7 @@
 //! | a run that ends              | every pin it opened released before the report   |
 
 use board_vm_esp32::{
-    Esp32Backend, Esp32Board, ESP32_DEVKIT_V1_DIGITAL_PINS, ESP32_DEVKIT_V1_TRANSPORT_PINS,
+    Absent, Esp32Backend, Esp32Board, ESP32_DEVKIT_V1_DIGITAL_PINS, ESP32_DEVKIT_V1_TRANSPORT_PINS,
 };
 use board_vm_ir::{encode_op, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Runtime, RuntimeErrorKind};
@@ -42,6 +42,10 @@ struct Recorder {
 }
 
 impl Esp32Backend for Recorder {
+    type I2c = Absent;
+    type Adc = Absent;
+    type Pwm = Absent;
+
     fn configure_gpio(&mut self, pin: u8, _mode: GpioMode) -> Result<(), HalError> {
         self.touches.push(Touch::Configure(pin));
         if self.fail_configure {
@@ -102,16 +106,17 @@ fn fault_stop_undrives_every_pin_with_a_mode_except_the_transport() {
     assert!(board.fault_stop(), "every release succeeded");
     let expected: Vec<Touch> = ESP32_DEVKIT_V1_DIGITAL_PINS
         .iter()
-        .filter(|d| d.supports_input || d.supports_output)
+        .filter(|d| d.supports_input || d.supports_output || d.supports_adc)
         .filter(|d| !ESP32_DEVKIT_V1_TRANSPORT_PINS.contains(&d.gpio))
         .map(|d| Touch::Release(d.gpio))
         .collect();
     assert_eq!(board.backend().touches, expected);
-    // Neither the console's pins nor the flash pins (6 to 11, no mode).
-    for untouched in [1, 3, 6, 7, 8, 9, 10, 11] {
+    // Neither the console's pins, the flash pins (6 to 11) nor the strapping
+    // pins other than the LED's: none of them has a mode.
+    for untouched in [0, 1, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15] {
         assert!(!board.backend().touches.contains(&Touch::Release(untouched)));
     }
-    assert!(expected.len() > 20, "only {} pins", expected.len());
+    assert_eq!(expected.len(), 20, "{expected:?}");
 }
 
 fn assemble(ops: &[Op]) -> Vec<u8> {
@@ -182,8 +187,17 @@ fn releasing_what_was_never_opened_succeeds() {
         assert_eq!(board.dac_release(pin), Ok(()), "dac {pin}");
     }
     assert_eq!(board.led_matrix_release(), Ok(()));
+    // Bus 0 is the only I2C bus. A token that names no bus is refused, as a
+    // token that names no pin is (P12).
+    assert_eq!(board.i2c_close(0), Ok(()));
+    for token in [1, 2, u32::from(u16::MAX), u32::MAX] {
+        assert_eq!(
+            board.i2c_close(token),
+            Err(HalError::InvalidPin),
+            "i2c {token}"
+        );
+    }
     for token in [0, 1, 2, u32::from(u16::MAX), u32::MAX] {
-        assert_eq!(board.i2c_close(token), Ok(()), "i2c {token}");
         assert_eq!(board.spi_close(token), Ok(()), "spi {token}");
         assert_eq!(board.uart_close(token), Ok(()), "uart {token}");
         assert_eq!(board.can_close(token), Ok(()), "can {token}");
