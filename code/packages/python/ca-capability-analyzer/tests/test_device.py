@@ -102,6 +102,9 @@ def test_reflection_on_a_process_module_is_unresolved() -> None:
             (imp + "globals()['os'].system('pbcopy')", unresolved),
             (imp + "locals()[name].system('x')", unresolved),
             (imp + "builtins.globals()['o' + 's']", unresolved),
+            (imp + "vars()['os'].system('pbcopy')", unresolved),
+            (imp + "builtins.vars()[name]", unresolved),
+            (imp + "vars(self)['os']; vars()['VERSION']", []),
             # Lookalikes.
             (imp + "globals()['VERSION']; locals()[0]; self.__dict__['x']", []),
             ("globals()['os']; obj.__getattribute__('x')", []),

@@ -116,6 +116,8 @@ _MAX_EVIDENCE = 120
 # Attributes that hand out any member of the object they are read from.
 _REFLECTION = frozenset({"__dict__", "__getattribute__"})
 _SCOPES = frozenset({"globals", "locals", "builtins.globals", "builtins.locals"})
+# With no argument, ``vars()`` is ``locals()``.
+_VARS = frozenset({"vars", "builtins.vars"})
 
 
 def _canonical(name: str) -> str:
@@ -420,7 +422,8 @@ class _DeviceScan:
         table = node.value
         if not isinstance(table, ast.Call):
             return
-        if (self.resolve(table.func) or "") not in _SCOPES:
+        func = self.resolve(table.func) or ""
+        if func not in _SCOPES and not (func in _VARS and not table.args):
             return
         key = _literal(node.slice)
         computed = not isinstance(node.slice, ast.Constant)

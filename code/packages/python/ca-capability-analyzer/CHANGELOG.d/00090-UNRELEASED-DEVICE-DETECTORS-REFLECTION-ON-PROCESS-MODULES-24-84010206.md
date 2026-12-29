@@ -5,3 +5,4 @@
   or `getattr`, are UNRESOLVED.
 - So is a `globals()` or `locals()` subscript naming an imported one, or with a
   computed key.
+- `vars()` with no argument is treated as `locals()`.
