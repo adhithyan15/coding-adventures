@@ -72,14 +72,17 @@ fn short_frame_record_tails_preserve_candidate_word_coverage() {
                 let region = *region as usize;
                 region <= word
                     && word + core::mem::size_of::<usize>() <= region + *len
-                    && (region - sp) % core::mem::size_of::<usize>() == 0
+                    && (region - sp).is_multiple_of(core::mem::size_of::<usize>())
             }));
         }
         // The tail word at caller_fp is complete only for sizes eight through
         // fifteen; the whole-word coverage loop above must include it then.
-        assert_eq!(tail_len >= 8, (0..span_len.saturating_sub(7)).step_by(8).any(|off| {
-            sp + off == caller_fp
-        }));
+        assert_eq!(
+            tail_len >= 8,
+            (0..span_len.saturating_sub(7))
+                .step_by(8)
+                .any(|off| sp + off == caller_fp)
+        );
     }
 }
 
