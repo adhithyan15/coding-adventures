@@ -34,6 +34,12 @@ run code during traversal; all freezing must finish before taking the owner
 monitor. The caller must not concurrently mutate an input collection during
 freezing.
 
+Each freeze call permits at most 64 container levels and 10,000 visited
+values/map keys. The budget counts repeated acyclic aliases each time they are
+copied, preventing exponential expansion. Exceeding either limit raises
+`IllegalArgumentException` before state mutation. The helper does not reserve
+an allocation proportional to an untrusted collection's advertised size.
+
 For `setEdgeProperty(..., "weight", value)`, only the supported numeric scalar
 types above are accepted, and numeric conversion finishes before taking the
 monitor. The opt-in owner validates payloads before checking node/edge
