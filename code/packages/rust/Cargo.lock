@@ -1280,6 +1280,7 @@ dependencies = [
  "board-vm-client",
  "board-vm-protocol",
  "board-vm-stream",
+ "libc",
  "serialport",
 ]
 
