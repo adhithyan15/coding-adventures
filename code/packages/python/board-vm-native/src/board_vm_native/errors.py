@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 # The longest piece of a board's own words an exception message carries.
 _MAX_BOARD_TEXT = 200
 

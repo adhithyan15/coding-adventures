@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
-from .errors import BoardError, ProtocolError, TransportError
 from . import board_vm_native as _native
 from . import workloads
+from .errors import BoardError, ProtocolError, TransportError
 from .program import Program
 from .serial_link import NativeSerialLink, SerialTransport, SerialTransportError
 from .sim_link import (
@@ -1506,13 +1506,12 @@ class Session:
                 command=command, frame=frame, response=response, decoded_response=decoded
             )
             _require_done(result, request_id)
-            if response is not None:
-                if enforce_limit and command == "hello":
-                    advertised = int(decoded["payload"]["max_frame_payload"])
-                    if advertised == 0:
-                        raise RuntimeError("HELLO_ACK max_frame_payload must be nonzero")
-                    self.effective_payload_limit = min(self.local_max_frame_payload, advertised)
-                    self._set_builtin_transport_limit(self.effective_payload_limit)
+            if enforce_limit and command == "hello":
+                advertised = int(decoded["payload"]["max_frame_payload"])
+                if advertised == 0:
+                    raise RuntimeError("HELLO_ACK max_frame_payload must be nonzero")
+                self.effective_payload_limit = min(self.local_max_frame_payload, advertised)
+                self._set_builtin_transport_limit(self.effective_payload_limit)
         except BoardError:
             # The link worked: keep it.
             raise
@@ -2923,22 +2922,22 @@ __all__ = [
     "Connection",
     "EspUploadOptions",
     "FrameBuilder",
-    "ProtocolError",
-    "TransportError",
     "NativeSerialLink",
     "PicoUf2UploadOptions",
     "Program",
+    "ProtocolError",
     "ProtocolResult",
     "SerialTransport",
     "SerialTransportError",
+    "Session",
+    "SessionResult",
     "SimChannel",
     "SimDeviceError",
     "SimEvents",
     "SimTransport",
     "SimTransportError",
-    "Session",
-    "SessionResult",
     "TcpTransport",
+    "TransportError",
     "bluetooth_backend",
     "bluetooth_connection_endpoint",
     "bluetooth_devices",

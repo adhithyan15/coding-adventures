@@ -5,6 +5,7 @@ may look for, list or open a serial port: the connect tests hand in device
 candidates that fail if anything reads them.
 """
 
+from checks import check
 from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 import board_vm_native as sdk
@@ -39,14 +40,14 @@ def _connect(endpoint: str, selector: str = "auto", **options):
 class TestSimSmoke:
     def test_the_default_board_is_esp32_and_says_it_is_unqualified(self):
         connection = _connect("sim://")
-        assert connection.board_id == "esp32-devkit-v1"
-        assert connection.port is None
-        assert connection.connection_transport == "sim"
-        assert not connection.serial_connection
-        assert not connection.wireless_connection
-        assert "unqualified profile" in connection.transport.label
+        check(connection.board_id == "esp32-devkit-v1")
+        check(connection.port is None)
+        check(connection.connection_transport == "sim")
+        check(not connection.serial_connection)
+        check(not connection.wireless_connection)
+        check("unqualified profile" in connection.transport.label)
         result = connection.smoke()
-        assert [r.kind for r in result.results] == ["hello_ack", "caps_report"]
+        check([r.kind for r in result.results] == ["hello_ack", "caps_report"])
 
     def test_the_uno_profile_mirrors_a_firmware_and_refuses_as_it_does(self):
         # Issue #24245: the capability reply does not fit this firmware's
@@ -54,31 +55,35 @@ class TestSimSmoke:
         try:
             _connect("sim://uno-r4-wifi", smoke=True)
         except sdk.BoardError as error:
-            assert error.command == "capabilities"
-            assert error.code is not None
-            assert str(error).startswith(
+            check(error.command == "capabilities")
+            check(error.code is not None)
+            check(
+                str(error).startswith(
                 f"Board VM board rejected capabilities: {error.code} "
             ), str(error)
-            assert error.board_message in str(error)
+            )
+            check(error.board_message in str(error))
         else:
             raise AssertionError("a refused smoke test passed")
         connection = _connect("sim://uno-r4-wifi")
-        assert connection.board_id == "arduino-uno-r4-wifi"
-        assert "mirrors a firmware" in connection.transport.label
+        check(connection.board_id == "arduino-uno-r4-wifi")
+        check("mirrors a firmware" in connection.transport.label)
         kinds = [r.kind for r in connection.smoke(query_caps=False).results]
-        assert kinds == ["hello_ack"]
+        check(kinds == ["hello_ack"])
 
     def test_the_other_profiles_are_unqualified_too(self):
         for profile in ("pico", "pico-w"):
             connection = _connect(f"sim://{profile}")
-            assert connection.board_id == {
-                "pico": "raspberry-pi-pico",
-                "pico-w": "raspberry-pi-pico-w",
-            }[profile]
-            assert "unqualified profile" in connection.transport.label
+            check(
+                connection.board_id == {
+                    "pico": "raspberry-pi-pico",
+                    "pico-w": "raspberry-pi-pico-w",
+                }[profile]
+            )
+            check("unqualified profile" in connection.transport.label)
 
     def test_a_named_board_must_match_the_endpoint(self):
-        assert _connect("sim://uno-r4-wifi", "uno-r4-wifi").board_id == "arduino-uno-r4-wifi"
+        check(_connect("sim://uno-r4-wifi", "uno-r4-wifi").board_id == "arduino-uno-r4-wifi")
         with raises(ValueError):
             _connect("sim://", "uno-r4-wifi")
         with raises(ValueError):
@@ -104,7 +109,7 @@ class TestSimSmoke:
         connection = sdk.Connection(
             target=sdk.find_target("esp32-devkit-v1"), port=None, endpoint="sim://"
         )
-        assert isinstance(connection.session().transport, SimTransport)
+        check(isinstance(connection.session().transport, SimTransport))
 
 
 class TestSimBackgroundRun:
@@ -112,34 +117,34 @@ class TestSimBackgroundRun:
         with SimTransport("sim://uno-r4-wifi") as board:
             session = Session(transport=board)
             report = session.blink(pin=13, high_ms=250, low_ms=250).results[-1]
-            assert report.kind == "run_report"
-            assert report.payload["status"] == "running"
+            check(report.kind == "run_report")
+            check(report.payload["status"] == "running")
             board.events()
 
             # The board goes on a few slices before each later request.
             seen = []
             for _ in range(6):
-                assert session.hello().kind == "hello_ack"
+                check(session.hello().kind == "hello_ack")
                 seen.extend(board.events().listed)
-            assert "gpio_write:13:high" in seen
-            assert "gpio_write:13:low" in seen
+            check("gpio_write:13:high" in seen)
+            check("gpio_write:13:low" in seen)
 
-            assert session.stop().kind == "run_report"
+            check(session.stop().kind == "run_report")
             board.events()
             session.hello()
             session.hello()
-            assert board.events().listed == ()
+            check(board.events().listed == ())
 
 
 class TestSimSensor:
     def test_a_scenario_bme280_is_read_by_the_rust_driver(self):
         connection = _connect(BME280)
         reading = connection.transport.read_bme280(bus=0, address=0x76)
-        assert sorted(reading) == ["humidity", "pressure", "temperature"]
+        check(sorted(reading) == ["humidity", "pressure", "temperature"])
         temperature = reading["temperature"]
-        assert (temperature.unit, temperature.scale) == ("degC", 100)
-        assert 2400 <= temperature.value <= 2500
-        assert connection.transport.events().listed
+        check((temperature.unit, temperature.scale) == ("degC", 100))
+        check(2400 <= temperature.value <= 2500)
+        check(connection.transport.events().listed)
 
     def test_failures_keep_the_drivers_names(self):
         def kind(endpoint: str, bus: int = 0) -> str:
@@ -150,9 +155,9 @@ class TestSimSensor:
                     return error.kind
             raise AssertionError("the read succeeded")
 
-        assert kind("sim://uno-r4-wifi") == "board_refused"
-        assert kind("sim://esp32") == "unsupported_board"
-        assert kind(BME280, bus=5) == "config"
+        check(kind("sim://uno-r4-wifi") == "board_refused")
+        check(kind("sim://esp32") == "unsupported_board")
+        check(kind(BME280, bus=5) == "config")
         with raises(ValueError):
             SimTransport(BME280).read_bme280(bus=256)
         with raises(ValueError):
@@ -165,13 +170,13 @@ class TestSimSensorEffects:
             session = Session(transport=board)
             session.blink(pin=13, high_ms=250, low_ms=250)
             session.hello()
-            assert any(w.startswith("gpio_write:13") for w in board.events().listed)
+            check(any(w.startswith("gpio_write:13") for w in board.events().listed))
 
             board.read_bme280()
-            assert "gpio_close:13" in board.events().listed
+            check("gpio_close:13" in board.events().listed)
             session.hello()
             session.hello()
-            assert board.events().listed == ()
+            check(board.events().listed == ())
 
     def test_a_native_panic_raises_and_closes_the_board(self):
         board = SimTransport("sim://")
@@ -181,7 +186,7 @@ class TestSimSensorEffects:
             board.events()
         board.close()
         # The interpreter and the other boards are fine.
-        assert SimTransport("sim://").events().listed == ()
+        check(SimTransport("sim://").events().listed == ())
 
 
 class TestSimEndpoint:
@@ -199,14 +204,14 @@ class TestSimEndpoint:
 
     def test_a_closed_board_and_a_bad_frame_are_transport_errors(self):
         board = SimTransport("sim://")
-        assert board.is_open()
+        check(board.is_open())
         with raises(SimTransportError):
             board.transact(b"\x05\x01\x00")
         with raises(SimTransportError):
             board.transact(b"\x01" * 2000)
         board.close()
         board.close()
-        assert not board.is_open()
+        check(not board.is_open())
         with raises(SimTransportError):
             board.events()
         with raises(SimTransportError):

@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 
+from checks import check
 from coding_adventures_test_bootstrap import (
     MonkeyPatch,
     Suite,
@@ -19,16 +20,17 @@ from coding_adventures_test_bootstrap import (
     register_namespace,
     run_main,
 )
+from fake_board import AnsweringBoard
 
 import board_vm_native as board_vm_native_module
 from board_vm_native import (
-    FrameBuilder,
     BluetoothTransport,
     BoardDescriptor,
     BoardDevice,
     BoardTarget,
     Connection,
     EspUploadOptions,
+    FrameBuilder,
     FrameLimitConfigurationError,
     FrameTooLargeError,
     PicoUf2UploadOptions,
@@ -61,7 +63,6 @@ from board_vm_native import (
     select_device,
     select_runtime_device,
 )
-from fake_board import AnsweringBoard
 
 
 class FakeRunner:
@@ -435,11 +436,11 @@ def _socketpair_bluetooth_reply(reply, *, delay=0, trickle=False):
 
 
 def test_frame_payload_limit_validation_and_hello_preflight():
-    assert _wire_cap(4096) == 4126
-    assert _wire_cap(65535) == 65807
-    assert Session(max_frame_payload=1).local_max_frame_payload == 1
-    assert Session().local_max_frame_payload == 4096
-    assert Session(max_frame_payload=65535).local_max_frame_payload == 65535
+    check(_wire_cap(4096) == 4126)
+    check(_wire_cap(65535) == 65807)
+    check(Session(max_frame_payload=1).local_max_frame_payload == 1)
+    check(Session().local_max_frame_payload == 4096)
+    check(Session(max_frame_payload=65535).local_max_frame_payload == 65535)
     for invalid in (0, True, 65536, 1.5, "8"):
         with raises(FrameLimitConfigurationError):
             Session(max_frame_payload=invalid)
@@ -448,7 +449,7 @@ def test_frame_payload_limit_validation_and_hello_preflight():
     session = Session(transport=transport, max_frame_payload=1)
     with raises(FrameTooLargeError, match="outgoing Board VM payload"):
         session.hello()
-    assert transport.frames == []
+    check(transport.frames == [])
 
 
 def test_frame_limit_normalizes_integer_subclasses_without_caller_hooks():
@@ -462,7 +463,7 @@ def test_frame_limit_normalizes_integer_subclasses_without_caller_hooks():
         def __gt__(self, other):
             raise AssertionError("comparison override must not run")
 
-    assert Session(max_frame_payload=Cap(7)).local_max_frame_payload == 7
+    check(Session(max_frame_payload=Cap(7)).local_max_frame_payload == 7)
     with raises(FrameLimitConfigurationError):
         Session(max_frame_payload=Cap(65_536))
 
@@ -484,7 +485,7 @@ def test_frame_limit_normalizes_integer_subclasses_without_caller_hooks():
 
     with raises(FrameLimitConfigurationError):
         Session(max_frame_payload=SpoofedClass())
-    assert events == []
+    check(events == [])
 
 
 def test_tcp_transport_accepts_delimiter_at_wire_cap_and_latches_overflow():
@@ -493,16 +494,16 @@ def test_tcp_transport_accepts_delimiter_at_wire_cap_and_latches_overflow():
         cap = transport.max_wire_bytes
         accepted = _ScriptSocket(b"A" * (cap - 1) + b"\x00")
         monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: accepted)
-        assert transport.transact(b"Q\x00").endswith(b"\x00")
-        assert accepted.recv_count == cap
+        check(transport.transact(b"Q\x00").endswith(b"\x00"))
+        check(accepted.recv_count == cap)
 
         overflow = _ScriptSocket(b"A" * cap + b"\x00")
         transport = TcpTransport("tcp://127.0.0.1:1", max_frame_payload=1)
         monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: overflow)
         with raises(FrameTooLargeError):
             transport.transact(b"Q\x00")
-        assert overflow.recv_count == cap
-        assert overflow.closed
+        check(overflow.recv_count == cap)
+        check(overflow.closed)
         with raises(OSError, match="closed after a failed exchange"):
             transport.transact(b"Q\x00")
 
@@ -515,7 +516,7 @@ def check_stream_transport_accepts_delimiter_at_exact_wire_cap(transport_kind):
     with MonkeyPatch() as mp:
         transport = _stream_transport(mp, transport_kind, local, limit=limit)
         try:
-            assert transport.transact(b"Q\x00").endswith(b"\x00")
+            check(transport.transact(b"Q\x00").endswith(b"\x00"))
         finally:
             transport.close()
             peer.close()
@@ -529,9 +530,9 @@ def test_tcp_transport_restores_write_timeout_before_next_send():
         transport = _tcp_over(monkeypatch, stream, timeout_ms=100)
         clock = iter((0.0, 0.0, 0.09, 0.09, 0.095, 0.1, 0.1, 0.15, 0.15, 0.16))
         monkeypatch.setattr(time, "monotonic", lambda: next(clock))
-        assert transport.transact(b"Q\x00") == b"A\x00"
-        assert transport.transact(b"R\x00") == b"B\x00"
-        assert stream.send_timeouts == [0.1, 0.1]
+        check(transport.transact(b"Q\x00") == b"A\x00")
+        check(transport.transact(b"R\x00") == b"B\x00")
+        check(stream.send_timeouts == [0.1, 0.1])
 
 
 
@@ -542,7 +543,7 @@ def test_tcp_close_failure_does_not_replace_original_eof():
         transport = _tcp_over(monkeypatch, stream)
         with raises(OSError, match="closed") as raised:
             transport.transact(b"Q\x00")
-        assert not isinstance(raised.value, RuntimeError)
+        check(not isinstance(raised.value, RuntimeError))
         _assert_latched(transport)
 
 
@@ -555,7 +556,7 @@ def test_tcp_write_and_connect_failures_close_and_latch():
         monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: stream)
         with raises(OSError, match="injected send failure"):
             transport.transact(b"Q\x00")
-        assert stream.closed
+        check(stream.closed)
         _assert_latched(transport)
 
         transport = TcpTransport("tcp://127.0.0.1:1")
@@ -585,10 +586,10 @@ def check_stream_transport_deadline_expires_before_first_read(transport_kind):
         with raises(TimeoutError, match="timed out waiting"):
             transport.transact(b"Q\x00")
         if transport_kind == "tcp":
-            assert stream.recv_count == 0
-            assert stream.closed
+            check(stream.recv_count == 0)
+            check(stream.closed)
         else:
-            assert stream.read_count == 0
+            check(stream.read_count == 0)
             peer.close()
             transport.close()
 
@@ -619,7 +620,7 @@ def check_stream_transport_checks_deadline_after_terminal_delimiter(
                     transport.transact(b"Q\x00")
                 _assert_latched(transport)
             else:
-                assert transport.transact(b"Q\x00") == b"\x00"
+                check(transport.transact(b"Q\x00") == b"\x00")
         finally:
             transport.close()
             if transport_kind == "rfcomm":
@@ -653,7 +654,7 @@ def test_rfcomm_unsupported_wait_and_write_errors_fail_closed():
         transport = _bluetooth_over(monkeypatch, stream)
         with raises(OSError, match="injected write failure"):
             transport.transact(b"Q\x00")
-        assert stream.closed
+        check(stream.closed)
         _assert_latched(transport)
 
 
@@ -662,14 +663,14 @@ def check_session_latches_tcp_after_malformed_response_but_raw_api_returns_it(ma
     with MonkeyPatch() as monkeypatch:
         raw_stream = _ScriptSocket(malformed)
         raw_transport = _tcp_over(monkeypatch, raw_stream)
-        assert raw_transport.transact(b"Q\x00") == malformed
+        check(raw_transport.transact(b"Q\x00") == malformed)
 
         session_stream = _ScriptSocket(malformed)
         session_transport = _tcp_over(monkeypatch, session_stream)
         session = Session(transport=session_transport)
         with raises((RuntimeError, ValueError)):
             session.hello()
-        assert session_stream.closed
+        check(session_stream.closed)
         _assert_latched(session_transport)
 
 
@@ -680,12 +681,12 @@ def check_session_latches_rfcomm_after_malformed_response_but_raw_api_returns_it
         local, peer, thread = _socketpair_bluetooth_reply(malformed)
         raw_transport = _bluetooth_over(monkeypatch, _SocketStream(local))
         try:
-            assert raw_transport.transact(b"Q\x00") == malformed
+            check(raw_transport.transact(b"Q\x00") == malformed)
         finally:
             raw_transport.close()
             peer.close()
             thread.join(timeout=0.5)
-            assert not thread.is_alive()
+            check(not thread.is_alive())
 
         local, peer, thread = _socketpair_bluetooth_reply(malformed)
         session_transport = _bluetooth_over(monkeypatch, _SocketStream(local))
@@ -698,7 +699,7 @@ def check_session_latches_rfcomm_after_malformed_response_but_raw_api_returns_it
             session_transport.close()
             peer.close()
             thread.join(timeout=0.5)
-            assert not thread.is_alive()
+            check(not thread.is_alive())
 
 
 
@@ -715,7 +716,7 @@ def test_session_rejects_oversized_wire_from_custom_transport_before_decode():
     session = Session(transport=transport, max_frame_payload=16)
     with raises(FrameTooLargeError, match="wire-frame limit"):
         session.capabilities()
-    assert len(response) == wire_cap + 1
+    check(len(response) == wire_cap + 1)
 
 
 def check_session_uses_actual_bytes_storage_for_custom_transport_limits(payload_size):
@@ -730,9 +731,9 @@ def check_session_uses_actual_bytes_storage_for_custom_transport_limits(payload_
     actual_wire_length = bytes.__len__(response)
     wire_limit = _wire_cap(16)
     if payload_size == 17:
-        assert actual_wire_length <= wire_limit
+        check(actual_wire_length <= wire_limit)
     else:
-        assert actual_wire_length > wire_limit
+        check(actual_wire_length > wire_limit)
     session = Session(transport=_ResponseTransport(response), max_frame_payload=16)
     with raises(FrameTooLargeError):
         session.capabilities()
@@ -749,7 +750,7 @@ def test_session_rejects_nonbytes_custom_response_without_calling_length_hooks()
     session = Session(transport=_ResponseTransport(ForgedWire()), max_frame_payload=16)
     with raises(TypeError, match="responses must be bytes"):
         session.capabilities()
-    assert events == []
+    check(events == [])
 
 
 def test_session_rejects_transport_without_exchange_method():
@@ -773,7 +774,7 @@ def test_session_does_not_classify_custom_transport_by_spoofed_class():
     session = Session(transport=SpoofedBluetooth(), max_frame_payload=16)
     with raises(FrameTooLargeError, match="payload exceeds 16"):
         session.capabilities()
-    assert events == []
+    check(events == [])
 
 
 def test_native_bluetooth_keeps_its_existing_hello_ack_policy():
@@ -789,7 +790,7 @@ def test_native_bluetooth_keeps_its_existing_hello_ack_policy():
             lambda endpoint, frame: _hello_ack_wire(0),
         )
         session.hello()
-        assert session.effective_payload_limit == 64
+        check(session.effective_payload_limit == 64)
 
 
 def test_session_clamps_post_hello_outgoing_payload_before_transport_io():
@@ -799,7 +800,7 @@ def test_session_clamps_post_hello_outgoing_payload_before_transport_io():
     calls_after_hello = len(transport.frames)
     with raises(FrameTooLargeError, match="outgoing Board VM payload"):
         session.upload_raw_module(code=b"x" * 32, max_stack=1)
-    assert len(transport.frames) == calls_after_hello
+    check(len(transport.frames) == calls_after_hello)
 
 
 @_posix_fd_streams_only
@@ -816,13 +817,13 @@ def check_stream_transports_enforce_one_deadline_during_continuous_progress(tran
             with raises(TimeoutError):
                 transport.transact(b"Q\x00")
             elapsed = time.monotonic() - started
-            assert 0.05 <= elapsed < 0.5
+            check(0.05 <= elapsed < 0.5)
             _assert_latched(transport)
         finally:
             transport.close()
             peer.close()
             thread.join(timeout=0.5)
-            assert not thread.is_alive()
+            check(not thread.is_alive())
 
 
 
@@ -830,14 +831,14 @@ def check_stream_transports_enforce_one_deadline_during_continuous_progress(tran
 def check_stream_transport_returns_a_valid_maximum_payload_frame(transport_kind):
     limit = 16
     frame = _wire_frame(0x7F, b"x" * limit)
-    assert len(frame) <= _wire_cap(limit)
+    check(len(frame) <= _wire_cap(limit))
     local, peer, thread = _socketpair_bluetooth_reply(frame)
     with MonkeyPatch() as monkeypatch:
         transport = _stream_transport(
             monkeypatch, transport_kind, local, limit=limit, timeout_ms=100
         )
         try:
-            assert transport.transact(b"Q\x00") == frame
+            check(transport.transact(b"Q\x00") == frame)
         finally:
             transport.close()
             peer.close()
@@ -876,13 +877,13 @@ def check_stream_transports_timeout_silent_and_partial_peers(transport_kind, rep
         try:
             with raises(TimeoutError):
                 transport.transact(b"Q\x00")
-            assert time.monotonic() - started < 0.4
+            check(time.monotonic() - started < 0.4)
             _assert_latched(transport)
         finally:
             transport.close()
             peer.close()
             thread.join(timeout=0.5)
-            assert not thread.is_alive()
+            check(not thread.is_alive())
 
 
 
@@ -905,8 +906,8 @@ def test_rfcomm_retries_readiness_race_and_rejects_unbounded_stream():
 
         stream.read = read_after_readiness_race
         try:
-            assert transport.transact(b"Q\x00") == b"R\x00"
-            assert attempts >= 3
+            check(transport.transact(b"Q\x00") == b"R\x00")
+            check(attempts >= 3)
         finally:
             transport.close()
             peer.close()
@@ -916,7 +917,7 @@ def test_rfcomm_retries_readiness_race_and_rejects_unbounded_stream():
         unsupported = _bluetooth_over(monkeypatch, fake, timeout_ms=100)
         with raises(UnsupportedTimeoutError, match="cannot provide bounded reads"):
             unsupported.transact(b"Q\x00")
-        assert fake.closed
+        check(fake.closed)
         _assert_latched(unsupported)
 
 
@@ -940,7 +941,7 @@ def test_rfcomm_retries_none_read_and_fails_closed_when_nonblocking_unavailable(
 
         stream.read = read_none_then_data
         try:
-            assert transport.transact(b"Q\x00") == b"R\x00"
+            check(transport.transact(b"Q\x00") == b"R\x00")
         finally:
             transport.close()
             peer.close()
@@ -972,7 +973,7 @@ def check_hello_ack_clamps_the_session_payload_limit(local, advertised, expected
         max_frame_payload=local,
     )
     session.hello()
-    assert session.effective_payload_limit == expected
+    check(session.effective_payload_limit == expected)
 
 
 def test_hello_ack_rejects_zero_advertised_payload_limit():
@@ -983,7 +984,7 @@ def test_hello_ack_rejects_zero_advertised_payload_limit():
 
 def test_session_checks_semantic_payload_length_before_response_decode():
     response = _wire_frame(0x04, b"x" * 17)
-    assert len(response) <= _wire_cap(16)
+    check(len(response) <= _wire_cap(16))
     session = Session(transport=_ResponseTransport(response), max_frame_payload=16)
     with raises(FrameTooLargeError, match="payload exceeds 16"):
         session.capabilities()
@@ -993,59 +994,59 @@ def test_native_session_builds_protocol_bytes_in_rust():
     session = FrameBuilder()
 
     hello = session.hello(host_nonce=0x1234_ABCD)
-    assert isinstance(hello.frame, bytes)
-    assert len(hello.frame) > 0
-    assert session.next_request_id == 2
+    check(isinstance(hello.frame, bytes))
+    check(len(hello.frame) > 0)
+    check(session.next_request_id == 2)
 
     caps = session.capabilities()
-    assert isinstance(caps.frame, bytes)
-    assert len(caps.frame) > 0
-    assert session.next_request_id == 3
+    check(isinstance(caps.frame, bytes))
+    check(len(caps.frame) > 0)
+    check(session.next_request_id == 3)
 
     module = session.blink_module(pin=13, high_ms=250, low_ms=250, max_stack=4)
-    assert isinstance(module, bytes)
-    assert len(module) > 0
+    check(isinstance(module, bytes))
+    check(len(module) > 0)
 
     gpio_module = session.gpio_read_module(pin=13, mode="pullup", max_stack=2)
-    assert isinstance(gpio_module, bytes)
-    assert len(gpio_module) > 0
+    check(isinstance(gpio_module, bytes))
+    check(len(gpio_module) > 0)
 
     gpio_write_module = session.gpio_write_module(pin=13, value=True, max_stack=3)
-    assert isinstance(gpio_write_module, bytes)
-    assert len(gpio_write_module) > 0
+    check(isinstance(gpio_write_module, bytes))
+    check(len(gpio_write_module) > 0)
 
     gpio_open_module = session.gpio_open_module(pin=13, mode="output", max_stack=2)
-    assert isinstance(gpio_open_module, bytes)
-    assert len(gpio_open_module) > 0
+    check(isinstance(gpio_open_module, bytes))
+    check(len(gpio_open_module) > 0)
 
     gpio_handle_read_module = session.gpio_handle_read_module(max_stack=2)
-    assert isinstance(gpio_handle_read_module, bytes)
-    assert len(gpio_handle_read_module) > 0
+    check(isinstance(gpio_handle_read_module, bytes))
+    check(len(gpio_handle_read_module) > 0)
 
     gpio_handle_write_module = session.gpio_handle_write_module(value=True, max_stack=3)
-    assert isinstance(gpio_handle_write_module, bytes)
-    assert len(gpio_handle_write_module) > 0
+    check(isinstance(gpio_handle_write_module, bytes))
+    check(len(gpio_handle_write_module) > 0)
 
     gpio_handle_close_module = session.gpio_handle_close_module(max_stack=1)
-    assert isinstance(gpio_handle_close_module, bytes)
-    assert len(gpio_handle_close_module) > 0
+    check(isinstance(gpio_handle_close_module, bytes))
+    check(len(gpio_handle_close_module) > 0)
 
     time_module = session.time_now_module(max_stack=1)
-    assert isinstance(time_module, bytes)
-    assert len(time_module) > 0
+    check(isinstance(time_module, bytes))
+    check(len(time_module) > 0)
 
     sleep_module = session.time_sleep_ms_module(250, max_stack=1)
-    assert isinstance(sleep_module, bytes)
-    assert len(sleep_module) > 0
+    check(isinstance(sleep_module, bytes))
+    check(len(sleep_module) > 0)
 
     raw_module = session.raw_module(code=b"\x00", max_stack=1, const_pool=b"\xAA\x55")
-    assert raw_module.startswith(b"BVM1")
-    assert raw_module.endswith(b"\xAA\x55")
+    check(raw_module.startswith(b"BVM1"))
+    check(raw_module.endswith(b"\xAA\x55"))
 
     stop = session.stop()
-    assert isinstance(stop.frame, bytes)
-    assert len(stop.frame) > 0
-    assert session.next_request_id == 4
+    check(isinstance(stop.frame, bytes))
+    check(len(stop.frame) > 0)
+    check(session.next_request_id == 4)
 
 
 def check_raw_module_public_methods_reject_non_bytes_without_side_effects(
@@ -1063,11 +1064,11 @@ def check_raw_module_public_methods_reject_non_bytes_without_side_effects(
     with raises(TypeError) as error:
         getattr(session, method_name)(max_stack=1, **values)
 
-    assert str(error.value) == f"{argument_name} must be bytes or bytearray"
-    assert events == []
+    check(str(error.value) == f"{argument_name} must be bytes or bytearray")
+    check(events == [])
     if input_kind == "iterator":
-        assert next(bad_value) == 0x41
-    assert transport.frames == []
+        check(next(bad_value) == 0x41)
+    check(transport.frames == [])
 
 
 
@@ -1075,7 +1076,7 @@ def test_raw_module_validates_both_inputs_before_snapshotting():
     with raises(TypeError) as error:
         Session().raw_module(code=bytearray(b"code"), max_stack=1, const_pool=3)
 
-    assert str(error.value) == "const_pool must be bytes or bytearray"
+    check(str(error.value) == "const_pool must be bytes or bytearray")
 
 
 
@@ -1083,7 +1084,7 @@ def test_raw_module_reports_code_error_first_when_both_inputs_are_invalid():
     with raises(TypeError) as error:
         Session().raw_module(code=1, max_stack=1, const_pool=memoryview(b"x"))
 
-    assert str(error.value) == "code must be bytes or bytearray"
+    check(str(error.value) == "code must be bytes or bytearray")
 
 
 def test_raw_module_snapshots_hostile_bytes_subclasses_before_native_call():
@@ -1144,11 +1145,11 @@ def test_raw_module_snapshots_hostile_bytes_subclasses_before_native_call():
         max_stack=2,
         const_pool=b"\xAA\x55",
     )
-    assert result == expected
-    assert events == []
+    check(result == expected)
+    check(events == [])
     # Mutating the caller's buffer afterwards cannot change the built module.
     caller_code[0] = 0x99
-    assert result == expected
+    check(result == expected)
 
 
 def test_known_targets_are_exposed_from_rust_registry():
@@ -1158,183 +1159,195 @@ def test_known_targets_are_exposed_from_rust_registry():
     pico = find_target("raspberry-pi-pico")
     pico_w = find_target("raspberry-pi-pico-w")
 
-    assert all(isinstance(target, BoardTarget) for target in targets)
-    assert uno_r4_wifi is not None
-    assert "transport.wifi" in uno_r4_wifi.capabilities
-    assert "transport.bluetooth_le" in uno_r4_wifi.capabilities
-    assert "pwm.write" in uno_r4_wifi.capabilities
-    assert "spi.open" in uno_r4_wifi.capabilities
-    assert "spi.transfer" in uno_r4_wifi.capabilities
-    assert "uart.open" in uno_r4_wifi.capabilities
-    assert "uart.write" in uno_r4_wifi.capabilities
-    assert "uart.read" in uno_r4_wifi.capabilities
-    assert "storage.write" in uno_r4_wifi.capabilities
-    assert "storage.read" in uno_r4_wifi.capabilities
-    assert "storage.size" in uno_r4_wifi.capabilities
-    assert "network.ipv4" in uno_r4_wifi.capabilities
-    assert "network.tcp" in uno_r4_wifi.capabilities
-    assert "network.tcp.connected" in uno_r4_wifi.capabilities
-    assert "network.tcp.available" in uno_r4_wifi.capabilities
-    assert "network.udp" in uno_r4_wifi.capabilities
-    assert "network.udp.write_bytes" in uno_r4_wifi.capabilities
-    assert "network.udp.read_bytes" in uno_r4_wifi.capabilities
-    assert "network.udp.available" in uno_r4_wifi.capabilities
-    assert "network.dns" in uno_r4_wifi.capabilities
-    assert "network.dns.resolve" in uno_r4_wifi.capabilities
-    assert "network.dns.set_server" in uno_r4_wifi.capabilities
-    assert "network.dns.query" in uno_r4_wifi.capabilities
-    assert "network.dns.response_ipv4" in uno_r4_wifi.capabilities
-    assert "network.dns.exchange_udp" in uno_r4_wifi.capabilities
-    assert "network.dns.exchange_udp_retry" in uno_r4_wifi.capabilities
-    assert "network.dns.exchange_udp_fallback" in uno_r4_wifi.capabilities
-    assert "network.wifi.associate" in uno_r4_wifi.capabilities
-    assert "network.wifi.disconnect" in uno_r4_wifi.capabilities
-    assert "network.wifi.status" in uno_r4_wifi.capabilities
-    assert uno_r4_wifi.wireless_transports == ["wifi", "bluetooth_le"]
-    assert uno_r4_wifi.network_interfaces == [
-        {
-            "interface": 0,
-            "name": "WiFiS3",
-            "transport": "wifi",
-            "chip": "ESP32-S3 coprocessor",
-            "protocols": ["ipv4", "tcp", "udp", "dns"],
-            "max_sockets": 4,
-            "notes": "Onboard WiFiS3 network interface; Board VM commands use the shared COBS/CRC wire protocol over TCP endpoints.",
-        }
-    ]
-    assert uno_r4_wifi.network_protocols == ["ipv4", "tcp", "udp", "dns"]
-    assert uno_r4_wifi.supports_tcp_network is True
-    assert uno_r4_wifi.supports_udp_network is True
-    assert uno_r4_wifi.supports_wifi is True
-    assert uno_r4_wifi.supports_bluetooth is True
-    assert uno_r4_wifi.supports_ota_update is True
-    assert uno_r4_wifi.command_transports == ["serial", "wifi", "bluetooth_le"]
-    assert uno_r4_wifi.ota_transports == ["wifi"]
-    assert uno_r4_wifi.supports_command_transport("serial") is True
-    assert uno_r4_wifi.led_matrix == {"rows": 8, "columns": 12}
-    assert uno_r4_wifi.i2c_buses[0]["name"] == "Wire"
-    assert uno_r4_wifi.i2c_buses[1]["name"] == "Wire1"
-    assert uno_r4_wifi.spi_buses == [
-        {
-            "bus": 0,
-            "name": "SPI",
-            "copi_pin": 11,
-            "cipo_pin": 12,
-            "sck_pin": 13,
-            "default_cs_pin": 10,
-            "notes": "Header SPI bus on D11/COPI, D12/CIPO, and D13/SCK with D10 as the conventional chip select",
-        }
-    ]
-    assert uno_r4_wifi.uart_buses == [
-        {
-            "bus": 0,
-            "name": "Serial1",
-            "tx_pin": 22,
-            "rx_pin": 23,
-            "arduino_uart": 1,
-            "internal": False,
-            "notes": "UNO R4 WiFi UART on D22/TX and D23/RX",
-        },
-        {
-            "bus": 1,
-            "name": "Serial2",
-            "tx_pin": 1,
-            "rx_pin": 0,
-            "arduino_uart": 2,
-            "internal": False,
-            "notes": "Header UART on D1/TX0 and D0/RX0",
-        },
-        {
-            "bus": 2,
-            "name": "Serial3",
-            "tx_pin": 24,
-            "rx_pin": 25,
-            "arduino_uart": 3,
-            "internal": True,
-            "notes": "UNO R4 WiFi module UART on D24/TX WIFI and D25/RX WIFI",
-        },
-    ]
-    assert uno_r4_wifi.digital_pin_count == len(uno_r4_wifi.digital_pins)
-    d3 = uno_r4_wifi.digital_pin(3)
-    assert d3 is not None
-    assert d3["label"] == "D3"
-    assert d3["supports_input"] is True
-    assert d3["supports_output"] is True
-    assert d3["supports_pullup"] is True
-    assert d3["supports_pulldown"] is False
-    assert d3["supports_pwm"] is True
-    assert d3["supports_interrupt"] is True
-    assert d3["supports_adc"] is False
-    assert esp32 is not None
-    assert esp32.family == "esp32"
-    assert esp32.runtime_id == "board-vm-esp32"
-    assert esp32.onboard_led_pin == 2
-    assert esp32.led_matrix is None
-    assert "gpio.open" in esp32.capabilities
-    assert "transport.bluetooth_classic" in esp32.capabilities
-    assert all(item["command_transport"] for item in esp32.wireless)
-    assert any(
-        item["transport"] == "bluetooth_classic" and item["requires"] == "paired_device"
-        for item in esp32.connection_options
+    check(all(isinstance(target, BoardTarget) for target in targets))
+    check(uno_r4_wifi is not None)
+    check("transport.wifi" in uno_r4_wifi.capabilities)
+    check("transport.bluetooth_le" in uno_r4_wifi.capabilities)
+    check("pwm.write" in uno_r4_wifi.capabilities)
+    check("spi.open" in uno_r4_wifi.capabilities)
+    check("spi.transfer" in uno_r4_wifi.capabilities)
+    check("uart.open" in uno_r4_wifi.capabilities)
+    check("uart.write" in uno_r4_wifi.capabilities)
+    check("uart.read" in uno_r4_wifi.capabilities)
+    check("storage.write" in uno_r4_wifi.capabilities)
+    check("storage.read" in uno_r4_wifi.capabilities)
+    check("storage.size" in uno_r4_wifi.capabilities)
+    check("network.ipv4" in uno_r4_wifi.capabilities)
+    check("network.tcp" in uno_r4_wifi.capabilities)
+    check("network.tcp.connected" in uno_r4_wifi.capabilities)
+    check("network.tcp.available" in uno_r4_wifi.capabilities)
+    check("network.udp" in uno_r4_wifi.capabilities)
+    check("network.udp.write_bytes" in uno_r4_wifi.capabilities)
+    check("network.udp.read_bytes" in uno_r4_wifi.capabilities)
+    check("network.udp.available" in uno_r4_wifi.capabilities)
+    check("network.dns" in uno_r4_wifi.capabilities)
+    check("network.dns.resolve" in uno_r4_wifi.capabilities)
+    check("network.dns.set_server" in uno_r4_wifi.capabilities)
+    check("network.dns.query" in uno_r4_wifi.capabilities)
+    check("network.dns.response_ipv4" in uno_r4_wifi.capabilities)
+    check("network.dns.exchange_udp" in uno_r4_wifi.capabilities)
+    check("network.dns.exchange_udp_retry" in uno_r4_wifi.capabilities)
+    check("network.dns.exchange_udp_fallback" in uno_r4_wifi.capabilities)
+    check("network.wifi.associate" in uno_r4_wifi.capabilities)
+    check("network.wifi.disconnect" in uno_r4_wifi.capabilities)
+    check("network.wifi.status" in uno_r4_wifi.capabilities)
+    check(uno_r4_wifi.wireless_transports == ["wifi", "bluetooth_le"])
+    check(
+        uno_r4_wifi.network_interfaces == [
+            {
+                "interface": 0,
+                "name": "WiFiS3",
+                "transport": "wifi",
+                "chip": "ESP32-S3 coprocessor",
+                "protocols": ["ipv4", "tcp", "udp", "dns"],
+                "max_sockets": 4,
+                "notes": "Onboard WiFiS3 network interface; Board VM commands use the shared COBS/CRC wire protocol over TCP endpoints.",
+            }
+        ]
     )
-    assert pico is not None
-    assert pico.wireless == []
-    assert pico.network_interfaces == []
-    assert [item["transport"] for item in pico.connection_options] == ["serial"]
-    assert "transport.wifi" not in pico.capabilities
-    assert pico_w is not None
-    assert pico_w.onboard_led == {"kind": "wireless_chip_gpio", "pin": 0}
-    assert "transport.wifi" in pico_w.capabilities
-    assert "ota.wifi" in pico_w.capabilities
+    check(uno_r4_wifi.network_protocols == ["ipv4", "tcp", "udp", "dns"])
+    check(uno_r4_wifi.supports_tcp_network is True)
+    check(uno_r4_wifi.supports_udp_network is True)
+    check(uno_r4_wifi.supports_wifi is True)
+    check(uno_r4_wifi.supports_bluetooth is True)
+    check(uno_r4_wifi.supports_ota_update is True)
+    check(uno_r4_wifi.command_transports == ["serial", "wifi", "bluetooth_le"])
+    check(uno_r4_wifi.ota_transports == ["wifi"])
+    check(uno_r4_wifi.supports_command_transport("serial") is True)
+    check(uno_r4_wifi.led_matrix == {"rows": 8, "columns": 12})
+    check(uno_r4_wifi.i2c_buses[0]["name"] == "Wire")
+    check(uno_r4_wifi.i2c_buses[1]["name"] == "Wire1")
+    check(
+        uno_r4_wifi.spi_buses == [
+            {
+                "bus": 0,
+                "name": "SPI",
+                "copi_pin": 11,
+                "cipo_pin": 12,
+                "sck_pin": 13,
+                "default_cs_pin": 10,
+                "notes": "Header SPI bus on D11/COPI, D12/CIPO, and D13/SCK with D10 as the conventional chip select",
+            }
+        ]
+    )
+    check(
+        uno_r4_wifi.uart_buses == [
+            {
+                "bus": 0,
+                "name": "Serial1",
+                "tx_pin": 22,
+                "rx_pin": 23,
+                "arduino_uart": 1,
+                "internal": False,
+                "notes": "UNO R4 WiFi UART on D22/TX and D23/RX",
+            },
+            {
+                "bus": 1,
+                "name": "Serial2",
+                "tx_pin": 1,
+                "rx_pin": 0,
+                "arduino_uart": 2,
+                "internal": False,
+                "notes": "Header UART on D1/TX0 and D0/RX0",
+            },
+            {
+                "bus": 2,
+                "name": "Serial3",
+                "tx_pin": 24,
+                "rx_pin": 25,
+                "arduino_uart": 3,
+                "internal": True,
+                "notes": "UNO R4 WiFi module UART on D24/TX WIFI and D25/RX WIFI",
+            },
+        ]
+    )
+    check(uno_r4_wifi.digital_pin_count == len(uno_r4_wifi.digital_pins))
+    d3 = uno_r4_wifi.digital_pin(3)
+    check(d3 is not None)
+    check(d3["label"] == "D3")
+    check(d3["supports_input"] is True)
+    check(d3["supports_output"] is True)
+    check(d3["supports_pullup"] is True)
+    check(d3["supports_pulldown"] is False)
+    check(d3["supports_pwm"] is True)
+    check(d3["supports_interrupt"] is True)
+    check(d3["supports_adc"] is False)
+    check(esp32 is not None)
+    check(esp32.family == "esp32")
+    check(esp32.runtime_id == "board-vm-esp32")
+    check(esp32.onboard_led_pin == 2)
+    check(esp32.led_matrix is None)
+    check("gpio.open" in esp32.capabilities)
+    check("transport.bluetooth_classic" in esp32.capabilities)
+    check(all(item["command_transport"] for item in esp32.wireless))
+    check(
+        any(
+            item["transport"] == "bluetooth_classic" and item["requires"] == "paired_device"
+            for item in esp32.connection_options
+        )
+    )
+    check(pico is not None)
+    check(pico.wireless == [])
+    check(pico.network_interfaces == [])
+    check([item["transport"] for item in pico.connection_options] == ["serial"])
+    check("transport.wifi" not in pico.capabilities)
+    check(pico_w is not None)
+    check(pico_w.onboard_led == {"kind": "wireless_chip_gpio", "pin": 0})
+    check("transport.wifi" in pico_w.capabilities)
+    check("ota.wifi" in pico_w.capabilities)
 
 
 def test_connection_options_are_exposed_from_rust_registry():
     options = connection_options("uno-r4-wifi")
 
-    assert options[0] == {
-        "transport": "serial",
-        "display_name": "USB/serial",
-        "command_transport": True,
-        "ota_update": False,
-        "requires": "serial_port",
-        "endpoint_transport": "serial_port",
-        "endpoint_scheme": "serial",
-        "wire_protocol": "board_vm_cobs_crc",
-    }
-    assert {
-        "transport": "wifi",
-        "display_name": "Wi-Fi",
-        "command_transport": True,
-        "ota_update": True,
-        "requires": "network_endpoint",
-        "endpoint_transport": "tcp_socket",
-        "endpoint_scheme": "tcp",
-        "wire_protocol": "board_vm_cobs_crc",
-    } in options
-    assert "Wi-Fi [commands, OTA]" in connection_option_list("uno-r4-wifi")
+    check(
+        options[0] == {
+            "transport": "serial",
+            "display_name": "USB/serial",
+            "command_transport": True,
+            "ota_update": False,
+            "requires": "serial_port",
+            "endpoint_transport": "serial_port",
+            "endpoint_scheme": "serial",
+            "wire_protocol": "board_vm_cobs_crc",
+        }
+    )
+    check(
+        {
+            "transport": "wifi",
+            "display_name": "Wi-Fi",
+            "command_transport": True,
+            "ota_update": True,
+            "requires": "network_endpoint",
+            "endpoint_transport": "tcp_socket",
+            "endpoint_scheme": "tcp",
+            "wire_protocol": "board_vm_cobs_crc",
+        } in options
+    )
+    check("Wi-Fi [commands, OTA]" in connection_option_list("uno-r4-wifi"))
 
 
 def test_bluetooth_endpoints_are_parsed_by_rust_language_core():
     ble = bluetooth_endpoint("ble://uno-r4-wifi/180f/2a19/2a1a")
     rfcomm = bluetooth_endpoint("btspp://ESP32-BoardVM:3")
 
-    assert ble is not None
-    assert ble["transport"] == "bluetooth_le"
-    assert ble["endpoint_transport"] == "bluetooth_le_gatt"
-    assert ble["endpoint_scheme"] == "ble"
-    assert ble["device"] == "uno-r4-wifi"
-    assert ble["service_uuid"] == "180f"
-    assert ble["write_characteristic_uuid"] == "2a19"
-    assert ble["notify_characteristic_uuid"] == "2a1a"
-    assert ble["channel"] is None
+    check(ble is not None)
+    check(ble["transport"] == "bluetooth_le")
+    check(ble["endpoint_transport"] == "bluetooth_le_gatt")
+    check(ble["endpoint_scheme"] == "ble")
+    check(ble["device"] == "uno-r4-wifi")
+    check(ble["service_uuid"] == "180f")
+    check(ble["write_characteristic_uuid"] == "2a19")
+    check(ble["notify_characteristic_uuid"] == "2a1a")
+    check(ble["channel"] is None)
 
-    assert rfcomm is not None
-    assert rfcomm["transport"] == "bluetooth_classic"
-    assert rfcomm["endpoint_transport"] == "bluetooth_classic_rfcomm"
-    assert rfcomm["endpoint_scheme"] == "btspp"
-    assert rfcomm["device"] == "ESP32-BoardVM"
-    assert rfcomm["channel"] == 3
-    assert bluetooth_endpoint("tcp://board-vm.local:4170") is None
+    check(rfcomm is not None)
+    check(rfcomm["transport"] == "bluetooth_classic")
+    check(rfcomm["endpoint_transport"] == "bluetooth_classic_rfcomm")
+    check(rfcomm["endpoint_scheme"] == "btspp")
+    check(rfcomm["device"] == "ESP32-BoardVM")
+    check(rfcomm["channel"] == 3)
+    check(bluetooth_endpoint("tcp://board-vm.local:4170") is None)
 
 
 def test_bluetooth_endpoint_candidates_are_planned_by_rust_language_core():
@@ -1359,7 +1372,7 @@ def test_bluetooth_endpoint_candidates_are_planned_by_rust_language_core():
         ]
     )
 
-    assert len(candidates) == 2
+    check(len(candidates) == 2)
     rfcomm = next(
         candidate for candidate in candidates if candidate["endpoint"]["channel"] == 3
     )
@@ -1367,18 +1380,18 @@ def test_bluetooth_endpoint_candidates_are_planned_by_rust_language_core():
         candidate for candidate in candidates if candidate["endpoint"]["service_uuid"]
     )
 
-    assert rfcomm["display_name"] == "ESP32 Board VM"
-    assert rfcomm["endpoint"]["endpoint_transport"] == "bluetooth_classic_rfcomm"
-    assert rfcomm["endpoint"]["endpoint"] == "btspp://esp32-board-vm:3"
-    assert rfcomm["paired"] is True
-    assert rfcomm["requires_pairing"] is False
+    check(rfcomm["display_name"] == "ESP32 Board VM")
+    check(rfcomm["endpoint"]["endpoint_transport"] == "bluetooth_classic_rfcomm")
+    check(rfcomm["endpoint"]["endpoint"] == "btspp://esp32-board-vm:3")
+    check(rfcomm["paired"] is True)
+    check(rfcomm["requires_pairing"] is False)
 
-    assert ble["display_name"] == "Uno R4 Board VM"
-    assert ble["endpoint"]["endpoint_transport"] == "bluetooth_le_gatt"
-    assert ble["device"] == "AA:BB:CC:DD:EE:FF"
-    assert ble["endpoint"]["service_uuid"] == "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
-    assert ble["paired"] is False
-    assert ble["requires_pairing"] is True
+    check(ble["display_name"] == "Uno R4 Board VM")
+    check(ble["endpoint"]["endpoint_transport"] == "bluetooth_le_gatt")
+    check(ble["device"] == "AA:BB:CC:DD:EE:FF")
+    check(ble["endpoint"]["service_uuid"] == "6e400001-b5a3-f393-e0a9-e50e24dcca9e")
+    check(ble["paired"] is False)
+    check(ble["requires_pairing"] is True)
 
 
 def test_bluetooth_transport_uses_rust_backend_open_plan():
@@ -1392,10 +1405,10 @@ def test_bluetooth_transport_uses_rust_backend_open_plan():
 
     transport = BluetoothTransport("btspp://ESP32-BoardVM:3", backend=plan)
 
-    assert transport.endpoint == "btspp://ESP32-BoardVM:3"
-    assert transport.status == "ready"
-    assert transport.stream_path == "/dev/cu.ESP32-BoardVM"
-    assert transport.backend["endpoint"]["endpoint_transport"] == "bluetooth_classic_rfcomm"
+    check(transport.endpoint == "btspp://ESP32-BoardVM:3")
+    check(transport.status == "ready")
+    check(transport.stream_path == "/dev/cu.ESP32-BoardVM")
+    check(transport.backend["endpoint"]["endpoint_transport"] == "bluetooth_classic_rfcomm")
 
 
 @functools.partial(_posix_fd_streams_only, always=True)
@@ -1412,19 +1425,19 @@ def test_bluetooth_stream_is_reused_until_transport_close():
         )
 
         # Opens the stream, writes at offset 0 and reads the framed reply.
-        assert transport.transact(b"\x02", timeout_ms=10) == b"\x01\x00"
-        assert stream_path.read_bytes() == b"\x02\x01\x00\x00"
+        check(transport.transact(b"\x02", timeout_ms=10) == b"\x01\x00")
+        check(stream_path.read_bytes() == b"\x02\x01\x00\x00")
 
         # Same stream: the write continues at offset 3 instead of offset 0.
         transport.write(b"\x05")
-        assert stream_path.read_bytes() == b"\x02\x01\x00\x05"
+        check(stream_path.read_bytes() == b"\x02\x01\x00\x05")
 
         # close() drops the stream (and is idempotent); the next write
         # re-opens the file and so lands at offset 0 again.
         transport.close()
         transport.close()
         transport.write(b"\x06")
-        assert stream_path.read_bytes() == b"\x06\x01\x00\x05"
+        check(stream_path.read_bytes() == b"\x06\x01\x00\x05")
         transport.close()
 
 
@@ -1450,13 +1463,13 @@ def test_bluetooth_transport_delegates_native_transact_to_rust():
 
         transport = BluetoothTransport(endpoint, backend=plan)
 
-        assert transport.native_transport is True
-        assert transport.transact(b"request") == b"response"
-        assert calls == [(endpoint, b"request")]
+        check(transport.native_transport is True)
+        check(transport.transact(b"request") == b"response")
+        check(calls == [(endpoint, b"request")])
         try:
             transport.write(b"request")
         except OSError as error:
-            assert "native Board VM Bluetooth transport" in str(error)
+            check("native Board VM Bluetooth transport" in str(error))
         else:
             raise AssertionError("expected native Bluetooth write to fail")
 
@@ -1480,9 +1493,9 @@ def test_bluetooth_endpoint_candidates_default_to_host_discovery():
 
         candidates = board_vm_native_module.bluetooth_endpoint_candidates()
 
-        assert board_vm_native_module.bluetooth_devices()[0]["id"] == "esp32-board-vm"
-        assert len(candidates) == 1
-        assert candidates[0]["endpoint"]["endpoint"] == "btspp://esp32-board-vm:3"
+        check(board_vm_native_module.bluetooth_devices()[0]["id"] == "esp32-board-vm")
+        check(len(candidates) == 1)
+        check(candidates[0]["endpoint"]["endpoint"] == "btspp://esp32-board-vm:3")
 
 
 
@@ -1507,11 +1520,13 @@ def test_bluetooth_connection_endpoint_filters_to_the_selected_transport():
         ],
     )
 
-    assert endpoint == (
-        "ble://AA:BB:CC:DD:EE:FF"
-        "?service=6e400001-b5a3-f393-e0a9-e50e24dcca9e"
-        "&write=6e400002-b5a3-f393-e0a9-e50e24dcca9e"
-        "&notify=6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    check(
+        endpoint == (
+            "ble://AA:BB:CC:DD:EE:FF"
+            "?service=6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+            "&write=6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+            "&notify=6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        )
     )
 
 
@@ -1541,17 +1556,19 @@ def test_connect_can_prompt_for_bluetooth_endpoint_with_pairing_status():
         output=output,
     )
 
-    assert connection.connection_transport == "bluetooth_le"
-    assert connection.endpoint == (
-        "ble://AA:BB:CC:DD:EE:02"
-        "?service=6e400001-b5a3-f393-e0a9-e50e24dcca9e"
-        "&write=6e400002-b5a3-f393-e0a9-e50e24dcca9e"
-        "&notify=6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    check(connection.connection_transport == "bluetooth_le")
+    check(
+        connection.endpoint == (
+            "ble://AA:BB:CC:DD:EE:02"
+            "?service=6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+            "&write=6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+            "&notify=6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        )
     )
     rendered = output.getvalue()
-    assert "1. Uno A [pairing required]" in rendered
-    assert "2. Uno B [paired]" in rendered
-    assert "Select Bluetooth endpoint [1-2]: " in rendered
+    check("1. Uno A [pairing required]" in rendered)
+    check("2. Uno B [paired]" in rendered)
+    check("Select Bluetooth endpoint [1-2]: " in rendered)
 
 
 def test_connection_options_can_be_selected_without_exposing_ports():
@@ -1561,11 +1578,11 @@ def test_connection_options_can_be_selected_without_exposing_ports():
     friendly_serial = select_connection_option("uno-r4-wifi", transport="USB serial")
     ota = select_connection_option("uno-r4-wifi", ota=True)
 
-    assert default["transport"] == "serial"
-    assert wifi["transport"] == "wifi"
-    assert friendly_wifi["transport"] == "wifi"
-    assert friendly_serial["transport"] == "serial"
-    assert ota["transport"] == "wifi"
+    check(default["transport"] == "serial")
+    check(wifi["transport"] == "wifi")
+    check(friendly_wifi["transport"] == "wifi")
+    check(friendly_serial["transport"] == "serial")
+    check(ota["transport"] == "wifi")
 
     try:
         select_connection_option("raspberry-pi-pico", transport="wifi")
@@ -1573,8 +1590,8 @@ def test_connection_options_can_be_selected_without_exposing_ports():
         message = str(error)
     else:
         raise AssertionError("expected wifi selection to fail for non-wireless Pico")
-    assert "No wifi connection option" in message
-    assert "USB/serial" in message
+    check("No wifi connection option" in message)
+    check("USB/serial" in message)
 
 
 def test_connection_option_picker_prompts_for_repl_use():
@@ -1586,11 +1603,11 @@ def test_connection_option_picker_prompts_for_repl_use():
         output=output,
     )
 
-    assert option["transport"] == "wifi"
+    check(option["transport"] == "wifi")
     rendered = output.getvalue()
-    assert "1. USB/serial [commands] - requires serial_port" in rendered
-    assert "2. Wi-Fi [commands, OTA] - requires network_endpoint" in rendered
-    assert "Select connection [1-3]: " in rendered
+    check("1. USB/serial [commands] - requires serial_port" in rendered)
+    check("2. Wi-Fi [commands, OTA] - requires network_endpoint" in rendered)
+    check("Select connection [1-3]: " in rendered)
 
 
 def test_connect_records_the_rust_selected_serial_connection_option():
@@ -1598,10 +1615,10 @@ def test_connect_records_the_rust_selected_serial_connection_option():
 
     connection = connect("esp32", device_candidates=found)
 
-    assert connection.connection_transport == "serial"
-    assert connection.connection_option["display_name"] == "USB/serial"
-    assert connection.serial_connection is True
-    assert connection.wireless_connection is False
+    check(connection.connection_transport == "serial")
+    check(connection.connection_option["display_name"] == "USB/serial")
+    check(connection.serial_connection is True)
+    check(connection.wireless_connection is False)
 
 
 def test_connect_can_use_a_wireless_connection_option_with_an_injected_endpoint():
@@ -1614,11 +1631,11 @@ def test_connect_can_use_a_wireless_connection_option_with_an_injected_endpoint(
         transport=transport,
     )
 
-    assert connection.port is None
-    assert connection.connection_transport == "wifi"
-    assert connection.wireless_connection is True
-    assert connection.ota_connection is True
-    assert len(transport.frames) == 2
+    check(connection.port is None)
+    check(connection.connection_transport == "wifi")
+    check(connection.wireless_connection is True)
+    check(connection.ota_connection is True)
+    check(len(transport.frames) == 2)
 
 
 def test_connect_auto_selects_bluetooth_endpoint_candidates():
@@ -1635,13 +1652,15 @@ def test_connect_auto_selects_bluetooth_endpoint_candidates():
         ],
     )
 
-    assert connection.port is None
-    assert connection.connection_transport == "bluetooth_le"
-    assert connection.endpoint == (
-        "ble://AA:BB:CC:DD:EE:FF"
-        "?service=6e400001-b5a3-f393-e0a9-e50e24dcca9e"
-        "&write=6e400002-b5a3-f393-e0a9-e50e24dcca9e"
-        "&notify=6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    check(connection.port is None)
+    check(connection.connection_transport == "bluetooth_le")
+    check(
+        connection.endpoint == (
+            "ble://AA:BB:CC:DD:EE:FF"
+            "?service=6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+            "&write=6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+            "&notify=6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        )
     )
 
 
@@ -1668,12 +1687,12 @@ def test_connect_builds_a_bluetooth_transport_from_rust_backend_plan():
 
     transport = connection.session().transport
 
-    assert connection.port is None
-    assert connection.connection_transport == "bluetooth_classic"
-    assert connection.endpoint == "btspp://esp32-board-vm:3"
-    assert isinstance(transport, BluetoothTransport)
-    assert transport.backend["backend"] == "macos_rfcomm"
-    assert transport.stream_path == "/dev/cu.ESP32-BoardVM"
+    check(connection.port is None)
+    check(connection.connection_transport == "bluetooth_classic")
+    check(connection.endpoint == "btspp://esp32-board-vm:3")
+    check(isinstance(transport, BluetoothTransport))
+    check(transport.backend["backend"] == "macos_rfcomm")
+    check(transport.stream_path == "/dev/cu.ESP32-BoardVM")
 
 
 def test_connect_builds_a_tcp_transport_for_wifi_endpoints():
@@ -1683,14 +1702,14 @@ def test_connect_builds_a_tcp_transport_for_wifi_endpoints():
         endpoint="tcp://board-vm.local:4170",
     )
 
-    assert connection.port is None
-    assert connection.endpoint == "tcp://board-vm.local:4170"
-    assert connection.connection_transport == "wifi"
+    check(connection.port is None)
+    check(connection.endpoint == "tcp://board-vm.local:4170")
+    check(connection.connection_transport == "wifi")
     transport = connection.session().transport
-    assert isinstance(transport, TcpTransport)
-    assert transport.endpoint == "tcp://board-vm.local:4170"
-    assert transport.host == "board-vm.local"
-    assert transport.port == 4170
+    check(isinstance(transport, TcpTransport))
+    check(transport.endpoint == "tcp://board-vm.local:4170")
+    check(transport.host == "board-vm.local")
+    check(transport.port == 4170)
 
 
 def test_tcp_transport_transacts_with_a_local_endpoint():
@@ -1724,11 +1743,11 @@ def test_tcp_transport_transacts_with_a_local_endpoint():
     transport = TcpTransport(endpoint, timeout_ms=500)
 
     try:
-        assert transport.transact(request, timeout_ms=500) == response
+        check(transport.transact(request, timeout_ms=500) == response)
         thread.join(timeout=1)
-        assert not thread.is_alive()
-        assert errors == []
-        assert received == [request]
+        check(not thread.is_alive())
+        check(errors == [])
+        check(received == [request])
     finally:
         transport.close()
         listener.close()
@@ -1744,7 +1763,7 @@ def test_wifi_endpoint_dispatch_requires_endpoint_when_not_injected():
     else:
         raise AssertionError("expected missing TCP endpoint to fail")
 
-    assert "requires a Board VM TCP endpoint" in message
+    check("requires a Board VM TCP endpoint" in message)
 
 
 def test_connect_can_prompt_for_the_connection_option_after_the_board():
@@ -1758,9 +1777,9 @@ def test_connect_can_prompt_for_the_connection_option_after_the_board():
         transport=AnsweringBoard(),
     )
 
-    assert connection.connection_transport == "wifi"
-    assert connection.port is None
-    assert "Select connection [1-3]: " in output.getvalue()
+    check(connection.connection_transport == "wifi")
+    check(connection.port is None)
+    check("Select connection [1-3]: " in output.getvalue())
 
 
 def test_targets_are_detected_from_rust_owned_aliases():
@@ -1768,48 +1787,48 @@ def test_targets_are_detected_from_rust_owned_aliases():
     pico = detect_target("Raspberry Pi Pico")
     pico_w = find_target("pico-w")
 
-    assert esp32 is not None
-    assert esp32.board_id == "esp32-devkit-v1"
-    assert esp32.rust_target == "xtensa-esp32-none-elf"
-    assert pico is not None
-    assert pico.board_id == "raspberry-pi-pico"
-    assert pico_w is not None
-    assert pico_w.board_id == "raspberry-pi-pico-w"
-    assert detect_target("not-a-board") is None
+    check(esp32 is not None)
+    check(esp32.board_id == "esp32-devkit-v1")
+    check(esp32.rust_target == "xtensa-esp32-none-elf")
+    check(pico is not None)
+    check(pico.board_id == "raspberry-pi-pico")
+    check(pico_w is not None)
+    check(pico_w.board_id == "raspberry-pi-pico-w")
+    check(detect_target("not-a-board") is None)
 
 
 def test_esp_upload_options_are_exposed_from_rust_language_core():
     options = esp_upload_options("esp32")
 
-    assert isinstance(options, EspUploadOptions)
-    assert options.board_id == "esp32-devkit-v1"
-    assert options.baud_rate == 115_200
-    assert options.timeout_ms == 1_000
-    assert options.reset_into_bootloader is True
-    assert options.offset == 0x1000
-    assert options.block_size == 0x400
-    assert options.flash_size == 4 * 1024 * 1024
-    assert options.verify_md5 is True
-    assert options.stay_in_bootloader is False
-    assert esp_upload_options("pico") is None
+    check(isinstance(options, EspUploadOptions))
+    check(options.board_id == "esp32-devkit-v1")
+    check(options.baud_rate == 115_200)
+    check(options.timeout_ms == 1_000)
+    check(options.reset_into_bootloader is True)
+    check(options.offset == 0x1000)
+    check(options.block_size == 0x400)
+    check(options.flash_size == 4 * 1024 * 1024)
+    check(options.verify_md5 is True)
+    check(options.stay_in_bootloader is False)
+    check(esp_upload_options("pico") is None)
 
     overridden = esp_upload_options("esp32", offset=0x2000, verify_md5=False)
-    assert overridden is not None
-    assert overridden.offset == 0x2000
-    assert overridden.verify_md5 is False
+    check(overridden is not None)
+    check(overridden.offset == 0x2000)
+    check(overridden.verify_md5 is False)
 
 
 def test_pico_uf2_upload_options_are_exposed_from_rust_language_core():
     options = pico_uf2_upload_options("pico")
 
-    assert isinstance(options, PicoUf2UploadOptions)
-    assert options.board_id == "raspberry-pi-pico"
-    assert options.command == "pico-uf2"
-    assert options.volume_label == "RPI-RP2"
-    assert options.image_extension == ".uf2"
-    assert options.auto_detect_mount is True
-    assert pico_uf2_upload_options("pico-w") is not None
-    assert pico_uf2_upload_options("esp32") is None
+    check(isinstance(options, PicoUf2UploadOptions))
+    check(options.board_id == "raspberry-pi-pico")
+    check(options.command == "pico-uf2")
+    check(options.volume_label == "RPI-RP2")
+    check(options.image_extension == ".uf2")
+    check(options.auto_detect_mount is True)
+    check(pico_uf2_upload_options("pico-w") is not None)
+    check(pico_uf2_upload_options("esp32") is None)
 
 
 def test_pico_uf2_mounts_are_discovered_by_rust_language_core():
@@ -1823,7 +1842,7 @@ def test_pico_uf2_mounts_are_discovered_by_rust_language_core():
         (mount / "INDEX.HTM").write_text("<html></html>", encoding="utf-8")
         (pathlib.Path(root) / "NOT-PICO").mkdir()
 
-        assert pico_uf2_mounts([root]) == [str(mount)]
+        check(pico_uf2_mounts([root]) == [str(mount)])
 
 
 def test_pico_uf2_mount_selects_single_discovered_mount():
@@ -1836,7 +1855,7 @@ def test_pico_uf2_mount_selects_single_discovered_mount():
         )
         (mount / "INDEX.HTM").write_text("<html></html>", encoding="utf-8")
 
-        assert pico_uf2_mount([root]) == str(mount)
+        check(pico_uf2_mount([root]) == str(mount))
 
 
 def test_pico_uf2_mount_reports_multiple_discovered_mounts():
@@ -1861,9 +1880,9 @@ def test_pico_uf2_mount_reports_multiple_discovered_mounts():
         else:
             raise AssertionError("expected ambiguous Pico BOOTSEL mount selection to fail")
 
-        assert "Multiple Pico BOOTSEL UF2 mounts" in message
-        assert str(mount_a) in message
-        assert str(mount_b) in message
+        check("Multiple Pico BOOTSEL UF2 mounts" in message)
+        check(str(mount_a) in message)
+        check(str(mount_b) in message)
 
 
 def test_esp_upload_command_uses_rust_owned_options():
@@ -1876,25 +1895,27 @@ def test_esp_upload_command_uses_rust_owned_options():
         stay_in_bootloader=True,
     )
 
-    assert command == [
-        "esp-upload",
-        "--port",
-        "/dev/cu.usbserial-110",
-        "--image",
-        "/tmp/board-vm-esp32.bin",
-        "--baud",
-        "115200",
-        "--timeout-ms",
-        "1000",
-        "--offset",
-        "8192",
-        "--block-size",
-        "1024",
-        "--flash-size",
-        "4194304",
-        "--no-verify",
-        "--stay-in-bootloader",
-    ]
+    check(
+        command == [
+            "esp-upload",
+            "--port",
+            "/dev/cu.usbserial-110",
+            "--image",
+            "/tmp/board-vm-esp32.bin",
+            "--baud",
+            "115200",
+            "--timeout-ms",
+            "1000",
+            "--offset",
+            "8192",
+            "--block-size",
+            "1024",
+            "--flash-size",
+            "4194304",
+            "--no-verify",
+            "--stay-in-bootloader",
+        ]
+    )
 
 
 def test_pico_uf2_upload_command_uses_rust_owned_options():
@@ -1904,13 +1925,15 @@ def test_pico_uf2_upload_command_uses_rust_owned_options():
         mount="/Volumes/RPI-RP2",
     )
 
-    assert command == [
-        "pico-uf2",
-        "--image",
-        "/tmp/board-vm-pico.uf2",
-        "--mount",
-        "/Volumes/RPI-RP2",
-    ]
+    check(
+        command == [
+            "pico-uf2",
+            "--image",
+            "/tmp/board-vm-pico.uf2",
+            "--mount",
+            "/Volumes/RPI-RP2",
+        ]
+    )
 
 
 def test_pico_uf2_upload_command_auto_selects_single_mount():
@@ -1929,13 +1952,15 @@ def test_pico_uf2_upload_command_auto_selects_single_mount():
             roots=[root],
         )
 
-    assert command == [
-        "pico-uf2",
-        "--image",
-        "/tmp/board-vm-pico-w.uf2",
-        "--mount",
-        str(mount),
-    ]
+    check(
+        command == [
+            "pico-uf2",
+            "--image",
+            "/tmp/board-vm-pico-w.uf2",
+            "--mount",
+            str(mount),
+        ]
+    )
 
 
 def test_esp_upload_command_can_select_a_discovered_esp_device():
@@ -1953,32 +1978,34 @@ def test_esp_upload_command_can_select_a_discovered_esp_device():
         verify_md5=False,
     )
 
-    assert selected.port == "/dev/tty.usbserial-CP2102-esp32"
-    assert command == [
-        "esp-upload",
-        "--port",
-        "/dev/tty.usbserial-CP2102-esp32",
-        "--image",
-        "/tmp/board-vm-esp32.bin",
-        "--baud",
-        "115200",
-        "--timeout-ms",
-        "1000",
-        "--offset",
-        "8192",
-        "--block-size",
-        "1024",
-        "--flash-size",
-        "4194304",
-        "--no-verify",
-    ]
+    check(selected.port == "/dev/tty.usbserial-CP2102-esp32")
+    check(
+        command == [
+            "esp-upload",
+            "--port",
+            "/dev/tty.usbserial-CP2102-esp32",
+            "--image",
+            "/tmp/board-vm-esp32.bin",
+            "--baud",
+            "115200",
+            "--timeout-ms",
+            "1000",
+            "--offset",
+            "8192",
+            "--block-size",
+            "1024",
+            "--flash-size",
+            "4194304",
+            "--no-verify",
+        ]
+    )
 
 
 def test_esp_upload_command_rejects_non_esp_targets():
     try:
         esp_upload_command("pico", port="/dev/cu.usbmodem", image="fw.bin")
     except ValueError as error:
-        assert "ESP upload is not supported" in str(error)
+        check("ESP upload is not supported" in str(error))
     else:
         raise AssertionError("expected ValueError")
 
@@ -1990,24 +2017,24 @@ def test_devices_are_classified_by_rust_language_core():
         "/dev/serial/by-id/usb-Raspberry_Pi_Pico_E660-DAPLINK-if00",
     ])
 
-    assert all(isinstance(device, BoardDevice) for device in found)
-    assert found[0].port == "/dev/cu.usbmodem1101"
-    assert found[0].target is None
-    assert "usb_cdc" in found[0].tags
+    check(all(isinstance(device, BoardDevice) for device in found))
+    check(found[0].port == "/dev/cu.usbmodem1101")
+    check(found[0].target is None)
+    check("usb_cdc" in found[0].tags)
 
     esp = next(device for device in found if "usbserial" in device.port)
-    assert esp.target is not None
-    assert esp.target.board_id == "esp32-devkit-v1"
-    assert "uart" in esp.tags
+    check(esp.target is not None)
+    check(esp.target.board_id == "esp32-devkit-v1")
+    check("uart" in esp.tags)
 
     pico = next(device for device in found if "Raspberry_Pi_Pico" in device.port)
-    assert pico.target is not None
-    assert pico.target.board_id == "raspberry-pi-pico"
-    assert pico.bootloader is True
+    check(pico.target is not None)
+    check(pico.target.board_id == "raspberry-pi-pico")
+    check(pico.bootloader is True)
 
     rendered = device_list(found)
-    assert "ESP32 DevKit V1" in rendered
-    assert "/dev/cu.usbmodem1101" in rendered
+    check("ESP32 DevKit V1" in rendered)
+    check("/dev/cu.usbmodem1101" in rendered)
 
 
 def test_runtime_device_selection_ignores_pico_bootloader_devices():
@@ -2021,9 +2048,9 @@ def test_runtime_device_selection_ignores_pico_bootloader_devices():
     selected = select_runtime_device("pico", device_candidates=found)
     runtime = runtime_devices("pico", device_candidates=found)
 
-    assert selected.port == "/dev/serial/by-id/usb-Raspberry_Pi_Pico_Board_VM-if00"
-    assert selected.bootloader is False
-    assert [device.port for device in runtime] == [selected.port]
+    check(selected.port == "/dev/serial/by-id/usb-Raspberry_Pi_Pico_Board_VM-if00")
+    check(selected.bootloader is False)
+    check([device.port for device in runtime] == [selected.port])
 
 
 def test_pick_device_prompts_for_ambiguous_devices():
@@ -2039,10 +2066,10 @@ def test_pick_device_prompts_for_ambiguous_devices():
         output=output,
     )
 
-    assert selected.port == "/dev/cu.usbmodem2201"
-    assert "1. Unknown board" in output.getvalue()
-    assert "2. Unknown board" in output.getvalue()
-    assert "Select board [1-2]: " in output.getvalue()
+    check(selected.port == "/dev/cu.usbmodem2201")
+    check("1. Unknown board" in output.getvalue())
+    check("2. Unknown board" in output.getvalue())
+    check("Select board [1-2]: " in output.getvalue())
 
 
 def test_python_connect_auto_selects_device_and_dispatches_native_session():
@@ -2056,16 +2083,18 @@ def test_python_connect_auto_selects_device_and_dispatches_native_session():
     )
     result = connection.session().run_command("blink 42", program_id=7)
 
-    assert isinstance(connection, Connection)
-    assert connection.board_id == "esp32-devkit-v1"
-    assert connection.port == "/dev/tty.usbserial-CP2102-esp32"
-    assert [item.command for item in result.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert result.frames == transport.frames
+    check(isinstance(connection, Connection))
+    check(connection.board_id == "esp32-devkit-v1")
+    check(connection.port == "/dev/tty.usbserial-CP2102-esp32")
+    check(
+        [item.command for item in result.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(result.frames == transport.frames)
 
 
 def test_python_connect_can_smoke_auto_selected_device():
@@ -2079,9 +2108,9 @@ def test_python_connect_can_smoke_auto_selected_device():
         transport=transport,
     )
 
-    assert connection.port == "/dev/tty.usbserial-CP2102-esp32"
-    assert len(transport.frames) == 2
-    assert all(isinstance(frame, bytes) and frame for frame in transport.frames)
+    check(connection.port == "/dev/tty.usbserial-CP2102-esp32")
+    check(len(transport.frames) == 2)
+    check(all(isinstance(frame, bytes) and frame for frame in transport.frames))
 
 
 def test_python_esp_connect_flash_uses_rust_owned_upload_command():
@@ -2098,37 +2127,39 @@ def test_python_esp_connect_flash_uses_rust_owned_upload_command():
         esp_upload_options={"offset": 0x2000, "verify_md5": False},
     )
 
-    assert connection.port == "/dev/tty.usbserial-CP2102-esp32"
-    assert runner.calls == [
-        (
-            [
-                "cargo",
-                "run",
-                "-p",
-                "board-vm-cli",
-                "--bin",
-                "board-vm",
-                "--",
-                "esp-upload",
-                "--port",
-                "/dev/tty.usbserial-CP2102-esp32",
-                "--image",
-                "/tmp/board-vm-esp32.bin",
-                "--baud",
-                "115200",
-                "--timeout-ms",
-                "1000",
-                "--offset",
-                "8192",
-                "--block-size",
-                "1024",
-                "--flash-size",
-                "4194304",
-                "--no-verify",
-            ],
-            str(pathlib.Path("/repo/code/packages/rust")),
-        )
-    ]
+    check(connection.port == "/dev/tty.usbserial-CP2102-esp32")
+    check(
+        runner.calls == [
+            (
+                [
+                    "cargo",
+                    "run",
+                    "-p",
+                    "board-vm-cli",
+                    "--bin",
+                    "board-vm",
+                    "--",
+                    "esp-upload",
+                    "--port",
+                    "/dev/tty.usbserial-CP2102-esp32",
+                    "--image",
+                    "/tmp/board-vm-esp32.bin",
+                    "--baud",
+                    "115200",
+                    "--timeout-ms",
+                    "1000",
+                    "--offset",
+                    "8192",
+                    "--block-size",
+                    "1024",
+                    "--flash-size",
+                    "4194304",
+                    "--no-verify",
+                ],
+                str(pathlib.Path("/repo/code/packages/rust")),
+            )
+        ]
+    )
 
 
 def test_python_pico_flash_rediscover_runtime_port():
@@ -2145,27 +2176,29 @@ def test_python_pico_flash_rediscover_runtime_port():
         runner=runner,
     )
 
-    assert connection.board_id == "raspberry-pi-pico"
-    assert connection.port == "/dev/serial/by-id/usb-Raspberry_Pi_Pico_Board_VM-if00"
-    assert runner.calls == [
-        (
-            [
-                "cargo",
-                "run",
-                "-p",
-                "board-vm-cli",
-                "--bin",
-                "board-vm",
-                "--",
-                "pico-uf2",
-                "--image",
-                "/tmp/board-vm-pico.uf2",
-                "--mount",
-                "/Volumes/RPI-RP2",
-            ],
-            str(pathlib.Path("/repo/code/packages/rust")),
-        )
-    ]
+    check(connection.board_id == "raspberry-pi-pico")
+    check(connection.port == "/dev/serial/by-id/usb-Raspberry_Pi_Pico_Board_VM-if00")
+    check(
+        runner.calls == [
+            (
+                [
+                    "cargo",
+                    "run",
+                    "-p",
+                    "board-vm-cli",
+                    "--bin",
+                    "board-vm",
+                    "--",
+                    "pico-uf2",
+                    "--image",
+                    "/tmp/board-vm-pico.uf2",
+                    "--mount",
+                    "/Volumes/RPI-RP2",
+                ],
+                str(pathlib.Path("/repo/code/packages/rust")),
+            )
+        ]
+    )
 
 
 def test_python_pico_flash_can_smoke_rediscovered_runtime_port():
@@ -2185,9 +2218,9 @@ def test_python_pico_flash_can_smoke_rediscovered_runtime_port():
         transport=transport,
     )
 
-    assert connection.port == "/dev/serial/by-id/usb-Raspberry_Pi_Pico_Board_VM-if00"
-    assert len(runner.calls) == 1
-    assert len(transport.frames) == 2
+    check(connection.port == "/dev/serial/by-id/usb-Raspberry_Pi_Pico_Board_VM-if00")
+    check(len(runner.calls) == 1)
+    check(len(transport.frames) == 2)
 
 
 def test_a_frame_builder_composes_a_whole_blink():
@@ -2195,18 +2228,20 @@ def test_a_frame_builder_composes_a_whole_blink():
 
     result = session.blink(program_id=7, instruction_budget=24, handshake=True, query_caps=True)
 
-    assert [item.command for item in result.results] == [
-        "hello",
-        "capabilities",
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
-    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
-    assert result.responses == [None] * 6
-    assert result.decoded_responses == [None] * 6
+    check(
+        [item.command for item in result.results] == [
+            "hello",
+            "capabilities",
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(all(isinstance(frame, bytes) and frame for frame in result.frames))
+    check(all(isinstance(frame, bytes) and frame for frame in result.frames))
+    check(result.responses == [None] * 6)
+    check(result.decoded_responses == [None] * 6)
 
 
 def test_a_frame_builder_composes_a_smoke():
@@ -2214,8 +2249,8 @@ def test_a_frame_builder_composes_a_smoke():
 
     result = session.smoke(host_nonce=123)
 
-    assert [item.command for item in result.results] == ["hello", "capabilities"]
-    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
+    check([item.command for item in result.results] == ["hello", "capabilities"])
+    check(all(isinstance(frame, bytes) and frame for frame in result.frames))
 
 
 def test_run_command_accepts_repl_style_blink():
@@ -2223,13 +2258,15 @@ def test_run_command_accepts_repl_style_blink():
 
     result = session.run_command("blink 42", program_id=9)
 
-    assert [item.command for item in result.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
+    check(
+        [item.command for item in result.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(all(isinstance(frame, bytes) and frame for frame in result.frames))
 
 
 def test_run_command_accepts_repl_style_stop():
@@ -2237,8 +2274,8 @@ def test_run_command_accepts_repl_style_stop():
 
     result = session.run_command("stop")
 
-    assert [item.command for item in result.results] == ["stop"]
-    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
+    check([item.command for item in result.results] == ["stop"])
+    check(all(isinstance(frame, bytes) and frame for frame in result.frames))
 
 
 def test_a_frame_builder_builds_the_rust_owned_store_program_frame():
@@ -2247,11 +2284,11 @@ def test_a_frame_builder_builds_the_rust_owned_store_program_frame():
     result = session.store_program(program_id=9, slot=2, boot_policy="run-at-boot")
     command = session.run_command("store-program 10 3 store-only")
 
-    assert result.command == "store_program"
-    assert isinstance(result.frame, bytes)
-    assert result.frame
-    assert [item.command for item in command.results] == ["store_program"]
-    assert command.frames and command.frames != [result.frame]
+    check(result.command == "store_program")
+    check(isinstance(result.frame, bytes))
+    check(result.frame)
+    check([item.command for item in command.results] == ["store_program"])
+    check(command.frames and command.frames != [result.frame])
 
 
 def test_run_accepts_configurable_rust_owned_flags():
@@ -2265,10 +2302,10 @@ def test_run_accepts_configurable_rust_owned_flags():
         time_budget_ms=250,
     )
 
-    assert result.command == "run"
-    assert isinstance(result.frame, bytes)
-    assert result.frame
-    assert session.next_request_id == 2
+    check(result.command == "run")
+    check(isinstance(result.frame, bytes))
+    check(result.frame)
+    check(session.next_request_id == 2)
 
 
 def test_run_command_accepts_repl_style_gpio_read():
@@ -2276,13 +2313,15 @@ def test_run_command_accepts_repl_style_gpio_read():
 
     result = session.run_command("gpio-read 13 pullup 24", program_id=9)
 
-    assert [item.command for item in result.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
+    check(
+        [item.command for item in result.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(all(isinstance(frame, bytes) and frame for frame in result.frames))
 
 
 def test_run_command_accepts_repl_style_gpio_write_and_levels():
@@ -2292,25 +2331,31 @@ def test_run_command_accepts_repl_style_gpio_write_and_levels():
     high = session.run_command("gpio-high 13 24", program_id=10)
     low = session.run_command("gpio-low 13 24", program_id=11)
 
-    assert [item.command for item in result.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert [item.command for item in high.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert [item.command for item in low.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert all(r.frames for r in (result, high, low))
+    check(
+        [item.command for item in result.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(
+        [item.command for item in high.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(
+        [item.command for item in low.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(all(r.frames for r in (result, high, low)))
 
 
 def test_run_command_accepts_repl_style_gpio_handle_commands():
@@ -2321,31 +2366,39 @@ def test_run_command_accepts_repl_style_gpio_handle_commands():
     write = session.run_command("gpio-handle-write high 24", program_id=11)
     close = session.run_command("gpio-handle-close 24", program_id=12)
 
-    assert [item.command for item in open_result.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert [item.command for item in read.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert [item.command for item in write.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert [item.command for item in close.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert all(r.frames for r in (open_result, read, write, close))
+    check(
+        [item.command for item in open_result.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(
+        [item.command for item in read.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(
+        [item.command for item in write.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(
+        [item.command for item in close.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(all(r.frames for r in (open_result, read, write, close)))
 
 
 def test_run_command_accepts_repl_style_time_now():
@@ -2353,13 +2406,15 @@ def test_run_command_accepts_repl_style_time_now():
 
     result = session.run_command("time-now 42", program_id=9)
 
-    assert [item.command for item in result.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
+    check(
+        [item.command for item in result.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(all(isinstance(frame, bytes) and frame for frame in result.frames))
 
 
 def test_run_command_accepts_repl_style_time_sleep_ms():
@@ -2368,18 +2423,22 @@ def test_run_command_accepts_repl_style_time_sleep_ms():
     result = session.run_command("time-sleep-ms 250 42", program_id=9)
     upload = session.run_command("upload-time-sleep-ms 125", program_id=10)
 
-    assert [item.command for item in result.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-        "run",
-    ]
-    assert [item.command for item in upload.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-    ]
-    assert all(r.frames for r in (result, upload))
+    check(
+        [item.command for item in result.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+            "run",
+        ]
+    )
+    check(
+        [item.command for item in upload.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+        ]
+    )
+    check(all(r.frames for r in (result, upload)))
 
 
 def test_upload_raw_module_uses_rust_owned_module_builder():
@@ -2392,12 +2451,14 @@ def test_upload_raw_module_uses_rust_owned_module_builder():
         const_pool=bytearray(b"\xAA\x55"),
     )
 
-    assert [item.command for item in result.results] == [
-        "program_begin",
-        "program_chunk",
-        "program_end",
-    ]
-    assert all(isinstance(frame, bytes) and frame for frame in result.frames)
+    check(
+        [item.command for item in result.results] == [
+            "program_begin",
+            "program_chunk",
+            "program_end",
+        ]
+    )
+    check(all(isinstance(frame, bytes) and frame for frame in result.frames))
 
 
 def test_board_descriptor_wraps_rust_decoded_capability_payload():
@@ -2423,22 +2484,22 @@ def test_board_descriptor_wraps_rust_decoded_capability_payload():
         }
     )
 
-    assert descriptor.board_id == "arduino-uno-r4-wifi"
-    assert descriptor.runtime_id == "board-vm-uno-r4"
-    assert descriptor.capability_names == ["gpio.open", "program.ram_exec"]
-    assert descriptor.supports("gpio.open")
-    assert descriptor.supports(0x7001)
-    assert descriptor.capability("gpio.open").name == "gpio.open"
-    assert descriptor.capability("gpio.open").bytecode_callable
-    assert descriptor.capability("program.ram_exec").protocol_feature
-    assert descriptor.capability("program.ram_exec").flag_names == ["protocol_feature"]
+    check(descriptor.board_id == "arduino-uno-r4-wifi")
+    check(descriptor.runtime_id == "board-vm-uno-r4")
+    check(descriptor.capability_names == ["gpio.open", "program.ram_exec"])
+    check(descriptor.supports("gpio.open"))
+    check(descriptor.supports(0x7001))
+    check(descriptor.capability("gpio.open").name == "gpio.open")
+    check(descriptor.capability("gpio.open").bytecode_callable)
+    check(descriptor.capability("program.ram_exec").protocol_feature)
+    check(descriptor.capability("program.ram_exec").flag_names == ["protocol_feature"])
 
     result = ProtocolResult(
         command="capabilities",
         frame=b"frame",
         decoded_response={"kind": "caps_report", "payload": descriptor.raw},
     )
-    assert result.board_descriptor.capability_names == descriptor.capability_names
+    check(result.board_descriptor.capability_names == descriptor.capability_names)
 
 
 def test_session_decode_response_rejects_small_impossible_run_return_count():
@@ -2447,7 +2508,7 @@ def test_session_decode_response_rejects_small_impossible_run_return_count():
     try:
         session.decode_response(_run_report_with_impossible_return_count())
     except RuntimeError as error:
-        assert "RunReturnCountExceedsPayload" in str(error)
+        check("RunReturnCountExceedsPayload" in str(error))
     else:
         raise AssertionError(
             "expected the native decoder to reject return_count=8 with seven tags"

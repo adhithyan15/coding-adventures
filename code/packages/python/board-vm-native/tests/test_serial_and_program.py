@@ -4,6 +4,7 @@ board) and the program builder."""
 import threading
 import time
 
+from checks import check
 from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 from pty_board import PtyBoard
 
@@ -57,40 +58,40 @@ class _Rig:
 
 
 def _assert_dirt_was_sent(board: PtyBoard, fault: str) -> None:
-    assert not board.faults_pending(), "the fault was never used"
-    assert [name for name, _ in board.emitted] == [fault]
-    assert sum(size for _, size in board.emitted) > 0
+    check(not board.faults_pending(), "the fault was never used")
+    check([name for name, _ in board.emitted] == [fault])
+    check(sum(size for _, size in board.emitted) > 0)
 
 
 def test_a_session_runs_and_ping_drains_the_line():
     with _Rig() as rig:
-        assert not rig.transport.is_open()
-        assert rig.session.hello().decoded_response["kind"] == "hello_ack"
-        assert rig.transport.is_open()
-        assert rig.caps() == "caps_report"
+        check(not rig.transport.is_open())
+        check(rig.session.hello().decoded_response["kind"] == "hello_ack")
+        check(rig.transport.is_open())
+        check(rig.caps() == "caps_report")
         rig.session.upload(module_bytes=workloads.toggle(10).to_module())
         report = rig.session.run(background=False)
-        assert report.decoded_response["kind"] == "run_report"
+        check(report.decoded_response["kind"] == "run_report")
         rig.transport.ping()
         rig.transport.close()
-        assert not rig.transport.is_open()
+        check(not rig.transport.is_open())
         rig.transport.close()
         with rig.transport as again:
-            assert again.is_open()
+            check(again.is_open())
 
 
 def test_a_dirty_line_at_start_is_ignored():
     with _Rig() as rig:
         rig.board.inject("dirty", hello=True)
-        assert rig.session.hello().decoded_response["kind"] == "hello_ack"
+        check(rig.session.hello().decoded_response["kind"] == "hello_ack")
         _assert_dirt_was_sent(rig.board, "dirty")
 
 
 def test_console_text_between_frames_is_dropped():
     with _Rig() as rig:
-        assert rig.caps() == "caps_report"
+        check(rig.caps() == "caps_report")
         rig.board.inject("chatter")
-        assert rig.caps() == "caps_report"
+        check(rig.caps() == "caps_report")
         _assert_dirt_was_sent(rig.board, "chatter")
 
 
@@ -100,8 +101,8 @@ def test_a_stale_answer_is_refused_and_the_next_exchange_is_clean():
         rig.board.inject("stale")
         with raises(SerialTransportError, match="answers request"):
             rig.caps()
-        assert not rig.transport.is_open()
-        assert rig.caps() == "caps_report"
+        check(not rig.transport.is_open())
+        check(rig.caps() == "caps_report")
 
 
 def test_a_flood_of_console_text_cannot_hold_a_request():
@@ -110,7 +111,7 @@ def test_a_flood_of_console_text_cannot_hold_a_request():
         rig.board.inject("flood")
         with raises(SerialTransportError):
             rig.caps()
-        assert rig.caps() == "caps_report"
+        check(rig.caps() == "caps_report")
 
 
 def test_a_silent_board_times_out():
@@ -120,8 +121,8 @@ def test_a_silent_board_times_out():
         started = time.monotonic()
         with raises(SerialTransportError, match="timed out waiting for Board VM response"):
             rig.caps()
-        assert time.monotonic() - started < 5
-        assert rig.caps() == "caps_report"
+        check(time.monotonic() - started < 5)
+        check(rig.caps() == "caps_report")
 
 
 def test_bytes_that_are_no_frame_are_refused():
@@ -130,7 +131,7 @@ def test_bytes_that_are_no_frame_are_refused():
         rig.board.inject("garbage")
         with raises(SerialTransportError):
             rig.caps()
-        assert rig.caps() == "caps_report"
+        check(rig.caps() == "caps_report")
 
 
 def test_a_write_to_an_unplugged_board_fails():
@@ -146,7 +147,7 @@ def test_a_board_that_never_answers_says_so_at_start():
         rig.board.mute = True
         with raises(SerialTransportError, match="the board sent nothing"):
             rig.transport.open()
-        assert not rig.transport.is_open()
+        check(not rig.transport.is_open())
 
 
 def test_a_missing_port_is_an_open_error():
@@ -171,12 +172,12 @@ def test_other_threads_run_while_the_board_is_waited_for():
             rig.caps()
         done.set()
         ticker.join()
-        assert ticks[0] > 10
+        check(ticks[0] > 10)
 
 
 def test_the_native_link_refuses_use_before_open():
     link = NativeSerialLink()
-    assert not link.is_open()
+    check(not link.is_open())
     with raises(RuntimeError, match="closed"):
         link.ping(10)
     link.close()
@@ -196,8 +197,8 @@ def test_native_arguments_are_checked():
         native.serial_transact(1, "text", 10)
     with raises(RuntimeError):
         native.assemble("bogus", 0)
-    assert native.serial_is_open(99999) is False
-    assert native.serial_close(99999) is None
+    check(native.serial_is_open(99999) is False)
+    check(native.serial_close(99999) is None)
 
 
 class _FakeLink:
@@ -232,16 +233,18 @@ class _FakeLink:
 def test_it_opens_once_and_passes_its_settings():
     link = _FakeLink()
     transport = SerialTransport("p", baud_rate=9600, timeout_ms=7, link=link)
-    assert transport.transact(b"a") == b"reply"
-    assert transport.transact(b"b", timeout_ms=8.5) == b"reply"
+    check(transport.transact(b"a") == b"reply")
+    check(transport.transact(b"b", timeout_ms=8.5) == b"reply")
     transport.ping(3)
-    assert transport.is_open()
-    assert link.calls == [
-        ("open", "p", 9600, 7, "", 2000, False),
-        ("transact", b"a", 7),
-        ("transact", b"b", 9),
-        ("ping", 3),
-    ]
+    check(transport.is_open())
+    check(
+        link.calls == [
+            ("open", "p", 9600, 7, "", 2000, False),
+            ("transact", b"a", 7),
+            ("transact", b"b", 9),
+            ("ping", 3),
+        ]
+    )
 
 
 def test_every_link_failure_is_a_transport_error():
@@ -259,9 +262,9 @@ def test_the_workloads_are_the_rust_hosts_bytes():
         "edit0": workloads.toggle(workloads.edit_count(0)),
     }
     for name, program in ours.items():
-        assert program.to_module().hex() == RUST_MODULES[name], name
+        check(program.to_module().hex() == RUST_MODULES[name], name)
     # Control: one more write is a different module.
-    assert workloads.toggle(11).to_module().hex() != RUST_MODULES["edit0"]
+    check(workloads.toggle(11).to_module().hex() != RUST_MODULES["edit0"])
 
 
 def test_each_statement_writes_its_words():
@@ -273,18 +276,20 @@ def test_each_statement_writes_its_words():
     p.set(x, x + (y < 300).to_u32())
     p.set(x, (x * 2 >> 1 & 3) == 0)
     p.write(pin, p.read(pin))
-    assert p.finish().assembly == (
-        "push_u8:13 push_u8:3 call:gpio_open local_set:0 push_u8:3 local_set:1 "
-        "push_u32:70000 local_set:2 "
-        "local_get:1 push_u8:1 sub_u32 local_get:2 push_u8:2 xor_u32 or_u32 push_u8:1 shl_u32 local_set:1 "
-        "local_get:1 local_get:2 push_u16:300 lt_u32 bool_to_u32 add_u32 local_set:1 "
-        "local_get:1 push_u8:2 mul_u32 push_u8:1 shr_u32 push_u8:3 and_u32 push_u8:0 eq_u32 local_set:1 "
-        "local_get:0 local_get:0 call:gpio_read call:gpio_write halt"
+    check(
+        p.finish().assembly == (
+            "push_u8:13 push_u8:3 call:gpio_open local_set:0 push_u8:3 local_set:1 "
+            "push_u32:70000 local_set:2 "
+            "local_get:1 push_u8:1 sub_u32 local_get:2 push_u8:2 xor_u32 or_u32 push_u8:1 shl_u32 local_set:1 "
+            "local_get:1 local_get:2 push_u16:300 lt_u32 bool_to_u32 add_u32 local_set:1 "
+            "local_get:1 push_u8:2 mul_u32 push_u8:1 shr_u32 push_u8:3 and_u32 push_u8:0 eq_u32 local_set:1 "
+            "local_get:0 local_get:0 call:gpio_read call:gpio_write halt"
+        )
     )
     q = Program()
     q.var(5, width="u16")
     q.return_value(True)
-    assert q.assembly == "push_u16:5 local_set:0 push_true return_top"
+    check(q.assembly == "push_u16:5 local_set:0 push_true return_top")
 
 
 def test_mistakes_are_refused_where_they_are_made():
@@ -321,7 +326,7 @@ def test_the_assembler_is_injected_and_rust_refuses_too_little_stack():
         def assemble(self, words, stack):
             return words, stack
 
-    assert Program().to_module(Assembler()) == ("halt", 0)
+    check(Program().to_module(Assembler()) == ("halt", 0))
     short = Program(max_stack=1)
     short.write(short.gpio_open(1), True)
     with raises(RuntimeError, match="stack"):

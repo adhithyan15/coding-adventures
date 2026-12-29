@@ -14,13 +14,12 @@ show nothing about a board.
 
 from __future__ import annotations
 
-from .errors import TransportError
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Self
 
 from . import board_vm_native as _native
+from .errors import TransportError
 
 SIM_ENDPOINT_SCHEME = "sim://"
 
@@ -113,7 +112,7 @@ class SimTransport:
     def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *_exc: Any) -> None:
+    def __exit__(self, *_exc: object) -> None:
         self.close()
 
     def __del__(self) -> None:

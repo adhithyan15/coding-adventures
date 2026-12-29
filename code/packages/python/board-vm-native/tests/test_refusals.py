@@ -8,6 +8,7 @@ send nothing further.
 
 from __future__ import annotations
 
+from checks import check
 from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 from fake_board import AnsweringBoard, error, hello_ack, parse
 
@@ -96,22 +97,22 @@ def test_the_table_has_every_call_that_talks_to_a_board():
         for name in dir(Session)
         if not name.startswith("_") and not name.endswith("_module")
     } | {"upload_raw_module"}
-    assert methods - quiet == {name for name, _ in CALLS}
+    check(methods - quiet == {name for name, _ in CALLS})
 
 
 def test_every_fault_at_every_step_of_every_call_raises_and_stops_there():
     for name, call in CALLS:
         steps = _steps(call)
-        assert steps, name
+        check(steps, name)
         for index, command in enumerate(steps):
             for fault, expected in FAULTS.items():
                 board = AnsweringBoard({index: fault})
                 caught = _fails(call, board, expected)
                 where = f"{name}, step {index} ({command}), {fault}: {caught}"
-                assert len(board.frames) == index + 1, where
-                assert command in str(caught), where
+                check(len(board.frames) == index + 1, where)
+                check(command in str(caught), where)
                 if expected is BoardError:
-                    assert (caught.command, caught.code) == (command, 7), where
+                    check((caught.command, caught.code) == (command, 7), where)
 
 
 def test_a_faulted_program_is_not_success():
@@ -119,13 +120,13 @@ def test_a_faulted_program_is_not_success():
         for index, command in enumerate(_steps(call)):
             if command in {"run", "stop"}:
                 caught = _fails(call, AnsweringBoard({index: "faulted"}), BoardError)
-                assert caught.command == command, name
-                assert str(caught) == f"Board VM board rejected {command}: program faulted"
+                check(caught.command == command, name)
+                check(str(caught) == f"Board VM board rejected {command}: program faulted")
 
 
 def test_an_error_for_an_unreadable_request_is_still_the_boards_answer():
     board = AnsweringBoard({0: lambda _id: error(0, 3, "frame CRC mismatch")})
-    assert _fails(Session.hello, board, BoardError).board_message == "frame CRC mismatch"
+    check(_fails(Session.hello, board, BoardError).board_message == "frame CRC mismatch")
     # An error naming some other request is not this request's answer.
     board = AnsweringBoard({0: lambda request_id: error(request_id + 5)})
     _fails(Session.hello, board, ProtocolError)
@@ -136,19 +137,19 @@ def test_a_reply_that_fails_is_not_learned_from():
     session = Session(transport=board, max_frame_payload=1024)
     with raises(ProtocolError):
         session.hello()
-    assert session.effective_payload_limit == 1024
+    check(session.effective_payload_limit == 1024)
 
 
 def test_the_errors_are_the_ruby_sdks_three():
-    assert issubclass(ProtocolError, TransportError)
-    assert not issubclass(BoardError, TransportError)
+    check(issubclass(ProtocolError, TransportError))
+    check(not issubclass(BoardError, TransportError))
     for transport_error in (
         sdk.SerialTransportError,
         sdk.SimTransportError,
         sdk.FrameTooLargeError,
         sdk.UnsupportedTimeoutError,
     ):
-        assert issubclass(transport_error, TransportError)
+        check(issubclass(transport_error, TransportError))
 
 
 def test_a_session_with_no_transport_sends_nothing_and_says_so():
@@ -157,7 +158,7 @@ def test_a_session_with_no_transport_sends_nothing_and_says_so():
         try:
             call(session)
         except TransportError as caught:
-            assert "has no transport" in str(caught)
+            check("has no transport" in str(caught))
         else:
             raise AssertionError("a call with no transport succeeded")
 
@@ -172,7 +173,7 @@ def test_a_write_only_transport_is_refused_before_anything_is_written():
     board = WriteOnly()
     with raises(TypeError, match="transact"):
         Session(transport=board).blink()
-    assert board.written == 0
+    check(board.written == 0)
 
 
 def test_a_serial_connection_with_no_transport_is_refused():
@@ -189,14 +190,14 @@ def test_connect_smoke_fails_when_any_step_does():
         with raises(FAULTS[fault]):
             connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
         # The caller's transport is the caller's to close.
-        assert not board.closed
+        check(not board.closed)
 
 
 def test_a_frame_builder_builds_and_claims_nothing():
     result = FrameBuilder().blink(**FIRST)
-    assert [r.command for r in result.results] == _steps(lambda s: s.blink(**FIRST))
-    assert result.responses == [None] * len(result.results)
-    assert result.frames == _frames(lambda s: s.blink(**FIRST))
+    check([r.command for r in result.results] == _steps(lambda s: s.blink(**FIRST)))
+    check(result.responses == [None] * len(result.results))
+    check(result.frames == _frames(lambda s: s.blink(**FIRST)))
     with raises(sdk.FrameTooLargeError):
         FrameBuilder(max_frame_payload=1).hello()
 
@@ -211,17 +212,19 @@ def test_a_board_cannot_write_to_the_terminal_through_an_exception():
     hostile = "a\x1b[2J\r\nforged\x9b31m\u202ereversed\u2066"
     board = AnsweringBoard({0: lambda request_id: error(request_id, 7, hostile)})
     caught = _fails(Session.hello, board, BoardError)
-    assert caught.board_message == hostile
+    check(caught.board_message == hostile)
     shown = str(caught)
-    assert shown.isprintable(), repr(shown)
-    assert shown.endswith(
+    check(shown.isprintable(), repr(shown))
+    check(
+        shown.endswith(
         "7 a\\x1b[2J\\r\\nforged\\x9b31m\\u202ereversed\\u2066"
     ), repr(shown)
+    )
 
     board = AnsweringBoard({0: lambda request_id: error(request_id, 7, "x" * 201)})
     caught = _fails(Session.hello, board, BoardError)
-    assert str(caught).endswith("7 " + "x" * 200 + "...")
-    assert len(caught.board_message) == 201
+    check(str(caught).endswith("7 " + "x" * 200 + "..."))
+    check(len(caught.board_message) == 201)
 
 
 if __name__ == "__main__":

@@ -311,7 +311,8 @@ def _git_candidate_package_paths(repo: Path, commit: str) -> list[str]:
             continue
         manifest_path = f"{rust_prefix}/{package_path}/Cargo.toml"
         item = _git_blob_at(repo, commit, manifest_path)
-        assert item is not None
+        if item is None:
+            raise RuntimeError(f"no manifest at {manifest_path}")
         _mode, _blob, manifest_bytes = item
         document = tomllib.loads(manifest_bytes.decode("utf-8"))
         package = document.get("package")
@@ -343,7 +344,8 @@ def _git_candidate_package_paths(repo: Path, commit: str) -> list[str]:
                 raise RuntimeError(f"local dependency path escapes Rust workspace: {alias} -> {dependency_path}")
             dependency_manifest = f"{rust_prefix}/{normalized}/Cargo.toml"
             dep_item = _git_blob_at(repo, commit, dependency_manifest)
-            assert dep_item is not None
+            if dep_item is None:
+                raise RuntimeError(f"no manifest at {dependency_manifest}")
             dep_document = tomllib.loads(dep_item[2].decode("utf-8"))
             dep_package = dep_document.get("package")
             expected_name = declaration.get("package", alias)
@@ -1596,7 +1598,8 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
         _write_durable_json(receipt_dir / f"metadata-{name}.json", metadata)
         metadata_results[name] = command_receipt
         metadata_documents[name] = metadata
-    assert graph is not None
+    if graph is None:
+        raise RuntimeError("no Cargo dependency graph was read")
     if any("|registry+" in item["identity"] for item in graph["packages"]):
         raise RuntimeError("selected Cargo closure unexpectedly contains registry packages")
     if any("adler2|" in item["identity"] for item in graph["packages"]):

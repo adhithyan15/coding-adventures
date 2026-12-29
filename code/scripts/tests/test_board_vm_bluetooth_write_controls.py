@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import io
 import json
@@ -969,6 +970,16 @@ class DeadlineControlTests(unittest.TestCase):
                 mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"),
             ):
                 _artifact_path(json.dumps(wrong_feature), target, package_id, expected_target)
+
+
+class OptimizedModeTests(unittest.TestCase):
+    """``python -O`` deletes ``assert``, so no gate here may rest on one."""
+
+    def test_the_gate_and_its_tests_have_no_assert_statements(self):
+        for path in (Path(gate.__file__), Path(__file__)):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            lines = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
+            self.assertEqual(lines, [], path.name)
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ a change to the core cannot silently change what an earlier run measured.
 
 from __future__ import annotations
 
+import ast
 import shutil
 import subprocess
 import sys
@@ -95,13 +96,25 @@ def chunks(out: bytes) -> list[str]:
         if not raw:
             continue
         body, _, sum_line = raw.rstrip(b"\n").rpartition(b"\n")
-        assert sum_line.startswith(b"#SUM "), raw
-        assert int(sum_line[5:]) == analyze.fnv1a(body + b"\n"), raw
+        # Not ``assert``: ``python -O`` would delete the checksum check.
+        if not sum_line.startswith(b"#SUM ") or int(sum_line[5:]) != analyze.fnv1a(
+            body + b"\n"
+        ):
+            raise AssertionError(raw)
         texts.append(body.decode())
     return texts
 
 
 class CoreTests(unittest.TestCase):
+    def test_no_check_is_an_assert_statement(self):
+        tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        lines = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
+        self.assertEqual(lines, [], "python -O would skip these")
+
+    def test_a_chunk_with_a_bad_checksum_is_refused(self):
+        with self.assertRaises(AssertionError):
+            chunks(b"#BVMBOOT\n#SUM 0\n\x00")
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()

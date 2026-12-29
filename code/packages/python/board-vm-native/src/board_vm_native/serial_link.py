@@ -13,13 +13,12 @@ Nothing is retried for you: a RUN that timed out may still have run.
 
 from __future__ import annotations
 
-from .errors import TransportError
-
 import math
 from collections.abc import Callable
 from typing import Any, Self
 
 from . import board_vm_native as _native
+from .errors import TransportError
 
 DEFAULT_BAUD_RATE = 115_200
 DEFAULT_TIMEOUT_MS = 1_000

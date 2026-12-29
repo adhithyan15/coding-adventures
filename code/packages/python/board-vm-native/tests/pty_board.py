@@ -33,6 +33,7 @@ from fake_board import (
 from fake_board import string as _string
 from fake_board import uleb as _uleb
 
+
 def _reply(kind: int, request_id: int, payload: bytes) -> bytes:
     if kind == HELLO:
         # min version, max version, host name (length byte), nonce

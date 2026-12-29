@@ -8,9 +8,7 @@ the release one, and is shown to be.
 
 from __future__ import annotations
 
-import board_vm_native
 from board_vm_native import board_vm_native as native
-
 
 
 def require(holds: bool, failure: str) -> None:
