@@ -1,6 +1,7 @@
 """BVM21: the WebAssembly workloads and runtimes, checked on the host.
 
-    BVM_WASI_SDK=... BVM_WASM3_DIR=... python3 test_wasm.py <emit-dir>
+    BVM_WASI_SDK=... BVM_WASM3_DIR=... BVM_WAMR_DIR=... \
+        python3 test_wasm.py <emit-dir>
 
 <emit-dir> is where `bvm-bench emit` wrote bvm_native.h. With no board:
 
@@ -16,6 +17,9 @@
 
 The trace comes from ../../host_check.c, the recording hooks check_host.py
 uses, so these runs are checked by the same code as BVM20's simulated stage.
+Each runtime is configured as on the boards (wasm3's embedded defaults;
+WAMR's interpreter with the definitions build_wasm.sh gives the ESP32), on
+WAMR's own platform layer for this host.
 A runtime whose source variable is unset is reported as skipped and the
 script exits 1: a missing runtime is never a pass.
 """
@@ -24,6 +28,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -48,6 +53,7 @@ wasm_module = _load("wasm_module", HERE / "wasm_module.py")
 EMIT = None  # set by main()
 WASI = os.environ.get("BVM_WASI_SDK")
 WASM3 = os.environ.get("BVM_WASM3_DIR")
+WAMR = os.environ.get("BVM_WAMR_DIR")
 
 WASM3_SOURCES = [
     "m3_bind",
@@ -88,6 +94,29 @@ def compile_wasm(source: Path, out: Path) -> Path:
     return out
 
 
+def cc_objects(workdir: Path, sources: list[Path], flags: list[str]) -> list[Path]:
+    """Compile a runtime's sources (not ours: no warnings) into workdir."""
+    objects = []
+    for source in sources:
+        obj = workdir / f"{len(objects):02d}_{source.stem}.o"
+        subprocess.run(
+            [
+                "cc",
+                "-std=gnu11",
+                "-O2",
+                "-w",
+                *flags,
+                "-c",
+                str(source),
+                "-o",
+                str(obj),
+            ],
+            check=True,
+        )
+        objects.append(obj)
+    return objects
+
+
 def parse_trace(text: str):
     lines = text.strip().splitlines()
     head = next(line for line in lines if line.startswith("return"))
@@ -100,52 +129,23 @@ def parse_trace(text: str):
     return events, (int(fields["kind"]), int(fields["value"])), int(fields["status"])
 
 
-class Wasm3Host:
-    """wasm3 and hosts/wasm3_host.c, built for the host around one module."""
+class Host:
+    """A runtime and its glue (hosts/<glue>), built for the host."""
+
+    glue = ""
+    writable = False
 
     def __init__(self, workdir: Path):
         self.workdir = workdir
-        self.objects = []
-        # wasm3 once, with the embedded defaults the Pico build uses (the
-        # Arduino boards get the same ones from wasm3's own platform file).
-        config = workdir / "bvm_wasm_config.h"
-        config.write_text(
-            "#define d_m3CascadedOpcodes 0\n#define d_m3VerboseErrorMessages 0\n"
-            "#define d_m3MaxConstantTableSize 64\n#define d_m3MaxFunctionStackHeight 128\n"
-            "#define d_m3MaxNativeStack 0\n#define d_m3CodePageAlignSize 1024\n"
-            "#define BVM_WASM3_STACK_BYTES 1024u\n"
-        )
-        for name in WASM3_SOURCES:
-            obj = workdir / f"{name}.o"
-            subprocess.run(
-                [
-                    "cc",
-                    "-std=gnu11",
-                    "-O2",
-                    "-w",
-                    "-include",
-                    str(config),
-                    "-I",
-                    str(Path(WASM3) / "source"),
-                    "-c",
-                    str(Path(WASM3) / "source" / f"{name}.c"),
-                    "-o",
-                    str(obj),
-                ],
-                check=True,
-            )
-            self.objects.append(obj)
-        (workdir / "wasm3").mkdir(exist_ok=True)
-        for header in (Path(WASM3) / "source").glob("*.h"):
-            (workdir / "wasm3" / header.name).write_bytes(header.read_bytes())
+        self.objects: list[Path] = []
+        self.includes: list[str] = []
 
     def run(self, module: Path) -> str:
         """Link the glue around `module` and run one trial."""
-        tag = module.stem
-        build = self.workdir / tag
+        build = self.workdir / module.stem
         build.mkdir(exist_ok=True)
         header = build / "bvm_wasm_module.h"
-        header.write_text(wasm_module.header(module.read_bytes(), writable=False))
+        header.write_text(wasm_module.header(module.read_bytes(), self.writable))
         exe = build / "run"
         # The glue is the bench's own code: the strictest warnings, as the
         # Pico compiles it.
@@ -163,8 +163,9 @@ class Wasm3Host:
                 str(self.workdir),
                 "-I",
                 str(EMIT),
+                *self.includes,
                 str(BENCH / "host_check.c"),
-                str(HERE / "hosts" / "wasm3_host.c"),
+                str(HERE / "hosts" / self.glue),
                 *map(str, self.objects),
                 "-o",
                 str(exe),
@@ -175,13 +176,157 @@ class Wasm3Host:
         return r.stdout
 
 
-@unittest.skipUnless(WASI and WASM3, "needs BVM_WASI_SDK and BVM_WASM3_DIR")
-class TestWasm3(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.dir = Path(cls.tmp.name)
-        cls.host = Wasm3Host(cls.dir)
+class Wasm3Host(Host):
+    """wasm3 v0.9.0 and hosts/wasm3_host.c."""
+
+    glue = "wasm3_host.c"
+
+    def __init__(self, workdir: Path):
+        super().__init__(workdir)
+        # wasm3 once, with the embedded defaults the Pico build uses (the
+        # Arduino boards get the same ones from wasm3's own platform file).
+        config = workdir / "bvm_wasm_config.h"
+        config.write_text(
+            "#define d_m3CascadedOpcodes 0\n#define d_m3VerboseErrorMessages 0\n"
+            "#define d_m3MaxConstantTableSize 64\n#define d_m3MaxFunctionStackHeight 128\n"
+            "#define d_m3MaxNativeStack 0\n#define d_m3CodePageAlignSize 1024\n"
+            "#define BVM_WASM3_STACK_BYTES 1024u\n"
+        )
+        source = Path(WASM3) / "source"
+        self.objects = cc_objects(
+            workdir,
+            [source / f"{name}.c" for name in WASM3_SOURCES],
+            ["-include", str(config), "-I", str(source)],
+        )
+        (workdir / "wasm3").mkdir(exist_ok=True)
+        for header in source.glob("*.h"):
+            (workdir / "wasm3" / header.name).write_bytes(header.read_bytes())
+
+
+# WAMR's sources for an interpreter build on this host, as its
+# build-scripts/runtime_lib.cmake lists them for WAMR_BUILD_PLATFORM darwin
+# or linux: build_wasm.sh's ESP32 list with the host's platform layer and
+# call trampoline in place of the ESP-IDF ones.
+WAMR_COMMON = [
+    "core/shared/mem-alloc/ems/ems_alloc.c",
+    "core/shared/mem-alloc/ems/ems_gc.c",
+    "core/shared/mem-alloc/ems/ems_hmu.c",
+    "core/shared/mem-alloc/ems/ems_kfc.c",
+    "core/shared/mem-alloc/mem_alloc.c",
+    "core/shared/utils/bh_assert.c",
+    "core/shared/utils/bh_bitmap.c",
+    "core/shared/utils/bh_common.c",
+    "core/shared/utils/bh_hashmap.c",
+    "core/shared/utils/bh_leb128.c",
+    "core/shared/utils/bh_list.c",
+    "core/shared/utils/bh_log.c",
+    "core/shared/utils/bh_queue.c",
+    "core/shared/utils/bh_vector.c",
+    "core/shared/utils/runtime_timer.c",
+    "core/iwasm/common/wasm_application.c",
+    "core/iwasm/common/wasm_blocking_op.c",
+    "core/iwasm/common/wasm_c_api.c",
+    "core/iwasm/common/wasm_exec_env.c",
+    "core/iwasm/common/wasm_loader_common.c",
+    "core/iwasm/common/wasm_memory.c",
+    "core/iwasm/common/wasm_native.c",
+    "core/iwasm/common/wasm_runtime_common.c",
+    "core/iwasm/common/wasm_shared_memory.c",
+    "core/iwasm/interpreter/wasm_loader.c",
+    "core/iwasm/interpreter/wasm_runtime.c",
+    "core/shared/platform/common/memory/mremap.c",
+    "core/shared/platform/common/posix/posix_blocking_op.c",
+    "core/shared/platform/common/posix/posix_malloc.c",
+    "core/shared/platform/common/posix/posix_memmap.c",
+    "core/shared/platform/common/posix/posix_sleep.c",
+    "core/shared/platform/common/posix/posix_thread.c",
+    "core/shared/platform/common/posix/posix_time.c",
+]
+WAMR_HOSTS = {
+    # sys.platform, machine: platform dir, its init file, target, trampoline
+    ("darwin", "arm64"): (
+        "darwin",
+        "platform_init.c",
+        "AARCH64",
+        "invokeNative_aarch64.s",
+    ),
+    ("darwin", "x86_64"): (
+        "darwin",
+        "platform_init.c",
+        "X86_64",
+        "invokeNative_em64.s",
+    ),
+    ("linux", "x86_64"): ("linux", "platform_init.c", "X86_64", "invokeNative_em64.s"),
+    ("linux", "aarch64"): (
+        "linux",
+        "platform_init.c",
+        "AARCH64",
+        "invokeNative_aarch64.s",
+    ),
+}
+WAMR_HOST = WAMR_HOSTS.get((sys.platform, platform.machine()))
+
+
+class WamrHost(Host):
+    """WAMR 2.4.6's classic or fast interpreter and hosts/wamr_host.c."""
+
+    glue = "wamr_host.c"
+    writable = True
+
+    def __init__(self, workdir: Path, fast: bool):
+        super().__init__(workdir)
+        root = Path(WAMR)
+        plat, init, target, trampoline = WAMR_HOST
+        interp = "fast" if fast else "classic"
+        # build_wasm.sh's ESP32 definitions, but for this host's platform
+        # and target. The hardware bound check (guard pages and a signal
+        # handler) is off: the ESP32 build has none, so the host runs the
+        # same software-checked code.
+        config = workdir / "bvm_wasm_config.h"
+        config.write_text(
+            f"#define BH_PLATFORM_{plat.upper()} 1\n#define BUILD_TARGET_{target} 1\n"
+            f'#define BUILD_TARGET "{target}"\n#define WASM_ENABLE_INTERP 1\n'
+            f"#define WASM_ENABLE_FAST_INTERP {int(fast)}\n#define WASM_ENABLE_AOT 0\n"
+            "#define WASM_ENABLE_JIT 0\n#define WASM_ENABLE_LIBC_BUILTIN 0\n"
+            "#define WASM_ENABLE_LIBC_WASI 0\n#define WASM_ENABLE_MULTI_MODULE 0\n"
+            "#define WASM_ENABLE_BULK_MEMORY 1\n#define WASM_ENABLE_SHARED_MEMORY 0\n"
+            "#define WASM_ENABLE_MINI_LOADER 0\n#define WASM_DISABLE_HW_BOUND_CHECK 1\n"
+            "#define WASM_DISABLE_STACK_HW_BOUND_CHECK 1\n"
+            "#define WASM_DISABLE_WAKEUP_BLOCKING_OP 0\n"
+            "#define WASM_GLOBAL_HEAP_SIZE 10485760\n#define WASM_ENABLE_QUICK_AOT_ENTRY 0\n"
+            "#define WASM_ENABLE_AOT_INTRINSICS 0\n#define WASM_ENABLE_SHRUNK_MEMORY 1\n"
+            "#define WASM_ENABLE_EXTENDED_CONST_EXPR 0\n#define WASM_HAVE_MREMAP 0\n"
+            "#define BH_MALLOC wasm_runtime_malloc\n#define BH_FREE wasm_runtime_free\n"
+            "#define BVM_WAMR_STACK_BYTES 1024u\n"
+        )
+        core = root / "core"
+        self.includes = [
+            f"-I{core / d}"
+            for d in (
+                "iwasm/interpreter",
+                "iwasm/include",
+                f"shared/platform/{plat}",
+                "shared/platform/include",
+                "shared/mem-alloc",
+                "iwasm/common",
+                "shared/utils",
+            )
+        ]
+        sources = [root / f for f in WAMR_COMMON] + [
+            core / "iwasm/interpreter" / f"wasm_interp_{interp}.c",
+            core / "shared/platform" / plat / init,
+            core / "iwasm/common/arch" / trampoline,
+        ]
+        self.objects = cc_objects(
+            workdir, sources, ["-include", str(config), *self.includes]
+        )
+
+
+class RuntimeTests:
+    """The checks every runtime must pass; mixed into one class per runtime."""
+
+    host: Host
+    dir: Path
 
     @classmethod
     def tearDownClass(cls):
@@ -240,6 +385,37 @@ class TestWasm3(unittest.TestCase):
         )
         events, _, status = parse_trace(self.host.run(module))
         self.assertEqual((events, status), ([], 1))
+
+
+@unittest.skipUnless(WASI and WASM3, "needs BVM_WASI_SDK and BVM_WASM3_DIR")
+class TestWasm3(RuntimeTests, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+        cls.host = Wasm3Host(cls.dir)
+
+
+@unittest.skipUnless(
+    WASI and WAMR and WAMR_HOST, "needs BVM_WASI_SDK, BVM_WAMR_DIR, a known host"
+)
+class TestWamrClassic(RuntimeTests, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+        cls.host = WamrHost(cls.dir, fast=False)
+
+
+@unittest.skipUnless(
+    WASI and WAMR and WAMR_HOST, "needs BVM_WASI_SDK, BVM_WAMR_DIR, a known host"
+)
+class TestWamrFast(RuntimeTests, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+        cls.host = WamrHost(cls.dir, fast=True)
 
 
 @unittest.skipUnless(WASI, "needs BVM_WASI_SDK")

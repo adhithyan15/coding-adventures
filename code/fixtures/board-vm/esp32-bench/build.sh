@@ -25,7 +25,11 @@
 # directory is staged beside the core. Its top-level hosted_*.c files are
 # the runtime's own sources: the Arduino boards compile them as sketch
 # files; the Pico's build.rs compiles them without the bench's -Werror and
-# links the toolchain's C library for them (boards/pico/build.rs).
+# links the toolchain's C library for them (boards/pico/build.rs). A
+# runtime whose sources include their headers by bare name from several
+# directories lists those directories, relative to the hosted directory, one
+# per line in hosted_include_dirs.txt; the Arduino boards add each as -I.
+# (The Pico's build.rs does not read it, so a Pico build refuses it.)
 #
 # Every board compiles the same core/ sources, the same generated module and
 # ejected C, and its own port layer (boards/<board>/). Writes the image, the
@@ -88,8 +92,21 @@ stage="$out/src/bvm_bench"
 rm -rf "$out/src"
 mkdir -p "$stage"
 cp "$here/core/"*.{c,h} "$emit/bvm_native.h" "$stage/"
+hosted_includes=""
 if [[ "$mode" == hosted ]]; then
     cp -R "$hosted_dir/." "$stage/"
+    if [[ -f "$stage/hosted_include_dirs.txt" ]]; then
+        [[ "$board" != pico ]] || { echo "the Pico build does not read hosted_include_dirs.txt" >&2; exit 2; }
+        while IFS= read -r dir; do
+            # Relative, inside the stage, and free of anything a shell or a
+            # compiler flag would read differently.
+            if [[ ! "$dir" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*$ || "$dir" == *..* || ! -d "$stage/$dir" ]]; then
+                echo "hosted_include_dirs.txt: '$dir' is not a directory inside the hosted sources" >&2
+                exit 2
+            fi
+            hosted_includes="$hosted_includes -I$stage/$dir"
+        done < "$stage/hosted_include_dirs.txt"
+    fi
 fi
 if [[ "$board" != pico ]]; then
     cp "$here/boards/$board/bvm_bench/"*.{ino,cpp} "$stage/"
@@ -180,7 +197,7 @@ esp32)
     # GCC 14: rewrite the tools, sketch, build and home prefixes.
     arduino_compile "$tools/arduino-data" \
         "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240" "$ldflags" \
-        "-ffile-prefix-map=$tools=/esp32-tools -ffile-prefix-map=$out=/build -ffile-prefix-map=$HOME=/home"
+        "-ffile-prefix-map=$tools=/esp32-tools -ffile-prefix-map=$out=/build -ffile-prefix-map=$HOME=/home$hosted_includes"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/xtensa-esp-elf-size"
     nm="$bin/xtensa-esp-elf-nm"
     ;;
@@ -201,7 +218,7 @@ uno_r4)
     # image is its -DPROJECT_NAME="<build path>/<sketch>", which arduino_main
     # keeps; the core's recipe applies these flags after it, so redefine it.
     arduino_compile "$data" "arduino:renesas_uno:unor4wifi" "$ldflags" \
-        '-UPROJECT_NAME "-DPROJECT_NAME=\"/build/bvm_bench\""'
+        '-UPROJECT_NAME "-DPROJECT_NAME=\"/build/bvm_bench\""'"$hosted_includes"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/arm-none-eabi-size"
     nm="$bin/arm-none-eabi-nm"
     ;;
