@@ -197,6 +197,7 @@ type Function = unsafe extern "C" fn(PyObjectPtr, PyObjectPtr) -> PyObjectPtr;
 
 /// The entries this module adds to the extension's method table.
 pub(crate) fn methods() -> Vec<PyMethodDef> {
+    #[cfg_attr(not(feature = "panic-probe"), allow(unused_mut))]
     let mut table: Vec<(&'static [u8], Function)> = vec![
         (b"sim_open\0", py_sim_open),
         (b"sim_describe\0", py_sim_describe),
