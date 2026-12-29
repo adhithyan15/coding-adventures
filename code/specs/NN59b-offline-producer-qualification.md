@@ -536,6 +536,20 @@ Cover a valid before/after match, stale final bytes and a final bounded-read
 failure, proving that no plan or capture escapes on failure and owned cleanup
 runs once. Do not use runtime monkey patching.
 
+### Installed controller case ownership before handoff
+
+When the injected case factory returns a case, the controller owns its
+lifecycle immediately. Save its cleanup callable before calling setup. Any
+exception after factory return and before plan/capture handoff, including a
+partially failing setup, context construction, source-identity provider, plan
+assembly, or the final selected-input read, calls that cleanup exactly once.
+If cleanup also raises, preserve the original failure and add only a bounded
+type-name note for the cleanup failure. A factory that raises before returning
+a case creates no controller-owned case and receives no cleanup attempt. A
+successful handoff keeps cleanup with the existing returned capture lifecycle.
+These controls use fake owned cases and temporary children; they do not enter
+production CLI case setup or execute a producer.
+
 The test controller must derive the runtime record from the selected executable.
 The controller host must be Linux; an unsupported host refuses before creating
 the probe process, while pure installed-plan preflight remains available. On a
