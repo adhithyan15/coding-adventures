@@ -429,6 +429,11 @@ reset left (which is how a flagged module's reset-flagged `RUN` is refused).
 The host recovers with `RESET_VM` or the reset flag. The board does not clear the stack on its own: that would
 silently drop the handle a flagged module was written to receive.
 
+The refusal's words name the depth found, the depth expected and the way out,
+for example `entry stack depth 1, expected 0 (a kept handle is still on the
+stack; reset first)`. The error code stays `InvalidProgram`, with no bytecode
+offset.
+
 This is a fix to current code, independent of the feature set, and is
 migration step 1.
 
