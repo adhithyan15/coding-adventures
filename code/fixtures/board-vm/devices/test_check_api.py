@@ -921,7 +921,7 @@ class FailsClosed(unittest.TestCase):
                 )
                 self.assertTrue(any(p.startswith("spec:") for p in found), found)
 
-    def test_hidden_text_is_not_the_spec(self) -> None:
+    def test_fenced_text_is_not_the_spec(self) -> None:
         spec = "## A\n\none\n\n```sh\n# not a heading\n```\n\ntwo\n\n## B\n\nthree\n"
         self.assertEqual(check_api.section(spec, "## A"), "one two")
         self.assertEqual(check_api.section(spec, "## B"), "three")
@@ -931,34 +931,99 @@ class FailsClosed(unittest.TestCase):
         self.assertEqual(check_api.section(deeper, "## A"), "one ### A1 two")
         for text, seen in (
             ("a\n```\nb\n```\nc", ["a", "", "", "", "c"]),
-            ("a\n~~~\nb\n```\nc\n~~~\nd", ["a", "", "", "", "", "", "d"]),
-            ("a\n````\nb\n```\nc\n````\nd", ["a", "", "", "", "", "", "d"]),
-            ("a\n```\nb\n``` not a close\nc", ["a", "", "", "", ""]),
-            ("a <!-- b --> c", ["a  c"]),
-            ("a <!-- b\nc\nd --> e\nf", ["a ", "", " e", "f"]),
-            ("a <!-- b --> c <!-- d\ne", ["a  c ", ""]),
-            ("<!--\n```\n-->\na", ["", "", "", "a"]),
+            ("a\n```text\nb\n```\nc", ["a", "", "", "", "c"]),
+            ("a\n~~~\nb\n~~~\nd", ["a", "", "", "", "d"]),
+            ("a\n````\nb\n````\nd", ["a", "", "", "", "d"]),
             ("   ```\nb\n   ```\nc", ["", "", "", "c"]),
             ("a\n```\nb", ["a", "", ""]),
+            # A code span that starts a line is not a fence, and is refused
+            # (below); it must at least not swallow what follows it.
+            ("```x``` is a span\nb", ["```x``` is a span", "b"]),
         ):
             with self.subTest(text):
                 self.assertEqual(check_api.visible(text), seen)
 
+    def test_what_the_checker_will_not_read(self) -> None:
+        for text, complaints in (
+            ("fine\n\n```text\ncode -->\n```\n\n- a\n  b\n", []),
+            ("a <!-- b --> c", ["line 1: an HTML comment"]),
+            ("a `<!--` b", ["line 1: an HTML comment"]),
+            ("a --> b", ["line 1: an HTML comment"]),
+            ("```\n<!--\n```", ["line 2: an HTML comment"]),
+            ("a\n\n[//]: # (hidden)", ["line 3: a link-reference comment"]),
+            ("[comment]: <> (hidden)", ["line 1: a link-reference comment"]),
+            ("  [//]: # 'hidden'", ["line 1: a link-reference comment"]),
+            ("```x``` is a span", ["line 1: not a well-formed fence line"]),
+            ("``` two words", ["line 1: not a well-formed fence line"]),
+            ("~~~ a`b", ["line 1: not a well-formed fence line"]),
+            ("a\n    ```\nb", ["line 2: not a well-formed fence line"]),
+            ("```\na\n``` text\n```", ["line 3: not a well-formed fence line"]),
+            ("```\na\n```sh\n```",
+             ["line 3: a fence line inside a fence that does not close it"]),
+            ("````\na\n```\n````",
+             ["line 3: a fence line inside a fence that does not close it"]),
+            ("```\na\n~~~\n```",
+             ["line 3: a fence line inside a fence that does not close it"]),
+            ("a\n```\nb", ["line 3: a code fence is never closed"]),
+            ("a\n\n    code", ["line 3: an indented code block"]),
+            ("    code first", ["line 1: an indented code block"]),
+            ("a\n\n\tcode", ["line 3: an indented code block"]),
+            ("- a\n\n    more of a", ["line 3: an indented code block"]),
+            ("a\n    wrapped line", []),
+            ("```\n\n    in a fence\n```", []),
+            ("```\na\n```\n    after a fence", []),
+        ):  # fmt: skip
+            with self.subTest(text):
+                self.assertEqual(check_api.unreadable(text), complaints)
+
+    def test_a_spec_the_checker_cannot_read_is_refused_not_compared(self) -> None:
+        texts = {"BVM26": SPEC, "BVM04h": BVM04H, "BVM01": BVM01}
+        for name, rule in (
+            ("BVM26", "spec"),
+            ("BVM04h", "protocol"),
+            ("BVM01", "protocol"),
+        ):
+            for extra, what in (
+                ("<!-- note -->", "an HTML comment"),
+                ("Write `<!--` to open.", "an HTML comment"),
+                ("And `-->` to close.", "an HTML comment"),
+                ("[//]: # (note)", "a link-reference comment"),
+                ("```text``` marks a block.", "not a well-formed fence line"),
+                ("~~~", "a code fence is never closed"),
+                ("    indented", "an indented code block"),
+            ):
+                with self.subTest(name=name, extra=extra):
+                    edited = dict(texts, **{name: texts[name] + "\n\n" + extra + "\n"})
+                    found = check_api.check(API, SCHEMA, *edited.values())
+                    self.assertTrue(found)
+                    for problem in found:
+                        self.assertTrue(
+                            problem.startswith(f"{rule}: {name} line "), found
+                        )
+                        self.assertTrue(
+                            problem.endswith(f"{what} is not allowed"), found
+                        )
+
     def test_a_hidden_copy_cannot_answer_for_a_renamed_section(self) -> None:
         # The real heading is renamed and its checked sentence changed, and
-        # the old heading with the old text is planted where it does not
-        # render: in a ``` fence, a ~~~ fence, and an HTML comment.
+        # the old heading with the old text is planted where it is not prose.
+        # In a fence it is not read.  The other hiding places are refused.
         heading = "#### PWM LEDs"
         old = 'allowed **only with `load="indicator"`**'
         body = SPEC[SPEC.index(heading) : SPEC.index("#### After a fault")]
         self.assertIn(old, body)
-        for what, before, after in (
-            ("backtick fence", "```text\n", "```\n"),
-            ("tilde fence", "~~~\n", "~~~\n"),
-            ("long fence holding a short one", "````\n```\n", "```\n````\n"),
-            ("html comment", "<!--\n", "-->\n"),
-            ("indented fence", "   ```\n", "   ```\n"),
-        ):
+        gone = f"spec: the section {heading!r} must appear exactly once"
+        for what, before, after, said in (
+            ("backtick fence", "```text\n", "```\n", gone),
+            ("tilde fence", "~~~\n", "~~~\n", gone),
+            ("indented fence", "   ```\n", "   ```\n", gone),
+            ("html comment", "<!--\n", "-->\n", "an HTML comment is not allowed"),
+            ("fence after a code span that looks like one",
+             "```text``` is how a block is marked.\n\n```\n", "```\n",
+             "not a well-formed fence line is not allowed"),
+            ("long fence holding a short one", "````\n```\n", "```\n````\n",
+             "a fence line inside a fence that does not close it is not allowed"),
+        ):  # fmt: skip
             with self.subTest(what):
 
                 def edit(spec: str, before: str = before, after: str = after) -> str:
@@ -967,9 +1032,7 @@ class FailsClosed(unittest.TestCase):
                     return spec.replace(body, f"{before}{body}{after}\n{changed}")
 
                 found = self.spec_problems_after(edit)
-                self.assertIn(
-                    f"spec: the section {heading!r} must appear exactly once", found
-                )
+                self.assertTrue(any(p.endswith(said) for p in found), found)
 
     def test_a_hidden_sentence_or_table_is_not_read(self) -> None:
         old = "**AWK has no declaration**"
@@ -982,11 +1045,13 @@ class FailsClosed(unittest.TestCase):
         changed = table.replace(
             row, "| `internal` | `nothing` | `closed` | `nothing` |"
         )
-        for before, after in (
-            ("```\n", "```\n"),
-            ("~~~\n", "~~~\n"),
-            ("<!--\n", "-->\n"),
-        ):
+        for before, after, said in (
+            ("```\n", "```\n", None),
+            ("~~~\n", "~~~\n", None),
+            ("<!--\n", "-->\n", "an HTML comment is not allowed"),
+            ("Write `<!--` to open.\n\n", "\nAnd `-->` to close.\n",
+             "an HTML comment is not allowed"),
+        ):  # fmt: skip
             with self.subTest(before=before):
                 # The sentence is reworded; the old one sits hidden beside it.
                 found = self.spec_problems_after(
@@ -994,14 +1059,56 @@ class FailsClosed(unittest.TestCase):
                         old, f"AWK is different.\n\n{b}{old}\n{a}"
                     )
                 )
-                self.assertTrue(any("exactly once, not 0" in p for p in found), found)
+                wanted = said or "exactly once, not 0 times"
+                self.assertTrue(any(p.endswith(wanted) for p in found), found)
                 # The table is changed; the old one sits hidden above it.
                 found = self.spec_problems_after(
                     lambda spec, b=before, a=after: spec.replace(
                         table, f"{b}{table}{a}\n{changed}"
                     )
                 )
-                self.assertTrue(any("recovery" in p for p in found), found)
+                self.assertTrue(any((said or "recovery") in p for p in found), found)
+        # The only copy of a sentence, in an indented block or a link comment.
+        for hidden in (f"    {old}", f"[//]: # ({old})"):
+            with self.subTest(hidden):
+                found = self.spec_problems_after(
+                    lambda spec, h=hidden: spec.replace(
+                        old, f"AWK differs.\n\n{h}\n\nThen", 1
+                    )
+                )
+                self.assertTrue(all(p.endswith("is not allowed") for p in found), found)
+                self.assertTrue(found)
+
+    def test_the_tick_sketch_is_read_from_one_fence_in_its_section(self) -> None:
+        start = SPEC.index("\ntick = {") + 1
+        sketch = SPEC[start : SPEC.index("}", start) + 1]
+        changed = sketch.replace("tick = {", "tick = { extra,")
+        missing = "spec: cannot find the tick field list"
+        rows = sketch.splitlines()
+        split = "\n".join([*rows[:-1], "```", "", "```text", rows[-1]])
+        for what, edit, said in (
+            ("changed", lambda s: s.replace(sketch, changed),
+             "spec: tick field 'extra' is missing from the fixture"),
+            ("changed, with the old one in a fence before it",
+             lambda s: f"```text\n{sketch}\n```\n\n" + s.replace(sketch, changed),
+             missing),
+            ("changed, with the old one in a fence after it",
+             lambda s: s.replace(sketch, changed) + f"\n```text\n{sketch}\n```\n",
+             missing),
+            ("a second, indented copy",
+             lambda s: s.replace(sketch, sketch + "\n  " + changed), missing),
+            ("moved out of its fence",
+             lambda s: s.replace(sketch, "") + f"\n{sketch}\n", missing),
+            ("moved to another section",
+             lambda s: s.replace(sketch, "").replace(
+                 "## 4. Ejection\n", f"## 4. Ejection\n\n```text\n{sketch}\n```\n"),
+             missing),
+            ("its fence closed before the brace",
+             lambda s: s.replace(sketch, split),
+             missing),
+        ):  # fmt: skip
+            with self.subTest(what):
+                self.assertIn(said, self.spec_problems_after(edit))
 
     def test_a_table_that_appears_twice(self) -> None:
         # The second copy could say anything; reading only the first is a skip.

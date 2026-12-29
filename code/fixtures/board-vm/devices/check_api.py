@@ -48,6 +48,7 @@ Run it::
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
@@ -968,50 +969,114 @@ INVARIANTS: dict[str, Callable[[dict], Iterator[str]]] = {
 # words.  A table that has moved or been renamed is a failure, never a skip.
 
 
-_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+# A fence line and nothing else: up to three spaces, a run of three or more
+# backticks or tildes, an optional info word with no backtick in it.
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})([^`\s]*)[ ]*")
+
+
+def _fences(text: str) -> Iterator[tuple[int, str, bool, str]]:
+    """Walk ``text``: (line number, line, inside a fence?, complaint or "").
+
+    One strict reading of code fences, shared by ``unreadable`` (which
+    reports the complaints) and ``visible`` (which blanks the fenced lines).
+    A line whose first characters, after spaces, are three backticks or
+    tildes must be a fence line and nothing else.  Outside a fence it opens
+    one.  Inside, it must be the closer: the same character, at least as
+    long, no info word.  Anything else is a complaint, because renderers
+    disagree about it or read it as something other than a fence.
+    """
+    opener = ""
+    for number, line in enumerate(text.splitlines(), 1):
+        starts = line.lstrip(" ")[:3] in ("```", "~~~")
+        shape = _FENCE.fullmatch(line) if starts else None
+        if not starts:
+            yield number, line, bool(opener), ""
+        elif shape is None:
+            yield number, line, bool(opener), "not a well-formed fence line"
+        elif not opener:
+            opener = shape.group(1)
+            yield number, line, True, ""
+        elif (
+            shape.group(1)[0] == opener[0]
+            and len(shape.group(1)) >= len(opener)
+            and not shape.group(2)
+        ):
+            opener = ""
+            yield number, line, True, ""
+        else:
+            yield (
+                number,
+                line,
+                True,
+                "a fence line inside a fence that does not close it",
+            )
+    if opener:
+        yield number, "", True, "a code fence is never closed"
+
+
+_LINK_COMMENT = re.compile(r"\s*\[(//|comment)\]:", re.IGNORECASE)
+
+
+def unreadable(text: str) -> list[str]:
+    """What in a spec this checker will not read, each with its line.
+
+    The checker reads Markdown with a few string rules, not a Markdown
+    parser.  Markdown has several ways to put text in a file that a reader of
+    the page never sees, or sees as code, and a parser's worth of edge cases
+    in how they nest.  Chasing those one at a time does not end.  So the
+    specs the checker reads may simply not contain them, and a spec that does
+    is refused before any comparison is made:
+
+    * an HTML comment: ``<!--`` anywhere, or ``-->`` outside a code fence
+      (inside one it is an arrow in a diagram, and with no opener anywhere
+      it cannot close a comment);
+    * a link-reference comment line (``[//]: # (...)``, ``[comment]: ...``);
+    * a fence line that is not exactly an opener or its closer, and a fence
+      left open;
+    * an indented code block: a line indented four spaces or a tab that
+      follows a blank line, outside a fence.  That also refuses an indented
+      paragraph inside a list item; none of the specs has one.
+    """
+    problems = []
+    blank_before = True
+    for number, line, fenced, complaint in _fences(text):
+        found = [complaint] if complaint else []
+        if "<!--" in line or (not fenced and "-->" in line):
+            found.append("an HTML comment")
+        if not fenced:
+            if _LINK_COMMENT.match(line):
+                found.append("a link-reference comment")
+            indented = line.startswith(("    ", "\t")) or line.lstrip(" ")[:1] == "\t"
+            if indented and line.strip() and blank_before:
+                found.append("an indented code block")
+        blank_before = not line.strip() and not fenced
+        problems += [f"line {number}: {what}" for what in found]
+    return problems
 
 
 def visible(spec: str) -> list[str]:
-    """The spec's lines as a reader of the rendered page sees them.
+    """The spec's lines as a reader of the rendered page sees them as prose.
 
-    A line inside a code fence (three or more backticks, or tildes) or inside
-    an HTML comment is replaced by an empty line; a comment within a line is
-    cut out of it.  Line positions are kept.
+    A line inside a code fence, and the fence lines themselves, are replaced
+    by empty lines; line positions are kept.
 
-    Why it matters: a heading, a table or a sentence copied into a fence or a
-    comment is not what the spec says.  If the lookups below read such text,
-    the real heading could be renamed and its sentences changed while a
-    hidden copy of the old ones answered for them.  A fence closes only with
-    its own character, at least as long as it opened; an unclosed fence or
-    comment hides everything after it, as it does on the page.
+    Why it matters: a heading, a table or a sentence copied into a fence is
+    not what the spec says.  If the lookups below read such text, the real
+    heading could be renamed and its sentences changed while a fenced copy
+    of the old ones answered for them.  The other ways to hide text are not
+    handled here: ``unreadable`` refuses a spec that uses them.
     """
-    out: list[str] = []
-    fence = ""  # the run of characters that opened the current fence
-    commented = False
-    for line in spec.splitlines():
-        if fence:
-            closing = _FENCE.match(line)
-            run = closing.group(1) if closing else ""
-            closes = run[:1] == fence[0] and len(run) >= len(fence)
-            if closes and not line.strip().strip(fence[0]):
-                fence = ""
-            out.append("")
-            continue
-        kept = ""
-        while line:
-            if commented:
-                _, ended, line = line.partition("-->")
-                commented = not ended
-            else:
-                before, began, line = line.partition("<!--")
-                kept += before
-                commented = bool(began)
-        opening = _FENCE.match(kept)
-        if opening:
-            fence = opening.group(1)
-            kept = ""
-        out.append(kept)
-    return out
+    return list(_visible(spec))
+
+
+@functools.lru_cache(maxsize=8)
+def _visible(spec: str) -> tuple[str, ...]:
+    """``visible``, remembered: every table and section lookup asks for it,
+    of the same three texts.  A pure function of the text, so caching it
+    changes nothing but the time taken.  The last item ``_fences`` yields
+    for an unclosed fence is not a line, hence the cut to length."""
+    lines = ["" if fenced else line for _, line, fenced, _ in _fences(spec)]
+    return tuple(lines[: len(spec.splitlines())])
 
 
 def table(spec: str, header: str) -> list[list[str]] | None:
@@ -1069,18 +1134,37 @@ def tick_keys(spec: str) -> set[str] | None:
 
     The first line holds bare names (``number, scheduled_ms,``); each later
     one starts ``name:``; the sketch ends at the line with the closing brace.
+
+    The sketch is code, so it is the one thing read from *inside* a fence.
+    To keep that from reading a stray copy, the whole spec may have exactly
+    one line starting ``tick = {``, that line must be in a fence, and the
+    heading above it must be the composition section's, which must itself
+    appear once.  Anything else is ``None``: not found.
     """
-    lines = iter(spec.splitlines())
-    for line in lines:
-        if line.startswith("tick = {"):
-            keys = set(re.findall(r"\w+", line.partition("{")[2]))
-            for row in lines:
-                key = re.match(r"\s+(\w+):", row)
-                if key:
-                    keys.add(key.group(1))
-                if "}" in row:
-                    return keys
+    lines = spec.splitlines()
+    shown = visible(spec)
+    starts = [i for i, line in enumerate(lines) if line.lstrip().startswith("tick = {")]
+    if len(starts) != 1 or not lines[starts[0]].startswith("tick = {"):
+        return None
+    start = starts[0]
+    if shown[start] or shown.count(TICK_SECTION) != 1:
+        return None  # not in a fence, or no single owning section
+    headings = [line for line in shown[:start] if re.match(r"#{1,6} ", line)]
+    if not headings or headings[-1] != TICK_SECTION:
+        return None
+    keys = set(re.findall(r"\w+", lines[start].partition("{")[2]))
+    for index in range(start + 1, len(lines)):
+        if shown[index] or lines[index].lstrip(" ")[:3] in ("```", "~~~"):
+            return None  # the fence ended before the closing brace
+        key = re.match(r"\s+(\w+):", lines[index])
+        if key:
+            keys.add(key.group(1))
+        if "}" in lines[index]:
+            return keys
     return None
+
+
+TICK_SECTION = "### Composition"
 
 
 def spec_problems(doc: dict, spec: str) -> list[str]:
@@ -1713,14 +1797,27 @@ def check(
             problems += [f"{code}: {p}" for p in rule(doc)]
         except Exception as error:  # noqa: BLE001 - a crash is a failure
             problems.append(f"{code}: the rule could not run: {error!r}")
-    try:
-        problems += spec_problems(doc, spec_text)
-    except Exception as error:  # noqa: BLE001 - a crash is a failure
-        problems.append(f"spec: the comparison could not run: {error!r}")
-    try:
-        problems += protocol_problems(doc, bvm04h_text, bvm01_text)
-    except Exception as error:  # noqa: BLE001 - a crash is a failure
-        problems.append(f"protocol: the comparison could not run: {error!r}")
+    # A spec with text the checker cannot read with confidence is refused,
+    # and not compared: a comparison against a misread spec proves nothing.
+    refused = {
+        name: [f"{rule}: {name} {p} is not allowed" for p in unreadable(text)]
+        for rule, name, text in (
+            ("spec", "BVM26", spec_text),
+            ("protocol", "BVM04h", bvm04h_text),
+            ("protocol", "BVM01", bvm01_text),
+        )
+    }
+    problems += [p for found in refused.values() for p in found]
+    if not refused["BVM26"]:
+        try:
+            problems += spec_problems(doc, spec_text)
+        except Exception as error:  # noqa: BLE001 - a crash is a failure
+            problems.append(f"spec: the comparison could not run: {error!r}")
+    if not (refused["BVM04h"] or refused["BVM01"]):
+        try:
+            problems += protocol_problems(doc, bvm04h_text, bvm01_text)
+        except Exception as error:  # noqa: BLE001 - a crash is a failure
+            problems.append(f"protocol: the comparison could not run: {error!r}")
     return problems
 
 

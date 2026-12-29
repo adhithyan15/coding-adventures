@@ -54,3 +54,10 @@
   renamed section cannot pass for it.
 - An absent `idempotent` is undeclared, and in Lua a field set to `nil` is
   absent (`absent_means`, `lua_nil_is`).
+- The checker refuses, line by line, what it cannot read with confidence in
+  BVM26, BVM04h and BVM01, and does not compare a refused spec: HTML
+  comments, link-reference comments, malformed or unclosed fence lines, and
+  indented code blocks (`unreadable()`). Fence openers are strict, so a code
+  span at the start of a line is no longer taken for one.
+- `tick_keys()` reads the tick sketch only when the spec has exactly one, in
+  one fence, under the composition heading.

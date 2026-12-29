@@ -85,8 +85,10 @@ print([o["name"] for o in led["options"] if o.get("required") is True])
 - **How prose is read, and what that cannot catch.** A sentence is looked for
   only in the section that owns it (the spec is cut at that section's
   heading, which must appear once), and it must stand there exactly once.
-  Text inside a code fence or an HTML comment is not read at all, for
-  headings, tables and sentences alike, so a hidden copy answers for nothing. A
+  Text inside a code fence is not read, for headings, tables and sentences
+  alike, so a fenced copy answers for nothing. The one exception is the
+  `tick = { ... }` sketch, which is code: the spec may have exactly one, in
+  one fence, under the composition heading. A
   list read out of prose must have exactly one match too. So a copy placed
   elsewhere, or earlier in the same section, cannot stand in for a sentence
   that changed, and rewording a checked phrase fails until the checker is
@@ -95,6 +97,18 @@ print([o["name"] for o in led["options"] if o.get("required") is True])
   a checked sentence cannot be caught mechanically**: a new sentence saying
   the opposite, in other words or without backticks, passes. Only a reader
   catches that.
+- **What the checked specs may not contain.** The checker reads Markdown
+  with string rules, not a Markdown parser, so it refuses what it cannot read
+  with confidence instead of guessing. BVM26, BVM04h and BVM01 may not
+  contain: an HTML comment (`<!--` anywhere, or `-->` outside a code fence);
+  a link-reference comment line (`[//]: # (...)`, `[comment]: ...`); a line
+  starting with three backticks or tildes that is not exactly a fence opener
+  (the run and an optional info word) or its closer (the same character, at
+  least as long, nothing else), or a fence left open; or an indented code
+  block, meaning any line indented four spaces or a tab after a blank line,
+  outside a fence. The last rule also forbids an indented paragraph inside a
+  list item. A spec with any of these is reported line by line and is not
+  compared at all.
 - What it ties to BVM01: every error code, every request a host can send
   (the `any` answer class) and every run status, by name and value. To
   BVM04h: every session kind.
