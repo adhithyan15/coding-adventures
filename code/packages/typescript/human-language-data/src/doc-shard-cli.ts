@@ -961,6 +961,48 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The capability taxonomy rollout (#24092) adds an entry to each of these
+  // across several parallel slices.
+  {
+    path: "code/packages/go/ca-capability-analyzer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/go/capability-cage/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/programs/go/capability-cage-generator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/capability-cage/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/ca-capability-analyzer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/ocaml/ca-capability-analyzer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/ca-capability-analyzer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/python/ca-capability-analyzer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
 ];
 
 const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";

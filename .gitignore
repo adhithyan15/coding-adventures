@@ -243,6 +243,14 @@ build_output.txt
 /code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/rust/capability-os-sandbox/CHANGELOG.md
 /code/packages/rust/capability-runtime-conformance/CHANGELOG.md
+/code/packages/go/ca-capability-analyzer/CHANGELOG.md
+/code/packages/go/capability-cage/CHANGELOG.md
+/code/programs/go/capability-cage-generator/CHANGELOG.md
+/code/packages/rust/capability-cage/CHANGELOG.md
+/code/packages/rust/ca-capability-analyzer/CHANGELOG.md
+/code/packages/ocaml/ca-capability-analyzer/CHANGELOG.md
+/code/packages/typescript/ca-capability-analyzer/CHANGELOG.md
+/code/packages/python/ca-capability-analyzer/CHANGELOG.md
 /code/packages/ruby/css_lexer/CHANGELOG.md
 /code/packages/ruby/css_parser/CHANGELOG.md
 /code/packages/rust/css-lexer/CHANGELOG.md

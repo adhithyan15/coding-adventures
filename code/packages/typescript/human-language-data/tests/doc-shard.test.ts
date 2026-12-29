@@ -238,6 +238,15 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md": 8,
   // Four version sections, minus one, so a lost shard still fails.
   "code/programs/typescript/engram-electron/CHANGELOG.md": 3,
+  // Sharded for the capability taxonomy slices (#24092), which each add one.
+  "code/packages/go/ca-capability-analyzer/CHANGELOG.md": 3,
+  "code/packages/go/capability-cage/CHANGELOG.md": 1,
+  "code/programs/go/capability-cage-generator/CHANGELOG.md": 1,
+  "code/packages/rust/capability-cage/CHANGELOG.md": 1,
+  "code/packages/rust/ca-capability-analyzer/CHANGELOG.md": 9,
+  "code/packages/ocaml/ca-capability-analyzer/CHANGELOG.md": 1,
+  "code/packages/typescript/ca-capability-analyzer/CHANGELOG.md": 1,
+  "code/packages/python/ca-capability-analyzer/CHANGELOG.md": 3,
 };
 const DUCTUS_PLAN: DocShardPlan = {
   path: DUCTUS_CHANGELOG,

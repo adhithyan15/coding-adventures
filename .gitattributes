@@ -154,3 +154,11 @@ code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md whitespace=
 code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.pdf binary
 code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.md whitespace=-blank-at-eof
 code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/results.png binary
+code/packages/go/ca-capability-analyzer/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/go/capability-cage/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/go/capability-cage-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/capability-cage/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/ca-capability-analyzer/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/ocaml/ca-capability-analyzer/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/ca-capability-analyzer/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/python/ca-capability-analyzer/CHANGELOG.d/*.md whitespace=-blank-at-eof
