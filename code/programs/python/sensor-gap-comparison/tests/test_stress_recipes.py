@@ -379,6 +379,64 @@ def test_accepts_genuine_metrics_and_exact_nearest_rank_p95_mae_boundary():
     assert _produce(replace(diagnostic, horizons=(boundary, *remaining))) is not None
 
 
+def test_rejects_candidate_mae_above_nearest_rank_upper_bound():
+    diagnostic = _diagnostic()
+    first, *remaining = diagnostic.horizons
+    sample_count = 3 * first.expected_per_seed
+    rank = (19 * sample_count + 19) // 20
+    p95 = 0.1
+    upper_mae = (rank * p95 + (sample_count - rank) * 1000.0) / sample_count
+    candidate_mae = upper_mae + 1.0
+    metrics = replace(
+        first.metrics,
+        candidate_bias_c=0.0,
+        candidate_mae_c=candidate_mae,
+        candidate_p95_c=p95,
+        absolute_error_excess_c=candidate_mae - first.metrics.simple_mae_c,
+    )
+    invalid = replace(first, metrics=metrics)
+    with pytest.raises(ValueError, match="nearest-rank p95"):
+        _produce(replace(diagnostic, horizons=(invalid, *remaining)))
+
+
+def test_rejects_simple_mae_above_nearest_rank_upper_bound():
+    diagnostic = _diagnostic()
+    first, *remaining = diagnostic.horizons
+    sample_count = 3 * first.expected_per_seed
+    rank = (19 * sample_count + 19) // 20
+    p95 = 0.1
+    upper_mae = (rank * p95 + (sample_count - rank) * 1000.0) / sample_count
+    simple_mae = upper_mae + 1.0
+    metrics = replace(
+        first.metrics,
+        simple_bias_c=0.0,
+        simple_mae_c=simple_mae,
+        simple_p95_c=p95,
+        absolute_error_excess_c=first.metrics.candidate_mae_c - simple_mae,
+    )
+    invalid = replace(first, metrics=metrics)
+    with pytest.raises(ValueError, match="nearest-rank p95"):
+        _produce(replace(diagnostic, horizons=(invalid, *remaining)))
+
+
+def test_accepts_attainable_nearest_rank_upper_mae_boundary():
+    diagnostic = _diagnostic()
+    first, *remaining = diagnostic.horizons
+    sample_count = 3 * first.expected_per_seed
+    rank = (19 * sample_count + 19) // 20
+    p95 = 999.0
+    upper_mae = (rank * p95 + (sample_count - rank) * 1000.0) / sample_count
+    metrics = replace(
+        first.metrics,
+        candidate_bias_c=1000.0 / sample_count,
+        candidate_mae_c=upper_mae,
+        candidate_p95_c=p95,
+        absolute_error_excess_c=upper_mae - first.metrics.simple_mae_c,
+    )
+    boundary = replace(first, metrics=metrics)
+    assert _produce(replace(diagnostic, horizons=(boundary, *remaining))) is not None
+
+
 def test_rejects_non_diagnostic_inputs():
     with pytest.raises(ValueError, match="diagnostic"):
         _produce(object())
