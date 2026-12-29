@@ -460,12 +460,18 @@ pattern magic_comment (each line)
 
 **Not yet as written (§15.3).** The implemented check compares captured spans
 before trimming, so it still refuses this pattern. The form that compiles today
-requires the value to start where the spaces end:
+requires the value to start at a character that is not a space:
 
 ```safex
     spaces
-    optional capture value: (any character except a line break except whitespace, rest of line), trimmed
+    optional capture value: (any character except a line break except " ", rest of line), trimmed
 ```
+
+The exclusion is `" "` and not `whitespace`, because `spaces` takes U+0020
+only: a value that began with a tab would otherwise make the line fail to match.
+In this form, spaces and nothing else after the name leave `value` **absent**,
+while other whitespace after them, such as a tab, is captured and trimmed to
+the **empty** text.
 
 ## 6. Meaning
 

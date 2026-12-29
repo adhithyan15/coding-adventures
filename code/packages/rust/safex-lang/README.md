@@ -57,8 +57,17 @@ matched literally.
 `capture value: X, trimmed` returns the value without its leading and trailing
 ASCII whitespace; what matches does not change. The ambiguity check still
 compares the raw spans, so `spaces, capture value: rest of line, trimmed` is
-refused: require the value to start at a character that is not whitespace. A
-trimmed capture cannot be compared (`SFX-PRIM-007`).
+refused. Require the value to start at a character that is not a space:
+
+```text
+spaces
+optional capture value: (any character except a line break except " ", rest of line), trimmed
+```
+
+Exclude `" "`, not `whitespace`: `spaces` takes U+0020 only, so a value that
+began with a tab would make the line fail to match. With this form, spaces and
+nothing else leave the value absent, while a tab and nothing else give the
+empty text. A trimmed capture cannot be compared (`SFX-PRIM-007`).
 
 ## Balanced brackets: `nested`
 

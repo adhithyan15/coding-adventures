@@ -30,8 +30,12 @@ const AS_SPECIFIED: &str = "pattern magic_comment:
         capture value: rest of line, trimmed
 ";
 
-/// §5 with the value required to start at a character that is not
-/// whitespace, which is what the raw comparison can accept.
+/// §5 with the value required to start at a character that is not a space,
+/// which is what the raw comparison can accept.
+///
+/// The exclusion is `" "` and not `whitespace`: `spaces` before the value takes
+/// U+0020 only, so excluding a tab as well would leave it to nobody and the
+/// whole line would silently fail to match.
 const MAGIC: &str = "pattern magic_comment:
     each line
     \"#\", optional spaces, \"@\"
@@ -40,7 +44,7 @@ const MAGIC: &str = "pattern magic_comment:
         end of line
     or:
         spaces
-        optional capture value: (any character except a line break except whitespace, rest of line), trimmed
+        optional capture value: (any character except a line break except \" \", rest of line), trimmed
 ";
 
 #[test]
@@ -68,6 +72,14 @@ fn the_magic_comment_of_section_5_compiles_and_runs() {
     assert_eq!(values("#@ab   "), some("ab", None));
     assert_eq!(values("#@a x\u{a0}"), some("a", Some("x\u{a0}")));
     assert_eq!(values("#@a-x"), None);
+    // A tab or another whitespace character after the spaces is part of the
+    // raw value, and is trimmed off it.
+    assert_eq!(values("#@a \tfoo"), some("a", Some("foo")));
+    assert_eq!(values("#@a \u{b}y"), some("a", Some("y")));
+    // Absent and empty differ. Spaces alone leave nothing for the capture, so
+    // it is absent; a tab is captured and trimmed to the empty text.
+    assert_eq!(values("#@a   "), some("a", None));
+    assert_eq!(values("#@a \t"), some("a", Some("")));
 }
 
 /// The example as SAFEX20 §5 writes it needs a check that compares trimmed
