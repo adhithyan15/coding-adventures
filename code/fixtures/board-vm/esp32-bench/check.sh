@@ -16,7 +16,7 @@ here=$(cd "$(dirname "$0")" && pwd)
   cargo clippy --locked --all-targets -- -D warnings
   cargo test --locked -q
   cargo run --locked -q -- emit target/bvm-emit
-  python3 ../test_core.py target/bvm-emit
+  python3 ../test_core.py --coverage target/bvm-emit
   python3 ../test_compare_interp.py
   python3 ../interp/micropython/test_workloads.py
   python3 ../test_publish_copy.py

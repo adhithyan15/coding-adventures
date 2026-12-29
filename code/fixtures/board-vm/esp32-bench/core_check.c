@@ -35,6 +35,8 @@ uint32_t port_cpu_hz(void) { return 1000000u; }
 static char pin_mode_of[256];
 int port_pin_mode(uint8_t pin, uint8_t mode) {
   if (mode > 3) return -1;
+  /* This board's GPIO4 lacks mode 3, so a port's refusal can be tested. */
+  if (pin == 4 && mode == 3) return -1;
   pin_mode_of[pin] = (char)('0' + mode);
   return 0;
 }
@@ -75,6 +77,58 @@ size_t port_info(char *buf, size_t cap) {
    in for the language's function. */
 const char *bench_interp_mode_name(void) { return "mpy"; }
 const char *bench_interp_workload_name(void) { return "toggle"; }
+#endif
+
+/* ----- Stand-ins for the Rust half of the other builds ---------------------- */
+
+#if BVM_BENCH_MODE == BVM_MODE_LIVE
+/* The VM's endpoint. It reads one byte a poll through the core, as the real
+   one does: 'R' stands for a RUN that touched a pin, 'E' for a frame served
+   without running anything. */
+void bench_live_init(uint32_t nonce) { (void)nonce; }
+int32_t bench_live_poll(void) {
+  int32_t b = bench_serial_read();
+  if (b == 'R') {
+    (void)bvm_hook_gpio_write(2, 1);
+    (void)bench_serial_write((const uint8_t *)"ran", 3);
+    return 1;
+  }
+  return b == 'E';
+}
+#endif
+
+#if BVM_BENCH_MODE == BVM_MODE_EMBEDDED
+typedef struct {
+  uint8_t status;
+  uint8_t kind;
+  uint32_t value;
+  uint32_t instructions;
+} bench_result_t;
+
+int32_t bench_embedded_init(void) { return 42; }
+void bench_embedded_run(uint32_t budget, bench_result_t *out) {
+  out->status = 0;
+  out->instructions = budget > 0;
+  (void)bvm_hook_gpio_open(2, 1);
+}
+void bench_embedded_release(void) { (void)bvm_hook_gpio_close(2); }
+#endif
+
+#ifdef BVM_BENCH_W0
+/* In place of bench_w0.c: use each of the core's measurement entry points. */
+void bench_w0_clear_trace(void);
+void bench_w0_out_str(const char *s);
+void bench_w0_out_kv(const char *key, uint32_t v);
+void bench_w0_out_byte(uint8_t b);
+void bench_w0_out_end_chunk(void);
+void bench_w0_run(const char *line) {
+  bench_w0_clear_trace();
+  bench_w0_out_str("#BVMW0 ");
+  bench_w0_out_str(line);
+  bench_w0_out_kv("ok", 1u);
+  bench_w0_out_byte('\n');
+  bench_w0_out_end_chunk();
+}
 #endif
 
 int main(void) {

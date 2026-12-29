@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host tests of the bench core's text protocol (core/bench_core.c).
 
-    python3 test_core.py <emit-dir> [<reference-core.c>]
+    python3 test_core.py [--coverage] <emit-dir> [<reference-core.c>]
 
 <emit-dir> is where `bvm-bench emit` wrote bvm_native.h. The core is built
 with a fake board port (core_check.c) in the C compiler of this machine, fed
@@ -15,13 +15,21 @@ the bytes a host would send, and its output is checked:
   gives, runs the workload the same way, and `#X` answers `#BVMEXIT` and
   ends serve(); in a firmware build `#X` is ignored.
 
+With --coverage first, the core is built by clang with coverage, and the run
+fails unless the tests reach 95% of bench_core.c's lines and of its branches,
+across every build mode.
+
 With <reference-core.c> (for example the core at the commit a published run
 used), the native build of both cores must also produce identical bytes, so
 a change to the core cannot silently change what an earlier run measured.
+The reference core is built against today's bvm_native.h, so a core from
+before `bvm_hook_now_ms` took a pointer (#24264) no longer compiles here.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -34,6 +42,9 @@ import analyze
 HERE = Path(__file__).resolve().parent
 EMIT: Path
 REFERENCE: Path | None = None
+# With --coverage: where the built programs and their profiles are kept.
+COVERAGE: Path | None = None
+COVERAGE_PERCENT = 95.0
 
 CONFIG = """#define BVM_MODE_LIVE 1
 #define BVM_MODE_EMBEDDED 2
@@ -46,6 +57,44 @@ CONFIG = """#define BVM_MODE_LIVE 1
 #define BENCH_BOARD "fake"
 #define BENCH_BAUD 115200
 """
+
+# Every hook with every kind of bad argument, then each done properly. It
+# halts only if every call answered as the ABI says.
+HOOKS_WORKLOAD = """#include "bvm_native.h"
+bvm_native_result_t bench_workload(void) {
+  bvm_native_result_t result = {BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u};
+  uint32_t now = 0u;
+  int ok = bvm_hook_gpio_open(3, 1) < 0;      /* no such pin */
+  ok &= bvm_hook_gpio_open(2, 4) < 0;         /* no such mode */
+  ok &= bvm_hook_gpio_open(4, 3) < 0;         /* the port refuses */
+  ok &= bvm_hook_gpio_open(2, 1) == 0;
+  ok &= bvm_hook_gpio_open(4, 2) == 0;
+  ok &= bvm_hook_gpio_write(3, 1) < 0;
+  ok &= bvm_hook_gpio_write(2, 0) == 0;
+  ok &= bvm_hook_gpio_write(2, 7) == 0;
+  ok &= bvm_hook_gpio_read(3) < 0;
+  ok &= bvm_hook_gpio_read(4) >= 0;
+  ok &= bvm_hook_gpio_read(4) >= 0;
+  ok &= bvm_hook_gpio_read(4) >= 0;
+  ok &= bvm_hook_gpio_close(3) < 0;
+  ok &= bvm_hook_gpio_close(2) == 0;
+  ok &= bvm_hook_sleep_ms(1) == 0;
+  ok &= bvm_hook_now_ms(&now) == 0;
+  if (ok) result.status = BVM_NATIVE_HALTED;
+  return result;
+}
+"""
+
+# Command lines that must do nothing or answer #BVMERR, one rule each.
+BAD_COMMANDS = [
+    b"#T\n",
+    b"#T \n",
+    b"#T 123456\n",
+    b"#T 10001\n",
+    b"#T 3x\n",
+    b"#T /\n",
+    b"#T 3 :\n",
+]
 
 # What a host sends: each command preceded by 0x00 (see bench_core.c).
 SESSION = b"\x00#I\n\x00#T 2\n\x00#T 0x\n\x00#X\n\x00#R\n"
@@ -74,9 +123,17 @@ def build(
     config = CONFIG.format(mode=mode.upper(), name=mode) + extra
     (workdir / "bench_config.h").write_text(config)
     exe = workdir / f"core-{mode}"
+    cc = ["cc"]
+    if COVERAGE is not None:
+        cc = [llvm_tool("clang"), "-fprofile-instr-generate", "-fcoverage-mapping"]
+        if sys.platform == "darwin":
+            sdk = subprocess.run(
+                ["xcrun", "--show-sdk-path"], capture_output=True, check=True, text=True
+            )
+            cc += ["-isysroot", sdk.stdout.strip()]
     subprocess.run(
-        [
-            "cc",
+        cc
+        + [
             "-std=c11",
             "-O1",
             "-Wall",
@@ -96,12 +153,57 @@ def build(
         ],
         check=True,
     )
+    if COVERAGE is not None:
+        shutil.copy(exe, COVERAGE / f"exe-{len(list(COVERAGE.glob('exe-*')))}")
     return exe
 
 
+def llvm_tool(name: str) -> str:
+    """An LLVM tool, from Xcode or the PATH. Coverage cannot be skipped."""
+    if shutil.which("xcrun"):
+        found = subprocess.run(["xcrun", "-f", name], capture_output=True, text=True)
+        if found.returncode == 0:
+            return found.stdout.strip()
+    path = shutil.which(name)
+    if path is None:
+        raise SystemExit(f"--coverage needs {name}, which was not found")
+    return path
+
+
+def check_coverage(directory: Path) -> bool:
+    """Whether the runs reached enough of bench_core.c."""
+    data = directory / "all.profdata"
+    profiles = [str(p) for p in directory.glob("*.profraw")]
+    subprocess.run(
+        [llvm_tool("llvm-profdata"), "merge", "-sparse", *profiles, "-o", str(data)],
+        check=True,
+    )
+    first, *rest = sorted(str(p) for p in directory.glob("exe-*"))
+    objects = [arg for exe in rest for arg in ("-object", exe)]
+    core = HERE / "core" / "bench_core.c"
+    report = subprocess.run(
+        [llvm_tool("llvm-cov"), "export", first, *objects, f"-instr-profile={data}"]
+        + ["-summary-only", str(core)],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    totals = json.loads(report.stdout)["data"][0]["totals"]
+    enough = True
+    for kind in ("lines", "branches"):
+        covered, count = totals[kind]["covered"], totals[kind]["count"]
+        percent = 100.0 * covered / count if count else 0.0
+        print(f"bench_core.c {kind}: {covered}/{count} = {percent:.2f}%")
+        enough &= percent >= COVERAGE_PERCENT
+    return enough
+
+
 def run(exe: Path, data: bytes) -> bytes:
+    env = dict(os.environ)
+    if COVERAGE is not None:
+        env["LLVM_PROFILE_FILE"] = str(COVERAGE / "%m-%p.profraw")
     return subprocess.run(
-        [str(exe)], input=data, capture_output=True, check=True, timeout=30
+        [str(exe)], input=data, capture_output=True, check=True, timeout=30, env=env
     ).stdout
 
 
@@ -211,6 +313,85 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(len(trace.splitlines()) - 1, 2)
         self.assertIn("status=0", trace.splitlines()[0])
 
+    def build_in(self, name: str, mode: str, extra: str = "", workload: str = "") -> Path:
+        d = Path(self.tmp.name) / name
+        d.mkdir()
+        source = None
+        if workload:
+            source = d / "workload.c"
+            source.write_text(workload)
+        return build(d, mode, HERE / "core" / "bench_core.c", extra, source)
+
+    def test_every_hook_answers_bad_arguments_and_records_them(self):
+        exe = self.build_in("hooks", "native", workload=HOOKS_WORKLOAD)
+        trace = next(
+            t for t in chunks(run(exe, b"\x00#T 1\n")) if t.startswith("#BVMTRACE")
+        )
+        self.assertIn("status=0", trace.splitlines()[0])
+        kinds = [line.split()[0] for line in trace.splitlines()[1:]]
+        # Six refusals (kind 7) among the sixteen calls.
+        self.assertEqual((len(kinds), kinds.count("7")), (16, 6))
+
+    def test_a_full_trace_is_flagged_not_cut_silently(self):
+        small = "#define BENCH_TRACE_MAX 4u\n"
+        exe = self.build_in("small", "native", small)
+        trace = next(
+            t for t in chunks(run(exe, b"\x00#T 1\n")) if t.startswith("#BVMTRACE")
+        )
+        self.assertIn(" n=4 overflow=498", trace.splitlines()[0])
+
+    def test_bad_counts_are_errors_and_damaged_lines_never_run(self):
+        for command in BAD_COMMANDS:
+            texts = chunks(run(self.exe["native"], b"\x00" + command))
+            self.assertEqual(texts[-1].split()[0], "#BVMERR", command)
+        # A count of nothing to do, with spaces after it, is a good count.
+        self.assertIn("#BVMDONE", chunks(run(self.exe["native"], b"#T 0 \n"))[-1])
+        # No newline, cut by a zero, too long, empty, unknown, or not a
+        # command at all: nothing runs.
+        for data in (
+            b"#T 2",
+            b"#T 2\x00",
+            b"#T 2" + b" " * 40 + b"\n",
+            b"#\n",
+            b"#Z\n",
+            b"x",
+            b"#",
+        ):
+            kinds = [t.split()[0] for t in chunks(run(self.exe["native"], data))]
+            self.assertEqual(kinds, ["#BVMRESET"], data)
+
+    def test_b_enters_the_bootloader(self):
+        self.assertTrue(run(self.exe["native"], b"\x00#B\n").endswith(b"<bootloader>"))
+
+    def test_an_embedded_build_reports_its_module_and_releases_each_trial(self):
+        exe = self.build_in("embedded", "embedded")
+        texts = chunks(run(exe, b"\x00#I\n\x00#T 1\n"))
+        self.assertIn(" module_len=42", texts[1])
+        trace = texts[2].splitlines()
+        self.assertIn("status=0", trace[0])
+        # The open the run made, then the release's close.
+        self.assertEqual([line.split()[0] for line in trace[1:3]], ["1", "4"])
+
+    def test_live_mode_separates_commands_from_frames(self):
+        exe = self.build_in("live", "live")
+        # A run with effects is traced; a frame without any is not.
+        out = run(exe, b"RE\x00#I\n#T 1\n")
+        self.assertIn(b"ran", out)
+        texts = [t for t in chunks(out.replace(b"ran", b"\x00"))]
+        self.assertEqual(
+            [t.split()[0] for t in texts], ["#BVMRESET", "#BVMTRACE", "#BVMBOOT"]
+        )
+        # '#' inside a frame is data, and so is '#' then 0x01 at its start:
+        # neither is read as a command.
+        for data in (b"x#I\n", b"#\x01#I\n"):
+            kinds = [t.split()[0] for t in chunks(run(exe, data))]
+            self.assertEqual(kinds, ["#BVMRESET"], data)
+
+    def test_a_w0_command_runs_after_the_poll(self):
+        exe = self.build_in("w0", "live", "#define BVM_BENCH_W0 1\n")
+        texts = chunks(run(exe, b"\x00#M clock 3\nEE"))
+        self.assertEqual(texts[1], "#BVMW0 M clock 3 ok=1")
+
     def test_a_closed_pin_is_left_undriven(self):
         # BVM22: closing returns the pin to the safe state. The toggle
         # workload opens pin 2 as an output (mode 1) and closes it; the fake
@@ -251,9 +432,18 @@ class CoreTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    coverage = "--coverage" in sys.argv[1:2]
+    if coverage:
+        del sys.argv[1]
     if len(sys.argv) < 2 or shutil.which("cc") is None:
         sys.exit("usage: test_core.py <emit-dir> [<reference-core.c>] (needs cc)")
     EMIT = Path(sys.argv[1]).resolve()
     if len(sys.argv) > 2:
         REFERENCE = Path(sys.argv[2]).resolve()
-    unittest.main(argv=sys.argv[:1])
+    if not coverage:
+        unittest.main(argv=sys.argv[:1])
+    with tempfile.TemporaryDirectory() as kept:
+        COVERAGE = Path(kept)
+        program = unittest.main(argv=sys.argv[:1], exit=False)
+        enough = check_coverage(COVERAGE)
+    sys.exit(0 if program.result.wasSuccessful() and enough else 1)
