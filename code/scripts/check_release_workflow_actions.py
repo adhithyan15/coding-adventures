@@ -30,7 +30,8 @@ call somebody else's. So a publishing workflow may use one only if its
 ``action.yml`` is a composite action made of ``run:`` steps alone: no ``uses:``
 and no ``${{ }}`` inside a script or its ``shell:``. They may be nested
 (``./.github/actions/a/b``); every ``action.yml`` below ``.github/actions`` is
-read.
+read. Symbolic links are refused anywhere under ``.github/actions``: a link
+can point at code this check never reads.
 
 Some actions were replaced by first-party code and are *forbidden*: no workflow
 (publishing or not) and no local action may use them again.
@@ -44,7 +45,9 @@ Release write jobs build nothing
 
 In a release workflow (``release`` in its file name or ``name:``, or a job
 that creates, edits or uploads to a release), a job that may write repository
-contents holds a token that can replace what users download. What such a job
+contents holds a token that can replace what users download. The scripts of the
+local actions it uses count too, however deeply nested (to a fixed depth), and
+a local action that cannot be read is an error. What such a job
 may use and run is an allowlist, in ``release_write_jobs.py``; anything it
 cannot classify fails. Build in a ``contents: read`` job and hand the files
 over as artifacts.
@@ -69,6 +72,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import stat
 import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -82,6 +86,7 @@ import yaml
 # must-stage-their-trusted-sibling-dependencies.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from mosaic_capability_policy import printable
 from release_write_jobs import job_problems
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,6 +112,10 @@ EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 SECRET = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z0-9_-]+))?", re.IGNORECASE)
 LOCAL_WORKFLOW = "./.github/workflows/"
 LOCAL_ACTION = "./.github/actions/"
+ACTION_FILES = {"action.yml", "action.yaml"}
+#: Local actions may call local actions; follow at most this many in a row
+#: (GitHub itself stops at ten).
+MAX_ACTION_DEPTH = 10
 MAKES_RELEASE = re.compile(
     r"\bgh\b[^\n;|&]*?\brelease\s+(?:create|edit|upload|delete|delete-asset)\b"
     r"|\bgh\b[^\n;|&]*?\bapi\b[^\n;|&]*?/releases\b"
@@ -116,7 +125,16 @@ MAKES_RELEASE = re.compile(
 
 
 class PolicyError(Exception):
-    """A publishing workflow or the allowlist breaks the rule."""
+    """A publishing workflow or the allowlist breaks the rule.
+
+    Each argument is one problem. File names, action names and scripts are
+    chosen by whoever wrote the pull request, so every problem is printed as
+    one escaped line behind ``- ``. A newline in a name therefore cannot start
+    a line of its own, where the runner would read ``::...`` as a command.
+    """
+
+    def __str__(self) -> str:
+        return "\n".join(f"- {printable(str(problem))}" for problem in self.args)
 
 
 def grants_publishing(permissions: object) -> bool:
@@ -179,32 +197,101 @@ def may_write_contents(workflow: dict, job: dict) -> bool:
     )
 
 
-def is_release(name: str, workflow: dict) -> bool:
+def unscannable(
+    use: str, local_actions: Mapping[str, dict], chain: tuple[str, ...]
+) -> str | None:
+    """Why the scripts behind a local ``uses:`` cannot be read, if they cannot."""
+    if use in chain:
+        return "local actions call each other in a cycle"
+    if len(chain) >= MAX_ACTION_DEPTH:
+        return f"local actions are nested more than {MAX_ACTION_DEPTH} deep"
+    if use not in local_actions:
+        return "no action.yml was read for local action"
+    document = local_actions[use]
+    runs = document.get("runs") if isinstance(document, dict) else None
+    if not isinstance(runs, dict) or runs.get("using") != "composite":
+        return "cannot scan a local action that is not composite"
+    steps = runs.get("steps")
+    if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
+        return "cannot read the steps of local action"
+    return None
+
+
+def step_scripts(
+    steps: list[dict],
+    local_actions: Mapping[str, dict],
+    problems: list[str],
+    chain: tuple[str, ...] = (),
+) -> Iterator[str]:
+    """The script text ``steps`` run, including inside local composite actions.
+
+    A workflow that runs ``./.github/actions/x`` runs x's ``run:`` steps, and
+    those of any local action x uses in turn, so they are read the same way.
+    A local action that cannot be read is added to ``problems``, never skipped:
+    it might be the one that makes the release.
+
+        workflow step ─uses→ x ─uses→ y ─run→ "gh release create"
+    """
+    for step in steps:
+        for key in ("run", "shell"):  # `shell:` is a command line too
+            yield str(step.get(key, "")).replace("\\\n", " ")
+        use = str(step.get("uses", ""))
+        # `./...` (and `$/...`) name code in this repository.
+        if not use.strip().startswith((".", "$")):
+            continue
+        why = unscannable(use, local_actions, chain)
+        if why is not None:
+            problems.append(f"{why}: {use!r}")
+            continue
+        inner = local_actions[use]["runs"]["steps"]
+        yield from step_scripts(inner, local_actions, problems, (*chain, use))
+
+
+def local_action_scan_problems(
+    workflows: Mapping[str, dict], local_actions: Mapping[str, dict]
+) -> list[str]:
+    """Every local action, used by any workflow, that could not be scanned."""
+    found: list[str] = []
+    for name, workflow in sorted(workflows.items()):
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            problems: list[str] = []
+            # Run the generator to the end; only its problems matter here.
+            list(step_scripts(job.get("steps") or [], local_actions, problems))
+            found += [f"{name}: job {job_name!r}: {p}" for p in problems]
+    return found
+
+
+def is_release(
+    name: str, workflow: dict, local_actions: Mapping[str, dict] | None = None
+) -> bool:
     if "release" in f"{name}\n{workflow.get('name', '')}".lower():
         return True
     return any(
-        MAKES_RELEASE.search(str(step.get("run", "")).replace("\\\n", " "))
+        MAKES_RELEASE.search(script)
         for job in (workflow.get("jobs") or {}).values()
-        for step in job.get("steps") or []
+        # Unreadable actions are reported by local_action_scan_problems.
+        for script in step_scripts(job.get("steps") or [], local_actions or {}, [])
     )
 
 
 def release_write_jobs(
-    workflows: Mapping[str, dict],
+    workflows: Mapping[str, dict], local_actions: Mapping[str, dict] | None = None
 ) -> Iterator[tuple[str, str, dict]]:
     """Every job of a release workflow that may write repository contents."""
     for name, workflow in sorted(workflows.items()):
-        if not is_release(name, workflow):
+        if not is_release(name, workflow, local_actions):
             continue
         for job_name, job in (workflow.get("jobs") or {}).items():
             if may_write_contents(workflow, job):
                 yield name, job_name, job
 
 
-def release_write_problems(workflows: Mapping[str, dict]) -> list[str]:
-    return [
+def release_write_problems(
+    workflows: Mapping[str, dict], local_actions: Mapping[str, dict] | None = None
+) -> list[str]:
+    return local_action_scan_problems(workflows, local_actions or {}) + [
         f"{name}: release write job {job_name!r} {problem}"
-        for name, job_name, job in release_write_jobs(workflows)
+        for name, job_name, job in release_write_jobs(workflows, local_actions)
         for problem in job_problems(workflows[name], job)
     ]
 
@@ -374,9 +461,9 @@ def check(
             if name not in allowed_images.get(match[1], set()):
                 problems.append(f"{name}: image not allowed: {match[1]}")
     problems += stale(allowed, used) + stale(allowed_images, used_images)
-    problems += release_write_problems(workflows)
+    problems += release_write_problems(workflows, local_actions)
     if problems:
-        raise PolicyError("\n".join(problems))
+        raise PolicyError(*problems)
     return len(found)
 
 
@@ -387,6 +474,36 @@ def load_workflows(directory: Path) -> dict[str, dict]:
     if not paths:
         raise PolicyError(f"no workflows found in {directory}")
     return {p.name: yaml.safe_load(p.read_text(encoding="utf-8")) for p in paths}
+
+
+def action_files(directory: Path) -> list[Path]:
+    """Every ``action.yml``/``action.yaml`` under ``directory``, with no links.
+
+    ``Path.rglob`` does not descend into a linked directory, so an action
+    behind a link would go unread although ``uses:`` can run it. Rather than
+    follow links (which can leave the repository or loop), refuse them all.
+    ``lstat`` looks at the link itself, at every level, files and folders.
+    """
+    found: list[Path] = []
+    links: list[str] = []
+    pending = [directory]
+    while pending:
+        path = pending.pop()
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            if path == directory:
+                return []  # a repository with no local actions
+            raise
+        if stat.S_ISLNK(mode):
+            links.append(f"symbolic links are not allowed: {str(path)!r}")
+        elif stat.S_ISDIR(mode):
+            pending += path.iterdir()
+        elif path.name in ACTION_FILES:  # exact names, as the runner reads them
+            found.append(path)
+    if links:
+        raise PolicyError(*sorted(links))
+    return sorted(found)  # action.yml sorts last, so it wins, as on the runner
 
 
 def load_local_actions(directory: Path) -> dict[str, dict]:
@@ -400,7 +517,7 @@ def load_local_actions(directory: Path) -> dict[str, dict]:
         + p.parent.relative_to(directory).as_posix(): yaml.safe_load(
             p.read_text(encoding="utf-8")
         )
-        for p in sorted(directory.rglob("action.y*ml"))
+        for p in action_files(directory)
     }
 
 
@@ -416,8 +533,20 @@ def main(argv: list[str] | None = None) -> int:
             json.loads(args.allowlist.read_text(encoding="utf-8")),
             load_local_actions(args.actions),
         )
-    except (PolicyError, OSError, ValueError, AttributeError, yaml.YAMLError) as error:
-        print(f"Release workflow action policy failed:\n{error}", file=sys.stderr)
+    except (
+        PolicyError,
+        OSError,
+        ValueError,
+        AttributeError,
+        TypeError,
+        KeyError,
+        RecursionError,
+        yaml.YAMLError,
+    ) as error:
+        # A PolicyError escapes each problem itself. Anything else (a YAML
+        # error quotes the file) is escaped whole, onto one line.
+        text = str(error) if isinstance(error, PolicyError) else printable(str(error))
+        print(f"Release workflow action policy failed:\n{text}", file=sys.stderr)
         return 1
     print(f"Release workflow actions: {count} publishing workflows reviewed")
     return 0

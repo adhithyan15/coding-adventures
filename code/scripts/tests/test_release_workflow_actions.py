@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import pairwise
 from pathlib import Path
+from typing import ClassVar
 
 import yaml
 
@@ -73,7 +75,8 @@ class LiveRepositoryTests(unittest.TestCase):
 
     def test_live_release_write_jobs_build_nothing(self) -> None:
         workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
-        found = {name for name, _, _ in policy.release_write_jobs(workflows)}
+        actions = policy.load_local_actions(policy.ROOT / ".github/actions")
+        found = {name for name, _, _ in policy.release_write_jobs(workflows, actions)}
         # Guard against a rule that passes because it matched nothing.
         self.assertLessEqual(
             {
@@ -89,7 +92,7 @@ class LiveRepositoryTests(unittest.TestCase):
             },
             found,
         )
-        self.assertEqual(policy.release_write_problems(workflows), [])
+        self.assertEqual(policy.release_write_problems(workflows, actions), [])
 
     def test_release_scripts_never_receive_expressions_inline(self) -> None:
         # `${{ }}` in run: text is shell source; release values go through env.
@@ -309,6 +312,104 @@ class ReleaseWriteJobTests(unittest.TestCase):
                 self.assertTrue(policy.release_write_problems(files))
 
 
+def composite(*steps: dict) -> dict:
+    return {"runs": {"using": "composite", "steps": list(steps)}}
+
+
+class LocalActionReleaseTests(unittest.TestCase):
+    """Release writes hidden inside local composite actions."""
+
+    A = "./.github/actions/a"
+    B = "./.github/actions/b"
+    RELEASE: ClassVar[dict] = {"run": "gh release \\\n  create v1", "shell": "bash"}
+
+    def problems(self, actions: dict, use: str = A) -> list[str]:
+        # The name says nothing about releases, and one job builds with write.
+        files = {"nightly.yml": write_job({"run": "npm ci"}, {"uses": use})}
+        return policy.release_write_problems(files, actions)
+
+    def assert_detected(self, problems: list[str]) -> None:
+        self.assertTrue(any("must not run 'npm'" in p for p in problems), problems)
+
+    def test_a_release_write_in_a_local_action_marks_the_workflow(self) -> None:
+        self.assert_detected(self.problems({self.A: composite(self.RELEASE)}))
+        shell = {"run": "v1", "shell": "gh release create {0}"}
+        self.assert_detected(self.problems({self.A: composite(shell)}))
+
+    def test_a_release_write_in_a_nested_local_action_is_found(self) -> None:
+        actions = {
+            self.A: composite({"uses": self.B}),
+            self.B: composite(self.RELEASE),
+        }
+        self.assert_detected(self.problems(actions))
+
+    def test_the_write_job_need_not_be_the_job_using_the_action(self) -> None:
+        files = write_job({"run": "npm ci"})
+        files["jobs"]["other"] = {"steps": [{"uses": self.A}]}
+        actions = {self.A: composite(self.RELEASE)}
+        problems = policy.release_write_problems({"nightly.yml": files}, actions)
+        self.assert_detected(problems)
+
+    def test_an_ordinary_local_action_is_not_a_release(self) -> None:
+        actions = policy.load_local_actions(policy.ROOT / ".github/actions")
+        for use in ("./.github/actions/setup-uv", "./.github/actions/setup-chrome"):
+            with self.subTest(use=use):
+                job = {"steps": [{"uses": use}]}
+                files = {"nightly.yml": {"jobs": {"j": job}}}
+                self.assertFalse(
+                    policy.is_release("nightly.yml", files["nightly.yml"], actions)
+                )
+                self.assertEqual(policy.local_action_scan_problems(files, actions), [])
+
+    def test_what_cannot_be_scanned_is_an_error(self) -> None:
+        plain = composite({"run": "ls"})
+        for actions, use, message in (
+            ({}, self.A, "no action.yml"),
+            ({self.A: plain}, self.A + "/", "no action.yml"),
+            ({self.A: plain}, "./.github/actions/../actions/a", "no action.yml"),
+            ({self.A: plain}, "./tools/a", "no action.yml"),
+            ({self.A: plain}, " " + self.A, "no action.yml"),
+            ({self.A: plain}, "$/.github/actions/a", "no action.yml"),
+            ({self.A: composite({"uses": self.B})}, self.A, "no action.yml"),
+            ({self.A: None}, self.A, "not composite"),
+            ({self.A: {"runs": "x"}}, self.A, "not composite"),
+            ({self.A: {"runs": {"using": "node20"}}}, self.A, "not composite"),
+            ({self.A: {"runs": {"using": "composite"}}}, self.A, "steps"),
+            ({self.A: composite("gh release create")}, self.A, "steps"),
+            ({self.A: composite({"uses": self.A})}, self.A, "cycle"),
+            (
+                {
+                    self.A: composite({"uses": self.B}),
+                    self.B: composite({"uses": self.A}),
+                },
+                self.A,
+                "cycle",
+            ),
+        ):
+            with self.subTest(use=use, message=message):
+                found = self.problems(actions, use)
+                self.assertTrue(any(message in p for p in found), found)
+                # A malformed document may stop the earlier forbidden-action
+                # sweep first; the command line reports either as a failure.
+                with self.assertRaises((policy.PolicyError, AttributeError)):
+                    policy.check({"ci.yml": workflow(use)}, EMPTY, actions)
+
+    def test_nesting_is_bounded(self) -> None:
+        def chain(length: int) -> dict:
+            names = [f"./.github/actions/n{i}" for i in range(length)]
+            actions = {
+                name: composite({"uses": after})
+                for name, after in pairwise(names)
+            }
+            return actions | {names[-1]: composite(self.RELEASE)}
+
+        first = "./.github/actions/n0"
+        limit = policy.MAX_ACTION_DEPTH
+        self.assert_detected(self.problems(chain(limit), first))
+        found = self.problems(chain(limit + 1), first)
+        self.assertTrue(any("nested more than" in p for p in found), found)
+
+
 class PolicyTests(unittest.TestCase):
     def refused(
         self,
@@ -494,6 +595,103 @@ class PolicyTests(unittest.TestCase):
             {"release-x.yml": workflow(path)}, f"{path}: a local action must not use",
             EMPTY, actions,
         )
+
+    def test_any_symlink_under_the_actions_directory_is_refused(self) -> None:
+        metadata = "runs:\n  using: composite\n  steps: []\n"
+        for kind in ("directory", "file", "nested", "dangling", "root"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as scratch:
+                outside = Path(scratch) / "outside"
+                outside.mkdir()
+                (outside / "action.yml").write_text(metadata, encoding="utf-8")
+                actions = Path(scratch) / "actions"
+                if kind == "root":
+                    actions.symlink_to(outside, target_is_directory=True)
+                else:
+                    (actions / "real").mkdir(parents=True)
+                if kind == "directory":
+                    (actions / "linked").symlink_to(outside, target_is_directory=True)
+                elif kind == "file":
+                    (actions / "real/action.yml").symlink_to(outside / "action.yml")
+                elif kind == "nested":
+                    (actions / "real/lib").symlink_to(outside, target_is_directory=True)
+                elif kind == "dangling":
+                    (actions / "real/gone").symlink_to(Path(scratch) / "missing")
+                with self.assertRaisesRegex(policy.PolicyError, "symbolic links"):
+                    policy.load_local_actions(actions)
+
+    def test_a_missing_actions_directory_holds_no_actions(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            self.assertEqual(policy.load_local_actions(Path(scratch) / "none"), {})
+
+    def test_only_the_names_the_runner_reads_are_action_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch) / "x"
+            folder.mkdir()
+            for name, value in (("action.yaml", 1), ("action.yml", 2)):
+                (folder / name).write_text(f"v: {value}\n", encoding="utf-8")
+            # Sorts after action.yml, so a loose pattern would let it win.
+            (folder / "action.yzml").write_text("v: 3\n", encoding="utf-8")
+            actions = policy.load_local_actions(Path(scratch))
+        self.assertEqual(actions, {"./.github/actions/x": {"v": 2}})
+
+    def test_names_cannot_start_a_log_line(self) -> None:
+        hostile = "x\n::error::injected##[error]y"
+        for link in (False, True):
+            with self.subTest(link=link), tempfile.TemporaryDirectory() as scratch:
+                actions = Path(scratch) / "actions"
+                actions.mkdir()
+                if link:
+                    (actions / hostile).symlink_to(scratch)
+                else:
+                    (actions / hostile).mkdir()
+                    (actions / hostile / "action.yml").write_text(
+                        "runs:\n  using: composite\n  steps:\n"
+                        "    - uses: astral-sh/setup-uv@v1\n",
+                        encoding="utf-8",
+                    )
+                with self.assertRaises(policy.PolicyError) as caught:
+                    policy.check(
+                        {"ci.yml": workflow()},
+                        EMPTY,
+                        policy.load_local_actions(actions),
+                    )
+            self.assert_no_injection(str(caught.exception))
+
+    def assert_no_injection(self, message: str) -> None:
+        self.assertIn("injected", message)
+        self.assertNotIn("##[", message)
+        for line in message.splitlines():
+            self.assertFalse(line.lstrip().startswith("::"), line)
+
+    def test_workflow_and_action_text_cannot_start_a_log_line(self) -> None:
+        hostile = "x\n::error::injected"
+        bad = workflow(f"{hostile}/a@v1")
+        with self.assertRaises(policy.PolicyError) as caught:
+            policy.check({f"release-{hostile}.yml": bad}, EMPTY)
+        self.assert_no_injection(str(caught.exception))
+
+    def test_the_command_line_escapes_load_errors(self) -> None:
+        script = "code/scripts/check_release_workflow_actions.py"
+        for metadata in ("runs: [\n::error::injected\n", None):
+            with self.subTest(metadata=metadata):
+                with tempfile.TemporaryDirectory() as scratch:
+                    folder = Path(scratch) / "x\n::error::injected"
+                    folder.mkdir()
+                    if metadata is None:
+                        (folder / "link").symlink_to(scratch)
+                    else:
+                        (folder / "action.yml").write_text(metadata, encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, "-I", "-B", script, "--actions", scratch],
+                        cwd=policy.ROOT,
+                        capture_output=True,
+                        text=True,
+                        timeout=120,
+                        check=False,
+                    )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                for line in result.stderr.splitlines():
+                    self.assertFalse(line.lstrip().startswith("::"), result.stderr)
 
     def test_bad_allowlists_fail(self) -> None:
         for document in (
