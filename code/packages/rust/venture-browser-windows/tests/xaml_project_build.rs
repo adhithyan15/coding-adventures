@@ -146,11 +146,37 @@ if ($events) {
     }
 }
 
+/// The end of a text file, or a note that there is nothing to show.
+fn tail_of(path: &Path, missing: &str) -> String {
+    let text = match fs::read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(_) => return missing.to_string(),
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.is_empty() {
+        return missing.to_string();
+    }
+    lines[lines.len().saturating_sub(60)..].join("\n")
+}
+
+/// Everything known about an app that has not written its marker: the steps
+/// its host reported (the last line is where it stopped), what it printed, and
+/// what Windows recorded about it.
+fn launch_diagnostics(executable: &Path, phase_log: &Path, app_log: &Path) -> String {
+    format!(
+        "host phases, oldest first:\n{}\napp output:\n{}\nWindows Application events:\n{}",
+        tail_of(phase_log, "no package-host phase was reported"),
+        tail_of(app_log, "the app printed nothing"),
+        application_failure_diagnostics(executable)
+    )
+}
+
 fn wait_for_marker(
     child: &mut Child,
     executable: &Path,
     marker: &Path,
     phase_log: &Path,
+    app_log: &Path,
     description: &str,
 ) {
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -159,18 +185,18 @@ fn wait_for_marker(
             return;
         }
         if let Some(status) = child.try_wait().expect("poll generated WinUI app") {
-            let phase = fs::read_to_string(phase_log)
-                .unwrap_or_else(|_| "no package-host phase was reported".to_string());
             panic!(
-                "generated WinUI app exited before {description}: {status}\nlast host phase: {phase}\n{}",
-                application_failure_diagnostics(executable)
+                "generated WinUI app exited before {description}: {status}\n{}",
+                launch_diagnostics(executable, phase_log, app_log)
             );
         }
         thread::sleep(Duration::from_millis(100));
     }
+    // Read while the app is still running, then stop it.
+    let diagnostics = launch_diagnostics(executable, phase_log, app_log);
     let _ = child.kill();
     let _ = child.wait();
-    panic!("generated WinUI app did not report {description} within 30 seconds");
+    panic!("generated WinUI app did not report {description} within 30 seconds\n{diagnostics}");
 }
 
 #[test]
@@ -275,6 +301,7 @@ fn package_owned_xaml_project_builds_launches_and_interacts() {
         &executable,
         &marker,
         &phase_log,
+        &app_log,
         "a rendered Mosaic host surface",
     );
     wait_for_marker(
@@ -282,6 +309,7 @@ fn package_owned_xaml_project_builds_launches_and_interacts() {
         &executable,
         &interaction_marker,
         &phase_log,
+        &app_log,
         "native chrome interaction acceptance",
     );
     let _ = child.kill();

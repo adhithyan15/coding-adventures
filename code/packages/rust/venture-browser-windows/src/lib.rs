@@ -6,7 +6,10 @@
 
 use browser_bookmarks_file::{default_bookmark_path, FileBookmarkRepository};
 use html_to_layout::mosaic_html_theme;
+use layout_ir::{FontSpec, MeasureResult, TextMeasurer};
 use layout_text_measure_native::NativeMeasurer;
+use std::cell::Cell;
+use text_interfaces::{ShapeOptions, ShapedText, ShapingError, TextShaper};
 use text_native::{NativeMetrics, NativeResolver, NativeShaper};
 use venture_browser_core::{
     BookmarkRepository, BrowserChromeEvent, BrowserChromeProps, BrowserCommandError,
@@ -52,6 +55,171 @@ where
         &resolver,
     );
     Ok(session.execute(navigation, &pipeline, fetcher)?.is_some())
+}
+
+// ── Construction phases ──────────────────────────────────────────────────
+//
+// Building the host is one long synchronous call: load bookmarks, fetch the
+// start page, parse it, lay it out and build its paint scene. When a native
+// host stops answering in the middle of that call, the caller cannot tell
+// which step it is in. The wrappers below announce each step to a callback the
+// caller supplies. They observe the collaborators that are already injected
+// into the page pipeline, so the pipeline itself needs no hook:
+//
+//     fetch-started  ──► fetch-finished
+//                             │  (HTML parse and style resolution)
+//                             ▼
+//                    first-text-measure-started   (layout)
+//                             │
+//                             ▼
+//                    first-text-shape-started     (paint scene)
+//                             │
+//                             ▼
+//                    new-succeeded
+//
+// The library only calls the callback. It opens no file and reads no setting
+// of its own to do this.
+
+struct ReportingFetcher<'a> {
+    inner: &'a dyn BrowserResourceFetcher,
+    report: &'a dyn Fn(&str),
+}
+
+impl ReportingFetcher<'_> {
+    fn observe(
+        &self,
+        url: &str,
+        fetch: impl FnOnce() -> Result<BrowserFetchResponse, String>,
+    ) -> Result<BrowserFetchResponse, String> {
+        (self.report)(&format!("fetch-started {url}"));
+        let result = fetch();
+        match &result {
+            Ok(response) => (self.report)(&format!(
+                "fetch-finished status={} bytes={}",
+                response.status,
+                response.body.len()
+            )),
+            Err(error) => (self.report)(&format!("fetch-failed {error}")),
+        }
+        result
+    }
+}
+
+impl BrowserResourceFetcher for ReportingFetcher<'_> {
+    fn fetch(&self, url: &str) -> Result<BrowserFetchResponse, String> {
+        self.observe(url, || self.inner.fetch(url))
+    }
+
+    fn fetch_request(&self, request: &BrowserFetchRequest) -> Result<BrowserFetchResponse, String> {
+        self.observe(&request.url, || self.inner.fetch_request(request))
+    }
+}
+
+/// Reports entry to and return from the first call of one text operation.
+///
+/// Only the first call is announced: a page measures thousands of runs, and
+/// what a stalled launch needs to know is whether the text backend ever
+/// answered at all.
+struct FirstCall<'a> {
+    name: &'static str,
+    seen: Cell<bool>,
+    report: &'a dyn Fn(&str),
+}
+
+impl<'a> FirstCall<'a> {
+    fn new(name: &'static str, report: &'a dyn Fn(&str)) -> Self {
+        Self {
+            name,
+            seen: Cell::new(false),
+            report,
+        }
+    }
+
+    fn run<T>(&self, operation: impl FnOnce() -> T) -> T {
+        if self.seen.replace(true) {
+            return operation();
+        }
+        (self.report)(&format!("{}-started", self.name));
+        let value = operation();
+        (self.report)(&format!("{}-returned", self.name));
+        value
+    }
+}
+
+struct ReportingMeasurer<'a> {
+    inner: NativeMeasurer,
+    first: FirstCall<'a>,
+}
+
+impl TextMeasurer for ReportingMeasurer<'_> {
+    fn measure(&self, text: &str, font: &FontSpec, max_width: Option<f64>) -> MeasureResult {
+        self.first.run(|| self.inner.measure(text, font, max_width))
+    }
+}
+
+struct ReportingShaper<'a> {
+    inner: NativeShaper,
+    first: FirstCall<'a>,
+}
+
+impl TextShaper for ReportingShaper<'_> {
+    type Handle = <NativeShaper as TextShaper>::Handle;
+
+    fn shape(
+        &self,
+        text: &str,
+        font: &Self::Handle,
+        size: f32,
+        options: &ShapeOptions,
+    ) -> Result<ShapedText, ShapingError> {
+        self.first
+            .run(|| self.inner.shape(text, font, size, options))
+    }
+
+    fn font_ref(&self, font: &Self::Handle) -> String {
+        self.inner.font_ref(font)
+    }
+}
+
+/// The first navigation of a new host, with each step announced.
+fn execute_initial_navigation(
+    session: &mut BrowserSession,
+    start_url: &str,
+    width: f64,
+    height: f64,
+    fetcher: &dyn BrowserResourceFetcher,
+    report: &dyn Fn(&str),
+) -> Result<(), BrowserLoadError> {
+    report("text-backend-creating");
+    let theme = mosaic_html_theme();
+    let measurer = ReportingMeasurer {
+        inner: NativeMeasurer::new(),
+        first: FirstCall::new("first-text-measure", report),
+    };
+    let shaper = ReportingShaper {
+        inner: NativeShaper::new(),
+        first: FirstCall::new("first-text-shape", report),
+    };
+    let metrics = NativeMetrics::new();
+    let resolver = NativeResolver::new();
+    let pipeline = BrowserPagePipeline::new(
+        &theme,
+        session.paint_viewport(width, height),
+        &measurer,
+        &shaper,
+        &metrics,
+        &resolver,
+    );
+    report("text-backend-created");
+    session.execute(
+        BrowserNavigation::Navigate(start_url.to_string()),
+        &pipeline,
+        &ReportingFetcher {
+            inner: fetcher,
+            report,
+        },
+    )?;
+    Ok(())
 }
 
 fn activate_control<F>(
@@ -181,13 +349,25 @@ pub struct WindowsBrowserHost {
 
 impl WindowsBrowserHost {
     pub fn new(start_url: &str, width: f64, height: f64) -> Result<Self, BrowserCommandError> {
+        Self::new_reporting(start_url, width, height, &|_| {})
+    }
+
+    /// [`Self::new`], naming each construction step to `report` as it happens.
+    pub fn new_reporting(
+        start_url: &str,
+        width: f64,
+        height: f64,
+        report: &dyn Fn(&str),
+    ) -> Result<Self, BrowserCommandError> {
+        report("bookmarks-path-resolving");
         let path = default_bookmark_path()?;
-        Self::new_with_fetcher_and_bookmarks(
+        Self::new_with_fetcher_and_bookmarks_reporting(
             start_url,
             width,
             height,
             Box::new(HttpBrowserFetcher::default()),
             Box::new(FileBookmarkRepository::new(path)),
+            report,
         )
     }
 
@@ -220,18 +400,35 @@ impl WindowsBrowserHost {
         width: f64,
         height: f64,
         fetcher: Box<dyn BrowserResourceFetcher>,
-        mut bookmarks: Box<dyn BookmarkRepository>,
+        bookmarks: Box<dyn BookmarkRepository>,
     ) -> Result<Self, BrowserCommandError> {
-        let fetcher = OwnedFetcher(fetcher);
-        let catalog = bookmarks.load()?;
-        let mut session = BrowserSession::new(start_url, height);
-        execute_navigation(
-            &mut session,
-            BrowserNavigation::Navigate(start_url.to_string()),
+        Self::new_with_fetcher_and_bookmarks_reporting(
+            start_url,
             width,
             height,
-            &fetcher,
-        )?;
+            fetcher,
+            bookmarks,
+            &|_| {},
+        )
+    }
+
+    /// [`Self::new_with_fetcher_and_bookmarks`] with the construction steps
+    /// named to `report`. The callback is used only during this call; the
+    /// returned host keeps no reference to it.
+    pub fn new_with_fetcher_and_bookmarks_reporting(
+        start_url: &str,
+        width: f64,
+        height: f64,
+        fetcher: Box<dyn BrowserResourceFetcher>,
+        mut bookmarks: Box<dyn BookmarkRepository>,
+        report: &dyn Fn(&str),
+    ) -> Result<Self, BrowserCommandError> {
+        let fetcher = OwnedFetcher(fetcher);
+        report("bookmarks-loading");
+        let catalog = bookmarks.load()?;
+        report("bookmarks-loaded");
+        let mut session = BrowserSession::new(start_url, height);
+        execute_initial_navigation(&mut session, start_url, width, height, &fetcher, report)?;
         session.replace_bookmarks(catalog);
         Ok(Self {
             controller: BrowserHostController::new(session),
@@ -676,6 +873,59 @@ mod ffi {
             .unwrap_or(std::ptr::null_mut())
     }
 
+    /// Called with a NUL-terminated UTF-8 step name that is valid only for
+    /// the duration of the call.
+    pub type PhaseCallback = unsafe extern "C" fn(phase: *const c_char);
+
+    /// `venture_browser_windows_new`, naming each construction step to
+    /// `callback`, including why construction failed. A failure still returns
+    /// null. A null callback makes this the plain constructor.
+    ///
+    /// # Safety
+    ///
+    /// `callback` must be null or a function that does not unwind.
+    #[no_mangle]
+    pub unsafe extern "C" fn venture_browser_windows_new_reporting(
+        start_url: *const c_char,
+        width: f64,
+        height: f64,
+        callback: Option<PhaseCallback>,
+    ) -> *mut WindowsBrowserHost {
+        let Some(callback) = callback else {
+            return venture_browser_windows_new(start_url, width, height);
+        };
+        let report = move |phase: &str| {
+            if let Ok(phase) = CString::new(phase.replace('\0', " ")) {
+                unsafe { callback(phase.as_ptr()) };
+            }
+        };
+        let Some(start_url) = string_arg(start_url) else {
+            report("new-failed: start URL is null or not UTF-8");
+            return std::ptr::null_mut();
+        };
+        match catch_unwind(AssertUnwindSafe(|| {
+            WindowsBrowserHost::new_reporting(&start_url, width, height, &report)
+        })) {
+            Ok(Ok(host)) => {
+                report("new-succeeded");
+                Box::into_raw(Box::new(host))
+            }
+            Ok(Err(error)) => {
+                report(&format!("new-failed: {error}"));
+                std::ptr::null_mut()
+            }
+            Err(panic) => {
+                let message = panic
+                    .downcast_ref::<&str>()
+                    .map(|message| message.to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "no panic message".to_string());
+                report(&format!("new-panicked: {message}"));
+                std::ptr::null_mut()
+            }
+        }
+    }
+
     #[no_mangle]
     pub unsafe extern "C" fn venture_browser_windows_free(host: *mut WindowsBrowserHost) {
         if !host.is_null() {
@@ -1103,6 +1353,60 @@ mod tests {
             format!("<html><head><title>{title}</title></head><body>{body}</body></html>")
                 .into_bytes(),
         )
+    }
+
+    #[test]
+    fn construction_names_each_step_in_order() {
+        let phases = std::cell::RefCell::new(Vec::new());
+        WindowsBrowserHost::new_with_fetcher_and_bookmarks_reporting(
+            "http://example.test/",
+            320.0,
+            180.0,
+            Box::new(|url: &str| Ok(page(url, "Phases", "<p>text</p>"))),
+            Box::new(MemoryBookmarkRepository::default()),
+            &|phase| phases.borrow_mut().push(phase.to_string()),
+        )
+        .expect("initial page loads");
+
+        let phases = phases.into_inner();
+        let position = |prefix: &str| {
+            phases
+                .iter()
+                .position(|phase| phase.starts_with(prefix))
+                .unwrap_or_else(|| panic!("no {prefix} phase in {phases:?}"))
+        };
+        let order = [
+            "bookmarks-loading",
+            "bookmarks-loaded",
+            "text-backend-creating",
+            "text-backend-created",
+            "fetch-started http://example.test/",
+            "fetch-finished status=200",
+            "first-text-measure-started",
+            "first-text-measure-returned",
+        ]
+        .map(position);
+        assert!(order.is_sorted(), "out of order: {phases:?}");
+        assert!(position("first-text-shape-started") > position("fetch-finished"));
+    }
+
+    #[test]
+    fn construction_names_a_failed_fetch() {
+        let phases = std::cell::RefCell::new(Vec::new());
+        let result = WindowsBrowserHost::new_with_fetcher_and_bookmarks_reporting(
+            "http://example.test/",
+            320.0,
+            180.0,
+            Box::new(|_: &str| Err("refused".to_string())),
+            Box::new(MemoryBookmarkRepository::default()),
+            &|phase| phases.borrow_mut().push(phase.to_string()),
+        );
+
+        assert!(result.is_err());
+        assert_eq!(
+            phases.into_inner().last().map(String::as_str),
+            Some("fetch-failed refused")
+        );
     }
 
     #[test]

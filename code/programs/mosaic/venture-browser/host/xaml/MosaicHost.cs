@@ -87,6 +87,22 @@ public static class MosaicHost
 
     public static string ApplyProps(VentureChrome component)
     {
+        try
+        {
+            return MountBrowser(component);
+        }
+        catch (Exception error)
+        {
+            // The generated shell turns this into status text and keeps the
+            // window open, so record it where an acceptance run can read it.
+            ReportAcceptancePhase(
+                $"apply-props-failed: {error.GetType().Name}: {error.Message}");
+            throw;
+        }
+    }
+
+    private static string MountBrowser(VentureChrome component)
+    {
         ReportAcceptancePhase("apply-props-entered");
         EnsureBrowser();
         if (browser == IntPtr.Zero)
@@ -1163,7 +1179,22 @@ public static class MosaicHost
 
         var startUrl = Environment.GetEnvironmentVariable("VENTURE_START_URL")
             ?? "http://info.cern.ch/";
-        browser = Native.New(startUrl, ViewportWidth, ViewportHeight);
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(
+            "VENTURE_BROWSER_ACCEPTANCE_DIAGNOSTIC_PATH")))
+        {
+            browser = Native.New(startUrl, ViewportWidth, ViewportHeight);
+            return;
+        }
+
+        // An acceptance run: have the bridge name each step of construction.
+        Native.PhaseCallback report = phase =>
+            ReportAcceptancePhase(Marshal.PtrToStringUTF8(phase) ?? string.Empty);
+        ReportAcceptancePhase("native-new-calling");
+        browser = Native.NewReporting(startUrl, ViewportWidth, ViewportHeight, report);
+        GC.KeepAlive(report);
+        ReportAcceptancePhase(browser == IntPtr.Zero
+            ? "native-new-returned-null"
+            : "native-new-returned");
     }
 
     private static string ApplyResponse(VentureChrome component, JsonDocument? response)
@@ -1352,7 +1383,7 @@ public static class MosaicHost
             }
 
             var required = Native.RenderBgra(browser, null, 0, out var width, out var height);
-            ReportAcceptancePhase("render-size-read");
+            ReportAcceptancePhase($"render-size-read bytes={required} {width}x{height}");
             if (required == 0 || width == 0 || height == 0 || required > int.MaxValue)
             {
                 return;
@@ -1778,9 +1809,18 @@ public static class MosaicHost
             return;
         }
 
-        System.IO.File.WriteAllText(
-            path,
-            JsonSerializer.Serialize(new { backend = "xaml", phase }) + "\n");
+        try
+        {
+            // One line per step, so a stalled launch shows the path it took.
+            System.IO.File.AppendAllText(
+                path,
+                JsonSerializer.Serialize(new { backend = "xaml", phase }) + "\n");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A diagnostic must never stop the app, or unwind into the bridge.
+            System.Diagnostics.Debug.WriteLine($"Venture phase log: {error.Message}");
+        }
     }
 
     private static class Native
@@ -1793,6 +1833,17 @@ public static class MosaicHost
             [MarshalAs(UnmanagedType.LPUTF8Str)] string startUrl,
             double width,
             double height);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void PhaseCallback(IntPtr phase);
+
+        [DllImport(Library, EntryPoint = "venture_browser_windows_new_reporting",
+            CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr NewReporting(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string startUrl,
+            double width,
+            double height,
+            PhaseCallback report);
 
         [DllImport(Library, EntryPoint = "venture_browser_windows_apply_props",
             CallingConvention = CallingConvention.Cdecl)]

@@ -11,7 +11,9 @@ crate-type = ["rlib", "cdylib"]
 browser-bookmarks-file = { path = "../browser-bookmarks-file" }
 html-to-layout = { path = "../html-to-layout" }
 html-to-paint = { path = "../html-to-paint" }
+layout-ir = { path = "../layout-ir" }
 layout-text-measure-native = { path = "../layout-text-measure-native" }
+text-interfaces = { path = "../text-interfaces" }
 text-native = { path = "../text-native" }
 venture-browser-core = { path = "../venture-browser-core" }
 
