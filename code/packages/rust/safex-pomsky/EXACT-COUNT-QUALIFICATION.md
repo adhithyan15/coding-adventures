@@ -5,13 +5,42 @@ This records finite CPU Boolean/selected-span qualification of the explicit
 ([SAFEX36](../../../specs/SAFEX36-pomsky-positive-exact-count.md)). It is the
 first time this source was compiled or run.
 
-The first section describes the current source. The section "Earlier source:
-after review" records the run at `dc91c9e968`, which independent review passed
-with two LOW findings. The later "Earlier source" sections record the run at
-`0b775d2fb5`, which independent review failed on four findings. Neither earlier
-run is a result of the current source.
+The first section describes the current source. Each "Earlier source" section
+records a run at an earlier commit: `f3703c0ef5`, whose review passed with one
+LOW finding and one INFO note; `dc91c9e968`, whose review passed with two LOW
+findings; and `0b775d2fb5`, which review failed on four findings. None of those
+runs is a result of the current source.
 
-## Current source: after the LOW findings
+## Current source: after the third review
+
+- Source and test commit: `12ba9e6ef33f0bcc8e0f78e622cf015203da1b48`, tree
+  `149b99f230216ee15c1dea59bd5f8bf366da8380`. Later commits change Markdown
+  only. Merged main and toolchain are as recorded below.
+
+### Findings and changes
+
+1. `.{300}`, `.{1000}`, `C{300}`, `.{0}`, `.{02}` and `x{1000}` were `Syntax`
+   while `.{2}` and `x{2}` were `NotImplemented`. In a source the parser rejects,
+   a refused number is now `Syntax` only when its `{` is the first token or
+   follows a quoted literal. `{0}`, `{257}`, `{02}` and `'a'{257` remain
+   `Syntax`. Every one of these was refused before and still is.
+2. The earlier changelog entry said unbalanced or nested braces are syntax
+   errors without the two exceptions. It now states them.
+
+### Commands and results
+
+Run from `code/packages/rust` at `12ba9e6ef3`, all exit status 0.
+
+| Command | Result |
+| --- | --- |
+| `bash -e safex-pomsky/BUILD` (from the crate directory) | 93 tests/doctests passed, 0 failed, 0 ignored; capability check passed with 4 unanalyzed dependencies (VER08a G-1) |
+| `cargo fmt -p safex-pomsky -- --check` | clean |
+| `cargo clippy --locked -p safex-pomsky --all-targets -- -D warnings` | clean |
+| `cargo llvm-cov --locked -p safex-pomsky --summary-only` | `exact.rs` 653/698 lines (93.55%), crate 3013/3096 (97.32%) |
+
+`safex-vm` and `safex-rosie` were not rerun: nothing they depend on changed.
+The fixture's eligible sources and scope cells pass unchanged.
+## Earlier source: after the second review
 
 - Source and test commit: `f3703c0ef54c99a5f9f65617e9fc24083e003d53`, tree
   `739f5ffbeb0c4a588c4ca95b02d8de395c92d77e`. Later commits change Markdown
@@ -28,9 +57,6 @@ run is a result of the current source.
 2. SAFEX36 section 0 and the README overstated the brace rule. Unbalanced or
    nested braces are `Syntax` only within the five-token ceiling and before any
    second count. Behaviour is unchanged.
-
-The rule looks only at the preceding token. A number after `{` in a rejected
-source, such as `x{1000}`, is still `Syntax`.
 
 ### Commands and results
 
