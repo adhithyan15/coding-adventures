@@ -57,10 +57,40 @@ def workflow_files() -> list[Path]:
     return sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
 
 
+JOB_ID = re.compile(r"  [A-Za-z0-9_-]+:[ \t]*(?:#.*)?")
+
+
 def job_blocks(text: str) -> list[str]:
-    """The text of each job: everything from one two-space key to the next."""
-    jobs = text.split("\njobs:\n", 1)[1]
-    return re.split(r"(?m)^(?=  [A-Za-z0-9_-]+:\s*(?:#.*)?$)", jobs)
+    """What stands under ``jobs:``, then the text of each job.
+
+    A job the splitter missed would be checked by nothing, so any layout it
+    does not account for is an error: job ids are plain, at two spaces, and
+    their keys start at four.
+    """
+    _, found, jobs = text.partition("\njobs:\n")
+    if not found:
+        raise ValueError("no `jobs:` line, so no job can be read")
+    starts = []
+    awaiting = False  # a job id whose first key has not been seen
+    ended = False  # a later top-level key
+    offset = 0
+    for line in jobs.split("\n"):
+        indent = len(line) - len(line.lstrip(" "))
+        if line.strip() and not line.lstrip().startswith("#") and not ended:
+            if indent == 0 and starts and re.match(r"[A-Za-z_-]+:", line):
+                ended = True
+            elif JOB_ID.fullmatch(line) and not awaiting:
+                starts.append(offset)
+                awaiting = True
+            elif not starts or indent < 4 or (awaiting and indent != 4):
+                raise ValueError(f"a line under `jobs:` is not accounted for: {line!r}")
+            else:
+                awaiting = False
+        offset += len(line) + 1
+    if not starts or awaiting:
+        raise ValueError("`jobs:` yields no job, or an empty one")
+    ends = [*starts[1:], len(jobs)]
+    return [jobs[: starts[0]], *(jobs[i:j] for i, j in zip(starts, ends))]
 
 
 def code_of(text: str) -> str:
@@ -721,24 +751,36 @@ class DeployBuildGuardsNegativeControls(unittest.TestCase):
 
 SITES = ("blog", "landing-page", "products")
 
-# A positive model, for the `run:` steps of writer jobs and Pages deploy jobs:
+# THREAT MODEL. This is a regression guard: it catches a publishing workflow
+# that gains an unlocked or scripted install by accident, or by copying an old
+# one. It is not a sandbox against a hostile workflow author. Bash is too
+# expressive for that; review and CODEOWNERS cover it.
+#
+# Out of scope:
+#
+#   - code run by an allowed program's own subcommands and flags: git aliases,
+#     `-c` and hooks, `git submodule foreach`, `git rebase -x`, `sed e`,
+#     `tar --to-command`, `--checkpoint-action` or `-I`, `rustup run`,
+#     `compgen -W`, `python3 -c`, `node -e`;
+#   - flags built by expansion;
+#   - scripts a step calls (a file in the repository, a `package.json` script);
+#   - actions and their inputs;
+#   - `env:` and `$GITHUB_ENV`.
+#
+# The model, for the `run:` steps of writer jobs and Pages deploy jobs:
 #
 #   - every command starts with a plain word from ALLOWED_COMMANDS: no path, no
 #     quoting, no expansion;
 #   - a command naming a package manager is one of the exact forms below, word
 #     for word, and no other word is a path to one;
 #   - no shell, wrapper (`env`, `sudo`, `xargs`, ...), `find -exec`, process
-#     substitution, `<<<`, `$'`, `$"`, `IFS`, here-document naming a tool, or
-#     `shell:` but bash;
+#     substitution, `<<<`, `$'`, `$"`, `IFS`, here-document naming a tool,
+#     function definition, assignment to PROTECTED names, `$(` or backtick in
+#     quoted text, or `shell:` but bash;
 #   - the YAML and shell readers understand only part of each language, and
-#     anything they know to be outside that part is reported;
-#   - an exception is an exact line in ALLOWED_WRAPPED, never a pattern.
-#
-# What it assumes, and does not check: what a called program does (a script in
-# the repository, a `package.json` script, the code given to `node` or
-# `python3`, a program an allowed one runs, such as a git or gh alias); actions
-# and their inputs; and the environment (`env:`, `PATH`, `$GITHUB_ENV`) that
-# decides which program an allowed word names.
+#     what they know to be outside that part is reported;
+#   - an exception is an exact line in ALLOWED_WRAPPED, for one job of one
+#     workflow, never a pattern.
 PACKAGE_TOOLS = {
     "npm",
     "npx",
@@ -798,8 +840,8 @@ BUILD_SCRIPTS = {
     "check:assessment-artifacts",
 }
 
-# The programs and builtins those jobs use. `post` is a function one of them
-# defines. Shell syntax is in RESERVED, plus `for` and `case`.
+# The programs and builtins those jobs use. Shell syntax is in RESERVED, plus
+# `for` and `case`; functions are in ALLOWED_FUNCTIONS.
 ALLOWED_COMMANDS = frozenset(
     [
         "[",
@@ -840,7 +882,6 @@ ALLOWED_COMMANDS = frozenset(
         "node",
         "npm",
         "npx",
-        "post",
         "printf",
         "python",
         "python3",
@@ -863,62 +904,127 @@ ALLOWED_COMMANDS = frozenset(
 )
 # Whole lines, as the workflows write them (indentation aside), that use
 # something the model otherwise refuses.
-ALLOWED_WRAPPED = frozenset(
-    {
-        # codeql.yml
-        "./build-tool -root . -plan-file build-plan.json -validate-build-files -language go",
-        # deploy-blog.yml, deploy-products.yml, deploy-root.yml
-        "APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh",
-        # deploy-blog.yml, deploy-products.yml, deploy-root.yml
-        'sudo install -o root -g root -m 0755 "$sandbox_source" "$sandbox_target"',
-        # deploy-blog.yml, deploy-products.yml, deploy-root.yml
-        'sudo chmod 4755 "$sandbox_target"',
-        # deploy-blog.yml, deploy-products.yml, deploy-root.yml
-        "find . -type f ! -name CHECKSUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > CHECKSUMS.sha256",
-        # deploy-engram.yml, deploy-journal.yml, deploy-mosaic-docs.yml, deploy-task-app.yml
-        "bash code/scripts/ci/apt-install.sh libcairo2-dev",
-        # deploy-engram.yml
-        'bash code/programs/mosaic/engram-app/scripts/build-web.sh \\\n--output "$RUNNER_TEMP/engram-web" --build',
-        # deploy-products.yml
-        "while IFS= read -r url; do",
-        # deploy-task-app.yml
-        "bash code/programs/mosaic/task-app/scripts/build-web.sh",
-        # deploy-visicalc.yml
-        "bash code/programs/typescript/visicalc-html/scripts/bundle-wasm-engine.sh",
-        # human-languages-books.yml
-        "bash code/scripts/tests/test-check-book-compile-bash-compat.sh",
-        # human-languages-books.yml
-        'APT_DEB_CACHE="$HOME/.cache/tex-debs" \\\nbash code/scripts/ci/apt-install.sh --no-install-recommends \\\nbubblewrap fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \\\nlibrsvg2-bin texlive-lang-arabic texlive-xetex',
-        # human-languages-books.yml
-        'command -v "$executable"',
-        # human-languages-books.yml
-        "bash code/scripts/tests/test-check-book-compile-guards.sh",
-        # human-languages-books.yml
-        'bash code/scripts/check-book-compile.sh --strict \\\n--manifest="$RUNNER_TEMP/compiled-books.txt"',
-        # human-languages-books.yml
-        "while IFS= read -r book_dir; do",
-        # publish.yml
-        '(cd "$PKG_DIR" && env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \\\n-u ACTIONS_RUNTIME_TOKEN cargo package -p "$CRATE" --no-verify)',
-        # publish.yml
-        'mkdir "$RUNNER_TEMP/npm"',
-        # publish.yml
-        'tar -xzf "$RUNNER_TEMP/npm.tgz" -C "$RUNNER_TEMP/npm"',
-        # release-engram.yml
-        'diff <(echo "$expected") <(echo "$actual") >&2 || true',
-        # release-journal.yml, release-task-app.yml
-        "digest=\"$(find . -mindepth 1 -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)\"",
-        # release-journal.yml, release-task-app.yml
-        "mapfile -t assets < <(find release-assets -maxdepth 1 -type f -print | sort)",
-        # vos-capacity-full.yml
-        "if printf '%s' \"${RETRIED:-[]}\" | grep -Eq '^\\[([0-9]+(,[0-9]+)*)?\\]$'; then",
-        # vos-capacity-full.yml
-        "if printf '%s' \"${FLAKES:-}\" | grep -Eq '^([0-9]+(,[0-9]+)*)?$'; then",
-        # vos-capacity-full.yml
-        'body="$body"$\'\\n\'"Record mode: log this run as discarded under VOS30 9.12.1 BEFORE any re-dispatch, and do not open its row artifacts, unless validate exited 1 (a row finding: the joined file is kept and blocks commit B)."',
-        # vos-capacity-full.yml
-        'body="$body"$\'\\n\'"Verify mode: shards retried once (indices): $retried"$\'\\n\'"Shards rescued by their retry (indices): $flakes"$\'\\n\'"A red verify means the edit is fixed or the file is wholesale re-recorded; rows and recorded ids are never edited (VOS30 9.12.1)."',
-    }
-)
+ALLOWED_WRAPPED: dict[tuple[str, str], frozenset[str]] = {
+    ("codeql.yml", "analyze-go"): frozenset(
+        {
+            "./build-tool -root . -plan-file build-plan.json -validate-build-files -language go",
+        }
+    ),
+    ("deploy-blog.yml", "build"): frozenset(
+        {
+            "APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh",
+            'sudo install -o root -g root -m 0755 "$sandbox_source" "$sandbox_target"',
+            'sudo chmod 4755 "$sandbox_target"',
+            "find . -type f ! -name CHECKSUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > CHECKSUMS.sha256",
+        }
+    ),
+    ("deploy-engram.yml", "build"): frozenset(
+        {
+            "bash code/scripts/ci/apt-install.sh libcairo2-dev",
+            'bash code/programs/mosaic/engram-app/scripts/build-web.sh \\\n--output "$RUNNER_TEMP/engram-web" --build',
+        }
+    ),
+    ("deploy-journal.yml", "build"): frozenset(
+        {
+            "bash code/scripts/ci/apt-install.sh libcairo2-dev",
+        }
+    ),
+    ("deploy-mosaic-docs.yml", "validate"): frozenset(
+        {
+            "bash code/scripts/ci/apt-install.sh libcairo2-dev",
+        }
+    ),
+    ("deploy-products.yml", "build"): frozenset(
+        {
+            "APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh",
+            'sudo install -o root -g root -m 0755 "$sandbox_source" "$sandbox_target"',
+            'sudo chmod 4755 "$sandbox_target"',
+            "find . -type f ! -name CHECKSUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > CHECKSUMS.sha256",
+        }
+    ),
+    ("deploy-products.yml", "deploy"): frozenset(
+        {
+            "while IFS= read -r url; do",
+        }
+    ),
+    ("deploy-root.yml", "build"): frozenset(
+        {
+            "APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh",
+            'sudo install -o root -g root -m 0755 "$sandbox_source" "$sandbox_target"',
+            'sudo chmod 4755 "$sandbox_target"',
+            "find . -type f ! -name CHECKSUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > CHECKSUMS.sha256",
+        }
+    ),
+    ("deploy-task-app.yml", "build"): frozenset(
+        {
+            "bash code/scripts/ci/apt-install.sh libcairo2-dev",
+            "bash code/programs/mosaic/task-app/scripts/build-web.sh",
+        }
+    ),
+    ("deploy-visicalc.yml", "build"): frozenset(
+        {
+            "bash code/programs/typescript/visicalc-html/scripts/bundle-wasm-engine.sh",
+        }
+    ),
+    ("human-languages-books.yml", "bash_compat"): frozenset(
+        {
+            "bash code/scripts/tests/test-check-book-compile-bash-compat.sh",
+        }
+    ),
+    ("human-languages-books.yml", "build"): frozenset(
+        {
+            'APT_DEB_CACHE="$HOME/.cache/tex-debs" \\\nbash code/scripts/ci/apt-install.sh --no-install-recommends \\\nbubblewrap fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \\\nlibrsvg2-bin texlive-lang-arabic texlive-xetex',
+            'command -v "$executable"',
+            "bash code/scripts/tests/test-check-book-compile-guards.sh",
+            'bash code/scripts/check-book-compile.sh --strict \\\n--manifest="$RUNNER_TEMP/compiled-books.txt"',
+            "while IFS= read -r book_dir; do",
+        }
+    ),
+    ("publish.yml", "publish-crates"): frozenset(
+        {
+            '(cd "$PKG_DIR" && env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \\\n-u ACTIONS_RUNTIME_TOKEN cargo package -p "$CRATE" --no-verify)',
+        }
+    ),
+    ("publish.yml", "publish-npm"): frozenset(
+        {
+            'mkdir "$RUNNER_TEMP/npm"',
+            'tar -xzf "$RUNNER_TEMP/npm.tgz" -C "$RUNNER_TEMP/npm"',
+        }
+    ),
+    ("release-engram.yml", "publish"): frozenset(
+        {
+            'diff <(echo "$expected") <(echo "$actual") >&2 || true',
+        }
+    ),
+    ("release-journal.yml", "publish"): frozenset(
+        {
+            "digest=\"$(find . -mindepth 1 -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)\"",
+            "mapfile -t assets < <(find release-assets -maxdepth 1 -type f -print | sort)",
+        }
+    ),
+    ("release-task-app.yml", "publish"): frozenset(
+        {
+            "digest=\"$(find . -mindepth 1 -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)\"",
+            "mapfile -t assets < <(find release-assets -maxdepth 1 -type f -print | sort)",
+        }
+    ),
+    ("vos-capacity-full.yml", "report"): frozenset(
+        {
+            "if printf '%s' \"${RETRIED:-[]}\" | grep -Eq '^\\[([0-9]+(,[0-9]+)*)?\\]$'; then",
+            "if printf '%s' \"${FLAKES:-}\" | grep -Eq '^([0-9]+(,[0-9]+)*)?$'; then",
+            'body="$body"$\'\\n\'"Record mode: log this run as discarded under VOS30 9.12.1 BEFORE any re-dispatch, and do not open its row artifacts, unless validate exited 1 (a row finding: the joined file is kept and blocks commit B)."',
+            'body="$body"$\'\\n\'"Verify mode: shards retried once (indices): $retried"$\'\\n\'"Shards rescued by their retry (indices): $flakes"$\'\\n\'"A red verify means the edit is fixed or the file is wholesale re-recorded; rows and recorded ids are never edited (VOS30 9.12.1)."',
+        }
+    ),
+}
+ALLOWED_FUNCTIONS = {("vos-capacity-full.yml", "report"): frozenset({"post"})}
+# Names that decide what a later command runs, or how.
+PROTECTED = r"(?:PATH|BASH_ENV|ENV|BASH_\w*|GIT_\w*|PS4|PROMPT_COMMAND|IFS)"
+PROTECTED_ASSIGNMENT = re.compile(rf"{PROTECTED}(?:\[[^\]]*\])?\+?=.*", re.DOTALL)
+PROTECTED_DEFAULT = re.compile(rf"\$\{{{PROTECTED}:?=")
+# Builtins that assign to a name given as a word.
+ASSIGNS_NAMES = {"read", "printf", "mapfile", "for"}
+ODD_BREAKS = re.compile("[\u2028\u2029\x85\r\v\f]")
 # Looked for anywhere in a script, comments and quoted text included.
 FORBIDDEN_TEXT = ("<(", ">(", "<<<", "$'", '$"', "IFS")
 # Arguments with which an allowed program runs another one.
@@ -998,7 +1104,7 @@ def run_scripts(job: str) -> list[str]:
     ``risky_installs`` finds fewer scripts than ``run`` keys and reports it.
     Give this the job with its comments: inside a value, a ``#`` line is text.
     """
-    lines = job.splitlines()
+    lines = job.split("\n")
     scripts = []
     for number, line in enumerate(lines):
         found = RUN_LINE.match(line)
@@ -1008,6 +1114,8 @@ def run_scripts(job: str) -> list[str]:
         value = (found[3] or "").strip()
         if value.startswith("#"):  # a comment: the value is on later lines
             value = ""
+        if re.match(r"[|>][+-]?[0-9]", value):
+            continue  # an explicit indentation indicator
         literal = value.startswith("|")
         folding = value.startswith(">")
         nested = []
@@ -1064,14 +1172,36 @@ RESERVED = {
     "}",
 }
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
-HEREDOC = re.compile(r"<<-?[ \t]*([\"']?)([\w.-]+)\1(?=[\s;&|<>()]|$)")
+HEREDOC = re.compile(r"<<(-?)[ \t]*([\"']?)([\w.-]+)\2(?=[\s;&|<>()]|$)")
 CASE_WORD = r"""(?:'[^'\n]*'|"[^"$`\\\n]*"|\\.|[^()'"`$;&<>|\\\s])+"""
 CASE_PATTERN = re.compile(
     rf"\(?[ \t]*{CASE_WORD}(?:[ \t]*\|[ \t]*{CASE_WORD})*[ \t]*\)"
 )
 ANSI_C = re.compile(r"\$'((?:\\.|[^'\\])*)'", re.DOTALL)
+# The `()` of `name() { ...; }`.
+EMPTY_PARENTHESES = re.compile(r"\((?:[ \t]|\\\n)*\)")
 # `$(( ))` holding only arithmetic; a `$( )` inside it is read as commands.
 ARITHMETIC = re.compile(r"\$\(\((?:[\w \t+\-*/%]|\$\w+|\$\([^()`]*\))*\)\)")
+
+
+def continues(line: str) -> bool:
+    """Whether the newline after ``line`` is escaped: an odd run of ``\\``."""
+    return (len(line) - len(line.rstrip("\\"))) % 2 == 1
+
+
+def logical_lines(script: str) -> list[str]:
+    """The script's lines, each with its continuations."""
+    lines: list[str] = []
+    for line in script.split("\n"):
+        if lines and continues(lines[-1]):
+            lines[-1] += "\n" + line
+        else:
+            lines.append(line)
+    return lines
+
+
+class Expanded(str):
+    """Part of a word the shell expands, as opposed to literal text."""
 
 
 class Command(NamedTuple):
@@ -1082,15 +1212,15 @@ class Command(NamedTuple):
 
 
 def source_lines(script: str, start: int, end: int) -> str:
-    """The lines from ``start`` to ``end``, with ``\\`` continuations, stripped."""
+    """The lines from ``start`` to ``end``, with ``\\`` continuations."""
     first = script.rfind("\n", 0, start) + 1
-    while first and script[: first - 1].endswith("\\"):
+    while first and continues(script[: first - 1]):
         first = script.rfind("\n", 0, first - 1) + 1
     last = script.find("\n", end)
-    while last >= 0 and script[:last].endswith("\\"):
+    while last >= 0 and continues(script[:last]):
         last = script.find("\n", last + 1)
     lines = script[first : len(script) if last < 0 else last].split("\n")
-    return "\n".join(line.strip() for line in lines)
+    return "\n".join(lines)
 
 
 class ShellReader:
@@ -1104,6 +1234,11 @@ class ShellReader:
         self.script = script
         self.commands: list[Command] = []
         self.problems: list[str] = []
+        self.functions: list[str] = []
+        # The lines of quoted or escaped text holding `$(` or a backtick.
+        self.quoted: list[str] = []
+        if re.search(r"\$(?:\\\n)+[({]", script):
+            self.problems.append("a `$(` split over lines")
         end = self.read(0, "")
         if end < len(script):
             self.problems.append("text left unread")
@@ -1119,9 +1254,10 @@ class ShellReader:
         begun: int | None = None  # where the current word starts
         first = 0  # where the current command starts
         redirected = testing = False
+        redirection = False  # the command has had one, so no keyword follows
         depth = cases = 0
         pattern = False  # a `case` pattern comes next
-        heredocs: list[tuple[str, bool]] = []
+        heredocs: list[tuple[str, bool, bool]] = []
 
         def start_word() -> None:
             nonlocal begun
@@ -1133,6 +1269,9 @@ class ShellReader:
             if begun is None:
                 return
             word = ("".join(value), script[begun:at])
+            literal = "".join("\0" if isinstance(v, Expanded) else v for v in value)
+            if "$(" in literal or "`" in literal:
+                self.quoted.append(source_lines(script, begun, at - 1))
             value.clear()
             if redirected:
                 redirected, begun = False, None
@@ -1144,12 +1283,14 @@ class ShellReader:
             leading = [raw for _, raw in words[:-1]]
             if data:
                 return
-            if word[1] == "[[" and all(raw in RESERVED for raw in leading):
+            keyword = not redirection and all(raw in RESERVED for raw in leading)
+            if word[1] == "[[" and keyword:
                 testing = True
             elif word[1] == "]]":
                 testing = False
             elif (
-                word[1] == "in"
+                not redirection
+                and word[1] == "in"
                 and [raw for raw in leading if raw not in RESERVED][:1] == ["case"]
                 and len(leading) >= 2
                 and leading[-2] == "case"
@@ -1158,8 +1299,9 @@ class ShellReader:
                 pattern, cases = True, cases + 1
 
         def end_command() -> None:
-            nonlocal redirected, cases
+            nonlocal redirected, redirection, cases
             end_word()
+            after_redirection, redirection = redirection, False
             rest = list(words)
             words.clear()
             redirected = False
@@ -1171,9 +1313,11 @@ class ShellReader:
                 return
             raws = [raw for _, raw in rest]
             # The words of a `for` or `case` header are data, not a command.
-            if raws[0] == "case" and len(raws) == 3 and raws[2] == "in":
-                return
-            if raws[0] == "for" and (len(raws) == 2 or raws[2:3] == ["in"]):
+            header = not after_redirection and (
+                (raws[0] == "case" and len(raws) == 3 and raws[2] == "in")
+                or (raws[0] == "for" and (len(raws) == 2 or raws[2:3] == ["in"]))
+            )
+            if header and not (raws[0] == "for" and re.fullmatch(PROTECTED, raws[1])):
                 return
             program, plain = next(
                 (
@@ -1189,7 +1333,7 @@ class ShellReader:
                     program,
                     plain,
                     # `at` is where the command ends, redirections included.
-                    source_lines(script, first, min(at, len(script))),
+                    line_key(source_lines(script, first, min(at, len(script)))),
                 )
             )
 
@@ -1249,18 +1393,19 @@ class ShellReader:
                 # In `a[1<<x]=1` this is arithmetic, not a here-document.
                 subscript = begun is not None and "[" in script[begun:at]
                 end_word()
+                redirection = True
                 found = None if subscript else HEREDOC.match(script, at)
                 if not found:
                     self.problems.append("a here-document that is not read")
                     return len(script)
-                heredocs.append((found[2], not found[1]))
+                heredocs.append((found[3], not found[2], found[1] == "-"))
                 at = found.end()
             elif char in "<>" or script.startswith("&>", at):
                 if "".join(value).isdigit():  # the 2 of `2>`
                     value.clear()
                     begun = None
                 end_word()
-                redirected = True
+                redirected = redirection = True
                 at += 1
                 while at < len(script) and script[at] in "<>&|":
                     if script.startswith(("<(", ">("), at):
@@ -1273,6 +1418,11 @@ class ShellReader:
             ):
                 at = self.read(at + 1, ")", data=True)
             elif char in ";&|()\n":
+                if char == "(" and EMPTY_PARENTHESES.match(script, at):
+                    end_word()
+                    if words:
+                        self.functions.append(words[-1][0])
+                        words.clear()
                 end_command()
                 if data and char in ";&|":
                     self.problems.append("an array that is not read")
@@ -1353,6 +1503,8 @@ class ShellReader:
                 elif script[at] == "'":
                     close = script.find("'", at + 1)
                     at = len(script) if close < 0 else close + 1
+                    if re.search(r"\$\(|`", script[start:at]):
+                        self.quoted.append(source_lines(script, start, at - 1))
                 elif script[at] == '"':
                     at = self.double_quoted(at + 1, [])
                 elif script[at] == "`" or script.startswith(("$(", "${"), at):
@@ -1364,21 +1516,36 @@ class ShellReader:
             at += 1
         else:
             at += 1  # `$name`: the name follows as ordinary characters
-        value.append(script[start:at])
+        # A bare `$` is literal until what follows it is known.
+        text = script[start:at]
+        value.append(text if text == "$" else Expanded(text))
         return at
 
-    def heredoc(self, at: int, ending: str, expands: bool) -> int:
-        """Skip a here-document's body, reading what it would run."""
+    def heredoc(self, at: int, ending: str, expands: bool, tabs: bool) -> int:
+        """Skip a here-document's body, reading what it would run.
+
+        Only ``<<-`` lets its terminator be indented, with tabs.
+        """
         script = self.script
-        close = re.compile(rf"(?m)^\t*{re.escape(ending)}$").search(script, at)
+        indent = r"\t*" if tabs else ""
+        close = re.compile(rf"(?m)^{indent}{re.escape(ending)}$").search(script, at)
         end = close.start() if close else len(script)
         if not close:
             self.problems.append("a here-document with no end")
-        if names_a_tool(script[at:end]):
+        body = script[at:end]
+        if names_a_tool(body):
             self.problems.append("a here-document naming a package tool")
         if expands:
-            for found in re.finditer(r"(?<!\\)(?:\$\(|`)", script[at:end]):
-                self.expansion(at + found.start(), [])
+            # The shell joins continued lines before it looks for anything.
+            if "\\\n" in body:
+                self.problems.append("a continued line in an expanding here-document")
+            self.script = body.replace("\\\n", "")
+            for found in re.finditer(r"(\\*)(\$\(|`)", self.script):
+                if len(found[1]) % 2:
+                    self.quoted.append(source_lines(script, at, end))
+                else:
+                    self.expansion(found.start(2), [])
+            self.script = script
         return close.end() + 1 if close else len(script)
 
 
@@ -1413,29 +1580,46 @@ def allowed(words: list[str], writer: bool) -> bool:
     return False
 
 
-def forbidden_text(script: str) -> list[str]:
+def line_key(lines: str) -> str:
+    return "\n".join(part.strip() for part in lines.split("\n"))
+
+
+def forbidden_text(script: str, exempt: frozenset[str]) -> list[str]:
     """Lines using a construct the reader is not trusted with."""
     bad = []
-    for line in re.split(r"(?<!\\)\n", script):
+    for line in logical_lines(script):
         joined = line.replace("\\\n", "")
-        key = "\n".join(part.strip() for part in line.split("\n"))
-        if key not in ALLOWED_WRAPPED:
+        key = line_key(line)
+        if key not in exempt:
             bad += [f"`{text}`: {key}" for text in FORBIDDEN_TEXT if text in joined]
     return bad
 
 
-def refused(command: Command, writer: bool) -> bool:
+def protected_assignment(words: list[str], program: str | None) -> bool:
+    return any(
+        PROTECTED_ASSIGNMENT.fullmatch(w) or PROTECTED_DEFAULT.search(w) for w in words
+    ) or (program in ASSIGNS_NAMES and any(re.fullmatch(PROTECTED, w) for w in words))
+
+
+def refused(
+    command: Command, writer: bool, exempt: frozenset[str], functions: frozenset[str]
+) -> bool:
     words = command.words
     form_allowed = allowed(words, writer)
     if uses_a_tool(words) and not form_allowed:
         return True
+    if command.source in exempt:
+        return False
     program = command.program
-    if program is None or command.source in ALLOWED_WRAPPED:
+    # A `for` header only reaches here when it assigns a protected name.
+    if protected_assignment(words, words[0] if words[0] == "for" else program):
+        return True
+    if program is None:
         return False
     tool_path = any("/" in w and w.rsplit("/", 1)[-1] in PACKAGE_TOOLS for w in words)
     return (
         not command.plain
-        or program not in ALLOWED_COMMANDS
+        or program not in ALLOWED_COMMANDS | functions
         or (tool_path and not form_allowed)
         or (
             program in RUNS_ANOTHER
@@ -1444,19 +1628,78 @@ def refused(command: Command, writer: bool) -> bool:
     )
 
 
+def yaml_lines(job: str) -> list[str]:
+    """The lines of ``job`` outside its block scalars and whole-line comments."""
+    lines = []
+    deeper: int | None = None  # inside a block scalar opened at this column
+    for line in job.split("\n"):
+        if deeper is not None:
+            if not line.strip() or len(line) - len(line.lstrip()) > deeper:
+                continue
+            deeper = None
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        lines.append(line)
+        if re.search(r"(?::|^[ \t]*-)[ \t]+[|>][+-]?[0-9]*[+-]?[ \t]*(?:#.*)?$", line):
+            deeper = len(re.match(r"[ \t]*(?:-[ \t]+)?", line)[0])
+    return lines
+
+
+def odd_yaml(job: str) -> list[str]:
+    """Anchors and tags before a key, and flow collections in ``steps``."""
+    bad = []
+    in_steps = False
+    for line in yaml_lines(job):
+        if re.match(r"    steps[ \t]*:", line):
+            in_steps = True
+        elif len(line) - len(line.lstrip()) <= 4 and not line.lstrip().startswith("-"):
+            in_steps = False
+        if re.match(r"[ \t]*(?:-[ \t]+)*[&!]", line):
+            bad.append(f"an anchor or tag before a key: {line.strip()}")
+        if in_steps and re.match(
+            r"""[ \t]*(?:-[ \t]+)*(?:[^\s:#'"{\[][^:]*:[ \t]+|["'][^"']*["'][ \t]*:[ \t]+)?"""
+            r"[{\[]",
+            line,
+        ):
+            bad.append(f"a flow collection in `steps`: {line.strip()}")
+    return bad
+
+
 def other_shells(text: str) -> list[str]:
     found = re.findall(r"""(?m)\bshell["']?[ \t]*:[ \t]*([^,}\n]*)""", text)
     return [f"`shell: {s}` is not read" for s in found if s.strip() != "bash"]
 
 
-def risky_installs(job: str, writer: bool = False) -> list[str]:
-    """Everything in the ``run:`` steps of ``job`` that the model refuses."""
+def risky_installs(
+    job: str, writer: bool = False, where: tuple[str, str] | None = None
+) -> list[str]:
+    """Everything in ``job`` that the model refuses.
+
+    ``where`` is the (workflow file, job id) whose exemptions apply.
+    """
+    exempt = ALLOWED_WRAPPED.get(where, frozenset())
+    functions = ALLOWED_FUNCTIONS.get(where, frozenset())
     scripts = run_scripts(job)
     bad = []
+    if ODD_BREAKS.search(job) or any(ODD_BREAKS.search(s) for s in scripts):
+        bad.append("an unusual line break character")
+    bad += odd_yaml(job)
     for script in scripts:
         reader = ShellReader(script)
-        bad += forbidden_text(script) + reader.problems
-        bad += [" ".join(c.words) for c in reader.commands if refused(c, writer)]
+        bad += forbidden_text(script, exempt) + reader.problems
+        bad += [
+            " ".join(c.words)
+            for c in reader.commands
+            if refused(c, writer, exempt, functions)
+        ]
+        bad += [
+            f"a function: {name}" for name in reader.functions if name not in functions
+        ]
+        bad += [
+            f"`$(` in quoted text: {line_key(lines)}"
+            for lines in reader.quoted
+            if line_key(lines) not in exempt
+        ]
     code = code_of(job)
     for line in code.splitlines():
         found = RUN_LINE.match(line)
@@ -1539,14 +1782,15 @@ class InstallsBesideAWriteTokenTests(unittest.TestCase):
                     defaults = mapping_at(code_of(text), "defaults", 0)
                     self.assertEqual(other_shells(defaults), [], path.name)
                     with self.subTest(workflow=path.name, job=name):
-                        self.assertEqual(risky_installs(job, writer=True), [])
+                        where = (path.name, name)
+                        self.assertEqual(risky_installs(job, True, where), [])
 
     def test_no_pages_job_installs_unlocked_or_runs_scripts(self) -> None:
         for name, text in pages_workflows().items():
             found = other_shells(mapping_at(code_of(text), "defaults", 0))
-            for job in raw_jobs_of(text).values():
+            for job_id, job in raw_jobs_of(text).items():
                 writer = may_write(code_of(text), code_of(job))
-                found += risky_installs(job, writer)
+                found += risky_installs(job, writer, (name, job_id))
             with self.subTest(workflow=name):
                 self.assertEqual(found, UNLOCKED_ALLOWED.get(name, []))
 
@@ -1722,6 +1966,104 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
                     job = "      - run: |\n" + textwrap.indent(command, " " * 10)
                     self.assertNotEqual(risky_installs(job + "\n", writer), [])
 
+    def test_shell_forms_that_redefine_or_hide_a_command(self) -> None:
+        for command in (
+            "echo() { q; }",
+            "git () {\n:; }",
+            "function git { :; }",
+            "post() { :; }",
+            "PATH=/tmp:$PATH",
+            "PATH+=:/tmp git status",
+            "export PATH=/tmp",
+            'export "BASH_ENV=x"',
+            "ENV=x",
+            "GIT_SSH_COMMAND=q git fetch",
+            "PS4='x' set -x",
+            "PROMPT_COMMAND=q",
+            "BASH_CMDS[git]=/tmp/q",
+            ": ${PATH:=/tmp}",
+            "read -r PATH",
+            "printf -v PATH x",
+            "for PATH in /tmp; do git status; done",
+            "test -v 'a[$(q)]'",
+            "printf -v 'a[$(q)]' x",
+            "test -v a[\\$\\(q\\)]",
+            'echo "\\$(q)"',
+            "echo '`q`'",
+            "cat <<END\n\\\\$(q)\nEND",
+            "cat <<END\n$\\\n(q)\nEND",
+            'echo "$\\\n(q)"',
+            "cat <<-END\n\tEND\nq",
+            "cat <<END\nx \\\nEND\nq",
+            ">f [[ ; q ]]",
+            ">f case a in ; q",
+            "echo a\\\\\nq",
+            "echo a\u2028q",
+            "echo a\u2029q",
+            "echo a\x85q",
+            "echo a\rq",
+            "echo a\vq",
+            "echo a\fq",
+        ):
+            with self.subTest(command=command):
+                job = "      - run: |\n" + "".join(
+                    f"          {line}\n" for line in command.split("\n")
+                )
+                self.assertNotEqual(risky_installs(job), [])
+
+    def test_tab_terminators_belong_to_the_dash_form_only(self) -> None:
+        self.assertEqual(ShellReader("cat <<-END\n\tx\n\tEND\n").problems, [])
+        self.assertNotEqual(ShellReader("cat <<END\n\tEND\n").problems, [])
+
+    def test_yaml_forms_that_are_not_read(self) -> None:
+        for name, job in {
+            "anchor before key": "      - &a run: q\n",
+            "tag before key": "      - !!str run: q\n",
+            "anchor on its own line": "      - &a\n        run: echo\n",
+            "flow step": "    steps:\n      - {name: x, run: q}\n",
+            "flow escaped key": '    steps:\n      - {"r\\x75n": q}\n',
+            "flow sequence": "    steps: [a]\n",
+            "flow value": "    steps:\n      - with: {a: b}\n",
+            "flow on its own line": "    steps:\n      [a]\n",
+            "indent indicator": "      - run: |2\n          echo\n",
+            "chomp then indent": "      - run: >-1\n          echo\n",
+        }.items():
+            with self.subTest(name):
+                self.assertNotEqual(risky_installs(job), [])
+
+    def test_a_job_the_splitter_cannot_see_is_an_error(self) -> None:
+        steps = "    steps:\n      - run: q\n"
+        for name, text in {
+            "four spaces": "on: push\njobs:\n    a:\n        steps: []\n",
+            "keys at six": "on: push\njobs:\n  a:\n      steps: []\n",
+            "quoted first id": f'on: push\njobs:\n  "a":\n{steps}  b:\n{steps}',
+            "quoted later id": f'on: push\njobs:\n  a:\n{steps}  "b":\n{steps}',
+            "flow job": "on: push\njobs:\n  a: {steps: []}\n",
+            "flow jobs": "on: push\njobs: {a: {steps: []}}\n",
+            "no jobs": "on: push\n",
+            "empty jobs": "on: push\njobs:\n",
+            "quoted jobs key": f'on: push\n"jobs":\n  a:\n{steps}',
+        }.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                raw_jobs_of(text)
+        ok = f"on: push\njobs:\n# c\n  a: # c\n{steps}env:\n  X: y\n"
+        self.assertEqual(list(raw_jobs_of(ok)), ["a"])
+
+    def test_an_exemption_belongs_to_one_job_of_one_workflow(self) -> None:
+        line = "bash code/programs/mosaic/task-app/scripts/build-web.sh"
+        job = f"      - run: {line}\n"
+        here = next(k for k, v in ALLOWED_WRAPPED.items() if line in v)
+        self.assertEqual(risky_installs(job, False, here), [])
+        for where in (
+            None,
+            (here[0], "deploy"),
+            ("deploy-blog.yml", here[1]),
+        ):
+            with self.subTest(where=where):
+                self.assertEqual(risky_installs(job, True, where), [line])
+        # The function one job defines is not a command elsewhere.
+        self.assertEqual(risky_installs("      - run: post x\n", True), ["post x"])
+
     def test_every_way_of_writing_run_is_read(self) -> None:
         for name, job in {
             "plain": "      - run: npm install\n",
@@ -1811,7 +2153,8 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             with self.subTest(workflow=workflow):
                 self.assertTrue(may_write(code_of(broken), job))
                 self.assertEqual(
-                    risky_installs(job, writer=True), ["npm run bootstrap"]
+                    risky_installs(job, True, (workflow, "deploy")),
+                    ["npm run bootstrap"],
                 )
 
     def test_which_jobs_count_as_writers(self) -> None:
