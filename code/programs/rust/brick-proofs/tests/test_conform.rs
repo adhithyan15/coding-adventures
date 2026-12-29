@@ -1762,10 +1762,10 @@ fn row_5c_sweeps_every_registered_instance_of_every_brick_with_no_survivor() {
 /// not zero, and the gate still passes (the miter is UNSAT with a DRAT certificate).
 #[test]
 fn row_5c_an_equivalent_mutant_is_counted_out_of_the_score_and_the_gate_passes() {
-    let vga = brick_proofs::bricks::vga_timing::Brick;
     let all = brick_proofs::bricks::all();
-    let among: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
-    let r = brick_proofs::conform::conform_among(&vga, &among, &real_ctx());
+    let list: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
+    let vga = brick_proofs::bricks::vga_timing::Brick;
+    let r = brick_proofs::conform::conform_among(&vga, &list, &real_ctx());
     assert!(r.validated(), "{:?}", r.failures);
     assert!(
         r.notes.iter().any(|n| n

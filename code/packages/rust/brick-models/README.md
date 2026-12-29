@@ -24,6 +24,9 @@ model and the check would agree with itself. This crate is therefore kept apart 
 
 ```
 src/models/mod.rs            generated index, one `pub mod` per file (merge=union)
+src/models/gpio.rs           GpioModel { p, fault }, native(p), PortFile, GpioRst, FILES
+src/models/input_sync.rs     SyncModel { p, fault }, native(p), delayed (closed form), SyncRst, FILES
+src/models/port_latch.rs     LatchModel { p, fault }, native(p), LatchCell, LatchRst, FILES
 src/models/ripple_adder.rs   AdderModel { w, fault }, native(w), FILES
 src/models/full_adder.rs     FullAdderModel { fault }, native(), FILES
 src/models/incrementer.rs    IncrementerModel { w, fault }, native(w), FILES
@@ -55,3 +58,6 @@ The combinational models (B1a) each state the block in a form that is not the bu
 subtraction chain, an incrementer as `a - (0 - cin)` in one more bit, a decrementer and subtractor by direct
 subtraction and an unsigned comparison, an equality as "the difference is zero", a zero detect as
 `a < 1`, a multiplexer as a chain of "is the select number i?" tests, a decoder as "the select number is below i + 1 and not below i" per output.  Each has two named `Fault` variants that the engine must reject.
+
+The three port models (B4) have three views each: the `BvDomain` form, a plain-integer form, and a
+behavioural oracle (`LatchCell`, `delayed`, `PortFile`).

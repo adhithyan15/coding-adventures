@@ -74,6 +74,7 @@
 
 use crate::class::{self, AsciiSet};
 use crate::error::{MatchError, MatchResource};
+use crate::execution::ExecutionReport;
 use crate::ir::MatchPolicy;
 use crate::limits::Limits;
 use crate::memo::{Memo, Rule};
@@ -123,6 +124,14 @@ pub(crate) struct Found {
 }
 
 impl Found {
+    /// A capture-free result, only after its computation has been checked.
+    pub(crate) fn uncaptured(start: usize, end: usize) -> Self {
+        Self {
+            start,
+            end,
+            slots: None,
+        }
+    }
     /// The offsets of capture `index`, if it took part.
     pub(crate) fn capture(&self, index: usize) -> Option<(usize, usize)> {
         let slots = self.slots.as_ref()?;
@@ -140,7 +149,8 @@ pub struct Usage {
     pub decode_steps: u64,
     /// Most threads in a list at once.
     pub peak_threads: usize,
-    /// Conservative workspace bytes reserved for a search.
+    /// Conservative charged workspace under the reference model. Actual backend
+    /// allocations can differ; this is not a process-memory measurement.
     pub workspace_bytes: u64,
     /// The most bytes an iteration's memo of dead states held at once, on top
     /// of `workspace_bytes`; the two together stay within
@@ -163,6 +173,7 @@ struct Scanner {
 /// The call-wide counters.
 pub(crate) struct Meters {
     pub usage: Usage,
+    pub(crate) execution: ExecutionReport,
     /// Of `usage.steps`, those spent reading ahead for `text up to`.
     scan_steps: u64,
     step_resource: MatchResource,
@@ -172,6 +183,9 @@ pub(crate) struct Meters {
     /// start skip did something.
     #[cfg(test)]
     pub(crate) skipped: u64,
+    /// Test-only count of post-match scalar-width requests, not VM decodes.
+    #[cfg(test)]
+    pub(crate) scalar_peeks: usize,
     /// One byte of [`did`] bits per instruction, when a trace was asked for.
     #[cfg(feature = "trace")]
     pub(crate) trace: Vec<u8>,
@@ -191,12 +205,15 @@ impl Meters {
         };
         Self {
             usage: Usage::default(),
+            execution: ExecutionReport::default(),
             scan_steps: 0,
             step_resource,
             step_limit,
             decode_limit: limits.max_decode_steps,
             #[cfg(test)]
             skipped: 0,
+            #[cfg(test)]
+            scalar_peeks: 0,
             #[cfg(feature = "trace")]
             trace: Vec::new(),
         }
@@ -335,6 +352,12 @@ pub(crate) struct Vm<'a> {
     cut: bool,
     /// Only during an iteration that may search more than once.
     memo: Option<Memo>,
+    /// Owned setup observations and a deliberately forced legacy probe.
+    /// Neither field exists in a shipping VM.
+    #[cfg(test)]
+    memo_eligibility_probes: usize,
+    #[cfg(test)]
+    force_disabled_memo_probe: bool,
     /// Set for an unanchored search that may pass over positions.
     skip: Option<(&'a StartSkip, SkipMode)>,
     /// An injected byte scan for the skip, and whether it is trusted.
@@ -505,6 +528,10 @@ impl<'a> Vm<'a> {
             best: None,
             cut: false,
             memo: None,
+            #[cfg(test)]
+            memo_eligibility_probes: 0,
+            #[cfg(test)]
+            force_disabled_memo_probe: false,
             skip: None,
             scanner: None,
             window: FIRST_WINDOW,
@@ -567,6 +594,19 @@ impl<'a> Vm<'a> {
     /// And only for a program whose threads carry no history
     /// ([`Program::memo_admissible`]): otherwise there is no memo at all.
     pub(crate) fn remember_dead_states(&mut self, rule: Rule, limits: &Limits) {
+        // With no memo to clear, Off has no state change to make. Avoid walking
+        // the program to prove the eligibility of a memo we will not create.
+        // An existing memo still takes the old eligibility/reset path below.
+        let idle_off = rule == Rule::Off && self.memo.is_none();
+        #[cfg(test)]
+        let idle_off = idle_off && !self.force_disabled_memo_probe;
+        if idle_off {
+            return;
+        }
+        #[cfg(test)]
+        {
+            self.memo_eligibility_probes += 1;
+        }
         if !self.program.memo_admissible() {
             return;
         }
@@ -1194,6 +1234,166 @@ mod tests {
     use crate::lower::lower;
     use crate::trie::Sharing;
     use crate::validate::validate;
+
+    #[test]
+    fn disabled_memo_setup_keeps_the_old_state_matrix_without_an_idle_probe() {
+        let limits = Limits::default();
+        for history in [false, true] {
+            let mut program = comparing(if history {
+                vec![Inst::EqualText(0, 1), Inst::Match]
+            } else {
+                vec![Inst::Char('a'), Inst::Match]
+            });
+            program.extent = Extent::Search;
+            assert_eq!(program.memo_admissible(), !history);
+            for rule in [
+                Rule::Off,
+                Rule::Sound,
+                Rule::IgnorePosition,
+                Rule::OneEarly,
+                Rule::AtTheEnd,
+            ] {
+                for existing in [false, true] {
+                    let mut meters = Meters::new(&limits, false);
+                    let mut vm = Vm::new(&program, "a", &limits, &mut meters).unwrap();
+                    assert!(vm.memo.is_none(), "a fresh VM has no memo");
+                    if existing {
+                        let mut memo = Memo::new(Rule::Sound, u64::MAX);
+                        memo.visited(0, 2, 0);
+                        memo.commit();
+                        assert!(memo.is_dead(0, 2));
+                        vm.memo = Some(memo);
+                    }
+                    let before = meters.usage;
+                    vm.remember_dead_states(rule, &limits);
+                    let expected_probe = usize::from(rule != Rule::Off || existing);
+                    assert_eq!(vm.memo_eligibility_probes, expected_probe);
+                    assert_eq!(meters.usage, before, "setup has no meter event");
+                    if history {
+                        assert_eq!(vm.memo.is_some(), existing);
+                        if let Some(memo) = &vm.memo {
+                            assert!(memo.is_dead(0, 2), "ineligible state is untouched");
+                        }
+                    } else if rule == Rule::Off {
+                        assert!(vm.memo.is_none(), "Off clears an eligible old memo");
+                    } else {
+                        let memo = vm.memo.as_ref().unwrap();
+                        assert_eq!(memo.peak(), 0, "enabled setup replaces old marks");
+                        assert!(!memo.is_dead(0, 2));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn disabled_memo_owned_forced_probe_is_observable() {
+        let program = comparing(vec![Inst::Char('a'), Inst::Match]);
+        let limits = Limits::default();
+        let mut meters = Meters::new(&limits, false);
+        let mut vm = Vm::new(&program, "", &limits, &mut meters).unwrap();
+        vm.force_disabled_memo_probe = true;
+        assert!(vm.force_disabled_memo_probe);
+        let before = meters.usage;
+        vm.remember_dead_states(Rule::Off, &limits);
+        assert_eq!(vm.memo_eligibility_probes, 1, "the old probe was forced");
+        assert!(vm.memo.is_none());
+        assert_eq!(meters.usage, before);
+    }
+
+    #[test]
+    fn disabled_memo_probe_changes_no_search_result_usage_error_or_trace() {
+        let mut programs = Vec::new();
+        for kind in 0..4 {
+            let mut ir = Ir::new();
+            let root = match kind {
+                0 => ir.literal("ab"),
+                1 => {
+                    let a = ir.literal("a");
+                    let b = ir.literal("b");
+                    ir.choice(&[a, b])
+                }
+                2 => {
+                    let a = ir.literal("a");
+                    ir.capture("picked", a)
+                }
+                _ => {
+                    let a = ir.literal("a");
+                    let saved = ir.capture("picked", a);
+                    let same = ir.same_text("picked");
+                    ir.seq(&[saved, same])
+                }
+            };
+            let extent = if kind == 3 {
+                Extent::AtStart
+            } else {
+                Extent::Search
+            };
+            let pattern = ir.finish(root, extent);
+            let checked = crate::CheckedPattern::compile(&pattern, Limits::default()).unwrap();
+            programs.push(checked.program().clone());
+        }
+        for program in &programs {
+            let required = workspace_bytes(program).unwrap();
+            for text in ["", "a", "ab", "aa", "x", "🙂a"] {
+                for yes_no in [false, true] {
+                    for resource in 0..4 {
+                        let edge = if resource == 0 { required } else { 2 };
+                        for cap in [0, edge.saturating_sub(1), edge, edge + 1] {
+                            let mut limits = Limits::default();
+                            match resource {
+                                0 => limits.max_vm_workspace_bytes = cap,
+                                1 => limits.max_match_steps = cap,
+                                2 => limits.max_decode_steps = cap,
+                                _ => limits.max_live_threads = cap as usize,
+                            }
+                            let run = |force| {
+                                let mut meters = Meters::new(&limits, false);
+                                #[cfg(feature = "trace")]
+                                {
+                                    meters.trace = vec![0; program.insts.len()];
+                                }
+                                meters
+                                    .execution
+                                    .enter(crate::execution::ExecutionBackend::Reference);
+                                let result = (|| {
+                                    let mut vm = Vm::new(program, text, &limits, &mut meters)?;
+                                    vm.force_disabled_memo_probe = force;
+                                    vm.remember_dead_states(Rule::Off, &limits);
+                                    vm.search(
+                                        &mut meters,
+                                        &Window {
+                                            from: 0,
+                                            to: text.len(),
+                                            unanchored: program.extent == Extent::Search,
+                                            first_is_enough: yes_no,
+                                        },
+                                    )
+                                    .map(|found| {
+                                        found.map(|one| {
+                                            (
+                                                one.start,
+                                                one.end,
+                                                (0..program.slot_count / 2)
+                                                    .map(|i| one.capture(i))
+                                                    .collect::<Vec<_>>(),
+                                            )
+                                        })
+                                    })
+                                })();
+                                #[cfg(feature = "trace")]
+                                let trace = meters.trace;
+                                #[cfg(not(feature = "trace"))]
+                                let trace: Vec<u8> = Vec::new();
+                                (result, meters.usage, meters.execution, trace)
+                            };
+                            assert_eq!(run(false), run(true), "{text:?}, {resource}, {cap}");
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /// The workspace formula's constants are the sizes of the structures
     /// today. A change that makes this fail changes `Usage.workspace_bytes`

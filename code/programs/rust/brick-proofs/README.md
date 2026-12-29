@@ -30,6 +30,19 @@ the builder as the real width 8.
 `conform` as row 6b with the rung of each part (`tested`, `exhaustive`, `checked`) and the weakest. Part 2's `exhaustive` is
 over its stated domain only: the 11,664-set grid (totals up to 9) plus the registered sets.
 
+## The port bricks (B4)
+
+| brick | real | twin | rows | model sabotage |
+|---|---|---|---|---|
+| `port-latch` | `readback=1;width=4` | `width=3` | `reset`, `miter`, `exhaustive` | write enable inverted, reset missing, readback returns input |
+| `input-sync` | `width=4` | `width=3` | the same | reset missing, one stage, pin direct |
+| `gpio` | `dir=1;width=4` | `width=3` | the same; no `exhaustive` for the real set (29 free bits) | write enable inverted, reset missing, readback returns pin, direction inverted, pin direct |
+
+`input-sync` and `gpio` also run the structural lint `check_synchronised_input` inside `prove`.
+The `intel4004-simulator` `WRR`/`RDR`/`WMP` replay is a test (`tests/test_ports_4004.rs`), `tested`.
+The `input-sync` miter is trivial after structural hashing (the model and the netlist are the same
+delay line), so its evidence rests on the enumeration against the plain-integer form.
+
 ## Commands
 
 ```

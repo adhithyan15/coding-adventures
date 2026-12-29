@@ -126,7 +126,7 @@ fn every_brick_of_the_slice_registers_the_expected_sets() {
 fn all_bricks_register_together_without_a_collision() {
     let all = bricks::all();
     let refs: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
-    assert_eq!(refs.len(), 10);
+    assert_eq!(refs.len(), 13);
     assert!(kit::registry(&refs).is_ok());
 }
 

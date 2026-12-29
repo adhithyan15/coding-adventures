@@ -118,28 +118,34 @@ fn parsing() {
 /// A scratch program directory and packages root (copies of the model index), so `gen` and `index`
 /// never touch the real tree.
 /// Every registered brick, as its file stem (`brick-models` and `brick-proofs` file names).
-const STEMS: [&str; 10] = [
+const STEMS: [&str; 13] = [
     "decoder",
     "decrementer",
     "equal",
     "full_adder",
+    "gpio",
     "incrementer",
+    "input_sync",
     "is_zero",
     "mux_tree",
+    "port_latch",
     "ripple_adder",
     "subtractor",
     "vga_timing",
 ];
 
 /// Every registered brick, as its kit name (contract and receipt file names).
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 13] = [
     "decoder",
     "decrementer",
     "equal",
     "full-adder",
+    "gpio",
     "incrementer",
+    "input-sync",
     "is-zero",
     "mux-tree",
+    "port-latch",
     "ripple-adder",
     "subtractor",
     "vga-timing",
@@ -213,7 +219,7 @@ fn gen_then_check_then_every_way_check_fails() {
     assert_eq!(run_with(&Cmd::Check, &b, &ctx).0, 2);
     let (code, out, err) = run_with(&Cmd::Gen, &b, &ctx);
     assert_eq!((code, err.len()), (0, 0), "{err:?}");
-    assert_eq!(out.len(), 11, "ten receipts and the versions table");
+    assert_eq!(out.len(), 14, "thirteen receipts and the versions table");
     let (code, out, _) = run_with(&Cmd::Check, &b, &ctx);
     assert_eq!(code, 0);
     assert!(out.iter().all(|l| l.ends_with("is current")));
@@ -394,7 +400,7 @@ fn index_through_the_command_line() {
     assert!(err[0].contains("index-stale"));
     let (code, out, _) = run_with(&Cmd::Index, &b, &ctx);
     assert_eq!(code, 0);
-    assert!(out[0].contains("(11 entries)"));
+    assert!(out[0].contains("(14 entries)"));
     assert_eq!(run_with(&Cmd::IndexCheck, &b, &ctx).0, 0);
     // a stray file refuses the rewrite
     std::fs::write(ctx.program_dir.join("src/bricks/NOTES.txt"), "").unwrap();
@@ -413,7 +419,7 @@ fn index_through_the_command_line() {
 #[test]
 fn current_rows_are_the_registered_modules() {
     let rows = current_rows(&bricks::all()).unwrap();
-    assert_eq!(rows.len(), 22);
+    assert_eq!(rows.len(), 28);
     assert_eq!(rows.iter().filter(|r| r.name == "ripple-adder").count(), 3);
     assert_eq!(rows.iter().filter(|r| r.name == "vga-timing").count(), 4);
     // two bricks that share module names are refused

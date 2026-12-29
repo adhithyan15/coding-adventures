@@ -3,8 +3,8 @@
 
 mod common;
 use brick_models::models::{
-    decoder, decrementer, equal, full_adder, incrementer, is_zero, mux_tree, ripple_adder,
-    subtractor, vga_timing,
+    decoder, decrementer, equal, full_adder, gpio, incrementer, input_sync, is_zero, mux_tree,
+    port_latch, ripple_adder, subtractor, vga_timing,
 };
 
 /// Every model file of every registered brick.
@@ -14,9 +14,12 @@ fn model_files() -> Vec<(&'static str, &'static str)> {
         decrementer::FILES,
         equal::FILES,
         full_adder::FILES,
+        gpio::FILES,
         incrementer::FILES,
+        input_sync::FILES,
         is_zero::FILES,
         mux_tree::FILES,
+        port_latch::FILES,
         ripple_adder::FILES,
         subtractor::FILES,
         vga_timing::FILES,

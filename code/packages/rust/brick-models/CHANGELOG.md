@@ -1,5 +1,12 @@
 # Changelog: `brick-models`
 
+## Unreleased (B4, #21580)
+
+- Models of `port-latch`, `input-sync` and `gpio`, each with its wrong variants and a third
+  behavioural oracle.
+- The three refuse (release-mode `assert!`) a width outside 1 to 16 instead of computing a wrapped
+  mask.
+
 ## 0.1.0
 
 - New crate (ING05 K3, #21571): the independent models of the brick kit.
