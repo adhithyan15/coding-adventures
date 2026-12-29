@@ -65,7 +65,7 @@ pseudo-class functions and continues parsing.
 
 ### Priority Ordering Rationale
 
-1. **Skip patterns first**: `COMMENT = /\/\*[\s\S]*?\*\//`, `WHITESPACE = /[ \t\r\n]+/`
+1. **Skip patterns first**: `COMMENT = /\/\*[\s\S]*?\*\//`, `WHITESPACE = /[ \t\r\n\f]+/`
 2. **Strings before numbers**: different starting characters, no conflict
 3. **DIMENSION > PERCENTAGE > NUMBER**: `10px` → one token, not `NUMBER(10) IDENT(px)`
 4. **URL_TOKEN > FUNCTION > IDENT**: `url(path)` → one token; `rgb(` → one token; `color` → IDENT
@@ -99,6 +99,118 @@ pseudo-class functions and continues parsing.
 | BAD_STRING | `/"[^"]*$/` | Unclosed double-quoted string |
 | BAD_URL | `/url\([^)]*$/` | Unclosed URL function |
 
+## Lexing Untrusted Input (Rust)
+
+Stylesheets and `style` attributes are network bytes. The Rust packages follow
+these rules (issue #23118). Other language ports are not yet required to.
+
+### Input preprocessing
+
+One leading U+FEFF (the UTF-8 byte order mark) is removed before lexing. A
+U+FEFF anywhere else is an ordinary non-ASCII code point. Line and column
+numbers count from the character after the removed mark.
+
+### Whitespace
+
+Space, tab, carriage return, line feed and **form feed** separate tokens.
+
+### Numbers
+
+A number is `-? (digits ("." digits)? | "." digits) ([eE] [+-]? digits)?`,
+after CSS Syntax Level 3, "consume a number". `%` makes it a PERCENTAGE and a
+unit a DIMENSION. The exponent belongs to the number whenever a digit follows
+the `e` (after an optional sign): `1e3` is one NUMBER, `1e3px` one DIMENSION,
+while `1e`, `1em` and `1ex` are dimensions and `1e+` is `1e` followed by `+`.
+A leading `+` is still a separate PLUS token.
+
+### Unterminated comments and unquoted URLs
+
+A comment with no `*/` runs to the end of the input and is dropped, as in CSS
+Syntax 4.3.2 and Chromium: every rule before it still applies. An unquoted URL
+may not hold an unescaped `(`; `url(a(b)` is a function call, not a URL token.
+Both rules also keep lexing linear: before them each `/*` or `url(` without
+its closer searched the rest of the sheet again (issue #23271). The Rust lexer
+applies them to the compiled grammar; `css.tokens` itself is unchanged, so
+other language ports still have the old behaviour.
+
+A parse error's own text quotes the token it stopped at. `describe_parse_error`
+gives the reason and position only, for anything that logs or shows it.
+
+### Identifiers and escapes
+
+After CSS Syntax Level 3 section 4:
+
+```
+escape     = "\" ( hex{1,6} [ "\r\n" | whitespace ] | not-newline-not-hex )
+name-start = letter | "_" | any code point >= U+0080 | escape
+name-char  = name-start | digit | "-"
+```
+
+A newline is line feed, carriage return or form feed. A backslash before a raw
+NUL decodes to U+FFFD.
+
+**The token patterns must match in linear time** (CWE-1333), because the grammar
+is shared with ports whose regex engines backtrack. Writing `hex{1,6}` directly
+before `name-char*` is exponential there, so `css.tokens` spells the escape so
+that each input splits only one way; the matched text is the one the grammar
+above describes. Attribute selector values are decoded as lexed, without further
+trimming of quotes, parentheses or spaces. `IDENT`, `FUNCTION`,
+`CUSTOM_PROPERTY`, `AT_KEYWORD` and `HASH` are built from these classes.
+A `DIMENSION` unit is one or more letters, non-ASCII code points or escapes
+(digits and `-` in units stay unsupported). So `.a\:b`, `.é`, `\9` and
+`10px\9` are each lexed, not rejected.
+
+The lexer keeps escapes as written. `decode_css_escapes` turns them into code
+points: a hex escape of zero, a surrogate or a value above U+10FFFF becomes
+U+FFFD. `html-to-layout` decodes type, class, ID and attribute selectors and
+property names, so `.md\:flex` matches `class="md:flex"`. Custom property
+names (`--x`) and declaration values are compared as written: decoding a value
+would turn the `\9` hack into a tab and make a browser-specific declaration
+apply.
+
+### Failure
+
+Lexing never panics. Input with no matching token (an unterminated string, a
+stray `` ` `` or `$`, `#{`) is returned as an error:
+
+- `try_tokenize_css(source) -> Result<Vec<Token>, LexerError>`
+- `try_create_css_parser(source) -> Result<GrammarParser, LexerError>`
+
+### Resource limits (Rust)
+
+| limit | default | rejected when |
+|---|---|---|
+| `MAX_CSS_SOURCE_BYTES` | 2,097,152 (2 MiB) | the source is longer, counted before the byte order mark is removed |
+| `MAX_CSS_TOKENS` | 262,144 | the source lexes to more tokens, not counting EOF |
+| `MAX_RULE_DEPTH` | 128 | grammar recursion goes deeper (parse error) |
+
+A source at a limit is accepted; one past it is rejected with a `LexerError`
+whose message is `SOURCE_TOO_LARGE_MESSAGE` or `TOO_MANY_TOKENS_MESSAGE`, at
+line 1, column 1. Nothing is truncated. The byte limit is checked before any
+work and bounds the lexer's memory. The token limit bounds the parser, which
+needs roughly 1.6 KB per token at its peak, and with it the number of rules (a
+rule takes at least three tokens).
+
+The byte and token limits are **defaults**, not fixed. Some sites and desktop
+apps ship single stylesheets above 2 MiB, and a consumer that accepts the
+memory cost can raise them:
+
+- `try_tokenize_css_with_options(source, &CssLexerOptions { max_source_bytes, max_tokens })`
+- `try_create_css_parser_with_options(source, &CssParserOptions { max_source_bytes, max_tokens })`
+
+`Default` for both option types is the table above, and the functions without
+options use it. Raising `max_tokens` raises peak parser memory by about 1.6 KB
+per token; the default stays low for that reason until the per-token cost falls.
+The depth limit is not configurable: it protects the native stack. It is set so
+that reaching it fits a 1 MiB stack, the `wasm32` default, in debug builds
+(about 890 KiB measured) as well as release (about 180 KiB). It allows 24
+nested qualified rules or 29 nested `@media` blocks.
+
+There is no panicking wrapper. A consumer drops the stylesheet or `style`
+attribute that failed and keeps rendering the page. Recovery that drops only
+the bad construct (CSS Syntax Level 3 error tokens) is not yet implemented; the
+`errors:` section of `css.tokens` is not read by the lexer.
+
 ## Grammar Design (`css.grammar`)
 
 ~45-50 rules covering full CSS3 selector and rule syntax.
@@ -114,8 +226,8 @@ stylesheet
 │       │   └── complex_selector: compound_selector { combinator compound_selector }
 │       │       └── compound_selector: type_selector? subclass_selector* pseudo_element*
 │       └── block: LBRACE block_contents RBRACE
-│           └── block_item: declaration | qualified_rule | at_rule
-│               └── declaration: property COLON value_list [priority] SEMICOLON
+│           └── block_item: SEMICOLON | declaration | qualified_rule | at_rule
+│               └── declaration: property COLON value_list [priority] (SEMICOLON | &RBRACE)
 │                   └── value: DIMENSION | PERCENTAGE | NUMBER | STRING | IDENT | HASH | function_call | ...
 ```
 
@@ -123,7 +235,28 @@ stylesheet
 
 1. **Descendant combinator**: CSS uses whitespace as a combinator, but whitespace
    is skipped by the lexer. Adjacent `compound_selector` nodes in the parse tree
-   imply descendant relationship.
+   imply descendant relationship. The grammar alone cannot see the gap, so it
+   reads `.a .b` as one compound, the same as `.a.b`. The Rust parser therefore
+   splits every `compound_selector` wherever a simple or subclass selector has
+   whitespace in front of its first token, using the lexer's
+   `TOKEN_PRECEDED_BY_SPACE` flag (spec F11). That flag also covers comments,
+   which are not whitespace in CSS, so the parser first clears it where the gap
+   holds only comments: `.a/**/.b` is one compound. The split runs as a
+   post-parse step, so the grammar stays usable by ports whose parser engines
+   have no adjacency predicates. Those ports still merge the two.
+   Selectors inside functional pseudo-class arguments (`:not(...)`) are kept
+   as flat tokens and are not split.
+
+**Final semicolon and empty declarations.** The last declaration in a block
+may omit its `;` (`p{color:red}`), and stray `;` inside a block are empty
+declarations (`p{;;color:red;;}`). A `;` is still required between two
+declarations: `a{b:c d:e}` is a parse error. The omission is spelled
+`&RBRACE`, a positive lookahead, so `}` still belongs to `block`.
+
+**What is still a parse error.** A parse error rejects the whole stylesheet:
+there is no per-rule recovery yet. Among others these are errors: an unclosed
+block, an unmatched `}`, a `;` at the top level, an empty value (`a{color:}`),
+and parentheses inside a value function (`calc((1px))`).
 
 2. **`!important`**: Parsed as `BANG "important"` — the `BANG` token followed by
    a literal match on the IDENT value `"important"`.

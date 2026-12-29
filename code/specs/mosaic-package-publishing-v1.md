@@ -160,6 +160,14 @@ change what users download. `code/scripts/check_release_workflow_actions.py`
 refuses any third-party action in a publishing workflow that is not listed, per
 workflow, in `code/scripts/config/release-third-party-actions.json`.
 
+Pages sites are published the same way. `code/scripts/deploy_gh_pages.py`
+copies a built site into one directory of `gh-pages` with plain `git`, keeping
+the files already there. It runs in a `contents: write` job that runs no build
+code, and receives the built site as an artifact from a read-only job. The
+token reaches `git` as a per-command HTTP header, never through a URL or a
+config file. A refused push is retried on the new branch tip, unless another
+writer changed the same directory.
+
 Pinning varies between lanes. `release-venture.yml` pins every action,
 first-party ones included, to a 40-character SHA. `release-task-app.yml` pins
 third-party actions but uses `actions/checkout@v7` and other first-party tags.

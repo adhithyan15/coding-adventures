@@ -24,7 +24,16 @@
   "overrides": {
     "semver@>=7.0.0 <7.8.6": "^7.8.6",
     "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
+    "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
+    "@electron/universal": {
+      "minimatch": "^11.0.10",
+      "@electron/asar": {
+        "minimatch": "^3.1.5"
+      },
+      "dir-compare": {
+        "minimatch": "^3.1.5"
+      }
+    },
     "tar": ">=8.0.0"
   },
   "repository": {
