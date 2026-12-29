@@ -485,7 +485,7 @@ def action_files(directory: Path) -> list[Path]:
     ``lstat`` looks at the link itself, at every level, files and folders.
     """
     found: list[Path] = []
-    links: list[str] = []
+    refused: list[str] = []
     pending = [directory]
     while pending:
         path = pending.pop()
@@ -496,13 +496,16 @@ def action_files(directory: Path) -> list[Path]:
                 return []  # a repository with no local actions
             raise
         if stat.S_ISLNK(mode):
-            links.append(f"symbolic links are not allowed: {str(path)!r}")
+            refused.append(f"symbolic links are not allowed: {str(path)!r}")
         elif stat.S_ISDIR(mode):
             pending += path.iterdir()
         elif path.name in ACTION_FILES:  # exact names, as the runner reads them
             found.append(path)
-    if links:
-        raise PolicyError(*sorted(links))
+        elif path.name.lower() in ACTION_FILES:
+            # A case-insensitive runner (macOS, Windows) would read it.
+            refused.append(f"action metadata must be lowercase: {str(path)!r}")
+    if refused:
+        raise PolicyError(*sorted(refused))
     return sorted(found)  # action.yml sorts last, so it wins, as on the runner
 
 

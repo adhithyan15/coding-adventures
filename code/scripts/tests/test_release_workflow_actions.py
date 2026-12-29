@@ -634,6 +634,13 @@ class PolicyTests(unittest.TestCase):
             actions = policy.load_local_actions(Path(scratch))
         self.assertEqual(actions, {"./.github/actions/x": {"v": 2}})
 
+    def test_metadata_names_in_another_case_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            (Path(scratch) / "x").mkdir()
+            (Path(scratch) / "x" / "Action.yml").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(policy.PolicyError, "must be lowercase"):
+                policy.load_local_actions(Path(scratch))
+
     def test_names_cannot_start_a_log_line(self) -> None:
         hostile = "x\n::error::injected##[error]y"
         for link in (False, True):
