@@ -365,7 +365,7 @@ specified there before it is built.
 | D6 | Typed bus errors: `HalError` gains `BusNack`, `BusTimeout`, `BusStuck`, mirrored in `RuntimeErrorKind` and the protocol's error codes | BVM03, BVM01 | Today every bus failure is `BoardFault`, so the fault matrix cannot tell a missing device from a locked bus. BVM18 asks for these outcomes |
 | D7 | `native_c` admission for `i2c.*`, `spi.*`, `adc.read`, `pwm.write`, `emit_event`, `bytes` values, and D1–D4, with the safety obligations [below](#what-ejected-c-must-prove-or-check-d7) | BVM20 "Native ejection admission" | Ejection admits only GPIO and time today |
 | D8 | Pin interrupts ([below](#pin-interrupts-what-has-to-exist)) | BVM02, BVM03, BVM22 | Only the interrupt variant of `irq-latency` |
-| D9 | Bus routes and flags in the host tables ([Wiring](#wiring)), compiled into the firmware as well. BVM22's list of facts the firmware compiles in (GPIO modes, ADC, PWM and DAC flags, reserved flags, the bus list, `PIN_COUNT`) gains the `interrupt` flag and each SPI bus's allowed chip-select pins. The board checks every CS pin passed to `spi.transfer`: not reserved, not a transport pin, not a signal of any bus, and a valid output; otherwise `InvalidPin` before any hardware is touched. Release returns every CS pin a program used to an undriven input | BVM22, board descriptor crates | `admit` must prove each constant pin and bus; the board must refuse what a hostile host sends |
+| D9 | Bus routes and flags in the host tables ([Wiring](#wiring)), compiled into the firmware as well. BVM22's list of facts the firmware compiles in (GPIO modes, ADC, PWM and DAC flags, reserved flags, the bus list, `PIN_COUNT`) gains the `interrupt` flag and each SPI bus's allowed chip-select pins. The board checks every CS pin passed to `spi.transfer`: one of that bus's compiled-in allowed CS pins, not reserved, not a transport pin, not a signal of any bus, and a valid output; otherwise `InvalidPin` before any hardware is touched. The CS pin is recorded in the driven-pin bitmap before the HAL call, as BVM22 does for PWM and DAC, and release returns every recorded CS pin to an undriven input | BVM22, board descriptor crates | `admit` must prove each constant pin and bus; the board must refuse what a hostile host sends |
 
 **Where D8 starts from.** `MAX_CALL_SLEEP_MS`, the budget check points and
 the per-board wait `T` that this document cites are on the branch
@@ -401,6 +401,7 @@ fails. No path may reach undefined behaviour.
 | Lengths fit the VM's buffers | Every write length and `read_length` is proven at most 32 (`MAX_BYTE_BUFFER_LEN`) or checked before the hook call. The hooks take `uint8_t` lengths, which allow 255, so the C must not rely on them to refuse |
 | Buses, pins and CS are fixed | Bus ids, GPIO pins, CS pins, ADC pins and PWM pins are proven constant, and `admit(.., Shipping)` proves each against the host table, as for `gpio.open` today |
 | Every exit releases | Every exit of the ejected function (normal return, a fault, a failed hook call) runs a generated release inside the ejected image, equivalent to BVM22's `release_all`: close handles, undrive PWM and CS pins, disarm interrupts, and run bus recovery on a bus whose last call failed. The bench does not do this for it. The hand-written C does the same, in its own code |
+| A failed release stops the board | If any step of that release fails, the ejected code calls the port's fault-stop hook and sets the release-failure latch, as BVM22 does when no host is attached; it never returns as if released. Fault-injection test: the fake fails each release step in turn, and the board must stop with the latch set |
 
 Each row has a negative admission test (a module that breaks it is refused,
 with the reason) and a fault-injection test (the fake returns the failure,
@@ -469,7 +470,15 @@ a program stops: a halt without keep, a fault, `STOP` and `RESET_VM` disarm
 every pin through release. A halt with keep, or a paused background slice,
 leaves armed pins armed, and the storm mask still applies to them. F18
 asserts that during a sustained storm the board still answers `STOP`
-within its stated time.
+within 100 ms (provisional: once the board's `STOP` time without a storm
+is measured, the limit becomes that time plus 10 ms if that is lower).
+
+A fake edge source replaces the port's handler, so a host or
+simulated-peripheral F18 cannot show that a port masks. F18 therefore also
+runs on the wire for every port that sets `pin_interrupts`: the stimulus
+RP2040 drives a real input pin of the board under test, from its PIO, at
+1 MHz edge rate or more. A port does not set the `pin_interrupts` bit until
+F18 passes on the wire.
 
 **Runtime.** `gpio.irq_wait` is a waiting call, so it is a check point
 under BVM03's budget rules, and it waits at most `timeout_ms`, which is
@@ -662,14 +671,25 @@ second), so one offset is not enough.
    channel, every decoded transaction and every PWM duty change between the
    start and end marks must belong to exactly one trace event, and every
    trace event that should appear on a wire must have exactly one. An
-   unexplained edge or transaction fails the trial. Signals the board does
-   not drive (the stimulus) are excluded by channel, from the wiring record.
+   unexplained edge or transaction fails the trial. Only a channel whose
+   role in the wiring record is `stimulus` may be excluded; the
+   `wiring.json` schema allows no other excluded role, and
+   `analyzer_align.py` refuses a capture that excludes any other channel.
+6. Outside the window the outputs must be quiet. Any edge on an output or
+   bus channel anywhere in the capture, other than the sync header and the
+   matched events, fails the trial. After the end mark: every output the
+   workload used is undriven or at its released level, the I²C lines are
+   both high (bus idle), and every SPI CS is high or undriven, until the
+   capture ends.
 
 **Negative controls.** The cross-check must reject: a trace with one bus
 byte changed; a GPIO edge moved outside its window; a fit with the rate
 error set to 200 ppm; a trial number that does not match; a STOP where a
 repeated START belongs; a capture with one extra transaction; a capture
-with one extra edge on an output channel.
+with one extra edge on an output channel; an edge on an output channel
+before the sync header and one after the end mark; a wiring record that
+excludes a non-stimulus channel; a sync window or fit residual just over
+its cap ([Tolerances](#oracles)).
 
 ## Oracles
 
@@ -699,9 +719,11 @@ with its reason, and each with a negative control just outside it:
 
 | Quantity | Tolerance |
 | --- | --- |
-| Floating-point cross-check of T, P, H | Within the integer form's resolution: 0.01 °C, 1 Pa (the 32-bit form), 1/1024 %RH, plus the float form's own stated error |
+| Floating-point cross-check of T, P, H | \|integer − float\| at most 0.02 °C, 3 Pa, 0.01 %RH. Provisional: F14's plausible-calibration cases measure the largest difference; the cap becomes twice that if lower, and never rises above these values |
 | Sleep duration | At least the argument; at most argument + 1 ms + the port's stated slack, and that slack is capped at 1 ms; a port that needs more fails the bound |
-| Analyzer alignment | One sample period plus the edge's before–after window plus the fit's residual, as in the alignment steps |
+| Sync before–after window (`port_sync` latency) | At most 1 µs on the ESP32 and Pico, 3 µs on the Uno R4. Provisional until step 2's calibration run measures it; a trial whose sync window exceeds the cap fails |
+| Analyzer fit residual | After the two-point fit, every calibration-run sync edge lies within its window's midpoint ± (half window + 50 ns). Provisional; a trial or session over the cap fails |
+| Analyzer alignment | One sample period plus the edge's before–after window plus the fit residual, each within the caps above |
 
 **Replay: the same inputs into all four builds.** On hardware each trial
 reads different sensor values, so outputs cannot be compared across
@@ -762,9 +784,13 @@ The crate is injected, never reached for: the bench's `RecordingHal` takes a
   bench image, and in particular any ejected or embedded image, links
   `board-vm-fake-peripherals` (by dependency graph and by symbol).
 - A `sim-peripherals` image says so in its boot line (`sim_peripherals=1`);
-  every other bench image says `sim_peripherals=0`. `analyze.py` takes the
-  evidence class from that field and fails closed: a boot chunk without it
-  is not analysed.
+  every other bench image says `sim_peripherals=0`. The value comes from the
+  same `cfg` that routes the `port_*` bus functions to `FakeBus`, through a
+  symbol linked only in that case, so the field cannot disagree with the
+  routing; `check.sh` asserts the field against the linked symbol for every
+  image it builds. `analyze.py` takes the evidence class from that field and
+  fails closed: the whole run fails unless every intact boot chunk carries
+  the field, with exactly `0` or `1`, and all of them agree.
 - Fault and replay control (choosing a `FaultPlan`, loading a replay) exists
   only in bench images, as bench text commands; it is not a Board VM
   protocol message and is not reachable from a program.
@@ -805,7 +831,7 @@ For every fault: inject it, assert the handling, assert the recovery.
 | F15 | ADC at a rail; ADC error (source; HAL) | Rail: matches oracle, analysis flags it. Error: fault at that call | Next trial matching |
 | F16 | PWM write error (HAL) | Fault at that call | Next trial matching |
 | F17 | Sleep overshoots by 5 ms (fake clock) | The oracle's timing bound reports a port timing fault: a negative control for the bound | — |
-| F18 | Edge storm: 1,000 edges while busy; bounce; edge during disarm; a sustained storm for 10 s at the fastest rate the source makes (edge source) | `irq_wait` returns a saturated count; the pin is masked after 256 edges; no growth; no edge after disarm is reported; during the sustained storm the board answers `STOP` within its stated time | Next trial matching |
+| F18 | Edge storm: 1,000 edges while busy; bounce; edge during disarm; a sustained storm for 10 s at ≥ 1 MHz edge rate (edge source; on the wire, the stimulus RP2040 on a real pin, required for every port that sets `pin_interrupts`) | `irq_wait` returns a saturated count; the pin is masked after 256 edges; no growth; no edge after disarm is reported; during the sustained storm the board answers `STOP` within 100 ms (provisional, see [Pin interrupts](#pin-interrupts-what-has-to-exist)) | Next trial matching |
 | F19 | One trace byte or level corrupted (recorder) | Oracle rejects the trial: a negative control for the oracle | — |
 
 F1–F18 run in all four places that apply (F5–F7 on the wire only with the
