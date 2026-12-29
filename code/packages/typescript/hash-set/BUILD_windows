@@ -6,3 +6,5 @@ npm run build --prefix ../hash-map
 npm ci --quiet
 npm run build
 npm test
+node --test scripts/pack-release-candidate.test.mjs
+npm run test:release-candidate

@@ -45,3 +45,25 @@ zero, symbols, object references, and `undefined` work when the callbacks handle
 them consistently. Hash and equality callbacks must not reenter operations on
 the same set. Reentrant callbacks throw before a nested operation changes the
 set; the guard resets after the error so later operations can proceed.
+
+## Release-candidate packaging
+
+The source manifest uses `file:../hash-map` for this repository's local build.
+**Do not run `npm pack` on this source directory for release:** that manifest
+does not install independently. After `bash BUILD` (or the equivalent native
+Windows commands), stage a candidate outside the package directory:
+
+```sh
+npm run pack:release-candidate -- --output-dir /path/to/candidate-output
+npm pack /path/to/candidate-output/hash-set-candidate-<generated> \
+  --pack-destination /path/to/candidate-output
+```
+
+The staging command prints the actual generated directory. Pack that directory,
+not this source directory. Its whitelisted manifest declares
+`@coding-adventures/hash-map: ^0.3.0` and omits development-only local links.
+The command does not publish, verify registry ownership, or establish that
+HashMap `0.3.0` exists in a public registry. Verify the exact candidate tarball
+and dependency closure before any release. `npm run test:release-candidate`
+builds a temporary staged tarball and checks standalone installation through
+a loopback registry serving the pinned HashMap tarball. It is part of `BUILD`.
