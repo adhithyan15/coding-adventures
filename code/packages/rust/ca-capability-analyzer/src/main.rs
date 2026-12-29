@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::process::exit;
 
 use coding_adventures_ca_capability_analyzer::{
-    analyze_package, certificate::verify_effect_manifest_proof, check_module_on_disk,
+    analyze_package_with_mode, DeviceMode, certificate::verify_effect_manifest_proof, check_module_on_disk,
     generate_certificate, write_module_to_disk,
 };
 
@@ -19,6 +19,7 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     let mut dir = PathBuf::from(".");
     let mut verbose = false;
+    let mut device_mode = DeviceMode::ReportOnly;
     let mut generate_module = false;
     let mut check_module = false;
     let mut emit_cert_path: Option<PathBuf> = None;
@@ -37,6 +38,16 @@ fn main() {
             }
             "--verbose" | "-v" => {
                 verbose = true;
+            }
+            "--device-mode" => {
+                i += 1;
+                match args.get(i).and_then(|v| DeviceMode::parse(v)) {
+                    Some(mode) => device_mode = mode,
+                    None => {
+                        eprintln!("Error: --device-mode requires 'report' or 'enforce'");
+                        exit(2);
+                    }
+                }
             }
             "--generate-module" => {
                 generate_module = true;
@@ -137,7 +148,7 @@ fn main() {
         }
     }
 
-    match analyze_package(&dir, verbose) {
+    match analyze_package_with_mode(&dir, verbose, device_mode) {
         Ok(report) => {
             print!("{}", report.format_text(verbose));
             exit(report.exit_code());
@@ -155,6 +166,7 @@ fn print_help() {
     println!("Options:");
     println!("  --dir <PATH>          Directory of the Rust package to analyze (default: .)");
     println!("  --verbose, -v         Show all detected capabilities and scanned files");
+    println!("  --device-mode <MODE>  Device findings: 'report' (default, exit status unchanged) or 'enforce'");
     println!("  --generate-module     Emit generated src/capabilities.rs for target package");
     println!("  --check-module        Verify on-disk src/capabilities.rs matches manifest");
     println!("  --emit-cert <FILE>    Emit canonical effect proof certificate to <FILE>");

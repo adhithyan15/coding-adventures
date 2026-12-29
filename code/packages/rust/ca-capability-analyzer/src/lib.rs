@@ -16,6 +16,7 @@
 
 pub mod cargo;
 pub mod certificate;
+pub mod device;
 pub mod generator;
 pub mod manifest;
 mod target;
@@ -36,6 +37,7 @@ pub use certificate::{
 pub use generator::{
     capabilities_module_path, check_module_on_disk, generate_module_source, write_module_to_disk,
 };
+pub use device::{DeviceFinding, DeviceMode};
 pub use manifest::{load_manifest, Capability, ManifestData, ManifestError};
 pub use cargo::{analyze_cargo_toml, CargoFacts};
 pub use parser::{
@@ -86,7 +88,17 @@ impl From<ScanError> for AnalyzerError {
 /// (it used to be skipped, which let an edited generated file hide anything).
 pub fn analyze_package(
     package_dir: &Path,
+    verbose: bool,
+) -> Result<AnalysisReport, AnalyzerError> {
+    analyze_package_with_mode(package_dir, verbose, DeviceMode::ReportOnly)
+}
+
+/// [`analyze_package`] with an explicit [`DeviceMode`] for the Spec 13 device
+/// findings.  The default, report-only, never changes the exit status.
+pub fn analyze_package_with_mode(
+    package_dir: &Path,
     _verbose: bool,
+    device_mode: DeviceMode,
 ) -> Result<AnalysisReport, AnalyzerError> {
     // 1. Load and validate manifest
     let manifest = load_manifest(package_dir)?;
@@ -167,6 +179,45 @@ pub fn analyze_package(
         });
     }
 
+    // D. Device findings (Spec 13 S3).  A declared pair covers its findings;
+    //    UNRESOLVED is never covered, because it names no pair.
+    let renames = cargo.device_renames.iter().flat_map(|(line, package)| {
+        device::device_crate(package).unwrap_or_default().iter().map(move |&pair| DeviceFinding {
+            file: "Cargo.toml".to_string(),
+            line: *line,
+            col: 0,
+            pair: Some(pair),
+            evidence: format!("package = \"{package}\""),
+        })
+    });
+    let mut device_findings = Vec::new();
+    for finding in scan_result.device.into_iter().chain(renames) {
+        if let Some((category, action)) = finding.pair {
+            if manifest.covers_capability(category, action) {
+                detected_capabilities.insert(format!("{category}:{action}:*"));
+                continue;
+            }
+        }
+        match (device_mode, finding.pair) {
+            (DeviceMode::ReportOnly, _) => device_findings.push(finding),
+            (DeviceMode::Enforce, Some((category, action))) => violations.push(Violation::UndeclaredCapability {
+                capability: format!("{category}:{action}:*"),
+                file: finding.file,
+                line: finding.line,
+                col: finding.col,
+                evidence: finding.evidence,
+            }),
+            (DeviceMode::Enforce, None) => violations.push(Violation::Unanalyzable {
+                reason: "device access cannot be ruled out (UNRESOLVED)".to_string(),
+                file: finding.file,
+                line: finding.line,
+                col: finding.col,
+                evidence: finding.evidence,
+            }),
+        }
+    }
+    device_findings.sort();
+
     // Deterministic sort by file, line, col
     violations.sort();
     excepted_constructs.sort();
@@ -180,5 +231,6 @@ pub fn analyze_package(
         total_bytes_scanned: total_bytes,
         excepted_constructs,
         unanalyzed_dependencies: cargo.dependencies,
+        device_findings,
     })
 }

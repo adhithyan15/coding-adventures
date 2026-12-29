@@ -61,6 +61,34 @@ cargo run -p coding_adventures_ca_capability_analyzer -- --dir code/packages/rus
 | `1` | One or more violations found (`CAP001`, `CAP002` or `CAP003`) |
 | `2` | Input error, malformed manifest JSON, resource ceiling exceeded, or parse error |
 
+## Device findings (report-only)
+
+The analyzer also looks for code that reaches a device (Spec 13, "Device
+categories"): audio, clipboard, GPU, serial, Bluetooth, HID and notification.
+
+| Evidence | Pairs |
+|---|---|
+| `cpal`, `rodio`; linking `AudioToolbox`; `afplay`, `aplay`, `say` | `audio:write` |
+| `arboard`; `xclip`, `xsel` | `clipboard:read`, `clipboard:write` |
+| `pbcopy`, `wl-copy` / `pbpaste`, `wl-paste` | `clipboard:write` / `clipboard:read` |
+| `wgpu`; linking `Metal` | `gpu:exec` |
+| `serialport` | `serial:read`, `serial:write` |
+| linking `CoreBluetooth` | `bluetooth:list`, `bluetooth:connect` |
+| `hidapi`, `ctap_hid_fido2` | `hid:list`, `hid:connect` |
+| `notify-send`, `osascript` (also UNRESOLVED) | `notification:write` |
+
+A computed program name, a shell or `env` as the program, and a computed link
+name are **UNRESOLVED**: never a clean pass, and no declaration covers them.
+
+Until Spec 13 slice S5 these findings are printed as `NOT PASSED (report-only)`
+and the exit status is unchanged. Use `--device-mode enforce` to make them fail.
+The `--check-module` and `--verify-cert` modes do not print them.
+
+Limits: this is a lexical analyzer. Programs started through other APIs
+(`libc::execvp`), programs named in a wrapper such as `sudo`, a
+`Command::new` hidden behind a re-export it cannot follow, and dependencies
+that themselves reach devices are not seen.
+
 ## Reading the output: "pass" does not mean "no unsafe"
 
 ```text

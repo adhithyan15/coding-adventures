@@ -30,6 +30,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::device::{self, DeviceFinding};
 use crate::rules::{
     classify_resolved, is_local_head, is_std_root, method_call_rule,
     third_party_crate_capability, Classification, FOREIGN_LINKAGE_ATTRS, SHORTHAND_HEADS,
@@ -73,6 +74,8 @@ pub struct ScanResult {
     pub detections: Vec<SourceDetection>,
     pub banned: Vec<SourceBannedConstruct>,
     pub unanalyzable: Vec<SourceUnanalyzable>,
+    /// Device findings (Spec 13 S3), kept apart from the enforced lists.
+    pub device: Vec<DeviceFinding>,
 }
 
 /// The Rust edition the scanned files are compiled with (from `Cargo.toml`).
@@ -1473,6 +1476,8 @@ struct Sink<'a> {
     cand_budget: usize,
     /// Tokens of `macro_rules!` body scanning still allowed in this file.
     macro_budget: usize,
+    /// Set when the path just classified is a process constructor.
+    command_new: bool,
 }
 
 impl Sink<'_> {
@@ -1510,6 +1515,31 @@ impl Sink<'_> {
                 reason: reason.to_string(),
                 evidence,
             });
+        }
+    }
+
+    /// Record a device finding (`pair` is `None` for UNRESOLVED) once per place.
+    fn device(&mut self, line: usize, col: usize, pair: Option<(&'static str, &'static str)>, evidence: String) {
+        if self.seen.insert((line, col, format!("d:{pair:?}"))) {
+            self.result.device.push(DeviceFinding {
+                file: self.file.to_string(),
+                line,
+                col,
+                pair,
+                evidence,
+            });
+        }
+    }
+
+    fn device_pairs(
+        &mut self,
+        line: usize,
+        col: usize,
+        pairs: &'static [(&'static str, &'static str)],
+        evidence: &str,
+    ) {
+        for &pair in pairs {
+            self.device(line, col, Some(pair), evidence.to_string());
         }
     }
 
@@ -1558,6 +1588,13 @@ impl Sink<'_> {
         }
         for cand in &cands {
             self.classify(cand, segs, &written, is_macro, line, col, true);
+            // Device crates are matched on direct spellings only: a glob such
+            // as `use cpal::*;` is reported once, at the `use` itself, and must
+            // not turn every later name in the file into a finding.
+            let refs: Vec<&str> = cand.iter().map(String::as_str).collect();
+            if let Some(pairs) = device::classify_path(&refs) {
+                self.device_pairs(line, col, pairs, &written);
+            }
         }
 
         // Glob spellings.  A glob `use G::*;` in module `m` makes `m::x` (and,
@@ -1626,6 +1663,9 @@ impl Sink<'_> {
     ) {
         let refs: Vec<&str> = cand.iter().map(String::as_str).collect();
         let cls = crate::rules::classify_segments(&refs, is_macro);
+        if device::is_command_new(&refs) {
+            self.command_new = true;
+        }
         let evidence = || {
             if cand == segs {
                 written.to_string()
@@ -3251,6 +3291,9 @@ fn stage2_file(
             );
         }
         if l.path.len() == 1 {
+            if let Some(pairs) = device::device_crate(&l.path[0]) {
+                sink.device_pairs(l.line, l.col, pairs, &l.path[0]);
+            }
             if let Some((cat, act)) = third_party_crate_capability(&l.path[0]) {
                 sink.detection(l.line, l.col, cat, act, l.path[0].clone());
             }
@@ -3381,6 +3424,9 @@ fn stage2_file(
                         ),
                     }
                 }
+                if name == "link" {
+                    device_link_attribute(sink, toks, i);
+                }
                 let mut segs: Vec<String> = vec![name.clone()];
                 let mut j = i + 1;
                 while is_pathsep(toks, j) {
@@ -3404,6 +3450,7 @@ fn stage2_file(
                         segs[0].clone(),
                     );
                 }
+                sink.command_new = false;
                 sink.path(res, &segs, is_macro, t.line, t.col);
                 let written_len = segs.len();
                 if !qualified_prefix.is_empty() {
@@ -3411,6 +3458,9 @@ fn stage2_file(
                     q.extend(segs);
                     sink.path(res, &q, is_macro, t.line, t.col);
                     segs = q;
+                }
+                if std::mem::take(&mut sink.command_new) && !is_macro {
+                    device_helper(sink, toks, br, j, t.line, t.col);
                 }
                 // Associated-type projections (R5-4): `<T as Tr>::Assoc::item`,
                 // `Self::Assoc::item` and `P::Assoc::item` for a generic
@@ -3457,8 +3507,146 @@ fn stage2_file(
                 }
                 i = if is_macro { j + 1 } else { j };
             }
+            Tok::Str(text) => {
+                device_link_directive(sink, t.line, t.col, text);
+                i += 1;
+            }
             _ => i += 1,
         }
+    }
+}
+
+/// `link(name = "AudioToolbox", ..)`, as written in `#[link(..)]` or inside
+/// `cfg_attr(..)`.  `at` is the `link` token.  A name that is not a string
+/// literal is UNRESOLVED.
+///
+/// Only a fixed window of tokens is examined, so unbalanced or deeply nested
+/// input stays linear (the same denial-of-service rule `Brackets` serves).
+fn device_link_attribute(sink: &mut Sink, toks: &[Token], at: usize) {
+    if !is_punct(toks, at + 1, '(') {
+        return;
+    }
+    for m in at + 2..(at + 2 + LINK_ARGUMENT_WINDOW).min(toks.len()) {
+        if is_punct(toks, m, ')') {
+            return;
+        }
+        if ident_at(toks, m).map(|(n, _)| n) != Some("name") || !is_punct(toks, m + 1, '=') {
+            continue;
+        }
+        let (line, col) = (toks[m].line, toks[m].col);
+        match toks.get(m + 2).map(|t| &t.tok) {
+            Some(Tok::Str(name)) => {
+                if let Some(pairs) = device::linked_library(name) {
+                    sink.device_pairs(line, col, pairs, &format!("link(name = \"{name}\")"));
+                }
+            }
+            _ => sink.device(line, col, None, "link name is not a string literal".into()),
+        }
+    }
+}
+
+/// Tokens of a `link(..)` argument list that are examined for `name = ..`.
+const LINK_ARGUMENT_WINDOW: usize = 32;
+
+/// `println!("cargo:rustc-link-lib=framework=Metal")` in a build script, and
+/// the `-framework` spelling of `rustc-link-arg`.  A `{` means the name is
+/// filled in at run time: UNRESOLVED.
+fn device_link_directive(sink: &mut Sink, line: usize, col: usize, text: &str) {
+    let Some(at) = text.find("rustc-link-") else {
+        return;
+    };
+    let directive = &text[at..];
+    if !(directive.starts_with("rustc-link-lib") || directive.starts_with("rustc-link-arg")) {
+        return;
+    }
+    if directive.contains('{') {
+        sink.device(line, col, None, format!("computed link directive: {directive}"));
+        return;
+    }
+    for word in directive.split(['=', ',', ' ', ':']) {
+        if let Some(pairs) = device::linked_library(word) {
+            sink.device_pairs(line, col, pairs, directive);
+        }
+    }
+}
+
+/// The literal argument starting at `k` and the index just past it, when the
+/// expression is `"text"` or `&"text"` followed by `,`, `)` or `]`.
+fn literal_argument(toks: &[Token], mut k: usize) -> Option<(String, usize)> {
+    if is_punct(toks, k, '&') {
+        k += 1;
+    }
+    match toks.get(k).map(|t| &t.tok) {
+        Some(Tok::Str(s)) if is_punct(toks, k + 1, ',') || is_punct(toks, k + 1, ')') || is_punct(toks, k + 1, ']') => {
+            Some((s.clone(), k + 1))
+        }
+        _ => None,
+    }
+}
+
+/// The arguments added by `.arg(..)` / `.args([..])` in the method chain that
+/// follows `Command::new(..)`, and whether all of them were literals.
+fn chain_arguments(toks: &[Token], br: &Brackets, mut k: usize) -> (Vec<String>, bool) {
+    let mut args = Vec::new();
+    let mut known = true;
+    while is_punct(toks, k, '.') && is_punct(toks, k + 2, '(') {
+        let Some((method, _)) = ident_at(toks, k + 1) else {
+            break;
+        };
+        let close = br.close(k + 2).min(toks.len());
+        match method {
+            "arg" => match literal_argument(toks, k + 3) {
+                Some((a, end)) if end == close => args.push(a),
+                _ => known = false,
+            },
+            "args" => {
+                let mut m = k + 3;
+                if is_punct(toks, m, '&') {
+                    m += 1;
+                }
+                if is_punct(toks, m, '[') {
+                    let end = br.close(m).min(toks.len());
+                    m += 1;
+                    while m < end {
+                        match literal_argument(toks, m) {
+                            Some((a, next)) => {
+                                args.push(a);
+                                m = if is_punct(toks, next, ',') { next + 1 } else { next };
+                            }
+                            None => {
+                                known = false;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    known = false;
+                }
+            }
+            _ => {}
+        }
+        k = close + 1;
+    }
+    (args, known)
+}
+
+/// Map the program named at a `Command::new` (whose path ends before token `j`)
+/// to device findings.  `proc:exec` itself is already reported by `rules.rs`.
+fn device_helper(sink: &mut Sink, toks: &[Token], br: &Brackets, j: usize, line: usize, col: usize) {
+    let literal = is_punct(toks, j, '(').then(|| literal_argument(toks, j + 1)).flatten();
+    let close = if literal.is_some() { br.close(j).min(toks.len()) } else { 0 };
+    match literal {
+        // An escape other than `\\` can spell any name, so it is not read.
+        Some((program, end)) if end == close && !program.replace("\\\\", "").contains('\\') => {
+            let (args, known) = chain_arguments(toks, br, close + 1);
+            let (pairs, opaque) = device::helper_program(&program, &args, known);
+            let evidence = format!("Command::new(\"{program}\")");
+            sink.device_pairs(line, col, pairs, &evidence);
+            if opaque {
+                sink.device(line, col, None, format!("{evidence} runs a script or another program"));
+            }
+        }
+        _ => sink.device(line, col, None, "Command::new with a program name chosen at run time".into()),
     }
 }
 
@@ -3606,6 +3794,7 @@ pub fn scan_sources_with_edition(files: &[(&str, &str)], edition: Edition) -> Re
             seen: HashSet::new(),
             cand_budget: CANDIDATE_BUDGET,
             macro_budget: 0,
+            command_new: false,
         };
         stage2_file(toks, br, f, &resolver, &local, &mut sink);
         if !name.contains('/') {

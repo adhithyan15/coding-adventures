@@ -171,6 +171,9 @@ pub struct AnalysisReport {
     pub excepted_constructs: Vec<ExceptedConstruct>,
     /// Third-party dependency names from `Cargo.toml` that this analyzer did not look inside.
     pub unanalyzed_dependencies: Vec<String>,
+    /// Report-only device findings (Spec 13 S3): *not passed*, but they do not
+    /// make the report unclean.
+    pub device_findings: Vec<crate::device::DeviceFinding>,
 }
 
 impl AnalysisReport {
@@ -229,6 +232,30 @@ impl AnalysisReport {
             " unanalyzed_dependencies={}",
             self.unanalyzed_dependencies.len()
         ));
+        // Appended only when there is something to say, so the line is unchanged
+        // for packages that reach no device.
+        if !self.device_findings.is_empty() {
+            let unresolved = self.device_findings.iter().filter(|f| f.pair.is_none()).count();
+            out.push_str(&format!(
+                " device_report_only={} device_unresolved={unresolved}",
+                self.device_findings.len() - unresolved
+            ));
+        }
+        out
+    }
+
+    /// The report-only section: never worded as a pass.
+    fn device_section(&self) -> String {
+        if self.device_findings.is_empty() {
+            return String::new();
+        }
+        let mut out = format!(
+            "NOT PASSED (report-only): {} device finding(s); they do not change the exit status until Spec 13 S5:\n",
+            self.device_findings.len()
+        );
+        for f in &self.device_findings {
+            out.push_str(&format!("  REPORT-ONLY {}\n", f.format_line()));
+        }
         out
     }
 
@@ -237,9 +264,17 @@ impl AnalysisReport {
         let mut out = String::new();
 
         if self.is_clean() {
+            // With report-only findings the verdict line must not say PASS.
+            let verdict = if self.device_findings.is_empty() {
+                "PASS: package '{}' capability check succeeded"
+            } else {
+                "NOT PASSED (report-only): package '{}' meets the enforced checks only"
+            };
             out.push_str(&format!(
-                "PASS: package '{}' capability check succeeded ({} files scanned, {} bytes)\n",
-                self.package, self.scanned_files_count, self.total_bytes_scanned
+                "{} ({} files scanned, {} bytes)\n",
+                verdict.replace("{}", &self.package),
+                self.scanned_files_count,
+                self.total_bytes_scanned
             ));
             // Present-but-excepted constructs are always shown, never only in verbose mode.
             if !self.excepted_constructs.is_empty() {
@@ -291,6 +326,7 @@ impl AnalysisReport {
                 ));
             }
         }
+        out.push_str(&self.device_section());
         out.push_str(&self.summary_line());
         out.push('\n');
         out

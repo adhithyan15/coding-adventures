@@ -57,6 +57,8 @@ pub struct CargoFinding {
 /// Facts extracted from `Cargo.toml`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CargoFacts {
+    /// Device crates imported under another name: `(line, package)`.
+    pub device_renames: Vec<(usize, String)>,
     pub findings: Vec<CargoFinding>,
     /// Sorted, de-duplicated names under dependency / build-dependency tables.
     pub dependencies: Vec<String>,
@@ -422,6 +424,15 @@ impl Checker<'_> {
             if !is_dev {
                 if let Some(name) = path.get(idx) {
                     self.facts.dependencies.push(name.clone());
+                }
+                // `snd = { package = "cpal" }` hides a device crate behind
+                // another name, so the rename itself is recorded (Spec 13 S3).
+                if let (Some("package"), Some(Val::Str { text, .. })) =
+                    (path.get(idx + 1).map(String::as_str), val)
+                {
+                    if crate::device::device_crate(text).is_some() && path.get(idx) != Some(text) {
+                        self.facts.device_renames.push((line, text.clone()));
+                    }
                 }
             }
             return;
