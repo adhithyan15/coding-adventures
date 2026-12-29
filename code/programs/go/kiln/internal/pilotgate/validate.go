@@ -15,6 +15,8 @@ package pilotgate
 //	  7   a test file that no test action runs
 //	  8   a required action, its rule or one of its test names dropped without
 //	      saying so
+//	  9   a block of the package's contract, as base or head states it, that no
+//	      declared test stands for
 
 import (
 	"errors"
@@ -55,6 +57,9 @@ type PackagePlan struct {
 	RemovedActions []string `json:"removed_actions"`
 	// RemovedTests are the base test names the head drops, by action.
 	RemovedTests map[string][]string `json:"removed_tests"`
+	// StaleRetired are the head marker's retired names that no declared test
+	// has any more.  Information, not a failure: the entry can be deleted.
+	StaleRetired []string `json:"stale_retired_tests,omitempty"`
 }
 
 // Validation is the outcome.
@@ -138,6 +143,12 @@ func Validate(in Input) (Validation, error) {
 	for _, alias := range judgeAliases(headFiles, JudgeSources(in.Packs)) {
 		v.fail("judge-path-alias", alias+" is another spelling of a path of the judge; some file systems would make them one")
 	}
+	for _, name := range sortedKeys(names) {
+		contract := contractPath(path.Join("code/packages", name))
+		for _, alias := range contractAliases(headFiles, contract) {
+			v.fail("judge-path-alias", alias+" is another spelling of "+name+"'s contract path; some file systems would make them one")
+		}
+	}
 	overlay := Overlay{Head: in.Head, Base: in.Base, Prefixes: JudgeSources(in.Packs)}
 	for _, name := range sortedKeys(names) {
 		h, inHead := head[name]
@@ -220,6 +231,23 @@ func inspectPackage(v *Validation, p *PackagePlan, in Input, overlay Tree, inBas
 		}
 	}
 	keptRules(v, p, base.Declared, head.Declared, h.RemovedActions)
+	p.StaleRetired = staleRetired(h.RetiredTests, head.Declared)
+	contractRules(v, p.Name, in, head, base)
+}
+
+// staleRetired lists the retired names that no action declares as a test.
+func staleRetired(retired []string, declared map[string]kp.Declared) []string {
+	var out []string
+	for _, name := range retired {
+		used := false
+		for _, d := range declared {
+			used = used || contains(d.Tests, name)
+		}
+		if !used {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // keptRules is rule 8: what base required and tested is still required and

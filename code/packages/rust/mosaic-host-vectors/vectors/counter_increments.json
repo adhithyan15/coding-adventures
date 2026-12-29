@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "vector": "counter_increments",
+  "profiles": ["all"],
+  "fixture": {
+    "app": "mosaic-app-conformance/counter",
+    "state": { "platform": "linux", "protocolVersion": 2 }
+  },
+  "steps": [
+    { "event": { "name": "increment", "payload": { "amount": 3 } } },
+    { "event": { "name": "increment", "payload": { "amount": 4 } } }
+  ],
+  "expect": {
+    "dispatched": [
+      { "name": "increment", "payload": { "amount": 3 } },
+      { "name": "increment", "payload": { "amount": 4 } }
+    ],
+    "portCalls": [],
+    "props": { "count": 7, "platform": "linux", "status": "dispatched", "awaitedEffects": 0 }
+  },
+  "realizable": true,
+  "origin": "profile"
+}

@@ -1,0 +1,80 @@
+{
+  "source_commit": "ae137a7ea11d0c92c08e67dfc0164190753a7138",
+  "source_tree": "017f0882c7c943622aa606c12d0bd612082d54c6",
+  "source_blob": "4d43b3664f9ddfd8e67f7fece343799ff6f9ceee",
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5",
+  "instrumentation": "RUSTFLAGS=-C instrument-coverage; native unoptimized test executables; no performance measurement",
+  "metric": "LLVM file summary for src/cpu.rs; includes private cfg(test) fault controls, excludes separate cpu/tests.rs and all dependency/generated source. Not branch coverage or a pure-production-build metric.",
+  "file_summary": {
+    "lines": {
+      "count": 232,
+      "covered": 229,
+      "percent": 98.70689655172413
+    },
+    "functions": {
+      "count": 25,
+      "covered": 24,
+      "percent": 96
+    },
+    "instantiations": {
+      "count": 50,
+      "covered": 36,
+      "percent": 72
+    },
+    "regions": {
+      "count": 207,
+      "covered": 202,
+      "notcovered": 5,
+      "percent": 97.58454106280193
+    },
+    "branches": {
+      "count": 0,
+      "covered": 0,
+      "notcovered": 0,
+      "percent": 0
+    },
+    "mcdc": {
+      "count": 0,
+      "covered": 0,
+      "notcovered": 0,
+      "percent": 0
+    }
+  },
+  "export_command": [
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+    "export",
+    "/workspace/safex-work/target-pomsky-cpu-coverage/debug/build/safex-pomsky/b5ea2b3b22e501da/out/grammar-b5ea2b3b22e501da",
+    "-object",
+    "/workspace/safex-work/target-pomsky-cpu-coverage/debug/build/safex-pomsky/084abf8cde73cc4b/out/cpu_parity-084abf8cde73cc4b",
+    "-object",
+    "/workspace/safex-work/target-pomsky-cpu-coverage/debug/build/safex-pomsky/e540127b61612739/out/safex_pomsky-e540127b61612739",
+    "--instr-profile=/workspace/safex-work/pomsky-cpu-coverage/coverage.profdata"
+  ],
+  "show_command": [
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+    "show",
+    "/workspace/safex-work/target-pomsky-cpu-coverage/debug/build/safex-pomsky/b5ea2b3b22e501da/out/grammar-b5ea2b3b22e501da",
+    "-object",
+    "/workspace/safex-work/target-pomsky-cpu-coverage/debug/build/safex-pomsky/084abf8cde73cc4b/out/cpu_parity-084abf8cde73cc4b",
+    "-object",
+    "/workspace/safex-work/target-pomsky-cpu-coverage/debug/build/safex-pomsky/e540127b61612739/out/safex_pomsky-e540127b61612739",
+    "--instr-profile=/workspace/safex-work/pomsky-cpu-coverage/coverage.profdata",
+    "--show-line-counts-or-regions",
+    "code/packages/rust/safex-pomsky/src/cpu.rs"
+  ],
+  "full_export_sha256": "b6935d3f127d982b48bd9596e251214da431d06b31309af62d995be9023468c8",
+  "binaries": [
+    {
+      "path": "/workspace/safex-work/target-pomsky-cpu-coverage/debug/build/safex-pomsky/b5ea2b3b22e501da/out/grammar-b5ea2b3b22e501da",
+      "sha256": "41581ce7d9bbf88102c7b0f589f15000eb2bc1f71c2b2f4fd2811aa8f0d40332"
+    },
+    {
+      "path": "/workspace/safex-work/target-pomsky-cpu-coverage/debug/build/safex-pomsky/084abf8cde73cc4b/out/cpu_parity-084abf8cde73cc4b",
+      "sha256": "d6377ab0249f12d7831ccf3b36ef7c76abb70b560095e39ab97885022b9cf726"
+    },
+    {
+      "path": "/workspace/safex-work/target-pomsky-cpu-coverage/debug/build/safex-pomsky/e540127b61612739/out/safex_pomsky-e540127b61612739",
+      "sha256": "4621a37d1c3b5f4d589c01a619e28e4b74c43652200675245ce8e1a3f5d52328"
+    }
+  ]
+}

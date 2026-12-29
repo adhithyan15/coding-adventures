@@ -1,0 +1,1 @@
+- All arithmetic is 32-bit two's-complement with silent overflow (mod 2³²)
