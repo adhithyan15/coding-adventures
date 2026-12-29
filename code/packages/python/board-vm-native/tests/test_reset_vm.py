@@ -48,6 +48,16 @@ def test_without_a_reset_the_kept_pin_is_in_the_way():
             run_keeping(session)
 
 
+def test_a_run_refused_for_its_stack_depth_says_so():
+    # upload_gpio_open leaves the handle on the stack as well as returning it.
+    with connect(endpoint="sim://board esp32") as connection:
+        session = connection.session()
+        session.upload_gpio_open(pin=13, mode="output")
+        run_keeping(session)
+        with raises(BoardError, match="entry stack depth 1, expected 0"):
+            run_keeping(session)
+
+
 def test_a_reset_releases_what_a_program_kept_open():
     check(len(rows()) == 3)
     for name, scenario, closes, reply in rows():

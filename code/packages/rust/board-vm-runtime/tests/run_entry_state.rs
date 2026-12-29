@@ -511,3 +511,29 @@ fn whole_runs_are_refused_on_a_left_stack_until_reset() {
     vm.run_code(&halt, 10)
         .expect("a halt without keep leaves the stack empty");
 }
+
+/// The words a host is sent for a refused start (both servers use them).
+#[test]
+fn the_refusal_names_both_depths_and_the_way_out() {
+    use board_vm_runtime::{entry_depth_refusal, ENTRY_DEPTH_REFUSAL_BYTES};
+    let mut words = [0; ENTRY_DEPTH_REFUSAL_BYTES];
+    assert_eq!(
+        entry_depth_refusal(1, 0, &mut words),
+        "entry stack depth 1, expected 0 \
+         (a kept handle is still on the stack; reset first)"
+    );
+    assert_eq!(
+        entry_depth_refusal(0, 1, &mut words),
+        "entry stack depth 0, expected 1 (run the program that leaves its handle first)"
+    );
+    // Any depth a board can have keeps the reply within 96 bytes of payload,
+    // the smallest a Board VM server builds errors in.
+    assert!(entry_depth_refusal(255, 0, &mut words).len() <= 85);
+    // The widest depths still fit.
+    assert!(entry_depth_refusal(usize::MAX, 0, &mut words).starts_with("entry stack depth 1844"));
+    // Words that do not fit are replaced, never cut short.
+    assert_eq!(
+        entry_depth_refusal(usize::MAX - 1, usize::MAX, &mut words),
+        "entry stack depth differs from the module's; reset first"
+    );
+}

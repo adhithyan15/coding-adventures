@@ -155,6 +155,17 @@ describe("a real session", function()
         assert.are.equal(3, rows)
     end)
 
+    it("is told the stack depth a run was refused for", function()
+        local board = open{ endpoint = "sim://" }
+        -- gpio.handle_read: written to take a handle an earlier run left.
+        board:upload_hex("42564d3101040200042040035000")
+        local err = fake.failure(board.run_id, board, 1, 10, true)
+        assert.are.equal("board", err.kind)
+        assert.is_truthy(err.message:find("entry stack depth 0, expected 1", 1, true),
+            err.message)
+        board:close()
+    end)
+
     it("gets Rust's verdict on a bad program and keeps going", function()
         local board = open{ endpoint = "sim://" }
         local bad = board:program(function(p) p:emit("fly") end)

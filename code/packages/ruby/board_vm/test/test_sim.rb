@@ -49,6 +49,16 @@ class SimEndpointTest < Minitest::Test
     connection.close
   end
 
+  # upload_gpio_open leaves the handle on the stack as well as returning it.
+  def test_a_run_refused_for_its_stack_depth_says_so
+    connection = connect("sim://board esp32")
+    connection.session.upload_gpio_open(pin: 13, mode: :output)
+    run_keeping(connection.session)
+    error = assert_raises(BoardVM::BoardError) { run_keeping(connection.session) }
+    assert_includes error.message, "entry stack depth 1, expected 0"
+    connection.close
+  end
+
   # RESET_VM end to end (#24250), the rows every SDK runs.
   def test_a_reset_releases_what_a_program_kept_open
     rows = File.readlines(RESET_ROWS, chomp: true).grep_v(/\A(#|id\t)/).map { |line| line.split("\t") }

@@ -56,6 +56,16 @@ defmodule CodingAdventures.BoardVm.ResetVmTest do
     assert length(@rows) == 3
   end
 
+  test "a run refused for its stack depth says so" do
+    {_link, board} = start("board esp32")
+    # Returns a copy of the handle, leaving one on the stack.
+    {:ok, module} = Asm.assemble(List.insert_at(@open_d13, -2, :dup), max_stack: 2)
+    {:ok, _} = Board.upload(board, 1, module)
+    {:ok, %{status: :halted}} = Board.run(board, 1, @keep)
+    assert {:error, {:board, %{message: message}}} = Board.run(board, 1, @keep)
+    assert message =~ "entry stack depth 1, expected 0"
+  end
+
   for [name, scenario, closes, reply] <- @rows do
     test "#{name}: a reset releases what a program kept open" do
       {link, board} = start(String.replace(unquote(scenario), "|", "\n"))

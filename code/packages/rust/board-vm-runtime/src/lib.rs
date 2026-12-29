@@ -3418,6 +3418,53 @@ fn module_end(module: &Module<'_>, end: RunEnd) -> RunEnd {
     }
 }
 
+/// Room for [`entry_depth_refusal`]'s words.
+pub const ENTRY_DEPTH_REFUSAL_BYTES: usize = 112;
+
+/// Why a run refused with [`RuntimeErrorKind::EntryDepthMismatch`] did not
+/// start, in the words a host is sent.  `found` is the operand stack's depth
+/// and `expected` the module's entry depth.
+///
+/// | found | expected | what happened |
+/// | --- | --- | --- |
+/// | 1 or more | 0 | an earlier run left something, often a kept handle |
+/// | 0 | 1 | nothing left the handle this module was written to take |
+/// | 2 or more | 1 | more than that handle was left |
+pub fn entry_depth_refusal(
+    found: usize,
+    expected: usize,
+    out: &mut [u8; ENTRY_DEPTH_REFUSAL_BYTES],
+) -> &str {
+    struct Words<'a> {
+        out: &'a mut [u8],
+        len: usize,
+    }
+    impl core::fmt::Write for Words<'_> {
+        fn write_str(&mut self, text: &str) -> core::fmt::Result {
+            let end = self.len + text.len();
+            let room = self.out.get_mut(self.len..end).ok_or(core::fmt::Error)?;
+            room.copy_from_slice(text.as_bytes());
+            self.len = end;
+            Ok(())
+        }
+    }
+    let why = if found > expected {
+        "a kept handle is still on the stack; reset first"
+    } else {
+        "run the program that leaves its handle first"
+    };
+    let mut words = Words { out, len: 0 };
+    let wrote = core::fmt::Write::write_fmt(
+        &mut words,
+        format_args!("entry stack depth {found}, expected {expected} ({why})"),
+    );
+    let len = words.len;
+    match (wrote, core::str::from_utf8(&words.out[..len])) {
+        (Ok(()), Ok(text)) => text,
+        _ => "entry stack depth differs from the module's; reset first",
+    }
+}
+
 fn entry_depth(module: &Module<'_>) -> usize {
     usize::from(module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0)
 }

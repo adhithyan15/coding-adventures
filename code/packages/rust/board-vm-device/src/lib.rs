@@ -18,6 +18,7 @@ use board_vm_ir::{
     CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN, CAP_SPI_TRANSFER, CAP_STORAGE_READ,
     CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS, CAP_UART_OPEN,
     CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE, CAP_WATCHDOG_KICK,
+    FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
 };
 use core::convert::Infallible;
 
@@ -1864,7 +1865,22 @@ where
                 self.runtime.hal_mut().fault_stop();
             }
         }
-        result.map_err(BoardFault::from_runtime)
+        result.map_err(|error| {
+            if error.kind != board_vm_runtime::RuntimeErrorKind::EntryDepthMismatch {
+                return BoardFault::from_runtime(error);
+            }
+            // The stored program parsed, or the run could not have been
+            // refused for its entry depth.
+            match parse_module(&self.program[..self.program_len]) {
+                Ok(module) => BoardFault::EntryDepth {
+                    found: self.runtime.stack_depth(),
+                    expected: usize::from(
+                        module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0,
+                    ),
+                },
+                Err(_) => BoardFault::from_runtime(error),
+            }
+        })
     }
 
     /// Drop a paused background run, if there is one, releasing everything
@@ -2503,13 +2519,20 @@ where
         payload_out: &mut [u8],
         frame_out: &mut [u8],
     ) -> Result<usize, DeviceError> {
+        let mut words = [0; board_vm_runtime::ENTRY_DEPTH_REFUSAL_BYTES];
+        let message = match error {
+            BoardFault::EntryDepth { found, expected } => {
+                board_vm_runtime::entry_depth_refusal(found, expected, &mut words)
+            }
+            other => other.message(),
+        };
         let payload_len = encode_error_payload(
             &ErrorPayload {
                 code: error.code(),
                 request_id,
                 program_id,
                 bytecode_offset: error.bytecode_offset(),
-                message: error.message(),
+                message,
             },
             payload_out,
         )?;
@@ -2921,6 +2944,13 @@ enum BoardFault {
     },
     Hal(HalError),
     Runtime(RuntimeError),
+    /// A run refused before it started: the operand stack is `found` deep and
+    /// the module starts at `expected` (BVM22, "Run entry state"). The code is
+    /// `InvalidProgram`'s; the message names both depths.
+    EntryDepth {
+        found: usize,
+        expected: usize,
+    },
     /// A `ResourceBusy` in a run that started while something an earlier
     /// run kept (with `RUN_FLAG_KEEP_HANDLES_AFTER_RUN`) was still held.
     /// The usual cause is "open, write, keep" run twice: the second run's
@@ -3041,7 +3071,7 @@ impl BoardFault {
             Self::Protocol(_) | Self::InvalidFrame => ERROR_INVALID_FRAME,
             Self::UnsupportedMessage => ERROR_UNSUPPORTED_MESSAGE,
             Self::PayloadTooLarge => ERROR_PAYLOAD_TOO_LARGE,
-            Self::InvalidProgram => ERROR_INVALID_PROGRAM,
+            Self::InvalidProgram | Self::EntryDepth { .. } => ERROR_INVALID_PROGRAM,
             // A capability refusal keeps the code hosts already see for it;
             // the message and bytecode offset say which refusal this is.
             Self::InvalidBytecode | Self::UnsupportedCapability { .. } => ERROR_INVALID_BYTECODE,
@@ -3082,6 +3112,8 @@ impl BoardFault {
             Self::UnsupportedMessage => "unsupported message",
             Self::PayloadTooLarge => "payload too large",
             Self::InvalidProgram => "invalid program",
+            // `write_error_response` puts the two depths in.
+            Self::EntryDepth { .. } => "entry stack depth differs from the module's; reset first",
             Self::InvalidBytecode => "invalid bytecode",
             Self::UnsupportedCapability { .. } => "capability not callable on this board",
             Self::Hal(HalError::InvalidPin) => "invalid program",

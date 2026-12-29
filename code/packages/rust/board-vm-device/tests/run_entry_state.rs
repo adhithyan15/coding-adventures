@@ -226,7 +226,11 @@ fn a_refused_run_is_invalid_program_and_the_reset_flag_recovers() {
         );
         let error = decode_error_payload(&payload).unwrap();
         assert_eq!(error.code, ERROR_INVALID_PROGRAM);
-        assert_eq!(error.message, "invalid program");
+        assert_eq!(
+            error.message,
+            "entry stack depth 2, expected 0 \
+             (a kept handle is still on the stack; reset first)"
+        );
         assert_eq!(error.bytecode_offset, NO_BYTECODE_OFFSET);
         assert_eq!(
             device.runtime().stack_depth(),

@@ -1,6 +1,6 @@
 use board_vm_ir::{
     parse_module, CapabilitySet, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
-    CAP_TIME_SLEEP_MS,
+    CAP_TIME_SLEEP_MS, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
 };
 use board_vm_protocol::{
     decode_frame, decode_hello, decode_program_begin, decode_program_chunk, decode_program_end,
@@ -540,7 +540,10 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
             // The run's own release failed: stop the pins, as the device does.
             self.runtime.hal_mut().fault_stop();
         }
+        let found = self.runtime.stack_depth();
+        let expected = usize::from(module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0);
         let report = result.map_err(|error| match error.kind {
+            RuntimeErrorKind::EntryDepthMismatch => BoardError::EntryDepth { found, expected },
             RuntimeErrorKind::ResourceBusy if kept_before => BoardError::KeptBusy,
             _ => BoardError::Runtime(error),
         })?;
@@ -648,13 +651,20 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
         frame_out: &mut [u8],
     ) -> Result<usize, LoopbackError> {
         let mut payload = [0u8; 96];
+        let mut words = [0; board_vm_runtime::ENTRY_DEPTH_REFUSAL_BYTES];
+        let message = match error {
+            BoardError::EntryDepth { found, expected } => {
+                board_vm_runtime::entry_depth_refusal(found, expected, &mut words)
+            }
+            other => other.message(),
+        };
         let payload_len = encode_error_payload(
             &ErrorPayload {
                 code: error.code(),
                 request_id,
                 program_id: NO_PROGRAM_ID,
                 bytecode_offset: NO_BYTECODE_OFFSET,
-                message: error.message(),
+                message,
             },
             &mut payload,
         )?;
@@ -690,6 +700,11 @@ enum BoardError {
     /// A `ResourceBusy` in a run that started while an earlier run's kept
     /// handles or outputs were held: the device's `KeptBusy`, same code,
     /// same words.
+    /// The device's `BoardFault::EntryDepth`.
+    EntryDepth {
+        found: usize,
+        expected: usize,
+    },
     KeptBusy,
 }
 
@@ -712,7 +727,7 @@ impl BoardError {
             Self::Protocol(_) | Self::InvalidFrame => ERROR_INVALID_FRAME,
             Self::UnsupportedMessage => ERROR_UNSUPPORTED_MESSAGE,
             Self::PayloadTooLarge => ERROR_PAYLOAD_TOO_LARGE,
-            Self::InvalidProgram => ERROR_INVALID_PROGRAM,
+            Self::InvalidProgram | Self::EntryDepth { .. } => ERROR_INVALID_PROGRAM,
             Self::InvalidBytecode => ERROR_INVALID_BYTECODE,
             Self::KeptBusy => ERROR_INVALID_PROGRAM,
             Self::Runtime(error) => match error.kind {
@@ -747,6 +762,7 @@ impl BoardError {
             Self::UnsupportedMessage => "unsupported message",
             Self::PayloadTooLarge => "payload too large",
             Self::InvalidProgram => "invalid program",
+            Self::EntryDepth { .. } => "entry stack depth differs from the module's; reset first",
             Self::InvalidBytecode => "invalid bytecode",
             Self::KeptBusy => KEPT_BUSY_MESSAGE,
             Self::Runtime(error) => match error.kind {
@@ -1768,6 +1784,22 @@ mod tests {
             "the fault released the kept pin"
         );
         assert_eq!(run(&mut board, keep), Ok(ProtocolRunStatus::Halted));
+
+        // A run that leaves a value on the stack: the next one, without a
+        // reset, is told how deep the stack is, as the device tells it.
+        let leaves = module_of(&[board_vm_ir::Op::PushU8(1), board_vm_ir::Op::Halt]);
+        let mut left = Board::new();
+        upload(&mut left, &leaves);
+        assert_eq!(run(&mut left, keep), Ok(ProtocolRunStatus::Halted));
+        assert_eq!(
+            run(&mut left, keep),
+            Err((
+                ERROR_INVALID_PROGRAM,
+                "entry stack depth 1, expected 0 \
+                 (a kept handle is still on the stack; reset first)"
+                    .to_string()
+            ))
+        );
 
         let mut fresh = Board::new();
         upload(&mut fresh, &twice);

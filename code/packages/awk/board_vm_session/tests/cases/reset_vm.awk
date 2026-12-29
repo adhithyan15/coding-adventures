@@ -60,6 +60,15 @@ BEGIN {
         }
     }
     is(rows, 3, "three shared rows")
+
+    # gpio.handle_read is written to take a handle an earlier run left.
+    delete config["board"]; config["command"] = session; config["tmpdir"] = tmp
+    config["endpoint"] = "sim://"
+    check(bvm_open(config), "open")
+    check(bvm_upload_hex(1, "42564d3101040200042040035000"), "upload the reader")
+    check(!bvm_run(1, 10, "foreground"), "refused")
+    check(index(BVM_ERROR, "entry stack depth 0, expected 1") > 0, "the depths are named")
+    check(bvm_close(), "close")
     check(tmp_is_empty(), "tidy")
     done()
 }
