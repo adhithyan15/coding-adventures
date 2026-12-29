@@ -51,7 +51,13 @@ int port_pin_read(uint8_t pin) {
 }
 
 void port_delay_ms(uint16_t ms) { millis += ms; }
+#ifdef BVM_BENCH_W0
+/* The measurements must also see a clock that has not moved between two
+   reads, so in a W0 build it advances every second read. */
+uint32_t port_millis(void) { return millis++ / 2u; }
+#else
 uint32_t port_millis(void) { return millis++; }
+#endif
 
 int port_serial_read(void) { return input_pos < input_len ? input[input_pos++] : -1; }
 void port_serial_write(const uint8_t *bytes, size_t len) { fwrite(bytes, 1, len, stdout); }
@@ -115,19 +121,13 @@ void bench_embedded_release(void) { (void)bvm_hook_gpio_close(2); }
 #endif
 
 #ifdef BVM_BENCH_W0
-/* In place of bench_w0.c: use each of the core's measurement entry points. */
-void bench_w0_clear_trace(void);
-void bench_w0_out_str(const char *s);
-void bench_w0_out_kv(const char *key, uint32_t v);
-void bench_w0_out_byte(uint8_t b);
-void bench_w0_out_end_chunk(void);
-void bench_w0_run(const char *line) {
-  bench_w0_clear_trace();
-  bench_w0_out_str("#BVMW0 ");
-  bench_w0_out_str(line);
-  bench_w0_out_kv("ok", 1u);
-  bench_w0_out_byte('\n');
-  bench_w0_out_end_chunk();
+/* The one thing bench_w0.c needs from the Rust firmware: run n slices of the
+   background program and report their cycles. */
+typedef struct {
+  uint32_t serve_total, poll_total, turn_min, turn_max, running;
+} bench_w0_turns_t;
+void bench_w0_turns(uint32_t turns, bench_w0_turns_t *out) {
+  *out = (bench_w0_turns_t){3u * turns, 2u * turns, 1u, 4u, turns};
 }
 #endif
 

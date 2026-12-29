@@ -16,8 +16,8 @@ the bytes a host would send, and its output is checked:
   ends serve(); in a firmware build `#X` is ignored.
 
 With --coverage first, the core is built by clang with coverage, and the run
-fails unless the tests reach 95% of bench_core.c's lines and of its branches,
-across every build mode.
+fails unless the tests reach 95% of the lines and of the branches of
+bench_core.c and of bench_w0.c, across every build mode.
 
 With <reference-core.c> (for example the core at the commit a published run
 used), the native build of both cores must also produce identical bytes, so
@@ -148,6 +148,7 @@ def build(
             str(core),
             str(HERE / "core_check.c"),
             str(workload or HERE / "handwritten" / "toggle.c"),
+            *([str(HERE / "core" / "bench_w0.c")] if "BVM_BENCH_W0" in extra else []),
             "-o",
             str(exe),
         ],
@@ -171,7 +172,7 @@ def llvm_tool(name: str) -> str:
 
 
 def check_coverage(directory: Path) -> bool:
-    """Whether the runs reached enough of bench_core.c."""
+    """Whether the runs reached enough of the shipped C."""
     data = directory / "all.profdata"
     profiles = [str(p) for p in directory.glob("*.profraw")]
     subprocess.run(
@@ -180,21 +181,21 @@ def check_coverage(directory: Path) -> bool:
     )
     first, *rest = sorted(str(p) for p in directory.glob("exe-*"))
     objects = [arg for exe in rest for arg in ("-object", exe)]
-    core = HERE / "core" / "bench_core.c"
-    report = subprocess.run(
-        [llvm_tool("llvm-cov"), "export", first, *objects, f"-instr-profile={data}"]
-        + ["-summary-only", str(core)],
-        capture_output=True,
-        check=True,
-        text=True,
-    )
-    totals = json.loads(report.stdout)["data"][0]["totals"]
     enough = True
-    for kind in ("lines", "branches"):
-        covered, count = totals[kind]["covered"], totals[kind]["count"]
-        percent = 100.0 * covered / count if count else 0.0
-        print(f"bench_core.c {kind}: {covered}/{count} = {percent:.2f}%")
-        enough &= percent >= COVERAGE_PERCENT
+    for name in ("bench_core.c", "bench_w0.c"):
+        report = subprocess.run(
+            [llvm_tool("llvm-cov"), "export", first, *objects]
+            + [f"-instr-profile={data}", "-summary-only", str(HERE / "core" / name)],
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        totals = json.loads(report.stdout)["data"][0]["totals"]
+        for kind in ("lines", "branches"):
+            covered, count = totals[kind]["covered"], totals[kind]["count"]
+            percent = 100.0 * covered / count if count else 0.0
+            print(f"{name} {kind}: {covered}/{count} = {percent:.2f}%")
+            enough &= percent >= COVERAGE_PERCENT
     return enough
 
 
@@ -387,10 +388,46 @@ class CoreTests(unittest.TestCase):
             kinds = [t.split()[0] for t in chunks(run(exe, data))]
             self.assertEqual(kinds, ["#BVMRESET"], data)
 
+    def w0(self, name: str, data: bytes) -> list[str]:
+        """The chunks after the reset line of a W0 build fed one command."""
+        exe = self.build_in(name, "live", "#define BVM_BENCH_W0 1\n")
+        return chunks(run(exe, data))[1:]
+
     def test_a_w0_command_runs_after_the_poll(self):
-        exe = self.build_in("w0", "live", "#define BVM_BENCH_W0 1\n")
-        texts = chunks(run(exe, b"\x00#M clock 3\nEE"))
-        self.assertEqual(texts[1], "#BVMW0 M clock 3 ok=1")
+        texts = self.w0("w0-turn", b"\x00#M turn 3\nEE")
+        lines = texts[0].splitlines()
+        self.assertEqual(lines[0], "#BVMW0 turn")
+        self.assertEqual(lines[1:], ["t turns=3 serve=9 poll=6 min=1 max=4"] * 30)
+
+    def test_w0_measures_the_clock(self):
+        lines = self.w0("w0-clock", b"\x00#M clock 2\nE")[0].splitlines()
+        self.assertEqual((lines[0], len(lines)), ("#BVMW0 clock", 31))
+        self.assertRegex(lines[1], r"^t n=2 empty=14 millis=14 hook=\d+$")
+        lines = self.w0("w0-tick", b"\x00#M tick 4\nE")[0].splitlines()
+        self.assertEqual((lines[0], len(lines)), ("#BVMW0 tick", 31))
+        self.assertRegex(lines[1], r"^t window_ms=4 max_step=1 changes=\d+$")
+
+    def test_w0_counts_what_the_transport_held(self):
+        # The alphabet and its wrap, then a lost byte: the unbroken prefix
+        # ends there though later bytes match again.
+        sent = bytes(range(ord("A"), ord("Z") + 1)) + b"ABDD"
+        # The command runs in the loop turn that read it, so what follows its
+        # newline is what the transport held.
+        ready, got = self.w0("w0-rx", b"\x00#M rx 9999999999\n" + sent)
+        self.assertEqual(ready, "#BVMW0 rxready")
+        self.assertEqual(got, "#BVMW0 rx got=30 in_order=28")
+
+    def test_w0_sends_and_drifts(self):
+        tx = self.w0("w0-tx", b"\x00#M tx 5\nE")[0].splitlines()
+        self.assertEqual(tx[:2], ["#BVMW0 tx n=5", "uuuuu"])
+        self.assertRegex(tx[2], r"^#BVMW0 txms ms=\d+$")
+        start, end = self.w0("w0-drift", b"\x00#M drift 20\nE")
+        self.assertEqual((start, end), ("#BVMW0 driftstart", "#BVMW0 driftend ms=20"))
+
+    def test_w0_names_what_it_does_not_know(self):
+        for command in (b"#M what 1", b"#M tz x", b"#M", b"#M  "):
+            texts = self.w0(f"w0-{command.hex()}", b"\x00" + command + b"\nE")
+            self.assertEqual(texts, ["#BVMW0 unknown"], command)
 
     def test_a_closed_pin_is_left_undriven(self):
         # BVM22: closing returns the pin to the safe state. The toggle
