@@ -394,7 +394,7 @@ def make_controls(
                     "source_reads": len(source_reads), "root_reads": list(fake_root.calls),
                     "cleanup_calls": list(cleanup_calls), "child_exists": child.exists(),
                     "captured": captured, "capture": capture, "context_rows": context_rows,
-                    "context_packages": plan["context"]["packages"],
+                    "context_packages": plan["context"].get("packages"),
                 }
 
         def test_default_plan_test_source_digests_reuse_selected_bindings(self):
