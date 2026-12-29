@@ -341,6 +341,44 @@ class FailsClosed(unittest.TestCase):
                     self.assertEqual(got.returncode, 97, got.stderr)
                     self.assertGreater(server.connections, seen)
 
+    def test_a_proxys_password_is_never_an_argument(self):
+        # A stand-in python3 first on the child's PATH records the arguments
+        # the wrapper gives each interpreter, then runs the real one.
+        server = Server(self.root)
+        self.addCleanup(server.close)
+        seen = self.root / "argv"
+        shim = self.root / "bin" / "python3"
+        shim.parent.mkdir()
+        shim.write_text(
+            f'#!/bin/bash\nprintf \'%s\\n\' "$@" >> \'{seen}\'\n'
+            f'exec \'{sys.executable}\' "$@"\n'
+        )
+        shim.chmod(0o755)
+        secret = "s3cret-" + "pa55"
+        proxy = server.url.replace("//", f"//user:{secret}@")
+        env = clean_env()
+        env.update(PATH=f"{shim.parent}:{env['PATH']}", https_proxy=proxy)
+        fake = self.fake('shift 2; exec "$@"')  # only the probes can refuse
+        for entry, status in ((["--sandbox-exec", fake], 97), ([], 0)):
+            with self.subTest(sandboxed=not entry):
+                seen.unlink(missing_ok=True)
+                before = server.connections
+                got = subprocess.run(
+                    [str(NONET), *entry, "/usr/bin/true"],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                    env=env,
+                )
+                self.assertEqual(got.returncode, status, got.stderr)
+                arguments = seen.read_text()
+                self.assertIn("connect", arguments)  # the probe was recorded
+                self.assertNotIn(secret, arguments)
+                self.assertNotIn(secret, got.stdout + got.stderr)
+                if status:  # and it did read the proxy: it reached it
+                    self.assertGreater(server.connections, before)
+
     def test_a_profile_that_cannot_be_applied(self):
         # A real failure, no fake: inside another sandbox (one that denies
         # nothing) sandbox-exec cannot apply a second profile.

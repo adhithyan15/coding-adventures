@@ -65,12 +65,17 @@ self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
 # Every connect must fail with EPERM. Without a sandbox a connect fails with
 # "connection refused" or succeeds; either way the network is reachable.
-# Arguments are proxy URLs ("http://host:port", or "host:port"); they are
-# probed first, then the two fixed addresses. A proxy that cannot be parsed
-# or resolved is not shown to be refused, so it fails too.
+# The addresses every inherited *_proxy and *_PROXY variable names
+# ("http://host:port", or "host:port") are probed first, then the two fixed
+# addresses; NO_PROXY is a list of exemptions, not an address. A proxy that
+# cannot be parsed or resolved is not shown to be refused, so it fails too.
+#
+# The probe reads those variables from its own environment. A proxy URL can
+# carry a password, and an argument is readable by anyone who can run ps. So
+# this runs before offline_environment replaces them.
 probe() {
     python3 -I -c '
-import socket, sys
+import os, socket, sys
 from urllib.parse import urlsplit
 
 def refused(host, port):
@@ -89,7 +94,10 @@ def refused(host, port):
     return True
 
 targets = []
-for url in sys.argv[1:]:
+for name, url in sorted(os.environ.items()):
+    low = name.lower()
+    if not (low.endswith("_proxy") and low != "no_proxy" and url):
+        continue
     parts = urlsplit(url if "://" in url else "http://" + url)
     default = {"https": 443, "ftp": 21}.get(parts.scheme, 80)
     if parts.scheme.startswith("socks"):
@@ -102,19 +110,7 @@ for host, port in [*targets, ("127.0.0.1", 9), ("192.0.2.1", 9)]:
     except OSError:
         pass
     sys.exit(1)
-' "$@" 2>/dev/null
-}
-
-# The values of every inherited *_proxy and *_PROXY variable, one per line.
-# NO_PROXY is a list of exemptions, not an address.
-proxies() {
-    python3 -I -c '
-import os
-for name, value in sorted(os.environ.items()):
-    low = name.lower()
-    if low.endswith("_proxy") and low != "no_proxy" and value:
-        print(value)
-'
+' 2>/dev/null
 }
 
 refuse() {
@@ -157,13 +153,8 @@ fi
 # The real sandbox-exec, whatever --sandbox-exec named outside.
 applies /usr/bin/sandbox-exec \
     || refuse "already in a sandbox that is not this script's profile"
-# Read before offline_environment replaces them.
-inherited=$(proxies) || refuse "cannot read the proxy variables"
-urls=()
-while IFS= read -r url; do
-    [[ -z $url ]] || urls+=("$url")
-done <<<"$inherited"
-probe ${urls[@]+"${urls[@]}"} \
+# Before offline_environment, so that it sees the inherited values.
+probe \
     || refuse "the network is still reachable inside the sandbox (or a proxy variable names an address that is not refused)"
 offline_environment
 export BVM_NONET=$$

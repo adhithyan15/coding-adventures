@@ -3,6 +3,8 @@
 - `nonet.sh` accepted a partial network denial (one loopback port allowed).
   It now always applies its own profile, refuses where it cannot, probes
   every proxy address, and the build scripts always go through it.
+- `nonet.sh` no longer passes proxy URLs, which can carry a password, as
+  arguments to its probe (visible to `ps`); the probe reads its environment.
 - `compare_interp.py` refuses a record with a field missing, fewer than 30
   trials per cell (`--not-for-publication` marks every row instead), a second
   boot chunk and an unknown `dispatch_region`; it records raw-file hashes,
