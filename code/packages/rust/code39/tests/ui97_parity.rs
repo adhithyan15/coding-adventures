@@ -38,6 +38,12 @@ const MAX_FIXTURE_BYTES: u64 = 512 * 1024;
 /// developer's.
 const APPROVED_DIVERGENCES: [&str; 1] = ["one-past-rust-cap"];
 
+/// How many `case` and `accepts` records the generator wrote. The file's own
+/// `eof` record cannot guard these: whoever deletes a record can lower it too.
+/// Update them only when the generator has been re-run.
+const CORPUS_CASES: usize = 76;
+const CORPUS_ACCEPTS: usize = 79;
+
 /// The longest value the Rust layout accepts.
 const RUST_LONGEST: usize = 4096;
 
@@ -52,6 +58,8 @@ enum FixtureError {
     NotUtf8,
     /// A line that does not belong where it is (1-based).
     UnexpectedLine(usize),
+    /// A second case with a name already used, at this `case` line.
+    DuplicateCase(usize),
     BadEscape(usize),
     BadNumber(usize),
     /// The file ends early, or its closing counts disagree with its contents.
@@ -251,6 +259,10 @@ fn parse(bytes: &[u8]) -> Result<Corpus, FixtureError> {
                 corpus.accepts.insert(code, normalized.to_string());
             }
             ["case", name] => {
+                // Cases are looked up by name, so a second one would be hidden.
+                if corpus.cases.iter().any(|case| case.name == *name) {
+                    return Err(FixtureError::DuplicateCase(line));
+                }
                 let case = parse_case(&mut lines, name.to_string())?;
                 corpus.cases.push(case);
             }
@@ -413,6 +425,8 @@ fn check_scene(case: &Case, accepted: &Accepted) -> Result<(), String> {
 fn the_corpus_covers_what_p1_names() {
     let corpus = load();
     assert_eq!(corpus.symbols.len(), 44);
+    assert_eq!(corpus.cases.len(), CORPUS_CASES);
+    assert_eq!(corpus.accepts.len(), CORPUS_ACCEPTS);
     for ch in ALPHABET.chars() {
         assert!(
             corpus
@@ -476,6 +490,12 @@ fn p1_scenes_match_the_old_page() {
         };
         // Held to the other side by the divergence test at the bottom.
         if case.divergence.is_some() {
+            // Only an approved case may be skipped here.
+            assert!(
+                APPROVED_DIVERGENCES.contains(&case.name.as_str()),
+                "case {}: unapproved divergence",
+                case.name
+            );
             continue;
         }
         if let Err(difference) = check_scene(case, accepted) {
@@ -639,6 +659,12 @@ fn the_reader_refuses_bad_input_with_a_typed_error() {
     assert_eq!(
         error(&format!("{head}case\tx\nvalue\tA\n")),
         FixtureError::Truncated
+    );
+    // A case name may be used only once.
+    let one = "case\tx\nvalue\t*\nstatus\terror\tno\nend\n";
+    assert_eq!(
+        error(&format!("{head}{one}{one}")),
+        FixtureError::DuplicateCase(6)
     );
     // A refused case has no picture to diverge from, and a reason is required.
     let refused = format!("{head}case\tx\nvalue\t*\nstatus\terror\tno\n");
