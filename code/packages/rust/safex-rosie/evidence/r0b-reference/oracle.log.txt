@@ -1,0 +1,1 @@
+{"path": "/workspace/safex-research/rosie-official-v1.4.1/r0b-official-observations.json", "sha256": "0b27d32a6a5338dae8cf3058a31320fdfa213bcc1fdd24c92f848d3fea7d7a56", "patterns": 111, "scope_cells": 5370, "prefix_queries": 7996, "discrepancies": 0}

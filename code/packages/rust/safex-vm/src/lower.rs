@@ -196,6 +196,13 @@ fn nullable(pattern: &Pattern) -> Vec<bool> {
     out
 }
 
+/// Validation visited this same immutable tree. Only a Context can start
+/// marking descendants in `in_windows`. Without one, the initially empty
+/// set stays empty, so both passes can represent it without a vector.
+fn window_map(pattern: &Pattern, facts: &Validated) -> Option<Vec<bool>> {
+    facts.has_context.then(|| in_windows(pattern))
+}
+
 /// Which nodes lie inside a window.
 fn in_windows(pattern: &Pattern) -> Vec<bool> {
     let mut inside = vec![false; pattern.nodes.len()];
@@ -305,7 +312,7 @@ fn shared_sizes(
     if sharing == Sharing::Off && fragments.is_empty() && !unwindowed && !first && !copying {
         return Some((sizes, tries));
     }
-    let windowed = in_windows(pattern);
+    let windowed = window_map(pattern, facts);
     // Parents come after children, so walking backwards sees a parent first.
     let mut emitted = vec![false; count];
     *emitted.get_mut(pattern.root.0)? = true;
@@ -332,17 +339,18 @@ fn shared_sizes(
                 // A reversed window cannot read a trie. Under leftmost-first
                 // the branches' order is the result, so only a choice whose
                 // order cannot matter is shared (`trie::order_free`).
-                let shared = if sharing == Sharing::Off || windowed[index] {
-                    None
-                } else {
-                    #[cfg(test)]
-                    let ignore_order = sharing == Sharing::IgnoreOrder;
-                    #[cfg(not(test))]
-                    let ignore_order = false;
-                    partition(pattern, children).filter(|(words, others)| {
-                        !first || ignore_order || order_free(words, others)
-                    })
-                };
+                let shared =
+                    if sharing == Sharing::Off || windowed.as_ref().is_some_and(|map| map[index]) {
+                        None
+                    } else {
+                        #[cfg(test)]
+                        let ignore_order = sharing == Sharing::IgnoreOrder;
+                        #[cfg(not(test))]
+                        let ignore_order = false;
+                        partition(pattern, children).filter(|(words, others)| {
+                            !first || ignore_order || order_free(words, others)
+                        })
+                    };
                 let (branches, trie_size) = match shared {
                     Some((words, others)) => {
                         let trie = Trie::new(&words, sharing);
@@ -542,7 +550,7 @@ fn lower_form(
         _ => Vec::new(),
     };
     let (sizes, tries) = shared_sizes(pattern, facts, sharing, &fragments, &copies, form)?;
-    let windowed = in_windows(pattern);
+    let windowed = window_map(pattern, facts);
     let mut looks: Vec<Look> = Vec::new();
     let first = pattern.policies.match_policy == MatchPolicy::LeftmostFirst;
     let can_be_empty = nullable(pattern);
@@ -652,7 +660,7 @@ fn lower_form(
                 // sites; both forms then number the sites alike.
                 // Nor is a choice inside a copy: which branch a comparison
                 // "took" is no part of any result.
-                if entries.len() > 1 && !windowed[index] && !copy {
+                if entries.len() > 1 && !windowed.as_ref().is_some_and(|map| map[index]) && !copy {
                     layout.sites.push(Site {
                         node: index,
                         start,
@@ -897,3 +905,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod window_map_tests;

@@ -11,8 +11,8 @@ merged together to see whether they conflicted. When they finally were, one real
 conflict appeared within minutes. The owner had to point out, again, that CI
 must not block work.
 
-A closed gate blocks releasing a PR, not working or pushing. Push each commit to
-a branch with no PR after a secret scan (no workflow runs, and it survives the
-container), stack the next piece on top, run `/security-review` before release,
-and schedule one later gate check in the same turn. Procedure:
+A closed gate blocks releasing, not working or pushing. Commit, run
+`/security-review`, push to a branch with no PR (no workflow runs, and it
+survives the container), stack the next piece on top, and queue finished
+branches for the release coordinator. Procedure:
 [CI-S19](../code/specs/CI-S19-warehouse-pattern.md).
