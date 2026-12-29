@@ -379,6 +379,11 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     // What the blocks of the pattern cost beyond their instructions.
     let mut states = 0_u64;
     let mut block_ranges = 0_u64;
+    // Every block is built, even one that `{0,0}` then writes nowhere, so
+    // their prices are also summed for the whole pattern, whatever the parents
+    // multiply them by.
+    let mut block_instructions = 0_u64;
+    let mut block_work = 0_u64;
     let mut first_block = None;
 
     for (index, node) in pattern.nodes.iter().enumerate() {
@@ -749,10 +754,23 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     Some(total) if total <= limits.max_compile_steps => total,
                     _ => return fail(Id::CompileLimit, "the except block has too many ranges"),
                 };
+                block_instructions = match block_instructions.checked_add(price.instructions) {
+                    Some(total) if total <= limits.max_instructions => total,
+                    _ => return fail(Id::CompileLimit, "the except blocks would be too large"),
+                };
                 first_block.get_or_insert((index, node.span));
                 let built = work[child]
                     .checked_add(work[excluded])
                     .and_then(|n| n.checked_add(price.instructions));
+                block_work = match built.and_then(|built| block_work.checked_add(built)) {
+                    Some(total) if total <= limits.max_compile_steps => total,
+                    _ => {
+                        return fail(
+                            Id::CompileLimit,
+                            "building the except blocks takes too long",
+                        )
+                    }
+                };
                 (Some(price.instructions), built)
             }
             NodeKind::Intersect(_) | NodeKind::NotInM1(_) => {

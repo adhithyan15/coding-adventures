@@ -9,7 +9,7 @@
 use safex_vm::ir::{AmbiguityPolicy, LineFamily, MatchPolicy, PositionKind};
 use safex_vm::{
     except_prefix_traps, modelled_step_bound, CheckedPattern, Extent, Ir, Limits, NodeId, NodeKind,
-    Pattern, PrefixTrap,
+    Pattern, PrefixTrap, Untried,
 };
 use std::collections::BTreeSet;
 
@@ -480,13 +480,13 @@ fn a_search_finds_a_part_of_the_excluded_word_and_says_so() {
     assert_eq!(found.len(), 1);
     assert_eq!(PrefixTrap::ID, "SFX-PRIM-010-W");
     assert_eq!(found[0].excluded, "foo");
-    assert_eq!(found[0].returned, Some(0..2));
+    assert_eq!(found[0].returned, Ok(0..2));
     assert_eq!(found[0].path, Vec::<usize>::new());
 
     // At the start of the text the same happens.
     let mut at_start = p.clone();
     at_start.extent = Extent::AtStart;
-    assert_eq!(traps(&at_start)[0].returned, Some(0..2));
+    assert_eq!(traps(&at_start)[0].returned, Ok(0..2));
     // Whole spans cannot be walked around.
     for extent in [Extent::WholeText, EACH_LINE] {
         let mut fixed = p.clone();
@@ -561,7 +561,7 @@ fn an_undecided_trial_still_warns() {
     };
     let found = except_prefix_traps(&p, limits).expect("compiles");
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].returned, None);
+    assert_eq!(found[0].returned, Err(Untried::OutOfBudget));
 }
 
 #[test]
@@ -851,4 +851,158 @@ fn negative_control_the_oracle_catches_a_missing_exclusion() {
         got != expected(&with, &chars)
     });
     assert!(caught);
+}
+
+// --- Regressions from review ----------------------------------------------
+
+/// A block under `{0,0}` is written nowhere, but it is still built. Its price
+/// is held to the budgets for the whole pattern, whatever its parents multiply
+/// it by.
+#[test]
+fn blocks_that_are_never_written_still_share_one_budget() {
+    let unwritten = |blocks: usize| {
+        pattern(Extent::WholeText, |ir| {
+            let steps: Vec<NodeId> = (0..blocks)
+                .map(|_| {
+                    let a = ir.literal("a");
+                    let long = ir.repeat(a, 100, Some(100));
+                    let q = ir.literal("q");
+                    let block = ir.except(long, q);
+                    ir.repeat(block, 0, Some(0))
+                })
+                .collect();
+            ir.seq(&steps)
+        })
+    };
+    // One block is priced at 2 * 100 * 3 + 2 = 602 instructions.
+    let limits = |max_instructions, max_compile_steps| Limits {
+        max_instructions,
+        max_compile_steps,
+        ..Limits::default()
+    };
+    let plenty = 1 << 20;
+    assert_eq!(id_with(&unwritten(2), limits(1204, plenty)), "accepted");
+    assert_eq!(id_with(&unwritten(2), limits(1203, plenty)), "SFX-LIM-004");
+    assert_eq!(id_with(&unwritten(8), limits(1204, plenty)), "SFX-LIM-004");
+    assert_eq!(id_with(&unwritten(8), limits(plenty, 2000)), "SFX-LIM-004");
+}
+
+/// The copy of a block that is tried alone must renumber the block's children.
+#[test]
+fn a_step_before_the_block_does_not_change_the_trial() {
+    let with = |extent, excluded: &str| {
+        pattern(extent, |ir| {
+            let x = ir.literal("x");
+            let maybe = ir.repeat(x, 0, Some(1));
+            let block = letters_except(ir, &[excluded]);
+            ir.seq(&[maybe, block])
+        })
+    };
+    assert_eq!(traps(&with(Extent::Search, "123")), []);
+    let found = traps(&with(Extent::AtStart, "foo"));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].returned, Ok(0..2));
+    assert_eq!(found[0].path, vec![1]);
+}
+
+/// What surrounds a block is not seen by the check of its sides, so their
+/// position tests are taken to pass; what only they keep apart is not
+/// decided.
+#[test]
+fn a_position_test_inside_a_block_does_not_hide_an_overlap() {
+    let guarded = |block: bool| {
+        pattern(Extent::Search, |ir| {
+            let x = ir.literal("x");
+            let inside = ir.position(PositionKind::NotWordBoundary);
+            let a = ir.literal("a");
+            let tested = ir.seq(&[inside, a]);
+            let bare = ir.literal("a");
+            let mut choice = ir.choice(&[tested, bare]);
+            if block {
+                let excluded = ir.literal("zz");
+                choice = ir.except(choice, excluded);
+            }
+            ir.seq(&[x, choice])
+        })
+    };
+    assert_eq!(id(&guarded(false)), "SFX-AMBIG-002");
+    assert_eq!(id(&guarded(true)), "SFX-LIM-007");
+
+    // A position test beside no overlap is no obstacle.
+    let fine = pattern(Extent::Search, |ir| {
+        let test = ir.position(PositionKind::WordBoundary);
+        let a = ir.literal("a");
+        let tested = ir.seq(&[test, a]);
+        let b = ir.literal("b");
+        let choice = ir.choice(&[tested, b]);
+        let excluded = ir.literal("zz");
+        ir.except(choice, excluded)
+    });
+    assert_eq!(id(&fine), "accepted");
+}
+
+/// A position test or a window beside the block is tried with it, since only
+/// the VM can tell whether it closes the gap: "not a word boundary" does not.
+#[test]
+fn a_test_that_lets_a_part_through_does_not_hide_the_trap() {
+    let inside_a_word = pattern(Extent::AtStart, |ir| {
+        let block = letters_except(ir, &["foo"]);
+        let test = ir.position(PositionKind::NotWordBoundary);
+        ir.seq(&[block, test])
+    });
+    let found = compiled(&inside_a_word).find("foo").expect("within budget");
+    assert_eq!(found.map(|m| m.span), Some(0..2));
+    assert_eq!(traps(&inside_a_word)[0].returned, Ok(0..2));
+
+    let before = |unwanted: &str| {
+        pattern(Extent::AtStart, |ir| {
+            let block = letters_except(ir, &["foo"]);
+            let next = ir.literal(unwanted);
+            let test = ir.context(false, true, next);
+            // Through a capture, the window is still beside the block.
+            let kept = ir.capture("x", block);
+            ir.seq(&[kept, test])
+        })
+    };
+    assert_eq!(traps(&before("x"))[0].returned, Ok(0..2));
+    // This one closes the gap: the part is followed by the `o` it forbids.
+    assert_eq!(traps(&before("o")), []);
+    let found = compiled(&before("o")).find("foo").expect("within budget");
+    assert_eq!(found, None);
+
+    // A step before fixes the start, so a test after is enough.
+    let end = pattern(Extent::Search, |ir| {
+        let x = ir.literal("x");
+        let block = letters_except(ir, &["foo"]);
+        let test = ir.position(PositionKind::EndOfText);
+        ir.seq(&[x, block, test])
+    });
+    assert_eq!(compiled(&end).find("xfoo").expect("within budget"), None);
+    assert_eq!(traps(&end), []);
+}
+
+/// Each set of the child can need a table in every state. Here the instruction
+/// price is small and only the class ranges are too many.
+#[test]
+fn the_class_ranges_of_a_block_are_priced() {
+    let p = pattern(Extent::WholeText, |ir| {
+        let ranges: Vec<(char, char)> = (0..1000)
+            .map(|i| char::from_u32(0x1000 + 2 * i).expect("a scalar"))
+            .map(|c| (c, c))
+            .collect();
+        let child = ir.set(&ranges);
+        let excluded = ir.literal("ab");
+        ir.except(child, excluded)
+    });
+    assert_eq!(id(&p), "accepted");
+    let bytes = Limits {
+        max_program_bytes: 60_000,
+        ..Limits::default()
+    };
+    assert_eq!(id_with(&p, bytes), "SFX-LIM-004");
+    let steps = Limits {
+        max_compile_steps: 3_000,
+        ..Limits::default()
+    };
+    assert_eq!(id_with(&p, steps), "SFX-LIM-004");
 }

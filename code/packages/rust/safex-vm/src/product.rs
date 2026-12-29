@@ -51,9 +51,12 @@
 //!
 //! These are bounds, not the exact size. A block is refused if its **bound**
 //! does not fit, even where the dropped instructions would have made it fit.
+//! Every block is built, so the bounds of all blocks are also summed over the
+//! pattern: a `{0,0}` around a block writes it nowhere but does not make it
+//! free.
 
 use crate::checked::CheckedPattern;
-use crate::error::CompileError;
+use crate::error::{CompileError, DiagnosticId};
 use crate::ir::{Extent, Node, NodeId, NodeKind, Pattern, Span};
 use crate::limits::Limits;
 use crate::lower::{lower, Fragment};
@@ -134,10 +137,11 @@ pub(crate) fn price(pattern: &Pattern, child: usize, n: u64, chars: u64) -> Opti
 }
 
 /// The subtree at `root` as a pattern of its own, and for each of its nodes the
-/// node it was copied from. Spans are kept.
-pub(crate) fn subtree(pattern: &Pattern, root: usize, extent: Extent) -> (Pattern, Vec<usize>) {
+/// node it was copied from. Spans are kept. With more than one root, they are
+/// the steps of a new sequence, which is the last node and has no origin.
+pub(crate) fn subtree(pattern: &Pattern, roots: &[usize], extent: Extent) -> (Pattern, Vec<usize>) {
     let mut wanted = BTreeSet::new();
-    let mut stack = vec![root];
+    let mut stack = roots.to_vec();
     while let Some(at) = stack.pop() {
         if wanted.insert(at) {
             stack.extend(children(&pattern.nodes[at].kind).iter().map(|c| c.0));
@@ -147,25 +151,42 @@ pub(crate) fn subtree(pattern: &Pattern, root: usize, extent: Extent) -> (Patter
     let old: Vec<usize> = wanted.into_iter().collect();
     let new: BTreeMap<usize, usize> = old.iter().copied().zip(0..).collect();
     let moved = |id: &mut NodeId| *id = NodeId(new[&id.0]);
-    let nodes = old
+    let mut nodes: Vec<Node> = old
         .iter()
         .map(|&at| {
             let mut node: Node = pattern.nodes[at].clone();
             match &mut node.kind {
                 NodeKind::Seq(c) | NodeKind::Choice(c) => c.iter_mut().for_each(moved),
                 NodeKind::Repeat { child, .. } | NodeKind::Capture { child, .. } => moved(child),
+                // A window beside a block, in a trial.
+                NodeKind::Context { child, .. } => moved(child),
+                // The block itself, when it is a root of the copy.
+                NodeKind::Except { child, excluded } => {
+                    moved(child);
+                    moved(excluded);
+                }
                 // Nothing else is allowed inside an `except` (`SFX-IR-003`).
                 _ => {}
             }
             node
         })
         .collect();
+    let root = match roots {
+        &[root] => NodeId(new[&root]),
+        _ => {
+            nodes.push(Node {
+                kind: NodeKind::Seq(roots.iter().map(|at| NodeId(new[at])).collect()),
+                span: pattern.nodes[pattern.root.0].span,
+            });
+            NodeId(nodes.len() - 1)
+        }
+    };
     let alone = Pattern {
         ir_version: pattern.ir_version,
         extent,
         policies: pattern.policies,
         nodes,
-        root: NodeId(new[&root]),
+        root,
     };
     (alone, old)
 }
@@ -173,7 +194,7 @@ pub(crate) fn subtree(pattern: &Pattern, root: usize, extent: Extent) -> (Patter
 /// The child's code on its own, with jump targets counted from its first
 /// instruction: what [`lower`] writes for it, without the final `Match`.
 fn carrier(pattern: &Pattern, facts: &Validated, child: usize) -> Option<Fragment> {
-    let (alone, old) = subtree(pattern, child, Extent::Search);
+    let (alone, old) = subtree(pattern, &[child], Extent::Search);
     let count = old.len();
     // What lowering asks about a tree without captures, scans, windows or
     // comparisons.
@@ -495,9 +516,20 @@ pub struct PrefixTrap {
     pub span: Span,
     /// An excluded text.
     pub excluded: String,
-    /// What searching that text returns: a part of it, as byte offsets. `None`
-    /// if a budget ran out before it was decided.
-    pub returned: Option<Range<usize>>,
+    /// What the block **with only the position tests and windows next to it**
+    /// returns for that text: a part of it, as byte offsets. The whole pattern
+    /// may return something else, or nothing, because its other steps are not
+    /// tried. `Err` if it was not analysed.
+    pub returned: Result<Range<usize>, Untried>,
+}
+
+/// Why an `except` was not tried on an excluded text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Untried {
+    /// A budget ran out.
+    OutOfBudget,
+    /// The block and its tests do not compile under these limits.
+    Refused(DiagnosticId),
 }
 
 impl PrefixTrap {
@@ -528,12 +560,18 @@ fn least(pattern: &Pattern) -> Vec<u64> {
 /// The [`PrefixTrap`]s of a pattern, at most one for each `except`.
 ///
 /// An `except` is left alone if other steps hold it in place: in a search, a
-/// step on each side of it, and at the start of the text a step after it (the
-/// start is fixed). A step holds if it is a position test or a window, or if it
-/// cannot match the empty text. `whole text` and `each line` fix both ends.
+/// step on each side of it that cannot match the empty text, and at the start
+/// of the text such a step after it (the start is fixed). `whole text` and
+/// `each line` fix both ends.
 ///
-/// Each remaining `except` is tried on its own on each text it excludes, so
-/// every warning comes with an example that the VM produced.
+/// Each remaining `except` is **tried** on each text it excludes, together with
+/// the position tests and windows written next to it, which the VM judges: a
+/// pair of negated windows that make it a whole word finds nothing, and "not a
+/// word boundary" after it still finds a part. If a step before it consumes,
+/// the trial starts at the start of the text. So every warning comes with an
+/// example that the VM produced, for that trial and not necessarily for the
+/// whole pattern. An `except` inside a repetition is not followed: two rounds
+/// can make up an excluded text without a warning.
 ///
 /// # Errors
 ///
@@ -555,12 +593,12 @@ pub fn except_prefix_traps(
         }
     }
     let least = least(pattern);
-    let holds = |c: &NodeId| {
-        least[c.0] > 0
-            || matches!(
-                pattern.nodes[c.0].kind,
-                NodeKind::Position(_) | NodeKind::Context { .. }
-            )
+    let holds = |c: &NodeId| least[c.0] > 0;
+    let is_test = |c: &NodeId| {
+        matches!(
+            pattern.nodes[c.0].kind,
+            NodeKind::Position(_) | NodeKind::Context { .. }
+        )
     };
     let mut out = Vec::new();
     // One budget for all the trials of one call.
@@ -570,33 +608,56 @@ pub fn except_prefix_traps(
             continue;
         };
         let (mut before, mut after) = (at_start, false);
+        // The tests next to the block, nearest first, while nothing else has
+        // come between.
+        let (mut ahead, mut behind) = (Vec::new(), Vec::new());
+        let (mut open_ahead, mut open_behind) = (true, true);
         let mut at = index;
         while let Some((up, position)) = parent[at] {
             if let NodeKind::Seq(steps) = &pattern.nodes[up].kind {
-                before |= steps[..position].iter().any(holds);
-                after |= steps[position + 1..].iter().any(holds);
+                let (earlier, later) = (&steps[..position], &steps[position + 1..]);
+                before |= earlier.iter().any(holds);
+                after |= later.iter().any(holds);
+                if open_ahead {
+                    ahead.extend(earlier.iter().rev().take_while(|c| is_test(c)).map(|c| c.0));
+                    open_ahead = earlier.iter().all(is_test);
+                }
+                if open_behind {
+                    behind.extend(later.iter().take_while(|c| is_test(c)).map(|c| c.0));
+                    open_behind = later.iter().all(is_test);
+                }
             }
             at = up;
         }
         if before && after {
             continue;
         }
-        let (alone, _) = subtree(pattern, index, pattern.extent);
-        let alone = CheckedPattern::compile(&alone, limits).ok();
+        let mut roots = ahead;
+        roots.reverse();
+        roots.push(index);
+        roots.extend(behind);
+        // A step before that consumes fixes where the block can start.
+        let extent = if before {
+            Extent::AtStart
+        } else {
+            pattern.extent
+        };
+        let (alone, _) = subtree(pattern, &roots, extent);
+        let alone = CheckedPattern::compile(&alone, limits);
         for word in words(pattern, excluded.0) {
-            let found = alone
-                .as_ref()
-                .filter(|_| spent <= limits.max_iteration_steps)
-                .and_then(|checked| checked.find_with_usage(word).ok());
-            let returned = match found {
-                Some((found, usage)) => {
-                    spent = spent.saturating_add(usage.steps);
-                    match found {
-                        Some(found) => Some(found.span),
-                        None => continue,
+            let returned = match &alone {
+                Err(error) => Err(Untried::Refused(error.id)),
+                Ok(_) if spent > limits.max_iteration_steps => Err(Untried::OutOfBudget),
+                Ok(checked) => match checked.find_with_usage(word) {
+                    Ok((found, usage)) => {
+                        spent = spent.saturating_add(usage.steps);
+                        match found {
+                            Some(found) => Ok(found.span),
+                            None => continue,
+                        }
                     }
-                }
-                None => None,
+                    Err(_) => Err(Untried::OutOfBudget),
+                },
             };
             out.push(PrefixTrap {
                 path: path_to(&parent, index),

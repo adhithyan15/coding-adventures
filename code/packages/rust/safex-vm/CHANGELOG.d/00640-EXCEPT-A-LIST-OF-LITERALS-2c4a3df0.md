@@ -14,3 +14,10 @@
   (`SFX-M1-001`): any other excluded side, and `except` in a pattern with
   `the same text as`.
 - Input generation writes the child and lets the VM reject excluded texts.
+- The instruction bounds and lowering work of all blocks are summed over the
+  pattern, so blocks that `{0,0}` writes nowhere are limited too.
+- The check of each side takes position tests to pass, and says "not analysed"
+  when a side with one is not unambiguous that way.
+- The warning's trial includes the position tests and windows next to the
+  block. `PrefixTrap::returned` is a `Result` whose error, `Untried`, says why
+  a block was not tried.

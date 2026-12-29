@@ -364,13 +364,23 @@ is that of any step: among the spans it allows, leftmost-longest chooses. So in
 excluded and a shorter one is not. The regex form avoids this with `\b`. To
 exclude whole words, write `X as a whole word, except Y`.
 
-A compiler warns (`SFX-PRIM-010-W`) when an `except` in one of those two
-scopes is not held in place by other steps and one of its excluded texts,
-searched alone, still gives a match, and shows that text and the part found. A
-step holds if it is a position test or a window, or cannot match the empty
-text. In a search the block needs one before it and one after it (a step after
-it alone still lets the start move: `"oo;"` is found in `"foo;"`); at the
-start of the text, one after it.
+The warning is `SFX-PRIM-010-W`. It is given when an `except` in one of those
+two scopes is not held in place by other steps and one of its excluded texts
+still gives a match when the block is tried on it, together with the position
+tests and windows written next to it; it shows that text and the part found. A
+step holds if it cannot match the empty text. In a search the block needs one
+before it and one after it (a step after it alone still lets the start move:
+`"oo;"` is found in `"foo;"`); at the start of the text, one after it. The
+tests next to the block are judged by the VM: a whole-word guard finds nothing,
+and "not a word boundary" after the block still finds a part. The example is
+for that trial only. The whole pattern may find something else: with
+`optionally "f"` before the block, `"foo"` warns with `"fo"` and the whole
+pattern finds all of `"foo"`. An `except` inside a repetition is not followed:
+in `whole text`, one or more rounds of `ascii letters, except "foo"` still match
+`"foo"`, as two rounds, with no warning.
+
+No compile reports this warning yet. In `safex-vm` only the separate function
+`except_prefix_traps` does, and a caller has to ask.
 
 **Implementation status (`safex-vm`).** `except` exists where `Y` is a list of
 literals (a literal, or a choice of such lists). It is built at compile time as
@@ -380,8 +390,9 @@ instructions the VM already has, so matching costs what it costs anywhere else
 neither is `except` in a pattern with `the same text as`. The ambiguity check
 reads the product and also checks `X` and `Y` each as a whole-text pattern, on
 the same budgets, for branches that overlap; inside a block, which branch of
-`X` matched is otherwise not part of the result. The warning is
-`safex_vm::except_prefix_traps`; the SafeX front end does not lower to this
+`X` matched is otherwise not part of the result. That check takes every
+position test inside the block to pass, so a side that overlaps only that way
+is not analysed (`SFX-LIM-007`). The SafeX front end does not lower to this
 form yet.
 
 Atomic groups and possessive quantifiers have **no** SafeX equivalent, and none

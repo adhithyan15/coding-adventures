@@ -187,19 +187,36 @@ fn analyse_forms(
 
 /// One side of an `except`, checked as a pattern over the whole text. What it
 /// finds is told in terms of the whole pattern's nodes.
+///
+/// The check does not see what surrounds the block, so it cannot judge a
+/// position test: `\B` before `a` never holds in the side on its own, and
+/// holds after `x`. Every position test is therefore **taken to pass** (it is
+/// replaced by the empty sequence), which only adds paths. A side found
+/// unambiguous that way is unambiguous. Anything else found may be an artefact
+/// of the dropped tests, so it is **not analysed**.
 fn side_alone(
     pattern: &Pattern,
     root: usize,
     limits: &Limits,
     budget: &mut search::Budget,
 ) -> Result<AmbiguityAnalysis, CompileError> {
-    let (alone, old) = crate::product::subtree(pattern, root, Extent::WholeText);
+    let (mut alone, old) = crate::product::subtree(pattern, &[root], Extent::WholeText);
+    let mut assumed = false;
+    for node in &mut alone.nodes {
+        if matches!(node.kind, NodeKind::Position(_)) {
+            node.kind = NodeKind::Seq(Vec::new());
+            assumed = true;
+        }
+    }
     let facts = crate::validate::validate(&alone, limits)?;
     let (program, layout) = crate::lower::lower(&alone, &facts, Sharing::Off)
         .ok_or_else(|| CompileError::global(DiagnosticId::CompilerInvariant, "lowering failed"))?;
     program.validate(limits)?;
     let (verdict, _) = search::search(&program, &layout, budget, Rules::default());
     let mut analysis = judge(&alone, verdict, (&program, &layout), budget)?;
+    if assumed && analysis != AmbiguityAnalysis::Unambiguous {
+        return Ok(AmbiguityAnalysis::NotAnalysed);
+    }
     if let AmbiguityAnalysis::Ambiguous(found) = &mut analysis {
         for step in &mut found.steps {
             let span = step.span;

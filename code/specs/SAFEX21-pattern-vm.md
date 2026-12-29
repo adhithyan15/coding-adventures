@@ -152,9 +152,19 @@ set of `R` ranges, against `max_compile_steps` and `max_program_bytes`. These
 are bounds: a block whose bound does not fit is refused even if the built code
 would have. `P` in the cost model is the built program's, and `K` is 1.
 
+Every block is built, including one that `{0,0}` writes nowhere, so the
+instruction bounds and the lowering work of all blocks are also summed over the
+pattern and held to `max_instructions` and `max_compile_steps`, whatever their
+parents multiply them by.
+
 The ambiguity check reads the product as ordinary instructions. The block has
 no choice sites there, so each of its two sides is also checked on its own, as
-a whole-text pattern, on the same pair of budgets.
+a whole-text pattern, on the same pair of budgets. That check cannot see what
+surrounds the block, so it takes every position test to pass. A side that is
+unambiguous that way is unambiguous; any other answer about a side with a
+position test is "not analysed". Copying, validating and lowering a side is not
+charged to the two ambiguity budgets (a known gap): it is bounded by the
+pattern-wide block sums above, since a block's price covers its sides.
 
 The IR has no backreference, recursion, atomic, possessive, conditional or
 code node. A front end that meets one of those either maps its *job* to a
@@ -697,8 +707,9 @@ automaton across threads, and a review showed this is unsound. Search
 - **Cost.** Let `L_back` be the longest backward `Look`. The windows are
   charged to workspace under `max_vm_workspace_bytes`: `W + L_back + 2` scalars,
   plus the per-position flags inside the forward window. Each `Scan` DFA's
-  table (states × character classes) is charged to `max_determinization_states`
-  and to the program-byte budget when it is built.
+  table (states × character classes) is charged to the compile-step and
+  program-byte budgets when it is built. `max_determinization_states` counts
+  only the states of `except` blocks (§3.3).
 
 With these rules, two threads at the same instruction and position have the
 same future, so deduplication is designed to be exact. Each `Scan` automaton
@@ -721,7 +732,8 @@ ways.
   `max_program_bytes`. Pricing it needs the number of characters and of
   different characters in the stops; the compiler reads them one at a time,
   copies no stop to count them, and stops reading once the price is over the
-  limit. There is no `max_determinization_states` limit yet. Its columns are
+  limit. This table is not charged to `max_determinization_states`, which
+  counts only the states of `except` blocks (§3.3). Its columns are
   the stops' characters plus one for all others, found by binary search.
 
 The meter charges an automaton step `1 + bits of the letter count`, and these

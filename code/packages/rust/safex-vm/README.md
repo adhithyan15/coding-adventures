@@ -283,13 +283,17 @@ let checked = CheckedPattern::compile(&pattern, Limits::default())?;
 // The span "if" is excluded. A part of it is not.
 assert_eq!(checked.find("if")?.map(|m| m.span), Some(0..1));
 let traps = except_prefix_traps(&pattern, Limits::default())?;
-assert_eq!(traps[0].returned, Some(0..1));
+assert_eq!(traps[0].returned, Ok(0..1));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 `except` removes spans, not places. Put windows or steps around it to exclude
 whole words; `except_prefix_traps` reports (`SFX-PRIM-010-W`) each block that
-a search can walk around, with the text that does it.
+a search can walk around, with the text that does it. The example is for the
+block and the tests next to it, not necessarily for the whole pattern. A
+repeated block is not followed: in `whole text`, `"foo"` still matches one or
+more rounds of `ascii letters, except "foo"`, as two rounds. No compile reports
+the warning; only this function does.
 
 The block is priced before it is built, against
 `max_determinization_states`, `max_instructions` and `max_program_bytes`; the
