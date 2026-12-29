@@ -1,4 +1,6 @@
 # needs-toolchain: python
+# Dev-dependencies the build tool does not see: a change to one must rerun these tests.
+# build-tool: deps=rust/board-vm-fake-peripherals rust/board-vm-runtime rust/board-vm-targets
 python -B tools/differential.py --check
 cargo test --locked -p board-vm-drivers -- --nocapture
 cargo clippy --locked -p board-vm-drivers --all-targets -- -D warnings

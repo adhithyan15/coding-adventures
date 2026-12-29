@@ -74,5 +74,5 @@ setting: reads fail with `not_ready` until the sensor is opened again.
 `cargo test -p board-vm-drivers` runs the built modules on the real
 `board-vm-runtime` over the fake parts of `board-vm-fake-peripherals`.
 `python3 -B tools/differential.py` regenerates 4000 BME280 cases from the
-reference oracle. `cargo test -p board-vm-drivers --test transcripts --
---ignored` regenerates the conformance transcripts.
+reference oracle. The command at the top of `tests/transcripts.rs` regenerates
+the conformance transcripts.

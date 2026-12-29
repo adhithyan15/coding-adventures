@@ -6,10 +6,12 @@
 //! the user sees. Every language package must send the same bytes and get the
 //! same integers.
 //!
-//! Regenerate it, after a deliberate change, with:
+//! Regenerate it, after a deliberate change, with this one command from the
+//! Rust workspace (the test prints the file; it writes nothing itself):
 //!
 //! ```text
-//! cargo test -p board-vm-drivers --test transcripts -- --ignored
+//! cargo test -q -p board-vm-drivers --test transcripts -- --ignored --nocapture \
+//!   | sed -n '/^{$/,/^}$/p' > ../../fixtures/board-vm/devices/d1_transcripts.json
 //! ```
 //!
 //! The known answers in it are not taken on trust from this crate: the test
@@ -36,10 +38,8 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use support::*;
 
-const FIXTURE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../fixtures/board-vm/devices/d1_transcripts.json"
-);
+/// Compiled in, so that the tests read no file while they run.
+const FIXTURE: &str = include_str!("../../../../fixtures/board-vm/devices/d1_transcripts.json");
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -351,21 +351,19 @@ fn record(case: &Case) -> Json {
 fn record_all() -> Json {
     json!({
         "spec": "BVM26",
-        "generated_by": "cargo test -p board-vm-drivers --test transcripts -- --ignored",
+        "generated_by": "rust/board-vm-drivers tests/transcripts.rs",
         "cases": cases().iter().map(record).collect::<Vec<_>>(),
     })
 }
 
 fn fixture() -> Json {
-    let text = std::fs::read_to_string(FIXTURE).expect("fixture");
-    serde_json::from_str(&text).expect("json")
+    serde_json::from_str(FIXTURE).expect("json")
 }
 
 #[test]
-#[ignore = "writes the fixture; run it by name after a deliberate change"]
+#[ignore = "prints the fixture; run it after a deliberate change"]
 fn regenerate() {
-    let text = serde_json::to_string_pretty(&record_all()).unwrap();
-    std::fs::write(FIXTURE, text + "\n").unwrap();
+    println!("\n{}", serde_json::to_string_pretty(&record_all()).unwrap());
 }
 
 #[test]

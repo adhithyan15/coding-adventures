@@ -748,6 +748,6 @@
       ]
     }
   ],
-  "generated_by": "cargo test -p board-vm-drivers --test transcripts -- --ignored",
+  "generated_by": "rust/board-vm-drivers tests/transcripts.rs",
   "spec": "BVM26"
 }
