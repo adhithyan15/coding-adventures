@@ -1772,24 +1772,45 @@ fn row_5c_sweeps_every_registered_instance_of_every_brick_with_no_survivor() {
             assert!(h.contains(" 0 survivors, score "), "{h}");
         }
         // the score by catalogue name is printed, and no line says more than the ladder allows.
-        // A brick of wiring and registers (it declares its collapsed miter) has no gate to
-        // stick: its catalogue is the flop edits.
-        let name = if b
-            .sets()
-            .iter()
-            .any(|s| b.collapsed_miter_reason(&s.params).is_some())
-        {
-            "FlopSibling"
-        } else {
-            "Stuck"
-        };
-        assert!(
-            r.notes
+        // Which names a set must show depends on its netlist and nothing else: every name of
+        // its catalogue, `Stuck` exactly when it has a cell, `FlopSibling` exactly when it has
+        // a flop.
+        for set in b.sets() {
+            let net = b.build(&set.params).unwrap();
+            let head = format!("{} (", set.params);
+            let start = r
+                .notes
                 .iter()
-                .any(|n| n.contains(name) && n.contains("score")),
-            "{name}: {:?}",
-            r.notes
-        );
+                .position(|n| n.starts_with(&head) && n.contains(": sweep "))
+                .unwrap();
+            let scored: std::collections::BTreeSet<&str> = r.notes[start + 1..]
+                .iter()
+                .take_while(|n| n.starts_with("  "))
+                .filter(|n| n.contains(" mutants ") && n.contains("score "))
+                .filter_map(|n| n.split_whitespace().next())
+                .collect();
+            for m in hw_proof::mutate::catalogue(&net, usize::MAX) {
+                assert!(
+                    scored.contains(m.name()),
+                    "{} {}: no score for {}",
+                    b.name(),
+                    set.params,
+                    m.name()
+                );
+            }
+            for (name, want) in [
+                ("Stuck", !net.cells.is_empty()),
+                ("FlopSibling", !net.flops.is_empty()),
+            ] {
+                assert_eq!(
+                    scored.contains(name),
+                    want,
+                    "{} {}: {name} in {scored:?}",
+                    b.name(),
+                    set.params
+                );
+            }
+        }
         let text = r.lines().join("\n").to_lowercase();
         assert!(!text.contains("proved"), "{text}");
     }
@@ -2137,7 +2158,10 @@ fn row_5c_the_one_real_set_of_a_parameterless_brick_must_be_enumerated_in_the_sw
 // ------------------------------------------- row 6c: a collapsed miter is a declared exception --
 
 use brick_proofs::bricks::{input_sync, mux_tree};
-use brick_proofs::conform::{check_collapsed_miters, Report, SweepSummary};
+use brick_proofs::conform::{
+    check_collapsed_label, check_collapsed_miters, check_wiring_sabotages, row6b_pattern,
+    wiring_sabotages, Report, SweepSummary,
+};
 
 /// Conform `w` in the real program directory, registered in place of the brick it wraps.
 fn conform_in_place_of<B: BrickProof + 'static>(w: &Wrap<B>) -> Report {
@@ -2159,7 +2183,11 @@ fn conform_in_place_of<B: BrickProof + 'static>(w: &Wrap<B>) -> Report {
 fn row_6c_an_undeclared_collapse_fails_by_name() {
     // input-sync's own netlist and model, but no declaration: each set's miter is named
     let r = conform_in_place_of(&Wrap::new(input_sync::Brick));
-    assert_eq!(names(&r), ["miter-collapsed"; 2], "{:?}", r.failures);
+    assert_eq!(names(&r), ["miter-collapsed"; 3], "{:?}", r.failures);
+    // and the contract's `trivial-miter` label has no declaration behind it
+    assert!(r.failures[2]
+        .detail()
+        .contains("says `trivial-miter` and the brick declares no collapsed miter"));
     for (f, set) in r.failures.iter().zip(["width=4", "width=3"]) {
         assert!(f.detail().starts_with(set), "{f}");
         assert!(f.detail().contains("collapsed constant-fold"), "{f}");
@@ -2176,7 +2204,16 @@ fn row_6c_a_declared_collapse_passes_and_says_what_the_evidence_is() {
     assert!(r.validated(), "{:?}", r.failures);
     assert!(r
         .passed
-        .contains(&"6c a collapsed miter is declared and otherwise evidenced"));
+        .contains(&"6c no undeclared collapsed miter; a declared one is otherwise evidenced"));
+    assert_eq!(
+        r.notes
+            .iter()
+            .filter(|n| n.contains("wiring sabotages") && n.contains("each rejected"))
+            .count(),
+        2,
+        "{:?}",
+        r.notes
+    );
     assert_eq!(
         r.notes
             .iter()
@@ -2197,15 +2234,22 @@ fn row_6c_a_declared_collapse_passes_and_says_what_the_evidence_is() {
 
 #[test]
 fn row_6c_a_stale_declaration_fails() {
-    // the ripple adder's miter is real: claiming otherwise is stale in all three sets
+    // the ripple adder's miter is real: claiming otherwise is stale in all three sets.  It
+    // also has gates, which may not declare one, and its contract has no label.
     let r = conform_in_place_of(&Wrap {
         collapsed: Some("not so"),
         ..Wrap::new(Brick)
     });
-    assert_eq!(names(&r), ["miter-collapsed"; 3], "{:?}", r.failures);
-    for f in &r.failures {
-        assert!(f.detail().contains("a stale declaration"), "{f}");
-    }
+    assert_eq!(names(&r), ["miter-collapsed"; 7], "{:?}", r.failures);
+    let count = |what: &str| {
+        r.failures
+            .iter()
+            .filter(|f| f.detail().contains(what))
+            .count()
+    };
+    assert_eq!(count("a stale declaration"), 3, "{:?}", r.failures);
+    assert_eq!(count("combinational cell(s)"), 3, "{:?}", r.failures);
+    assert_eq!(count("must say `trivial-miter`"), 1, "{:?}", r.failures);
 }
 
 #[test]
@@ -2275,4 +2319,123 @@ fn row_6c_the_stand_in_evidence_is_read_from_the_rows_and_the_sweeps() {
     }
     let found = check_collapsed_miters(&brick, &claims, &sweeps[1..]);
     assert!(found[0].detail().contains("it was not swept"), "{found:?}");
+}
+
+#[test]
+fn row_6c_a_brick_with_gates_may_not_declare_a_collapse() {
+    let w = Wrap {
+        collapsed: Some("wiring only, allegedly"),
+        ..Wrap::new(Brick)
+    };
+    let text = kit::receipt(&Brick, None).unwrap();
+    let claims = verify_claims(&parse_receipt(&text).unwrap()).unwrap();
+    let found = check_collapsed_miters(&w, &claims, &[]);
+    for s in Brick.sets() {
+        let cells = Brick.build(&s.params).unwrap().cells.len();
+        assert!(cells > 0);
+        let want = format!("its netlist has {cells} combinational cell(s)");
+        assert!(
+            found
+                .iter()
+                .any(|f| f.detail().starts_with(&s.params) && f.detail().contains(&want)),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn row_6c_the_contract_label_and_the_declaration_go_together() {
+    let dir = Scratch::new("label");
+    std::fs::create_dir_all(dir.path().join("contracts")).unwrap();
+    let ctx = Ctx {
+        program_dir: dir.path().to_path_buf(),
+        ..real_ctx()
+    };
+    let write = |text: &str| {
+        std::fs::write(dir.path().join("contracts/input-sync.md"), text).unwrap();
+    };
+    let declaring = Wrap {
+        collapsed: Some("wiring only"),
+        ..Wrap::new(input_sync::Brick)
+    };
+    let silent = Wrap::new(input_sync::Brick);
+    // the label counts only under `## Evidence`
+    write("## Assumes\n\ntrivial-miter\n\n## Evidence\n\nrows\n");
+    let found = check_collapsed_label(&declaring, &ctx);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].detail().contains("must say `trivial-miter`"));
+    assert!(check_collapsed_label(&silent, &ctx).is_empty());
+    write("## Evidence\n\nthe miter is `trivial-miter`\n\n## Named sabotage\n\nx\n");
+    assert!(check_collapsed_label(&declaring, &ctx).is_empty());
+    let found = check_collapsed_label(&silent, &ctx);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].detail().contains("declares no collapsed miter"));
+}
+
+#[test]
+fn row_6c_the_wiring_sabotages_must_each_get_a_counterexample() {
+    let brick = input_sync::Brick;
+    let net = brick.build("width=3").unwrap();
+    let mutants = wiring_sabotages(&net);
+    // the two bugs of row 5d's kind are in the list: a skipped stage and two swapped bits
+    let q0 = u32::try_from(net.first_flop_id()).unwrap();
+    assert!(mutants.iter().any(|(_, m)| m.outputs[0].bits[0] == q0));
+    assert!(mutants
+        .iter()
+        .any(|(_, m)| m.outputs[0].bits[0] == net.outputs[0].bits[1]
+            && m.outputs[0].bits[1] == net.outputs[0].bits[0]));
+    assert!(mutants.iter().all(|(_, m)| *m != net));
+
+    let mut seen = 0;
+    let _ = brick.prove(None, &mut |jobs: &[hw_proof::Job<'_>]| {
+        let prefix = kit::claim_id(&brick, "width=3").unwrap();
+        let of = |id: &str| {
+            jobs.iter()
+                .filter(|j| j.claim.id() == id)
+                .map(|j| &j.claim)
+                .collect::<Vec<_>>()
+        };
+        let step = of(&prefix);
+        assert_eq!(step.len(), 1);
+        assert!(check_wiring_sabotages("width=3", &net, &step).is_empty());
+        // the reset row reads no model and cannot see a rewired `D`: that is a failure
+        let reset = of(&format!("{prefix}/reset"));
+        assert_eq!(reset.len(), 1);
+        let found = check_wiring_sabotages("width=3", &net, &reset);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].name(), "miter-collapsed");
+        assert!(found[0]
+            .detail()
+            .contains("wiring sabotages are not rejected"));
+        // and so is having no claim at all
+        let found = check_wiring_sabotages("width=3", &net, &[]);
+        let all = format!("{0} of {0} wiring", mutants.len());
+        assert!(found[0].detail().contains(&all), "{found:?}");
+        seen += 1;
+        Err(kit::refusal("done"))
+    });
+    assert_eq!(seen, 1);
+}
+
+#[test]
+fn row_6b_a_collapsed_miter_is_not_sat_evidence() {
+    let brick = brick_proofs::bricks::vga_timing::Brick;
+    let text = kit::receipt(&brick, None).unwrap();
+    let claims = verify_claims(&parse_receipt(&text).unwrap()).unwrap();
+    assert!(row6b_pattern(&brick, &claims).0.is_empty());
+    let mut altered = claims.clone();
+    let mut changed = 0;
+    for row in altered.iter_mut().flat_map(|c| c.rows.iter_mut()) {
+        if row.id.ends_with("/miter") && row.text.contains("collapsed no") {
+            row.text = row.text.replace("collapsed no", "collapsed constant-fold");
+            changed += 1;
+        }
+    }
+    assert!(changed > 0);
+    let found = row6b_pattern(&brick, &altered).0;
+    assert!(
+        found.iter().any(|f| f.name() == "pattern-failed"
+            && f.detail().contains("no functional step row checked by SAT")),
+        "{found:?}"
+    );
 }

@@ -43,9 +43,11 @@ The `intel4004-simulator` `WRR`/`RDR`/`WMP` replay is a test (`tests/test_ports_
 The `input-sync` miter is `trivial-miter` (VER18 6.6): the block is wiring and registers, so any
 faithful model hashes to the netlist's own nodes. The brick declares it (`collapsed_miter_reason`,
 required of every brick, `None` elsewhere) and `conform` row 6c holds the declaration to account:
-an undeclared or stale collapse is `miter-collapsed`, and a declaring brick needs, for every set, an
-`exhaustive` row checked against the native function and a sweep enumerated in full with no survivor
-and no equivalent mutant.
+an undeclared or stale collapse is `miter-collapsed`. A declaring set must have no combinational
+cell, every set needs an `exhaustive` row checked against the native function and a sweep enumerated
+in full with no survivor and no equivalent mutant, every wiring sabotage (single rewirings and
+swaps, made by `conform`) must be rejected, and the contract's Evidence section says `trivial-miter`
+exactly then. With no cell the sweep is flop and reset edits only and says nothing about wiring.
 
 ## Commands
 

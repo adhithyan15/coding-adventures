@@ -226,3 +226,16 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - Tests: `no_miter_row_collapses` became `no_miter_row_of_a_combinational_brick_collapses`; new row 6c
   negative tests; the worked brick passes 12 rows; the per-catalogue-name note asks a wiring-only
   brick for `FlopSibling` (it has no gate to stick).
+
+### B1a: collapsed-miter exception, review follow-ups
+
+- Row 6c is now titled `6c no undeclared collapsed miter; a declared one is otherwise evidenced`.
+- A declaring set must have no combinational cell (flops are allowed).
+- The contract's `## Evidence` section must say `trivial-miter` exactly when some set declares a
+  collapse (`conform::check_collapsed_label`).
+- Every declaring set must reject every wiring sabotage (each flop `D` and output bit rewired or
+  swapped; `conform::wiring_sabotages`, `conform::check_wiring_sabotages`). The sweep of a brick with
+  no cell is flop and reset edits only and says nothing about wiring.
+- Row 6b no longer counts a `/miter` row as SAT evidence unless it says `collapsed no`.
+- Tests: the sweep test wants a score line for every catalogue name of each set's netlist; the
+  no-collapse test covers every brick that declares none, not only combinational ones.

@@ -169,15 +169,24 @@ pub trait BrickProof {
     /// wants to skip the twin must say so in its own registration.
     fn no_size_parameter(&self) -> bool;
     /// The brick's reason why the `/miter` row of this registered parameter set **collapses**
-    /// (VER18 6.6: structural hashing proves the miter constant before any CNF exists), or
+    /// (VER18 6.6: structural hashing folds the miter to a constant before any CNF exists), or
     /// `None`: the miter is expected to be real evidence (conform row 6c, ING05 2.14).
     ///
     /// A collapsed miter is `trivial-miter`, not independent evidence.  It is acceptable only
     /// for a block whose function is wiring and registers, where any faithful model hashes to
     /// the netlist's own nodes; obfuscating the model to dodge the hashing would add no
-    /// evidence.  A brick that states a reason is held to more elsewhere: every registered set
-    /// (real ones too) needs an `exhaustive` row enumerated over the full domain with the native
-    /// cross-check, and a sweep enumerated in full with no survivor and no equivalent mutant.
+    /// evidence.  Row 6c **enforces** that: a set that states a reason must `build` a netlist
+    /// with no combinational cell (flops are allowed).  A brick that states a reason is also
+    /// held to more: every registered set (real ones too) needs an `exhaustive` row enumerated
+    /// over the full domain with the native cross-check, and a sweep enumerated in full with no
+    /// survivor and no equivalent mutant; every declaring set must reject every wiring sabotage
+    /// ([`crate::conform::wiring_sabotages`]); and the `## Evidence` section of the contract must
+    /// say `trivial-miter` (and must not say it otherwise).
+    ///
+    /// **The sweep says nothing about wiring here.**  Its catalogue edits cells, flops and the
+    /// reset network; with no cell it is flop and reset edits only.  What shows that a wrong
+    /// connection would be noticed is the wiring sabotages.
+    ///
     /// A statement about a miter that does not collapse is stale and fails, as does an empty one.
     ///
     /// There is deliberately **no default**, as for [`BrickProof::time_dependent`]: the

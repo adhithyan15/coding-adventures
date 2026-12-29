@@ -56,10 +56,15 @@ over every 5-clock history.  Builder and model were written in the same author s
 (`domain full`) against the native model.  The `miter` row is a `trivial-miter` (VER18 6.6): the
 block is wiring and registers, so any faithful model hashes to the netlist's own nodes and the
 miter is constant false before any CNF (`collapsed constant-fold`).  It is not independent
-evidence.  The brick declares this (`collapsed_miter_reason`, conform row 6c), which requires the
-`exhaustive` row and a sweep enumerated in full with no survivor and no equivalent mutant for
-every registered set.  Also: rows `reset` (`checked`), the model sabotages below, and the
-structural lint run inside `prove`.
+evidence.  The brick declares this (`collapsed_miter_reason`), and conform row 6c holds it to it: each
+set's netlist has no combinational cell (flops only, checked), the `exhaustive` row and a sweep
+enumerated in full with no survivor and no equivalent mutant exist for every registered set, and
+every wiring sabotage is rejected by the step claim.  Also: rows `reset` (`checked`), the model
+sabotages below, and the structural lint run inside `prove`.
+
+**What the sweep does not show.**  This block has no cell, so the sweep's mutants are flop and
+reset edits only; it says **nothing about the wiring**.  The wiring is covered by the wiring
+sabotages of row 6c.
 
 ## Named sabotage
 
@@ -71,5 +76,10 @@ Model sabotage, each rejected in every registered set by a counterexample:
 
 Netlist sabotage for the structural lint (`brick-proofs/tests/test_ports.rs`): a pin read by a cell,
 by an output, by a single flop whose output is logic, and by two flops are each refused.
-Conform row 5c sweeps every registered set for single-cell mutants, each enumerated.  The named
-design sabotage (5d) is `pending`.
+Netlist wiring sabotage, required by conform row 6c and made by conform itself: for every
+registered set, each flop `D` and each output bit rewired to every other constant, input bit or
+flop `Q` (never the clock), and every pair of them swapped (so a skipped stage, a pin wired
+straight through and swapped bits are all included).  Each must be rejected with a
+counterexample.  Flop reset pins are not rewired here; the sweep's reset edits are about them.
+Conform row 5c sweeps every registered set; with no cell, its mutants are flop and reset edits
+only, each enumerated.  The rest of the named design sabotage (5d) is `pending`.

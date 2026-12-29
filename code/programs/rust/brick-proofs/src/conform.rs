@@ -29,8 +29,10 @@
 //!   row 6  a real instance and a twin enumerated over the full domain   no-real-instance, no-twin, twin-not-enumerated,
 //!          (a brick with no size parameter: one real set, enumerated)  parameterless-shape, exhaustive-not-full
 //!          (6c) a /miter row collapses only where the brick declares   miter-collapsed
-//!          it, and then every set has an exhaustive row and a clean,
-//!          fully enumerated sweep
+//!          it (the contract then says trivial-miter, and only then),
+//!          its netlist has no cell, every set has an exhaustive row
+//!          and a clean, fully enumerated sweep, and every wiring
+//!          sabotage of the declaring sets is rejected
 //!   row 7  the committed receipt is current; the versions table pins    receipt-missing, receipt-stale,
 //!          it and holds no row for an unregistered brick                 lock-not-pinned, lock-transition, lock-stale
 //!   row 8  Verilog votes (K5)                                            pending, never a pass
@@ -62,6 +64,7 @@ use crate::io;
 use crate::kit::{self, BrickProof, Role, Rung};
 use brick_kit::{check_transition, check_versions, parse_versions, Registry};
 use coding_adventures_sha256::sha256_hex;
+use hnl_flat::FlatNetlist;
 use hw_proof::brick::{self, VerifiedClaim};
 use std::collections::BTreeSet;
 use std::fmt;
@@ -450,7 +453,11 @@ pub fn conform_among(b: &dyn BrickProof, all: &[&dyn BrickProof], ctx: &Ctx) -> 
     );
     r.notes.extend(notes);
     if let Some(claims) = &receipt_claims {
-        let found = check_collapsed_miters(b, claims, &sweeps);
+        let mut found = check_collapsed_miters(b, claims, &sweeps);
+        found.extend(check_collapsed_label(b, ctx));
+        let (wiring, wiring_notes) = row6c_wiring(b);
+        found.extend(wiring);
+        r.notes.extend(wiring_notes);
         if found.is_empty() {
             for s in b.sets() {
                 if let Some(why) = b.collapsed_miter_reason(&s.params) {
@@ -462,12 +469,12 @@ pub fn conform_among(b: &dyn BrickProof, all: &[&dyn BrickProof], ctx: &Ctx) -> 
             }
         }
         r.row(
-            "6c a collapsed miter is declared and otherwise evidenced",
+            "6c no undeclared collapsed miter; a declared one is otherwise evidenced",
             found,
         );
     }
     r.pending
-        .push("5d the named design sabotage (hand-written netlist bugs of the contract; not part of the K4 sweep)");
+        .push("5d the named design sabotage (hand-written netlist bugs of the contract; not part of the K4 sweep; the wiring sabotages of a declared collapsed miter are required by row 6c)");
     r.pending.push("8 the Verilog votes (K5)");
     r.pending
         .push("9 README quality gates, changelog shard, coverage (repository gates)");
@@ -1344,11 +1351,196 @@ pub struct SweepSummary {
     pub equivalent: usize,
 }
 
+/// Row 6c, the contract's label (public for tests): the `## Evidence` section of
+/// `contracts/<name>.md` says `trivial-miter` **exactly** when some registered set declares a
+/// collapsed miter.  A declaration the contract does not admit, and a label no declaration backs
+/// (which row 6c would not have held to anything), both fail.
+pub fn check_collapsed_label(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
+    let declares = b
+        .sets()
+        .iter()
+        .any(|s| b.collapsed_miter_reason(&s.params).is_some());
+    let path = ctx.contract_path(b.name());
+    // A missing or unreadable contract labels nothing; row 3 reports the file itself.
+    let text = io::read_text(&path).unwrap_or_default();
+    let mut in_evidence = false;
+    let mut labelled = false;
+    for l in text.lines() {
+        if let Some(h) = l.strip_prefix("## ") {
+            in_evidence = h.trim() == "Evidence";
+        } else if in_evidence {
+            labelled |= l.contains("trivial-miter");
+        }
+    }
+    match (declares, labelled) {
+        (true, false) => vec![Reason::MiterCollapsed(format!(
+            "the brick declares a collapsed miter, so the `## Evidence` section of {} must say `trivial-miter`, and does not",
+            io::show(&path)
+        ))],
+        (false, true) => vec![Reason::MiterCollapsed(format!(
+            "the `## Evidence` section of {} says `trivial-miter` and the brick declares no collapsed miter",
+            io::show(&path)
+        ))],
+        _ => Vec::new(),
+    }
+}
+
+/// Every **single-connection rewiring** and every **pairwise swap** of a netlist's wiring (public
+/// for tests): the row-5d wiring sabotages, made by `conform` itself so that a brick cannot choose
+/// weak ones.
+///
+/// The sinks are each flop's `D` and each output bit; the sources are the two constants, every
+/// input bit and every flop `Q`, but never a clock id.  So a stage skipped, a pin wired straight
+/// through and two swapped bits are all in the list.  Flop reset and set pins are not sinks here
+/// (the sweep's reset edits are about them).  Cell inputs are not sinks either: row 6c asks this
+/// only of a netlist with no cell.
+pub fn wiring_sabotages(net: &FlatNetlist) -> Vec<(String, FlatNetlist)> {
+    // `None` is flop `k`'s `D`; `Some(j)` is bit `k` of output port `j`.
+    let mut sinks: Vec<(Option<usize>, usize)> = (0..net.flops.len()).map(|k| (None, k)).collect();
+    for (j, port) in net.outputs.iter().enumerate() {
+        sinks.extend((0..port.bits.len()).map(|k| (Some(j), k)));
+    }
+    let read = |n: &FlatNetlist, s: (Option<usize>, usize)| match s.0 {
+        None => n.flops[s.1].d,
+        Some(j) => n.outputs[j].bits[s.1],
+    };
+    let write = |n: &mut FlatNetlist, s: (Option<usize>, usize), id: u32| match s.0 {
+        None => n.flops[s.1].d = id,
+        Some(j) => n.outputs[j].bits[s.1] = id,
+    };
+    let name = |s: (Option<usize>, usize)| match s.0 {
+        None => format!("flop {} D", s.1),
+        Some(j) => format!("{}[{}]", net.outputs[j].name, s.1),
+    };
+    let clocks: BTreeSet<u32> = net.flops.iter().map(|f| f.clk).collect();
+    let end = u32::try_from(net.first_cell_id()).unwrap_or(u32::MAX);
+    let mut out = Vec::new();
+    for &s in &sinks {
+        for id in (0..end).filter(|id| !clocks.contains(id) && *id != read(net, s)) {
+            let mut m = net.clone();
+            write(&mut m, s, id);
+            out.push((format!("{} rewired to id {id}", name(s)), m));
+        }
+    }
+    for (i, &a) in sinks.iter().enumerate() {
+        for &c in &sinks[i + 1..] {
+            let (x, y) = (read(net, a), read(net, c));
+            if x != y {
+                let mut m = net.clone();
+                write(&mut m, a, y);
+                write(&mut m, c, x);
+                out.push((format!("{} swapped with {}", name(a), name(c)), m));
+            }
+        }
+    }
+    out
+}
+
+/// Row 6c, the wiring sabotages of one parameter set against its claims (public so a test can
+/// hand it claims that are too weak).  Every one of [`wiring_sabotages`] must get a
+/// **counterexample** from at least one claim: `Ok` from all of them is a survivor, and a refusal
+/// or a budget is no verdict.  Both fail, as does a netlist with nothing to rewire.
+pub fn check_wiring_sabotages(
+    params: &str,
+    net: &FlatNetlist,
+    claims: &[&hw_proof::Claim<'_>],
+) -> Vec<Reason> {
+    let mutants = wiring_sabotages(net);
+    if mutants.is_empty() {
+        return vec![Reason::MiterCollapsed(format!(
+            "{params}: no wiring sabotage could be made, so none was rejected"
+        ))];
+    }
+    let mut bad = Vec::new();
+    for (name, m) in &mutants {
+        let mut why = "every claim accepts it".to_string();
+        let rejected = claims.iter().any(|c| {
+            match hw_proof::prove(c, m, &kit::limits()) {
+                Err(hw_proof::Failure::Counterexample(_)) => return true,
+                Err(other) => why = format!("no verdict: {other}"),
+                Ok(_) => {}
+            }
+            false
+        });
+        if !rejected {
+            bad.push(format!("{name} ({why})"));
+        }
+    }
+    if bad.is_empty() {
+        return Vec::new();
+    }
+    vec![Reason::MiterCollapsed(format!(
+        "{params}: {} of {} wiring sabotages are not rejected: {}{}",
+        bad.len(),
+        mutants.len(),
+        bad[..bad.len().min(3)].join("; "),
+        if bad.len() > 3 { "; ..." } else { "" }
+    ))]
+}
+
+/// Row 6c, [`check_wiring_sabotages`] over every declaring set, with the claims the brick's own
+/// `prove` hands the engine.  A declaring set whose netlist has a cell is already refused by
+/// [`check_collapsed_miters`] and is not sabotaged.
+fn row6c_wiring(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
+    let wanted: Vec<(String, String, FlatNetlist)> = b
+        .sets()
+        .iter()
+        .filter(|s| b.collapsed_miter_reason(&s.params).is_some())
+        .filter_map(|s| {
+            let net = b.build(&s.params).ok().filter(|n| n.cells.is_empty())?;
+            let id = kit::claim_id(b, &s.params).ok()?;
+            Some((s.params.clone(), id, net))
+        })
+        .collect();
+    let mut found = Vec::new();
+    let mut notes = Vec::new();
+    if wanted.is_empty() {
+        return (found, notes);
+    }
+    let mut called = false;
+    let _ = b.prove(None, &mut |jobs: &[hw_proof::Job<'_>]| {
+        called = true;
+        for (params, prefix, net) in &wanted {
+            let claims: Vec<&hw_proof::Claim<'_>> = jobs
+                .iter()
+                .filter(|j| {
+                    let id = j.claim.id();
+                    id == prefix
+                        || id
+                            .strip_prefix(prefix.as_str())
+                            .is_some_and(|r| r.starts_with('/'))
+                })
+                .filter(|j| kit::module_digest(j.net).ok() == kit::module_digest(net).ok())
+                .map(|j| &j.claim)
+                .collect();
+            let bad = check_wiring_sabotages(params, net, &claims);
+            if bad.is_empty() {
+                notes.push(format!(
+                    "{params}: {} wiring sabotages (single rewirings and swaps), each rejected with a counterexample",
+                    wiring_sabotages(net).len()
+                ));
+            }
+            found.extend(bad);
+        }
+        Err(kit::refusal("wiring sabotage probe finished"))
+    });
+    if !called {
+        found.push(Reason::MiterCollapsed(
+            "the wiring sabotages did not run: the brick's prove never reached the engine"
+                .to_string(),
+        ));
+    }
+    (found, notes)
+}
+
 /// Row 6c (public so a test can hand it altered rows and sweeps).  Per registered set, the
 /// `/miter` row's own `collapsed` word must agree with the brick's
 /// [`BrickProof::collapsed_miter_reason`]: an undeclared collapse and a stale (or empty)
 /// declaration both fail.  Only `/miter` rows are read: a `reset` row is legitimately
 /// `propagation-only`.
+///
+/// A set that declares a collapse must be **wiring and registers only**: `build(params)` has no
+/// combinational cell (flops are allowed).
 ///
 /// A brick that declares a collapse for any set gives up its miter as evidence, so **every**
 /// registered set of it, real ones too, needs what stands in: a required row `method enumerated`,
@@ -1383,6 +1575,20 @@ pub fn check_collapsed_miters(
                 format!("{}: the brick declares a collapsed miter with an empty reason", s.params),
             )),
             _ => {}
+        }
+        if b.collapsed_miter_reason(&s.params).is_some() {
+            match b.build(&s.params) {
+                Ok(net) if net.cells.is_empty() => {}
+                Ok(net) => found.push(Reason::MiterCollapsed(format!(
+                    "{}: the brick declares a collapsed miter but its netlist has {} combinational cell(s); only wiring and registers may declare one",
+                    s.params,
+                    net.cells.len()
+                ))),
+                Err(e) => found.push(Reason::MiterCollapsed(format!(
+                    "{}: the brick declares a collapsed miter and the set does not build: {e}",
+                    s.params
+                ))),
+            }
         }
     }
     if !sets
@@ -1742,7 +1948,7 @@ pub fn check_roles(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> Vec<Reason> 
 /// 1. *the netlist equals the spec machine from every state*: read here from the receipt's own
 ///    rows, never from the brick's word: every `twin` needs a row enumerated over the full domain
 ///    (`exhaustive`), every `real` set a functional step row checked by SAT with a DRAT certificate
-///    (`checked`);
+///    (`checked`); a `/miter` row counts only if it says `collapsed no`;
 /// 2. and 3. are **run** by the brick's [`BrickProof::pattern`] and are not receipt rows.
 ///
 /// A brick with no pattern (`pattern()` is empty) has no such row.  Returns the failures and the
@@ -1785,12 +1991,19 @@ pub fn row6b_pattern(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> (Vec<Reaso
             .filter(|c| c.line.params == s.params)
             .flat_map(|c| c.rows.iter().filter(|r| c.line.requires.contains(&r.id)))
             .collect();
+        // A `/miter` row the encoder folded to a constant (VER18 6.6) is `trivial-miter`: it
+        // is no SAT evidence, whatever its method says.
+        let independent = |id: &str, text: &str| {
+            !id.ends_with("/miter") || word_after(text, "collapsed") == Some("no")
+        };
         let sat = rows.iter().any(|r| {
             r.method == "sat-drat"
+                && independent(&r.id, &r.text)
                 && (word_after(&r.text, "kind") == Some("step-equiv") || r.id.ends_with("/miter"))
         });
         let sat_all = rows.iter().any(|r| {
             r.method == "sat-drat"
+                && independent(&r.id, &r.text)
                 && word_after(&r.text, "kind") == Some("block")
                 && word_after(&r.text, "inv") == Some("-")
                 && word_after(&r.text, "env") == Some("-")

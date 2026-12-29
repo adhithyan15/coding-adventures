@@ -239,12 +239,16 @@ fn every_model_sabotage_is_rejected_by_a_counterexample() {
 }
 
 /// VER18 6.6: a miter that the encoder folded to a constant is no independent evidence.  Every
-/// `/miter` row of every registered **combinational** brick must say `collapsed no`.  (A
-/// sequential brick of wiring and registers cannot help collapsing; it declares it, and conform
-/// row 6c holds it to other evidence: see `test_conform`.)
+/// `/miter` row of every registered brick **that declares no collapse** must say `collapsed no`.
+/// (A brick of wiring and registers cannot help collapsing; it declares it, and conform row 6c
+/// holds it to other evidence: see `test_conform`.)
 #[test]
-fn no_miter_row_of_a_combinational_brick_collapses() {
-    for b in bricks::all().iter().filter(|b| b.kind() == BrickKind::Comb) {
+fn no_miter_row_of_an_undeclaring_brick_collapses() {
+    for b in bricks::all().iter().filter(|b| {
+        b.sets()
+            .iter()
+            .all(|s| b.collapsed_miter_reason(&s.params).is_none())
+    }) {
         let text = kit::receipt(b.as_ref(), None).unwrap();
         let miters: Vec<&str> = text
             .lines()
