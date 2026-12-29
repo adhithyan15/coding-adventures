@@ -505,6 +505,8 @@ def _step(
     recognised = only_exits_non_zero(run) or exits_on_rerun(run) or rerun_check
     if "run_attempt" in run.lower() and not recognised:
         notes.append(f"{what}: what a script does with run_attempt")
+    if _expands_in_script(run):
+        notes.append(f"{what}: an expression in a script, expanded before it runs")
     if unrecognised_guard(run):
         notes.append(f"{what}: a guard that may not fail")
     if custom_shell:
@@ -728,17 +730,58 @@ _OTHER_SECRET = re.compile(
 )
 
 
-def _scalars(value: object) -> Iterator[str]:
-    """Every string in the document, keys included."""
+def _scalars(value: object, path: tuple = ()) -> Iterator[tuple[tuple, str]]:
+    """Every string in the document, keys included, with where it sits."""
     if isinstance(value, dict):
         for key, item in value.items():
-            yield from _scalars(key)
-            yield from _scalars(item)
+            name = "on" if key is True else str(key)
+            if isinstance(key, str):
+                yield (*path, "<key>"), key
+            yield from _scalars(item, (*path, name))
     elif isinstance(value, list):
-        for item in value:
-            yield from _scalars(item)
+        for index, item in enumerate(value):
+            yield from _scalars(item, (*path, index))
     elif isinstance(value, str):
-        yield value
+        yield path, value
+
+
+def _checked_elsewhere(path: tuple) -> bool:
+    """A position where an exact rule already says which expressions may sit.
+
+    ``*`` stands for any job id, step index or name.  CI-S25 lists why each is
+    safe.  Everywhere else GitHub's `${{` is refused.
+    """
+    return path[-1:] != ("<key>",) and any(
+        len(path) == len(pattern)
+        and all(want in ("*", got) for want, got in zip(pattern, path, strict=True))
+        for pattern in (
+            ("concurrency",),  # the group pattern
+            ("concurrency", "group"),
+            ("jobs", "*", "concurrency"),
+            ("jobs", "*", "concurrency", "group"),
+            ("jobs", "*", "if"),  # the listed conditions
+            ("jobs", "*", "steps", "*", "if"),
+            ("jobs", "*", "steps", "*", "env", "*"),  # the recognisers' `env`
+            ("jobs", "*", "steps", "*", "with", "*"),  # only the token
+            ("jobs", "*", "steps", "*", "run"),  # `_expands_in_script`
+        )
+    )
+
+
+_ATTEMPT_WORD = '"${{ github.run_attempt }}"'
+
+
+def _expands_in_script(run: str) -> bool:
+    """Whether GitHub would rewrite this script before the shell sees it.
+
+    The *raw* text is searched: an expression is expanded in a comment or a
+    here-document too, and a value with a newline in it then ends the comment.
+    The one exception is the one-line re-run guard, whose single expression is
+    a number GitHub itself supplies.
+    """
+    if exits_on_rerun(run) and run.count(_ATTEMPT_WORD) == 1:
+        run = run.replace(_ATTEMPT_WORD, "")
+    return "${{" in run
 
 
 Shapes = Callable[[Mapping, "Workflow"], list[str]]
@@ -759,8 +802,14 @@ def load_workflow(text: str, shapes: Shapes | None = job_shape_problems) -> Work
         notes = []
         if any(character in text for character in _FOREIGN_BREAKS):
             notes.append("a line break that YAML 1.2 does not have")
-        if any(_OTHER_SECRET.search(item) for item in _scalars(document)):
+        strings = list(_scalars(document))
+        if any(_OTHER_SECRET.search(item) for _, item in strings):
             notes.append("a secret other than GITHUB_TOKEN is referred to")
+        notes += [
+            f"{'.'.join(map(str, path))}: an expression where none is modelled"
+            for path, item in strings
+            if "${{" in item and not _checked_elsewhere(path)
+        ]
         if shapes is not None:
             normal = {("on" if k is True else k): v for k, v in document.items()}
             notes += shapes(normal, workflow)

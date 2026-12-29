@@ -477,3 +477,116 @@ def test_what_is_not_an_install(script):
 def test_an_unknown_step_has_no_token(raw):
     assert build_token(raw) == ("", "")
     assert publish_token(raw) == ""
+
+
+# ── expressions GitHub expands before anything runs ─────────────────────
+
+# `head_commit.message` may hold newlines: everything after the first one is
+# outside the comment and runs.
+INJECTED = "${{ github.event.head_commit.message }}"
+SCRIPT_NOTE = "an expression in a script"
+ELSEWHERE = "an expression where none is modelled"
+
+
+def both_ways(text, reason):
+    """Refused with the shape requirement and without it."""
+    refused(text, reason)
+    assert reason in "; ".join(load_any(text).unresolved)
+
+
+@pytest.mark.parametrize(
+    ("job", "index"), [("deploy", 1), ("build", 2)], ids=["rerun-check", "install"]
+)
+@pytest.mark.parametrize(
+    "line",
+    [f"# Publishing: {INJECTED}\n%s", f"%s# {INJECTED}\n", "#${{x}}\n%s"],
+    ids=["comment-before", "comment-after", "no-spaces"],
+)
+def test_an_expression_in_a_script_comment_is_unresolved(job, index, line):
+    original = pipeline()["jobs"][job]["steps"][index]["run"]
+    changed = line % (original.rstrip("\n") + "\n")
+    both_ways(text_of(step(job, index, run=changed)), SCRIPT_NOTE)
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        f"(cd code/packages/typescript/lib && npm install) # {INJECTED}",
+        f"cat <<'EOF'\n{INJECTED}\nEOF\n",
+        f'echo "{INJECTED}"',
+    ],
+    ids=["trailing-comment", "here-document", "quoted"],
+)
+def test_an_expression_anywhere_in_a_script_is_unresolved(script):
+    both_ways(text_of(step("build", 2, run=script)), SCRIPT_NOTE)
+
+
+GUARD_LINE = 'if [ "${{ github.run_attempt }}" != "1" ]; then exit 1; fi'
+
+
+def guard_workflow(script):
+    return yaml.safe_dump(
+        {
+            "on": "push",
+            "permissions": {},
+            "jobs": {"a": {"runs-on": "ubuntu-latest", "steps": [{"run": script}]}},
+        },
+        width=10_000,
+    )
+
+
+def test_the_one_line_rerun_guard_is_the_one_exception():
+    assert load_any(guard_workflow(GUARD_LINE)).unresolved == ()
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        f"# {INJECTED}\n{GUARD_LINE}",
+        f"{GUARD_LINE} # {INJECTED}",
+        f'{GUARD_LINE}\n# "${{{{ github.run_attempt }}}}"',
+        'echo "${{ github.run_attempt }}"',
+    ],
+    ids=["comment", "trailing", "a-second-one", "not-the-guard"],
+)
+def test_the_exception_is_not_a_blanket(script):
+    notes = "; ".join(load_any(guard_workflow(script)).unresolved)
+    assert SCRIPT_NOTE in notes
+
+
+def set_on(target, key):
+    def change(document, build, deploy):
+        {
+            "workflow": document,
+            "job": deploy,
+            "build": build,
+            "step": deploy["steps"][2],
+            "publish": deploy["steps"][3],
+        }[target][key] = f"x {INJECTED}"
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("target", "key"),
+    [
+        ("step", "name"),
+        ("publish", "name"),
+        ("step", "working-directory"),
+        ("step", "shell"),
+        ("step", "id"),
+        ("job", "name"),
+        ("build", "name"),
+        ("job", "runs-on"),
+        ("job", "environment"),
+        ("workflow", "name"),
+        ("workflow", "run-name"),
+    ],
+)
+def test_an_expression_in_any_other_string_is_unresolved(target, key):
+    both_ways(text_of(set_on(target, key)), ELSEWHERE)
+
+
+def test_an_expression_as_a_key_is_unresolved():
+    change = step("build", 4, env={INJECTED: "x"})
+    both_ways(text_of(change), ELSEWHERE)

@@ -221,6 +221,29 @@ Seven real workflows are outside the shapes and are therefore not proved:
 | `task-app` | `shell:`; a build in an unknown shape; uploads `public-task-app` |
 | `visicalc` | `pull_request` trigger; uploads `site` |
 
+### Where an expression may appear
+
+GitHub replaces every `${{ }}` in a string before using it. In a script this
+happens to the raw text, before the shell reads it, so an expression in a
+comment or a here-document is expanded too: a commit message with a newline in
+`# ${{ github.event.head_commit.message }}` ends the comment and runs. So `${{`
+anywhere in any workflow makes it UNRESOLVED, except in these positions. The
+rule holds with or without the job shapes.
+
+| Position | What may sit there | Why it is safe |
+|---|---|---|
+| `if:` of a job or step | a listed condition, optionally wrapped | it is evaluated as an expression, never turned into shell text |
+| `concurrency` group | `name-${{ github.ref }}` | names a queue; nothing runs it |
+| `env` of a publisher step | `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` | the value is passed as an environment variable, not pasted into the script |
+| `env` of the re-run check | `github.sha`, and for the generator `github.token`, `github.server_url`, `github.repository`, each in its own named variable | the same; the values are GitHub's own, not chosen by a contributor, and the script quotes them |
+| `with: token` | `${{ secrets.GITHUB_TOKEN }}` | an action input, not a script |
+| `run` of the one-line re-run guard | exactly one `"${{ github.run_attempt }}"` | a number GitHub supplies |
+
+The last row is the form `if [ "${{ github.run_attempt }}" != "1" ]; then
+echo ...; exit N; fi`. No deploy workflow uses it, and it is not part of any
+job shape; the re-run checks the workflows do use have no expression in their
+script.
+
 ### Expression grammar (simulation only)
 
 Unlisted conditions are still evaluated in simulations, where a mistake can

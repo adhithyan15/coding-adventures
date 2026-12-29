@@ -368,6 +368,35 @@ class OutsideTheShapesTests(unittest.TestCase):
                 self.assertIn(reason, "; ".join(workflow.unresolved))
 
 
+class ScriptExpressionTests(unittest.TestCase):
+    """GitHub expands `${{ }}` over a whole script, comments included."""
+
+    COMMENT = "# Publishing: ${{ github.event.head_commit.message }}"
+
+    def test_a_comment_in_any_real_script_is_unresolved(self) -> None:
+        template = generated_workflow()
+        nib = workflow_text("nib-web")
+        places = {
+            "re-run check, repository form": (nib, "set -euo pipefail"),
+            "re-run check, generator form": (template, "set -euo pipefail"),
+            "inline publisher": (template, 'remote="$GITHUB_SERVER_URL'),
+            "build install": (
+                nib, "cd code/packages/typescript/directed-graph &&"),
+        }
+        for label, (text, anchor) in places.items():
+            with self.subTest(place=label):
+                at = text.index(anchor)
+                indent = text[text.rfind("\n", 0, at) + 1:at]
+                start = at - len(indent)
+                changed = load_workflow(
+                    f"{text[:start]}{indent}{self.COMMENT}\n{text[start:]}")
+                self.assertIn("an expression in a script",
+                              "; ".join(changed.unresolved))
+                for invariant in (*PROVABLE, RERUN):
+                    proof = prove(changed, invariant, CdclSolver(Solver))
+                    self.assertEqual(proof.status, "unresolved", invariant)
+
+
 class ScenarioBase:
     """The scenarios; one concrete class per workflow is built below."""
 
