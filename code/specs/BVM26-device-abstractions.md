@@ -1618,6 +1618,21 @@ virtual board.
 - A module over 248 bytes is now refused on `sim://`, as on a board.
 - The session keeps one board across reconnections.
 
+**As built (#24254).** The Python and Ruby SDKs open `sim://` through their
+native extensions.
+
+- The extensions bind `board_vm_session::sim::SimSession`, which wraps the
+  `sim://` link: one wire frame in, one out. The SDK's own session builds and
+  reads the frames, so it is the SDK's ordinary path that is exercised.
+- The endpoint is at most the scheme plus the largest scenario, is checked
+  before it is read, and is never a path. A `sim://` connection is decided
+  before device discovery and refuses every option that names hardware.
+- **Divergence from "Python and Ruby bind `board-vm-drivers`" above.** Only
+  one driver call is bound so far, `read_bme280(bus, address)`, only on the
+  simulated board, and not over the SDK's transports: it shows that a
+  scenario's sensor is read by the Rust driver without any language repeating
+  it. The device layer for real boards is still P1a and R1, and replaces it.
+
 ### Faults from both sides
 
 | From above (user code) | Expected |
