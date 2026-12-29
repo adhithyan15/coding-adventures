@@ -17,6 +17,7 @@ from fast_size import (
     added,
     build,
     build_environment,
+    cargo_configs,
     main,
     misplaced,
     over_budget,
@@ -202,11 +203,42 @@ class Environment(unittest.TestCase):
             (library / "libboard_vm_esp32_bench_firmware.a").touch()
 
         with tempfile.TemporaryDirectory() as directory:
-            build(PORTS[1], "size-probe", Path(directory), runner=runner)
+            environ = {"CARGO_HOME": directory}
+            build(PORTS[1], "size-probe", Path(directory), runner=runner, environ=environ)
         (_, env, cwd), = calls
         self.assertEqual(cwd.name, "firmware")
         self.assertEqual(env["CARGO_PROFILE_RELEASE_OPT_LEVEL"], "s")
         self.assertEqual(env["CARGO_ENCODED_RUSTFLAGS"], "")
+
+
+class ConfigFiles(unittest.TestCase):
+    """No cargo config file may apply to a measured build."""
+
+    def test_one_in_cargo_home_stops_the_build(self):
+        for name in ("config.toml", "config"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                Path(directory, name).write_text('[build]\nrustc = "/bin/false"\n')
+
+                def runner(*_args, **_kwargs):
+                    self.fail("the build ran")
+
+                with self.assertRaisesRegex(Unmeasured, "config file"):
+                    build(
+                        PORTS[1], "size-probe", Path(directory), runner=runner,
+                        environ={"CARGO_HOME": directory},
+                    )
+
+    def test_one_above_the_working_directory_or_under_home_is_found(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for place in (root / "a" / ".cargo", root / "home" / ".cargo"):
+                place.mkdir(parents=True)
+                (place / "config.toml").touch()
+            found = cargo_configs({"HOME": str(root / "home")}, root / "a" / "b")
+            self.assertEqual(
+                found,
+                [root / "a" / ".cargo" / "config.toml", root / "home" / ".cargo" / "config.toml"],
+            )
 
 
 class ExitStatus(unittest.TestCase):

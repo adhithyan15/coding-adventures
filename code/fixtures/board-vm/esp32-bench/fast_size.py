@@ -319,8 +319,41 @@ def build_environment(environ: dict[str, str]) -> dict[str, str]:
     return kept | FIXED_SETTINGS
 
 
-def build(port: Port, feature: str, target_dir: Path, runner=None) -> Path:
-    env = build_environment(dict(os.environ))
+def cargo_configs(environ: dict[str, str], cwd: Path) -> list[Path]:
+    """Every config file cargo would read for a build run in ``cwd``: those of
+    ``cwd`` and each directory above it, and CARGO_HOME's."""
+    home = environ.get("CARGO_HOME") or str(Path(environ.get("HOME") or Path.home()) / ".cargo")
+    directories = [above / ".cargo" for above in (cwd, *cwd.parents)]
+    # A relative CARGO_HOME is relative to where cargo runs.
+    directories.append(cwd / home)
+    return sorted(
+        {
+            directory / name
+            for directory in directories
+            for name in ("config", "config.toml")
+            if os.path.lexists(directory / name)
+        }
+    )
+
+
+def build(
+    port: Port,
+    feature: str,
+    target_dir: Path,
+    runner=None,
+    environ: dict[str, str] | None = None,
+) -> Path:
+    environ = dict(os.environ) if environ is None else environ
+    env = build_environment(environ)
+    # A config file can name another compiler or give one package its own
+    # profile, and not every such setting has a variable that outranks it. So
+    # there may be none: nothing this repository builds needs one.
+    found = cargo_configs(env, HERE / "firmware")
+    if found:
+        raise Unmeasured(
+            "a cargo config file would change the build; move it, or set "
+            f"CARGO_HOME to a directory without one: {', '.join(map(str, found))}"
+        )
     directory = target_dir / f"{port.name}-{feature}"
     env["CARGO_TARGET_DIR"] = str(directory)
     library = directory / port.target / "release" / LIBRARY
