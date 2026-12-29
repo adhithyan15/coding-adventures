@@ -483,7 +483,12 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                 Ok(self.pause_again(form, cursor, pc, key, word))
             }
             // A run that has not started owes no sleep.
-            (TimedEntry::Asleep, None) => Err(lost(module)),
+            // Unreachable while that holds; it ends like any other failure
+            // here, so that no slice stays open and nothing stays held.
+            (TimedEntry::Asleep, None) => {
+                self.end_timed(cursor);
+                self.fail_fast(cursor, lost(module))
+            }
             (TimedEntry::Run { budget, .. }, None) => {
                 if budget == 0 {
                     self.clear_locals();
