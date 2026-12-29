@@ -49,7 +49,8 @@ type RefusingHal = FakeHal<RefusingHalModel>;
 struct RefusingHalModel;
 
 /// The one refusing board, usable wherever a value is wanted.
-#[allow(non_upper_case_globals)]
+// A `const` on purpose: each use is a fresh board with an empty journal.
+#[allow(non_upper_case_globals, clippy::declare_interior_mutable_const)]
 const RefusingHal: RefusingHal = FakeHal::new_with(RefusingHalModel, all_capabilities());
 
 impl HalModel for RefusingHalModel {
@@ -314,10 +315,11 @@ fn public_run_code_revokes_stale_alias_before_hal_close_after_generation_wrap() 
 
 #[test]
 fn public_run_code_preserves_alias_and_unrelated_handle_after_failed_hal_close() {
-    let mut runtime: Runtime<GpioLedgerHal, 8, 2> = Runtime::new(FakeHal::from_model(GpioLedgerHalModel {
-        close_failures_remaining: 1,
-        ..Default::default()
-    }));
+    let mut runtime: Runtime<GpioLedgerHal, 8, 2> =
+        Runtime::new(FakeHal::from_model(GpioLedgerHalModel {
+            close_failures_remaining: 1,
+            ..Default::default()
+        }));
     let mut setup = Vec::new();
     append_gpio_open(&mut setup, 13);
     setup.push(0x20); // retain an alias of the first GPIO handle
@@ -1261,10 +1263,12 @@ fn opened_handles_reach_default_io_refusals_without_success_values() {
     // With a board that refuses the close, the program's own close fails,
     // and so does the release that follows the fault: the socket is still
     // held, and the answer says so (BVM22, "When release fails").
-    let refusing = || FakeHal::from_model(OpeningHalModel {
-        refuse_udp_close: true,
-        ..Default::default()
-    });
+    let refusing = || {
+        FakeHal::from_model(OpeningHalModel {
+            refuse_udp_close: true,
+            ..Default::default()
+        })
+    };
     let mut vm = Runtime::<OpeningHal, 12, 4>::new(refusing());
     let error = vm.run_code(&udp_close, 512).unwrap_err();
     assert_eq!(

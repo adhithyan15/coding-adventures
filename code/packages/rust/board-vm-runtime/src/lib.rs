@@ -3480,6 +3480,14 @@ fn is_retryable_dns_udp_exchange_error(kind: RuntimeErrorKind) -> bool {
 #[cfg(test)]
 extern crate std;
 
+/// The one fake HAL, shared with the integration tests and other crates'
+/// tests. See the module's own documentation.
+#[cfg(test)]
+#[path = "../tests/support/fake_hal.rs"]
+mod fake_hal;
+#[cfg(test)]
+use crate as hal_runtime;
+
 /// Every row of the signature table, driven through this interpreter.
 #[cfg(test)]
 mod signature_tests;
@@ -3487,6 +3495,7 @@ mod signature_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake_hal::{FakeHal as SharedFake, HalModel};
     use std::vec;
     use std::vec::Vec;
 
@@ -3566,7 +3575,9 @@ mod tests {
         Matrix,
     }
 
-    struct FakeHal {
+    type FakeHal = SharedFake<FakeHalModel>;
+
+    struct FakeHalModel {
         events: Vec<Event>,
         now_ms: u32,
         rtc_epoch_seconds: u32,
@@ -3582,7 +3593,7 @@ mod tests {
 
     impl FakeHal {
         fn new() -> Self {
-            Self {
+            SharedFake::from_model(FakeHalModel {
                 fault_stop_fails: false,
                 events: Vec::new(),
                 now_ms: 0,
@@ -3592,9 +3603,11 @@ mod tests {
                 udp_read_failures_remaining: 0,
                 sleep_failures_remaining: 0,
                 close_failures: Vec::new(),
-            }
+            })
         }
+    }
 
+    impl FakeHalModel {
         fn close_result(&mut self, kind: CloseKind, token: u32) -> Result<(), HalError> {
             if let Some(index) =
                 self.close_failures
@@ -3611,11 +3624,7 @@ mod tests {
         }
     }
 
-    impl BoardHal for FakeHal {
-        // BVM22 release operations: recorded, and they succeed unless
-        // `close_failures` names them (the release-failure paths are tested
-        // fully in `tests/release_p10.rs`).
-        const PIN_COUNT: u16 = 256;
+    impl HalModel for FakeHalModel {
         fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
             self.events.push(Event::PwmRelease(pin));
             self.close_result(CloseKind::Pwm, pin.into())
@@ -3649,13 +3658,7 @@ mod tests {
             self.events.push(Event::FaultStop);
             !self.fault_stop_fails
         }
-
-        /// No buses: nothing for a bus to hold.
-        fn bus_lines(&self, _kind: crate::BusKind, _bus: u16) -> crate::BusLines {
-            crate::BusLines::NONE
-        }
-
-        fn capabilities(&self) -> CapabilitySet {
+        fn initial_capabilities(&self) -> CapabilitySet {
             CapabilitySet::blink_mvp()
                 .with_pwm()
                 .with_adc()
@@ -3673,26 +3676,18 @@ mod tests {
                 .with_network_dns()
                 .with_led_matrix()
         }
-
         fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
             self.events.push(Event::Open(pin, mode));
             Ok(pin as u32)
         }
-
         fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
             self.events.push(Event::Write(token, level));
             Ok(())
         }
-
-        fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-            Ok(Level::Low)
-        }
-
         fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::GpioClose(token));
             self.close_result(CloseKind::Gpio, token)
         }
-
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
             self.events.push(Event::Sleep(duration_ms));
             if self.sleep_failures_remaining != 0 {
@@ -3702,36 +3697,29 @@ mod tests {
             self.now_ms += duration_ms as u32;
             Ok(())
         }
-
         fn now_ms(&self) -> u32 {
             self.now_ms
         }
-
         fn pwm_write(&mut self, pin: u16, duty: u16) -> Result<(), HalError> {
             self.events.push(Event::PwmWrite(pin, duty));
             Ok(())
         }
-
         fn adc_read(&mut self, pin: u16) -> Result<u16, HalError> {
             self.events.push(Event::AdcRead(pin));
             Ok(0x03ff)
         }
-
         fn dac_write_u12(&mut self, pin: u16, sample: u16) -> Result<(), HalError> {
             self.events.push(Event::DacWriteU12(pin, sample));
             Ok(())
         }
-
         fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
             self.events.push(Event::I2cOpen(bus));
             Ok(0x1_2000 | bus as u32)
         }
-
         fn i2c_write_u8(&mut self, token: u32, address: u16, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::I2cWriteU8(token, address, byte));
             Ok(())
         }
-
         fn i2c_write(&mut self, token: u32, address: u16, bytes: &[u8]) -> Result<(), HalError> {
             self.events.push(Event::I2cWrite(
                 token,
@@ -3740,18 +3728,15 @@ mod tests {
             ));
             Ok(())
         }
-
         fn i2c_read_u8(&mut self, token: u32, address: u16) -> Result<u8, HalError> {
             self.events.push(Event::I2cReadU8(token, address));
             Ok(0x5a)
         }
-
         fn i2c_read(&mut self, token: u32, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
             self.events.push(Event::I2cRead(token, address, len));
             ByteBuffer::from_slice(&[0xca, 0xfe, 0x42][..len as usize])
                 .map_err(|_| HalError::UnsupportedMode)
         }
-
         fn i2c_transfer(
             &mut self,
             token: u32,
@@ -3768,12 +3753,10 @@ mod tests {
             ByteBuffer::from_slice(&[0x11, 0x22, 0x33][..read_len as usize])
                 .map_err(|_| HalError::UnsupportedMode)
         }
-
         fn spi_open(&mut self, bus: u16) -> Result<u32, HalError> {
             self.events.push(Event::SpiOpen(bus));
             Ok(0x2_2000 | bus as u32)
         }
-
         fn spi_transfer(
             &mut self,
             token: u32,
@@ -3794,58 +3777,47 @@ mod tests {
             ByteBuffer::from_slice(&response[..read_len as usize])
                 .map_err(|_| HalError::UnsupportedMode)
         }
-
         fn uart_open(&mut self, bus: u16) -> Result<u32, HalError> {
             self.events.push(Event::UartOpen(bus));
             Ok(0x3_2000 | bus as u32)
         }
-
         fn uart_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::UartWrite(token, byte));
             Ok(())
         }
-
         fn uart_read(&mut self, token: u32) -> Result<u8, HalError> {
             self.events.push(Event::UartRead(token));
             Ok(0x5a)
         }
-
         fn can_open(&mut self, bus: u16) -> Result<u32, HalError> {
             self.events.push(Event::CanOpen(bus));
             Ok(0x4_2000 | bus as u32)
         }
-
         fn can_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::CanWrite(token, byte));
             Ok(())
         }
-
         fn can_read(&mut self, token: u32) -> Result<u8, HalError> {
             self.events.push(Event::CanRead(token));
             Ok(0x5a)
         }
-
         fn rtc_now(&mut self) -> Result<u32, HalError> {
             self.events.push(Event::RtcNow);
             Ok(self.rtc_epoch_seconds)
         }
-
         fn rtc_set(&mut self, epoch_seconds: u32) -> Result<(), HalError> {
             self.rtc_epoch_seconds = epoch_seconds;
             self.events.push(Event::RtcSet(epoch_seconds));
             Ok(())
         }
-
         fn watchdog_configure(&mut self, timeout_ms: u32) -> Result<(), HalError> {
             self.events.push(Event::WatchdogConfigure(timeout_ms));
             Ok(())
         }
-
         fn watchdog_kick(&mut self) -> Result<(), HalError> {
             self.events.push(Event::WatchdogKick);
             Ok(())
         }
-
         fn storage_write(
             &mut self,
             region: u16,
@@ -3859,7 +3831,6 @@ mod tests {
             ));
             Ok(())
         }
-
         fn storage_read(
             &mut self,
             region: u16,
@@ -3874,12 +3845,10 @@ mod tests {
             }
             ByteBuffer::from_slice(&bytes).map_err(|_| HalError::UnsupportedMode)
         }
-
         fn storage_size(&mut self, region: u16) -> Result<u32, HalError> {
             self.events.push(Event::StorageSize(region));
             Ok(8192)
         }
-
         fn network_tcp_open(
             &mut self,
             interface: u16,
@@ -3890,32 +3859,26 @@ mod tests {
                 .push(Event::NetworkTcpOpen(interface, remote_ipv4, remote_port));
             Ok(0x5_2002)
         }
-
         fn network_tcp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::NetworkTcpWrite(token, byte));
             Ok(())
         }
-
         fn network_tcp_read(&mut self, token: u32) -> Result<u8, HalError> {
             self.events.push(Event::NetworkTcpRead(token));
             Ok(0x42)
         }
-
         fn network_tcp_connected(&mut self, token: u32) -> Result<bool, HalError> {
             self.events.push(Event::NetworkTcpConnected(token));
             Ok(true)
         }
-
         fn network_tcp_available(&mut self, token: u32) -> Result<bool, HalError> {
             self.events.push(Event::NetworkTcpAvailable(token));
             Ok(true)
         }
-
         fn network_tcp_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::NetworkTcpClose(token));
             self.close_result(CloseKind::Tcp, token)
         }
-
         fn network_udp_open(
             &mut self,
             interface: u16,
@@ -3926,17 +3889,14 @@ mod tests {
                 .push(Event::NetworkUdpOpen(interface, remote_ipv4, remote_port));
             Ok(0x6_2003)
         }
-
         fn network_udp_write(&mut self, token: u32, byte: u8) -> Result<(), HalError> {
             self.events.push(Event::NetworkUdpWrite(token, byte));
             Ok(())
         }
-
         fn network_udp_read(&mut self, token: u32) -> Result<u8, HalError> {
             self.events.push(Event::NetworkUdpRead(token));
             Ok(0x43)
         }
-
         fn network_udp_write_bytes(&mut self, token: u32, bytes: &[u8]) -> Result<(), HalError> {
             self.events.push(Event::NetworkUdpWriteBytes(
                 token,
@@ -3951,7 +3911,6 @@ mod tests {
             }
             Ok(())
         }
-
         fn network_udp_read_bytes(&mut self, token: u32, len: u8) -> Result<ByteBuffer, HalError> {
             if len as usize > MAX_BYTE_BUFFER_LEN {
                 return Err(HalError::UnsupportedMode);
@@ -3972,17 +3931,14 @@ mod tests {
             }
             ByteBuffer::from_slice(&bytes[..len as usize]).map_err(|_| HalError::UnsupportedMode)
         }
-
         fn network_udp_available(&mut self, token: u32) -> Result<bool, HalError> {
             self.events.push(Event::NetworkUdpAvailable(token));
             Ok(true)
         }
-
         fn network_udp_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::NetworkUdpClose(token));
             self.close_result(CloseKind::Udp, token)
         }
-
         fn network_wifi_associate(
             &mut self,
             interface: u16,
@@ -3996,17 +3952,14 @@ mod tests {
             ));
             Ok(3)
         }
-
         fn network_wifi_disconnect(&mut self, interface: u16) -> Result<(), HalError> {
             self.events.push(Event::NetworkWifiDisconnect(interface));
             Ok(())
         }
-
         fn network_wifi_status(&mut self, interface: u16) -> Result<u8, HalError> {
             self.events.push(Event::NetworkWifiStatus(interface));
             Ok(6)
         }
-
         fn network_dns_resolve(
             &mut self,
             interface: u16,
@@ -4018,7 +3971,6 @@ mod tests {
             ));
             Ok(0xc0a8_012a)
         }
-
         fn network_dns_set_server(
             &mut self,
             interface: u16,
@@ -4028,7 +3980,6 @@ mod tests {
                 .push(Event::NetworkDnsSetServer(interface, server_ipv4));
             Ok(())
         }
-
         fn led_matrix_frame(&mut self, frame: [u32; 3]) -> Result<(), HalError> {
             self.events.push(Event::LedMatrixFrame(frame));
             Ok(())
@@ -7126,63 +7077,7 @@ mod tests {
     /// close a TCP socket or reboot into its bootloader must not appear to.
     #[test]
     fn a_board_that_implements_only_the_required_methods_refuses_the_rest() {
-        struct BareHal;
-        impl BoardHal for BareHal {
-            // BVM22 release operations. This fake drives no real pins, so there is
-            // nothing to return to a safe state.
-            const PIN_COUNT: u16 = 256;
-            fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn led_matrix_release(&mut self) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn fault_stop(&mut self) -> bool {
-                true
-            }
-
-            /// No buses: nothing for a bus to hold.
-            fn bus_lines(&self, _kind: crate::BusKind, _bus: u16) -> crate::BusLines {
-                crate::BusLines::NONE
-            }
-
-            fn capabilities(&self) -> CapabilitySet {
-                CapabilitySet::blink_mvp()
-            }
-            fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
-                Ok(1)
-            }
-            fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-                Ok(Level::Low)
-            }
-            fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-                Ok(())
-            }
-            fn now_ms(&self) -> u32 {
-                0
-            }
-        }
+        use crate::fake_hal::BareHal;
         let mut hal = BareHal;
         // The release operations have no defaults: these are BareHal's own
         // answers, and a board that drives nothing has nothing to release.

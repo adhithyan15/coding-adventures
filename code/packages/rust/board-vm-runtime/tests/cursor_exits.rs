@@ -32,8 +32,7 @@
 
 use board_vm_ir::{encode_op, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
 use board_vm_runtime::{
-    GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind,
-    Value,
+    GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind, Value,
 };
 
 use board_vm_runtime as hal_runtime;

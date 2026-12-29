@@ -23,8 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use board_vm_ir::{encode_op, CapabilitySet, Module, Op, *};
 use board_vm_runtime::{
-    ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus,
-    Runtime, RuntimeError, RuntimeErrorKind,
+    ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus, Runtime,
+    RuntimeError, RuntimeErrorKind,
 };
 
 use board_vm_runtime as hal_runtime;

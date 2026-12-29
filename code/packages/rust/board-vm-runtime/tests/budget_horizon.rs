@@ -73,8 +73,7 @@
 //! bound and termination do not depend on that check point.
 
 use board_vm_ir::{
-    decode_next, encode_op, Op, CAP_GPIO_OPEN, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
-    MAX_LOCALS,
+    decode_next, encode_op, Op, CAP_GPIO_OPEN, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS, MAX_LOCALS,
 };
 use board_vm_runtime::{
     GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind,
@@ -111,7 +110,6 @@ impl CountingHal {
 }
 
 impl CountingHalModel {
-
     fn count(&mut self) {
         self.calls += 1;
         assert!(

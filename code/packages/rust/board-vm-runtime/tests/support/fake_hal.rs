@@ -41,9 +41,7 @@
 // Each test binary uses a different slice of this module.
 #![allow(dead_code)]
 
-use super::hal_runtime::{
-    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level,
-};
+use super::hal_runtime::{BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level};
 use board_vm_ir::CapabilitySet;
 use std::cell::RefCell;
 use std::vec::Vec;

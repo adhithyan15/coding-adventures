@@ -24,9 +24,7 @@ use board_vm_ir::{
     encode_op, validate, CapabilitySet, Module, Op, ValidateError, CAP_GPIO_CLOSE, CAP_GPIO_OPEN,
     CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
-use board_vm_runtime::{
-    GpioMode, HalError, Level, RunCursor, RunEnd, Runtime, RuntimeErrorKind,
-};
+use board_vm_runtime::{GpioMode, HalError, Level, RunCursor, RunEnd, Runtime, RuntimeErrorKind};
 
 use board_vm_runtime as hal_runtime;
 #[path = "support/fake_hal.rs"]
