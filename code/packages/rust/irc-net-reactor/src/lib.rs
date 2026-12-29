@@ -73,12 +73,15 @@
 use std::io;
 use std::net::SocketAddr;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use irc_framing::Framer;
 use irc_proto::{parse, serialize, ParseError};
-use irc_server::{ConnId, IRCServer, Response};
+use irc_server::{validate_settings, ConnId, IRCServer, Response};
+
+// The language bindings cap the MOTD array before converting it.
+pub use irc_server::MAX_MOTD_LINES;
 use tcp_runtime::{
     ConnectionId, PlatformError, ShardedStopHandle, ShardedTcpRuntime, TcpConnectionInfo,
     TcpHandlerResult, TcpMailbox, TcpRuntime, TcpRuntimeOptions,
@@ -171,6 +174,16 @@ pub struct IrcReactorServer {
     stop_handle: ShardedStopHandle,
     serving: Arc<AtomicBool>,
     worker_count: usize,
+    outbound: Arc<Outbound>,
+}
+
+/// Where responses go, shared by every reactor shard.
+#[derive(Default)]
+struct Outbound {
+    /// Filled in once the runtime exists (see `bind_with_worker_count`).
+    mailbox: OnceLock<TcpMailbox>,
+    /// Responses `serialize` refused to write.
+    rejected: AtomicU64,
 }
 
 /// The default number of reactor shards: one per available CPU (falling back to
@@ -209,6 +222,12 @@ impl IrcReactorServer {
         #[cfg(not(target_os = "windows"))]
         let worker_count = worker_count.max(1);
 
+        // Refuse a configuration that could not be put on the wire (a CRLF in
+        // the MOTD would forge protocol lines, CWE-93) before listening.  Every
+        // language binding comes through here.
+        validate_settings(&config.server_name, &config.motd, &config.oper_password)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+
         // The IRC brain.  A single shared state machine (behind a Mutex) serves
         // *all* shards, so nick/channel namespaces stay server-global; the reactor
         // threads contend on it only for the brief state transition per message.
@@ -224,12 +243,12 @@ impl IrcReactorServer {
         // capture an empty cell now, and we publish the mailbox into it the
         // instant `bind` returns — strictly before `serve` accepts any
         // connection, so the cell is always populated when a callback fires.
-        let mailbox_cell: Arc<OnceLock<TcpMailbox>> = Arc::new(OnceLock::new());
+        let outbound: Arc<Outbound> = Arc::default();
 
         let runtime = build_runtime(
             &config,
             Arc::clone(&server),
-            Arc::clone(&mailbox_cell),
+            Arc::clone(&outbound),
             worker_count,
         )
         .map_err(into_io_error)?;
@@ -242,7 +261,7 @@ impl IrcReactorServer {
         // Publish the mailbox.  `set` only fails if already set, which cannot
         // happen here — we own the sole writer.  The mailbox is shard-aware, so a
         // send to any connection is routed to the reactor that owns it.
-        let _ = mailbox_cell.set(runtime.mailbox());
+        let _ = outbound.mailbox.set(runtime.mailbox());
 
         Ok(Self {
             runtime: Arc::new(Mutex::new(Some(runtime))),
@@ -250,6 +269,7 @@ impl IrcReactorServer {
             stop_handle,
             serving: Arc::new(AtomicBool::new(false)),
             worker_count,
+            outbound,
         })
     }
 
@@ -297,6 +317,13 @@ impl IrcReactorServer {
         self.serving.load(Ordering::SeqCst)
     }
 
+    /// How many responses were dropped because `serialize` refused them.  The
+    /// server's input limits should keep this at zero; anything else is a bug
+    /// worth reporting.
+    pub fn rejected_responses(&self) -> u64 {
+        self.outbound.rejected.load(Ordering::SeqCst)
+    }
+
     /// The number of reactor shards (one OS thread each) this server runs.
     pub fn worker_count(&self) -> usize {
         self.worker_count
@@ -328,13 +355,13 @@ fn lock_server(server: &Mutex<IRCServer>) -> MutexGuard<'_, IRCServer> {
 /// to become this connection's per-socket line reassembler.
 fn handle_connect(
     server: &Mutex<IRCServer>,
-    mailbox: &OnceLock<TcpMailbox>,
+    outbound: &Outbound,
     info: TcpConnectionInfo,
 ) -> Framer {
     // The peer's IP becomes the host part of the client's `nick!user@host` mask.
     let host = info.peer_addr.ip().to_string();
     let responses = lock_server(server).on_connect(ConnId(info.id.0), &host);
-    deliver(mailbox, responses);
+    deliver(outbound, responses);
     Framer::new()
 }
 
@@ -342,7 +369,7 @@ fn handle_connect(
 /// IRC state machine, and fan out the resulting responses through the mailbox.
 fn handle_data(
     server: &Mutex<IRCServer>,
-    mailbox: &OnceLock<TcpMailbox>,
+    outbound: &Outbound,
     info: TcpConnectionInfo,
     framer: &mut Framer,
     bytes: &[u8],
@@ -363,7 +390,7 @@ fn handle_data(
         };
 
         let responses = lock_server(server).on_message(ConnId(info.id.0), &msg);
-        deliver(mailbox, responses);
+        deliver(outbound, responses);
     }
 
     // All writes (including replies to this very sender) are delivered through
@@ -375,12 +402,12 @@ fn handle_data(
 /// every channel the client was in.
 fn handle_close(
     server: &Mutex<IRCServer>,
-    mailbox: &OnceLock<TcpMailbox>,
+    outbound: &Outbound,
     info: TcpConnectionInfo,
     _framer: Framer,
 ) {
     let responses = lock_server(server).on_disconnect(ConnId(info.id.0));
-    deliver(mailbox, responses);
+    deliver(outbound, responses);
 }
 
 /// Serialize each [`Response`] and enqueue it to its target connection.
@@ -389,13 +416,32 @@ fn handle_close(
 /// exactly where IRC broadcast happens.  If the mailbox is not yet published
 /// (impossible in practice, since connections are only accepted after `bind`
 /// publishes it) the responses are simply dropped rather than panicking.
-fn deliver(mailbox: &OnceLock<TcpMailbox>, responses: Vec<Response>) {
-    let Some(mailbox) = mailbox.get() else {
+fn deliver(outbound: &Outbound, responses: Vec<Response>) {
+    let Some(mailbox) = outbound.mailbox.get() else {
         return;
     };
+    encode_responses(responses, &outbound.rejected, |conn_id, wire| {
+        mailbox.send(ConnectionId(conn_id.0), wire)
+    });
+}
+
+/// Turn responses into wire bytes and hand each to `send`.
+///
+/// `send` is injected so this can be tested without sockets.  A message that
+/// `serialize` refuses is never partly written: nothing is sent for it, the
+/// refusal is counted, and the remaining responses still go out.
+fn encode_responses(
+    responses: Vec<Response>,
+    rejected: &AtomicU64,
+    mut send: impl FnMut(ConnId, Vec<u8>),
+) {
     for response in responses {
-        let wire = serialize(&response.msg);
-        mailbox.send(ConnectionId(response.conn_id.0), wire);
+        match serialize(&response.msg) {
+            Ok(wire) => send(response.conn_id, wire),
+            Err(_) => {
+                rejected.fetch_add(1, Ordering::SeqCst);
+            }
+        }
     }
 }
 
@@ -419,15 +465,15 @@ fn runtime_options(config: &IrcConfig) -> TcpRuntimeOptions {
 /// run on every shard (they capture `Arc`s, so all shards share one brain and one
 /// mailbox cell), so no IRC logic is duplicated per reactor.
 macro_rules! bind_with {
-    ($bind:path, $config:expr, $worker_count:expr, $server:expr, $mailbox:expr) => {{
+    ($bind:path, $config:expr, $worker_count:expr, $server:expr, $outbound:expr) => {{
         let host = $config.host.clone();
 
         let connect_server = Arc::clone(&$server);
-        let connect_mailbox = Arc::clone(&$mailbox);
+        let connect_outbound = Arc::clone(&$outbound);
         let data_server = Arc::clone(&$server);
-        let data_mailbox = Arc::clone(&$mailbox);
+        let data_outbound = Arc::clone(&$outbound);
         let close_server = Arc::clone(&$server);
-        let close_mailbox = Arc::clone(&$mailbox);
+        let close_outbound = Arc::clone(&$outbound);
 
         // Each callback is wrapped in `catch_unwind` so that a panic inside
         // `IRCServer` (on some crafted message) is contained to the offending
@@ -441,7 +487,7 @@ macro_rules! bind_with {
             $worker_count,
             move |info| {
                 catch_unwind(AssertUnwindSafe(|| {
-                    handle_connect(&connect_server, &connect_mailbox, info)
+                    handle_connect(&connect_server, &connect_outbound, info)
                 }))
                 // A panic during connect setup: hand back a fresh framer and let
                 // the connection proceed (it has no IRC state yet).
@@ -449,7 +495,7 @@ macro_rules! bind_with {
             },
             move |info, framer, bytes| {
                 catch_unwind(AssertUnwindSafe(|| {
-                    handle_data(&data_server, &data_mailbox, info, framer, bytes)
+                    handle_data(&data_server, &data_outbound, info, framer, bytes)
                 }))
                 // A panic while handling this client's data closes *only* this
                 // connection; every other client keeps running.
@@ -457,7 +503,7 @@ macro_rules! bind_with {
             },
             move |info, framer| {
                 let _ = catch_unwind(AssertUnwindSafe(|| {
-                    handle_close(&close_server, &close_mailbox, info, framer)
+                    handle_close(&close_server, &close_outbound, info, framer)
                 }));
             },
         )
@@ -474,7 +520,7 @@ macro_rules! bind_with {
 fn build_runtime(
     config: &IrcConfig,
     server: Arc<Mutex<IRCServer>>,
-    mailbox: Arc<OnceLock<TcpMailbox>>,
+    outbound: Arc<Outbound>,
     worker_count: usize,
 ) -> Result<IrcRuntime, PlatformError> {
     bind_with!(
@@ -482,7 +528,7 @@ fn build_runtime(
         config,
         worker_count,
         server,
-        mailbox
+        outbound
     )
 }
 
@@ -490,7 +536,7 @@ fn build_runtime(
 fn build_runtime(
     config: &IrcConfig,
     server: Arc<Mutex<IRCServer>>,
-    mailbox: Arc<OnceLock<TcpMailbox>>,
+    outbound: Arc<Outbound>,
     worker_count: usize,
 ) -> Result<IrcRuntime, PlatformError> {
     bind_with!(
@@ -498,7 +544,7 @@ fn build_runtime(
         config,
         worker_count,
         server,
-        mailbox
+        outbound
     )
 }
 
@@ -506,7 +552,7 @@ fn build_runtime(
 fn build_runtime(
     config: &IrcConfig,
     server: Arc<Mutex<IRCServer>>,
-    mailbox: Arc<OnceLock<TcpMailbox>>,
+    outbound: Arc<Outbound>,
     worker_count: usize,
 ) -> Result<IrcRuntime, PlatformError> {
     bind_with!(
@@ -514,7 +560,7 @@ fn build_runtime(
         config,
         worker_count,
         server,
-        mailbox
+        outbound
     )
 }
 
@@ -645,6 +691,105 @@ mod tests {
             welcome.contains("001"),
             "expected 001 welcome for {nick}, got: {welcome:?}"
         );
+    }
+
+    // ── CWE suite (issue #22884) ──────────────────────────────────────────
+
+    #[test]
+    fn cwe93_cwe770_bind_refuses_configuration_that_cannot_be_sent() {
+        let bad_configs = [
+            IrcConfig { motd: vec!["hi\r\nERROR :injected".into()], ..IrcConfig::default() },
+            IrcConfig { server_name: "a\nb".into(), ..IrcConfig::default() },
+            IrcConfig { oper_password: "a\0b".into(), ..IrcConfig::default() },
+            IrcConfig { motd: vec![String::new(); 1001], ..IrcConfig::default() },
+            IrcConfig { motd: vec!["x".repeat(600)], ..IrcConfig::default() },
+        ];
+        for config in bad_configs {
+            let error = IrcReactorServer::bind(IrcConfig { port: 0, ..config })
+                .err()
+                .expect("bind must refuse");
+            assert_eq!(error.kind(), ErrorKind::InvalidInput);
+        }
+    }
+
+    #[test]
+    fn cwe93_a_lone_cr_from_one_client_never_reaches_another() {
+        let (server, handle, addr) = start_server();
+        let mut alice = connect(addr);
+        let mut bob = connect(addr);
+        register(&mut alice, "alice");
+        register(&mut bob, "bob");
+
+        alice
+            .write_all(b"PRIVMSG bob :hi\rERROR :injected\r\nPRIVMSG bob :after\r\n")
+            .expect("write");
+        let received = read_until(&mut bob, "after");
+        assert!(received.contains("after"), "{received:?}");
+        assert!(!received.contains("injected"), "{received:?}");
+        let told = read_until(&mut alice, "refused");
+        assert!(told.contains("refused"), "{told:?}");
+        assert_eq!(server.rejected_responses(), 0);
+
+        server.stop();
+        handle.join().expect("server thread").expect("server exit");
+    }
+
+    fn response(conn: u64, text: &str) -> Response {
+        Response {
+            conn_id: ConnId(conn),
+            msg: irc_proto::Message {
+                prefix: None,
+                command: "PING".into(),
+                params: vec![text.into()],
+            },
+        }
+    }
+
+    /// Fault injection: a fake sink that loses one peer.  A refused message is
+    /// never partly sent, and neither fault stops the other deliveries.
+    #[test]
+    fn fault_refused_messages_and_dead_peers_do_not_stop_delivery() {
+        let rejected = AtomicU64::new(0);
+        let mut delivered = Vec::new();
+        encode_responses(
+            vec![response(1, "one"), response(2, "a\r\nQUIT"), response(3, "gone"), response(4, "four")],
+            &rejected,
+            |conn, wire| {
+                if conn.0 != 3 {
+                    delivered.push((conn.0, wire));
+                }
+            },
+        );
+        assert_eq!(delivered, [(1, b"PING one\r\n".to_vec()), (4, b"PING four\r\n".to_vec())]);
+        assert_eq!(rejected.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn transport_errors_keep_their_kind() {
+        let cases = [
+            (PlatformError::AddressInUse, ErrorKind::AddrInUse),
+            (PlatformError::AddressNotAvailable, ErrorKind::AddrNotAvailable),
+            (PlatformError::PermissionDenied, ErrorKind::PermissionDenied),
+            (PlatformError::ConnectionRefused, ErrorKind::ConnectionRefused),
+            (PlatformError::ConnectionReset, ErrorKind::ConnectionReset),
+            (PlatformError::BrokenPipe, ErrorKind::BrokenPipe),
+            (PlatformError::TimedOut, ErrorKind::TimedOut),
+            (PlatformError::Interrupted, ErrorKind::Interrupted),
+            (PlatformError::InvalidResource, ErrorKind::InvalidInput),
+            (PlatformError::ResourceClosed, ErrorKind::BrokenPipe),
+            (PlatformError::Unsupported("x"), ErrorKind::Unsupported),
+            (PlatformError::Io("x".into()), ErrorKind::Other),
+        ];
+        for (error, kind) in cases {
+            assert_eq!(into_io_error(error).kind(), kind);
+        }
+    }
+
+    #[test]
+    fn delivery_before_the_mailbox_exists_is_dropped_quietly() {
+        let outbound = Outbound::default();
+        deliver(&outbound, vec![response(1, "x")]);
+        assert_eq!(outbound.rejected.load(Ordering::SeqCst), 0);
     }
 
     #[test]

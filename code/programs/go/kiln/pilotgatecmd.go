@@ -153,6 +153,10 @@ func isCommit(s string) bool {
 // there is not followed, and then created anew.  A process that outlives this
 // one can still write to it afterwards (KILN22 section 9.1).
 func writeSummary(name, text string) error {
+	// os.Remove takes an empty directory too, which is not this file.
+	if info, err := os.Lstat(name); err == nil && info.IsDir() {
+		return errors.New("--summary names a directory")
+	}
 	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -261,6 +265,7 @@ func runGate(args []string, stdout, stderr io.Writer, host gateHost) int {
 func announce(out console, r pilotgate.Report) {
 	_ = out.Info("judge built from base commit " + r.Base + " (bootstrap: " + strconv.FormatBool(r.Bootstrap) + ")")
 	for _, p := range r.Packages {
+		announceStale(out, p.PackagePlan)
 		for _, f := range p.Comparison.Findings {
 			_ = out.Problem("finding: " + f)
 		}
@@ -280,6 +285,13 @@ func announce(out console, r pilotgate.Report) {
 	}
 }
 
+// announceStale says which retired names no test has any more.
+func announceStale(out console, p pilotgate.PackagePlan) {
+	for _, name := range p.StaleRetired {
+		_ = out.Info("INFO stale-entry: " + p.Name + " retires a test it no longer declares: " + name)
+	}
+}
+
 // validateOnly runs no code of the change at all.
 func validateOnly(a gateArgs, config pilotgate.Config, out console) int {
 	failures := config.Judge.Check(config.Base)
@@ -291,6 +303,9 @@ func validateOnly(a gateArgs, config pilotgate.Config, out console) int {
 			return 1
 		}
 		failures, engine = v.Failures, v.EngineChanged
+		for _, p := range v.Packages {
+			announceStale(out, p)
+		}
 	}
 	if a.engineOutput != "" {
 		if err := appendFile(a.engineOutput, "engine_changed="+strconv.FormatBool(engine)+"\n"); err != nil {

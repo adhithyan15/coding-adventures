@@ -121,7 +121,22 @@ Returns the complete durable host entry.
 
 ### `list_hosts`
 
-Params are empty. Returns durable entries in stable host-name order.
+Params are empty. Returns durable entries in stable host-name order. A record
+that cannot be decoded appears in place as `{ "host_name", "corrupt": true,
+"diagnostic", "revision" }` (D18R R2d).
+
+### `deregister_corrupt_host`
+
+Params contain `host_name` and the `revision` shown by `list_hosts`. Stops any
+supervised process under the name and, once it has exited, removes the corrupt
+record. `conflict` if the process is still active, the revision changed or the
+record decodes. Returns `{ "deregistered": true }`.
+
+### `replace_corrupt_host`
+
+Params are those of `register_host` plus `revision`. Same conditions as
+`deregister_corrupt_host`, but writes the new registration over the record.
+Returns the durable host entry.
 
 ### `set_desired_state`
 
