@@ -10,14 +10,24 @@ holding a write token that relies on the trigger alone will release either one.
 Which workflows
 ===============
 
-Every ``release*.yml``, and every other workflow with a job that holds
-``contents: write``, ``packages: write`` or ``id-token: write``. The others
-in that second group are named one by one below (deploy lanes, ``publish.yml``
-and ``retire-language-ladder.yml``); a new one fails until somebody says
-which it is.
+Every ``release*.yml``, and every other workflow with a job that may publish.
+A job may publish if any of these is true:
+
+* it holds ``contents: write``, ``packages: write`` or ``id-token: write``;
+* it has a ``secrets:`` key (it hands secrets to a reusable workflow);
+* anything in it, or in the workflow-level ``env`` it inherits, reads a secret
+  other than ``secrets.GITHUB_TOKEN``. A registry token or a personal access
+  token releases things whatever ``permissions:`` says.
+
+The others in that second group are named one by one below (deploy lanes,
+``publish.yml`` and ``retire-language-ladder.yml``); a new one fails until
+somebody says which it is. Being named is not a blank cheque: ``RECORDED``
+holds what each of them may do today, and any change fails until the record is
+changed with it.
 
 ``human-languages-books.yml`` is a release lane of a third kind: it releases
-on a push to ``main`` and its write job must say exactly that.
+on a push to ``main``, its write job must say exactly that and create its tag
+atomically like a dispatch lane, and no job in it may call another workflow.
 
 The rules for ``release*.yml``
 ==============================
@@ -47,7 +57,8 @@ could otherwise run although the guard had failed.
 A dispatch lane creates its own tag, atomically, and only ever *creates* a
 release. Every action in every release workflow is pinned to a commit SHA.
 
-Anything this file cannot classify is a problem, not a pass. The negative
+Anything this file cannot classify or cannot read (a duplicate key, a merge
+key, an unexpected shape) is a problem, not a pass. The negative
 controls at the bottom mutate copies of the live files and require each
 mutation to be noticed: a check nobody has seen fail proves nothing.
 """
@@ -82,6 +93,21 @@ DEPLOY_LANES = {
 #: ``publish.yml`` has test_publish_workflow_jobs.py. The other only removes a
 #: retired directory from gh-pages.
 OTHERS = {"publish.yml", "retire-language-ladder.yml"}
+#: What each skipped file holds today, as ``grants()`` spells it. A change to
+#: a workflow's authority has to be made here too, where a reviewer sees it.
+RECORDED: dict[str, set[str]] = {
+    **{name: {"deploy: write contents"} for name in DEPLOY_LANES},
+    "retire-language-ladder.yml": {"retire: write contents"},
+    "publish.yml": {
+        "attest: write attestations",
+        "attest: write id-token",
+        "publish-crates: write id-token",
+        "publish-npm: write id-token",
+        "publish-python-pure: write id-token",
+        "publish-python-native-upload: write id-token",
+        "publish-ruby: secret RUBYGEMS_API_KEY",
+    },
+}
 #: Releases from a push to main: file name -> its write job's whole ``if:``.
 MAIN_LANES = {
     "human-languages-books.yml": "github.event_name == 'push' && "
@@ -119,6 +145,156 @@ VERSION_COMMENT = re.compile(r"\s+#\s*\S+.*")
 #: Naming one of these replaces the implicit ``success()`` of a job's ``if:``.
 #: A second check behind ``BUILD_IFS``; expressions ignore letter case.
 STATUS_FUNCTION = re.compile(r"\b(?:success|always|failure|cancelled)\s*\(", re.I)
+#: The one secret every job may read: GitHub scopes it by ``permissions:``.
+OWN_TOKEN = re.compile(
+    r"\bsecrets\s*(?:\.\s*GITHUB_TOKEN(?![\w-])|\[\s*'GITHUB_TOKEN'\s*\])", re.I
+)
+#: Any other mention of the ``secrets`` context. No name means the whole
+#: context, or a name computed at run time (``toJSON(secrets)``).
+SECRET = re.compile(
+    r"\bsecrets\b(?:\s*\.\s*([\w-]+)|\s*\[\s*'([^']*)'\s*\])?", re.I
+)
+GH_RELEASE = re.compile(r"\bgh\s+release\b")
+
+
+class Unreadable(Exception):
+    """A workflow in a shape this check does not understand."""
+
+
+class StrictLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+    """``safe_load`` keeps the last of two equal keys without a word."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                raise Unreadable("a merge key (<<)")
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                raise Unreadable(f"the key {key!r} twice")
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
+def check_values(value: object) -> None:
+    """Plain data only: a ``!!binary`` or ``!!set`` could hide a string."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, (str, bool)):
+                raise Unreadable(f"a key that is not a string: {key!r}")
+            check_values(item)
+    elif isinstance(value, list):
+        for item in value:
+            check_values(item)
+    elif not isinstance(value, (str, int, float, type(None))):
+        raise Unreadable(f"a {type(value).__name__} value")
+
+
+def check_permissions(holder: dict) -> None:
+    if "permissions" not in holder:
+        return
+    value = holder["permissions"]
+    if value in ("read-all", "write-all"):
+        return
+    if not isinstance(value, dict) or any(
+        level not in ("read", "write", "none") for level in value.values()
+    ):
+        raise Unreadable(f"permissions: {value!r}")
+
+
+@functools.lru_cache(maxsize=None)
+def load(text: str) -> dict:
+    """The workflow, or ``Unreadable``. Nothing is guessed. Do not mutate it."""
+    try:
+        workflow = yaml.load(text, Loader=StrictLoader)
+        check_values(workflow)
+    except (yaml.YAMLError, RecursionError, TypeError, ValueError) as error:
+        raise Unreadable(str(error)) from error
+    if not isinstance(workflow, dict):
+        raise Unreadable("the file is not a mapping")
+    if any(isinstance(key, bool) and key is not True for key in workflow) or (
+        True in workflow and "on" in workflow
+    ):
+        raise Unreadable("an unexpected top-level key")
+    check_permissions(workflow)
+    jobs = workflow.get("jobs")
+    if not isinstance(jobs, dict) or not jobs:
+        raise Unreadable("jobs: is not a non-empty mapping")
+    for name, job in jobs.items():
+        if not isinstance(name, str) or not isinstance(job, dict):
+            raise Unreadable(f"job {name!r} is not a mapping")
+        check_permissions(job)
+        if ("steps" in job) == ("uses" in job):
+            raise Unreadable(f"job {name} needs exactly one of steps: and uses:")
+        steps = job.get("steps", [])
+        if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
+            raise Unreadable(f"job {name}: steps: is not a list of mappings")
+        for holder in [job, *steps]:
+            for key in ("uses", "run"):
+                if not isinstance(holder.get(key, ""), str):
+                    raise Unreadable(f"job {name}: {key}: is not a string")
+            for key in ("env", "with"):
+                if not isinstance(holder.get(key, {}), (dict, str)):
+                    raise Unreadable(f"job {name}: {key}: is not a mapping")
+    return workflow
+
+
+def expressions(value: object, key: object = ""):
+    """Every piece of text GitHub may evaluate as an expression."""
+    if isinstance(value, dict):
+        for child_key, child in value.items():
+            yield from expressions(child_key)
+            yield from expressions(child, child_key)
+    elif isinstance(value, list):
+        for child in value:
+            yield from expressions(child, key)
+    elif isinstance(value, str):
+        # An ``if:`` needs no ``${{``. Elsewhere, take everything from the
+        # first one: finding where it ends would mean parsing its strings.
+        if key == "if":
+            yield value
+        elif "${{" in value:
+            yield value[value.index("${{") :]
+
+
+def secret_names(workflow: dict, job: dict) -> set[str]:
+    """Secrets other than ``GITHUB_TOKEN`` that reach this job; ``*`` is any."""
+    inherited = {key: value for key, value in workflow.items() if key != "jobs"}
+    found = set()
+    for text in [*expressions(inherited), *expressions(job)]:
+        for match in SECRET.finditer(OWN_TOKEN.sub("", text)):
+            found.add((match[1] or match[2] or "*").upper())
+    return found
+
+
+def privileged(workflow: dict, job: dict) -> bool:
+    """Holds something a branch must not have: a write scope or a secret."""
+    return writes(workflow, job) or "secrets" in job or bool(secret_names(workflow, job))
+
+
+def grants(workflow: dict) -> set[str]:
+    """Each job's write scopes and secrets, one line each."""
+    found = set()
+    for name, job in workflow["jobs"].items():
+        permissions = job.get("permissions", workflow.get("permissions"))
+        if permissions is None:
+            found.add(f"{name}: write by default")
+        elif permissions == "write-all":
+            found.add(f"{name}: write-all")
+        elif isinstance(permissions, dict):
+            found |= {
+                f"{name}: write {scope}"
+                for scope, level in permissions.items()
+                if level == "write"
+            }
+        found |= {f"{name}: secret {s}" for s in secret_names(workflow, job)}
+        if "secrets" in job:
+            found.add(f"{name}: has a secrets: key")
+        if "uses" in job:
+            found.add(f"{name}: calls {job['uses']}")
+        if any(GH_RELEASE.search(s.get("run", "")) for s in job.get("steps", [])):
+            found.add(f"{name}: runs gh release")
+    return found
 
 
 def triggers(workflow: dict) -> dict | None:
@@ -155,6 +331,8 @@ def writes(workflow: dict, job: dict) -> bool:
 
 
 def may_publish(workflow: dict, job: dict) -> bool:
+    if "secrets" in job or secret_names(workflow, job):
+        return True
     permissions = job.get("permissions", workflow.get("permissions"))
     if isinstance(permissions, str):
         return permissions != "read-all"
@@ -224,6 +402,7 @@ def publishing_problems(job: dict) -> list[str]:
     )
     problems = []
     for needed in (
+        'gh release create "$RELEASE_TAG"',
         'gh api --method POST "repos/$REPOSITORY/git/refs"',
         '-f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_COMMIT"',
         'if [[ "$tagged_commit" != "$RELEASE_COMMIT" ]]; then',
@@ -268,10 +447,10 @@ def pin_problems(text: str, workflow: dict) -> list[str]:
 
 
 def workflow_problems(text: str) -> list[str]:
-    workflow = yaml.safe_load(text)
+    workflow = load(text)
     problems = pin_problems(text, workflow)
     jobs = workflow.get("jobs") or {}
-    writers = {name: job for name, job in jobs.items() if writes(workflow, job)}
+    writers = {name: job for name, job in jobs.items() if privileged(workflow, job)}
     kind = lane(workflow)
     if kind is None:
         return problems + ["cannot classify the triggers: neither a tag nor a dispatch lane"]
@@ -304,19 +483,23 @@ def workflow_problems(text: str) -> list[str]:
 
 
 def main_lane_problems(text: str, expected: str) -> list[str]:
-    """A release from main: the write job names the ref; nothing else writes."""
-    workflow = yaml.safe_load(text)
+    """A release from main: each write job names the ref and tags atomically."""
+    workflow = load(text)
     problems = pin_problems(text, workflow)
     push = (triggers(workflow) or {}).get("push")
     if not isinstance(push, dict) or push.get("branches") != ["main"] or "tags" in push:
         problems.append("must be pushed from main only")
-    jobs = (workflow.get("jobs") or {}).items()
-    writers = {name: job for name, job in jobs if writes(workflow, job)}
+    jobs = workflow["jobs"].items()
+    problems += [f"job {name} must not call a workflow" for name, job in jobs if "uses" in job]
+    writers = {name: job for name, job in jobs if privileged(workflow, job)}
     if not writers:
         problems.append("has no write job left: remove it from MAIN_LANES")
     for name, job in writers.items():
         if condition(job) != expected:
             problems.append(f"write job {name} needs exactly: if: {expected}")
+        problems += [f"write job {name} {p}" for p in publishing_problems(job)]
+        if any("${{" in step.get("run", "") for step in job.get("steps", [])):
+            problems.append(f"write job {name} must pass expressions in through env:")
     return problems
 
 
@@ -333,20 +516,40 @@ def release_files(directory: Path) -> list[Path]:
 
 @functools.lru_cache(maxsize=None)
 def publishes(text: str) -> bool:
-    workflow = yaml.safe_load(text)
-    jobs = (workflow.get("jobs") or {}).values()
-    return any(may_publish(workflow, job) for job in jobs)
+    try:
+        workflow = load(text)
+    except Unreadable:
+        return True  # so that file_problems reports it
+    return any(may_publish(workflow, job) for job in workflow["jobs"].values())
 
 
 @functools.lru_cache(maxsize=None)
 def file_problems(name: str, text: str) -> tuple[str, ...]:
-    if name in MAIN_LANES:
-        found = main_lane_problems(text, MAIN_LANES[name])
-    elif name.startswith("release"):
-        found = workflow_problems(text)
-    else:
-        found = ["unclassified: it can publish, and no list here says what it is"]
+    try:
+        load(text)
+        if name in MAIN_LANES:
+            found = main_lane_problems(text, MAIN_LANES[name])
+        elif name.startswith("release"):
+            found = workflow_problems(text)
+        else:
+            found = ["unclassified: it can publish, and no list here says what it is"]
+    except Unreadable as error:
+        found = [f"cannot read: {error}"]
     return tuple(found)
+
+
+@functools.lru_cache(maxsize=None)
+def record_problems(name: str, text: str) -> tuple[str, ...]:
+    """How a skipped file differs from what ``RECORDED`` says it holds."""
+    try:
+        held = grants(load(text))
+    except Unreadable as error:
+        return (f"cannot read: {error}",)
+    recorded = RECORDED.get(name, set())
+    return tuple(
+        [f"holds what is not recorded: {g}" for g in sorted(held - recorded)]
+        + [f"no longer holds what is recorded: {g}" for g in sorted(recorded - held)]
+    )
 
 
 def directory_problems(directory: Path) -> list[str]:
@@ -356,7 +559,13 @@ def directory_problems(directory: Path) -> list[str]:
         for name in sorted(listed)
         if not (directory / name).is_file()
     ]
-    return missing + [
+    changed = [
+        f"{name}: {problem}"
+        for name in sorted(DEPLOY_LANES | OTHERS)
+        if (directory / name).is_file()
+        for problem in record_problems(name, (directory / name).read_text("utf-8"))
+    ]
+    return missing + changed + [
         f"{path.name}: {problem}"
         for path in release_files(directory)
         for problem in file_problems(path.name, path.read_text(encoding="utf-8"))
@@ -366,6 +575,15 @@ def directory_problems(directory: Path) -> list[str]:
 class LiveWorkflowTests(unittest.TestCase):
     def test_every_release_workflow_is_guarded(self) -> None:
         self.assertEqual(directory_problems(WORKFLOWS), [])
+
+    def test_every_skipped_file_has_a_record(self) -> None:
+        self.assertEqual(set(RECORDED), DEPLOY_LANES | OTHERS)
+
+    def test_the_reusable_calls_in_ci_stay_allowed(self) -> None:
+        workflow = load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+        calls = [j for j in workflow["jobs"].values() if "uses" in j]
+        self.assertEqual(len(calls), 3)
+        self.assertFalse(any(may_publish(workflow, job) for job in calls))
 
     def test_the_rule_matched_the_workflows_it_is_for(self) -> None:
         lanes = {
@@ -405,9 +623,11 @@ class NegativeControls(unittest.TestCase):
         original = path.read_text(encoding="utf-8")
         self.assertIn(old, original, f"the fixture edit no longer applies to {name}")
         path.write_text(original.replace(old, new, 1), encoding="utf-8")
-        problems = directory_problems(self.root)
+        try:
+            problems = directory_problems(self.root)
+        finally:
+            path.write_text(original, encoding="utf-8")
         self.assertTrue(any(expect in p for p in problems), (old, new, problems))
-        path.write_text(original, encoding="utf-8")
 
     def test_the_untouched_copies_pass(self) -> None:
         self.assertEqual(directory_problems(self.root), [])
@@ -521,6 +741,156 @@ class NegativeControls(unittest.TestCase):
                 self.assertTrue(any("unclassified" in p for p in problems), problems)
         path.write_text(head + "    permissions:\n      contents: read\n    steps: []\n")
         self.assertEqual(directory_problems(self.root), [])
+
+    #: A read-only workflow; each case below adds one way of using a secret.
+    HEAD = (
+        "name: n\non: workflow_dispatch\npermissions:\n  contents: read\njobs:\n"
+        "  j:\n    runs-on: ubuntu-latest\n"
+    )
+
+    def problems_of(self, text: str) -> list[str]:
+        (self.root / "nightly.yml").write_text(text, encoding="utf-8")
+        return directory_problems(self.root)
+
+    def test_a_secret_makes_a_read_only_workflow_publishing(self) -> None:
+        ref = "${{ secrets.NPM_TOKEN }}"
+        call = "name: n\non: workflow_dispatch\npermissions: {}\njobs:\n  j:\n"
+        cases = {
+            "secrets inherit": call + "    uses: o/r/.github/workflows/p.yml@main\n"
+            "    secrets: inherit\n",
+            "secrets mapping": call + "    uses: ./x.yml\n    secrets:\n      a: b\n",
+            "step run": self.HEAD + f"    steps:\n      - run: echo {ref}\n",
+            "step env": self.HEAD + "    steps:\n      - run: npm publish\n"
+            f"        env:\n          T: {ref}\n",
+            "step with": self.HEAD + "    steps:\n      - uses: a/b@v1\n"
+            f"        with:\n          token: {ref}\n",
+            "job env": self.HEAD + f"    env:\n      T: {ref}\n    steps: []\n",
+            "workflow env": f"env:\n  T: {ref}\n" + self.HEAD + "    steps: []\n",
+            "bare if": self.HEAD + "    if: secrets.PAT != ''\n    steps: []\n",
+        }
+        for label, expression in {
+            "upper case": "${{ SECRETS.npm_token }}",
+            "index": "${{ secrets['NPM_TOKEN'] }}",
+            "spaced index": "${{ Secrets [ 'NPM_TOKEN' ] }}",
+            "computed index": "${{ secrets[matrix.name] }}",
+            "whole context": "${{ toJSON(secrets) }}",
+            "look-alike": "${{ secrets.GITHUB_TOKEN_PAT }}",
+            "beside the token": "${{ secrets.GITHUB_TOKEN || secrets.PAT }}",
+            "braces in a string": "${{ format('}}', secrets.PAT) }}",
+        }.items():
+            step = f'    steps:\n      - run: |\n          echo "{expression}"\n'
+            cases[label] = self.HEAD + step
+        for label, text in cases.items():
+            with self.subTest(label):
+                problems = self.problems_of(text)
+                self.assertTrue(any("unclassified" in p for p in problems), problems)
+
+    def test_the_workflow_token_and_the_word_secrets_are_allowed(self) -> None:
+        for text in (
+            "${{ secrets.GITHUB_TOKEN }}",
+            "${{ secrets.github_token }}",
+            "${{ secrets['GITHUB_TOKEN'] }}",
+            "no secrets here",
+        ):
+            with self.subTest(text):
+                step = f'    steps:\n      - run: |\n          echo "{text}"\n'
+                self.assertEqual(self.problems_of(self.HEAD + step), [])
+
+    def test_a_secret_in_a_release_lane_needs_the_write_guard(self) -> None:
+        self.rejects(
+            "release-venture.yml",
+            "    needs: require-main\n",
+            "    needs: require-main\n    env:\n      T: ${{ secrets.PAT }}\n",
+            expect="needs exactly",
+        )
+
+    def test_the_main_lane_calls_no_workflow(self) -> None:
+        for extra in ("", "    secrets: inherit\n"):
+            with self.subTest(extra=extra):
+                self.rejects(
+                    "human-languages-books.yml",
+                    "\njobs:\n",
+                    "\njobs:\n  call:\n    permissions:\n      contents: read\n"
+                    f"    uses: o/r/.github/workflows/p.yml@main\n{extra}",
+                    expect="must not call",
+                )
+
+    def test_the_main_lane_publishing(self) -> None:
+        name = "human-languages-books.yml"
+        for old, new, expect in (
+            ("--verify-tag \\", '--target "$RELEASE_COMMIT" \\', "--target"),
+            ("--verify-tag \\", "\\", "--verify-tag"),
+            ('gh api --method POST "repos', 'echo "repos', "does not run"),
+            ('!= "$RELEASE_COMMIT" ]]', '!= "$tagged_commit" ]]', "does not run"),
+            ("git ls-remote --exit-code", "true", "does not run"),
+            ('gh release create "$RELEASE_TAG"', "gh release edit x", "gh release edit"),
+            ('-f sha="$RELEASE_COMMIT"', '-f sha="${{ github.sha }}"', "through env"),
+        ):
+            with self.subTest(old=old, new=new):
+                self.rejects(name, old, new, expect=expect)
+
+    def test_a_skipped_file_cannot_change_its_authority(self) -> None:
+        token = "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}"
+        deploy = "      contents: write\n"
+        jobs = "\njobs:\n"
+        build = (
+            "  build:\n    runs-on: ubuntu-latest\n"
+            "    permissions:\n      contents: read\n"
+        )
+        for name, old, new, expect in (
+            ("deploy-root.yml", deploy, deploy + "      packages: write\n",
+             "not recorded: deploy: write packages"),
+            ("deploy-root.yml", build, build.replace("read", "write"),
+             "not recorded: build: write contents"),
+            ("deploy-root.yml", token, "T: ${{ secrets.PAT }}",
+             "not recorded: build: secret PAT"),
+            ("deploy-root.yml", token, "T: ${{ secrets['PAT'] }}", "secret PAT"),
+            ("deploy-root.yml", jobs, "\nenv:\n  T: ${{ Secrets.pat }}" + jobs, "secret PAT"),
+            ("retire-language-ladder.yml", jobs,
+             jobs + "  more:\n    uses: ./x.yml\n    secrets: inherit\n", "secrets: key"),
+            ("retire-language-ladder.yml", jobs,
+             jobs + "  more:\n    permissions: write-all\n    steps: []\n",
+             "more: write-all"),
+            ("publish.yml", "secrets.RUBYGEMS_API_KEY", "secrets.OTHER_KEY",
+             "no longer holds"),
+            ("publish.yml", jobs,
+             jobs + "  more:\n    permissions: {}\n    steps:\n"
+             "      - run: gh release create v1\n", "runs gh release"),
+        ):
+            with self.subTest(name=name, new=new):
+                self.rejects(name, old, new, expect=expect)
+
+    def test_what_cannot_be_read_is_refused(self) -> None:
+        ok = self.HEAD + "    steps: []\n"
+        self.assertEqual(self.problems_of(ok), [])
+        for label, text in {
+            "not yaml": "a: [",
+            "a list": "- a\n",
+            "empty": "",
+            "two documents": ok + "---\n" + ok,
+            "duplicate key": ok + "    steps:\n      - run: echo\n",
+            "merge key": ok.replace("    steps", "    <<: {env: {}}\n    steps"),
+            "binary": ok + "    env:\n      T: !!binary c2VjcmV0cw==\n",
+            "recursive": "a: &a [*a]\n" + ok,
+            "no jobs": "name: n\n",
+            "jobs is a list": "jobs: [a]\n",
+            "job is a string": "jobs:\n  j: x\n",
+            "steps is a string": self.HEAD + "    steps: x\n",
+            "step is a string": self.HEAD + "    steps: [x]\n",
+            "neither steps nor uses": self.HEAD,
+            "odd permissions": ok + "    permissions: ${{ x }}\n",
+            "odd level": ok + "    permissions:\n      contents: admin\n",
+            "null permissions": ok + "    permissions:\n",
+            "env is a list": ok + "    env: [a]\n",
+        }.items():
+            with self.subTest(label):
+                problems = self.problems_of(text)
+                self.assertTrue(
+                    any(p.startswith("nightly.yml: cannot read") for p in problems),
+                    problems,
+                )
+        (self.root / "nightly.yml").unlink()
+        self.rejects("deploy-root.yml", "\njobs:\n", "\njobs: x\nold:\n", expect="cannot read")
 
     def test_a_new_deploy_workflow_is_not_skipped_by_its_name(self) -> None:
         source = self.root / "deploy-root.yml"

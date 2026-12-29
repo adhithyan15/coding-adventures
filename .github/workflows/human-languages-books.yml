@@ -1382,23 +1382,74 @@ jobs:
       # Create only. The preflight allows this step only when no release has the
       # tag, so an existing one is an error, never something to overwrite. `gh`
       # uploads to a draft and publishes once every PDF is attached.
+      #
+      # The same flow as release-journal.yml. The absence of the tag and the
+      # release is checked again, then the tag is created first, atomically, at
+      # this run's commit: the refs API refuses (422) a ref that already exists,
+      # so a tag pushed after the check cannot be adopted (for an existing tag,
+      # `gh release create --target` would silently ignore the target and attach
+      # the release to whatever that tag points at). The tag is read back and
+      # compared, then `--verify-tag` only ever uses an existing tag.
+      #
+      # If creating the release fails after the tag exists, a rerun of this run
+      # is refused by the preflight ("tag already exists without a release").
+      # A person deletes the tag, or the next run releases under its own.
       - name: Publish GitHub Release
         if: needs.publication_preflight.outputs.release == 'true'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_COMMIT: ${{ github.sha }}
           RELEASE_TAG: ${{ needs.publication_preflight.outputs.tag }}
           RELEASE_NAME: ${{ needs.publication_preflight.outputs.name }}
         run: |
           set -euo pipefail
-          gh release create "$RELEASE_TAG" \
+          set +e
+          git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1
+          tag_status=$?
+          set -e
+          case "$tag_status" in
+            0)
+              echo "::error::Tag $RELEASE_TAG appeared after the preflight."
+              exit 1
+              ;;
+            2)
+              ;;
+            *)
+              echo "::error::Could not revalidate tag $RELEASE_TAG."
+              exit 1
+              ;;
+          esac
+
+          set +e
+          gh release view "$RELEASE_TAG" --repo "$REPOSITORY" \
+            >/dev/null 2>release-view-error.txt
+          release_status=$?
+          set -e
+          if [[ "$release_status" -eq 0 ]]; then
+            echo "::error::Release $RELEASE_TAG appeared after the preflight."
+            exit 1
+          fi
+          if ! grep -Fq "release not found" release-view-error.txt; then
+            cat release-view-error.txt >&2
+            echo "::error::Could not revalidate release $RELEASE_TAG."
+            exit 1
+          fi
+
+          gh api --method POST "repos/$REPOSITORY/git/refs" \
+            -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_COMMIT" >/dev/null
+          tagged_commit="$(gh api "repos/$REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)"
+          if [[ "$tagged_commit" != "$RELEASE_COMMIT" ]]; then
+            echo "::error::Tag $RELEASE_TAG points at $tagged_commit, not the built $RELEASE_COMMIT."
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" dist/human-languages/books/*.pdf \
             --repo "$REPOSITORY" \
-            --target "$COMMIT_SHA" \
+            --verify-tag \
             --title "$RELEASE_NAME" \
             --notes-file release-notes.md \
-            --latest \
-            dist/human-languages/books/*.pdf
+            --latest
 
       - name: Publish books to GitHub Pages
         if: needs.publication_preflight.outputs.pages == 'true'

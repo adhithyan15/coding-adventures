@@ -254,7 +254,11 @@ class PublicationDecisionTests(unittest.TestCase):
         # The release is made by the preinstalled gh, create-only: never a
         # third-party action, and never an overwrite of an existing release.
         self.assertIn('gh release create "$RELEASE_TAG"', publish)
-        self.assertIn('--target "$COMMIT_SHA"', publish)
+        # The tag is made first, atomically; gh may only use it, because it
+        # silently ignores --target when the tag already exists.
+        self.assertIn('gh api --method POST "repos/$REPOSITORY/git/refs"', publish_code)
+        self.assertIn("--verify-tag", publish_code)
+        self.assertNotIn("--target", publish_code)
         for overwrite in ("--clobber", "gh release upload", "gh release edit"):
             self.assertNotIn(overwrite, publish)
         self.assertIn("publication_preflight", publish)

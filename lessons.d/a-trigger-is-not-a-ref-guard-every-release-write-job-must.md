@@ -34,3 +34,11 @@ by the write access they hold, not only by file name.
 These guards live in the workflow file, so someone who can edit the file on a
 branch can remove them there. Only protected deployment environments, set up
 in repository settings, stop that.
+
+Write access is not the only way to publish (#24159). A registry token or a
+`secrets: inherit` call releases things under `contents: read`, so the test
+counts secrets too, case and `secrets['X']` form included, and each file it
+skips has its write scopes and secret names written down (`RECORDED`), so new
+authority shows up in review. It reads YAML strictly: `safe_load` keeps the
+last of two equal keys without a word. A main-branch lane has the same tag race
+as a dispatch lane (#24157): `--target` is not a guard there either.
