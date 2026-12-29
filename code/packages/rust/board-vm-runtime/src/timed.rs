@@ -54,6 +54,42 @@ use crate::{
 };
 use board_vm_ir::validate;
 
+/// Which interpreter a measured peak rate belongs to (BVM27 2.2).
+///
+/// A port's `PORT_LIMITS` will record the instructions a second its board can
+/// execute at most, and the stuck-clock limit is computed from it. That figure
+/// is true of one dispatch loop built one way, so it is stored with this tag,
+/// and a port whose tag differs from [`DISPATCH_FORM`] is not to compile
+/// (BVM27 W1 adds that assertion).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DispatchForm {
+    pub dispatch: Dispatch,
+    pub meter_in_memory: bool,
+    pub hot_path_in_ram: bool,
+}
+
+/// How instructions are dispatched and metered. A change that can change
+/// timing adds a variant, and every port measures again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dispatch {
+    /// BVM03's loop with W5's slice limits.
+    Interpreter1,
+}
+
+/// The form this build of the runtime has.
+pub const DISPATCH_FORM: DispatchForm = DispatchForm {
+    dispatch: Dispatch::Interpreter1,
+    meter_in_memory: cfg!(feature = "meter-in-memory"),
+    hot_path_in_ram: cfg!(feature = "hot-path-in-ram"),
+};
+
+/// The hash of the source of the dispatch loop and the meter, the text between
+/// the `dispatch-form` marker comments in `lib.rs`. It changes with any edit
+/// there. If the edit can change timing, add a [`Dispatch`] variant; if it
+/// cannot (a comment), update this in a commit that says why.
+#[cfg(test)]
+const DISPATCH_SOURCE_HASH: u64 = 0x884fc42df7eea5cc;
+
 /// The limits of one timed slice, chosen by the caller. A port's values come
 /// from its `PORT_LIMITS` (BVM27 W1, not built yet); the runtime has no
 /// defaults of its own.
@@ -452,4 +488,58 @@ enum AfterCall {
     Returned {
         wall_passed: bool,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DISPATCH_SOURCE_HASH;
+
+    /// The text between each pair of markers, hashed with 64-bit FNV-1a.
+    /// Returns the hash and the number of marked regions.
+    fn hash_marked(source: &str) -> (u64, usize) {
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        let mut inside = false;
+        let mut regions = 0;
+        for line in source.lines() {
+            match line.trim_start() {
+                l if l.starts_with("// dispatch-form: begin") => {
+                    assert!(!inside, "nested marker");
+                    inside = true;
+                    regions += 1;
+                }
+                "// dispatch-form: end" => {
+                    assert!(inside, "end without begin");
+                    inside = false;
+                }
+                _ if inside => {
+                    // The newline is hashed too, whatever the checkout wrote.
+                    for byte in line.bytes().chain(*b"\n") {
+                        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(!inside, "unclosed marker");
+        (hash, regions)
+    }
+
+    #[test]
+    fn the_dispatch_loop_is_the_one_its_form_names() {
+        let (hash, regions) = hash_marked(include_str!("lib.rs"));
+        assert_eq!(regions, 2);
+        assert_eq!(
+            hash, DISPATCH_SOURCE_HASH,
+            "{hash:#x}; see DISPATCH_SOURCE_HASH"
+        );
+    }
+
+    #[test]
+    fn an_edit_inside_the_markers_changes_the_hash() {
+        let before = "a\n// dispatch-form: begin x\nb\n// dispatch-form: end\nz\n";
+        let outside = before.replace('z', "w");
+        let inside = before.replace("b\n", "b2\n");
+        assert_eq!(hash_marked(before), hash_marked(&outside));
+        assert_ne!(hash_marked(before), hash_marked(&inside));
+    }
 }

@@ -156,7 +156,7 @@ impl BoardHal for Board {
         let read = self.reads.get() + 1;
         self.reads.set(read);
         if let Clock::Ticks { per, until } = self.clock {
-            if read <= until && read % per == 0 {
+            if read <= until && read.is_multiple_of(per) {
                 self.now.set(self.now.get().wrapping_add(1));
             }
         }

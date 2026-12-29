@@ -25,7 +25,7 @@ use board_vm_ir::{
 pub mod fast;
 
 mod timed;
-pub use timed::SliceLimits;
+pub use timed::{Dispatch, DispatchForm, SliceLimits, DISPATCH_FORM};
 
 #[cfg(all(feature = "fast-test-hooks", target_os = "none"))]
 compile_error!(
@@ -1373,6 +1373,7 @@ where
         }
     }
 
+    // dispatch-form: begin (hashed, see `DISPATCH_FORM`)
     // The loop keeps the instruction pointer and the budget meter in
     // locals and writes them back to the cursor once, when the slice ends
     // (budget, halt, return or error). Stored through `cursor` on every
@@ -1599,6 +1600,7 @@ where
 
         Ok(RunStatus::Halted)
     }
+    // dispatch-form: end
 
     fn report(
         &self,
@@ -3242,6 +3244,7 @@ fn require_dns_range(
     Ok(end)
 }
 
+// dispatch-form: begin (hashed, see `DISPATCH_FORM`)
 /// The instruction budget of one slice, charged a block at a time
 /// (BVM03, "Instruction Budget").
 ///
@@ -3488,6 +3491,8 @@ fn jump_target(
 fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
     next_ip.checked_add_signed(offset as isize)
 }
+
+// dispatch-form: end
 
 /// The operand-stack depth a new run of `module` starts at, as `validate`
 /// assumes it: 1 for a module that requests persistent handles (it receives
