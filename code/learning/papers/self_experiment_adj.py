@@ -194,21 +194,25 @@ def render_from(report: bytes) -> tuple[str, str, str]:
     value_conservative = rows[("value-edits", "conservative")]
     value_selective = rows[("value-edits", "selective")]
     churn_uncached = rows[("shadow-churn", "uncached")]
+    churn_conservative = rows[("shadow-churn", "conservative")]
     churn_selective = rows[("shadow-churn", "selective")]
     digest = hashlib.sha256(report).hexdigest()
     value_cons_quote = _case_bytes(report, value_conservative)
     value_sel_quote = _case_bytes(report, value_selective)
     churn_uncached_quote = _case_bytes(report, churn_uncached)
+    churn_cons_quote = _case_bytes(report, churn_conservative)
     churn_selective_quote = _case_bytes(report, churn_selective)
     source = f"Synthetic Self slot-cache report sha256:{digest}"
 
     dictionary = "\n".join(
         [
             f"% Generated from synthetic report bytes sha256:{digest}; source paper text is not evidence.",
+            "% Model semantics follow the distinct 1991 revision; historical paper metadata is citation-only.",
             "dictionary self_slot_vocab {",
             "    define conservative_value_probes : finding",
             "    define selective_value_probes : finding",
             "    define churn_uncached_probes : finding",
+            "    define churn_conservative_probes : finding",
             "    define churn_selective_probes : finding",
             "    define value_edit_probe_savings : finding",
             "    define churn_probe_savings : finding",
@@ -222,14 +226,15 @@ def render_from(report: bytes) -> tuple[str, str, str]:
     rulebook = "\n".join(
         [
             "% The universal conclusion intentionally extrapolates one stable-holder result.",
+            "% Model semantics follow the distinct 1991 revision; evidence below is synthetic.",
             'import "self-1991.dictionary.adj"',
             "formulabook self_slot_formula {",
             "    formula value_edit_probe_savings(conservative_value_probes, selective_value_probes) = conservative_value_probes - selective_value_probes",
             f'        source "{source}" trust empirical',
             f"        {value_cons_quote}",
-            "    formula churn_probe_savings(churn_uncached_probes, churn_selective_probes) = churn_uncached_probes - churn_selective_probes",
+            "    formula churn_probe_savings(churn_conservative_probes, churn_selective_probes) = churn_conservative_probes - churn_selective_probes",
             f'        source "{source}" trust empirical',
-            f"        {churn_uncached_quote}",
+            f"        {churn_cons_quote}",
             "}",
             "rulebook self_slot_claims {",
             "    use self_slot_vocab",
@@ -247,8 +252,8 @@ def render_from(report: bytes) -> tuple[str, str, str]:
             f"        {value_sel_quote}",
             "    prior 0.5 for shadow_churn_saves_zero",
             f'        source "{source}" trust empirical',
-            f"        {churn_selective_quote}",
-            "    contributes 1000000 from churn_probe_savings(churn_uncached_probes, churn_selective_probes) == 0 to shadow_churn_saves_zero",
+            f"        {churn_cons_quote}",
+            "    contributes 1000000 from churn_probe_savings(churn_conservative_probes, churn_selective_probes) == 0 to shadow_churn_saves_zero",
             f'        source "{source}" trust empirical',
             f"        {churn_selective_quote}",
             "}",
@@ -258,6 +263,7 @@ def render_from(report: bytes) -> tuple[str, str, str]:
     query = "\n".join(
         [
             "% Replay of the selected value-edit claim is separate from the churn counterexample.",
+            "% This model uses 1991 revision semantics; the cited paper metadata is not evidence.",
             'import "self-1991.rulebook.adj"',
             "use self_slot_vocab",
             "observe conservative_value_probes(24)",
@@ -269,6 +275,9 @@ def render_from(report: bytes) -> tuple[str, str, str]:
             "observe churn_uncached_probes(20)",
             f'    source "{source}" trust empirical',
             f"    {churn_uncached_quote}",
+            "observe churn_conservative_probes(20)",
+            f'    source "{source}" trust empirical',
+            f"    {churn_cons_quote}",
             "observe churn_selective_probes(20)",
             f'    source "{source}" trust empirical',
             f"    {churn_selective_quote}",

@@ -42,6 +42,7 @@ fn value_edit_replays_and_shadow_churn_refutes_the_universal_cache_claim() {
         "observe conservative_value_probes(24)",
         "observe selective_value_probes(3)",
         "observe churn_uncached_probes(20)",
+        "observe churn_conservative_probes(20)",
         "observe churn_selective_probes(20)",
         "? value_edit_selective_saves_probes",
         "? selective_cache_always_saves",
@@ -106,8 +107,19 @@ fn value_edit_replays_and_shadow_churn_refutes_the_universal_cache_claim() {
     assert_eq!(case("value-edits", "conservative")["name_probes"], 24);
     assert_eq!(case("value-edits", "selective")["name_probes"], 3);
     assert_eq!(case("shadow-churn", "uncached")["name_probes"], 20);
+    assert_eq!(case("shadow-churn", "conservative")["name_probes"], 20);
     assert_eq!(case("shadow-churn", "selective")["name_probes"], 20);
     assert_eq!(case("shadow-churn", "selective")["weighted_cost"], 230);
+    let churn_tie = trace["computations"]
+        .as_array()
+        .expect("computations")
+        .iter()
+        .find(|entry| entry["derivation"]["value"] == 0)
+        .expect("conservative-versus-selective churn calculation");
+    assert_eq!(churn_tie["derivation"]["op"], "-");
+    assert_eq!(churn_tie["derivation"]["operands"][0]["value"], 20);
+    assert_eq!(churn_tie["derivation"]["operands"][1]["value"], 20);
+    assert_eq!(churn_tie["computation"]["status"], "rechecked");
     // Adj replay validates the intentionally wrong universal answer. The literal
     // churn record independently refutes that conclusion.
     assert_eq!(answer(&trace, "selective_cache_always_saves")["pass"], "lr");

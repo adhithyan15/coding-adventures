@@ -66,6 +66,10 @@ class SlotCacheExperimentTests(unittest.TestCase):
         dictionary, rulebook, query = render_from(report)
         self.assertIn("value_edit_probe_savings", dictionary)
         self.assertIn("selective_cache_always_saves", rulebook)
+        self.assertIn("1991 revision", dictionary)
+        self.assertIn("1991 revision", rulebook)
+        self.assertIn("1991 revision", query)
+        self.assertIn("observe churn_conservative_probes(20)", query)
         self.assertIn("? selective_cache_always_saves", query)
         self.assertIn("? shadow_churn_saves_zero", query)
         self.assertEqual(
