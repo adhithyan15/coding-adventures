@@ -30,9 +30,19 @@ use rp2040_hal::{self as hal, pac, Clock};
 use usb_device::{class_prelude::UsbBusAllocator, prelude::*};
 use usbd_serial::SerialPort;
 
+/// The second-stage boot loader, which decides how the flash is read for as
+/// long as the image runs.
+///
+/// The Pico's flash is a Winbond W25Q-series quad chip, and this is the
+/// stage pico-sdk picks for the board: quad reads at `clk_sys` / 2, 62.5 MHz
+/// at 125 MHz. The generic stage used before (`03h`, one data line) is also
+/// built at `clk_sys` / 2 by `rp2040-boot2`, and `03h` is only specified up
+/// to 50 MHz on this chip: it ran out of specification (issue #24200).
+/// A change here must be read back from the board (the boot line's
+/// `flash_hz=` and `flash_mode=`), and build.sh refuses another choice.
 #[link_section = ".boot2"]
 #[used]
-pub static BOOT2: [u8; 256] = rp2040_boot2::BOOT_LOADER_GENERIC_03H;
+pub static BOOT2: [u8; 256] = rp2040_boot2::BOOT_LOADER_W25Q080;
 
 const XTAL_HZ: u32 = 12_000_000;
 const SIO_FUNCSEL: u8 = 5;

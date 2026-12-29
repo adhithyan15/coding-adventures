@@ -162,9 +162,16 @@ fails. `analyze.py`, `compare.py` and `compare_interp.py` refuse images that
   every table.
 
 The comparators are built at Board VM's settings: 80 MHz QIO on the ESP32;
-on the Pico the generic `03h` single-line read at `clk_sys`/2 (62.5 MHz), which is what the
-`rp2040-boot2` crate builds (read back on the board; it is above the 50 MHz
-that serial-flash data sheets usually give for command `03h`).
+on the Pico the quad W25Q080 boot stage at `clk_sys`/2 (62.5 MHz), which is
+pico-sdk's and MicroPython's stock choice for the board.
+
+**Board VM's Pico image before 2026-12-29 was out of specification**, and that
+includes the image built from the frozen tag `board-vm-v1.0`: it booted with
+the generic `03h` stage, which `rp2040-boot2` builds at `clk_sys`/2, so it
+read flash on one data line at 62.5 MHz where the chip allows 50 MHz for
+`03h`. Its benchmark figures on the Pico were taken that way. The tag is not
+changed; this is the record.
+
 Runs recorded before this check carry no flash fields and are refused; the
 MicroPython and Espruino ones ran their flash at 40 MHz DIO.
 

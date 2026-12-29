@@ -19,8 +19,8 @@
 # MicroPython's defaults:
 #   esp32   QIO at 80 MHz (the port's own boards/sdkconfig.flash_qio_80m;
 #           ESP32_GENERIC's default is DIO at 40 MHz)
-#   pico    the generic 03h second stage, clk_sys / 2 (RPI_PICO's default is
-#           the quad W25Q080 stage at clk_sys / 2)
+#   pico    RPI_PICO's own quad W25Q080 second stage at clk_sys / 2, which
+#           is also what Board VM's image uses; the build checks it
 #   uno_r4  internal flash: nothing to set, recorded as unknown
 set -euo pipefail
 board=$1
@@ -110,12 +110,10 @@ case "$board" in
     pico)
         # cmake with the flags ports/rp2/Makefile would pass.
         build="$out/build-RPI_PICO"
-        # Board VM's Pico image boots with the generic 03h second stage at
-        # clk_sys / 2; give MicroPython the same, from a fresh build
-        # directory so the choice is not one CMake cached earlier.
+        # MicroPython's stock second stage for this board (W25Q080, quad, at
+        # clk_sys / 2), which Board VM's Pico image uses too. A fresh build
+        # directory, so that nothing CMake cached earlier chooses another.
         rm -rf "$build"
-        PICO_DEFAULT_BOOT_STAGE2=boot2_generic_03h \
-        CFLAGS=-DPICO_FLASH_SPI_CLKDIV=2 ASMFLAGS=-DPICO_FLASH_SPI_CLKDIV=2 \
         cmake -S "$mpy/ports/rp2" -B "$build" -G Ninja \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DPICO_BUILD_DOCS=0 \
@@ -127,10 +125,10 @@ case "$board" in
         image="$out/firmware.uf2"
         flags=$(python3 -I "$bench/interp/opt_flags.py" "$build/compile_commands.json" \
             interpreter=py/vm.c bench=bench_core.c)
-        grep -q 'boot2_generic_03h\.S' "$build/compile_commands.json" \
-            || { echo "the build did not use boot2_generic_03h" >&2; exit 1; }
-        idf_version=none flash_hz=62500000 flash_mode=spi
-        boot2_lines=$'flash_clkdiv=2\nflash_boot2=generic_03h'
+        grep -q 'boot2_w25q080\.S' "$build/compile_commands.json" \
+            || { echo "the build did not use boot2_w25q080" >&2; exit 1; }
+        idf_version=none flash_hz=62500000 flash_mode=quad
+        boot2_lines=$'flash_clkdiv=2\nflash_boot2=w25q080'
         ;;
     uno_r4)
         # An unofficial board, derived from EK_RA4M1 by uno_r4_board.py.

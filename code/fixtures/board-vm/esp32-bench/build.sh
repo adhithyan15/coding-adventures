@@ -40,7 +40,7 @@
 # image it is compared with:
 #   flash_hz, flash_mode  esp32: from the Arduino core's sdkconfig for this
 #                         FQBN (80 MHz QIO, pinned below); pico: the second
-#                         stage boot loader's (generic 03h; rp2040-boot2
+#                         stage boot loader's (W25Q080, quad; rp2040-boot2
 #                         builds it with CLKDIV 2, so 62.5 MHz); uno_r4: "unknown" (internal flash)
 #   opt_flags, idf_version
 set -euo pipefail
@@ -334,15 +334,15 @@ done
         ;;
     pico)
         echo "flash_hz=62500000"
-        echo "flash_mode=spi"
+        echo "flash_mode=quad"
         # The XIP divider and the second stage that sets it: the one named in
         # the firmware's source. The rp2040-boot2 crate compiles its stages
-        # with PICO_FLASH_SPI_CLKDIV=2 (its build.rs), not the SDK's 4; the
-        # boot line reads the divider back.
+        # with PICO_FLASH_SPI_CLKDIV=2, the value pico-sdk's board header for
+        # the Pico also uses; the boot line reads clock and width back.
         echo "flash_clkdiv=2"
         boot2=$(sed -nE 's/.*rp2040_boot2::BOOT_LOADER_([A-Z0-9_]+);.*/\1/p' \
             "$here/boards/pico/src/main.rs" | tr '[:upper:]' '[:lower:]')
-        [[ "$boot2" == generic_03h ]] || { echo "unexpected boot2: $boot2" >&2; exit 1; }
+        [[ "$boot2" == w25q080 ]] || { echo "unexpected boot2: $boot2" >&2; exit 1; }
         echo "flash_boot2=$boot2"
         echo "idf_version=none"
         ;;

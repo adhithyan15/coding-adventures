@@ -311,7 +311,7 @@ class AcrossBoards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             esp = self.run_dir(Path(d), "a", "esp32", FAST)
             pico = self.run_dir(
-                Path(d), "b", "pico", {"flash_hz": "62500000", "flash_mode": "spi"}
+                Path(d), "b", "pico", {"flash_hz": "62500000", "flash_mode": "quad"}
             )
             slow = self.run_dir(Path(d), "c", "esp32", SLOW)
             self.assertEqual(self.compare([esp, pico])[0], 0)
@@ -362,6 +362,12 @@ class BuildFacts(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 opt_flags.level(broken, "src/a.c")
+
+    def test_the_pico_image_boots_with_the_quad_stage(self):
+        # 03h at clk_sys / 2 is beyond the flash chip's limit.
+        source = (HERE / "boards" / "pico" / "src" / "main.rs").read_text()
+        chosen = re.findall(r"= rp2040_boot2::BOOT_LOADER_(\w+);", source)
+        self.assertEqual(chosen, ["W25Q080"])
 
     def test_record_env_and_the_builders_parse(self):
         for script in (

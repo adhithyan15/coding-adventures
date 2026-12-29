@@ -264,7 +264,10 @@ compared fairly:
 * **Flash clock and read mode** read back from every image and put on its
   boot line. The first MicroPython and Espruino images ran flash at 40 MHz
   DIO beside Board VM's 80 MHz QIO. All images are now built at Board VM's
-  settings (ESP32 80 MHz QIO; Pico generic `03h` at `clk_sys`/2), and a
+  settings (ESP32 80 MHz QIO; Pico quad W25Q080 at
+  `clk_sys`/2; before 2026-12-29 Board VM's Pico image, the tagged
+  `board-vm-v1.0` one included, read flash with `03h` at 62.5 MHz, above
+  that command's 50 MHz limit), and a
   comparison refuses differing, missing or (unless allowed) unknown values.
 * **Build flags and SDK release** recorded per image. Espruino is measured
   twice: as it ships (`-Og`, engine `espruino`) and at `-O2` (engine
