@@ -952,3 +952,15 @@ reference, input, and tool checks, apply the same helper to each constructed
 command row's `argv`. This does not require argv equality, command identity,
 row serialization limits, or any additional command rule. Preserve raw argv
 and the existing cleanup behavior on refusal.
+
+### Installed completed command-row identity cap before handoff
+
+For each constructed installed command row, reuse the existing compact identity
+cap exactly: `len(compact_bytes(row)) <= 8192`, with diagnostic
+`installed command identity cap`. Extract this pure size check into the named
+`_installed_command_identity_bound(row)` helper, keeping its consumer call at
+the same point. In the installed handoff, first apply the existing argv bounds
+to all rows, then apply this row-size check to all rows. This preserves argv
+bounds as a distinct earlier pass and adds no command identity, serialization,
+row-shape, or argv-equality rule. Rows over the cap refuse plan/capture return
+through the existing owned cleanup path.
