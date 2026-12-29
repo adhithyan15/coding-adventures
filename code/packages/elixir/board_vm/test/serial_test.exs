@@ -202,7 +202,10 @@ defmodule CodingAdventures.BoardVm.SerialTest do
 
     test "write stops short and takes nothing more" do
       port = port()
-      assert {:ok, board} = start_board(port, write_timeout_ms: 50)
+      # The limit bounds the start-up's writes too, on the real clock: at
+      # 50 ms a preempted VM failed to start. Each empty write below costs at
+      # least 1 ms, so there are still more than enough of them to outlast it.
+      assert {:ok, board} = start_board(port, write_timeout_ms: 500)
       Port.fault(port, :write, [{:ok, 1} | List.duplicate({:ok, 0}, 1_000)])
       started = System.monotonic_time(:millisecond)
       assert_link_fails(board, &Board.ping/1, {:send_failed, :short_write})
