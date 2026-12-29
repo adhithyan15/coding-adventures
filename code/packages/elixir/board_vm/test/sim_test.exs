@@ -137,14 +137,16 @@ defmodule CodingAdventures.BoardVm.SimTest do
 
     test "a background run that faults reports the fault at the next poll" do
       # Admitted (the stack depth agrees on every path) but adds a boolean
-      # to a number: a fault only running finds. The one-instruction first
-      # slice leaves the fault for poll/2.
-      {:ok, module} = Asm.assemble([{:push_u8, 1}, :push_true, :add_u32, :halt], max_stack: 2)
+      # to a number: a fault only running finds. The first slice stops at
+      # the loop's jump back, which leaves the fault for poll/2.
+      {:ok, module} =
+        Asm.assemble(after_one_lap([{:push_u8, 1}, :push_true, :add_u32, :halt]), max_stack: 2)
+
       sim = Sim.new()
       s = upload(sim, module)
       {{:ok, %{status: :running}}, _, _} = talk(sim, s, {:run, 1, 0x05, 1, 0}, :run_report)
       # The runtime's own fault kind and the offset of the ADD.
-      assert poll_until_done(sim) == {:error, {:runtime, :type_mismatch, 3}}
+      assert poll_until_done(sim) == {:error, {:runtime, :type_mismatch, 13}}
     end
 
     test "a program whose stack depth differs between paths is refused before it runs" do
@@ -180,18 +182,17 @@ defmodule CodingAdventures.BoardVm.SimTest do
 
     test "foreground and background runs agree on returns and fault offsets" do
       for {items, expected} <- @agree do
-        {:ok, module} = Asm.assemble(items, max_stack: 32, const_pool: "ab", flags: 0x01)
+        {:ok, module} =
+          Asm.assemble(after_one_lap(items), max_stack: 32, const_pool: "ab", flags: 0x01)
+
         fore = BoardVm.simulate(module, budget: 1_000)
 
         sim = Sim.new()
         s = upload(sim, module)
-        # A one-instruction first slice, so every longer program's result
-        # comes through poll (a lone HALT is done within it).
-        back =
-          case talk(sim, s, {:run, 1, 0x05, 1, 0}, :run_report) do
-            {{:ok, %{status: :running}}, _, _} -> poll_until_done(sim)
-            {{:ok, %{status: st, returns: r}}, _, _} -> {:ok, %{status: st, returns: r}}
-          end
+        # The first slice stops at the loop's jump back, so every program's
+        # result comes through poll.
+        {{:ok, %{status: :running}}, _, _} = talk(sim, s, {:run, 1, 0x05, 1, 0}, :run_report)
+        back = poll_until_done(sim)
 
         case expected do
           {:returns, returns} ->
@@ -359,7 +360,9 @@ defmodule CodingAdventures.BoardVm.SimTest do
     test "the budget limits a run" do
       run = BoardVm.simulate(Workloads.toggle(), budget: 100)
       assert run.status == :budget_exceeded
-      assert run.executed == 100
+      # The budget is looked at when the loop jumps back, not at every
+      # instruction, as on a board.
+      assert run.executed == 104
     end
 
     test "Sim.run reports what the board refused, and a zero budget runs nothing" do
@@ -440,6 +443,14 @@ defmodule CodingAdventures.BoardVm.SimTest do
                  {5, 0, 9}
                ]
     end
+  end
+
+  # `items` behind a loop that goes round once: a background run's first
+  # slice stops at the jump back, so what `items` do is left for poll/2. The
+  # loop is ten bytes of code.
+  defp after_one_lap(items) do
+    [{:push_u8, 2}, {:label, :lap}, {:push_u8, 1}, :sub_u32, :dup, :nez_u32] ++
+      [{:jump_if_true, :lap}, :drop] ++ items
   end
 
   defp split(bytes), do: :binary.split(bytes, <<0>>, [:global, :trim_all])
