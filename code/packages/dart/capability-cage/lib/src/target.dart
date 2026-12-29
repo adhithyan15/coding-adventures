@@ -39,9 +39,32 @@ final _label = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*(?![\s\S])');
 final _serviceUuid = RegExp(
     r'^service:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\s\S])');
 final _hidId = RegExp(r'^(usage:)?[0-9a-f]{4}:[0-9a-f]{4}(?![\s\S])');
-// `tty` or `cu.`, at least one more character, then `*`s separated by literals.
-final _serialGlob = RegExp(r'^(tty|cu\.)[A-Za-z0-9._-]+(\*[A-Za-z0-9._-]+)*\*'
-    r'([A-Za-z0-9._-]+(\*[A-Za-z0-9._-]+)*\*?)?(?![\s\S])');
+
+/// `tty` or `cu.`, at least one more character, then `*`s separated by
+/// literals. Checked by splitting, so the time is linear: a regular
+/// expression with nested repetition backtracks quadratically here.
+bool _isSerialGlob(String segment) {
+  final String rest;
+  if (segment.startsWith('tty')) {
+    rest = segment.substring('tty'.length);
+  } else if (segment.startsWith('cu.')) {
+    rest = segment.substring('cu.'.length);
+  } else {
+    return false;
+  }
+  final pieces = rest.split('*');
+  if (pieces.length < 2) return false;
+  // Every piece before a star is non-empty: no `tty*`, no `**`.
+  for (var i = 0; i < pieces.length; i++) {
+    final piece = pieces[i];
+    if (piece.isEmpty) {
+      if (i != pieces.length - 1) return false;
+    } else if (!_name.hasMatch(piece)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /// Whether [target] fits the grammar of ([category], [action]). Categories
 /// without a closed grammar accept any target here.
@@ -87,7 +110,7 @@ bool _isSerialPath(String target) {
     final segment = segments[i];
     if (segment.isEmpty || segment == '.' || segment == '..') return false;
     if (_name.hasMatch(segment)) continue;
-    if (i != segments.length - 1 || !_serialGlob.hasMatch(segment)) {
+    if (i != segments.length - 1 || !_isSerialGlob(segment)) {
       return false;
     }
   }

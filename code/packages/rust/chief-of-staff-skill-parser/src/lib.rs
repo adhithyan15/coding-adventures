@@ -598,6 +598,9 @@ fn valid_tool_id(value: &str) -> bool {
     count >= 2
 }
 
+/// Prefix of the Spec 13 browser-storage target form.
+const WEB_STORAGE_PREFIX: &str = "web-storage:";
+
 fn parse_capabilities(
     nodes: &[BlockNode],
     agent: &str,
@@ -627,6 +630,9 @@ fn parse_capabilities(
         let target = parts.next().unwrap_or_default().trim();
         if !valid_capability(category, action)
             || target.is_empty()
+            // Browser storage does not exist for a SKILL.md skill, and as a
+            // Deno `--allow-read` value it would name a file.
+            || target.starts_with(WEB_STORAGE_PREFIX)
             || target
                 .bytes()
                 .any(|byte| byte == b',' || byte.is_ascii_control())
@@ -683,6 +689,8 @@ fn deno_permissions(capabilities: &[Capability]) -> Vec<String> {
             ("ffi", _) => Some("--allow-ffi"),
             _ => None,
         };
+        // Defence in depth: a browser store is never a runtime permission.
+        let flag = flag.filter(|_| !capability.target.starts_with(WEB_STORAGE_PREFIX));
         if let Some(flag) = flag {
             groups.entry(flag).or_default().insert(&capability.target);
         }
@@ -1234,6 +1242,33 @@ mod tests {
         assert_eq!(
             parse_skill("# Valid Agent\n\nLong enough description for a valid agent.\n\n# Second Agent\n\n## Capabilities needed\n- none\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n"),
             Err(SkillParseError::MultipleTitles)
+        );
+        for storage in [
+            "- fs:read:web-storage:progress\n",
+            "- fs:read:web-storage:*\n",
+            "- fs:write:web-storage:progress\n",
+        ] {
+            assert!(
+                matches!(
+                    parse_skill(&with(storage)),
+                    Err(SkillParseError::InvalidCapability(_))
+                ),
+                "{storage}"
+            );
+        }
+        let declared = |target: &str| Capability {
+            category: "fs".to_string(),
+            action: "read".to_string(),
+            target: target.to_string(),
+            justification: "Built directly, past the parser.".to_string(),
+        };
+        assert!(
+            deno_permissions(&[declared("web-storage:progress"), declared("web-storage:*")])
+                .is_empty()
+        );
+        assert_eq!(
+            deno_permissions(&[declared("web-storage:progress"), declared("/tmp/one")]),
+            ["--allow-read=/tmp/one"]
         );
         assert!(matches!(
             parse_skill(&with("- fs:read:/tmp/one,/tmp/two\n")),

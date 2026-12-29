@@ -4,3 +4,5 @@
   `matchCapabilityTarget` and `deviceCapabilities` in the surface summary.
 - A bad device or `web-storage:` target throws `InvalidTargetFormat`.
 - The file providers refuse `web-storage:` targets.
+- Serial globs are validated and matched in linear time (the expression they
+  replace backtracked quadratically).

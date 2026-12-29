@@ -129,17 +129,19 @@ bool _matchOneSegment(String pattern, String candidate) {
     final piece = pieces[i];
     if (piece.isEmpty) continue;
     if (i == 0) {
-      if (!candidate.substring(cursor).startsWith(piece)) return false;
+      // Offsets rather than substrings: no copying per piece.
+      if (!candidate.startsWith(piece, cursor)) return false;
       cursor += piece.length;
     } else if (i == pieces.length - 1) {
-      if (!candidate.substring(cursor).endsWith(piece)) return false;
-      // NOTE: the reference also checks `len < cursor + piece.len()` here,
-      // but that is provably redundant — a suffix of `candidate[cursor..]`
-      // necessarily starts at or after `cursor` — so it is omitted.
+      // The suffix must start at or after the cursor.
+      if (candidate.length - piece.length < cursor ||
+          !candidate.endsWith(piece)) {
+        return false;
+      }
     } else {
-      final idx = candidate.substring(cursor).indexOf(piece);
+      final idx = candidate.indexOf(piece, cursor);
       if (idx < 0) return false;
-      cursor += idx + piece.length;
+      cursor = idx + piece.length;
     }
   }
   return true;

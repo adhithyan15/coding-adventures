@@ -89,51 +89,44 @@ func matchCapabilityTarget(category, action, held, requested string) bool {
 		matchGlob(held, requested)
 }
 
-// matchGlob performs recursive glob matching where "*" matches any sequence
-// of characters that does not include "/".
+// matchGlob performs glob matching where "*" matches any sequence of
+// characters that does not include "/".
 //
-// This is a character-level recursive implementation that handles any number
-// of "*" wildcards in the pattern, with the invariant that no star can span
-// a "/" directory separator.
+// It is greedy and iterative: it remembers only the last "*" seen and, on a
+// mismatch, lets that star take one more character. The time is at most
+// O(len(pattern) * len(target)), however many stars the pattern has. Trying
+// every split for every star, as a recursive matcher does, is exponential.
+//
+// Remembering one star is enough. Within a segment, the earliest match of the
+// literals before the last star leaves the most room for the rest; across
+// segments, no star can take a "/", so the separators line up one to one.
 //
 // Examples:
 //   - "*.tokens" matches "verilog.tokens" but not "sub/verilog.tokens"
 //   - "grammars/*" matches "grammars/verilog.tokens" but not "grammars/sub/x"
 //   - "pre*mid*suf" matches "preXmidYsuf" but not "preX/Ymidsuf"
 func matchGlob(pattern, target string) bool {
-	// Base case: empty pattern matches only empty target.
-	if pattern == "" {
-		return target == ""
-	}
-
-	// If pattern is just "*", match any non-empty or empty target that
-	// contains no "/".
-	if pattern == "*" {
-		return !strings.Contains(target, "/")
-	}
-
-	// Pattern starts with a literal character — must match exactly.
-	if pattern[0] != '*' {
-		if target == "" {
+	p, t := 0, 0
+	star := -1 // index of the last "*" in pattern, or -1
+	taken := 0 // end of the run of target that star has absorbed
+	for t < len(target) {
+		switch {
+		case p < len(pattern) && pattern[p] == '*':
+			star, taken = p, t
+			p++
+		case p < len(pattern) && pattern[p] == target[t]:
+			p++
+			t++
+		case star >= 0 && target[taken] != '/':
+			taken++
+			p, t = star+1, taken
+		default:
 			return false
 		}
-		if pattern[0] != target[0] {
-			return false
-		}
-		return matchGlob(pattern[1:], target[1:])
 	}
-
-	// Pattern starts with "*". The star matches zero or more non-"/" chars.
-	rest := pattern[1:] // Pattern after the star.
-
-	// Try matching the star against zero characters (skip the star).
-	if matchGlob(rest, target) {
-		return true
+	// The target is used up: only stars, matching nothing, may remain.
+	for p < len(pattern) && pattern[p] == '*' {
+		p++
 	}
-
-	// Try matching the star against one more non-"/" character.
-	if target == "" || target[0] == '/' {
-		return false
-	}
-	return matchGlob(pattern, target[1:])
+	return p == len(pattern)
 }

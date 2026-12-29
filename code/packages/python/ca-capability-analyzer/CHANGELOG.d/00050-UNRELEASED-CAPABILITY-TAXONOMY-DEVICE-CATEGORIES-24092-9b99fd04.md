@@ -6,3 +6,4 @@
   the string forms are still accepted.
 - Accept the seven device categories and enforce their target grammars and the
   `web-storage:` form; browser storage covers no file access.
+- The legacy synonym tables are read-only mappings.

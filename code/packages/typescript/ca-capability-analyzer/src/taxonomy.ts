@@ -17,9 +17,15 @@
 
 import type { CapabilityAction, CapabilityCategory } from "./types.js";
 
+/** Freeze a table and each of its rows, so no importer can widen it. */
+function deepFreeze<T extends Record<string, readonly string[]>>(table: T): Readonly<T> {
+  Object.values(table).forEach((row) => Object.freeze(row));
+  return Object.freeze(table);
+}
+
 export const CAPABILITY_TAXONOMY: Readonly<
   Record<CapabilityCategory, readonly CapabilityAction[]>
-> = Object.freeze({
+> = deepFreeze({
   fs: ["read", "write", "create", "delete", "list"],
   net: ["connect", "listen", "dns"],
   proc: ["exec", "fork", "signal"],

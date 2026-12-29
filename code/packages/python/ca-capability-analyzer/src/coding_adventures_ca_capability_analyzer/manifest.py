@@ -6,7 +6,9 @@ Pure Python with zero external dependencies.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from coding_adventures_ca_capability_analyzer.taxonomy import (
@@ -33,15 +35,15 @@ MAX_MANIFEST_SIZE_BYTES = 1024 * 1024
 MAX_MANIFEST_ITEMS = 4096
 MAX_CAP_TOKEN_LEN = 128
 
-_STRING_SYNONYMS: dict[str, str] = {
+_STRING_SYNONYMS: Mapping[str, str] = MappingProxyType({
     "time:clock": CAP_TIME_READ,
     "random:entropy": CAP_RAND_READ,
     "process:spawn": CAP_PROCESS_EXEC,
     "net:socket": CAP_NET_CLIENT,
-}
+})
 
 # Object pairs the analyzer reports under a coarser capability name.
-_OBJECT_SYNONYMS: dict[str, str] = {
+_OBJECT_SYNONYMS: Mapping[str, str] = MappingProxyType({
     "fs:read": CAP_FS_READ,
     "fs:list": CAP_FS_READ,
     "fs:write": CAP_FS_WRITE,
@@ -57,7 +59,7 @@ _OBJECT_SYNONYMS: dict[str, str] = {
     "ffi:load": CAP_FFI_UNSAFE,
     "thread:spawn": CAP_THREAD_SPAWN,
     "thread:message": CAP_THREAD_SPAWN,
-}
+})
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

@@ -92,6 +92,24 @@ describe("closed taxonomy", () => {
   });
 });
 
+describe("frozen table", () => {
+  it("cannot be widened by an importer", () => {
+    const table = CAPABILITY_TAXONOMY as unknown as Record<string, string[]>;
+    expect(() => table.audio.push("read")).toThrow();
+    expect(() => {
+      table.audio = ["read"];
+    }).toThrow();
+    expect(() => {
+      table.camera = ["read"];
+    }).toThrow();
+    for (const row of Object.values(table)) {
+      expect(Object.isFrozen(row)).toBe(true);
+    }
+    expect(isValidPair("audio", "read")).toBe(false);
+    expect(isValidPair("camera", "read")).toBe(false);
+  });
+});
+
 describe("fail-closed loader", () => {
   it("rejects the whole manifest for one bad entry", () => {
     const entries: unknown[] = [

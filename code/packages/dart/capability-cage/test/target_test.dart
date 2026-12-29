@@ -97,6 +97,27 @@ void main() {
     expect(matchTarget('**', 'web-storage:x'), isFalse);
   });
 
+  // A backtracking expression needs minutes at this size; the default test
+  // timeout is the guard, so no clock is read.
+  test('long serial globs are checked without backtracking', () {
+    const n = 100000;
+    final stars = '*a' * n;
+    bool valid(String target) =>
+        isValidTarget(Category.serial, Action.read, target);
+    expect(valid('/dev/ttyA$stars!'), isFalse);
+    expect(valid('/dev/ttyA$stars'), isTrue);
+    expect(
+      matchCapabilityTarget(
+          Category.serial, Action.read, '/dev/ttyA*', '/dev/ttyA$stars!'),
+      isFalse,
+    );
+    expect(
+      matchCapabilityTarget(Category.serial, Action.read, '/dev/ttyA$stars',
+          '/dev/ttyA${'a' * n}'),
+      isTrue,
+    );
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
   test('device checks do not imply other actions', () {
     final manifest = Manifest([
       _capability(['clipboard', 'write', 'default']),

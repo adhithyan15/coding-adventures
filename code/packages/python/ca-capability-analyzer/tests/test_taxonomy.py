@@ -99,6 +99,16 @@ def test_one_bad_entry_rejects_the_whole_manifest(tmp_path: Path) -> None:
             load_manifest(path)
 
 
+def test_tables_cannot_be_widened() -> None:
+    for attempt in (
+        lambda: TAXONOMY.__setitem__("audio", ("read",)),
+        lambda: TAXONOMY["audio"].append("read"),
+    ):
+        with raises((AttributeError, TypeError)):
+            attempt()
+    assert not is_valid_pair("audio", "read")
+
+
 def test_strings_and_browser_storage() -> None:
     assert normalize_capability("audio:write:default") == "audio:write"
     assert normalize_capability("fs:read:/etc/hosts") == "fs:read:/etc/hosts"
