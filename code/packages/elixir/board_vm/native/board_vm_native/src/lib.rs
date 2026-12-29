@@ -303,12 +303,31 @@ const DIRTY: c_uint = ERL_NIF_DIRTY_JOB_CPU_BOUND;
 /// For calls that block in the operating system rather than compute.
 const DIRTY_IO: c_uint = ERL_NIF_DIRTY_JOB_IO_BOUND;
 
+/// The function a table row points at.
+#[cfg(not(test))]
+macro_rules! entry {
+    ($f:ident) => {
+        $f
+    };
+}
+
+/// A unit-test binary has no BEAM to supply the `enif_*` symbols the real
+/// functions call, so it could not link a table that points at them. There
+/// every row points at a stub; names, arities and flags are the same lines.
+#[cfg(test)]
+macro_rules! entry {
+    ($f:ident) => {{
+        let _ = $f;
+        tests::never_called
+    }};
+}
+
 macro_rules! func {
     ($name:literal, $arity:literal, $f:ident, $flags:expr) => {
         ErlNifFunc {
             name: concat!($name, "\0").as_ptr() as *const c_char,
             arity: $arity,
-            fptr: $f,
+            fptr: entry!($f),
             flags: $flags,
         }
     };
@@ -392,4 +411,63 @@ pub unsafe extern "C" fn nif_init(
 ) -> *const ErlNifEntry {
     win_dyn::win_init(callbacks);
     &ENTRY.0
+}
+
+// The scheduling table is data, so it can be read without a BEAM. The Elixir
+// suite traces each NIF to a dirty scheduler or a normal one, but a trace
+// cannot tell the two dirty kinds apart; this can.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CStr;
+
+    pub(super) unsafe extern "C" fn never_called(
+        _: ErlNifEnv,
+        _: c_int,
+        _: *const ERL_NIF_TERM,
+    ) -> ERL_NIF_TERM {
+        unreachable!("the unit tests only read the table")
+    }
+
+    #[test]
+    fn exactly_the_serial_nifs_are_dirty_io_and_the_other_dirty_ones_are_cpu() {
+        let of = |flags: c_uint| -> Vec<&str> {
+            FUNCS
+                .0
+                .iter()
+                .filter(|f| f.flags == flags)
+                // SAFETY: every name is a literal ending in NUL (`func!`).
+                .map(|f| unsafe { CStr::from_ptr(f.name) }.to_str().unwrap())
+                .collect()
+        };
+        assert_eq!(
+            of(DIRTY_IO),
+            [
+                "serial_open",
+                "serial_clear_input",
+                "serial_write",
+                "serial_read",
+                "serial_close"
+            ]
+        );
+        assert_eq!(
+            of(DIRTY),
+            [
+                "assemble",
+                "validate",
+                "decode_module",
+                "encode_request",
+                "decode_response",
+                "sim_new",
+                "sim_exchange",
+                "sim_poll",
+                "sim_set_input",
+                "sim_hung",
+                "sim_restart",
+                "sim_poison_probe"
+            ]
+        );
+        assert_eq!(of(0), ["stack_effect", "encode_frame", "panic_probe"]);
+        assert_eq!(FUNCS.0.len(), 5 + 12 + 3);
+    }
 }
