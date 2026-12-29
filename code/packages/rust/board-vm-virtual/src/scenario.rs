@@ -375,9 +375,7 @@ impl<'t> Parsed<'t> {
                 let mut keys = Keys::new(rest)?;
                 let count = match keys.take("count") {
                     Some("forever") => u32::MAX,
-                    word => {
-                        word.map_or(Ok(1), |w| number(w, u64::from(u32::MAX - 1)))? as u32
-                    }
+                    word => word.map_or(Ok(1), |w| number(w, u64::from(u32::MAX - 1)))? as u32,
                 };
                 keys.finish()?;
                 if self.release_failures.iter().any(|&(had, _)| had == pin) {
