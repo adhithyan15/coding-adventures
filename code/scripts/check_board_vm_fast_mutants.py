@@ -31,7 +31,7 @@ from pathlib import Path
 
 WALK = "src/fast/walk.rs"
 TRANSLATE = "src/fast/translate.rs"
-MODEL = "src/fast/model.rs"
+RUN = "src/fast/run.rs"
 CHECK = "src/fast/check.rs"
 MOD = "src/fast/mod.rs"
 LIB = "src/lib.rs"
@@ -100,25 +100,25 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     (
         "gpio-close-without-mask",
         "gpio.close leaves copies of the handle unrewritten",
-        [(MODEL, "machine.tombstone(handle, u32::from(b), stack);",
+        [(RUN, "machine.tombstone(handle, u32::from(b), stack);",
           "let _ = stack;")],
     ),
     (
         "bridged-close-without-mask",
         "a bridged close leaves copies of the handle unrewritten",
-        [(MODEL, "machine.tombstone(handle, locals, stack);",
+        [(RUN, "machine.tombstone(handle, locals, stack);",
           "let _ = (locals, stack, handle);")],
     ),
     (
         "gpio-close-scans-the-frame",
         "gpio.close rewrites every frame slot equal to the handle",
-        [(MODEL, "machine.tombstone(handle, u32::from(b), stack);",
+        [(RUN, "machine.tombstone(handle, u32::from(b), stack);",
           "let _ = stack;\n                    machine.scan(handle);")],
     ),
     (
         "bridged-close-scans-the-frame",
         "a bridged close rewrites every frame slot equal to the handle",
-        [(MODEL, "machine.tombstone(handle, locals, stack);",
+        [(RUN, "machine.tombstone(handle, locals, stack);",
           "let _ = (locals, stack);\n                        machine.scan(handle);")],
     ),
     (
@@ -133,7 +133,7 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     (
         "bridge-reports-placeholder-offset",
         "a fault keeps the offset the bridged arm was given",
-        [(MODEL, "Some(hit) => RuntimeError { ip: hit.ip, kind },",
+        [(RUN, "Some(hit) => RuntimeError { ip: hit.ip, kind },",
           "Some(_) => RuntimeError { ip: PLACEHOLDER_IP, kind },")],
     ),
     (
@@ -183,12 +183,12 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     (
         "zero-count-trap-removed",
         "a backward jump that counts nothing is taken",
-        [(MODEL, "if offset < 0 && $n == 0 {", "if offset < 0 && $n == 0 && false {")],
+        [(RUN, "if offset < 0 && $n == 0 {", "if offset < 0 && $n == 0 && false {")],
     ),
     (
         "frame-not-zeroed",
         "a run starts with the last run's frame",
-        [(MODEL, "self.frame = [0; FRAME_SLOTS];", "")],
+        [(RUN, "form.frame = [0; FRAME_SLOTS];", "")],
     ),
     (
         'join-fall-through-not-made-home',
@@ -208,12 +208,12 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     (
         'halt-depth-unfiltered',
         "a halt whose depth is not the replay's still keeps a stack",
-        [(MODEL, 'replayed(workspace, word).filter(|hit| hit.depth == depth)', 'replayed(workspace, word)')],
+        [(RUN, 'replayed(workspace, word).filter(|hit| hit.depth == depth)', 'replayed(workspace, word)')],
     ),
     (
         'bridge-run-time-capability-untested',
         'the bridge calls what the board does not have',
-        [(MODEL, '.filter(|_| runtime.hal.capabilities().supports(id))', '')],
+        [(RUN, '.filter(|_| self.hal.capabilities().supports(id))', '')],
     ),
     (
         'check-size',
@@ -542,6 +542,39 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         [(TRANSLATE, "            self.flush_count()?;\n            self.allowance = 0;\n",
           "            self.flush_count()?;\n")],
     ),
+    (
+        "release-keeps-fast-run",
+        "a release leaves the paused fast run resumable",
+        [(LIB, "            self.fast_paused = None;\n        }\n    }\n",
+          "        }\n    }\n")],
+    ),
+    (
+        "stack-run-keeps-fast-run",
+        "a stack interpreter run leaves the paused fast run resumable",
+        [(LIB, "        self.fast_paused = None;\n        if cursor.fast == 0 {",
+          "        if cursor.fast == 0 {")],
+    ),
+    (
+        "stack-runs-a-fast-cursor",
+        "the stack interpreter takes a fast cursor",
+        [(LIB, "if cursor.fast == 0 {\n            return Ok(());",
+          "if true {\n            return Ok(());")],
+    ),
+    (
+        "resume-serial-unchecked",
+        "a copy of an older cursor resumes",
+        [(RUN, "paused.serial == cursor.fast\n", "true\n")],
+    ),
+    (
+        "resume-frame-unchecked",
+        "a frame holding another run's values is read",
+        [(RUN, "&& paused.serial == form.holds", "&& true")],
+    ),
+    (
+        "resume-key-unchecked",
+        "a paused run goes on in another image",
+        [(RUN, "&& Some(paused.key) == form.image.key()", "&& true")],
+    ),
 ]
 
 # A helper only the frame-scan mutants call: the wrong design, written out.
@@ -586,7 +619,7 @@ def apply(crate: Path, edits: list[tuple[str, str, str]]) -> dict[Path, str]:
     """Apply the edits; return the original texts so they can be restored."""
     originals: dict[Path, str] = {}
     texts: dict[Path, str] = {}
-    for relative, anchor, replacement in [(MODEL, SCAN_ANCHOR, SCAN), *edits]:
+    for relative, anchor, replacement in [(RUN, SCAN_ANCHOR, SCAN), *edits]:
         path = crate / relative
         if path not in texts:
             originals[path] = texts[path] = path.read_text(encoding="utf-8")

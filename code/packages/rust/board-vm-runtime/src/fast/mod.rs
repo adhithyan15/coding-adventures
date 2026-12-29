@@ -1,4 +1,4 @@
-//! # The fast form (BVM25), host-testable pieces
+//! # The fast form (BVM25)
 //!
 //! BVM25 turns a validated BVM1 module, once, at upload, into fixed-width
 //! operations over a frame of untagged 32-bit slots, and proves at the same
@@ -18,7 +18,6 @@
 //! | `walk`      | the type pass, one instruction at a time               |
 //! | `translate` | the translator, and the replay (translation that only counts) |
 //! | `check`     | the independent image check                            |
-//! | `model`     | a host model of the fast loop (feature `fast-model`)   |
 //! | `run`       | the fast loop, in the runtime                          |
 //!
 //! Nothing here takes a host service, allocates, or uses `unsafe`: every
@@ -32,8 +31,6 @@
 //! from `board_vm_ir::signature`; no file here writes such a rule again.
 
 pub mod check;
-#[cfg(feature = "fast-model")]
-pub mod model;
 pub mod op;
 pub mod run;
 pub mod translate;

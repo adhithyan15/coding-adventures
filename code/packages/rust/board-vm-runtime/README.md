@@ -107,23 +107,23 @@ instruction boundaries, before execution. Raw `run_code` and `run_code_slice`
 reject executed targets outside the slice, but leave complete instruction
 boundary validation to the module APIs.
 
-## The fast form (BVM25), host only so far
+## The fast form (BVM25)
 
 [BVM25](../../../specs/BVM25-fast-form-for-the-live-interpreter.md) gives a
 loop a second form: a validated module is translated once into 32-bit words
-that run without tags, stack pointer or operand decoding. The module `fast`
-holds the parts that can be proved on a host before any board runs them. The
-runtime's run path does not use them yet.
+that run without tags, stack pointer or operand decoding.
+`Runtime::run_module_fast_slice` runs such an image, and runs the stack
+interpreter whenever the fast form cannot do the run exactly. No board crate
+enables it yet, and it has no timed slices.
 
 | Feature | Adds |
 | --- | --- |
-| `fast-form` | type pass, translator, image check, replay |
-| `fast-model` | a model of the fast loop, for differential tests and tools |
+| `fast-form` | type pass, translator, image check, replay, the loop |
 | `fast-test-hooks` | ways past the image check, for containment tests; a compile error on a `target_os = "none"` build |
 
-The model clears its saved cursor for its own runs and cache writes. A run in
-the stack interpreter and `release_all` must call `invalidate()` too; wiring
-that is work item 5.
+The board lends a `fast::FastForm` (the image cache and the frame) and
+translates a program when it commits it. The runtime keeps the paused run's
+cursor, so starting any run or releasing anything ends it.
 
 ```rust,ignore
 use board_vm_runtime::fast::{form_of, Port, Workspace, MAX_CODE_WORDS};

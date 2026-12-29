@@ -1293,7 +1293,7 @@ the work breakdown) before any of it is on a board.
    | a full handle table (`ResourceBusy`), stale handles, `DUP`, `SWAP` and `OVER` over every pair of entry kinds (small constant, literal, local, home) with mixed handle and integer types, before a call, before a jump and before a `LOCAL_SET` of a referenced local | the picture |
    | a handle reused after 255 reopens, **once closed by `gpio.close` and once by a bridged closing call**, wrong-kind handles | "Handles" |
    | the persistent-handles entry (one handle on the stack at entry), with and without a kept stack | entry state |
-   | L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting. **The sleep-splitting part stays open until work item 5**: owed sleeps (BVM27 W5) do not exist yet, so the host model does not split one | pauses |
+   | L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting. **The sleep-splitting part stays open until work item 5**: owed sleeps (BVM27 W5) the fast loop has no timed slices until step 5.3 | pauses |
    | the same suite on a 32-bit target | `usize` is 64 bits on the host and 32 on every board |
    | the same suite at `max_stack` 16 and 32 | the frame, masks and temporary differ by port |
    | programs that keep values on the stack across joins and after dead code | compilers leave the stack empty at joins, so a structured generator alone never tests the translator there |

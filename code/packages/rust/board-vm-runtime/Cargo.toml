@@ -16,19 +16,15 @@ hot-path-in-ram = []
 # "Two compilations of one meter"). Off by default: a board crate measures and
 # chooses.
 meter-in-memory = []
-# BVM25's fast form, host-testable pieces: the type pass, the translator, the
-# image check and the replay (module `fast`). Off by default: nothing on the
-# run path calls them yet (work item 5), and a board that cannot spare the
-# code leaves it out.
+# BVM25's fast form: the type pass, the translator, the image check, the
+# replay and the loop (module `fast`). Off by default: no board crate enables
+# it yet, and a board that cannot spare the code leaves it out.
 fast-form = []
-# The host model of the fast loop, for the differential tests and the corpus
-# tool. Not for a board image.
-fast-model = ["fast-form"]
 # Ways into the fast form that only a test may have: putting unchecked words in
-# the cache, restoring a cursor, bounding the loop's steps, and changing the
+# the cache, bounding the loop's steps, and changing the
 # image between the translator and the check. Building a board image (a
 # `target_os = "none"` target) with this feature is a compile error.
-fast-test-hooks = ["fast-model"]
+fast-test-hooks = ["fast-form"]
 
 [dependencies]
 board-vm-ir = { path = "../board-vm-ir" }
@@ -39,7 +35,7 @@ board-vm-asm = { path = "../board-vm-asm" }
 [lib]
 path = "src/lib.rs"
 
-# The fast-form tests need the host model.
+# The fast-form tests need the test hooks.
 [[test]]
 name = "fast16"
 required-features = ["fast-test-hooks"]

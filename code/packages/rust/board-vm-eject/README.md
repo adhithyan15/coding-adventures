@@ -42,8 +42,8 @@ open at the failure.
 
 ## The fast form in the differential test
 
-The differential test also runs each case on BVM25's fast-form host model
-(`board-vm-runtime`, feature `fast-model`) and requires the same trace as the
+The differential test also runs each case on BVM25's fast loop
+(`board-vm-runtime`, feature `fast-form`) and requires the same trace as the
 interpreter and the C. `cargo run -p board-vm-eject --example bvm25_corpus`
 reports which known programs get a fast image and why the others do not. The
 report is checked in, names each program by a hash of its bytes, and
