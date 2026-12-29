@@ -14,6 +14,12 @@
       "action": "write",
       "target": "serial device paths such as /dev/tty*, /dev/cu*, and COM*",
       "justification": "Host transport must write Board VM request bytes to a user-selected serial device."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "line.rs supplies the monotonic clock (std::time::Instant) and wall-clock-seeded HELLO nonces (std::time::SystemTime) that hosts pass to sync.rs; bounded.rs measures its I/O deadlines."
     }
   ],
   "justification": "This host crate is the explicit real-hardware serial boundary. It only opens user-selected serial ports and delegates protocol framing to pure Board VM crates."

@@ -7,7 +7,7 @@
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
-use board_vm_serial::{BoardSerialTransport, SerialConfig, SerialPort, SerialWriteTimeout};
+use crate::{BoardSerialTransport, SerialConfig, SerialPort, SerialWriteTimeout};
 
 use super::SerialLine;
 use crate::sync::TimedPort;

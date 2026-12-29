@@ -168,6 +168,7 @@ name = "board-vm-serial"
 version = "0.1.0"
 dependencies = [
  "board-vm-client",
+ "board-vm-protocol",
  "board-vm-stream",
  "libc",
  "serialport",

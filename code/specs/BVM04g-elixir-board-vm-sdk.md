@@ -359,7 +359,7 @@ the NIF to the listed fields.
   blocking `write(2)` to a board that stopped reading never returns), and
   unsent bytes are offered again until `write_timeout_ms`. A port in use by
   another process answers `:busy` to read, write and clear.
-* **Synchronising** (`Transport.Serial.Sync`, after `board-vm-session`'s
+* **Synchronising** (`Transport.Serial.Sync`, after `board-vm-serial`'s
   `sync.rs`). A newly opened line may carry answers to an aborted session, a
   half frame, a console tail, or input replayed by the host driver; clearing
   does not remove what is still on its way. The host sends `00` and a `HELLO`

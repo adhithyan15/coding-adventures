@@ -12,6 +12,9 @@ use std::io::{Read, Write};
 use std::time::Duration;
 
 mod bounded;
+pub mod console;
+pub mod line;
+pub mod sync;
 
 use board_vm_client::{RawFrameTransport, TransportError};
 use board_vm_stream::{StreamTransport, StreamTransportError};

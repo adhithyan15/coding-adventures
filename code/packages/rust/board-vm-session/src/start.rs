@@ -7,12 +7,13 @@ use board_vm_cli::{
 };
 use std::time::Duration;
 
-use crate::link::{fresh_nonces, monotonic_micros, open_serial_port, SerialLine, SerialOptions};
+use crate::link::{open_serial_port, SerialOptions};
 use crate::response::Failure;
 use crate::session::Session;
 use crate::sync::{bounded_frames, open_in_step, BoundedTransport, ConsoleTransport, Timing};
 use crate::transport::{Connector, EventSource, Hardware, SimBoard};
 use board_vm_client::{RawFrameTransport, TransportError};
+use board_vm_serial::line::{fresh_nonces, monotonic_micros, SerialLine};
 
 /// The serial transport's own default, so both front ends behave alike.
 const DEFAULT_TIMEOUT_MS: u64 = 1_000;
