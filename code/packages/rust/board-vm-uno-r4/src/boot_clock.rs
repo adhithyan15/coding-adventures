@@ -6,7 +6,8 @@
 //! clock is read or a peripheral configured, two questions are asked, and the
 //! VM does not start unless both answer yes.
 //!
-//! **1. Which clock is selected?** Read, never written:
+//! **1. Which clock is selected?** Read, never written (the one write the
+//! check makes is to start LOCO, below, when it is stopped):
 //!
 //! | register and field | must be | meaning                                |
 //! |--------------------|---------|----------------------------------------|
@@ -24,10 +25,16 @@
 //!   CPU Hz = CYCCNT cycles * 32768 / LOCO ticks
 //! ```
 //!
+//! If the bootloader left LOCO stopped, it is started and given
+//! [`STABILISE_CYCLES`] to settle before the timer is. It is a fixed on-chip
+//! oscillator, so starting it changes no other clock. Only a LOCO that still
+//! does not tick is a fault.
+//!
 //! ## Tolerance
 //!
-//! LOCO is the coarse one: the RA4M1 datasheet gives it about +-15% (HOCO is
-//! within +-2%). A good board can therefore read
+//! LOCO is the coarse one: about +-15% against HOCO's +-2% (both **from
+//! memory, to check against the RA4M1 manual**). A good board can therefore
+//! read
 //!
 //! ```text
 //!   48 MHz * 0.98 / 1.15 = 40.9 MHz   to   48 MHz * 1.02 / 0.85 = 57.6 MHz
@@ -47,6 +54,10 @@ pub const WINDOW_TICKS: u16 = 328;
 /// Polls of the reference without a tick before it is called stopped. A tick
 /// is 30 us; a poll is at least a cycle, so this is over 2 ms at 48 MHz.
 pub const POLL_LIMIT: u32 = 100_000;
+/// The wait after starting LOCO: 1 ms at 48 MHz. Its stabilisation time is
+/// about 100 us at most (**from memory, to check against the RA4M1 manual**),
+/// so this is ten times that.
+pub const STABILISE_CYCLES: u32 = 48_000;
 /// The lowest and highest CPU frequencies accepted from the measurement.
 pub const MIN_HZ: u32 = 38_400_000;
 pub const MAX_HZ: u32 = 57_600_000;
@@ -72,6 +83,11 @@ impl ClockRegisters {
 /// implements it with fake oscillators.
 pub trait BootClockProbe {
     fn registers(&mut self) -> ClockRegisters;
+    fn oscillator_running(&mut self) -> bool;
+    /// Start the reference oscillator.
+    fn start_oscillator(&mut self);
+    /// Start the timer that counts it. Called once, with it running.
+    fn start_timer(&mut self);
     /// The CPU's cycle counter.
     fn cpu_cycles(&mut self) -> u32;
     /// Reference ticks counted so far, counting up and wrapping.
@@ -155,9 +171,27 @@ pub fn measure_hz(probe: &mut impl BootClockProbe) -> Result<u32, BootClockFault
     Ok(u32::try_from(hz).unwrap_or(u32::MAX))
 }
 
+/// Start LOCO if it is stopped, and give it time to settle. The loop is also
+/// bounded by polls, so a stopped cycle counter cannot hang it; the
+/// measurement then reports that counter.
+fn ensure_oscillator(probe: &mut impl BootClockProbe) {
+    if probe.oscillator_running() {
+        return;
+    }
+    probe.start_oscillator();
+    let start = probe.cpu_cycles();
+    for _ in 0..POLL_LIMIT {
+        if probe.cpu_cycles().wrapping_sub(start) >= STABILISE_CYCLES {
+            return;
+        }
+    }
+}
+
 /// Both questions. `Ok` carries the measured frequency.
 pub fn check(probe: &mut impl BootClockProbe) -> Result<u32, BootClockFault> {
     check_registers(probe.registers())?;
+    ensure_oscillator(probe);
+    probe.start_timer();
     let measured_hz = measure_hz(probe)?;
     if (MIN_HZ..=MAX_HZ).contains(&measured_hz) {
         Ok(measured_hz)
@@ -181,6 +215,12 @@ mod tests {
         /// The reference freezes after this many ticks.
         reference_limit: u64,
         counter_runs: bool,
+        /// LOCO's state: whether it runs, whether starting it works, and
+        /// when it was started and the timer was.
+        running: bool,
+        starts: bool,
+        started_at: Option<u64>,
+        timer_at: Option<u64>,
     }
 
     const POLL: u64 = 20;
@@ -193,12 +233,26 @@ mod tests {
             elapsed: 0,
             reference_limit: u64::MAX,
             counter_runs: true,
+            running: true,
+            starts: true,
+            started_at: None,
+            timer_at: None,
         }
     }
 
     impl BootClockProbe for Fake {
         fn registers(&mut self) -> ClockRegisters {
             self.registers
+        }
+        fn oscillator_running(&mut self) -> bool {
+            self.running
+        }
+        fn start_oscillator(&mut self) {
+            self.started_at = Some(self.elapsed);
+            self.running = self.starts;
+        }
+        fn start_timer(&mut self) {
+            self.timer_at = Some(self.elapsed);
         }
         fn cpu_cycles(&mut self) -> u32 {
             self.elapsed += POLL;
@@ -212,7 +266,12 @@ mod tests {
         }
         fn reference_ticks(&mut self) -> u16 {
             self.elapsed += POLL;
-            let ticks = self.elapsed * self.reference_hz / self.cpu_hz;
+            assert!(self.timer_at.is_some(), "the timer is read unstarted");
+            let ticks = if self.running {
+                self.elapsed * self.reference_hz / self.cpu_hz
+            } else {
+                0
+            };
             // Start near this counter's wrap too.
             65_500u16.wrapping_add(ticks.min(self.reference_limit) as u16)
         }
@@ -284,6 +343,38 @@ mod tests {
     }
 
     #[test]
+    fn a_stopped_oscillator_is_started_and_settled_before_it_is_timed() {
+        let mut probe = fake(48_000_000, 32_768);
+        probe.running = false;
+        assert!(check(&mut probe).is_ok());
+        let waited = probe.timer_at.unwrap() - probe.started_at.unwrap();
+        assert!(waited >= u64::from(STABILISE_CYCLES), "{waited}");
+    }
+
+    #[test]
+    fn a_running_oscillator_is_left_alone() {
+        let mut probe = fake(48_000_000, 32_768);
+        assert!(check(&mut probe).is_ok());
+        assert_eq!(probe.started_at, None);
+    }
+
+    #[test]
+    fn an_oscillator_that_will_not_start_is_the_reference_fault() {
+        let mut probe = fake(48_000_000, 32_768);
+        (probe.running, probe.starts) = (false, false);
+        assert_eq!(check(&mut probe), Err(BootClockFault::ReferenceStopped));
+        assert!(probe.started_at.is_some());
+    }
+
+    /// With the cycle counter stopped too, the settling wait still ends.
+    #[test]
+    fn settling_ends_with_a_stopped_counter() {
+        let mut probe = fake(48_000_000, 32_768);
+        (probe.running, probe.counter_runs) = (false, false);
+        assert_eq!(check(&mut probe), Err(BootClockFault::CounterStopped));
+    }
+
+    #[test]
     fn a_stopped_cycle_counter_is_a_fault() {
         let mut probe = fake(48_000_000, 32_768);
         probe.counter_runs = false;
@@ -318,6 +409,7 @@ mod tests {
             probe.registers = registers;
             assert_eq!(check(&mut probe), Err(fault));
             assert_eq!(probe.elapsed, 0, "nothing measured for {fault:?}");
+            assert_eq!((probe.started_at, probe.timer_at), (None, None));
             assert!(fault.reason().starts_with("boot clock: "));
         }
         // Bits outside the fields do not matter.
