@@ -11,7 +11,16 @@ export interface CapabilityRule {
   readonly description: string;
 }
 
-export const CAPABILITY_RULES: Record<AmbientCapability, CapabilityRule> = {
+function freezeRules<T extends Record<string, CapabilityRule>>(rules: T): Readonly<T> {
+  Object.values(rules).forEach((rule) => Object.freeze(rule));
+  return Object.freeze(rules);
+}
+
+// Frozen: the loader and the analyzer read this table, so no importer may
+// add a shorthand or repoint one at another capability.
+export const CAPABILITY_RULES: Readonly<Record<AmbientCapability, CapabilityRule>> = freezeRules<
+  Record<AmbientCapability, CapabilityRule>
+>({
   "fs:read": {
     capability: "fs:read",
     category: "fs",
@@ -60,7 +69,7 @@ export const CAPABILITY_RULES: Record<AmbientCapability, CapabilityRule> = {
     action: "read",
     description: "Random number or entropy generation (Math.random, crypto.getRandomValues, randomBytes)",
   },
-};
+});
 
 export const FS_READ_METHODS = new Set([
   "readFile",

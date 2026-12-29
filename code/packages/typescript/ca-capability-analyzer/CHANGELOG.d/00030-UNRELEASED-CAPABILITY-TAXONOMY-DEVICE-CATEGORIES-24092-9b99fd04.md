@@ -6,3 +6,4 @@
 - Accept the seven device categories and enforce their target grammars and the
   `web-storage:` form; browser storage covers no file access.
 - `CAPABILITY_TAXONOMY` and each of its rows are frozen.
+- `CAPABILITY_RULES` and each of its rules are frozen.

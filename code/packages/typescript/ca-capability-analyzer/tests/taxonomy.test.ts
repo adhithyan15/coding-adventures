@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadManifest } from "../src/manifest.js";
+import { CAPABILITY_RULES } from "../src/rules.js";
 import {
   CAPABILITY_TAXONOMY,
   isDeviceCategory,
@@ -107,6 +108,26 @@ describe("frozen table", () => {
     }
     expect(isValidPair("audio", "read")).toBe(false);
     expect(isValidPair("camera", "read")).toBe(false);
+  });
+});
+
+describe("frozen shorthand rules", () => {
+  it("cannot be added to or repointed by an importer", () => {
+    const rules = CAPABILITY_RULES as unknown as Record<string, Record<string, string>>;
+    expect(() => {
+      rules["device:any"] = rules["fs:read"];
+    }).toThrow();
+    expect(() => {
+      rules["fs:read"] = rules["fs:write"];
+    }).toThrow();
+    expect(() => {
+      rules["fs:read"].action = "write";
+    }).toThrow();
+    for (const rule of Object.values(rules)) {
+      expect(Object.isFrozen(rule)).toBe(true);
+    }
+    expect(CAPABILITY_RULES["fs:read"].action).toBe("read");
+    expect(() => declare("device:any")).toThrow();
   });
 });
 
