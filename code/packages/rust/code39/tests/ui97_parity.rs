@@ -145,8 +145,8 @@ const RUST_LONGEST: usize = 4096;
 /// which keeps the crate free of a hashing dependency.
 ///
 /// Update it only when the generator has been re-run, and review the fixture
-/// diff that came with it. `fixture_digest_hex` in the failure message prints
-/// the new value.
+/// diff that came with it. When the test fails, its message prints the new
+/// digest to copy in here.
 const FIXTURE_FNV1A_64: u64 = 0xcf17_2bc5_c0cb_a5b0;
 
 const ALPHABET: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
@@ -549,14 +549,15 @@ fn check_scene(case: &Case, accepted: &Accepted) -> Result<(), String> {
     Ok(())
 }
 
-/// A gutted or half-generated corpus must not pass by having nothing to check.
+/// Any change to the fixture's bytes, apart from CRLF line endings, fails here
+/// until the pin is updated on purpose.
 #[test]
 fn the_fixture_is_the_reviewed_one() {
     let bytes = fixture_bytes().unwrap_or_else(|error| panic!("cannot read: {error:?}"));
     let digest = fnv1a_64(&bytes);
     assert_eq!(
         digest, FIXTURE_FNV1A_64,
-        "the parity fixture changed: fixture_digest_hex = {digest:#018x}. \
+        "the parity fixture changed: its digest is now {digest:#018x}. \
          Re-run the generator, review the fixture diff, then update the pin."
     );
 }
@@ -573,6 +574,7 @@ fn the_digest_reads_crlf_as_lf_and_sees_every_other_byte() {
     assert_ne!(fnv1a_64(b"ab"), fnv1a_64(b"ba"));
 }
 
+/// A gutted or half-generated corpus must not pass by having nothing to check.
 #[test]
 fn the_corpus_covers_what_p1_names() {
     let corpus = load();
