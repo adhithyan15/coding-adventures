@@ -10,14 +10,15 @@ board-vm-eject = { path = "../board-vm-eject" }
 board-vm-esp-rom = { path = "../board-vm-esp-rom" }
 board-vm-host = { path = "../board-vm-host" }
 board-vm-language-core = { path = "../board-vm-language-core" }
-board-vm-loopback = { path = "../board-vm-loopback" }
 board-vm-protocol = { path = "../board-vm-protocol" }
 board-vm-runtime = { path = "../board-vm-runtime" }
 board-vm-serial = { path = "../board-vm-serial" }
 board-vm-tcp = { path = "../board-vm-tcp" }
 board-vm-targets = { path = "../board-vm-targets" }
+board-vm-virtual = { path = "../board-vm-virtual" }
 
 [dev-dependencies]
+board-vm-loopback = { path = "../board-vm-loopback" }
 serialport = { version = "4", default-features = false }
 
 [lib]

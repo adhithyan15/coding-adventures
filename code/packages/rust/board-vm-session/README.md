@@ -15,7 +15,7 @@ your program --lines--> board-vm-session --BVM01 frames--> board-vm-runtime
                         |  board-vm-asm / board-vm-ir   (assemble, validate)
                         |  board-vm-client              (protocol)
                         |  board-vm-cli                 (serial, TCP, Bluetooth)
-                        |  board-vm-loopback            (sim://)
+                        |  board-vm-virtual             (sim://)
 ```
 
 There is one VM, one bytecode format and one protocol; this crate only spells
@@ -31,7 +31,7 @@ printf '%s\n' \
 ```
 
 ```text
-ok session version=1 connection=sim%3A%2F%2Floopback%20... board=loopback-uno-r4 ...
+ok session version=1 connection=sim%3A%2F%2F board=esp32-devkit-v1 ...
 ok upload program_id=1 bytes=25 crc32=ddef4217
 ok run program_id=1 status=halted instructions=8 ... returns= events=gpio_open:13:output;gpio_write:13:high
 ok quit
@@ -44,6 +44,12 @@ returns a monotonic microsecond count for languages without one. A board whose
 firmware prints text on the same serial line needs
 `--port <path> --console-prefix <text>` (BVM04h section 2.1).
 
+`sim://` is the `esp32` profile; `sim://uno-r4-wifi`, `sim://pico` and
+`sim://pico-w` choose another, and `sim://<scenario text>` (starting
+`board <profile>`) wires parts, buttons and faults (BVM26 section 6). Only
+`uno-r4-wifi` mirrors a firmware; the others are unqualified profiles and
+show nothing about a board.
+
 For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
 (add `--board <id>` for board-specific serial settings) or
 `--endpoint tcp://host:port`. `--timeout-ms` bounds each exchange.
@@ -51,7 +57,8 @@ For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
 ## Behaviour worth knowing
 
 - Standard output carries protocol lines only.
-- Limits: 8192-byte lines, 504-byte modules, 256 assembly words, program ids
+- Limits: 8192-byte lines, 504-byte modules (248 on `sim://` and any board with
+  a 256-byte payload), 256 assembly words, program ids
   1..65534, budgets 1..10000000, 64 listed simulator events per response.
 - After a transport or protocol error the connection is dropped and reopened
   by the next request, so a late answer can never be read as the next one.
@@ -65,8 +72,8 @@ For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
 - On serial and TCP one request cannot outlast `--timeout-ms` plus the
   time the line needs for one 65,536-byte console chunk (6.7 s at 115200 baud
   with the default timeout), however slowly or copiously the board sends.
-- `sim://` runs the real runtime with a recording HAL: GPIO and sleep only,
-  512-byte programs, an 8-value stack, and no return values in run reports.
+- `sim://` is a virtual board over fake peripherals. It answers a background
+  run `running`, as a board does, then carries it on up to the budget.
 
 ## The pieces
 

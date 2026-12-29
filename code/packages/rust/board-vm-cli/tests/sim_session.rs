@@ -32,7 +32,7 @@ fn sim_repl_session_shows_caps_blink_pins_and_stop() {
     let out = stdout_of(&output);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     for expected in [
-        "connected sim://loopback",
+        "connected sim://esp32 (unqualified profile;",
         "name=gpio.write",
         "[sim] D13 open Output",
         "[sim] D13 HIGH",

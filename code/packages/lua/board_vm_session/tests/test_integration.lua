@@ -76,7 +76,7 @@ describe("a real session", function()
                 p:sleep(250)
             end)
         end)
-        local report = board:run(blink, { budget = 1000 })
+        local report = board:run(blink, { budget = 1000, foreground = true })
         assert.are.equal("halted", report.status)
         assert.are.equal(1500, report.elapsed_ms)
         local cycle = { "gpio_write:13:high", "sleep:250",
@@ -87,9 +87,17 @@ describe("a real session", function()
                 expected[#expected + 1] = event
             end
         end
+        -- The program leaves the pin open; the board releases it at the end
+        -- of the run, as a real one does.
+        expected[#expected + 1] = "gpio_close:13"
         assert.are.same(expected, report.events)
         assert.are.equal("stopped", board:stop().status)
-        assert.are.equal("loopback-uno-r4", board:hello().board)
+        assert.are.equal("esp32-devkit-v1", board:hello().board)
+        -- A background run is answered while it is still going, as a board
+        -- answers it, and the simulator then carries it on.
+        local background = board:run(blink, { budget = 1000 })
+        assert.are.equal("running", background.status)
+        assert.are.same(expected, background.events)
         assert.is_true(#board:caps().capabilities > 0)
         assert.is_true(board:ping())
         assert.is_true(board:reset())
@@ -139,10 +147,13 @@ describe("a real session", function()
         os.remove(marker)
         local hostile = "'; touch " .. marker .. "; $(touch " .. marker
             .. ") `touch " .. marker .. "` '"
-        -- As an argument it is only text (the sim accepts any sim:// name).
-        local board = open{ endpoint = "sim://" .. hostile, board = hostile }
+        -- As an argument it is only text: the board id is ignored by the
+        -- simulator, and as an endpoint it names no simulated board.
+        local board = open{ endpoint = "sim://", board = hostile }
         assert.is_true(board:ping())
         board:close()
+        assert.are.equal("usage",
+            fake.failure(open, { endpoint = "sim://" .. hostile }).kind)
         -- As the command it is a file that does not exist.
         local err = fake.failure(open, { command = "/nonexistent/" .. hostile })
         assert.are.equal("closed", err.kind)

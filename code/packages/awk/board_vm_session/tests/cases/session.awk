@@ -2,7 +2,7 @@
 BEGIN {
     config["command"] = session; config["tmpdir"] = tmp; config["endpoint"] = "sim://"
     check(bvm_open(config), "open")
-    is(BVM_SESSION["board"], "loopback-uno-r4", "board")
+    is(BVM_SESSION["board"], "esp32-devkit-v1", "board")
     check(bvm_hello(), "hello")
     check(bvm_caps(), "caps"); check(bvm_field("capabilities") ~ /gpio\.open/, "capability")
 

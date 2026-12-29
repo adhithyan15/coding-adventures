@@ -13,18 +13,19 @@ local_get:0 call:gpio_close halt";
 
 #[test]
 fn a_blink_uploads_runs_and_reports_its_pins() {
-    let input = format!("caps\n{BLINK}\nrun 1 1000\nstop\nreset\nping\nhello\nquit\nping\n");
+    let input =
+        format!("caps\n{BLINK}\nrun 1 1000 foreground\nstop\nreset\nping\nhello\nquit\nping\n");
     let (status, lines) = converse(sim(), input.as_bytes());
     assert_eq!(status, 0);
     assert_eq!(lines.len(), 9, "nothing is answered after quit: {lines:#?}");
     assert_eq!(
         lines[0],
-        "ok session version=1 connection=sim%3A%2F%2F board=loopback-uno-r4 \
-         runtime=board-vm-loopback max_frame_payload=256"
+        "ok session version=1 connection=sim%3A%2F%2F board=esp32-devkit-v1 \
+         runtime=board-vm-esp32 max_frame_payload=256"
     );
     assert!(lines[1].starts_with(
-        "ok caps board=loopback-uno-r4 runtime=board-vm-loopback max_program_bytes=512 \
-         max_stack=8 max_handles=8 store_program=false capabilities=1:1:gpio.open,"
+        "ok caps board=esp32-devkit-v1 runtime=board-vm-esp32 max_program_bytes=8192 \
+         max_stack=32 max_handles=16 store_program=false capabilities=1:1:gpio.open,"
     ));
     assert!(
         lines[2].starts_with("ok upload program_id=1 bytes="),
@@ -47,7 +48,7 @@ fn a_blink_uploads_runs_and_reports_its_pins() {
     assert_eq!(lines[6], "ok ping");
     assert_eq!(
         lines[7],
-        "ok hello board=loopback-uno-r4 runtime=board-vm-loopback protocol=1 \
+        "ok hello board=esp32-devkit-v1 runtime=board-vm-esp32 protocol=1 \
          max_frame_payload=256"
     );
     assert_eq!(lines[8], "ok quit");
@@ -55,11 +56,14 @@ fn a_blink_uploads_runs_and_reports_its_pins() {
 
 #[test]
 fn budget_board_errors_and_reads_are_reported_and_survivable() {
-    let input = "run 1 10\n\
+    // One deeper than the board's 32 stack slots.
+    let deep = "push_u8:1 ".repeat(33);
+    let input = format!(
+        "run 1 10\n\
         upload 1 asm push_u8:2 push_u8:0 call:gpio_open call:gpio_read drop label:l jump:l\n\
         run 1 10\nstop\nupload 2 asm call:rtc_now drop halt\n\
-        upload 3 asm push_u8:1 push_u8:1 push_u8:1 push_u8:1 push_u8:1 push_u8:1 push_u8:1 \
-        push_u8:1 push_u8:1 halt\nbogus\n\nping\n";
+        upload 3 asm {deep}halt\nbogus\n\nping\n"
+    );
     let (status, lines) = converse(sim(), input.as_bytes());
     assert_eq!(status, 0);
     assert_eq!(
@@ -88,13 +92,29 @@ fn budget_board_errors_and_reads_are_reported_and_survivable() {
 }
 
 #[test]
+fn a_background_run_is_answered_running_and_still_reports_its_pins() {
+    let input = format!("{BLINK}\nrun 1 1000\n");
+    let (_, lines) = converse(sim(), input.as_bytes());
+    assert!(lines[2].contains(" status=running "), "{}", lines[2]);
+    assert_eq!(
+        lines[2].matches("gpio_write:13:high").count(),
+        3,
+        "{}",
+        lines[2]
+    );
+    assert!(lines[2].ends_with(";gpio_close:13"), "{}", lines[2]);
+}
+
+#[test]
 fn a_refused_request_still_reports_what_the_pins_did_first() {
     // Opens a pin, then writes through a number that is not a handle.
     let input = "upload 1 asm push_u8:13 push_u8:1 call:gpio_open drop \
         push_u8:9 push_true call:gpio_write halt\nrun 1 20\n";
     let (_, lines) = converse(sim(), input.as_bytes());
     assert!(
-        lines[2].starts_with("err run kind=board code=512 events=gpio_open:13:output message="),
+        lines[2].starts_with(
+            "err run kind=board code=512 events=gpio_open:13:output;gpio_close:13 message="
+        ),
         "{}",
         lines[2]
     );
@@ -112,8 +132,9 @@ fn event_lists_are_bounded_and_say_what_they_left_out() {
     assert_eq!(listed.split(';').count(), 64);
     // 1 open + 999 writes in 4000 instructions; 64 listed.
     assert_eq!(dropped, "936");
-    // Tokens can no longer be trusted after a loss, and the line says so.
-    assert!(lines[3].ends_with("events=gpio_close:?"), "{}", lines[3]);
+    // The virtual board records pins, not handles, so a loss leaves no doubt
+    // about which pin a later event means.
+    assert!(lines[3].ends_with("events=gpio_close:5"), "{}", lines[3]);
     assert_eq!(lines[4], "ok ping");
 }
 
@@ -133,16 +154,17 @@ fn an_overlong_line_is_refused_once_and_the_next_line_still_works() {
 
 #[test]
 fn the_largest_module_uploads() {
-    // 70 * (push_u32, drop) = 420 code bytes; nops fill the rest to 504.
-    let mut words = "push_u32:1 drop ".repeat(70);
+    // One upload frame carries 248 module bytes of the board's 256-byte
+    // payload. 30 * (push_u32, drop) = 180 code bytes; nops fill the rest.
+    let mut words = "push_u32:1 drop ".repeat(30);
     let framing = 8 + 2 + 1; // header, two-byte code length, empty pool
-    words.push_str(&"nop ".repeat(504 - framing - 420));
+    words.push_str(&"nop ".repeat(248 - framing - 180));
     let (_, lines) = converse(
         sim(),
         format!("upload 9 asm {words}\nrun 9 500\n").as_bytes(),
     );
     assert!(
-        lines[1].starts_with("ok upload program_id=9 bytes=504 "),
+        lines[1].starts_with("ok upload program_id=9 bytes=248 "),
         "{}",
         lines[1]
     );

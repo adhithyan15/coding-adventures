@@ -40,8 +40,18 @@ board-vm-session [--endpoint <ep> | --port <path>] [--board <id>]
 ```
 
 Endpoints are the ones `board-vm` accepts (`serial://`, `tcp://`,
-`ble://`, Bluetooth classic) plus `sim://`, an in-process board that runs the
-real runtime against a recording HAL. `--timeout-ms` is 1..=600000 (default:
+`ble://`, Bluetooth classic) plus `sim://`, an in-process virtual board
+(BVM26 section 6): the firmware's dispatcher and HAL adapters over fake
+peripherals. It is private to this process and has one client.
+
+| Endpoint | Board |
+|---|---|
+| `sim://` | the `esp32` profile |
+| `sim://<profile>` | `uno-r4-wifi`, `esp32`, `pico` or `pico-w` |
+| `sim://<scenario text>` | what the text describes; it starts `board <profile>` |
+
+There is no file form. The `connection` field names the profile and says
+`mirrors a firmware` or `unqualified profile`. `--timeout-ms` is 1..=600000 (default:
 the serial transport's default, 1000). It is the longest silence allowed from
 the board; on serial and TCP a whole request is bounded too (2.2).
 
@@ -224,8 +234,10 @@ Words are separated by one or more spaces or tabs.
 
 Without `foreground`, `run` sends the BACKGROUND_RUN flag. A real device then
 executes only a short slice (at most 13 instructions) before answering
-`running`, and continues only if its firmware polls the background run; the
-`sim://` board runs the whole budget at once. With `foreground` the flag is
+`running`, and continues only if its firmware polls the background run.
+`sim://` answers `running` the same way and then carries the run on until it
+has used the budget (at most 100000 instructions), so the pin events of that
+stretch are in the same reply. With `foreground` the flag is
 not sent: the device executes up to the whole budget and answers when done,
 with `halted`, `faulted` or `budget_exceeded`. A foreground run must finish
 within `--timeout-ms`.
@@ -305,16 +317,15 @@ sleep:<ms>
 ```
 
 At most 64 events are listed per response. If any were left out, or the
-recording HAL itself discarded any, `events_dropped=N` says how many. After a
-loss the token-to-pin map is no longer trustworthy and unknown pins print
-as `?`.
+virtual board discarded any, `events_dropped=N` says how many. Events carry
+pin numbers, so a loss leaves no doubt about which pin a later event means.
 
 ## 6. Limits (all enforced before the work they bound)
 
 | Limit | Value |
 |---|---|
 | Request line, excluding the newline | 8192 bytes (longer lines are consumed in bounded pieces and refused) |
-| Module bytes | 504 (one PROGRAM_CHUNK in the client's 512-byte payload buffer) |
+| Module bytes | 504 (one PROGRAM_CHUNK in the client's 512-byte payload buffer); a board with a 256-byte payload, `sim://` included, takes 248 |
 | Assembly words | 256 |
 | `program_id` | 1..=65534 |
 | `instruction_budget` | 1..=10000000 |

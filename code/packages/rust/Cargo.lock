@@ -1111,6 +1111,7 @@ dependencies = [
  "board-vm-serial",
  "board-vm-targets",
  "board-vm-tcp",
+ "board-vm-virtual",
  "serialport",
 ]
 
@@ -1318,6 +1319,7 @@ dependencies = [
  "board-vm-runtime",
  "board-vm-serial",
  "board-vm-stream",
+ "board-vm-virtual",
  "serialport",
 ]
 

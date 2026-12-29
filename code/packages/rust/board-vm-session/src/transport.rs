@@ -2,16 +2,15 @@
 //! what the board did to its pins (the simulator only), and a way to replace a
 //! connection that may be out of step.
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::rc::Rc;
 
+use board_vm_cli::{SimLink, SIM_ENDPOINT_SCHEME};
 use board_vm_client::{RawFrameTransport, TransportError};
-use board_vm_loopback::{FakeEvent, LoopbackBoard};
-use board_vm_runtime::{GpioMode, Level};
+use board_vm_runtime::GpioMode;
+use board_vm_virtual::Event;
 
 use crate::MAX_EVENTS_PER_RESPONSE;
-
-/// The loopback board's handle table is this large.
-const MAX_PIN_TOKENS: usize = 8;
 
 /// Pin activity recorded since the last call.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -42,84 +41,50 @@ impl<T: RawFrameTransport> RawFrameTransport for Hardware<T> {
 
 impl<T> EventSource for Hardware<T> {}
 
-/// `sim://`: the loopback board running the real runtime, with its fake HAL's
-/// event log turned into short words for the response line.
+/// `sim://`: a virtual board (`board-vm-cli`'s [`SimLink`]), with its pin
+/// activity turned into short words for the response line.
+///
+/// Clones are the **same board**: a real board keeps its state when the host
+/// reopens the link, and a hung one stays hung, so the session's reconnects
+/// must not be a way of resetting it.
+#[derive(Clone)]
 pub struct SimBoard {
-    board: LoopbackBoard<512, 8, 8>,
-    payload: [u8; 512],
-    /// Pin number for each open GPIO token.
-    pins: BTreeMap<u32, u16>,
+    link: Rc<RefCell<SimLink>>,
     pending: Events,
-    /// The HAL's cumulative drop counter at the last drain.
-    seen_dropped: u64,
 }
 
 impl Default for SimBoard {
     fn default() -> Self {
-        Self {
-            board: LoopbackBoard::new(),
-            payload: [0; 512],
-            pins: BTreeMap::new(),
-            pending: Events::default(),
-            seen_dropped: 0,
-        }
+        let link = SimLink::open(SIM_ENDPOINT_SCHEME).expect("sim:// names a board");
+        Self::new(link)
     }
 }
 
 impl SimBoard {
-    fn pin(&self, token: u32) -> String {
-        self.pins
-            .get(&token)
-            .map_or_else(|| "?".to_owned(), u16::to_string)
+    pub fn new(link: SimLink) -> Self {
+        Self {
+            link: Rc::new(RefCell::new(link)),
+            pending: Events::default(),
+        }
     }
+}
 
-    fn drain(&mut self) {
-        let events = self.board.fake_hal().events().to_vec();
-        let total_dropped = self.board.fake_hal().dropped_event_count();
-        for event in events {
-            let word = match event {
-                FakeEvent::GpioOpen { pin, mode, token } => {
-                    if self.pins.len() < MAX_PIN_TOKENS {
-                        self.pins.insert(token, pin);
-                    }
-                    let mode = match mode {
-                        GpioMode::Input => "input",
-                        GpioMode::Output => "output",
-                        GpioMode::InputPullup => "input_pullup",
-                        GpioMode::InputPulldown => "input_pulldown",
-                    };
-                    format!("gpio_open:{pin}:{mode}")
-                }
-                FakeEvent::GpioWrite { token, level } => {
-                    let level = match level {
-                        Level::High => "high",
-                        Level::Low => "low",
-                    };
-                    format!("gpio_write:{}:{level}", self.pin(token))
-                }
-                FakeEvent::GpioRead { token } => format!("gpio_read:{}", self.pin(token)),
-                FakeEvent::GpioClose { token } => {
-                    let word = format!("gpio_close:{}", self.pin(token));
-                    self.pins.remove(&token);
-                    word
-                }
-                FakeEvent::SleepMs(ms) => format!("sleep:{ms}"),
+fn word(event: Event) -> String {
+    let level = |high| if high { "high" } else { "low" };
+    match event {
+        Event::GpioOpen { pin, mode } => {
+            let mode = match mode {
+                GpioMode::Input => "input",
+                GpioMode::Output => "output",
+                GpioMode::InputPullup => "input_pullup",
+                GpioMode::InputPulldown => "input_pulldown",
             };
-            if self.pending.listed.len() < MAX_EVENTS_PER_RESPONSE {
-                self.pending.listed.push(word);
-            } else {
-                self.pending.dropped = self.pending.dropped.saturating_add(1);
-            }
+            format!("gpio_open:{pin}:{mode}")
         }
-        let lost = total_dropped.saturating_sub(self.seen_dropped);
-        if lost > 0 {
-            // The lost tail may have opened or closed pins, so no token can
-            // still be trusted to mean the pin it meant.
-            self.pins.clear();
-            self.pending.dropped = self.pending.dropped.saturating_add(lost);
-            self.seen_dropped = total_dropped;
-        }
-        self.board.fake_hal_mut().clear_events();
+        Event::GpioWrite { pin, high } => format!("gpio_write:{pin}:{}", level(high)),
+        Event::GpioRead { pin, .. } => format!("gpio_read:{pin}"),
+        Event::GpioClose { pin } => format!("gpio_close:{pin}"),
+        Event::SleepMs(ms) => format!("sleep:{ms}"),
     }
 }
 
@@ -129,11 +94,17 @@ impl RawFrameTransport for SimBoard {
         request: &[u8],
         response_out: &mut [u8],
     ) -> Result<usize, TransportError> {
-        let result = self
-            .board
-            .handle_raw_frame(request, &mut self.payload, response_out)
-            .map_err(|_| TransportError::Io);
-        self.drain();
+        let (result, activity) = self.link.borrow_mut().exchange(request, response_out);
+        let room = MAX_EVENTS_PER_RESPONSE - self.pending.listed.len();
+        let left_out = activity.events.len().saturating_sub(room) as u64;
+        self.pending
+            .listed
+            .extend(activity.events.into_iter().take(room).map(word));
+        self.pending.dropped = self
+            .pending
+            .dropped
+            .saturating_add(left_out)
+            .saturating_add(activity.dropped);
         result
     }
 }

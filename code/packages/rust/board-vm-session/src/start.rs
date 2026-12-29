@@ -3,7 +3,7 @@
 use std::io::{BufRead, Write};
 
 use board_vm_cli::{
-    is_sim_endpoint, open_hardware_stream, ByteStream, HardwareStream, ReplOptions,
+    is_sim_endpoint, open_hardware_stream, ByteStream, HardwareStream, ReplOptions, SimLink,
 };
 use std::time::Duration;
 
@@ -23,6 +23,8 @@ const MAX_CONSOLE_PREFIX: usize = 32;
 
 pub const USAGE: &str = "usage: board-vm-session [--endpoint <ep> | --port <path>] \
 [--board <id>] [--baud <n>] [--timeout-ms <n>] [--console-prefix <text>]
+  <ep>: serial://, tcp://, ble://, btspp://, or a simulated board: sim://, sim://<profile>
+  (uno-r4-wifi, esp32, pico, pico-w) or sim://<scenario text>
   --timeout-ms: longest silence from the board. On serial and TCP one request is also
   bounded as a whole: timeout plus the time the line carries 65536 bytes (655360000/baud ms)";
 
@@ -143,6 +145,15 @@ fn open_bounded(options: &ReplOptions) -> Result<(String, Bounded), String> {
     Ok((label, transport))
 }
 
+/// Say why the arguments cannot be used, and give the usage status.
+fn refuse<W: Write, E: Write>(message: String, output: &mut W, log: &mut E) -> u8 {
+    // Diagnostics are best effort; the `err` line is the contract.
+    let _ = writeln!(log, "{USAGE}");
+    let line = Failure::new("session", "usage", message).render(&[]);
+    let _ = writeln!(output, "{line}").and_then(|()| output.flush());
+    2
+}
+
 /// Run a whole session and return the process exit status: 0 for a clean end,
 /// 1 if the session could not start or the pipes failed, 2 for bad arguments.
 pub fn run<I, R, W, E>(args: I, input: &mut R, output: &mut W, log: &mut E) -> u8
@@ -154,25 +165,22 @@ where
 {
     let options = match options(args) {
         Ok(options) => options,
-        Err(message) => {
-            // Diagnostics are best effort; the `err` line is the contract.
-            let _ = writeln!(log, "{USAGE}");
-            let line = Failure::new("session", "usage", message).render(&[]);
-            let _ = writeln!(output, "{line}").and_then(|()| output.flush());
-            return 2;
-        }
+        Err(message) => return refuse(message, output, log),
     };
     let Options {
         board: options,
         console_prefix,
     } = options;
-    if options.endpoint.as_deref().is_some_and(is_sim_endpoint) {
-        let connect = Box::new(|| {
-            Ok((
-                "sim://loopback (simulated board, no hardware)".to_owned(),
-                SimBoard::default(),
-            ))
-        });
+    if let Some(endpoint) = options.endpoint.as_deref().filter(|ep| is_sim_endpoint(ep)) {
+        // Built here, so that a bad name or scenario is a usage error; the
+        // connector then hands out the same board each time.
+        let link = match SimLink::open(endpoint) {
+            Ok(link) => link,
+            Err(message) => return refuse(message, output, log),
+        };
+        let label = link.label();
+        let board = SimBoard::new(link);
+        let connect = Box::new(move || Ok((label.clone(), board.clone())));
         start(connect, input, output, log)
     } else if let (Some(prefix), Some(path)) = (console_prefix, options.port.clone()) {
         let mut serial = SerialOptions::new(path);

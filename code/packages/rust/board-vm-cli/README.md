@@ -109,13 +109,22 @@ which it puts its own per-request deadline) and `open_hardware_transport`.
 ## Try it without hardware
 
 `board-vm sim` (shorthand for `board-vm repl --endpoint sim://`) runs the REPL
-against a simulated board built from `board-vm-loopback`. It speaks the real
-protocol and runs the real runtime; only the pins are fake, and every change is
-printed as it happens:
+against a virtual board (`board-vm-virtual`): the firmware's dispatcher and
+HAL adapters over fake peripherals. Every pin change is printed as it happens.
+
+| Endpoint | Board |
+|---|---|
+| `sim://` | the `esp32` profile |
+| `sim://<profile>` | `uno-r4-wifi`, `esp32`, `pico` or `pico-w` |
+| `sim://<scenario text>` | what the text describes; it starts `board <profile>` |
+
+There is no file form. The connection line says whether the profile `mirrors a
+firmware` or is an `unqualified profile`; nothing run on the latter is evidence
+about a board.
 
 ```text
 $ board-vm sim
-connected sim://loopback (simulated board, no hardware) timeout_ms=1000
+connected sim://esp32 (unqualified profile; simulated board, no hardware) timeout_ms=1000
 board-vm> caps
 board-vm> blink
 upload program_id=1 bytes=36 crc32=0xBAD6949E
@@ -134,12 +143,9 @@ REPL line prints an error and re-prompts instead of ending the session.
 
 ## Bounded simulation output
 
-The existing `sim://` endpoint retains up to 128 detail events and, for each
-exchange, prints up to 24 of those retained events. When more events are
-retained, its output uses the source-defined form
-`[sim] ... <n> retained events hidden`. If the measured drop delta is positive,
-the same line adds `; <n> HAL events dropped`. When a counter is saturated,
-inconsistent, or being rebaselined, the summary reports
-`HAL event loss unknown (counter saturated or inconsistent)`.
-No dropped detail is synthesized, and these messages describe the simulation
-observer only.
+Each request prints at most 24 `[sim]` event lines, then one summary:
+`[sim] ... <n> events hidden`, with `; <n> events dropped` if more than 100000
+happened. A background run is answered `Running` and then carried on until it
+has used its instruction budget (at most 100000), so the pins it moved in that
+stretch print with the request that started it.
+

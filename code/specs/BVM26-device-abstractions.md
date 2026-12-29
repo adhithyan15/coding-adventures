@@ -99,7 +99,7 @@ Declared or missing, not end to end:
 - An upload of more than **248 bytes** fails on every serial port and on the
   TCP server, although boards advertise thousands: the client sends the module
   as one chunk and the board echoes it into a 256-byte reply (issue #24181).
-  The loopback board and `sim://` accept larger modules.
+  The loopback board accepts larger modules, and `sim://` did until F2c.
 - `time_budget_ms` is on the wire and nothing reads it. A background run
   advances only in the Uno R4 SerialUSB server and the TCP server; on the Uno
   R4 UART server, the ESP32 and Pico firmware helpers and the bench loop it
@@ -1554,6 +1554,21 @@ fault kind, and that table is the vocabulary.
 - Times are milliseconds from when the scenario is loaded, at most one day.
 - Bounds: 16 KiB, 256 lines, 512 bytes a line, 16 presses a button, 8 faults
   a part or pin. A fault the part or pin cannot act out is refused.
+
+**As built (F2c).** `sim://`, in `board-vm` and `board-vm-session`, is the
+virtual board.
+
+- `sim://` is the `esp32` profile, `sim://<profile>` names one and
+  `sim://<scenario text>` describes one. There is no file form. The connection
+  label carries the profile's standing, "mirrors a firmware" or "unqualified
+  profile".
+- The default is `esp32` because the `uno-r4-wifi` profile cannot answer
+  `CAPS_QUERY` until BVM22 3.4; it changes with `Sim.new`'s.
+- A background run is answered `running`, as on a board, and then advanced up
+  to the request's instruction budget (at most 100000). A real board has no
+  such end: it runs until stopped.
+- A module over 248 bytes is now refused on `sim://`, as on a board.
+- The session keeps one board across reconnections.
 
 ### Faults from both sides
 

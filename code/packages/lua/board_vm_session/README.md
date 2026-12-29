@@ -82,7 +82,8 @@ session fails with a transport error (BVM04h section 2.1).
 A run is a background run unless `foreground` is true. A real board answers a
 background run with `running` after one slice and goes on only if its firmware
 polls the run; firmware that does not (the BVM20 bench firmware is one) needs
-`foreground = true`. The simulator runs the whole budget either way.
+`foreground = true`. The simulator answers a background run the same way and
+then carries it on, up to the budget, so its events are all in the reply.
 
 A run report has `status`, `program_id`, `instructions`, `elapsed_ms`,
 `stack_depth`, `open_handles`, `returns` (a list of `{type, value}`), `events`
@@ -111,7 +112,9 @@ session.
 - The VM has 8 local slots, shared by open pins and nested `repeat_` loops. A
   jump reaches at most 127 bytes, so a loop body must be small.
 - Request lines are at most 8192 bytes and modules 504.
-- `sim://` supports GPIO and sleep, and returns no values.
+- `sim://` is the `esp32` profile; `sim://uno-r4-wifi`, `sim://pico`,
+  `sim://pico-w` or `sim://<scenario text>` choose another. A module must fit
+  one upload frame of its 256-byte payload, 248 bytes.
 
 ## Injecting a process
 

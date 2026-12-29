@@ -9,15 +9,16 @@ board-vm-asm = { path = "../board-vm-asm" }
 board-vm-cli = { path = "../board-vm-cli" }
 board-vm-client = { path = "../board-vm-client" }
 board-vm-ir = { path = "../board-vm-ir" }
-board-vm-loopback = { path = "../board-vm-loopback" }
 board-vm-protocol = { path = "../board-vm-protocol" }
 board-vm-runtime = { path = "../board-vm-runtime" }
 board-vm-serial = { path = "../board-vm-serial" }
 board-vm-stream = { path = "../board-vm-stream" }
+board-vm-virtual = { path = "../board-vm-virtual" }
 
 [dev-dependencies]
 board-vm-device = { path = "../board-vm-device" }
 board-vm-host = { path = "../board-vm-host" }
+board-vm-loopback = { path = "../board-vm-loopback" }
 serialport = { version = "4", default-features = false }
 
 [lib]

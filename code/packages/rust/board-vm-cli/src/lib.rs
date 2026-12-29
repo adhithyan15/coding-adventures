@@ -44,7 +44,10 @@ use board_vm_targets::{all_targets, BoardTargetInfo, OnboardLed};
 use board_vm_tcp::{BoardTcpTransport, TcpConfig, TcpTransportError};
 
 mod sim;
-pub use sim::{is_sim_endpoint, SimTransport, SIM_ENDPOINT_SCHEME};
+pub use sim::{
+    is_sim_endpoint, Activity, SimLink, SimTransport, DEFAULT_SIM_PROFILE, MAX_RUN_ON,
+    SIM_ENDPOINT_SCHEME,
+};
 
 pub const DEFAULT_PROGRAM_ID: u16 = 1;
 pub const DEFAULT_INSTRUCTION_BUDGET: u32 = 12;
@@ -1716,7 +1719,7 @@ fn open_smoke_transport(
     if let Some(endpoint) = options.endpoint.as_deref() {
         ensure_endpoint_not_mixed_with_port(options.port.as_deref())?;
         if is_sim_endpoint(endpoint) {
-            let (label, transport) = open_sim_session();
+            let (label, transport) = open_sim_session(endpoint)?;
             return Ok((SmokeConnectionTransport::Simulator, label, transport));
         }
         let endpoint_summary = endpoint_session_summary(endpoint, options.baud_rate)?;
@@ -1758,7 +1761,7 @@ fn open_bootloader_reboot_transport(
     if let Some(endpoint) = options.endpoint.as_deref() {
         ensure_endpoint_not_mixed_with_port(options.port.as_deref())?;
         if is_sim_endpoint(endpoint) {
-            let (label, transport) = open_sim_session();
+            let (label, transport) = open_sim_session(endpoint)?;
             return Ok((SmokeConnectionTransport::Simulator, label, transport));
         }
         let endpoint_summary = endpoint_session_summary(endpoint, options.baud_rate)?;
@@ -1874,7 +1877,7 @@ fn open_repl_unstarted(options: &ReplOptions) -> Result<(String, SessionTranspor
     if let Some(endpoint) = options.endpoint.as_deref() {
         ensure_endpoint_not_mixed_with_port(options.port.as_deref())?;
         if is_sim_endpoint(endpoint) {
-            return Ok(open_sim_session());
+            return open_sim_session(endpoint);
         }
         let endpoint_summary = endpoint_session_summary(endpoint, options.baud_rate)?;
         let endpoint_transport =
@@ -1899,11 +1902,12 @@ fn open_repl_unstarted(options: &ReplOptions) -> Result<(String, SessionTranspor
 }
 
 /// Start a fresh simulated board whose pin activity prints to stdout.
-fn open_sim_session() -> (String, SessionTransport) {
-    (
-        "sim://loopback (simulated board, no hardware)".to_owned(),
-        SessionTransport::Sim(SimTransport::new(std::io::stdout())),
-    )
+fn open_sim_session(endpoint: &str) -> Result<(String, SessionTransport), CliError> {
+    let link = SimLink::open(endpoint).map_err(CliError::DeviceSelection)?;
+    Ok((
+        link.label(),
+        SessionTransport::Sim(SimTransport::new(link, std::io::stdout())),
+    ))
 }
 
 fn open_serial_session_transport(

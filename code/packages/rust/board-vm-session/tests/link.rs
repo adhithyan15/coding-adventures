@@ -17,6 +17,7 @@ use std::sync::{
 use std::time::Duration;
 
 use board_vm_client::{RawFrameTransport, TransportError};
+use board_vm_loopback::LoopbackBoard;
 use board_vm_protocol::{decode_wire_frame, encode_wire_frame};
 #[cfg(unix)]
 use board_vm_protocol::{encode_frame, Frame, MessageType, FLAG_RESPONSE_REQUIRED};
@@ -562,7 +563,10 @@ impl PtyBoard {
         let flags = (stop.clone(), mute.clone(), deaf.clone(), noisy.clone());
         let thread = std::thread::spawn(move || {
             let (stop, mute, deaf, noisy) = flags;
-            let mut board = SimBoard::default();
+            // Not `SimBoard`: a firmware-sized board would refuse the large
+            // request these tests use to fill the line.
+            let mut board = LoopbackBoard::<512, 8, 8>::new();
+            let mut payload = [0; 1024];
             let mut chunk = Vec::new();
             let mut byte = [0_u8; 1];
             while !stop.load(SeqCst) {
@@ -592,7 +596,7 @@ impl PtyBoard {
                     continue;
                 };
                 let length = board
-                    .exchange_raw_frame(&raw[..length], &mut answer)
+                    .handle_raw_frame(&raw[..length], &mut payload, &mut answer)
                     .unwrap();
                 let length = encode_wire_frame(&answer[..length], &mut out).unwrap();
                 board_side.write_all(&out[..length]).unwrap();
