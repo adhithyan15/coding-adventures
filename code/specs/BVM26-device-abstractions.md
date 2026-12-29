@@ -1657,22 +1657,36 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   clocked from LOCO, starting and ending on a tick edge. A LOCO the
   bootloader left stopped is started (`LOCOCR.LCSTP`, under `PRCR.PRC0`),
   given 1 ms to settle, and left running; only one that still does not tick
-  is refused. AGT0 is borrowed (`boot_timer`) and **not restored as found if
-  it was running**: the forced stop (`TSTOP`) sets its counter to 0xFFFF and
-  clears its underflow and compare flags, and its period is in a reload
-  register that cannot be read, so it is **left stopped** rather than
-  restarted with a guessed one. Its mode registers and module stop bit are
-  put back; a timer found stopped also gets its counter value back (which
-  becomes its reload value). Nothing in these images uses AGT0. The order
-  used (`MR2` cleared before `MR1`, both written only while `TCSTF` is 0,
-  `TCSTF` = 1 awaited after `TSTART`) is **from memory, to check against the
-  manual**. The accepted range is **39.3 to 59.9 MHz**:
-  LOCO about +-15% and HOCO +-2% (**from memory, to check against the RA4M1
-  manual**, as are `OFS1`'s address, 0x404, and LOCO's stabilisation time,
-  about 100 us) let a good board read 40.9 to 57.6 MHz, and the bounds widen
-  that by 4%. The measurement catches a wrong source or divider (8, 16, 24,
-  32 MHz) and a clock that does not run as selected; it cannot separate 48
-  from 64 MHz, which the frequency selection does.
+  is refused. AGT0 is borrowed (`boot_timer`, which follows the RA4M1
+  hardware manual, R01UH0887EJ0110 Rev.1.10, and cites it rule by rule):
+  mode registers are written only while `TSTART` and `TCSTF` are 0 (§23.4.3
+  p.537), `TCK` only with `CKS` = 000b and followed by a count-source cycle
+  (§23.2.6 p.520), the status flags are written 0 before the start (§23.4.3),
+  nothing but `TCSTF` is touched until a start or stop arrives (§23.4.1
+  p.536), and `MSTPD3` is 1 except while AGT0 is being accessed, the LOCO
+  count carrying on (§23.4.10 p.538, §10.2.5 p.178). Every register the count
+  depends on is written, since some resets keep them (§23.4.8 p.538). It is
+  **never restarted**: a timer found running is left stopped, because its
+  period is in a reload register that cannot be read (§23.2.1 p.516). Its
+  mode, compare and module stop settings are put back; a timer found stopped
+  also gets its counter value back (which becomes its reload value). Its
+  status flags are left undefined by the mode changes, so a later user must
+  write 0 to them first. A forced stop (`TSTOP`), used only if the status
+  does not follow, sets the counter to 0xFFFF and clears no flag (§23.2.4
+  pp.517-518). The accepted range is **39.3 to 59.9 MHz**: LOCO within +-15%
+  and HOCO within +-2% (Table 48.22 pp.1340-1341; no user trimming) let a
+  good board read 40.9 to 57.6 MHz, and the bounds widen that by 4%. `OFS1`
+  is at 0x404 and `HOCOFRQ1` 100b is 48 MHz (§6.2 pp.108-109). The
+  measurement catches a wrong source or divider (8, 16, 24, 32 MHz) and a
+  clock that does not run as selected; it cannot separate 48 from 64 MHz,
+  which the frequency selection is there to do.
+  **Known gap:** the selection read is `OFS1.HOCOFRQ1`, the value reset
+  loads, but the HOCO's frequency is the one in `HOCOCR2.HCFRQ1`
+  (0x4001E000), which software may change while HOCO is stopped (§8.2.10
+  p.142, §8.7.2 p.159). A bootloader that had set 64 MHz there would pass the
+  selection, and the measurement could pass it too (a fast LOCO makes 64 MHz
+  read as low as 55.7 MHz). Reading `HOCOCR2` in the check closes it; not yet
+  done.
 - **An unfit board.** A stopped LOCO or cycle counter, or any mismatch: a
   server still answers `HELLO`, and every `RUN` is `board_fault` with a
   `boot clock: ...` message. A wrong selection names the field, what was read
@@ -1690,10 +1704,12 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   implemented): the check stays exact, because the drivers' timing constants
   are fixed at compile time, and the firmware makes the selection true before
   checking it. It writes `SCKDIVCR` with the expected dividers under
-  `PRCR.PRC0`, and the check that follows is the read-back. This needs the
-  manual's rules on write order and settling first (from memory: a slower
-  divider must be in place before a faster source is selected, and `ICK` may
-  never be slower than the peripheral clocks allow). A wrong *source*, or a
+  `PRCR.PRC0` (key A5h, §12 p.224), and the check that follows is the
+  read-back. Every intermediate setting must satisfy the frequency limits and
+  ratios of Table 8.2, and the value is read back before going on (§8.8.1
+  pp.160-161). Reset leaves `SCKDIVCR` at 0x44044444 and `SCKSCR` at 0x01,
+  MOCO (§8.2 pp.132-134), so a boot that accepts `RUN` shows the bootloader
+  set both. A wrong *source*, or a
   wrong `OFS1` frequency, is not covered by this and stays a refusal.
 - **The clock probe** (`uno-r4-clock-probe`). No VM and no check: it reads
   `SCKSCR`, `SCKDIVCR` and `OFS1` and repeats them for ever, as a line at
@@ -1733,9 +1749,9 @@ SerialUSB server:
    time of the same program sleeping 0 ms (the round trip). On a probe with
    no program to load, time its blink: the raw blink probe's period is 1 s,
    so time 100 periods. The sleep is 480 000 000 counted cycles; expect 10 s,
-   **9.88 to 10.12 s**: 1% is the RA4M1 datasheet's HOCO accuracy at 48 MHz
-   (47.52 to 48.48 MHz for Ta -20 to 85 °C; taken from a search excerpt of
-   the datasheet's table, to be confirmed against the document), and the rest
+   **9.88 to 10.12 s**: 1% is the RA4M1's HOCO accuracy at 48 MHz
+   (47.52 to 48.48 MHz for Ta -20 to 85 °C, VCC 1.8 to 5.5 V; hardware
+   manual Table 48.22 p.1341), and the rest
    is 20 ms of host timing. For the blink probe's 100 periods the same window
    is **98.8 to 101.2 s**. **Record the measured figure, 480 / t MHz, for
    each image** (4800 / t for the 100 periods), not only pass or fail. A
@@ -1761,12 +1777,10 @@ SerialUSB server:
    trip, is also a check of 48 MHz independent of step 3's sleep: another
    code path, timed by the same counter. It is a coarse one, since host
    jitter is a few milliseconds.
-10. **The boot clock check's assumptions** (#24266), to check against the
-    RA4M1 manual and on the board: LOCO's accuracy (+-15% assumed) and
-    stabilisation time (about 100 us assumed), and `OFS1`'s address (0x404
-    assumed) with `HOCOFRQ1`'s 48 MHz encoding; and AGT's register order:
-    `MR2` before `MR1`, mode writes only with `TCSTF` = 0, `TCSTF` = 1 before
-    the first read, and what `TSTOP` resets. All from memory.
+10. **The boot clock check's assumptions** (#24266) are now cited from the
+    manual (above). Left for the board: that AGT0 reads correctly straight
+    after `MSTPD3` is cleared, which the check does before every counter read,
+    and `HOCOCR2.HCFRQ1` as the bootloader leaves it.
 11. **The boot clock check itself**: a normal boot accepts `RUN`, from a cold
     start and after a reset, and the measured frequency is recorded. A
     `boot clock:` refusal on a good board is recorded with its message.
@@ -1777,8 +1791,8 @@ SerialUSB server:
 12. **Constructors** (#24278): flash `uno-r4-constructor-probe` first; a slow
     blink (1 s period) means the table was walked, a fast one that it was not.
 13. **AGT0 read tearing** (#24266): its 16-bit counter runs on LOCO,
-    asynchronous to the CPU. Confirm against the manual whether one read can
-    tear, and read it in a tight loop on the board looking for a value out of
+    asynchronous to the CPU. The manual's usage notes (§23.4) give no rule
+    either way, so read it in a tight loop on the board looking for a value out of
     sequence. A torn value could end the window early and make the measured
     figure wrong.
 
