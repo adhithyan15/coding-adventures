@@ -3,7 +3,7 @@
 //! take a write.
 
 use board_vm_runtime::{GpioMode, HalError, Level};
-use board_vm_uno_r4::wifi_gpio::{self, PfsRegisters, WIFI_PIN_PORTS};
+use board_vm_uno_r4::wifi_gpio::{self, PfsRegisters, WifiPinClaims, WIFI_PIN_PORTS};
 
 /// Bits of a pin function select register, from the RA4M1 manual. Written
 /// out here so that the module's constants are checked, not trusted.
@@ -12,7 +12,10 @@ const PIDR: u32 = 0x02;
 const PDR: u32 = 0x04;
 const PCR: u32 = 0x10;
 /// A peripheral function (the bootloader's PWM on D13): PSEL and PMR.
-const PERIPHERAL: u32 = 0x0201_0000;
+const PSEL: u32 = 0x0200_0000;
+const PMR: u32 = 0x0001_0000;
+/// Drive strength: a bit no call here sets.
+const DSCR: u32 = 0x0400;
 
 #[derive(Default)]
 struct Fake {
@@ -22,6 +25,8 @@ struct Fake {
     wired: [[Option<bool>; 16]; 10],
     /// Writes are dropped, as with the write protection left on.
     protected: bool,
+    /// Bits the register holds on to whatever is written.
+    sticky: u32,
     writes: Vec<(u8, u8, u32)>,
 }
 
@@ -42,7 +47,8 @@ impl PfsRegisters for Fake {
     fn write_pfs(&mut self, port: u8, bit: u8, value: u32) {
         self.writes.push((port, bit, value));
         if !self.protected {
-            self.pfs[usize::from(port)][usize::from(bit)] = value;
+            let held = &mut self.pfs[usize::from(port)][usize::from(bit)];
+            *held = value | (*held & self.sticky);
         }
     }
 }
@@ -96,19 +102,65 @@ fn the_pin_table_is_the_boards() {
     assert_eq!(WIFI_PIN_PORTS.len(), PINS.len());
 }
 
+/// One board: its registers and what is claimed on it.
+#[derive(Default)]
+struct Board {
+    fake: Fake,
+    claims: WifiPinClaims,
+}
+
+impl Board {
+    fn open(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
+        wifi_gpio::configure(&mut self.fake, &mut self.claims, pin, mode)
+    }
+    fn set(&mut self, pin: u8, level: Level) -> Result<(), HalError> {
+        wifi_gpio::write(&mut self.fake, &self.claims, pin, level)
+    }
+    fn get(&mut self, pin: u8) -> Result<Level, HalError> {
+        wifi_gpio::read(&mut self.fake, pin)
+    }
+    fn close(&mut self, pin: u8) -> Result<(), HalError> {
+        wifi_gpio::release(&mut self.fake, &mut self.claims, pin)
+    }
+}
+
 #[test]
-fn every_mode_writes_the_whole_register_of_its_own_pin() {
+fn opening_drops_the_peripheral_first_and_then_the_rest() {
     for (pin, (port, bit)) in PINS {
         for (mode, value) in [
             (GpioMode::Input, 0),
-            (GpioMode::Output, PDR),
+            (GpioMode::Output, 0),
             (GpioMode::InputPullup, PCR),
         ] {
-            let mut fake = Fake::default();
-            // Left on a peripheral, as the bootloader leaves D13.
-            fake.pfs[usize::from(port)][usize::from(bit)] = PERIPHERAL | PODR;
-            assert_eq!(wifi_gpio::configure(&mut fake, pin, mode), Ok(()));
-            assert_eq!(fake.writes, [(port, bit, value)], "D{pin} {mode:?}");
+            let mut board = Board::default();
+            // Left driven by a peripheral, as the bootloader leaves D13.
+            board.fake.pfs[usize::from(port)][usize::from(bit)] = PSEL | PMR | PDR | PODR;
+            assert_eq!(board.open(pin, mode), Ok(()));
+            assert_eq!(
+                board.fake.writes,
+                [(port, bit, PSEL | PODR), (port, bit, value)],
+                "D{pin} {mode:?}"
+            );
+        }
+    }
+}
+
+/// Latch before direction: an open output is not driven, and the first write
+/// goes straight to its level in one register write.
+#[test]
+fn an_output_is_not_driven_until_its_first_write() {
+    for (pin, (port, bit)) in PINS {
+        for (level, latch) in [(Level::High, PODR), (Level::Low, 0)] {
+            let mut board = Board::default();
+            board.open(pin, GpioMode::Output).unwrap();
+            assert!(
+                board.fake.writes.iter().all(|&(_, _, v)| v & PDR == 0),
+                "D{pin}: driven at open"
+            );
+            board.fake.writes.clear();
+            assert_eq!(board.set(pin, level), Ok(()));
+            assert_eq!(board.fake.writes, [(port, bit, PDR | latch)], "D{pin}");
+            assert_eq!(board.get(pin), Ok(level));
         }
     }
 }
@@ -117,81 +169,97 @@ fn every_mode_writes_the_whole_register_of_its_own_pin() {
 fn an_output_drives_and_an_input_samples() {
     for (pin, (port, bit)) in PINS {
         let (p, b) = (usize::from(port), usize::from(bit));
-        let mut fake = Fake::default();
-        wifi_gpio::configure(&mut fake, pin, GpioMode::Output).unwrap();
-        for level in [Level::High, Level::Low] {
-            assert_eq!(wifi_gpio::write(&mut fake, pin, level), Ok(()));
-            assert_eq!(wifi_gpio::read(&mut fake, pin), Ok(level));
+        let mut board = Board::default();
+        board.open(pin, GpioMode::Output).unwrap();
+        for level in [Level::High, Level::Low, Level::High] {
+            assert_eq!(board.set(pin, level), Ok(()));
+            assert_eq!(board.get(pin), Ok(level));
         }
 
-        wifi_gpio::configure(&mut fake, pin, GpioMode::InputPullup).unwrap();
-        assert_eq!(wifi_gpio::read(&mut fake, pin), Ok(Level::High));
-        fake.wired[p][b] = Some(false);
-        assert_eq!(wifi_gpio::read(&mut fake, pin), Ok(Level::Low));
-        fake.wired[p][b] = Some(true);
-        wifi_gpio::configure(&mut fake, pin, GpioMode::Input).unwrap();
-        assert_eq!(wifi_gpio::read(&mut fake, pin), Ok(Level::High));
+        board.open(pin, GpioMode::InputPullup).unwrap();
+        assert_eq!(board.get(pin), Ok(Level::High));
+        board.fake.wired[p][b] = Some(false);
+        assert_eq!(board.get(pin), Ok(Level::Low));
+        board.fake.wired[p][b] = Some(true);
+        board.open(pin, GpioMode::Input).unwrap();
+        assert_eq!(board.get(pin), Ok(Level::High));
 
         // An input is not written: no register write at all.
-        let writes = fake.writes.len();
-        assert_eq!(
-            wifi_gpio::write(&mut fake, pin, Level::High),
-            Err(HalError::UnsupportedMode)
-        );
-        assert_eq!(fake.writes.len(), writes);
+        let writes = board.fake.writes.len();
+        assert_eq!(board.set(pin, Level::High), Err(HalError::UnsupportedMode));
+        assert_eq!(board.fake.writes.len(), writes);
 
-        assert_eq!(wifi_gpio::release(&mut fake, pin), Ok(()));
-        assert_eq!(fake.pfs[p][b], 0);
+        board.open(pin, GpioMode::Output).unwrap();
+        board.set(pin, Level::High).unwrap();
+        assert_eq!(board.close(pin), Ok(()));
+        assert_eq!(board.fake.pfs[p][b], 0);
+        // Closed, the claim is gone with it.
+        assert_eq!(board.set(pin, Level::High), Err(HalError::UnsupportedMode));
     }
 }
 
 #[test]
 fn a_pin_or_mode_the_board_has_not_is_refused_without_a_write() {
-    let mut fake = Fake::default();
+    let mut board = Board::default();
     for pin in 20..=u8::MAX {
         for result in [
-            wifi_gpio::configure(&mut fake, pin, GpioMode::Output),
-            wifi_gpio::write(&mut fake, pin, Level::High),
-            wifi_gpio::read(&mut fake, pin).map(drop),
-            wifi_gpio::release(&mut fake, pin),
+            board.open(pin, GpioMode::Output),
+            board.set(pin, Level::High),
+            board.get(pin).map(drop),
+            board.close(pin),
         ] {
             assert_eq!(result, Err(HalError::InvalidPin), "{pin}");
         }
     }
     for pin in 0..20 {
         assert_eq!(
-            wifi_gpio::configure(&mut fake, pin, GpioMode::InputPulldown),
+            board.open(pin, GpioMode::InputPulldown),
             Err(HalError::UnsupportedMode)
         );
     }
-    assert!(fake.writes.is_empty());
+    assert!(board.fake.writes.is_empty());
 }
 
 /// Inject a register that will not take writes, check each call that changes
 /// the pin says so, then let writes through and check the same calls work.
 #[test]
 fn a_write_the_register_does_not_take_is_a_board_fault_and_recovers() {
-    let mut fake = Fake {
-        protected: true,
-        ..Fake::default()
-    };
+    let mut board = Board::default();
+    board.fake.pfs[1][4] = PMR;
+    board.fake.protected = true;
+    assert_eq!(board.open(2, GpioMode::Output), Err(HalError::BoardFault));
     assert_eq!(
-        wifi_gpio::configure(&mut fake, 2, GpioMode::Output),
+        board.open(2, GpioMode::InputPullup),
         Err(HalError::BoardFault)
     );
-    assert_eq!(
-        wifi_gpio::configure(&mut fake, 2, GpioMode::InputPullup),
-        Err(HalError::BoardFault)
-    );
-    fake.protected = false;
-    wifi_gpio::configure(&mut fake, 2, GpioMode::Output).unwrap();
-    fake.protected = true;
-    assert_eq!(
-        wifi_gpio::write(&mut fake, 2, Level::High),
-        Err(HalError::BoardFault)
-    );
-    assert_eq!(wifi_gpio::release(&mut fake, 2), Err(HalError::BoardFault));
-    fake.protected = false;
-    assert_eq!(wifi_gpio::write(&mut fake, 2, Level::High), Ok(()));
-    assert_eq!(wifi_gpio::release(&mut fake, 2), Ok(()));
+    // A failed open claims nothing.
+    assert_eq!(board.set(2, Level::High), Err(HalError::UnsupportedMode));
+    board.fake.protected = false;
+    board.open(2, GpioMode::Output).unwrap();
+    board.fake.protected = true;
+    assert_eq!(board.set(2, Level::High), Err(HalError::BoardFault));
+    board.fake.protected = false;
+    board.set(2, Level::High).unwrap();
+    board.fake.protected = true;
+    assert_eq!(board.close(2), Err(HalError::BoardFault));
+    // A release that failed leaves nothing claimed to drive with.
+    assert_eq!(board.set(2, Level::Low), Err(HalError::UnsupportedMode));
+    board.fake.protected = false;
+    assert_eq!(board.close(2), Ok(()));
+}
+
+/// The check is of the whole register: a bit that stays set where 0 was
+/// written is a fault, even one that is neither direction nor pull.
+#[test]
+fn a_bit_that_will_not_clear_is_a_board_fault() {
+    for stuck in [PSEL, PMR, DSCR, PCR, PODR] {
+        let mut board = Board::default();
+        board.fake.pfs[1][4] = stuck;
+        board.fake.sticky = stuck;
+        assert_eq!(board.open(2, GpioMode::Input), Err(HalError::BoardFault));
+        assert_eq!(board.close(2), Err(HalError::BoardFault), "{stuck:#x}");
+        board.fake.sticky = 0;
+        assert_eq!(board.close(2), Ok(()));
+        assert_eq!(board.open(2, GpioMode::Input), Ok(()));
+    }
 }

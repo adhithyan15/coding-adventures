@@ -425,7 +425,10 @@ mod tests {
     fn the_uno_samples_its_pins_and_writes_only_outputs() {
         let mut uno = backend();
         UnoR4Backend::configure_gpio(&mut uno, 13, GpioMode::Output).unwrap();
+        // Open, and not driven until the first write (BVM26).
+        assert_eq!(uno.bus().drive(13), PinDrive::Undriven);
         UnoR4Backend::write_gpio(&mut uno, 13, Level::High).unwrap();
+        assert_eq!(uno.bus().drive(13), PinDrive::High);
         assert_eq!(UnoR4Backend::read_gpio(&mut uno, 13), Ok(Level::High));
         UnoR4Backend::configure_gpio(&mut uno, 2, GpioMode::InputPullup).unwrap();
         assert_eq!(UnoR4Backend::read_gpio(&mut uno, 2), Ok(Level::High));

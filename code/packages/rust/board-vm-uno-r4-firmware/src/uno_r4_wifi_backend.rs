@@ -6,7 +6,8 @@ use board_vm_runtime::{GpioMode, HalError, Level};
 use board_vm_uart::BlockingUart;
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 use board_vm_uno_r4::wifi_firmware;
-use board_vm_uno_r4::{wifi_gpio, UnoR4Backend};
+use board_vm_uno_r4::wifi_gpio::{self, WifiPinClaims};
+use board_vm_uno_r4::UnoR4Backend;
 use embedded_hal::delay::DelayNs;
 
 use crate::uno_r4_wifi_gpio::UnoR4WifiPfs;
@@ -18,6 +19,7 @@ use crate::uno_r4_wifi_release::{self, UnoR4WifiReleasePort};
 pub struct UnoR4WifiLedBackend {
     led: Option<UnoR4WifiLed>,
     pins: UnoR4WifiPfs,
+    claims: WifiPinClaims,
     /// A program has D13 open, so status blinks must leave it alone: it may
     /// be an input with something else driving it.
     program_holds_led: bool,
@@ -31,6 +33,7 @@ impl UnoR4WifiLedBackend {
         Self {
             led: None,
             pins: UnoR4WifiPfs,
+            claims: WifiPinClaims::new(),
             program_holds_led: false,
             matrix: UnoR4WifiLedMatrix::new(),
             delay: Delay::new(),
@@ -76,7 +79,7 @@ impl Default for UnoR4WifiLedBackend {
 
 impl UnoR4Backend for UnoR4WifiLedBackend {
     fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
-        wifi_gpio::configure(&mut self.pins, pin, mode)?;
+        wifi_gpio::configure(&mut self.pins, &mut self.claims, pin, mode)?;
         if pin == UNO_R4_WIFI_LED_PIN {
             self.led = None;
             self.program_holds_led = true;
@@ -85,7 +88,7 @@ impl UnoR4Backend for UnoR4WifiLedBackend {
     }
 
     fn write_gpio(&mut self, pin: u8, level: Level) -> Result<(), HalError> {
-        wifi_gpio::write(&mut self.pins, pin, level)
+        wifi_gpio::write(&mut self.pins, &self.claims, pin, level)
     }
 
     fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError> {
@@ -118,7 +121,7 @@ impl UnoR4Backend for UnoR4WifiLedBackend {
             self.led = None;
             self.program_holds_led = false;
         }
-        wifi_gpio::release(&mut self.pins, pin)
+        wifi_gpio::release(&mut self.pins, &mut self.claims, pin)
     }
 
     fn release_pwm(&mut self, _pin: u8) -> Result<(), HalError> {

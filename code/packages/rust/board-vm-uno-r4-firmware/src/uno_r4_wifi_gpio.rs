@@ -25,13 +25,14 @@ impl PfsRegisters for UnoR4WifiPfs {
 
     fn write_pfs(&mut self, port: u8, bit: u8, value: u32) {
         // PFSWE can be set only while B0WI is clear; both are restored
-        // after the one write.
-        unsafe {
+        // after the one write. Interrupts are masked so that no handler
+        // finds the registers unlocked, or locks them in between.
+        cortex_m::interrupt::free(|_| unsafe {
             write_volatile(PMISC_PWPR, 0);
             write_volatile(PMISC_PWPR, PWPR_PFSWE);
             write_volatile(pfs(port, bit), value);
             write_volatile(PMISC_PWPR, 0);
             write_volatile(PMISC_PWPR, PWPR_B0WI);
-        }
+        });
     }
 }

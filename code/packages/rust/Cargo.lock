@@ -1398,6 +1398,7 @@ dependencies = [
  "board-vm-uno-r4-uart",
  "board-vm-uno-r4-usb-cdc",
  "board-vm-usb-cdc",
+ "cortex-m",
  "cortex-m-rt",
  "embedded-hal 1.0.0",
  "panic-halt",

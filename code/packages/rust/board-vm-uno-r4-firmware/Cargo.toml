@@ -17,6 +17,7 @@ arduino-uno-r4-hal = "0.1.0"
 board-vm-uart = { path = "../board-vm-uart" }
 board-vm-uno-r4-usb-cdc = { path = "../board-vm-uno-r4-usb-cdc" }
 board-vm-uno-r4-uart = { path = "../board-vm-uno-r4-uart" }
+cortex-m = "0.7"
 cortex-m-rt = "0.7"
 embedded-hal = "1.0"
 panic-halt = "0.2"

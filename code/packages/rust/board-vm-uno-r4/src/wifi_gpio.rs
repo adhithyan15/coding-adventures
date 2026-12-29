@@ -13,14 +13,31 @@
 //!   bit  0  PODR   the level to drive    (used when PDR = 1)
 //! ```
 //!
-//! So opening a pin writes the **whole** register: whatever peripheral the
-//! pin was last given to (the bootloader leaves D13 on a timer) is taken
-//! away in the same write. Writing 0 is the safe state: an input, no pull,
-//! no peripheral, which is how every board comes out of reset.
+//! Writing 0 is the safe state: an input, no pull, no peripheral, which is
+//! how every board comes out of reset.
+//!
+//! ## Latch before direction
+//!
+//! Opening an output must not drive it (BVM26): an active-low load would
+//! light until the first write. So [`configure`] leaves an output pin as an
+//! input and only records the claim in [`WifiPinClaims`]; the first
+//! [`write`] sets the level and the direction in **one** register write.
+//!
+//! ```text
+//!   open(output)   PFS = 0              undriven, claim recorded
+//!   write(high)    PFS = PDR | PODR     driven high, never low on the way
+//!   write(low)     PFS = PDR
+//!   close          PFS = 0              undriven, claim forgotten
+//! ```
+//!
+//! Opening and releasing take a pin from whatever peripheral had it (the
+//! bootloader leaves D13 on a timer) in two writes, as the hardware manual
+//! orders them: first `PMR` to 0 with `PSEL` unchanged (and the pin not
+//! driven), then `PSEL` and everything else.
 //!
 //! The registers are reached through [`PfsRegisters`], so these functions
 //! run on the host against a fake that can refuse writes or hold a pin at a
-//! level. Each write that changes what a pin **is** is read back: a board
+//! level. Each change is read back, every bit but the input level: a board
 //! that did not take it answers `BoardFault`, never a silent success.
 //!
 //! ## Which pins
@@ -43,6 +60,8 @@ pub const PFS_PIDR: u32 = 1 << 1;
 pub const PFS_PDR: u32 = 1 << 2;
 /// `PFS` bit 4: the pull-up is on.
 pub const PFS_PCR: u32 = 1 << 4;
+/// `PFS` bit 16: a peripheral owns the pin.
+pub const PFS_PMR: u32 = 1 << 16;
 
 /// `(port, bit)` of D0 to D19, indexed by Arduino pin number.
 pub const WIFI_PIN_PORTS: [(u8, u8); 20] = [
@@ -82,47 +101,93 @@ fn port_of(pin: u8) -> Result<(u8, u8), HalError> {
         .ok_or(HalError::InvalidPin)
 }
 
-/// Write `value` and check that the bits under `check` took.
+/// Which pins are open as outputs: a bit a pin. The register cannot say,
+/// because an output not yet written is still an input.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WifiPinClaims {
+    outputs: u32,
+}
+
+impl WifiPinClaims {
+    pub const fn new() -> Self {
+        Self { outputs: 0 }
+    }
+
+    fn set(&mut self, pin: u8, output: bool) {
+        // `port_of` has bounded `pin` below 20 before this is called.
+        if output {
+            self.outputs |= 1 << pin;
+        } else {
+            self.outputs &= !(1 << pin);
+        }
+    }
+
+    fn is_output(&self, pin: u8) -> bool {
+        self.outputs.checked_shr(u32::from(pin)).unwrap_or(0) & 1 != 0
+    }
+}
+
+/// Write `value` and check that the whole register, bar the input level,
+/// took it.
 fn settle(
     registers: &mut impl PfsRegisters,
     (port, bit): (u8, u8),
     value: u32,
-    check: u32,
 ) -> Result<(), HalError> {
     registers.write_pfs(port, bit, value);
-    if registers.read_pfs(port, bit) & check == value & check {
+    if registers.read_pfs(port, bit) & !PFS_PIDR == value {
         Ok(())
     } else {
         Err(HalError::BoardFault)
     }
 }
 
-/// Open `pin` in `mode`. An output starts low.
+/// Take the pin from any peripheral, then give it `value`.
+fn repurpose(
+    registers: &mut impl PfsRegisters,
+    at @ (port, bit): (u8, u8),
+    value: u32,
+) -> Result<(), HalError> {
+    let held = registers.read_pfs(port, bit);
+    registers.write_pfs(port, bit, held & !(PFS_PMR | PFS_PDR | PFS_PIDR));
+    settle(registers, at, value)
+}
+
+/// Open `pin` in `mode`. An output is not driven until its first [`write`].
 pub fn configure(
     registers: &mut impl PfsRegisters,
+    claims: &mut WifiPinClaims,
     pin: u8,
     mode: GpioMode,
 ) -> Result<(), HalError> {
     wifi_firmware::gpio_configure(pin, mode)?;
+    let at = port_of(pin)?;
+    claims.set(pin, false);
     let value = match mode {
-        GpioMode::Input => 0,
-        GpioMode::Output => PFS_PDR,
+        GpioMode::Input | GpioMode::Output => 0,
         GpioMode::InputPullup => PFS_PCR,
         GpioMode::InputPulldown => return Err(HalError::UnsupportedMode),
     };
-    settle(registers, port_of(pin)?, value, PFS_PDR | PFS_PCR)
+    repurpose(registers, at, value)?;
+    claims.set(pin, mode == GpioMode::Output);
+    Ok(())
 }
 
-/// Drive an output. A pin that is not one is refused, not latched.
-pub fn write(registers: &mut impl PfsRegisters, pin: u8, level: Level) -> Result<(), HalError> {
-    let (port, bit) = port_of(pin)?;
-    let held = registers.read_pfs(port, bit);
-    wifi_firmware::gpio_write(pin, held & PFS_PDR != 0)?;
-    let value = match level {
-        Level::Low => held & !(PFS_PODR | PFS_PIDR),
-        Level::High => (held & !PFS_PIDR) | PFS_PODR,
+/// Drive a pin opened as an output. Any other is refused, not latched.
+pub fn write(
+    registers: &mut impl PfsRegisters,
+    claims: &WifiPinClaims,
+    pin: u8,
+    level: Level,
+) -> Result<(), HalError> {
+    let at = port_of(pin)?;
+    wifi_firmware::gpio_write(pin, claims.is_output(pin))?;
+    let latch = match level {
+        Level::Low => 0,
+        Level::High => PFS_PODR,
     };
-    settle(registers, (port, bit), value, PFS_PODR)
+    // Level and direction together.
+    settle(registers, at, PFS_PDR | latch)
 }
 
 /// Sample the level on the pin, whichever way it is set.
@@ -137,7 +202,14 @@ pub fn read(registers: &mut impl PfsRegisters, pin: u8) -> Result<Level, HalErro
     })
 }
 
-/// Return `pin` to the safe state. Harmless on a pin never opened.
-pub fn release(registers: &mut impl PfsRegisters, pin: u8) -> Result<(), HalError> {
-    settle(registers, port_of(pin)?, 0, PFS_PDR | PFS_PCR)
+/// Return `pin` to the safe state. Harmless on a pin never opened. The claim
+/// is forgotten first, so a release that fails leaves nothing to drive with.
+pub fn release(
+    registers: &mut impl PfsRegisters,
+    claims: &mut WifiPinClaims,
+    pin: u8,
+) -> Result<(), HalError> {
+    let at = port_of(pin)?;
+    claims.set(pin, false);
+    repurpose(registers, at, 0)
 }
