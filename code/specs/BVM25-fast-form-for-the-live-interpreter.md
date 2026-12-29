@@ -1244,7 +1244,7 @@ are measured on the boards for changes 1 and 2 (the tables above), and instructi
 
 | # | Change | Instructions saved (ESP32 / Pico / Uno R4) | Cycles saved | RAM | Flash | Removes which run-time work, and what replaces it |
 | ---: | --- | --- | --- | --- | --- | --- |
-| 1 | **The fast form**: translation at upload to pre-decoded words over untagged slots, operand folding, counted runs, calls bound at upload (the *folded* prototype) | 526 / 524 / 468 | 955 / 772 / 912 (measured on the prototype) | see "RAM, all of it static" | estimated 7 to 9 KB in all: loop about 2 KB, type pass, translator and replay 4 to 6 KB, image check and bridge under 1 KB. Measured in step 3 | Decode (done once at upload); depth, local-index and type checks (proved at upload under BVM22's preconditions); `Result` tests (arms cannot fail); tag traffic; half the dispatches |
+| 1 | **The fast form**: translation at upload to pre-decoded words over untagged slots, operand folding, counted runs, calls bound at upload (the *folded* prototype) | 526 / 524 / 468 | 955 / 772 / 912 (measured on the prototype) | see "RAM, all of it static" | estimated 7 to 9 KB in all: loop about 2 KB, type pass, translator and replay 4 to 6 KB, image check and bridge under 1 KB. **Measured in step 5.4: 30 to 38 KB** (see "RAM, all of it static") | Decode (done once at upload); depth, local-index and type checks (proved at upload under BVM22's preconditions); `Result` tests (arms cannot fail); tag traffic; half the dispatches |
 | 2 | **Destination retargeting and `NEZ`/jump fusion** (the *fused* prototype) | a further 52 / 87 / 38 | a further 91 / 122 / 72 (measured on the prototype) | none | under 200 bytes | Three dispatches per counted loop; no check involved |
 | 3 | **Superinstructions from a corpus**: decrement-and-branch, mask-and-compare, and whatever real SDK output repeats | 17 / 29 / 13 per dispatch removed | about 32 / 45 / 26 each (predicted) | none | tens of bytes each | Dispatches only. Chosen from measured programs, not from the two bench loops |
 | 4 | **Pico-specific loop shape**: the Cortex-M0+ has eight easily used registers and the prototype spills the frame pointer and operand fields to the stack on every operation | not measured; the Pico's operation costs 29 against 13 to 17 elsewhere | not predicted | none | none | Nothing; code generation only |
@@ -1290,6 +1290,24 @@ could take back about 190 bytes by sizing the check's bit map to its 512-word
 cache. Sizing the workspace for each port, rather than for the largest, goes
 with that painted-stack measurement: the review estimates about 0.8 KB on the
 Uno R4.
+
+**Measured in step 5.4** ([BVM27
+1.4](BVM27-live-control.md#14-what-each-board-provides) has the table): run-state
+RAM of 9,772 bytes on the ESP32, 9,628 on the Pico and 3,628 on the Uno R4;
+the workspace is 1,204 bytes on all three. Where this differs from the table
+above:
+
+- **Code is far larger than estimated**: 30 to 38 KB of flash per port, not 7
+  to 9 KB. The translator, the check, the replay, the loop and the slice
+  handling are each a few kilobytes. It fits every board's flash.
+- The frame is 256 bytes on every port; the 128-byte frame proposed for the Uno
+  R4 is not implemented, nor is the per-port sizing of the workspace.
+- The fast loop carries no `link_section`, so `hot-path-in-ram` does not place
+  it in RAM yet. It must before 5.5 measures speed on the ESP32 and the Pico.
+- The workspace and `FastForm` constructors are `const`, so a board's statics
+  are built at compile time and nothing passes through the stack. Compile-time
+  assertions fail any build in which either outgrows its bound (1,300 and 352
+  bytes).
 
 The loop figure is an estimate for the full operation set; the prototype's
 20-operation loop is 893, 916 and 852 bytes. The fixed record counts (16

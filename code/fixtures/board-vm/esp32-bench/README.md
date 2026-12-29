@@ -387,3 +387,12 @@ cycle counter, at the CPU clock it reports at boot. The pins are not observed
 externally, and one unit of each board is not a population. Edge timing,
 unit-to-unit spread and energy need more units and an external logic
 analyzer, and are reported separately when added.
+
+## What the fast form costs (BVM25 5.4)
+
+`python3 fast_size.py` builds the size probe (`firmware/src/size_probe.rs`) for
+the three boards, without and with the runtime's fast form, and holds the
+difference in RAM and flash to a budget per board. It builds only and touches
+no hardware. It needs the toolchains `build.sh` uses, and fails rather than
+skips a board it cannot measure. `check.sh` runs it. The figures are recorded
+in BVM27 1.4.

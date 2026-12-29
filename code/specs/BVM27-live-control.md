@@ -622,6 +622,39 @@ of 6,852, less any guard and any growth of the main stack. An image that does no
 image is larger than its source, the Uno R4's `M` falls below 4,096 and the
 larger boards' `A` rises; both are decided in W15, with measurements.
 
+**What the fast form adds ([BVM25](BVM25-fast-form-for-the-live-interpreter.md)
+5.4, measured 2026-12-29).** No board enables it yet, so these come from a
+probe, not from a shipped image: the bench firmware built for each port
+without and with the fast form, as link-time-optimised static libraries
+(`code/fixtures/board-vm/esp32-bench/fast_size.py`), and subtracted. The same
+script holds each port to the budget in the last rows and fails when a figure
+is over it or cannot be taken.
+
+| Bytes | ESP32 | Pico | Uno R4 |
+| --- | ---: | ---: | ---: |
+| Fast-image cache (lent by the board) | 8,192 | 8,192 | 2,048 |
+| `FastForm`, its 256-byte frame included | 320 | 320 | 320 |
+| Translation and check workspace | 1,204 | 1,204 | 1,204 |
+| Growth of the image's own `.data` and `.bss` (runtime 52, cursor 4; on the Pico, less 144 of interpreter code that moved in RAM) | 56 | -88 | 56 |
+| **Run-state RAM added** | **9,772** | **9,628** | **3,628** |
+| Static RAM, the table above plus that | 58,112 | 46,048 | 27,496 |
+| Flash added (code, literals, read-only data) | 38,505 | 32,433 | 30,053 |
+| Instruction RAM added | -502 | 0 | 0 |
+| Budget: run-state RAM / flash | 9,900 / 42,000 | 9,900 / 35,000 | 3,700 / 33,000 |
+
+**The Uno R4's remaining RAM** with the fast form is 32,768 - 27,496 =
+**5,272** bytes for the 1,024-byte main stack and the core's heap, down from
+8,900. Under the pass line above, the heap high-water it allows falls from
+6,852 to **3,224**, less any guard and any growth of the main stack. Nothing
+has measured that heap yet (W13), so whether the Uno R4 takes the fast form
+stays open (BVM25, owner question 1).
+
+Three things these figures do not show. The fast loop is not yet placed in
+RAM where `hot-path-in-ram` places the interpreter's (about 2 KB on the ESP32
+and the Pico, still to be added and measured). The two Arduino images link
+without link-time optimisation, so their flash figures will differ. And stack
+depth during `PROGRAM_END` is a board measurement (BVM25 5.5).
+
 **What a board too small for two copies does.** It says so, at
 `PROGRAM_BEGIN`, with `ProgramSpaceUnavailable` and the free byte count. It
 never drops a program on its own. The host then chooses:
