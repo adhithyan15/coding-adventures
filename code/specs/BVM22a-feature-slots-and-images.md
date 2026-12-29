@@ -568,6 +568,25 @@ features!(image Full  for FakeHal: live_vm, stored_programs, gpio, time, pwm, /*
 let mut runtime = Runtime::<Blink, 16, 8>::new(FakeHal::failing(Method::GpioWrite, BoardFault, 1));
 ```
 
+**As built in step 3.1a.** The fake is one source file,
+`board-vm-runtime/tests/support/fake_hal.rs`, included with `#[path]` by each
+test-support module. A crate could not hold it: the runtime's own unit tests
+would then see a second copy of `BoardHal`.
+
+- `FakeHal<M>` is the only fake that records, fails where told and holds the
+  `capabilities` field. What a test's board *does* (its pins, tokens and
+  traces) is a **model**, `M: HalModel`, which the runtime cannot be handed.
+  The models stayed per test, because their assertions read different state.
+  So step 3.2 splits one `impl` into feature traits, not one per test.
+- The file holds a second `impl`, `BareHal`, which overrides no default. It
+  tests the trait's defaults and supplies them to `HalModel`; it goes in 3.2
+  with the defaults.
+- `board-vm-runtime/tests/hal_implementations.rs` requires the list of
+  implementations to be exactly the ports (the loopback board included), the
+  two above, and the BVM20 benchmark's two HALs: the device's, and the host's
+  reference HAL (`esp32-bench/host/src/recording.rs`), which is part of that
+  program and not a test fake. Step 3.2 splits both.
+
 A new feature set costs one line and no HAL. The alternatives were judged:
 
 | Pattern | Verdict |
