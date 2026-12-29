@@ -234,9 +234,11 @@ describe("the panic net", function()
     -- `#` of a sparse table can be any of its borders, 2^40 among them.
     it("sizes nothing from a sparse table's length", function()
         local sparse = {}
-        for power = 0, 40 do
+        -- Filled from the top down: `#` is then 2^40, not a small border.
+        for power = 40, 0, -1 do
             sparse[1 << power] = "/dev/cu.a"
         end
+        assert.are.equal(1 << 40, #sparse)
         for _, call in ipairs({
             function() return native.classify_devices(sparse) end,
             function() return native.bluetooth_endpoint_candidates(sparse) end,
