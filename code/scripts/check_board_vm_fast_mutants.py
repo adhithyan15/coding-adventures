@@ -490,19 +490,9 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         [(CHECK, '|| words[halt + 1..].iter().any(|&w| w != u32::from(op::TRAP))', '')],
     ),
     (
-        'check-jump-prologue',
-        'a jump into the prologue',
-        [(CHECK, 't >= prologue && t <= halt && marks.marked(t)', 't <= halt && marks.marked(t)')],
-    ),
-    (
         'check-jump-start',
         'a jump into literal words',
-        [(CHECK, 't >= prologue && t <= halt && marks.marked(t)', 't >= prologue && t <= halt')],
-    ),
-    (
-        'check-jump-swap',
-        'a jump into a swap',
-        [(CHECK, 'marks.unmark(index + 1);\n            marks.unmark(index + 2);', '')],
+        [(CHECK, 't <= halt && marks.marked(t)', 't <= halt')],
     ),
 ]
 

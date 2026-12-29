@@ -96,10 +96,6 @@ impl Marks<'_> {
         self.0[index / 32] |= 1 << (index % 32);
     }
 
-    fn unmark(&mut self, index: usize) {
-        self.0[index / 32] &= !(1 << (index % 32));
-    }
-
     fn marked(&self, index: usize) -> bool {
         self.0[index / 32] & (1 << (index % 32)) != 0
     }
@@ -482,19 +478,19 @@ pub fn check(
     }
 
     // Second walk: every jump lands on the start of an operation, and a
-    // backward one counts.
+    // backward one counts. Only the first walk marks, and it marks where an
+    // operation starts: never a prologue word, a literal word or the second
+    // or third move of a swap.
     let mut index = prologue;
     while index < halt {
         if checker.swap_at(index)? {
-            marks.unmark(index + 1);
-            marks.unmark(index + 2);
             index += 3;
             continue;
         }
         let [code, _, _, c] = checker.word(index)?.to_le_bytes();
         if matches!(code, op::JMP | op::JZ | op::JNZ) {
             let target = (index + 1).checked_add_signed(isize::from(c as i8));
-            let ok = target.is_some_and(|t| t >= prologue && t <= halt && marks.marked(t));
+            let ok = target.is_some_and(|t| t <= halt && marks.marked(t));
             if !ok {
                 return Err(CheckError::JumpTarget);
             }
