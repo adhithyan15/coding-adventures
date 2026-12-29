@@ -21,32 +21,18 @@ _REF: Node = ("eq", ("ref",), ("str", "refs/heads/main"))
 _NOT_PR: Node = ("ne", ("event",), ("str", "pull_request"))
 
 
-def _call(name: str) -> Node:
-    return ("call", name)
-
-
+# Every entry occurs in a workflow this repository deploys with; the test that
+# loads those workflows fails on one that does not.  A shape nobody uses would
+# be proof surface that nothing exercises.
 SHAPES: dict[str, Node] = {
     "github.ref == 'refs/heads/main'": _REF,
-    "github.event_name == 'push' && github.ref == 'refs/heads/main'": (
-        "and",
-        ("eq", ("event",), ("str", "push")),
-        _REF,
-    ),
     "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'": (
         "and",
         _NOT_PR,
         _REF,
     ),
-    "github.event_name != 'pull_request'": _NOT_PR,
-    # The re-run guards: a string or a number on the right.
+    # The re-run guard.
     "github.run_attempt != '1'": ("ne", ("attempt",), ("str", "1")),
-    "github.run_attempt != 1": ("ne", ("attempt",), ("num", 1)),
-    "success()": _call("success"),
-    "failure()": _call("failure"),
-    "always()": _call("always"),
-    "cancelled()": _call("cancelled"),
-    "!cancelled()": ("not", _call("cancelled")),
-    "false": ("bool", False),
 }
 
 
@@ -56,8 +42,6 @@ def shape_of(raw: object) -> Node | None:
     Nothing is trimmed, lower-cased or otherwise tidied: each of those is a
     way for this reader and GitHub to disagree.
     """
-    if raw is False:
-        return SHAPES["false"]
     if not isinstance(raw, str):
         return None
     if raw.startswith("${{") and raw.endswith("}}"):

@@ -22,7 +22,6 @@ from corpus import (
     disagreements,
     job,
     pipeline,
-    publisher,
 )
 
 from coding_adventures_github_actions_simulator import (
@@ -37,12 +36,19 @@ from coding_adventures_github_actions_simulator import (
     load_workflow,
 )
 from coding_adventures_github_actions_simulator.invariants import verdicts
-from coding_adventures_github_actions_simulator.sat import PROVABLE, encode, prove
+from coding_adventures_github_actions_simulator.sat import (
+    PROVABLE,
+    Cnf,
+    Encoder,
+    Sat,
+    encode,
+    prove,
+)
 from coding_adventures_github_actions_simulator.simulator import path_matches
 
 SOLVER = BruteForceSolver()
-# A check step that never runs: I1 then asks for checked output, and none is.
-NEVER_CHECKS = [CHECK[0], "if: false"]
+# False on a first attempt, which is the attempt these proofs are about.
+NEVER = "github.run_attempt != '1'"
 
 
 def test_a_job_that_only_a_rerun_runs_still_counts_for_the_token():
@@ -52,7 +58,7 @@ def test_a_job_that_only_a_rerun_runs_still_counts_for_the_token():
             job(
                 "only-rerun",
                 ["uses: actions/checkout@v7", "run: npm ci"],
-                condition="github.run_attempt != 1",
+                condition=NEVER,
                 write=True,
             ),
         )
@@ -70,46 +76,34 @@ def test_solver_and_enumeration_agree_on_job_conditions(name):
 def test_a_promise_about_an_impossible_publish_is_not_proved(invariant):
     text = pipeline(
         job("build", [BUILD, CHECK, UPLOAD]),
-        job(
-            "publish", [DOWNLOAD, CHECKOUT, PUBLISH], needs=["build"], condition="false"
-        ),
+        job("publish", [DOWNLOAD, CHECKOUT, PUBLISH], needs=["build"], condition=NEVER),
     )
     proof = prove(load_workflow(text), invariant, SOLVER)
     assert (proof.status, proof.note) == ("unresolved", "vacuous: publish unreachable")
 
 
 def test_a_lost_runner_is_not_forgiven_by_continue_on_error():
-    """Only a lost runner can fail this build, and then the publish runs."""
+    """A forgiven failure still publishes; a lost runner never does."""
     text = pipeline(
         job("build", [BUILD, UPLOAD, [WORK, "continue-on-error: true"]]),
-        job(
-            "publish",
-            [DOWNLOAD, CHECKOUT, PUBLISH, NEVER_CHECKS],
-            needs=["build"],
-            condition="failure()",
-        ),
+        job("publish", [DOWNLOAD, CHECKOUT, PUBLISH], needs=["build"]),
     )
-    workflow = load_workflow(text)
-    proof = prove(workflow, "I1", SOLVER)
-    assert proof.status == "counterexample"
-    assert any(name.startswith("lose ") for name in proof.faults), proof.faults
-    assert disagreements(text, SOLVER) == []
+    built = Encoder(load_workflow(text), with_cancel=True)
+    ((published, _),) = built.published
+    variables = dict((name, var) for name, var in built.c.inputs)
 
+    def can_publish_after(event):
+        clauses = (*built.c.clauses, (variables[event],), (published,))
+        cnf = Cnf(built.c.count, clauses, tuple(built.c.inputs))
+        return isinstance(SOLVER.solve(cnf), Sat)
 
-def test_a_job_timeout_can_leave_unchecked_output_to_a_cancelled_step():
-    """`cancelled()` is true after a time-out, so this publishes what it has."""
-    here = publisher("code/programs/typescript/app/dist")
-    last = [*here, "if: cancelled()"]
-    text = pipeline(job("build", [CHECKOUT, BUILD, WORK, last, NEVER_CHECKS]))
-    workflow = load_workflow(text)
-    encoded = prove(workflow, "I1", SOLVER, with_cancel=False)
-    assert encoded.status == "counterexample"
-    assert any(name.startswith("timeout ") for name in encoded.faults), encoded.faults
+    assert can_publish_after("fail build 2")
+    assert not can_publish_after("lose build 2")
     assert disagreements(text, SOLVER) == []
 
 
 def test_the_note_says_what_was_and_was_not_covered():
-    workflow = load_workflow(WORKFLOWS["chain, gated publish"])
+    workflow = load_workflow(WORKFLOWS["checked, then uploaded"])
     note = prove(workflow, "I1", SOLVER).note
     for phrase in ("first attempt", "lose its runner", "time limit", "cancelled"):
         assert phrase in note

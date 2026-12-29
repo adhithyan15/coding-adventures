@@ -138,13 +138,19 @@ value is exactly one of these, optionally inside a `${{ }}` that spans the
 whole value (nothing outside it, not even a newline):
 
     github.ref == 'refs/heads/main'
-    github.event_name == 'push' && github.ref == 'refs/heads/main'
     github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    github.event_name != 'pull_request'
     github.run_attempt != '1'
-    github.run_attempt != 1
-    success()   failure()   always()   cancelled()   !cancelled()
-    false
+
+The list holds only texts that a workflow here actually uses, and the
+simulation test over the real workflows fails on one that none uses. The first
+and last occur in the 15 wholly modelled texts (14 workflows and the generator
+template). The second occurs only in the deploy job of four of the seven
+deploy-job-only workflows (`macsyma`, `mosaic-docs`, `unix-history`,
+`visicalc`). Adding a shape is a one-line change with a test.
+
+No listed shape calls a status function, so every provable condition carries
+GitHub's implicit `success()`. `success()`, `failure()`, `always()`,
+`cancelled()` and `!cancelled()` are simulated, never proved.
 
 Each has a meaning written by hand (`conditions.py`). Anything else makes the
 workflow UNRESOLVED. In the same way:
@@ -317,8 +323,7 @@ another ref can start the workflow; plus whether the event is a manual dispatch,
 and whether main's tip is this run's commit. Jobs, steps, `needs`, `if`,
 `continue-on-error`, permissions, artifacts and the publish directory are
 gates over those variables. Timeout and runner loss are per step because where
-they strike decides what was already published and what an `always()` step
-still does. As in the simulator, a time-out leaves the job `cancelled` and a
+they strike decides what was already published. As in the simulator, a time-out leaves the job `cancelled` and a
 lost runner leaves it `failure`, even on a `continue-on-error` step.
 
 For I1, I4, I5, I5r and I7 the encoder asserts the negation. A "proved" answer
@@ -337,8 +342,8 @@ something is published. Otherwise the answer is `unresolved` with the note
 "vacuous: publish unreachable". Every SAT model is replayed as a concrete fault
 injection, and a disagreement between solver and simulator is an error. On
 small graphs, exhaustive enumeration in the simulator must agree with the
-solver, and a mutation harness breaks the status-function rules one at a time
-and requires that some comparison notices.
+solver, and a mutation harness breaks the implicit `success()` rules one at a
+time and requires that some comparison notices.
 
 The build and the output check are recognised only in the shapes the deploy
 checker requires. A script that mentions either in any other shape, a custom

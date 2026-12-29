@@ -38,7 +38,7 @@ DAY = 24 * 60.0
 # The two guards the deploy workflows use against re-runs.
 REFUSE = """
   refuse-rerun:
-    if: github.run_attempt != 1
+    if: github.run_attempt != '1'
     runs-on: ubuntu-latest
     timeout-minutes: 1
     permissions: {}

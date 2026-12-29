@@ -71,6 +71,18 @@ NOT_A_SHAPE = {
     "an extra clause": MAIN_ONLY + " || true",
     "nothing": None,
     "true": True,
+    # Once listed, but no modelled workflow uses them.
+    "false": False,
+    "the text false": "false",
+    "a numeric attempt": "github.run_attempt != 1",
+    "push and main": "github.event_name == 'push' && " + MAIN_ONLY,
+    "not a pull request alone": "github.event_name != 'pull_request'",
+    "success()": "success()",
+    "failure()": "failure()",
+    "always()": "always()",
+    "cancelled()": "cancelled()",
+    "!cancelled()": "!cancelled()",
+    "wrapped !cancelled()": "${{ !cancelled() }}",
 }
 
 
@@ -91,7 +103,7 @@ def test_every_listed_shape_is_read(shape, wrapping):
     assert workflow.unresolved == ()
 
 
-@pytest.mark.parametrize("shape", [s for s in SHAPES if s != "false"])
+@pytest.mark.parametrize("shape", SHAPES)
 def test_each_shape_means_what_the_evaluator_reads(shape):
     """The hand-written trees agree with the parser on these simple texts."""
     assert SHAPES[shape] == parse(shape)

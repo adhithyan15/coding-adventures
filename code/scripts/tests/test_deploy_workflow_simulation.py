@@ -68,6 +68,7 @@ from coding_adventures_github_actions_simulator import (
     violations,
 )
 from coding_adventures_github_actions_simulator.cdcl import CdclSolver
+from coding_adventures_github_actions_simulator.conditions import SHAPES
 from coding_adventures_github_actions_simulator.model import Concurrency
 from coding_adventures_github_actions_simulator.publish_sat import (
     PROPERTIES,
@@ -324,6 +325,35 @@ class CoverageOfTheRepositoryTests(unittest.TestCase):
             if not any(s.checks_dist for j in workflow.jobs for s in j.steps)
         }
         self.assertEqual(without, WITHOUT_CHECK)
+
+
+def conditions_in(text: str) -> set[str]:
+    """Every job and step `if` of one workflow, as written."""
+    jobs = yaml.safe_load(text)["jobs"].values()
+    return {
+        node["if"]
+        for job in jobs
+        for node in (job, *job.get("steps", ()))
+        if "if" in node
+    }
+
+
+class AllowListTests(unittest.TestCase):
+    """A proof may rest only on a condition that some workflow really uses."""
+
+    def setUp(self) -> None:
+        self.whole = set().union(*map(conditions_in, texts().values()))
+        self.deploy_jobs = set().union(*(
+            conditions_in(deploy_job_only(workflow_text(name)))
+            for name in DEPLOY_JOB_ONLY))
+
+    def test_every_listed_shape_occurs_in_a_modelled_text(self) -> None:
+        self.assertEqual(set(SHAPES) - self.whole - self.deploy_jobs, set())
+
+    def test_one_shape_is_only_in_the_deploy_job_only_workflows(self) -> None:
+        self.assertEqual(set(SHAPES) - self.whole, {
+            "github.event_name != 'pull_request' "
+            "&& github.ref == 'refs/heads/main'"})
 
 
 class ScenarioBase:

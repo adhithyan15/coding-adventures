@@ -20,7 +20,7 @@ during it", "the job's time runs out during it" and (when jobs form a chain)
 dispatched by hand" and "main's tip is still this run's commit" (what the
 re-run check asks).  Timeout and runner
 loss are per step, not per job, because *where* they strike decides what was
-already published and what an ``always()`` step still does.  Everything else
+already published.  Everything else
 follows from them, mirroring :mod:`.simulator` rule for rule.
 
 :data:`RERUN` is the one question about a second attempt: with every job run
@@ -40,7 +40,7 @@ from math import prod
 from typing import Protocol
 
 from .errors import Unresolved
-from .expressions import Node, evaluate, has_status_function
+from .expressions import Node, evaluate
 from .fakes import (
     CANCEL_RUN,
     FAILURE,
@@ -221,7 +221,7 @@ def _skipped_on_first_attempt(job: Job) -> bool:
     node = job.condition.node if job.condition else None
     if node is None or node[0] not in ("eq", "ne"):
         return False
-    if sorted(side[0] for side in node[1:]) != ["attempt", "num"]:
+    if sorted(side[0] for side in node[1:]) != ["attempt", "str"]:
         return False
     return not evaluate(node, "", lambda _: True, 1)
 
@@ -238,8 +238,8 @@ def _first_attempt(workflow: Workflow) -> Workflow:
 
 
 class Encoder:
-    """One run as a circuit.  The small methods are the rules of GitHub's
-    status functions; the mutation tests override them one at a time."""
+    """One run as a circuit.  The small methods are the rules for GitHub's
+    implicit `success()`; the mutation tests override them one at a time."""
 
     def __init__(self, workflow: Workflow, with_cancel: bool, attempt: int = 1) -> None:
         if workflow.unresolved:
@@ -289,50 +289,31 @@ class Encoder:
 
     # ── conditions ──────────────────────────────────────────────────────
 
-    def condition(self, condition: Condition | None, status) -> int:
+    def condition(self, condition: Condition | None, succeeded: int) -> int:
+        # No listed shape calls a status function, so GitHub puts an implicit
+        # `success() &&` in front of every condition a proof can rest on.
         if condition is None:
-            return status("success")
-        value = self.term(condition.node, status)
-        if not has_status_function(condition.node):
-            return self.implicit_success(status, value)
-        return value
+            return succeeded
+        return self.implicit_success(succeeded, self.term(condition.node))
 
-    def implicit_success(self, status, value: int) -> int:
-        return self.c.all(status("success"), value)
+    def implicit_success(self, succeeded: int, value: int) -> int:
+        return self.c.all(succeeded, value)
 
     def upstream(self, job: Job) -> list[str]:
         return sorted(self.workflow.ancestors(job.id))
 
-    def job_status(self, name: str, before: int, upstream: list[str]) -> int:
-        c = self.c
-        if name == "always":
-            return c.true
-        if name == "cancelled":
-            return before
-        if name == "success":
-            return c.all(-before, *[self.ok[a] for a in upstream])
-        return c.all(-before, c.any(*[self.failed[a] for a in upstream]))
+    def job_success(self, before: int, upstream: list[str]) -> int:
+        return self.c.all(-before, *[self.ok[a] for a in upstream])
 
-    def step_status(self, name: str, failed: int, stopped: int) -> int:
-        c = self.c
-        if name == "always":
-            return c.true
-        if name == "cancelled":
-            return stopped
-        return c.all(-stopped, failed if name == "failure" else -failed)
+    def step_success(self, failed: int, stopped: int) -> int:
+        return self.c.all(-stopped, -failed)
 
-    def term(self, node: Node, status) -> int:
-        # Only the listed shapes of :mod:`.conditions` get this far: a status
-        # call, a literal, `!`, `&&`, and a context compared with a constant.
+    def term(self, node: Node) -> int:
+        # Only the listed shapes of :mod:`.conditions` get this far: `&&`, and
+        # a context compared with a constant.
         c, kind = self.c, node[0]
-        if kind == "call":
-            return status(node[1])
-        if kind == "bool":
-            return c.true if node[1] else c.false
-        if kind == "not":
-            return -self.term(node[1], status)
         if kind == "and":
-            return c.all(self.term(node[1], status), self.term(node[2], status))
+            return c.all(self.term(node[1]), self.term(node[2]))
         if kind not in ("eq", "ne"):
             raise Unresolved(f"`{kind}` is not encoded")
         context, (_, constant) = node[1], node[2]
@@ -357,10 +338,8 @@ class Encoder:
         upstream = self.upstream(job)
         before = self.cancelled
 
-        def job_status(name: str) -> int:
-            return self.job_status(name, before, upstream)
-
-        ran = self.ran[job.id] = self.condition(job.condition, job_status)
+        succeeded = self.job_success(before, upstream)
+        ran = self.ran[job.id] = self.condition(job.condition, succeeded)
         failed = interrupted = timed_out = lost = c.false
         nothing = _Site(c.false, c.false, c.false)
         dist = nothing
@@ -369,11 +348,9 @@ class Encoder:
         for step in job.steps:
             stopped = c.any(interrupted, timed_out)
 
-            def step_status(name: str, failed=failed, stopped=stopped) -> int:
-                return self.step_status(name, failed, stopped)
-
-            # A lost runner runs nothing more, not even `always()` steps.
-            runs = c.all(ran, -lost, self.condition(step.condition, step_status))
+            # A lost runner runs nothing more, whatever a step's condition.
+            succeeded = self.step_success(failed, stopped)
+            runs = c.all(ran, -lost, self.condition(step.condition, succeeded))
             key = f"{job.id} {step.index}"
             fails = c.input(f"fail {key}")
             lose = c.input(f"lose {key}")
@@ -632,11 +609,6 @@ def prove(
             if isinstance(published, Unknown):
                 return Proof("unresolved", note=f"unknown: {published.reason}")
             _require_model(reachable, published.model)
-        parallel = with_cancel and not built.with_cancel
-        if invariant != "I4" and parallel and any(_uses_status(workflow)):
-            return Proof(
-                "unresolved", note="cancellation of parallel jobs is not encoded"
-            )
         return Proof("proved", note=_coverage(built, invariant))
     model = answer.model
     _require_model(cnf, model)
@@ -698,14 +670,6 @@ def confirm(
     if not violations(trace)["I5" if invariant == RERUN else invariant]:
         raise SolverDisagreement(f"the simulator does not reproduce {invariant}")
     return trace
-
-
-def _uses_status(workflow: Workflow):
-    """Every condition that could run something after a cancellation."""
-    for job in workflow.jobs:
-        for condition in (job.condition, *[s.condition for s in job.steps]):
-            if condition is not None and condition.node is not None:
-                yield has_status_function(condition.node)
 
 
 def outcomes(workflow: Workflow, with_cancel: bool = True) -> Iterator[Trace]:

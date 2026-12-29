@@ -12,36 +12,27 @@ from corpus import WORKFLOWS, disagreements
 from coding_adventures_github_actions_simulator.sat import Encoder
 
 
-def status_is(method, name, value):
-    """An encoder whose ``method`` answers ``value`` for one status function."""
-
-    def mutant(self, asked, *rest):
-        if asked == name:
-            return self.c.true if value else self.c.false
-        return getattr(Encoder, method)(self, asked, *rest)
-
-    return type(f"{method}_{name}", (Encoder,), {method: mutant})
-
-
-class DirectNeedsOnly(Encoder):
-    def upstream(self, job):
-        return sorted(job.needs)
-
-
 class NoImplicitSuccess(Encoder):
-    def implicit_success(self, status, value):
+    def implicit_success(self, succeeded, value):
         return value
 
 
+class JobsAlwaysSucceeded(Encoder):
+    def job_success(self, before, upstream):
+        return self.c.true
+
+
+class StepsAlwaysSucceeded(Encoder):
+    def step_success(self, failed, stopped):
+        return self.c.true
+
+
+# No "direct needs only" mutant: with a success() in front of every condition,
+# a successful need already implies successful ancestors.
 MUTANTS = {
-    "job failure() is false": status_is("job_status", "failure", False),
-    "job cancelled() is false": status_is("job_status", "cancelled", False),
-    "ancestors are direct needs": DirectNeedsOnly,
-    "step failure() is false": status_is("step_status", "failure", False),
-    "step always() is false": status_is("step_status", "always", False),
     "no implicit success()": NoImplicitSuccess,
-    "job success() is true": status_is("job_status", "success", True),
-    "step success() is true": status_is("step_status", "success", True),
+    "job success() is true": JobsAlwaysSucceeded,
+    "step success() is true": StepsAlwaysSucceeded,
 }
 
 

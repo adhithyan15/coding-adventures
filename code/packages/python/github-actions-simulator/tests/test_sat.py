@@ -101,7 +101,7 @@ def test_what_cannot_be_encoded_is_unresolved(old, new):
     assert prove(variant(old, new), "I1", SOLVER).status == "unresolved"
 
 
-@pytest.mark.parametrize("condition", [c for c in SHAPES if "run_attempt" not in c])
+@pytest.mark.parametrize("condition", SHAPES)
 def test_conditions_agree_with_enumeration(condition):
     text = BAD.replace(
         "      - uses: actions/upload-artifact@v7\n",
@@ -124,6 +124,7 @@ def agree(workflow):
 
 
 def test_parallel_jobs_drop_cancellation_and_say_so():
+    """Sound only because no listed condition can run after a cancellation."""
     text = """
 on: push
 permissions: {contents: read}
@@ -175,10 +176,7 @@ CONDITIONS = (
     "",
     "",
     "",
-    "always()",
-    "failure()",
-    "cancelled()",
-    "github.ref == 'refs/heads/main'",
+    *SHAPES,
 )
 STEP = gen_tuple(
     gen_int(0, len(STEPS) - 1), gen_int(0, len(CONDITIONS) - 1), gen_bool()

@@ -72,21 +72,17 @@ def _publisher(condition, needs=("build",)):
     return job("publish", [DOWNLOAD, CHECKOUT, PUBLISH], needs, condition)
 
 
-# The upload happens even when the check failed, so only the *conditions* of
-# the jobs that follow keep unchecked output off the site.
-_ALWAYS_UPLOADS = [BUILD, CHECK, [*UPLOAD, "if: always()"]]
+# The upload comes before the check, so only the implicit success() of the
+# jobs that follow keeps unchecked output off the site.
+_UPLOADS_FIRST = [BUILD, UPLOAD, CHECK]
+_TOLERATED = [*CHECK, "continue-on-error: true"]
+_MAIN = "github.ref == 'refs/heads/main'"
+_NOT_PR = "github.event_name != 'pull_request' && " + _MAIN
+_RERUN_ONLY = "github.run_attempt != '1'"
 
 
-def _after(condition):
-    return pipeline(job("build", _ALWAYS_UPLOADS), _publisher(condition))
-
-
-def _three(middle):
-    return pipeline(
-        job("build", _ALWAYS_UPLOADS),
-        job("middle", [WORK], ("build",), middle),
-        _publisher("", ("middle",)),
-    )
+def _after(condition, build=_UPLOADS_FIRST):
+    return pipeline(job("build", build), _publisher(condition))
 
 
 def _one_job(*middle, condition=""):
@@ -98,29 +94,18 @@ def _one_job(*middle, condition=""):
 
 WORKFLOWS = {
     "chain, gated publish": _after(""),
-    "job failure()": _after("failure()"),
-    "job cancelled()": _after("cancelled()"),
-    "job always()": _after("always()"),
-    "job !cancelled": _after("!cancelled()"),
-    "job success()": _after("success()"),
-    "job ref": _after("github.ref == 'refs/heads/main'"),
-    "skipped middle job": _three("failure()"),
-    "skipped middle, tolerant end": pipeline(
-        job("build", _ALWAYS_UPLOADS),
-        job("middle", [WORK], ("build",), "failure()"),
-        _publisher("!cancelled()", ("middle",)),
+    "checked, then uploaded": _after("", [BUILD, CHECK, UPLOAD]),
+    "tolerated check": _after("", [BUILD, _TOLERATED, UPLOAD]),
+    "job ref": _after(_MAIN),
+    "job not a pull request": _after(_NOT_PR),
+    "job only on a re-run": _after(_RERUN_ONLY),
+    "skipped middle job": pipeline(
+        job("build", _UPLOADS_FIRST),
+        job("middle", [WORK], ("build",), _MAIN),
+        _publisher("", ("middle",)),
     ),
-    "always() middle job": _three("always()"),
-    "step failure()": pipeline(
-        job("build", [BUILD, CHECK, [*UPLOAD, "if: failure()"]]),
-        _publisher("always()"),
-    ),
-    "step always()": pipeline(
-        job("build", [BUILD, CHECK, [*UPLOAD, "if: always()"]]),
-        _publisher("always()"),
-    ),
-    "implicit success": _one_job(CHECK, condition="github.ref == 'refs/heads/main'"),
-    "step success()": _one_job(CHECK, condition="success()"),
+    "implicit success": _one_job(CHECK, condition=_MAIN),
+    "one job, tolerated check": _one_job(_TOLERATED),
 }
 
 
@@ -153,8 +138,7 @@ def disagreements(text, solver, encoder=Encoder):
             )
         else:
             vacuous = proof.note == "vacuous: publish unreachable"
-            parallel = proof.note == "cancellation of parallel jobs is not encoded"
-            right = parallel or (vacuous and not published)
+            right = vacuous and not published
         if not right:
             wrong.append((invariant, proof.status))
     return wrong

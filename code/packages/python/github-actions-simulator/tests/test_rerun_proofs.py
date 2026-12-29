@@ -11,7 +11,7 @@ from coding_adventures_github_actions_simulator.sat import RERUN, prove
 SOLVER = CdclSolver(Solver)
 CHECK_STEP = """      - env:
           RUN_SHA: ${{ github.sha }}
-        if: github.run_attempt != 1
+        if: github.run_attempt != '1'
         run: |
           set -euo pipefail
           tip="$(git ls-remote origin refs/heads/main | cut -f1)"
@@ -46,11 +46,12 @@ def test_the_rerun_check_is_what_proves_i5r():
         # Not listed shapes, so nothing is claimed either way.
         ("github.run_attempt == 1", "unresolved"),
         ("github.run_attempt == '1'", "unresolved"),
-        ("always()", "proved"),
+        ("github.run_attempt != 1", "unresolved"),
+        ("always()", "unresolved"),
     ],
 )
 def test_a_wrongly_gated_check_proves_nothing(condition, status):
-    text = checked().replace("github.run_attempt != 1", condition)
+    text = checked().replace("github.run_attempt != '1'", condition)
     assert prove(load_workflow(text), RERUN, SOLVER).status == status
 
 
@@ -61,17 +62,15 @@ def test_a_wrongly_gated_check_proves_nothing(condition, status):
         ("github.ref == 'refs/heads/main'", "proved"),
         (
             "github.event_name == 'push' && github.ref == 'refs/heads/main'",
-            "proved",
+            "unresolved",
         ),
         (
             "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'",
             "proved",
         ),
-        ("github.event_name != 'pull_request'", "counterexample"),
+        ("github.event_name != 'pull_request'", "unresolved"),
         ("github.event_name == 'push'", "unresolved"),
         ("'push' == github.event_name", "unresolved"),
-        # Nothing can publish, which is not a proof of anything.
-        ("github.event_name == 'schedule'", "unresolved"),
     ],
 )
 def test_dispatch_from_a_branch(condition, status):
