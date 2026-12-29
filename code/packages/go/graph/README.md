@@ -103,7 +103,12 @@ fmt.Println(path) // [London Paris]
 Concurrent property values must be immutable scalars (`string`, `bool`, numeric
 scalars, or `nil`). Property maps are copied on input and output. A snapshot
 does not change after the shared graph is modified; each edge iterator has its
-own cursor.
+own cursor. `snapshot.NodesIterator()` likewise owns the snapshot's node order:
+list labels are sorted, while matrix labels follow surviving registration order.
+Its `Next()` result distinguishes a valid empty label (`"", true`) from
+exhaustion (`"", false`). A new call creates an independent cursor, and a copied
+iterator value forks its cursor position; advancing the same handle from two
+goroutines is unsupported.
 
 Create concurrent graphs with `NewConcurrentGraph`; its zero value is not
 usable. Copying an initialized `ConcurrentGraph` shares the same graph and

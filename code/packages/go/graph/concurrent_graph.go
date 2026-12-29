@@ -253,6 +253,31 @@ func (s *GraphSnapshot) EdgesIterator() *EdgeIterator {
 	return &EdgeIterator{edges: s.graph.Edges()}
 }
 
+// NodeIterator owns a stable node slice and one cursor. A copied iterator
+// value has its own cursor; advancing one iterator handle concurrently is not
+// supported. Independent iterators over the same snapshot may run concurrently.
+type NodeIterator struct {
+	nodes []string
+	index int
+}
+
+// NodesIterator follows the snapshot representation's node order. Its slice is
+// detached from the snapshot, so later owner writes cannot alter the traversal.
+func (s *GraphSnapshot) NodesIterator() *NodeIterator {
+	return &NodeIterator{nodes: s.graph.Nodes()}
+}
+
+// Next returns the next node, or the zero string and false after exhaustion.
+// A present empty-string node therefore returns the empty string with true.
+func (i *NodeIterator) Next() (string, bool) {
+	if i.index >= len(i.nodes) {
+		return "", false
+	}
+	node := i.nodes[i.index]
+	i.index++
+	return node, true
+}
+
 // Next returns the next edge and advances this iterator's private cursor.
 func (i *EdgeIterator) Next() (WeightedEdge, bool) {
 	if i.index >= len(i.edges) {

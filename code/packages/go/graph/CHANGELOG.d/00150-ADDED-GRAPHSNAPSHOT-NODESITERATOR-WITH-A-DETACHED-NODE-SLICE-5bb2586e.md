@@ -1,0 +1,1 @@
+- Added `GraphSnapshot.NodesIterator` with a detached node slice, independent and copyable cursors, and representation-specific node ordering. Bounded ordered-set histories, replayable fuzz seeds, real-thread snapshot checks, and an external Go consumer cover the opt-in iterator contract.
