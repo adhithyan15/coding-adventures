@@ -2164,12 +2164,9 @@ where
         backoff_ms: u16,
         ip: usize,
     ) -> Result<ByteBuffer, RuntimeError> {
-        if attempts == 0 {
-            return Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::InvalidBytecode,
-            });
-        }
+        // Refused before any socket is opened or any sleep is made.
+        dns_call_wait_is_bounded(attempts, 1, backoff_ms)
+            .map_err(|kind| RuntimeError { ip, kind })?;
 
         let mut attempt = 0;
         loop {
@@ -2218,6 +2215,12 @@ where
         backoff_ms: u16,
         ip: usize,
     ) -> Result<ByteBuffer, RuntimeError> {
+        // The whole call is bounded, not each resolver's share of it: both
+        // resolvers' attempts and the sleep between them are counted
+        // together, before any socket is opened or any sleep is made.
+        dns_call_wait_is_bounded(attempts_per_resolver, 2, backoff_ms)
+            .map_err(|kind| RuntimeError { ip, kind })?;
+
         match self.network_dns_exchange_udp_retry(
             interface,
             primary_resolver_ipv4,
@@ -2257,6 +2260,71 @@ where
             }
         }
     }
+}
+
+/// The most one capability call may sleep, in milliseconds: what one
+/// `time.sleep_ms` can, whose argument is a `u16`.
+///
+/// A capability call is the unit the budget cannot cut: the slice's check
+/// point is after the call returns (BVM03, "Instruction Budget"). So a call
+/// that sleeps inside itself must not be able to sleep longer than the one
+/// call that exists for sleeping, or "a slice makes at most one waiting
+/// call" would bound nothing.
+pub const MAX_CALL_SLEEP_MS: u32 = u16::MAX as u32;
+
+/// The most DNS exchanges one capability call may make, over all its
+/// attempts and both of its resolvers.
+///
+/// Each exchange is an open, a write, a read and a close on the board, and
+/// the read waits for as long as the board's HAL lets it. The runtime cannot
+/// see that timeout, so it bounds the number of exchanges instead: a call
+/// waits for at most this many HAL read timeouts.
+pub const MAX_DNS_EXCHANGES_PER_CALL: u32 = 8;
+
+/// May a DNS exchange call with these arguments be started?
+///
+/// The retry and fallback capabilities loop and sleep inside one call, with
+/// the attempt count and the backoff taken from the program's stack. Unchecked,
+/// 255 attempts 65,535 ms apart are 4.6 hours in one call (9.3 with a
+/// fallback resolver), and a resolver that never answers is all it takes.
+///
+/// ```text
+///   exchanges = attempts * resolvers          (1 resolver, or 2 with fallback)
+///   sleeps    = exchanges - 1                 (one between any two exchanges)
+///
+///   refused when   attempts  = 0
+///             or   exchanges > MAX_DNS_EXCHANGES_PER_CALL
+///             or   sleeps * backoff_ms > MAX_CALL_SLEEP_MS
+/// ```
+///
+/// | attempts | resolvers | backoff_ms | exchanges | total sleep | |
+/// |----------|-----------|------------|-----------|-------------|---|
+/// | 8        | 1         | 9,362      | 8         | 65,534      | accepted |
+/// | 8        | 1         | 9,363      | 8         | 65,541      | refused |
+/// | 9        | 1         | 0          | 9         | 0           | refused |
+/// | 2        | 1         | 65,535     | 2         | 65,535      | accepted |
+/// | 2        | 2         | 21,845     | 4         | 65,535      | accepted |
+/// | 2        | 2         | 21,846     | 4         | 65,538      | refused |
+/// | 5        | 2         | 0          | 10        | 0           | refused |
+///
+/// The sleeps counted are the most the call can make, whether or not this
+/// run will make them: the answer depends only on the arguments, so a
+/// program is refused the same way on a healthy network as on a dead one.
+fn dns_call_wait_is_bounded(
+    attempts: u8,
+    resolvers: u32,
+    backoff_ms: u16,
+) -> Result<(), RuntimeErrorKind> {
+    let exchanges = u32::from(attempts) * resolvers;
+    if attempts == 0 || exchanges > MAX_DNS_EXCHANGES_PER_CALL {
+        return Err(RuntimeErrorKind::InvalidBytecode);
+    }
+    // At most 7 * 65,535: far inside a u32.
+    let total_sleep_ms = (exchanges - 1) * u32::from(backoff_ms);
+    if total_sleep_ms > MAX_CALL_SLEEP_MS {
+        return Err(RuntimeErrorKind::InvalidBytecode);
+    }
+    Ok(())
 }
 
 fn encode_dns_a_query(
@@ -5909,5 +5977,190 @@ mod tests {
         assert_eq!(hal.sleep_ms(1), Ok(()));
         assert_eq!(hal.now_ms(), 0);
         assert_eq!(hal.capabilities(), CapabilitySet::blink_mvp());
+    }
+
+    // -----------------------------------------------------------------
+    // One capability call cannot wait without bound
+    // -----------------------------------------------------------------
+
+    /// A program that makes one DNS exchange call and returns its answer.
+    /// `fallback` adds the second resolver, which makes the call the
+    /// fallback capability.
+    fn dns_call(fallback: bool, attempts: u8, backoff_ms: u16) -> Vec<u8> {
+        let mut code = vec![0x12, 0x00]; // interface 0
+        code.extend([0x14, 0x08, 0x08, 0x08, 0x08]); // resolver 8.8.8.8
+        if fallback {
+            code.extend([0x14, 0x01, 0x01, 0x01, 0x01]); // then 1.1.1.1
+        }
+        code.extend([0x13, 0x34, 0x12]); // transaction id
+        code.extend([0x16, 0x00, 0x00, 0x07]); // hostname: 7 bytes of the pool
+        code.extend([0x12, MAX_BYTE_BUFFER_LEN as u8]); // response length
+        code.extend([0x12, attempts]);
+        code.extend([0x13, backoff_ms as u8, (backoff_ms >> 8) as u8]);
+        let capability = if fallback {
+            CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK
+        } else {
+            CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
+        };
+        code.extend([0x40, capability as u8, 0x50]);
+        code
+    }
+
+    /// Run [`dns_call`] against a resolver that never answers (every read
+    /// fails with a retryable error), which is the case that makes a call
+    /// use every attempt and every sleep it was given. Returns the result,
+    /// the number of sockets opened and every sleep made.
+    fn dns_call_on_a_dead_network(
+        fallback: bool,
+        attempts: u8,
+        backoff_ms: u16,
+    ) -> (Result<RunStatus, RuntimeErrorKind>, usize, Vec<u16>) {
+        let mut runtime: Runtime<FakeHal, 8, 1> = Runtime::new(FakeHal::new());
+        runtime.hal_mut().udp_read_failures_remaining = u8::MAX;
+        let code = dns_call(fallback, attempts, backoff_ms);
+        let module = Module {
+            flags: 0,
+            max_stack: 8,
+            code: &code,
+            const_pool: b"example",
+        };
+        let result = runtime
+            .run_module(&module, 16)
+            .map(|report| report.status)
+            .map_err(|error| error.kind);
+        let events = &runtime.hal().events;
+        let opened = events
+            .iter()
+            .filter(|event| matches!(event, Event::NetworkUdpOpen(..)))
+            .count();
+        let sleeps = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Sleep(ms) => Some(*ms),
+                _ => None,
+            })
+            .collect();
+        // A refused call must not have touched the board at all.
+        if result == Err(RuntimeErrorKind::InvalidBytecode) {
+            assert!(events.is_empty(), "a refused call reached the board");
+        }
+        (result, opened, sleeps)
+    }
+
+    /// The rule for every argument there is, against the same rule written
+    /// the long way in 64-bit arithmetic: all 256 attempt counts, one and
+    /// two resolvers, all 65,536 backoffs.
+    #[test]
+    fn the_dns_wait_rule_is_right_for_every_argument() {
+        for resolvers in [1u32, 2] {
+            for attempts in 0..=u8::MAX {
+                for backoff_ms in 0..=u16::MAX {
+                    let exchanges = u64::from(attempts) * u64::from(resolvers);
+                    let allowed = attempts >= 1
+                        && exchanges <= 8
+                        && (exchanges - 1) * u64::from(backoff_ms) <= 65_535;
+                    assert_eq!(
+                        dns_call_wait_is_bounded(attempts, resolvers, backoff_ms).is_ok(),
+                        allowed,
+                        "attempts {attempts} resolvers {resolvers} backoff {backoff_ms}"
+                    );
+                }
+            }
+        }
+        assert_eq!(MAX_CALL_SLEEP_MS, 65_535);
+        assert_eq!(MAX_DNS_EXCHANGES_PER_CALL, 8);
+    }
+
+    /// The boundary, through the interpreter and on a network where nothing
+    /// answers. A call exactly at the cap runs, uses every attempt, and
+    /// sleeps no more than one `time.sleep_ms` can; a call one over is
+    /// refused with no socket opened and nothing slept.
+    #[test]
+    fn a_dns_call_at_the_wait_cap_runs_and_one_over_is_refused_untouched() {
+        let refused = Err(RuntimeErrorKind::InvalidBytecode);
+        // The resolver never answers, so an accepted call ends in the
+        // board's own error after its last attempt.
+        let exhausted = Err(RuntimeErrorKind::ResourceBusy);
+
+        // Retry, most attempts: 7 sleeps. 7 * 9,362 = 65,534 fits and
+        // 7 * 9,363 = 65,541 does not.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(false, 8, 9_362);
+        assert_eq!((result, opened), (exhausted, 8));
+        assert_eq!(sleeps, vec![9_362; 7]);
+        assert_eq!(
+            dns_call_on_a_dead_network(false, 8, 9_363),
+            (refused, 0, vec![])
+        );
+
+        // Retry, longest backoff: one sleep of exactly the cap.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(false, 2, u16::MAX);
+        assert_eq!((result, opened), (exhausted, 2));
+        assert_eq!(sleeps, vec![u16::MAX]);
+        assert_eq!(
+            dns_call_on_a_dead_network(false, 3, u16::MAX),
+            (refused, 0, vec![])
+        );
+
+        // Retry, the attempt cap by itself: nine exchanges are refused even
+        // with nothing slept between them, because each waits on the board.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(false, 8, 0);
+        assert_eq!((result, opened, sleeps), (exhausted, 8, vec![]));
+        assert_eq!(
+            dns_call_on_a_dead_network(false, 9, 0),
+            (refused, 0, vec![])
+        );
+        assert_eq!(
+            dns_call_on_a_dead_network(false, u8::MAX, u16::MAX),
+            (refused, 0, vec![])
+        );
+        assert_eq!(
+            dns_call_on_a_dead_network(false, 0, 0),
+            (refused, 0, vec![])
+        );
+
+        // Fallback: both resolvers count. Two attempts each are four
+        // exchanges and three sleeps: 3 * 21,845 = 65,535 fits exactly and
+        // 3 * 21,846 does not. Each resolver's share alone would fit.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(true, 2, 21_845);
+        assert_eq!((result, opened), (exhausted, 4));
+        assert_eq!(sleeps, vec![21_845; 3]);
+        assert_eq!(
+            dns_call_on_a_dead_network(true, 2, 21_846),
+            (refused, 0, vec![])
+        );
+        // Four attempts each are the eight exchanges allowed; five are ten.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(true, 4, 9_362);
+        assert_eq!((result, opened), (exhausted, 8));
+        assert_eq!(sleeps, vec![9_362; 7]);
+        assert_eq!(dns_call_on_a_dead_network(true, 5, 0), (refused, 0, vec![]));
+        assert_eq!(dns_call_on_a_dead_network(true, 0, 0), (refused, 0, vec![]));
+    }
+
+    /// The claim itself, over every argument the rule accepts with a few
+    /// backoffs each: on a dead network no accepted call sleeps more than
+    /// one `time.sleep_ms` can or makes more than eight exchanges.
+    #[test]
+    fn no_accepted_dns_call_outwaits_one_sleep() {
+        let mut accepted = 0;
+        for fallback in [false, true] {
+            for attempts in 0..=10u8 {
+                for backoff_ms in [0, 1, 250, 9_362, 9_363, 21_845, 21_846, 32_768, u16::MAX] {
+                    let (result, opened, sleeps) =
+                        dns_call_on_a_dead_network(fallback, attempts, backoff_ms);
+                    let slept: u32 = sleeps.iter().map(|&ms| u32::from(ms)).sum();
+                    let context =
+                        std::format!("fallback {fallback} attempts {attempts} {backoff_ms}");
+                    assert!(slept <= 65_535, "{context}: slept {slept} ms");
+                    assert!(opened <= 8, "{context}: {opened} exchanges");
+                    if result != Err(RuntimeErrorKind::InvalidBytecode) {
+                        accepted += 1;
+                        // An accepted call on a dead network uses all it has.
+                        let resolvers = if fallback { 2 } else { 1 };
+                        assert_eq!(opened, usize::from(attempts) * resolvers, "{context}");
+                    }
+                }
+            }
+        }
+        assert!(accepted > 40, "only {accepted} calls were accepted");
     }
 }

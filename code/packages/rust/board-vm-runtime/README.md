@@ -25,7 +25,12 @@ a capability call that may have waited returns (every capability but the four
 `gpio` operations and `time.now_ms`). With `L` the code length in bytes, a
 slice with budget `b >= 1` executes at most `b - 1 + L` instructions (and
 none when `b` is 0) and makes at most one waiting call after its budget is
-reached; a program that loops for ever always ends in `BudgetExceeded`;
+reached, and one call sleeps at most 65.535 seconds: the two DNS
+capabilities that retry are refused, before any socket is opened, when their
+arguments ask for more than 8 exchanges or more than 65.535 seconds of
+backoff in total. Everything else a call waits for is one HAL call whose
+timeout the board owns (BVM03 lists them). A program that loops for ever
+always ends in `BudgetExceeded`;
 straight-line code that only computes is not interrupted. A caller that
 grants a run `b` instructions has therefore granted up to `b - 1 + L`: a fuel
 limit is rounded up to a check point.
