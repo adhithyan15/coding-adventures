@@ -49,6 +49,7 @@ Run it::
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 from collections.abc import Callable, Iterator
@@ -75,11 +76,35 @@ def _no_constants(word: str) -> object:
     raise ValueError(f"{word} is not JSON")
 
 
+def _finite(text: str) -> float:
+    """A JSON number with a fraction or exponent, refused when it overflows.
+
+    ``1e999`` is valid JSON, and Python reads it as infinity.  No value in
+    this fixture is infinite, and a comparison against infinity is always
+    true or always false, so it is refused rather than compared.
+    """
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"{text} is not a finite number")
+    return value
+
+
 def load_json(text: str) -> object:
-    """Parse ``text``; raise ``ValueError`` on anything ambiguous."""
-    return json.loads(
-        text, object_pairs_hook=_no_duplicates, parse_constant=_no_constants
-    )
+    """Parse ``text``; raise ``ValueError`` on anything ambiguous.
+
+    Text nested so deeply that the parser runs out of stack is refused the
+    same way: ``RecursionError`` is not a ``ValueError``, and letting it
+    escape would turn a hostile file into a crash instead of a "no".
+    """
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=_no_duplicates,
+            parse_constant=_no_constants,
+            parse_float=_finite,
+        )
+    except RecursionError:
+        raise ValueError("nested too deeply to read") from None
 
 
 # ---------------------------------------------------------------------------
@@ -1196,13 +1221,19 @@ def check(
     for name, text in (("api.json", api_text), ("api.schema.json", schema_text)):
         try:
             documents.append(load_json(text))
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             return [f"json: {name}: {error}"]
     doc, schema = documents
-    problems = schema_problems(schema)
-    if problems:
-        return problems
-    problems = [f"schema: {p}" for p in validate(doc, schema, schema)]
+    # The two walks below recurse once per level of nesting.  A file nested
+    # just shallowly enough to parse could still exhaust the stack here, so
+    # that too is a "no" and not a crash.
+    try:
+        problems = schema_problems(schema)
+        if problems:
+            return problems
+        problems = [f"schema: {p}" for p in validate(doc, schema, schema)]
+    except RecursionError:
+        return ["schema: nested too deeply to check"]
     if problems:
         return problems  # the rules below assume the shape is right
     for code, rule in INVARIANTS.items():

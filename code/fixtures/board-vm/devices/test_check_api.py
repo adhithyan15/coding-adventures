@@ -496,6 +496,9 @@ class EverySettledValueIsHeld(unittest.TestCase):
 
 
 class FailsClosed(unittest.TestCase):
+    def check(self, api: str = API, schema: str = SCHEMA) -> list[str]:
+        return check_api.check(api, schema, SPEC, BVM04H, BVM01)
+
     def test_duplicate_key(self) -> None:
         twice = API.replace('"version": 1,', '"version": 1, "version": 1,')
         self.assertIn(
@@ -509,6 +512,39 @@ class FailsClosed(unittest.TestCase):
                 check_api.check(API, text, SPEC, BVM04H, BVM01),
             ):
                 self.assertTrue(found[0].startswith("json:"))
+
+    def test_a_number_too_large_to_hold(self) -> None:
+        # 1e999 is valid JSON; Python would read it as infinity.
+        for text in ("1e999", "-1e999", "1.5e400"):
+            with self.subTest(text):
+                self.assertRaises(ValueError, check_api.load_json, text)
+                edited = API.replace('"version": 1,', f'"version": {text},', 1)
+                self.assertNotEqual(edited, API)
+                self.assertIn("json: api.json", self.check(edited)[0])
+        self.assertEqual(check_api.load_json("1.5e3"), 1500.0)
+
+    def test_nesting_too_deep_to_read(self) -> None:
+        deep = "[" * 100_000 + "]" * 100_000
+        self.assertRaises(ValueError, check_api.load_json, deep)
+        self.assertIn("json: api.json", self.check(deep)[0])
+        self.assertIn("json: api.schema.json", self.check(API, deep)[0])
+
+    def test_nesting_too_deep_to_check(self) -> None:
+        # Shallow enough to parse, deep enough to exhaust the walk that
+        # follows: the validator uses two calls for each level of this
+        # schema (the reference, then the items).  Where each line falls
+        # depends on the interpreter, so a range of depths is tried: each must
+        # be a "no" and never a crash, and both refusals must be seen.
+        schema = (
+            '{"$defs": {"n": {"type": "array", "items": {"$ref": "#/$defs/n"}}},'
+            ' "$ref": "#/$defs/n"}'
+        )
+        said = set()
+        for depth in range(400, 1500, 100):
+            problems = self.check("[" * depth + "]" * depth, schema)
+            said.add(problems[0])
+        self.assertIn("schema: nested too deeply to check", said)
+        self.assertIn("json: api.json: nested too deeply to read", said)
 
     def test_unimplemented_schema_keyword(self) -> None:
         # Deep inside a branch the fixture may never reach.
