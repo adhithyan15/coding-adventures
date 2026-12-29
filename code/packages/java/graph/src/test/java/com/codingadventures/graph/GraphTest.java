@@ -39,10 +39,11 @@ public final class GraphTest {
         test(suite, "frozenPropertiesEnforceDepthAndExpansionBudget", GraphTest::frozenPropertiesEnforceDepthAndExpansionBudget);
         test(suite, "frozenPropertiesSeededModelReplay", GraphTest::frozenPropertiesSeededModelReplay);
         test(suite, "shallowPropertyCopyNegativeControlIsRejected", GraphTest::shallowPropertyCopyNegativeControlIsRejected);
+        ConcurrentGraphTest.register(suite);
         System.exit(L0Runner.runMain(suite, args));
     }
 
-    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+    static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
         suite.add(
                 id,
                 ctx -> {

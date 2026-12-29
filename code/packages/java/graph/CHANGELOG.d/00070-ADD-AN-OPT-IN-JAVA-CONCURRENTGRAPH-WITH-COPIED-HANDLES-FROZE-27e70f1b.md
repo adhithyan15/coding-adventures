@@ -1,0 +1,1 @@
+- Add an opt-in Java ConcurrentGraph with copied handles, frozen property ingress, transactional writes, detached snapshots, and bounded model/thread verification

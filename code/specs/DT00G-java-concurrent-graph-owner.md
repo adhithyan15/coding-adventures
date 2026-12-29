@@ -59,8 +59,10 @@ after success. A thrown runtime exception leaves the previously published
 graph reachable. Readers either use one synchronized read returning an owned
 result or make a detached snapshot under the monitor and compute outside it.
 This is a simple linearization point and a strong exception policy, at an
-intentional O(V+E) copy cost per write. It is not a fairness or throughput
-claim. `OutOfMemoryError` recovery is outside the contract.
+intentional O(V+E+P) copy cost per write or snapshot, where P is the total
+number of outer property entries copied; frozen nested values are shared.
+Input freezing has its own DT00F visit bound. This is not a fairness or
+throughput claim. `OutOfMemoryError` recovery is outside the contract.
 
 ## Verification
 
