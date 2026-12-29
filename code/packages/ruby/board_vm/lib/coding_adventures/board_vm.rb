@@ -513,9 +513,7 @@ module CodingAdventures
         baud_rate: DEFAULT_BAUD_RATE,
         timeout_ms: timeout_ms
       )
-      # The Uno R4 WiFi firmware's capability reply does not fit its frame
-      # (issue #24245), and its virtual twin refuses the same way.
-      connection.smoke!(query_caps: simulated.profile != "uno-r4-wifi") if smoke
+      connection.smoke! if smoke
       connection
     end
 

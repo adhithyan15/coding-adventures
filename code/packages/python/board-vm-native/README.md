@@ -102,13 +102,19 @@ print(reading["temperature"].value / reading["temperature"].scale)
   limit. A `sim://` connection never discovers, lists or opens a serial port,
   and `port=`, `via=`, `transport=`, `flash=` and the like are refused with it.
 - The Uno R4 WiFi profile refuses what its firmware refuses: its capability
-  reply does not fit a frame (use `smoke(query_caps=False)`; `smoke=True` on
-  `connect` does this), and it has no GPIO input.
+  reply does not fit a frame (issue #24245), so a smoke test's `CAPS_QUERY`
+  comes back as an `error` result there, as from the board; ask for
+  `smoke(query_caps=False)` to leave it out. It has no GPIO input either.
 - `read_bme280` returns integers with a unit and a scale, or raises
   `SimDeviceError` with the driver's error name in `kind`. It is
   **provisional** until the device layer for real boards (BVM26 section 9,
   P1a), which will replace it. It resets the VM, so a background run ends, and
   it uploads to program slot 1, **replacing the stored program** there.
+
+
+The native glue (the Rust under `src/`) has no coverage figure: it only runs
+inside Python, where the coverage tools here do not see it. Every entry point is
+exercised by the `sim://` tests.
 
 ## Frames
 

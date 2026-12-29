@@ -32,6 +32,18 @@ class SimEndpointTest < Minitest::Test
     end
   end
 
+  # A hardware connection given a `device:` name looks it up in what the
+  # injected discovery lists, and takes its port.
+  def test_a_device_named_by_id_is_resolved_through_the_injected_discovery
+    listed = [{"id" => "bench", "port" => "/dev/never-opened"}]
+
+    connection = BoardVM.connect(
+      board: :pico, device: "bench", runner: FakeRunner.new, device_discovery: -> { listed }
+    )
+
+    assert_equal "/dev/never-opened", connection.port
+  end
+
   def test_the_default_board_is_esp32_and_says_it_is_unqualified
     connection = connect("sim://")
 
@@ -45,12 +57,15 @@ class SimEndpointTest < Minitest::Test
   end
 
   def test_the_uno_profile_mirrors_a_firmware_and_refuses_as_it_does
-    connection = connect("sim://uno-r4-wifi", smoke: true)
+    # Issue #24245: the capability reply does not fit this firmware's frame,
+    # so a smoke test fails here as it does on the board. Both assertions of
+    # the refusal flip when that is fixed.
+    assert_raises(BoardVM::BoardError) { connect("sim://uno-r4-wifi", smoke: true) }
+    connection = connect("sim://uno-r4-wifi")
 
     assert_equal :uno_r4_wifi, connection.board
     assert_includes connection.transport.label, "mirrors a firmware"
     assert_equal "hello_ack", connection.smoke!(query_caps: false).results.first.decoded_response["kind"]
-    # Issue #24245: the reply does not fit this firmware's frame.
     assert_raises(BoardVM::BoardError) { connection.session.capabilities }
   end
 

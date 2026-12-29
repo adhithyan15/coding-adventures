@@ -2667,9 +2667,7 @@ def _connect_sim(
         max_frame_payload=max_frame_payload,
     )
     if smoke:
-        # The Uno R4 WiFi firmware's capability reply does not fit its frame
-        # (issue #24245), and its virtual twin refuses the same way.
-        connection.smoke(query_caps=simulated.profile != "uno-r4-wifi")
+        connection.smoke()
     return connection
 
 

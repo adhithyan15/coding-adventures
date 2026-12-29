@@ -224,22 +224,7 @@ impl SimSession {
         // Both limits are the board's own: its program buffer, and the frame
         // size it reports in `HELLO_ACK`.
         let max_program_bytes = self.link.board().max_program_bytes();
-        let mut link = SimBoardLink {
-            client: BoardVmClient::new(Borrowed(self)),
-            timeout_ms: 1_000,
-        };
-        let hello = link
-            .client
-            .hello(HELLO_NONCE)
-            .map_err(|_| DeviceError::new(ErrorKind::Link))?;
-        let cap = UploadCap::from_board(max_program_bytes, hello.max_frame_payload);
-        let mut session = Session::new(link, SimClock::default(), plan, cap);
-        let grant = session.plan_mut().i2c_device(bus, address)?;
-        let mut sensor = Sensor::new(Bme280::new(), grant);
-        sensor.open(&mut session)?;
-        let reading = sensor.read(&mut session);
-        sensor.close();
-        reading
+        read_over(Borrowed(self), max_program_bytes, plan, bus, address)
     }
 
     /// The I2C buses of this board. Only the Uno R4 WiFi profile's adapter
@@ -281,6 +266,33 @@ impl EventSource for SimSession {
     }
 }
 
+/// The read itself, over whatever carries the frames: ask the board its
+/// frame size, then run the driver within it.
+fn read_over(
+    transport: impl RawFrameTransport,
+    max_program_bytes: u32,
+    plan: ResourcePlan,
+    bus: u8,
+    address: u8,
+) -> Result<Reading, DeviceError> {
+    let mut link = SimBoardLink {
+        client: BoardVmClient::new(transport),
+        timeout_ms: 1_000,
+    };
+    let hello = link
+        .client
+        .hello(HELLO_NONCE)
+        .map_err(|_| DeviceError::new(ErrorKind::Link))?;
+    let cap = UploadCap::from_board(max_program_bytes, hello.max_frame_payload);
+    let mut session = Session::new(link, SimClock::default(), plan, cap);
+    let grant = session.plan_mut().i2c_device(bus, address)?;
+    let mut sensor = Sensor::new(Bme280::new(), grant);
+    sensor.open(&mut session)?;
+    let reading = sensor.read(&mut session);
+    sensor.close();
+    reading
+}
+
 /// The session, lent to a client for the length of one read, so that the
 /// read's pin activity is collected with everything else.
 struct Borrowed<'a>(&'a mut SimSession);
@@ -296,8 +308,8 @@ impl RawFrameTransport for Borrowed<'_> {
 }
 
 /// The drivers' link, over the protocol client.
-struct SimBoardLink<'a> {
-    client: BoardVmClient<Borrowed<'a>>,
+struct SimBoardLink<T> {
+    client: BoardVmClient<T>,
     timeout_ms: u32,
 }
 
@@ -311,7 +323,7 @@ fn failure(error: ClientError) -> LinkFailure {
     }
 }
 
-impl BoardLink for SimBoardLink<'_> {
+impl<T: RawFrameTransport> BoardLink for SimBoardLink<T> {
     fn upload(&mut self, module: &[u8]) -> Result<(), LinkFailure> {
         self.client
             .upload_program(DRIVER_PROGRAM, module)
@@ -386,6 +398,9 @@ impl Clock for SimClock {
 mod tests {
     use super::*;
     use board_vm_drivers::emit::{pin_module, PinProgram};
+    use board_vm_protocol::{
+        decode_frame, decode_hello_ack, encode_frame, encode_hello_ack, Frame, MessageType,
+    };
 
     /// The read's runs keep nothing (`Release`), and every run of this link
     /// starts from a reset VM. The second is what lets a kept output be
@@ -479,6 +494,66 @@ mod tests {
         assert_eq!(profile(&board), Err(CLOSED.to_owned()));
         board.close().unwrap();
         board.close().unwrap();
+    }
+
+    /// A board whose `HELLO_ACK` says its frames are `frame` bytes. Every
+    /// profile today says 256, so a constant in the read would pass unseen.
+    struct Framed<'a> {
+        board: &'a mut SimSession,
+        frame: u16,
+    }
+
+    impl RawFrameTransport for Framed<'_> {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            let length = self.board.exchange_raw_frame(request, response_out)?;
+            let answer = response_out[..length].to_vec();
+            let answer = decode_frame(&answer).unwrap();
+            if answer.message_type != MessageType::HELLO_ACK {
+                return Ok(length);
+            }
+            let mut ack = decode_hello_ack(answer.payload).unwrap();
+            ack.max_frame_payload = self.frame;
+            let mut payload = [0; 256];
+            let len = encode_hello_ack(&ack, &mut payload).unwrap();
+            let patched = Frame {
+                payload: &payload[..len],
+                ..answer
+            };
+            Ok(encode_frame(&patched, response_out).unwrap())
+        }
+    }
+
+    #[test]
+    fn the_read_keeps_to_the_frame_size_the_board_reports() {
+        let read = |frame| {
+            let mut board = SimSession::open("sim://board uno-r4-wifi\ni2c 0 0x76 bme280").unwrap();
+            let max = board.link.board().max_program_bytes();
+            let routes = board.i2c_routes().unwrap();
+            let plan = ResourcePlan::new(
+                BoardProfile {
+                    pins: &[],
+                    i2c: &routes,
+                    pwm_bits: 0,
+                    latch_before_direction: false,
+                    adc_reference_mv: None,
+                },
+                FeatureSet::EMPTY.with(Feature::I2c).with(Feature::Time),
+            );
+            let framed = Framed {
+                board: &mut board,
+                frame,
+            };
+            read_over(framed, max, plan, 0, 0x76).map(|reading| reading.channels().len())
+        };
+        assert_eq!(read(256), Ok(3));
+        // No module of the driver's fits a 16-byte frame.
+        let refused = read(16).unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::UnsupportedBoard, "{refused}");
+        assert!(refused.to_string().contains("upload"), "{refused}");
     }
 
     #[test]

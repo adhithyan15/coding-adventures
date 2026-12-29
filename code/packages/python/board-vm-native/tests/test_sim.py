@@ -52,9 +52,12 @@ class TestSimSmoke:
         connection = _connect("sim://uno-r4-wifi", smoke=True)
         assert connection.board_id == "arduino-uno-r4-wifi"
         assert "mirrors a firmware" in connection.transport.label
-        assert connection.smoke(query_caps=False).results[0].kind == "hello_ack"
-        # Issue #24245: the reply does not fit this firmware's frame.
-        assert connection.session().capabilities().kind == "error"
+        # Issue #24245: the reply does not fit this firmware's frame.  This SDK
+        # hands a board's refusal back as a result, so ``smoke=True`` returns
+        # here as it does on the hardware path; the same query it makes shows
+        # the refusal.  It flips when the issue is fixed.
+        kinds = [result.kind for result in connection.smoke().results]
+        assert kinds == ["hello_ack", "error"]
 
     def test_the_other_profiles_are_unqualified_too(self):
         for profile in ("pico", "pico-w"):

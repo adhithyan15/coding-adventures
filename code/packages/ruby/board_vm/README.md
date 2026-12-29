@@ -90,13 +90,19 @@ p reading["temperature"].value.fdiv(reading["temperature"].scale)
   limit. A `sim://` connection never discovers, lists or opens a serial port,
   and `port:`, `via:`, `transport:`, `flash:` and the like are refused with it.
 - The Uno R4 WiFi profile refuses what its firmware refuses: its capability
-  reply does not fit a frame (use `smoke!(query_caps: false)`; `smoke: true`
-  on `connect` does this), and it has no GPIO input.
+  reply does not fit a frame (issue #24245), so `smoke: true` on `connect`
+  raises `BoardError` there, as on the board; connect without it and ask for
+  `smoke!(query_caps: false)`. It has no GPIO input either.
 - `read_bme280` returns integers with a unit and a scale, or raises
   `SimDeviceError` with the driver's error name in `kind`. It is
   **provisional** until the device layer for real boards (BVM26 section 9,
   R1), which will replace it. It resets the VM, so a background run ends, and
   it uploads to program slot 1, **replacing the stored program** there.
+
+
+The native glue (the Rust under `ext/`) has no coverage figure: it only runs
+inside Ruby, where the coverage tools here do not see it. Every entry point is
+exercised by the `sim://` tests.
 
 ## A board on a serial port
 
