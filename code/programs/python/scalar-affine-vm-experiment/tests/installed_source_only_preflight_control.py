@@ -269,7 +269,7 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__"):
+        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__", artifact_reference=None):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
@@ -357,10 +357,12 @@ def make_controls(
                         pass
 
                 case = Case()
+                if artifact_reference is None:
+                    artifact_reference = {"artifact_manifest_sha256": "c" * 64, "qualification_sha256": "d" * 64}
                 try:
                     plan, capture, captured = installed_controller(
                         profile,
-                        {"artifact_manifest_sha256": "c" * 64, "qualification_sha256": "d" * 64},
+                        artifact_reference,
                         source_revision=profile.source_revision,
                         probe_observer=probe,
                         case_factory=lambda _name: case,
@@ -396,6 +398,34 @@ def make_controls(
                     "captured": captured, "capture": capture, "context_rows": context_rows,
                     "context_packages": plan["context"].get("packages"),
                 }
+
+        def test_default_plan_external_reference_values_refuse_and_clean(self):
+            cases = (
+                ({"artifact_manifest_sha256": None, "qualification_sha256": "d" * 64}, "invalid digest"),
+                ({"artifact_manifest_sha256": "c" * 64, "qualification_sha256": None}, "invalid digest"),
+                ({"artifact_manifest_sha256": "0" * 64, "qualification_sha256": "d" * 64}, "installed external reference"),
+                ({"artifact_manifest_sha256": "c" * 64, "qualification_sha256": "D" * 64}, "invalid digest"),
+            )
+            for reference, message in cases:
+                with self.subTest(reference=reference):
+                    observed = self._default_plan_invoke(artifact_reference=reference)
+                    self.assertFalse(observed["handed_off"])
+                    self.assertIsInstance(observed["error"], ValueError)
+                    self.assertIn(message, str(observed["error"]))
+                    self.assertEqual(observed["source_reads"], 34)
+                    self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+                    self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_first_external_reference_precedes_second(self):
+            observed = self._default_plan_invoke(artifact_reference={
+                "artifact_manifest_sha256": "0" * 64,
+                "qualification_sha256": "D" * 64,
+            })
+            self.assertFalse(observed["handed_off"])
+            self.assertEqual(str(observed["error"]), "local command admission: installed external reference")
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
 
         def test_default_plan_test_source_digests_reuse_selected_bindings(self):
             observed = self._default_plan_invoke()
