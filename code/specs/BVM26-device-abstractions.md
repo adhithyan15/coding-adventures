@@ -1938,7 +1938,7 @@ above, or fixes a choice the text left open:
   The builder therefore plans 61 ms a try, not 31. Without a repeated start
   another controller could move the register pointer between the two. This is
   accepted for V2; the long-term fix is a register-read or byte-extract
-  operation in the IR.
+  operation in the IR. [§11](#11-reading-one-register-24241) compares them.
 - **A transaction carries no bus or address.** The grant supplies them, so a
   driver cannot name a part it was not given. A grant is a host convention
   and not an isolation boundary (§7).
@@ -2262,6 +2262,132 @@ The other numeric limits, gathered so that one table can be checked:
 | `below_raw` `raw` | `0`..`65535` | §3 |
 | `loop` `pause_ms` | `0`..`65535` | §3 |
 | `loop` `times` | `1`..`65535` | §3 |
+
+## 11. Reading one register (#24241)
+
+**Status: proposed. Nothing here is implemented; a choice is made before any
+code.** It amends the D1 note in [§8](#8-testing-bar) that a poll is two transfers a
+try.
+
+### The problem, and what already exists
+
+A poll reads a status register with `i2c.write_u8` (the register pointer) and
+then `i2c.read_u8`. There is a STOP between them, so another controller can
+move the pointer, and the builder plans two transfer bounds (61 ms a try).
+
+The HAL already has the needed bus operation. `i2c_transfer(token, address,
+write, n)` writes, sends a **repeated start** and reads: the Uno R4 bridge
+calls `endTransmission(false)` before `requestFrom`, and the virtual board
+calls the fake bus's `i2c_write_read`. Every driver's data read uses it. What
+is missing is only in the IR: a module cannot compare anything inside the
+`bytes` that `i2c.transfer` returns. (No Uno R4 run has checked the repeated
+start on the wire; that is H1's bus transcript.)
+
+So **neither option needs a new HAL method.**
+
+### The two options
+
+(BVM25, the fast form, is cited from branch `claude/bvm25-item5`; it is not
+on this branch.)
+
+**1. A call, `i2c.read_reg_u8(handle, reg) -> u8`** (proposed id `0x52`). The
+runtime's arm calls `i2c_transfer(token, address, [reg], 1)` and pushes the
+byte. A reply that is not exactly one byte is a HAL error, never a zero. Like
+the other I²C calls it takes the address too: `handle address reg`.
+
+**2. An instruction, `BYTES_GET_U8: bytes index -> u32`.** This is BVM24's
+dependency D1, proposed on branch `claude/bvm-spec-amend-bvm24` and **not
+approved**. A poll becomes `i2c.transfer(handle, address, [reg], 1)` followed
+by `BYTES_GET_U8` at index 0.
+
+| | 1: `i2c.read_reg_u8` | 2: `BYTES_GET_U8` |
+| --- | --- | --- |
+| Repeated start, one transfer a try | yes | yes |
+| Signature row (BVM25) | pops `[U8, SHORT, HANDLE]` (reg, address, handle), pushes `u8`; faults `HandleNotLive` and `Hal`, 3 popped each; kind I²C; does not close; not `returns_at_once` | an instruction row: pops index `{u8, u16, u32}` then `{bytes}`, pushes `u32`; a new value fault, index out of range, 2 popped; returns at once |
+| Feature mapping (BVM22) | a new id in the `I2c` row (bit 8). No new bit | none: instructions carry no bit. A firmware without the opcode refuses the upload as an invalid program |
+| New fault kind | none | yes. BVM24 says "a fault" and names no code: it needs a runtime kind, a protocol code and a row in the [board code table](#board-codes) |
+| HAL: ESP32, Pico | nothing now; they have no I²C. PT1 and PT2 must give `i2c_transfer` a repeated start | the same |
+| HAL: Uno R4 | nothing | nothing |
+| HAL: virtual board | nothing; the Uno adapter over `FakeBus` already does it | nothing |
+| Also touched | `board-vm-ir` (id, feature table), the capability descriptors in `board-vm-device`, the runtime arm, the assembler and session word | the decoder and encoder, the validator's stack effect, the runtime arm, the assembler and disassembler, the fuzz targets |
+| Fast form (BVM25) | scalar, so the bridge serves it with no new operation. The module gets an image if nothing else in it prevents one | no image (`UsesByteValues`): the call returns bytes, and the consumer is an instruction, not a bridge argument |
+| C eject | not admitted until D7, like all I²C. Then: one helper (write, repeated start, read one byte, check the count) and a `uint8_t`. No buffer (estimate) | not admitted until D7. Then D7 must also carry `bytes` values: a buffer of up to 32 bytes with its length, constant bytes, and the index check or a proof of it (estimate) |
+
+**The fast form does not speed up the built-in drivers either way.** Every
+module that ends in a data read returns `bytes`, so it has no image whatever
+the poll does. Option 1's benefit there is for a user's own poll loop or a
+rule with no bytes in it.
+
+### What the polls become
+
+The body of one try, with the handle in a local:
+
+```text
+today     LOCAL_GET h; PUSH addr; PUSH reg; CALL i2c.write_u8
+          LOCAL_GET h; PUSH addr; CALL i2c.read_u8                    14 bytes, 7 instructions
+option 1  LOCAL_GET h; PUSH addr; PUSH reg; CALL i2c.read_reg_u8       8 bytes, 4 instructions
+option 2  LOCAL_GET h; PUSH addr; PUSH_BYTES [reg]; PUSH 1;
+          CALL i2c.transfer; PUSH 0; BYTES_GET_U8      15 bytes + 1 pool byte, 7 instructions
+```
+
+The mask, compare, retry and give-up code does not change.
+
+| Module | Polls | Today | Option 1 | Option 2 |
+| --- | --- | ---: | ---: | ---: |
+| BME280 reset and calibration A (`im_update`, 5 tries) | 1 | 92 | 86 | 94 |
+| BME280 read (`measuring`, 5 tries) | 1 | 92 | 86 | 94 |
+| LSM6DSOX read (`CTRL1_XL`, `CTRL2_G`, `CTRL3_C`, 1 try each) | 3 | 96 | 78 | 102 |
+
+The sizes are computed from the encodings, not built; all are within the
+248-byte cap. With either option a try is planned at 31 ms instead of 61, so
+the worst case of a five-try poll goes from 305 ms to 155 ms, and the
+LSM6DSOX's three checks from 183 ms to 93 ms. These are planning bounds, not
+speed: on the wire a repeated start saves only a STOP and a START.
+
+**One thing BT must settle, for either option and for today's data reads.** A
+write-then-read is two library calls in the Uno R4 bridge. The planned 30 ms
+holds only if the firmware's 25 ms bound covers the **whole** transfer; a bound
+on each half allows 50 ms. No bound exists yet (`I2C_BOUND_MS` is `None`).
+
+### Fault injection
+
+A poll try becomes **one** fake-bus transaction instead of two. Fault plans
+that select by transaction index, and the pinned transcripts, change with it.
+Each fault is checked as injected, handled and recovered from (§6).
+
+| Fault | Expected with either option |
+| --- | --- |
+| Address NACK at the first address byte | the call faults at its own offset; the error names "reading register R"; the next transaction works |
+| Data NACK on the register byte | the same |
+| Address NACK after the repeated start | the same; no byte is used |
+| Stuck bus, or the part unplugged | as for any transfer |
+| A HAL that returns no byte, or two, for a one-byte read (a faulty backend under the runtime) | option 1: HAL error; option 2: index out of range for none. Neither yields a value |
+| A closed or wrong-kind handle | `HandleNotFound` |
+| The status bit never clears | gives up after exactly `tries` transfers, returns the step index |
+
+Option 2 adds its own: an index at or past the length, and a first or second
+operand of the wrong type.
+
+### Recommendation: option 1
+
+- It is the smaller change: one call over a HAL operation that exists, no new
+  fault kind, no new path that consumes `bytes`.
+- A poll is scalar from end to end, so it runs in the fast form and will eject
+  without byte buffers.
+- The modules get smaller; with option 2 they grow.
+- A runtime without it cannot mistake it for anything else: an unknown call id
+  is refused at upload.
+
+**The case for option 2 instead.** It alone closes #24241, and it is wanted
+anyway for converting readings on the board (BVM24 D1). If D1 is about to be
+approved, building only D1 avoids a second way to read a register, at the cost
+of larger poll modules and no fast form for them.
+
+**`BYTES_GET_U8` is still worth having later** under option 1: `read_reg_u8`
+reads one 8-bit register and cannot take apart a burst read, which on-board
+compensation needs (reading a BME280 register by register loses the data
+registers' shadowing). It should be approved with BVM24's other dependencies,
+not for this issue. `read_reg_u8` would still be the shorter way to poll.
 
 ## Open questions for the owner
 
