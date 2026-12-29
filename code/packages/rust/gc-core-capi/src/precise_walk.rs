@@ -74,6 +74,10 @@ use crate::stackmap_registry;
 use core::ptr;
 use gc_core::frame_root_slots;
 
+#[cfg(test)]
+#[path = "precise_tail_root_tests.rs"]
+mod tail_root_tests;
+
 /// Upper bound on frame-pointer-chain length, a corruption backstop. The strictly-
 /// increasing `caller_fp` check already forces termination (each step moves `fp`
 /// strictly toward `base`), so this only fences off a pathologically deep or

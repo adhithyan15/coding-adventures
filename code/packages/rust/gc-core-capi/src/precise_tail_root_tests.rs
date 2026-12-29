@@ -1,0 +1,177 @@
+//! Regression cases for malformed or incomplete frame geometry. These tests
+//! provide their own fully initialized stack buffers and local heaps so root
+//! coverage does not depend on the process's ambient stack.
+
+use gc_core::FlatHeap;
+use std::sync::MutexGuard;
+
+struct CleanRegistry {
+    _guard: MutexGuard<'static, ()>,
+}
+
+impl CleanRegistry {
+    fn new() -> Self {
+        let guard = crate::stackmap_registry::REG_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::__gc_stackmap_reset();
+        Self { _guard: guard }
+    }
+}
+
+impl Drop for CleanRegistry {
+    fn drop(&mut self) {
+        crate::__gc_stackmap_reset();
+    }
+}
+
+fn addr(stack: &[usize], index: usize) -> usize {
+    stack.as_ptr().wrapping_add(index) as usize
+}
+
+fn assert_one_live_one_freed(heap: &FlatHeap, live: usize, cold: usize, freed: usize) {
+    assert_eq!(heap.payload_size_at_base(live), Some(16));
+    assert_eq!(heap.payload_size_at_base(cold), None);
+    assert_eq!(freed, 1);
+}
+
+#[test]
+fn short_frame_record_tails_preserve_candidate_word_coverage() {
+    let _registry = CleanRegistry::new();
+
+    // The first record is complete at fp=word 2 and links to word 4. Varying
+    // base from caller_fp through caller_fp+15 exercises every short-tail size.
+    for tail_len in 0..16 {
+        let mut stack = [0usize; 10];
+        let caller_fp = addr(&stack, 4);
+        stack[2] = caller_fp;
+        stack[3] = 0x7fff_0000 + tail_len; // no map is registered
+
+        // All integer-address exposures used as bounds happen after the writes.
+        let sp = addr(&stack, 0);
+        let start_fp = addr(&stack, 2);
+        let base = caller_fp + tail_len;
+        let mut slots = Vec::new();
+        let mut regions = Vec::new();
+        core::hint::black_box(&stack);
+        unsafe { super::build_precise_roots(start_fp, sp, base, &mut slots, &mut regions) };
+
+        assert!(slots.is_empty());
+        assert_eq!(regions.len(), if tail_len == 0 { 1 } else { 2 });
+        assert_eq!(regions[0], (start_fp as *const u8, 16));
+        if tail_len != 0 {
+            assert_eq!(regions[1], (caller_fp as *const u8, tail_len));
+        }
+        // The pointer-sized candidate word at caller_fp is fully readable only
+        // for tails of eight through fifteen bytes, and then its region starts
+        // on the same word grid as sp.
+        assert_eq!(tail_len >= 8, regions.iter().any(|(p, len)| {
+            *p as usize == caller_fp && *len >= core::mem::size_of::<usize>()
+        }));
+    }
+}
+
+#[test]
+fn short_frame_record_tail_retains_live_and_reclaims_cold() {
+    let _registry = CleanRegistry::new();
+
+    for tail_len in 8..16 {
+        let mut heap = FlatHeap::new();
+        let live_ptr = heap.alloc(16, 0);
+        let cold_ptr = heap.alloc(16, 0);
+        assert!(!live_ptr.is_null());
+        assert!(!cold_ptr.is_null());
+        let live = live_ptr as usize;
+        let cold = cold_ptr as usize;
+
+        let mut stack = [0usize; 10];
+        let caller_fp = addr(&stack, 4);
+        stack[2] = caller_fp;
+        stack[3] = 0x7ffe_0000 + tail_len; // unmapped frame
+        stack[4] = live;
+
+        let sp = addr(&stack, 0);
+        let start_fp = addr(&stack, 2);
+        let base = caller_fp + tail_len; // cold at word 9 remains outside
+        let mut slots = Vec::new();
+        let mut regions = Vec::new();
+        core::hint::black_box(&stack);
+        unsafe { super::build_precise_roots(start_fp, sp, base, &mut slots, &mut regions) };
+        let cycle = unsafe { heap.collect_mixed(&slots, &regions) };
+        assert_one_live_one_freed(&heap, live, cold, cycle.freed);
+    }
+}
+
+#[test]
+fn unaligned_start_preserves_live_word_and_reclaims_cold() {
+    let _registry = CleanRegistry::new();
+
+    for start_offset in 1..8 {
+        let mut heap = FlatHeap::new();
+        let live_ptr = heap.alloc(16, 0);
+        let cold_ptr = heap.alloc(16, 0);
+        assert!(!live_ptr.is_null());
+        assert!(!cold_ptr.is_null());
+        let live = live_ptr as usize;
+        let cold = cold_ptr as usize;
+
+        let mut stack = [0usize; 10];
+        stack[4] = live; // complete candidate word on the sp-relative grid
+        let caller_fp = addr(&stack, 8);
+        let fp_byte_offset = start_offset;
+        // The link is the final stack write. The byte buffer is owned and fully
+        // initialized; the frame walker uses unaligned reads by contract.
+        let stack_base = stack.as_mut_ptr().cast::<u8>();
+        unsafe {
+            core::ptr::write_unaligned(
+                stack_base.add(fp_byte_offset + 8).cast::<usize>(),
+                0x7ffd_0000 + start_offset,
+            );
+            core::ptr::write_unaligned(
+                stack_base.add(fp_byte_offset).cast::<usize>(),
+                caller_fp,
+            );
+        }
+
+        let sp = addr(&stack, 0);
+        let start_fp = sp + start_offset;
+        let base = addr(&stack, 9); // cold at word 9 is outside the span
+        let mut slots = Vec::new();
+        let mut regions = Vec::new();
+        core::hint::black_box(&stack);
+        unsafe { super::build_precise_roots(start_fp, sp, base, &mut slots, &mut regions) };
+        let cycle = unsafe { heap.collect_mixed(&slots, &regions) };
+        assert_one_live_one_freed(&heap, live, cold, cycle.freed);
+    }
+}
+
+#[test]
+fn unaligned_forward_link_preserves_live_word_and_reclaims_cold() {
+    let _registry = CleanRegistry::new();
+
+    for link_offset in 1..8 {
+        let mut heap = FlatHeap::new();
+        let live_ptr = heap.alloc(16, 0);
+        let cold_ptr = heap.alloc(16, 0);
+        assert!(!live_ptr.is_null());
+        assert!(!cold_ptr.is_null());
+        let live = live_ptr as usize;
+        let cold = cold_ptr as usize;
+
+        let mut stack = [0usize; 10];
+        stack[3] = live; // return-address-sized candidate at sp + 24
+        let caller_fp = addr(&stack, 2) + link_offset;
+        // Store the misaligned link last, after all other synthetic-stack writes.
+        stack[2] = caller_fp;
+
+        let sp = addr(&stack, 0);
+        let start_fp = addr(&stack, 2);
+        let base = addr(&stack, 8); // cold at word 9 is outside the span
+        let mut slots = Vec::new();
+        let mut regions = Vec::new();
+        core::hint::black_box(&stack);
+        unsafe { super::build_precise_roots(start_fp, sp, base, &mut slots, &mut regions) };
+        let cycle = unsafe { heap.collect_mixed(&slots, &regions) };
+        assert_one_live_one_freed(&heap, live, cold, cycle.freed);
+    }
+}
