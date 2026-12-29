@@ -134,7 +134,14 @@ func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 		}
 	}
 
-	for _, bad := range []string{"code/specs/board-vm-ir.warrant.bak", "code/specs/fixtures/board-vm-ir-v1/nested/call-u8.tfv", `code\specs\board-vm-ir.warrant`, "code/scripts/check_board_vm_ir_mutant.py.bak"} {
+	for _, bad := range []string{
+		"code/specs/board-vm-ir.warrant.bak", "code/specs/fixtures/board-vm-ir-v1/nested/call-u8.tfv", `code\specs\board-vm-ir.warrant`, "code/scripts/check_board_vm_ir_mutant.py.bak",
+		// Lookalikes of the BVM22 specification input.
+		"code/specs/BVM22-static-capability-tables.md.bak",
+		"code/specs/archive/BVM22-static-capability-tables.md",
+		"code/specs/BVM27-live-control.md",
+		"code/specs/bvm22-static-capability-tables.md",
+	} {
 		if isBoardVMIREvidenceInput(bad) {
 			t.Errorf("accepted lookalike %q", bad)
 		}
