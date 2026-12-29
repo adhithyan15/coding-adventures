@@ -629,6 +629,19 @@ peer's timeout; the error answer says so.
   The `features!` macro enforces it from a port-declared constant,
   `WATCHDOG_LATCH`.
 
+**A wait a program causes is bounded.** None of the above helps if a HAL
+call never returns: the board never comes back to its host, so `STOP` and
+`RESET_VM` are never served and every output stays driven. Every wait a
+program can cause therefore has a limit, the port's `T` (BVM03), and ends in
+an error when it is reached; the run's fault then releases what it held. On
+the Uno R4 `T` is the Arduino core's I2C timeout, 100 ms: the D22/D23 UART's
+read, write and flush wait at most that long (counted in status polls of at
+least one cycle at 48 MHz, so never shorter) and answer a typed `Timeout`,
+which the HAL reports as `BoardFault`. The SPI transfer waits only for its
+own clock, and the I2C calls for the core's timeout. The one wait without a
+limit is a transport waiting for its host, because that is idle and the
+bytes it waits for include `STOP`.
+
 All of this is a fix to current code and is migration step 1.
 
 **As implemented in step 1.** Where the code differs from the text above, it

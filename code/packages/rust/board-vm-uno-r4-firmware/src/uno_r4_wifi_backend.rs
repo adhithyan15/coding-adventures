@@ -300,9 +300,16 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
         uart.flush().map_err(|_| HalError::BoardFault)
     }
 
+    /// One byte for a program's `uart.read`, waiting at most the port's
+    /// limit (`UNO_R4_UART_WAIT_LIMIT_US`, the I2C timeout). With nothing
+    /// arriving the read used to spin for ever, so the board never served
+    /// `STOP` or `RESET_VM` again and its outputs stayed driven; now it
+    /// fails, and the run's fault releases what the program held. A timeout,
+    /// like a line error, is the board's `BoardFault`: `HalError` has no
+    /// timeout of its own.
     fn read_uart(&mut self, bus: u8) -> Result<u8, HalError> {
         self.uart(bus)?
-            .read_byte()
+            .read_byte_within_limit()
             .map_err(|_| HalError::BoardFault)
     }
 
