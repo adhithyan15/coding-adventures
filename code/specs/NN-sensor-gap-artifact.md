@@ -532,6 +532,14 @@ not print the path, digest, checkpoint bytes, parameters, or provenance. The
 route makes no actual-source, installed-wheel authorization, or release
 claim.
 
+## Static field typing continuation
+
+The pure artifact module keeps its validated wire numerics as `float` values,
+its replay result as exact three-element tuples, and validated checkpoint steps
+as the closed set `0`, `128`, and `256`. Runtime validation remains responsible
+for rejecting malformed values; static annotations describe these already
+validated shapes without changing accepted bytes or replay behavior.
+
 ## Testable first slice
 
 The first implementation slice is the pure artifact module and focused tests
