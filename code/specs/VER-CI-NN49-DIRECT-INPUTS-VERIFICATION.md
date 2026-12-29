@@ -83,13 +83,25 @@ The [lesson](../../lessons.d/optional-ci-jobs-need-direct-inputs-when-build-prer
 records the selector distinction. `lessons.py validate` reported 3,445
 shards with zero problems (log SHA-256 `0ffb7e48`). A finite SAT encoding of
 the gate truth table is feasible, but no solver or general proof is claimed.
-No NN49 native
-six-language job or Windows recipe was executed locally unless a later log
-names that execution.
+No NN49 native six-language job or Windows recipe was executed locally unless
+a later log names that execution.
 
 Independent correctness/security review passed at exact staged tree
-`22ddf06138ded9de42650124dc7d4f3590c6ee5a`. CI-S19, warehouse remote
-verification, hosted CI, PR, and merge remain pending. This is a selector-only
-branch; the C++ cycle release needs a later restack that
+`22ddf06138ded9de42650124dc7d4f3590c6ee5a`. CI-S19 exact-history
+security checks and independent remote verification passed for implementation
+`warehouse/neural-conformance-direct-inputs-main@e8fd4c4432ce695942adc4363b4e64ada2d3087a`.
+Read-only CI-S19 preflight on that head passed (log SHA-256 `7661f425`), but
+current-main restack, the Java queue, hosted CI, PR, and merge remain pending.
+The separate receipt/backlog/cross-link status update was checked in complete
+disposable metadata simulation `d049a7c7` on the exact implementation parent
+`e8fd4c44` (sim tree `cca3a67e`). Its normal validated docs-only plan
+discovered 6,538 packages, changed zero packages, selected 62 affected
+products/unknown inputs, passed orphan checks, and selected zero of 33 special
+jobs, including NN49 (log/JSON SHA-256 `13a42aad`/`c00e5ae0`). The final
+metadata tree differs from this simulation only in this plan account.
+Independent metadata review passed at exact staged tree
+`22b4baa4ba43f660284e8725efe3250d59441194`; final remote metadata
+verification remains pending.
+This is a selector-only branch; the C++ cycle release needs a later restack that
 deduplicates the already logged `VER-CI-NN49-DIRECT-INPUTS` row. The Java edge
 one-PR queue remains separate.

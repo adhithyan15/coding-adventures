@@ -12,5 +12,7 @@
 - [ ] [VER-CI-NN49-DIRECT-INPUTS](VER-BACKLOG.md): keep prerequisite-closed
   BUILD scheduling but select optional neural-framework conformance from
   direct source, fixture, script, and workflow impact. A C++ graph-only change
-  currently selects NN49 through the `c/iso-harness` prerequisite closure;
-  require normal validated graph-negative and direct-input positive plans.
+  historically selected NN49 through the `c/iso-harness` prerequisite closure.
+  The reviewed warehouse selector branch has normal validated graph-negative and
+  direct-input positive plans; C++ graph release still needs a current-main
+  restack and duplicate VER row reconciliation.
