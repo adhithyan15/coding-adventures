@@ -25,6 +25,16 @@ Hosts that need CDC-style connection signaling can opt into
 `clear_on_open(true)` plus a short `settle_on_open(...)` delay to drop stale
 bytes before a fresh protocol session.
 
+## Getting in step (`sync`)
+
+`sync::open_in_step` is the start-up every Rust front end uses (`board-vm`,
+`board-vm-session` and the Ruby and Python extensions, BVM04h 2.2): `00`, a
+HELLO with a fresh nonce, discard until it is answered, and close only once
+the line is quiet. `line::SerialLine` adapts an opened port to it, with the
+clock and nonce source beside it. `console` drops a board's text chunks.
+`BoardSerialTransport` by itself does none of this: a host that uses it
+directly should call `open_in_step` on the port instead.
+
 ## What the timeout bounds
 
 `SerialConfig::timeout` (or a later `set_timeout` on the port) limits the

@@ -17,6 +17,9 @@ board-vm-serial = { path = "../board-vm-serial" }
 board-vm-tcp = { path = "../board-vm-tcp" }
 board-vm-targets = { path = "../board-vm-targets" }
 
+[dev-dependencies]
+serialport = { version = "4", default-features = false }
+
 [lib]
 path = "src/lib.rs"
 

@@ -1111,6 +1111,7 @@ dependencies = [
  "board-vm-serial",
  "board-vm-targets",
  "board-vm-tcp",
+ "serialport",
 ]
 
 [[package]]
