@@ -961,7 +961,10 @@ waits for (a)); both fault tables of §6, except rows marked (a).
 **API contract fixture.** `code/fixtures/board-vm/devices/api.json` lists, as
 data, every device's option names and ranges, channels, kinds, operator names
 and error kinds. Each package tests its public surface against it. It lands
-before the first language package.
+before the first language package. Its schema (`api.schema.json`) and checker
+(`check_api.py`) sit beside it. Where this spec gives no name, unit or range,
+the fixture does not invent one: it marks the value `open` and lists the
+question in `open_items`, and no package may promise a value so marked.
 
 **Conformance transcripts** cover what the language user sees, not only the
 wire: constructor options → modules sent; fault scenario → error kind and
