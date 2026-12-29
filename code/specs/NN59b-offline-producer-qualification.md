@@ -997,3 +997,15 @@ Reuse this pure validator without requiring exactly 17 rows from an injected
 source-identity provider. This check adds no reads or role binding and preserves
 the existing consumer validation. A malformed or oversized completed inventory
 refuses plan/capture handoff through owned cleanup.
+
+### Installed context-source membership before handoff
+
+After the existing completed installed source-inventory validation, require every
+context-declared source `{path, sha256}` to be present in that plan source
+inventory with the same digest. Share this pure check as
+`_output_context_sources(context_rows, sources)` between `_output_context` and
+the installed handoff. Keep empty context declarations valid by vacuous
+membership; this is not a full context validator or exact-coverage rule. Guard
+malformed list, record keys, and non-text values through the existing bounded
+`_need`/`_record` mechanisms, with mismatches reported as `planned context
+sources`. This adds no file access, role binding, or authority.
