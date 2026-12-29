@@ -2,13 +2,13 @@
 
 ## 0. Scope and status
 
-Uncompiled source checkpoint. Canonical grammar source, opt-in implementation
-and authored tests now exist. A finite official reference collection contains
-48 sources, 84 child invocations, 282 text observations and 846 scope cells;
-its independent data audit passed. These observations are not new SafeX
-frontend results. Native compilation, expected-red/functional test execution,
-grammar projection parity, coverage and performance qualification are pending.
-No execution/parity readiness or release claim is established.
+Implemented and qualified for finite CPU Boolean/selected-span cases; see
+[EXACT-COUNT-QUALIFICATION.md](../packages/rust/safex-pomsky/EXACT-COUNT-QUALIFICATION.md).
+A finite official reference collection contains 48 sources, 84 child
+invocations, 282 text observations and 846 scope cells; its independent data
+audit passed, and the package tests run all of it through this frontend. Sections
+5 and 6 record the obligations set before implementation. No performance,
+full-compatibility or release claim is established.
 This is a NEW opt-in extension of [SAFEX27](SAFEX27-pomsky-frontend.md), pinned to
 Pomsky v0.12.0 commit `7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3`.
 Existing entry points, profile IDs, defaults, accepted inputs and refusals stay
@@ -30,6 +30,11 @@ not claims that upstream rejects all of them. An empty body is refused even
 with a positive count. CR/LF, NUL and Unicode need separate emission evidence.
 The count repeats the WHOLE decoded literal: `'ab'{2}` denotes `abab`, not
 `abb`. No general PEG, capture or nullable-repeat compatibility is claimed.
+
+Diagnostic categories distinguish these refusals: a count of exactly `0` is
+`UnsupportedSemantics`, a leading zero is `Syntax` (upstream refuses it too),
+and a count or digit length above its limit is `AnalysisLimit`. The first two
+were added at implementation: reporting them as an exhausted budget misled.
 
 ## 1. Pinned source and reference obligations
 

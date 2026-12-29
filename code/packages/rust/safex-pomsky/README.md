@@ -205,14 +205,19 @@ Exact source, reference, resource-control and source-line bindings are in
 The [merged-parent qualification](P0D-RESTACK-QUALIFICATION.md) records fresh
 affected-package checks with the source, fixtures and historical coverage preserved.
 
-## Positive exact-count ASCII literals — source checkpoint
+## Positive exact-count ASCII literals
 
-The new, separate `pomsky-v0.12.0-exact-ascii` profile has source for
+The separate, opt-in `pomsky-v0.12.0-exact-ascii` profile provides
 `parse_exact_literal`, `translate_exact_literal` and `compile_exact_literal`,
-with `ExactLiteralOptions` and independent `ExactLiteralLimits`. This checkpoint
-has not been compiled or tested as a SafeX frontend. It is not execution,
-compatibility, coverage or release qualification. Existing qualified profiles,
-entry points, defaults and refusals above remain unchanged.
+with `ExactLiteralOptions` and independent `ExactLiteralLimits`. Existing
+profiles, entry points, defaults and refusals above are unchanged.
+
+```rust
+use safex_pomsky::{compile_exact_literal, ExactLiteralOptions};
+let pattern = compile_exact_literal("'ab'{3}", &ExactLiteralOptions::default()).unwrap();
+assert_eq!(pattern.find("ababab"), Ok(Some(0..6)));
+assert_eq!(pattern.find("abab"), Ok(None));
+```
 
 The entire source is one nonempty quoted printable-ASCII literal followed by
 one canonical decimal count `{N}`, with N from 1 through 256. For example,
@@ -241,15 +246,13 @@ loader, external fallback, target hint, SIMD or new executor selection. Broader
 operations reached through the immutable checked-pattern getter retain their
 core contract; no additional dialect parity is claimed.
 
-New retained official observations cover 48 sources, 84 child invocations,
-282 text observations and 846 scope cells. The public-safe fixture contains
-source and semantic observations only. Its independent data audit checked
-whole-body repetition, scopes and UTF-8 byte endpoints. Of those sources, 36
-are eligible here and 12 are deliberately excluded; the official compiler
-accepted 43 and refused five. Upstream acceptance does not widen this profile.
-These are official compiler/Rust-regex observations, **not results of the new
-SafeX frontend**. Its authored tests, expected-red controls, grammar projection
-parity, native compilation and coverage have not run. See
-[SAFEX36](../../../specs/SAFEX36-pomsky-positive-exact-count.md) for the precise
-source contract and pending qualification obligations. No performance result
-is claimed.
+A count of zero is refused as `UnsupportedSemantics`, a leading zero as
+`Syntax`, and a count above the limit as `AnalysisLimit`.
+
+Retained official observations cover 48 sources, 84 child invocations, 282 text
+observations and 846 scope cells. Of those sources, 36 are eligible here and 12
+are deliberately excluded; the official compiler accepted 43 and refused five.
+Upstream acceptance does not widen this profile. Package tests run every source
+and cell through this frontend. Commands, counts, coverage and limits are in
+[EXACT-COUNT-QUALIFICATION.md](EXACT-COUNT-QUALIFICATION.md). No performance
+result is claimed.
