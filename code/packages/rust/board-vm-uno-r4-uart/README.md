@@ -14,16 +14,19 @@ The first implementation supports the host/default `115200 8N1` profile.
 
 A program's `uart.read` must come back: a read that spins until a byte
 arrives keeps the board from ever serving `STOP` or `RESET_VM`, with its
-outputs still driven. So every wait a program can cause is bounded by the
-Uno R4 port's `T`, the Arduino core's I2C timeout of 100 ms, counted as
-status polls at 48 MHz (`UNO_R4_UART_WAIT_POLLS`), and ends in
-`UnoR4UartError::Timeout`.
+outputs still driven. So every wait a program can cause gives up after
+4 800 000 status polls (`UNO_R4_UART_WAIT_POLLS`) and ends in
+`UnoR4UartError::Timeout`. A poll is at least one cycle at 48 MHz, so the
+wait is nominally at least 100 ms (the figure the Arduino core's `Wire`
+library uses for its I2C timeout). A real poll is longer, and the estimates
+below come from the release build's disassembly; the real figures are a
+hardware measurement (BVM27's W13).
 
-| call                                   | waits at most |
-|----------------------------------------|---------------|
-| `read_byte_within_limit()` (a program) | 100 ms        |
-| `write_byte()`, `flush()`              | 100 ms        |
-| `BlockingUart::read_byte()` (the host transport) | for ever: the board is idle, waiting for its host |
+| call                                   | gives up after (estimated)       |
+|----------------------------------------|----------------------------------|
+| `read_byte_within_limit()` (a program) | at least 100 ms, at most about 3 s (12 instructions, about 20 to 30 cycles a poll) |
+| `write_byte()`, `flush()`              | at least 100 ms, at most about 1 s (about 4 instructions a poll) |
+| `BlockingUart::read_byte()` (the host transport) | never: the board is idle, waiting for its host |
 
 The wait logic (`receive`, `transmit`, `drain`) is generic over
 `SciRegisters`, so it is tested on the host with a fake SCI that never

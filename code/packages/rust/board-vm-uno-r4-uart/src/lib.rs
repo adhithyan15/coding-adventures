@@ -30,23 +30,26 @@ pub enum UnoR4UartError {
 // nothing on the line the board never comes back to its host, so `STOP` and
 // `RESET_VM` are never served and every output stays driven.
 //
-// The Uno R4 port already has a wait limit: the Arduino core's `Wire`
-// library gives up on a missing I2C device after `WIRE_DEFAULT_TIMEOUT_US`,
-// 100 000 us. The UART takes the same limit, so the port's `T` stays one
-// number.
+// The limit starts from the figure the Arduino core's `Wire` library uses
+// for a missing I2C device, `WIRE_DEFAULT_TIMEOUT_US`, 100 000 us.
 //
 // This crate has no clock (the Uno R4 firmware's `micros()` is a call
-// counter), so the limit is a number of status polls. One poll is a load
-// from the SCI's status register plus a test and a branch, which is at
-// least one CPU cycle, so
+// counter, which also makes `Wire`'s own timeout 100 000 laps of its loop,
+// not 100 ms), so the limit is a number of status polls. One poll is a load
+// from the SCI's status register plus tests and a branch, which is at least
+// one CPU cycle, so
 //
 //     polls = limit_us * clock_hz / 1 000 000
 //
 // waits *at least* the limit: at 48 MHz, 4 800 000 polls are 100 ms when
-// every poll takes one cycle, and at most about ten times that (a poll of
-// ten cycles, a peripheral-bus load with wait states). What matters for
-// safety is that it is finite; what matters for a working read is that it is
-// never shorter than the limit.
+// every poll takes one cycle. A real poll takes longer. In the release
+// build the read loop is 12 instructions, one a load across the RA4M1's
+// peripheral bus, roughly 20 to 30 cycles, so a read gives up after at most
+// about 3 s; the write and flush loops are about 4 instructions a poll, at
+// most about 1 s. Those cycle counts are estimates from the disassembly;
+// the real figures are a hardware measurement (BVM27's W13). What matters
+// for safety is that the wait is finite; what matters for a working read is
+// that it is never shorter than 100 ms.
 //
 // A byte at 115 200 8N1 takes 10 bits / 115 200 = 87 us, so a transmitter
 // that has not freed after 100 ms is stopped or broken, not busy.
@@ -54,8 +57,9 @@ pub enum UnoR4UartError {
 /// The RA4M1's CPU clock on the Uno R4 (the `F_CPU` the core is built with).
 pub const UNO_R4_CPU_CLOCK_HZ: u32 = 48_000_000;
 
-/// The longest a UART wait may last: the port's I2C limit, `Wire`'s
-/// `WIRE_DEFAULT_TIMEOUT_US`.
+/// The shortest a UART wait lasts before it gives up, nominally: `Wire`'s
+/// `WIRE_DEFAULT_TIMEOUT_US`. Counted in polls of at least one cycle, the
+/// real wait is longer (at most about 3 s for a read; see above).
 pub const UNO_R4_UART_WAIT_LIMIT_US: u32 = 100_000;
 
 /// [`UNO_R4_UART_WAIT_LIMIT_US`] as status polls at [`UNO_R4_CPU_CLOCK_HZ`].

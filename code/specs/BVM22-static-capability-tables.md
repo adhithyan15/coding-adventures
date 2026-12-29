@@ -671,14 +671,30 @@ peer's timeout; the error answer says so.
 call never returns: the board never comes back to its host, so `STOP` and
 `RESET_VM` are never served and every output stays driven. Every wait a
 program can cause therefore has a limit, the port's `T` (BVM03), and ends in
-an error when it is reached; the run's fault then releases what it held. On
-the Uno R4 `T` is the Arduino core's I2C timeout, 100 ms: the D22/D23 UART's
-read, write and flush wait at most that long (counted in status polls of at
-least one cycle at 48 MHz, so never shorter) and answer a typed `Timeout`,
-which the HAL reports as `BoardFault`. The SPI transfer waits only for its
-own clock, and the I2C calls for the core's timeout. The one wait without a
-limit is a transport waiting for its host, because that is idle and the
-bytes it waits for include `STOP`.
+an error when it is reached; the run's fault then releases what it held. A
+limit counted in loop laps is finite, but it is not a time, so a port states
+`T` as a range and leaves the real ceiling to a measurement on the board.
+
+On the Uno R4 the D22/D23 UART's read, write and flush each give up after
+4 800 000 status polls (`UNO_R4_UART_WAIT_POLLS`) and answer a typed
+`Timeout`, which the HAL reports as `BoardFault`. A poll takes at least one
+cycle at 48 MHz, so the wait is nominally at least 100 ms, the figure the
+Arduino core's `Wire` library uses for its I2C timeout. It can be much
+longer. The compiled read loop is 12 instructions a poll, one of them a load
+across the RA4M1's peripheral bus, which comes to roughly 20 to 30 cycles,
+so the read waits at most about 3 s. The write and flush loops are about 4
+instructions a poll, so at most about 1 s.
+
+`Wire`'s own timeout counts 100 000 calls of `micros()`, and this firmware's
+`micros()` is a call counter, not a clock. One lap of `Wire`'s wait loop is
+about 20 cycles by the same reckoning, so an I2C wait lasts about 40 ms, not
+100 ms. The SPI transfer waits only for its own clock.
+
+So the Uno R4's `T` is finite: nominally at least 100 ms, at most about 3 s.
+The cycle counts are estimates read from the disassembly. The real ceiling
+is a hardware measurement (BVM27's W13), and nothing here claims a wait of
+at most 100 ms. The one wait without a limit is a transport waiting for its
+host, because that is idle and the bytes it waits for include `STOP`.
 
 All of this is a fix to current code and is migration step 1.
 

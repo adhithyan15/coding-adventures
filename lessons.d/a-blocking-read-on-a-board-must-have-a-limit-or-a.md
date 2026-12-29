@@ -25,9 +25,11 @@ pointers, so no host test could reach it.
 The wait logic is generic over a four-method `SciRegisters` trait, with
 the board's volatile registers as one implementation and a test fake as
 another. Every wait a program can cause takes a limit derived from the
-port: the Arduino core's I2C timeout (100 ms) as status polls at 48 MHz,
-counting a poll as at least one cycle so the wait is never shorter than
-the limit. Past it the read answers a typed `Timeout`, the run faults and
+port: the Arduino core's I2C timeout figure (100 ms) as status polls at
+48 MHz, counting a poll as at least one cycle so the wait is never shorter
+than 100 ms. A limit counted in polls is finite but not a time: a real poll
+is 20 to 30 cycles, so the read gives up after at most about 3 s. State
+such a limit as a range and measure the ceiling on the board. Past it the read answers a typed `Timeout`, the run faults and
 releases, and the board serves its host again. Tests use a fake SCI that
 never becomes ready. The test of zero polls found an underflow in the
 first version of the bounded loop.
