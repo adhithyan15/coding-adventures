@@ -68,8 +68,9 @@ const utf8BOM = "\xEF\xBB\xBF"
 
 // starlarkLine matches a line that only a Starlark BUILD file holds: a load()
 // or a call of a known rule, with or without a space before the parenthesis,
-// or a def statement.
-var starlarkLine = regexp.MustCompile(`^(?:(?:load|(?:py|go|ruby|ts|rust|elixir|perl|java|kotlin|dotnet)_(?:library|binary))\s*\(|def\s)`)
+// a def statement, an assignment to _targets, or a load() that follows another
+// statement after a ";". RE2 matches it in linear time.
+var starlarkLine = regexp.MustCompile(`^(?:(?:load|(?:py|go|ruby|ts|rust|elixir|perl|java|kotlin|dotnet)_(?:library|binary))\s*\(|def\s|_targets\s*=)|;\s*load\s*\(`)
 
 // IsStarlarkBuild checks whether a BUILD file contains Starlark code
 // (as opposed to shell commands).
@@ -78,6 +79,7 @@ var starlarkLine = regexp.MustCompile(`^(?:(?:load|(?:py|go|ruby|ts|rust|elixir|
 //   - load("...") statements
 //   - Known rule function calls: py_library(, go_library(, etc.
 //   - def statements (function definitions)
+//   - assignments to _targets, the list a BUILD file declares
 //
 // Every top-level line is looked at, not only the first: a docstring or an
 // assignment before the load() must not turn a declaration into a shell
@@ -88,8 +90,17 @@ var starlarkLine = regexp.MustCompile(`^(?:(?:load|(?:py|go|ruby|ts|rust|elixir|
 //	load("x", "y")    (anywhere)      yes
 //	load ("x", "y")                   yes
 //	X = 1 / then load(...)            yes, by the second line
+//	X = 1; load("x", "y")             yes
+//	_targets = [...]                  yes
 //	    go_library(   (not first)     no, indented
 //	echo "load(x)"                    no, the line does not start with it
+//	echo "a; load(x)"                 yes: quoting is not parsed, and a
+//	                                  wrong "yes" fails closed
+//
+// Other Starlark openings, such as "X = (" or "if True:", are not looked for:
+// telling them from shell would need a parser. Run as shell they are syntax
+// errors, so the run stops at that line, and a BUILD author can run any shell
+// line anyway.
 //
 // If none of these are found, we treat it as a shell BUILD file.
 func IsStarlarkBuild(content string) bool {

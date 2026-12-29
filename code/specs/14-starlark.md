@@ -1172,9 +1172,12 @@ evaluator to the repository. A BUILD file that cannot be read stops the run.
 
 **Identifying a Starlark BUILD file.** After a UTF-8 byte order mark is
 stripped, a BUILD file is Starlark if any top-level (unindented) line is a
-`load(` statement, a `def` statement or a call of a known rule
-(`<language>_library(` or `<language>_binary(`), with or without a space before
-the parenthesis. The first significant line counts even when indented. Anything
+`load(` statement, a `def` statement, a call of a known rule
+(`<language>_library(` or `<language>_binary(`), an assignment to `_targets`,
+or holds a `load(` after a `;`, with or without a space before the
+parenthesis. Quoting is not parsed; a wrong match fails closed. Other Starlark
+openings (`X = (`, `if True:`) are not looked for, since telling them from
+shell needs a parser. The first significant line counts even when indented. Anything
 else is a shell BUILD. Before #24229 only the first significant line was looked
 at.
 

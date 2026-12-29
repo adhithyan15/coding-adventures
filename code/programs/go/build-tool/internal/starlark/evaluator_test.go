@@ -88,6 +88,13 @@ go test ./... -v`,
 		{name: "indented first line", content: "  load(\"a.star\", \"b\")\n", want: true},
 		{name: "indented later line", content: "echo hi \\\n    load(x)\n", want: false},
 		{name: "load inside a shell line", content: "echo \"load(x)\"\npython -c 'def f(): pass'\n", want: false},
+		{name: "_targets with no load", content: "_targets = [{\"rule\": \"go_library\", \"name\": \"x\"}]\n", want: true},
+		{name: "_targets after a shell line", content: "echo hi\n_targets=[]\n", want: true},
+		{name: "load after a semicolon", content: "X = 1; load(\"r.star\", \"py_library\")\n", want: true},
+		{name: "load (spaced) after a later semicolon", content: "echo hi\nX = 1 ;load (\"r.star\", \"a\")\n", want: true},
+		{name: "indented _targets after the first line", content: "echo hi \\\n    _targets = 1\n", want: false},
+		{name: "names that only contain _targets", content: "MY_targets=1 make\n_targets_dir=x make\necho _targets = 1\n", want: false},
+		{name: "a command after a semicolon", content: "cd x; loader (y); ./load(z)\n", want: false},
 		{name: "longer command names", content: "loader(x)\ndefine x\ngo_library_check\n", want: false},
 	}
 
