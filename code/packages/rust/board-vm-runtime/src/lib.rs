@@ -104,6 +104,59 @@ pub enum Level {
     High,
 }
 
+/// The kinds of bus a program opens by number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BusKind {
+    I2c,
+    Spi,
+    Uart,
+    Can,
+}
+
+/// The pins a bus takes while it is open: its lines (SDA and SCL, COPI,
+/// CIPO and SCK, TX and RX). The runtime refuses to let anything else take
+/// one of them, and refuses a bus whose line something else holds (BVM22,
+/// "One owner per pin"). At most [`BusLines::MAX`] lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BusLines {
+    pins: [u16; BusLines::MAX],
+    len: u8,
+}
+
+impl BusLines {
+    /// The most lines a bus has here: SPI's three, with room for one more.
+    pub const MAX: usize = 4;
+
+    /// A bus with no lines a program could reach (or no such bus).
+    pub const NONE: Self = Self {
+        pins: [0; Self::MAX],
+        len: 0,
+    };
+
+    /// The lines `pins`. More than [`Self::MAX`] is a port bug, refused at
+    /// compile time where the call is `const` and by a panic otherwise:
+    /// dropping a line would let another owner take it.
+    pub const fn new(pins: &[u16]) -> Self {
+        assert!(pins.len() <= Self::MAX, "a bus has at most four lines");
+        let mut lines = Self::NONE;
+        let mut index = 0;
+        while index < pins.len() {
+            lines.pins[index] = pins[index];
+            index += 1;
+        }
+        lines.len = pins.len() as u8;
+        lines
+    }
+
+    pub fn pins(&self) -> &[u16] {
+        &self.pins[..usize::from(self.len)]
+    }
+
+    pub fn contains(&self, pin: u16) -> bool {
+        self.pins().contains(&pin)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HalError {
     InvalidPin,
@@ -195,6 +248,13 @@ pub trait BoardHal {
 
     /// [`Self::i2c_close`] for SPI.
     fn spi_close(&mut self, token: u32) -> Result<(), HalError>;
+
+    /// The pins bus `bus` of `kind` takes while open, from the port's
+    /// descriptor; [`BusLines::NONE`] for a bus the port does not have. No
+    /// default, like the releases: a port with buses that answered "none"
+    /// would let a GPIO handle, a PWM output or a chip select take a line
+    /// under an open bus (BVM22, "One owner per pin").
+    fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines;
 
     /// [`Self::i2c_close`] for a UART.
     fn uart_close(&mut self, token: u32) -> Result<(), HalError>;
@@ -576,6 +636,19 @@ enum HandleKind {
     NetworkUdp,
 }
 
+/// The bus a handle kind opens, if it is a bus.
+fn bus_kind(kind: HandleKind) -> Option<BusKind> {
+    match kind {
+        HandleKind::I2c => Some(BusKind::I2c),
+        HandleKind::Spi => Some(BusKind::Spi),
+        HandleKind::Uart => Some(BusKind::Uart),
+        HandleKind::Can => Some(BusKind::Can),
+        HandleKind::Empty | HandleKind::Gpio | HandleKind::NetworkTcp | HandleKind::NetworkUdp => {
+            None
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct HandleSlot {
     generation: u8,
@@ -729,6 +802,35 @@ where
     dac_driven: DrivenPins,
     /// Set before the HAL is called for `led_matrix_frame`.
     matrix_driven: bool,
+    /// Every pin passed to `spi.transfer` as a chip select, recorded before
+    /// the HAL is called. The chip select has no handle; the bus's close
+    /// undrives it, so it is held until no SPI bus is open.
+    chip_selects: DrivenPins,
+}
+
+/// What a pin is being taken for, or held by (BVM22, "One owner per pin").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PinUse {
+    /// A GPIO handle on the pin.
+    Gpio,
+    /// A line of an open bus.
+    BusLine,
+    /// A PWM output, recorded until the release.
+    Pwm,
+    /// A DAC output, recorded until the release.
+    Dac,
+    /// A chip select, recorded until no SPI bus is open.
+    ChipSelect,
+}
+
+impl PinUse {
+    /// Whether a pin already held for `held` may be taken again for `self`:
+    /// only by the same output again (a second PWM duty, DAC sample or
+    /// chip select on one pin is the same owner). Everything else is a
+    /// second owner.
+    fn shares_with(self, held: PinUse) -> bool {
+        self == held && matches!(self, PinUse::Pwm | PinUse::Dac | PinUse::ChipSelect)
+    }
 }
 
 /// What [`Runtime::fault_stop_and_abandon`] forgot without the HAL agreeing
@@ -777,8 +879,11 @@ impl DrivenPins {
         self.0[usize::from(pin / 8)] &= !(1 << (pin % 8));
     }
 
+    /// A pin beyond the record (256 and up) is never in it.
     fn contains(&self, pin: u16) -> bool {
-        self.0[usize::from(pin / 8)] & (1 << (pin % 8)) != 0
+        self.0
+            .get(usize::from(pin / 8))
+            .is_some_and(|byte| byte & (1 << (pin % 8)) != 0)
     }
 
     fn is_empty(&self) -> bool {
@@ -815,6 +920,7 @@ where
             pwm_driven: DrivenPins::NONE,
             dac_driven: DrivenPins::NONE,
             matrix_driven: false,
+            chip_selects: DrivenPins::NONE,
         }
     }
 
@@ -898,6 +1004,11 @@ where
         if self.matrix_driven && note(self.hal.led_matrix_release()) {
             self.matrix_driven = false;
         }
+        // A chip select is undriven by its bus's close: once no SPI bus is
+        // open, none is held.
+        if !self.holds_open(HandleKind::Spi) {
+            self.chip_selects = DrivenPins::NONE;
+        }
         if let Some(error) = first_error {
             self.cleanup_pending = true;
             Err(error)
@@ -962,6 +1073,7 @@ where
         self.pwm_driven = DrivenPins::NONE;
         self.dac_driven = DrivenPins::NONE;
         self.matrix_driven = false;
+        self.chip_selects = DrivenPins::NONE;
         self.cleanup_pending = false;
         self.cleanup_generation_bumped = false;
         abandoned
@@ -1698,13 +1810,13 @@ where
                 let handle = self.pop_handle(ip)?;
                 let token = self.handle_token(handle, HandleKind::Spi, ip)?;
                 // The chip select has no handle; the bus's close undrives
-                // it. A pin a GPIO handle holds would be undriven under that
-                // handle, so it is refused (BVM22, "The SPI chip select").
-                if self.holds(HandleKind::Gpio, cs_pin) {
-                    return Err(RuntimeError {
-                        ip,
-                        kind: RuntimeErrorKind::ResourceBusy,
-                    });
+                // it. A pin with another owner (a GPIO handle, a bus line,
+                // PWM or DAC) would be undriven under it, so it is refused
+                // (BVM22, "The SPI chip select"). It is recorded before the
+                // HAL drives it, and held until no SPI bus is open.
+                self.claim_pin(cs_pin, PinUse::ChipSelect, ip)?;
+                if cs_pin < H::PIN_COUNT {
+                    self.chip_selects.insert(cs_pin);
                 }
                 let bytes = self
                     .hal
@@ -2448,9 +2560,11 @@ where
     }
 
     /// Record `pin` as driven by `output` *before* the HAL is called, or
-    /// refuse a pin at or beyond the board's `PIN_COUNT` with `InvalidPin`
-    /// and no HAL call. Recording first matters: an adapter may attach the
-    /// pin and then fail, and releasing a pin never driven is harmless.
+    /// refuse, with no HAL call, a pin at or beyond the board's `PIN_COUNT`
+    /// (`InvalidPin`) or a pin another owner holds (`ResourceBusy`: a GPIO
+    /// handle, a bus line, a chip select, or the other output). Recording
+    /// first matters: an adapter may attach the pin and then fail, and
+    /// releasing a pin never driven is harmless.
     fn record_driven(&mut self, pin: u16, output: Output, ip: usize) -> Result<(), RuntimeError> {
         if pin >= H::PIN_COUNT {
             return Err(RuntimeError {
@@ -2458,6 +2572,11 @@ where
                 kind: RuntimeErrorKind::InvalidPin,
             });
         }
+        let taker = match output {
+            Output::Pwm => PinUse::Pwm,
+            Output::Dac => PinUse::Dac,
+        };
+        self.claim_pin(pin, taker, ip)?;
         match output {
             Output::Pwm => self.pwm_driven.insert(pin),
             Output::Dac => self.dac_driven.insert(pin),
@@ -2489,12 +2608,21 @@ where
     }
 
     /// A free slot for a handle of `kind` on pin or bus `resource`, or
-    /// `ResourceBusy` if a handle of that kind on that resource is already
-    /// open (BVM22, "A second open of a live pin or bus"). Checked before the
-    /// HAL is asked: on the ports a token is the pin or bus number, so a
-    /// second open that failed would release the first handle's pin as it
-    /// cleaned up after itself, and a second that succeeded would alias the
-    /// first (closing either undrives both). One pass finds both answers.
+    /// `ResourceBusy`, decided before the HAL is asked:
+    ///
+    /// | refused when                                      | BVM22 section |
+    /// |---------------------------------------------------|---------------|
+    /// | a handle of that kind on that resource is open    | "A second open of a live pin or bus" |
+    /// | a GPIO open's pin has another owner               | "One owner per pin" |
+    /// | a bus open's line (from `bus_lines`) has another owner | "One owner per pin" |
+    /// | no slot is free                                   | |
+    ///
+    /// On the ports a token is the pin or bus number, so a second open that
+    /// failed would release the first owner's pin as it cleaned up after
+    /// itself, and a second that succeeded would alias the first (closing
+    /// either undrives both). The same holds across kinds: a bus opened over
+    /// a GPIO handle's pin, or a GPIO handle on a bus line, would each be
+    /// undriven by the other's close.
     fn free_slot_for(
         &self,
         kind: HandleKind,
@@ -2513,14 +2641,80 @@ where
                 return Err(busy);
             }
         }
+        let taken = match kind {
+            HandleKind::Gpio => self.pin_busy(resource, PinUse::Gpio),
+            _ => match bus_kind(kind) {
+                Some(bus) => self
+                    .hal
+                    .bus_lines(bus, resource)
+                    .pins()
+                    .iter()
+                    .any(|&line| self.pin_busy(line, PinUse::BusLine)),
+                // Sockets take no pin.
+                None => false,
+            },
+        };
+        if taken {
+            return Err(busy);
+        }
         free.ok_or(busy)
     }
 
-    /// Whether an open handle of `kind` holds pin or bus `resource`.
-    fn holds(&self, kind: HandleKind, resource: u16) -> bool {
+    /// Whether taking `pin` for `taker` would give it a second owner
+    /// (BVM22, "One owner per pin"). The owners, all recorded by the
+    /// runtime, so the check needs no HAL call beyond `bus_lines`:
+    ///
+    /// | owner          | holds `pin` when                             |
+    /// |----------------|----------------------------------------------|
+    /// | a GPIO handle  | it is open on `pin`                          |
+    /// | a bus handle   | it is open and `pin` is one of its lines     |
+    /// | PWM, DAC       | `pin` is in the record (until the release)   |
+    /// | a chip select  | `pin` is in the record (until no SPI bus is open) |
+    ///
+    /// Only the same output may take a pin again ([`PinUse::shares_with`]).
+    /// This scans the handle table, on the capability call paths that take
+    /// a pin (the opens, `pwm.write`, `dac.write_u12`, `adc.read`,
+    /// `spi.transfer`), never in the dispatch loop.
+    #[inline(never)]
+    fn pin_busy(&self, pin: u16, taker: PinUse) -> bool {
+        let held_by = |held: PinUse| !taker.shares_with(held);
+        if self.pwm_driven.contains(pin) && held_by(PinUse::Pwm) {
+            return true;
+        }
+        if self.dac_driven.contains(pin) && held_by(PinUse::Dac) {
+            return true;
+        }
+        if self.chip_selects.contains(pin) && held_by(PinUse::ChipSelect) {
+            return true;
+        }
         self.handles
             .iter()
-            .any(|slot| slot.open && slot.kind == kind && slot.resource == resource)
+            .take(u8::MAX as usize)
+            .filter(|slot| slot.open)
+            .any(|slot| match slot.kind {
+                HandleKind::Gpio => slot.resource == pin,
+                kind => bus_kind(kind)
+                    .is_some_and(|bus| self.hal.bus_lines(bus, slot.resource).contains(pin)),
+            })
+    }
+
+    /// `ResourceBusy` at `ip` if [`Self::pin_busy`].
+    fn claim_pin(&self, pin: u16, taker: PinUse, ip: usize) -> Result<(), RuntimeError> {
+        if self.pin_busy(pin, taker) {
+            Err(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::ResourceBusy,
+            })
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Whether any handle of `kind` is open.
+    fn holds_open(&self, kind: HandleKind) -> bool {
+        self.handles
+            .iter()
+            .any(|slot| slot.open && slot.kind == kind)
     }
 
     fn alloc_handle(&mut self, index: u8, kind: HandleKind, token: u32, resource: u16) -> Handle {
@@ -3403,6 +3597,11 @@ mod tests {
         fn fault_stop(&mut self) -> bool {
             self.events.push(Event::FaultStop);
             !self.fault_stop_fails
+        }
+
+        /// No buses: nothing for a bus to hold.
+        fn bus_lines(&self, _kind: crate::BusKind, _bus: u16) -> crate::BusLines {
+            crate::BusLines::NONE
         }
 
         fn capabilities(&self) -> CapabilitySet {
@@ -6859,6 +7058,11 @@ mod tests {
             }
             fn fault_stop(&mut self) -> bool {
                 true
+            }
+
+            /// No buses: nothing for a bus to hold.
+            fn bus_lines(&self, _kind: crate::BusKind, _bus: u16) -> crate::BusLines {
+                crate::BusLines::NONE
             }
 
             fn capabilities(&self) -> CapabilitySet {

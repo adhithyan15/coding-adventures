@@ -31,8 +31,10 @@
 //! resource kind, in seeded random orders, ending in a halt, a loop (to
 //! reach the budget) or a fault the VM itself detects. The menu covers
 //! several GPIO pins (2, 7 and 8, across a byte of the bitmap), PWM and DAC
-//! outputs on either side of a byte boundary (15 and 16) and both on one pin
-//! (20), every bus, TCP and UDP sockets, and a DNS exchange (whose socket
+//! outputs on either side of a byte boundary (15 and 16), two PWM duties on
+//! one pin (20; PWM and DAC on one pin are two owners and refused, see
+//! `a_second_owner_of_a_pin_is_refused_and_the_first_is_still_released`),
+//! every bus, TCP and UDP sockets, and a DNS exchange (whose socket
 //! is the runtime's own, not a handle). A failure message carries the seed
 //! and the case.
 //!
@@ -447,6 +449,11 @@ impl BoardHal for PinHal {
         self.stop_everything();
         true
     }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
 }
 
 /// Twelve handle slots: the full menu holds ten at once.
@@ -514,8 +521,8 @@ enum Step {
     Dac,
     /// PWM on 15 and DAC on 16, either side of a byte boundary.
     OutputsAcrossBytes,
-    /// PWM and DAC on one pin (20): both bits set, both released.
-    PwmAndDacOnOnePin,
+    /// Two PWM duties on one pin (20): one owner, one bit, one release.
+    PwmTwiceOnOnePin,
     Matrix,
     I2c,
     Spi,
@@ -534,7 +541,7 @@ const STEPS: [Step; 15] = [
     Step::Pwm,
     Step::Dac,
     Step::OutputsAcrossBytes,
-    Step::PwmAndDacOnOnePin,
+    Step::PwmTwiceOnOnePin,
     Step::Matrix,
     Step::I2c,
     Step::Spi,
@@ -592,13 +599,13 @@ fn step_ops(step: Step) -> Vec<Op> {
             Op::PushU16(200),
             call(CAP_DAC_WRITE_U12),
         ],
-        Step::PwmAndDacOnOnePin => vec![
+        Step::PwmTwiceOnOnePin => vec![
             Op::PushU16(20),
             Op::PushU16(300),
             call(CAP_PWM_WRITE),
             Op::PushU16(20),
             Op::PushU16(400),
-            call(CAP_DAC_WRITE_U12),
+            call(CAP_PWM_WRITE),
         ],
         Step::Matrix => vec![
             Op::PushU32(1),
@@ -1078,15 +1085,78 @@ fn a_halt_with_keep_keeps_everything_recorded_until_the_host_releases() {
             (15, Pin::Pwm),
             (16, Pin::Dac),
             (20, Pin::Pwm),
-            (20, Pin::Dac)
         ]
     );
     assert!(vm.holds_resources());
     // The host's STOP or RESET_VM: one pass releases all of it: nine
-    // handles, six outputs and the matrix.
+    // handles, five outputs and the matrix.
     vm.release_all().unwrap();
     assert_released(&vm, "after release_all");
-    assert_eq!(vm.hal().releases, 16);
+    assert_eq!(vm.hal().releases, 15);
+}
+
+/// BVM22, "One owner per pin": a second owner of a driven pin is refused
+/// with `ResourceBusy` before the HAL is called, and the fault's release
+/// still undrives the first owner. PWM then DAC, DAC then PWM, a GPIO
+/// handle then each output, and each output then a GPIO open.
+#[test]
+fn a_second_owner_of_a_pin_is_refused_and_the_first_is_still_released() {
+    let pwm = |pin| vec![Op::PushU16(pin), Op::PushU16(1), call(CAP_PWM_WRITE)];
+    let dac = |pin| vec![Op::PushU16(pin), Op::PushU16(1), call(CAP_DAC_WRITE_U12)];
+    let gpio = |pin| {
+        vec![
+            Op::PushU16(pin),
+            Op::PushU8(1),
+            call(CAP_GPIO_OPEN),
+            Op::Drop,
+        ]
+    };
+    let cases: [(&str, Vec<Op>, Vec<Op>); 6] = [
+        ("pwm then dac", pwm(5), dac(5)),
+        ("dac then pwm", dac(5), pwm(5)),
+        ("gpio then pwm", gpio(5), pwm(5)),
+        ("gpio then dac", gpio(5), dac(5)),
+        ("pwm then gpio", pwm(5), gpio(5)),
+        ("dac then gpio", dac(5), gpio(5)),
+    ];
+    for (name, first, second) in cases {
+        let mut ops = first.clone();
+        ops.extend(second.iter().copied());
+        ops.push(Op::Halt);
+        let code = assemble(&ops);
+        let mut vm = Vm::new(PinHal::default());
+        let refused = run(
+            &mut vm,
+            &code,
+            &mut RunCursor::new(),
+            100,
+            RunEnd::FOREGROUND,
+        )
+        .unwrap_err();
+        assert_eq!(refused.kind, RuntimeErrorKind::ResourceBusy, "{name}");
+        // The first owner's one call, then its one release: the second
+        // owner never reached the HAL.
+        assert_eq!(vm.hal().calls, 2, "{name}");
+        assert_released(&vm, name);
+        // The same output twice on another pin is one owner, and runs.
+        let mut ops = first.clone();
+        ops.extend(first.iter().copied());
+        ops.push(Op::Halt);
+        if name.starts_with("gpio") {
+            continue;
+        }
+        let mut vm = Vm::new(PinHal::default());
+        let report = run(
+            &mut vm,
+            &assemble(&ops),
+            &mut RunCursor::new(),
+            100,
+            RunEnd::FOREGROUND,
+        )
+        .unwrap();
+        assert_eq!(report.status, RunStatus::Halted, "{name}: same owner twice");
+        assert_released(&vm, name);
+    }
 }
 
 /// BVM22, "A second open of a live pin or bus": refused with

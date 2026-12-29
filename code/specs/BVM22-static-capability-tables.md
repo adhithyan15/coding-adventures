@@ -505,17 +505,48 @@ pin or bus that an open handle of the same kind already holds is refused
 with `ResourceBusy` before the HAL is called. On the ports a token is the pin
 or bus number, so a second open that reached the HAL and failed would
 release the first handle's pin as it undid itself, and one that succeeded
-would alias the first (closing either would undrive both). A pin held by a
-handle of a different kind (a GPIO pin that is also a bus's line) is the
-HAL's to refuse, as before. Sockets carry no number and are not checked.
+would alias the first (closing either would undrive both). Sockets carry
+no number and are not checked. Across kinds, the rule below applies.
+
+**One owner per pin.** A pin has at most one owner at a time, and the
+runtime keeps the rule from what it records, before the HAL is called:
+
+| owner | holds its pins |
+| --- | --- |
+| a GPIO handle | while open: its pin |
+| a bus handle (I²C, SPI, UART, CAN) | while open: its lines, which the port reports through `BoardHal::bus_lines` from its descriptor (the Uno R4's header SPI bus is D11–D13, its header I²C bus A4/A5, that is D18/D19, CAN is D10 and D13) |
+| a PWM or DAC output | from the write that records it until the release |
+| an SPI chip select | from the transfer that records it until no SPI bus is open |
+
+Anything that would take a pin another owner holds is refused with
+`ResourceBusy`: a GPIO open, a bus open (any of its lines), a PWM or DAC
+write, a chip select, and an ADC read (below). Only the same output may
+take a pin again: a second PWM duty, DAC sample or chip select on one pin is
+one owner. Every release undrives only its own kind, so a second owner would
+otherwise be undriven under the first, or undrive it: a bus's close
+undrives a chip select or line a GPIO handle still holds, a GPIO close
+undrives a PWM output. Two buses sharing a line (the Uno R4's SPI and CAN
+both use D13) cannot both be open. `bus_lines` has no default, like the
+releases; a port with no buses answers none. The check scans the handle
+table on the calls that take a pin, never in the dispatch loop.
+
+A kept handle is an owner too. A halt with keep that leaves a GPIO handle
+open makes a later run's open of the same pin fail with `ResourceBusy`, and
+that fault releases the kept handle, so a program that opens, writes and
+keeps a pin cannot simply be run twice: a `STOP` or `RESET_VM`, or a close
+in the program, has to come between the runs. This bears on BVM26, whose
+persistent handles meet the same rule.
 
 **The SPI chip select.** `spi.transfer` names its chip-select pin per call,
 with no handle of its own; the port drives it for the transfer and records
-it, so the bus's close (or the fault-stop hook) undrives it. The pin must be
-free: one of the bus's own lines (on the Uno R4, D11, D12 or D13) is refused
-by the board with `ResourceBusy`, and a pin an open GPIO handle holds is
-refused by the runtime with `ResourceBusy` before the HAL is called, since
-the bus's close would otherwise undrive a pin the program still holds.
+it, so the bus's close (or the fault-stop hook) undrives it. The runtime
+records it too, before the HAL is called, and holds it until no SPI bus is
+open. The pin must be free by the rule above: a pin an open GPIO handle
+holds, a bus line (the SPI bus's own included), or a PWM or DAC output is
+refused with `ResourceBusy` before the HAL is called, and the Uno R4 port
+refuses its own bus lines (D11, D12, D13) itself as well. A pin used as a
+chip select cannot then be opened as GPIO, driven by PWM or DAC, or taken by
+another bus until the SPI bus is closed.
 
 **Unrecorded state.** A call that changes a pin and is neither a handle nor
 in the bitmap must leave nothing behind when it returns. `adc.read` is one:

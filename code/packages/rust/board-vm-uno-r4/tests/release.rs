@@ -11,6 +11,8 @@
 //! | `fault_stop()` when every release fails | every release still attempted          |
 //! | `led_matrix_release` on a Minima   | nothing: the board has no matrix          |
 //! | a run that drives PWM, DAC, the matrix and every bus, then ends | every one released before the report |
+//! | `bus_lines` for every listed bus         | the descriptor's pins; none for an unlisted bus |
+//! | a second owner of a pin (GPIO, a bus line, PWM, a chip select) | `ResourceBusy` before the backend is asked, and the first released |
 
 use board_vm_ir::{
     encode_op, Op, CAP_CAN_OPEN, CAP_DAC_WRITE_U12, CAP_I2C_OPEN, CAP_LED_MATRIX_FRAME,
@@ -34,6 +36,8 @@ enum Touch {
     ReleaseDac(u8),
     ReleaseMatrix,
     Close(&'static str, u8),
+    /// An SPI transfer with this chip select.
+    Transfer(u8),
 }
 
 /// A backend that offers everything, records every call, and fails every
@@ -138,6 +142,16 @@ impl UnoR4Backend for Recorder {
     fn write_pwm(&mut self, pin: u8, _duty: u16) -> Result<(), HalError> {
         self.touches.push(Touch::Pwm(pin));
         Ok(())
+    }
+    fn transfer_spi(
+        &mut self,
+        _bus: u8,
+        cs_pin: u8,
+        _write_bytes: &[u8],
+        _read_len: u8,
+    ) -> Result<board_vm_runtime::ByteBuffer, HalError> {
+        self.touches.push(Touch::Transfer(cs_pin));
+        Ok(board_vm_runtime::ByteBuffer::empty())
     }
     fn write_dac_u12(&mut self, pin: u8, _sample: u16) -> Result<(), HalError> {
         self.touches.push(Touch::Dac(pin));
@@ -328,9 +342,11 @@ fn assemble(ops: &[Op]) -> Vec<u8> {
     code
 }
 
-/// Drive PWM on 3, the DAC on A0 (14), the matrix, and open one of every
-/// bus, then halt; the matrix frame fails when `fail_matrix` is set.
-fn everything() -> Vec<u8> {
+/// Drive PWM on 3, the DAC on A0 (14), the matrix, and open I2C, UART and
+/// one of the two buses on D13 (`d13_bus`: SPI's SCK or CAN's RX, which
+/// cannot both be open, BVM22 "One owner per pin"), then halt; the matrix
+/// frame fails when `fail_matrix` is set.
+fn everything(d13_bus: u16) -> Vec<u8> {
     assemble(&[
         Op::PushU16(3),
         Op::PushU16(1000),
@@ -341,11 +357,9 @@ fn everything() -> Vec<u8> {
         Op::PushU16(0),
         Op::CallU16(CAP_I2C_OPEN),
         Op::PushU16(0),
-        Op::CallU16(CAP_SPI_OPEN),
+        Op::CallU16(d13_bus),
         Op::PushU16(0),
         Op::CallU16(CAP_UART_OPEN),
-        Op::PushU16(0),
-        Op::CallU16(CAP_CAN_OPEN),
         Op::PushU32(1),
         Op::PushU32(2),
         Op::PushU32(3),
@@ -356,12 +370,17 @@ fn everything() -> Vec<u8> {
 
 #[test]
 fn a_run_that_ends_releases_every_kind_of_output() {
-    for fail_matrix in [false, true] {
+    for (fail_matrix, d13_bus) in [
+        (false, CAP_SPI_OPEN),
+        (true, CAP_SPI_OPEN),
+        (false, CAP_CAN_OPEN),
+        (true, CAP_CAN_OPEN),
+    ] {
         let mut runtime: Runtime<_, 16, 8> = Runtime::new(UnoR4Board::wifi(Recorder {
             fail_matrix,
             ..Recorder::default()
         }));
-        let result = runtime.run_code(&everything(), 100);
+        let result = runtime.run_code(&everything(d13_bus), 100);
         if fail_matrix {
             assert_eq!(result.unwrap_err().kind, RuntimeErrorKind::BoardFault);
         } else {
@@ -374,9 +393,15 @@ fn a_run_that_ends_releases_every_kind_of_output() {
             Touch::ReleaseDac(14),
             Touch::ReleaseMatrix,
             Touch::Close("i2c", 0),
-            Touch::Close("spi", 0),
+            Touch::Close(
+                if d13_bus == CAP_SPI_OPEN {
+                    "spi"
+                } else {
+                    "can"
+                },
+                0,
+            ),
             Touch::Close("uart", 0),
-            Touch::Close("can", 0),
         ] {
             assert_eq!(
                 touches.iter().filter(|&&t| t == released).count(),
@@ -554,4 +579,153 @@ fn fault_stop_leaves_nothing_driven_when_each_release_undoes_only_its_own_kind()
         left.buses,
         left.matrix
     );
+}
+
+/// The lines each bus reports to the runtime are its descriptor's pins, on
+/// both variants; a bus a variant does not list has none.
+#[test]
+fn bus_lines_come_from_the_descriptor_tables() {
+    use board_vm_runtime::{BusKind, BusLines};
+    for wifi in [false, true] {
+        let board = if wifi {
+            UnoR4Board::wifi(Recorder::default())
+        } else {
+            UnoR4Board::minima(Recorder::default())
+        };
+        let i2c: &[_] = if wifi {
+            &UNO_R4_WIFI_I2C_BUSES
+        } else {
+            &UNO_R4_MINIMA_I2C_BUSES
+        };
+        for bus in i2c {
+            let want = [u16::from(bus.sda_pin), u16::from(bus.scl_pin)];
+            assert_eq!(board.bus_lines(BusKind::I2c, bus.bus.into()).pins(), want);
+        }
+        for bus in UNO_R4_SPI_BUSES.iter() {
+            let want = [bus.copi_pin, bus.cipo_pin, bus.sck_pin].map(u16::from);
+            assert_eq!(board.bus_lines(BusKind::Spi, bus.bus.into()).pins(), want);
+        }
+        let uart: &[_] = if wifi {
+            &UNO_R4_WIFI_UART_BUSES
+        } else {
+            &UNO_R4_MINIMA_UART_BUSES
+        };
+        for bus in uart {
+            let want = [bus.tx_pin, bus.rx_pin].map(u16::from);
+            assert_eq!(board.bus_lines(BusKind::Uart, bus.bus.into()).pins(), want);
+        }
+        for bus in UNO_R4_CAN_BUSES.iter() {
+            let want = [bus.tx_pin, bus.rx_pin].map(u16::from);
+            assert_eq!(board.bus_lines(BusKind::Can, bus.bus.into()).pins(), want);
+        }
+        for kind in [BusKind::I2c, BusKind::Spi, BusKind::Uart, BusKind::Can] {
+            assert_eq!(board.bus_lines(kind, 9), BusLines::NONE);
+            assert_eq!(board.bus_lines(kind, 0x100), BusLines::NONE);
+        }
+    }
+}
+
+/// Security round 2, item 3, and the cross-owner follow-up (BVM22, "One
+/// owner per pin"), on the real descriptors: D11 to D13 against the header
+/// SPI bus, A4/A5 (D18/D19) against the header I2C bus, D0/D1 against the
+/// header UART, D10/D13 against CAN, a chip select against CAN's TX, and
+/// PWM against GPIO, each in both orders. The second owner is refused with
+/// `ResourceBusy` before the backend opens it, and the fault releases the
+/// first.
+#[test]
+fn a_pin_has_one_owner_across_gpio_buses_and_outputs() {
+    use board_vm_ir::{CAP_GPIO_OPEN, CAP_SPI_TRANSFER};
+    let gpio = |pin: u16| {
+        vec![
+            Op::PushU16(pin),
+            Op::PushU8(1),
+            Op::CallU16(CAP_GPIO_OPEN),
+            Op::Drop,
+        ]
+    };
+    let open =
+        |capability: u16, bus: u16| vec![Op::PushU16(bus), Op::CallU16(capability), Op::Drop];
+    let pwm = |pin: u16| vec![Op::PushU16(pin), Op::PushU16(9), Op::CallU16(CAP_PWM_WRITE)];
+    let chip_select = |pin: u16| {
+        vec![
+            Op::PushU16(0),
+            Op::CallU16(CAP_SPI_OPEN),
+            Op::PushU16(pin),
+            Op::PushBytes { offset: 0, len: 0 },
+            Op::PushU8(0),
+            Op::CallU16(CAP_SPI_TRANSFER),
+            Op::Drop,
+        ]
+    };
+    // (name, first, second, the backend's name for the refused open)
+    let header_uart = |wifi: bool| if wifi { 1 } else { 0 };
+    for wifi in [false, true] {
+        let cases: Vec<(&str, Vec<Op>, Vec<Op>)> = vec![
+            ("gpio 11, spi", gpio(11), open(CAP_SPI_OPEN, 0)),
+            ("spi, gpio 12", open(CAP_SPI_OPEN, 0), gpio(12)),
+            ("spi, gpio 13", open(CAP_SPI_OPEN, 0), gpio(13)),
+            ("gpio 18, i2c", gpio(18), open(CAP_I2C_OPEN, 0)),
+            ("i2c, gpio 19", open(CAP_I2C_OPEN, 0), gpio(19)),
+            (
+                "gpio 0, uart",
+                gpio(0),
+                open(CAP_UART_OPEN, header_uart(wifi)),
+            ),
+            (
+                "uart, gpio 1",
+                open(CAP_UART_OPEN, header_uart(wifi)),
+                gpio(1),
+            ),
+            ("spi, can", open(CAP_SPI_OPEN, 0), open(CAP_CAN_OPEN, 0)),
+            ("can, spi", open(CAP_CAN_OPEN, 0), open(CAP_SPI_OPEN, 0)),
+            ("chip select 10, gpio 10", chip_select(10), gpio(10)),
+            ("gpio 10, chip select 10", gpio(10), chip_select(10)),
+            ("pwm 10, chip select 10", pwm(10), chip_select(10)),
+            ("gpio 3, pwm 3", gpio(3), pwm(3)),
+            ("pwm 3, gpio 3", pwm(3), gpio(3)),
+        ];
+        for (name, first, second) in cases {
+            // A chip select's own (free) SPI bus is opened before the
+            // transfer is refused.
+            let own_bus = usize::from(second.contains(&Op::CallU16(CAP_SPI_TRANSFER)));
+            let mut ops = first;
+            ops.extend(second);
+            ops.push(Op::Halt);
+            let recorder = Recorder::default();
+            let board = if wifi {
+                UnoR4Board::wifi(recorder)
+            } else {
+                UnoR4Board::minima(recorder)
+            };
+            let mut runtime: Runtime<_, 16, 8> = Runtime::new(board);
+            let code = assemble(&ops);
+            let module = board_vm_ir::Module {
+                flags: 0,
+                max_stack: 16,
+                code: &code,
+                const_pool: &[],
+            };
+            let error = runtime.run_module(&module, 100).unwrap_err();
+            assert_eq!(
+                error.kind,
+                RuntimeErrorKind::ResourceBusy,
+                "wifi {wifi}: {name}"
+            );
+            // Only the first owner's open (and a chip select's bus) reached
+            // the backend; no transfer did.
+            let touches = &runtime.hal().backend().touches;
+            let opens = touches
+                .iter()
+                .filter(|t| matches!(t, Touch::Open(..) | Touch::Configure(_) | Touch::Pwm(_)))
+                .count();
+            assert_eq!(opens, 1 + own_bus, "wifi {wifi}: {name}: {touches:?}");
+            let transfers = touches
+                .iter()
+                .filter(|t| matches!(t, Touch::Transfer(_)))
+                .count();
+            let first_transfers = usize::from(name.starts_with("chip select"));
+            assert_eq!(transfers, first_transfers, "wifi {wifi}: {name}");
+            assert!(!runtime.holds_resources(), "wifi {wifi}: {name}");
+        }
+    }
 }

@@ -255,6 +255,11 @@ impl BoardHal for BenchHal {
         }
         all_released
     }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
 }
 
 /// Result reported to the sketch, mirroring `bvm_native_result_t`.

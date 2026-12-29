@@ -32,7 +32,7 @@ use board_vm_device::{
     BLINK_MVP_WITH_PWM_DAC_AND_LED_MATRIX_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
 };
 use board_vm_ir::CapabilitySet;
-use board_vm_runtime::{BoardHal, ByteBuffer, GpioMode, HalError, Level};
+use board_vm_runtime::{BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level};
 
 pub const UNO_R4_CLOCK_HZ: u32 = 48_000_000;
 pub const UNO_R4_FLASH_BYTES: u32 = 256 * 1024;
@@ -1638,6 +1638,44 @@ where
             note(self.backend.release_led_matrix());
         }
         all_released
+    }
+
+    /// The lines of each bus, from this variant's descriptor tables, so the
+    /// runtime keeps one owner per pin (BVM22): a GPIO handle on D11 to D13
+    /// while the header SPI bus is open, or on A4/A5 (D18/D19) while the
+    /// header I2C bus is, is refused, and so is the reverse. The SPI default
+    /// chip select is not a line: the program names its chip select with
+    /// each transfer. A bus the variant does not list has none.
+    fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines {
+        let pins = |pins: &[u8]| {
+            let mut wide = [0u16; BusLines::MAX];
+            for (wide, &pin) in wide.iter_mut().zip(pins) {
+                *wide = u16::from(pin);
+            }
+            BusLines::new(&wide[..pins.len()])
+        };
+        let Ok(bus) = u8::try_from(bus) else {
+            return BusLines::NONE;
+        };
+        let found = match kind {
+            BusKind::I2c => i2c_buses(self.variant)
+                .iter()
+                .find(|d| d.bus == bus)
+                .map(|d| pins(&[d.sda_pin, d.scl_pin])),
+            BusKind::Spi => spi_buses(self.variant)
+                .iter()
+                .find(|d| d.bus == bus)
+                .map(|d| pins(&[d.copi_pin, d.cipo_pin, d.sck_pin])),
+            BusKind::Uart => uart_buses(self.variant)
+                .iter()
+                .find(|d| d.bus == bus)
+                .map(|d| pins(&[d.tx_pin, d.rx_pin])),
+            BusKind::Can => can_buses(self.variant)
+                .iter()
+                .find(|d| d.bus == bus)
+                .map(|d| pins(&[d.tx_pin, d.rx_pin])),
+        };
+        found.unwrap_or(BusLines::NONE)
     }
 
     fn supports_bootloader_reboot(&self) -> bool {

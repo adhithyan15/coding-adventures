@@ -70,6 +70,11 @@ impl BoardHal for RefusingHal {
         true
     }
 
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         all_capabilities()
     }
@@ -144,6 +149,11 @@ impl BoardHal for OpeningHal {
     }
     fn fault_stop(&mut self) -> bool {
         true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
     }
 
     fn capabilities(&self) -> CapabilitySet {
@@ -286,6 +296,11 @@ impl BoardHal for GpioLedgerHal {
     }
     fn fault_stop(&mut self) -> bool {
         true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
     }
 
     fn capabilities(&self) -> CapabilitySet {
@@ -1431,6 +1446,11 @@ impl BoardHal for AbilityHal {
     }
     fn fault_stop(&mut self) -> bool {
         true
+    }
+
+    /// No buses: nothing for a bus to hold.
+    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
+        board_vm_runtime::BusLines::NONE
     }
 
     fn capabilities(&self) -> CapabilitySet {
