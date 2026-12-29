@@ -194,3 +194,90 @@ func TestRunRefusesAHostilePlanFile(t *testing.T) {
 		})
 	}
 }
+
+// kilnOutputFixture is outputFixture plus a package for every consumer the
+// repository's selector tables name, without which the whole tool will not
+// export a Kiln graph.
+func kilnOutputFixture(t *testing.T) (root, base string) {
+	t.Helper()
+	root, base = outputFixture(t)
+	consumers := map[string]string{}
+	for name := range repositoryInputsByPackage() {
+		parts := strings.Split(name, "/")
+		dir := "code/packages/" + name
+		if len(parts) == 3 && parts[1] == "programs" {
+			dir = "code/programs/" + parts[0] + "/" + parts[2]
+		}
+		consumers[dir+"/BUILD"] = "echo hi\n"
+	}
+	writeFixture(t, root, consumers)
+	return root, base
+}
+
+// The other files a flag names. Each is also removed or replaced, so the
+// outside directory holds a file at the same name that must survive.
+func TestRunBoundsKilnAndResultsOutputs(t *testing.T) {
+	for _, c := range []struct {
+		flag  string
+		kiln  bool
+		extra []string // the flags the one under test needs
+	}{
+		{"-emit-results", false, []string{"-force", "-validate-build-files=false"}},
+		{"-emit-kiln-graph", true, []string{"-validate-build-files=false"}},
+		{"-emit-kiln-steps", true, []string{"-validate-build-files=false"}},
+	} {
+		t.Run(c.flag, func(t *testing.T) {
+			fixture := outputFixture
+			if c.kiln {
+				fixture = kilnOutputFixture
+			}
+			root, base := fixture(t)
+			alias := filepath.Join(base, "alias")
+			victim := filepath.Join(base, "outside", "out.json")
+			if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			run := func(rootFlag, path string) (error, string) {
+				args := append([]string{"-root", rootFlag}, c.extra...)
+				if c.flag == "-emit-kiln-steps" {
+					args = append(args, "-emit-kiln-graph", filepath.Join(base, "temp", "graph.json"))
+				}
+				return runBounded(t, append(args, c.flag, path)...)
+			}
+
+			for _, path := range []string{
+				filepath.Join(alias, "esc", "out.json"),
+				filepath.Join(root, "esc", "out.json"),
+			} {
+				err, out := run(root, path)
+				if err == nil || !strings.Contains(out, path+": a link under the repository root leads outside it") {
+					t.Errorf("%s: %v\n%.2000s", path, err, out)
+				}
+				if got, err := os.ReadFile(victim); err != nil || string(got) != "keep" {
+					t.Fatalf("the file outside was touched: %q, %v", got, err)
+				}
+				if entries, err := os.ReadDir(filepath.Dir(victim)); err != nil || len(entries) != 1 {
+					t.Fatalf("something was written outside: %v, %v", entries, err)
+				}
+			}
+
+			t.Chdir(root)
+			for _, ok := range []struct{ root, path string }{
+				{".", "out.json"},
+				{root, filepath.Join(root, "sub", "absolute.json")},
+				{root, filepath.Join(alias, "aliased.json")},
+				{root, filepath.Join(base, "temp", "outside.json")},
+				{root, filepath.Join(base, "templink", "linked.json")},
+			} {
+				// Twice: the second run meets the first one's file.
+				for range 2 {
+					err, out := run(ok.root, ok.path)
+					written, readErr := os.ReadFile(ok.path)
+					if err != nil || readErr != nil || !strings.Contains(string(written), `"schema"`) {
+						t.Fatalf("%s: %v, %v\n%.2000s", ok.path, err, readErr, out)
+					}
+				}
+			}
+		})
+	}
+}

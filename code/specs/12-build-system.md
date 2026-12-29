@@ -779,10 +779,11 @@ name opened with `O_EXCL`, then renamed over the destination, so no existing
 link is ever written through. A destination that is a link or not a regular file
 is refused by name and left alone. For the cache that is a warning and the save
 is skipped; for the build plan, which later jobs need, it is an error. The Kiln
-exports already worked this way.
+exports replace their files the same way.
 
-**Where a tool file's path leads.** For the plan, the cache, the shard weights
-and the CI gate registry, the boundary is decided from the symlink-resolved
+**Where a tool file's path leads.** For the plan, the cache, the shard weights,
+the CI gate registry, the Kiln exports and `-emit-results` (including the removal
+of an older steps or results file), the boundary is decided from the symlink-resolved
 directory of the path and the resolved repository root, not from how either is
 spelled: a path that goes through the repository but resolves outside it is
 refused by name, and a path the operator puts outside is bounded by its own

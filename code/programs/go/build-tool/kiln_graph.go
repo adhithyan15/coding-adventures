@@ -305,50 +305,14 @@ func missingExternalConsumers(packages []discovery.Package) []string {
 	return missing
 }
 
-// writeFileAtomically writes data next to path and renames it into place so a
-// reader never sees a partial export. A symlink at path is refused rather than
-// followed.
-func writeFileAtomically(path string, data []byte) error {
-	if info, err := os.Lstat(path); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("refusing to write through symlink %s", path)
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("%s exists and is not a regular file", path)
-		}
-	} else if !os.IsNotExist(err) {
+// writeFileAtomically writes data beside path and renames it into place, so a
+// reader never sees a partial export. The boundary is boundaryOf's, as for the
+// build plan; a link or anything but a regular file at path is refused.
+func writeFileAtomically(repoRoot, path string, data []byte) error {
+	if err := checkResultsPath(repoRoot, path); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".kiln-graph-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpName) }
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		cleanup()
-		return err
-	}
-	return nil
+	return replacedFiles(repoRoot, 0o644)(path, data)
 }
 
 // emitKilnLegacyGraph writes the export for packages to outputPath. With
@@ -376,7 +340,7 @@ func emitKilnLegacyGraph(packages []discovery.Package, repoRoot, outputPath stri
 		fmt.Fprintf(os.Stderr, "Error encoding Kiln legacy graph: %v\n", logtext.Inert(err.Error()))
 		return 1
 	}
-	if err := writeFileAtomically(outputPath, data); err != nil {
+	if err := writeFileAtomically(repoRoot, outputPath, data); err != nil {
 		fmt.Fprintf(os.Stderr, "Error writing Kiln legacy graph %s: %v\n", logtext.Inert(outputPath), logtext.Inert(err.Error()))
 		return 1
 	}

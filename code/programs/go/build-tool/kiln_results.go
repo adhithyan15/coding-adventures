@@ -29,7 +29,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -144,24 +146,62 @@ func writeKilnResults(packages []discovery.Package, repoRoot string, results map
 	if err := enc.Encode(doc); err != nil {
 		return err
 	}
-	return writeFileAtomically(path, buf.Bytes())
+	return writeFileAtomically(repoRoot, path, buf.Bytes())
 }
 
-// checkResultsPath refuses a symlink or non-regular output path before any
-// BUILD runs, so a refusal is not discovered after a long build.
-func checkResultsPath(path string) error {
-	info, err := os.Lstat(path)
+// openOutput opens the directory that bounds an export's path (boundaryOf) and
+// returns the path's name in it. A symlink or anything but a regular file at
+// that name is refused; nothing there is fine.
+func openOutput(repoRoot, path string) (*os.Root, string, error) {
+	root, name, err := boundaryOf(repoRoot, path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
+		return nil, "", err
+	}
+	opened, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, "", err
+	}
+	info, err := opened.Lstat(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return opened, name, nil
+	case err == nil && info.Mode()&os.ModeSymlink != 0:
+		err = fmt.Errorf("refusing to write through symlink %s", path)
+	case err == nil && !info.Mode().IsRegular():
+		err = fmt.Errorf("%s exists and is not a regular file", path)
+	}
+	if err != nil {
+		opened.Close()
+		return nil, "", err
+	}
+	return opened, name, nil
+}
+
+// checkResultsPath refuses an output path before any BUILD runs, so a refusal
+// is not discovered after a long build. A directory that does not exist yet is
+// left for the write to report.
+func checkResultsPath(repoRoot, path string) error {
+	opened, _, err := openOutput(repoRoot, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
 		return err
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("refusing to write through symlink %s", path)
+	return opened.Close()
+}
+
+// removeOldOutput makes the checks of checkResultsPath and then removes what an
+// earlier run left at path, inside the same boundary.
+func removeOldOutput(repoRoot, path string) error {
+	opened, name, err := openOutput(repoRoot, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
 	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s exists and is not a regular file", path)
+	defer opened.Close()
+	if err := opened.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
 	return nil
 }

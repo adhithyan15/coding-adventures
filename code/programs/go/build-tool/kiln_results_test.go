@@ -272,7 +272,7 @@ func TestEmitResultsRefusesSymlinkOutput(t *testing.T) {
 }
 
 func TestCheckResultsPathRefusesNonRegular(t *testing.T) {
-	if err := checkResultsPath(t.TempDir()); err == nil {
+	if err := checkResultsPath(t.TempDir(), t.TempDir()); err == nil {
 		t.Fatal("a directory output path must be refused")
 	}
 }

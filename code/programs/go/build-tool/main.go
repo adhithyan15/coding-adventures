@@ -1782,19 +1782,32 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 			return 1
 		}
 	}
+	// Step 1: Find the repo root.
+	repoRoot := *root
+	if repoRoot == "" {
+		repoRoot = findRepoRoot("")
+		if repoRoot == "" {
+			fmt.Fprintln(os.Stderr, "Error: Could not find repo root (.git directory).")
+			fmt.Fprintln(os.Stderr, "Use -root to specify the repo root.")
+			return 1
+		}
+	}
+
+	repoRoot, err := filepath.Abs(repoRoot)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		return 1
+	}
+
 	if flagGiven["emit-results"] {
 		if *emitResults == "" {
 			fmt.Fprintln(os.Stderr, "Error: -emit-results needs a path.")
 			return 1
 		}
-		if cerr := checkResultsPath(*emitResults); cerr != nil {
-			fmt.Fprintf(os.Stderr, "Error: -emit-results: %v\n", cerr)
-			return 1
-		}
 		// Remove any older file now: a missing file then means "this run
 		// did not complete", never a stale record from an earlier run.
-		if rerr := os.Remove(*emitResults); rerr != nil && !os.IsNotExist(rerr) {
-			fmt.Fprintf(os.Stderr, "Error: -emit-results: %v\n", rerr)
+		if rerr := removeOldOutput(repoRoot, *emitResults); rerr != nil {
+			fmt.Fprintf(os.Stderr, "Error: -emit-results: %v\n", logtext.Inert(rerr.Error()))
 			return 1
 		}
 	}
@@ -1816,14 +1829,10 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 			fmt.Fprintln(os.Stderr, "Error: -emit-kiln-steps and -emit-kiln-graph name the same file.")
 			return 1
 		}
-		if cerr := checkResultsPath(*emitKilnSteps); cerr != nil {
-			fmt.Fprintf(os.Stderr, "Error: -emit-kiln-steps: %v\n", cerr)
-			return 1
-		}
 		// Remove an older file now, as -emit-results does: a missing file
 		// then means "this run did not finish", never a stale export.
-		if rerr := os.Remove(*emitKilnSteps); rerr != nil && !os.IsNotExist(rerr) {
-			fmt.Fprintf(os.Stderr, "Error: -emit-kiln-steps: %v\n", rerr)
+		if rerr := removeOldOutput(repoRoot, *emitKilnSteps); rerr != nil {
+			fmt.Fprintf(os.Stderr, "Error: -emit-kiln-steps: %v\n", logtext.Inert(rerr.Error()))
 			return 1
 		}
 	}
@@ -1854,22 +1863,6 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		*language = "all"
 	}
 
-	// Step 1: Find the repo root.
-	repoRoot := *root
-	if repoRoot == "" {
-		repoRoot = findRepoRoot("")
-		if repoRoot == "" {
-			fmt.Fprintln(os.Stderr, "Error: Could not find repo root (.git directory).")
-			fmt.Fprintln(os.Stderr, "Use -root to specify the repo root.")
-			return 1
-		}
-	}
-
-	repoRoot, err := filepath.Abs(repoRoot)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		return 1
-	}
 	// The one git every git question of this run uses: resolved once, as
 	// an absolute path with symlinks resolved, refused if it lies inside
 	// the repository, and run with an environment built from nothing

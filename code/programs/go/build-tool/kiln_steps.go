@@ -152,7 +152,7 @@ func emitKilnLegacySteps(packages []discovery.Package, repoRoot, outputPath stri
 		fmt.Fprintf(os.Stderr, "Error encoding Kiln legacy steps: %v\n", logtext.Inert(err.Error()))
 		return 1
 	}
-	if err := writeFileAtomically(outputPath, data); err != nil {
+	if err := writeFileAtomically(repoRoot, outputPath, data); err != nil {
 		fmt.Fprintf(os.Stderr, "Error writing Kiln legacy steps %s: %v\n", logtext.Inert(outputPath), logtext.Inert(err.Error()))
 		return 1
 	}
