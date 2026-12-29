@@ -49,17 +49,18 @@ Both are built at Board VM's flash clock (80 MHz QIO), not Espruino's stock
 # Source: Espruino RELEASE_2V29 (commit 6106910b). SDK: ESP-IDF v4.4.8.
 export BVM_ESPRUINO_DIR=/path/to/espruino
 export IDF_PATH=/path/to/esp-idf-v4.4.8 IDF_TOOLS_PATH=/path/to/espressif-tools
-bvm-bench emit /tmp/bvm-emit
-./build_espruino.sh esp32 /tmp/bvm-emit /tmp/espruino-esp32
+work=$(mktemp -d)   # private: never build or flash from a predictable /tmp path
+bvm-bench emit "$work/emit"
+./build_espruino.sh esp32 "$work/emit" "$work/esp32"
 ```
 
 `python` on `PATH` must be the interpreter ESP-IDF's tools were installed
-with. Then, on the board:
+with. Then, on the board (`$work` as above):
 
 ```sh
 export BVM_BENCH_HOST=/path/to/bvm-bench
-BVM_ESP32_TOOLS=/path/to/esptool-dir ./flash_espruino.sh /tmp/espruino-esp32 <port>
-python3 sweep.py <port> 240000000 30 /tmp/espruino-esp32 <new-run-dir>
+BVM_ESP32_TOOLS=/path/to/esptool-dir ./flash_espruino.sh "$work/esp32" <port>
+python3 sweep.py <port> 240000000 30 "$work/esp32" <new-run-dir>
 python3 ../../compare_interp.py <bvm20-run-dir> <new-run-dir> [<micropython-run-dir>]
 ```
 
@@ -67,8 +68,9 @@ python3 ../../compare_interp.py <bvm20-run-dir> <new-run-dir> [<micropython-run-
 
 ```sh
 python3 test_workloads.py                       # needs node
-./build_espruino.sh linux /tmp/bvm-emit /tmp/espruino-linux
-python3 test_espruino_linux.py /tmp/espruino-linux/espruino
+work=$(mktemp -d) && bvm-bench emit "$work/emit" &&
+    ./build_espruino.sh linux "$work/emit" "$work/linux" &&
+    python3 test_espruino_linux.py "$work/linux/espruino"
 ```
 
 The host tool's upload is also tested against a fake console with injected
@@ -90,30 +92,38 @@ the same interleaving cannot happen there; see `../../host/src/espruino.rs`.)
 
 ### Reproducing the sanitizer reports
 
-Start from a `./build_espruino.sh linux <emit-dir> /tmp/espruino-linux` output
-and, from this directory, with `bvm-bench` in `$BVM_BENCH_HOST`:
+From this directory, with `bvm-bench` in `$BVM_BENCH_HOST` and
+`$BVM_ESPRUINO_DIR` set as above. Everything is built in a new private
+directory: `make` runs whatever Makefile it finds, so a predictable `/tmp`
+path would let another local user plant one.
 
 ```sh
-here=$PWD out=/tmp/espruino-linux
-for san in address thread; do
-    d=/tmp/espruino-$san
-    mkdir "$d" && cp -R "$out/espruino-src" "$d/src" && cp "$out/bvmbench.make" "$d/"
-    (cd "$d/src" && make BOARD=LINUX clean >/dev/null 2>&1
-        mkdir -p bin obj && rm -f bin/espruino
-        CFLAGS="-Wall -fno-strict-aliasing -g -fsanitize=$san -fno-omit-frame-pointer" \
-        LDFLAGS="-g -fsanitize=$san" \
-        "$here/../../nonet.sh" make BOARD=LINUX PYTHON=python3 RELEASE=1 SINGLETHREAD=1 \
-            UNSUPPORTEDMAKE="$d/bvmbench.make" \
-            ESPRUINO_WRAPPERSOURCES=libs/bvmbench/jswrap_bvmbench.c)
-done
-ASAN_OPTIONS=log_path=/tmp/espruino-address/report \
-    python3 test_espruino_linux.py /tmp/espruino-address/src/bin/espruino
-TSAN_OPTIONS=log_path=/tmp/espruino-thread/report \
-    python3 test_espruino_linux.py /tmp/espruino-thread/src/bin/espruino
+here=$PWD
+work=$(mktemp -d) && echo "$work" &&
+    "$BVM_BENCH_HOST" emit "$work/emit" &&
+    ./build_espruino.sh linux "$work/emit" "$work/linux" &&
+    for san in address thread; do
+        d="$work/$san"
+        mkdir "$d" && cp -R "$work/linux/espruino-src" "$d/src" &&
+            cp "$work/linux/bvmbench.make" "$d/" &&
+            (cd "$d/src" || exit 1
+                make BOARD=LINUX clean >/dev/null 2>&1
+                mkdir -p bin obj && rm -f bin/espruino &&
+                    CFLAGS="-Wall -fno-strict-aliasing -g -fsanitize=$san -fno-omit-frame-pointer" \
+                    LDFLAGS="-g -fsanitize=$san" \
+                    "$here/../../nonet.sh" make BOARD=LINUX PYTHON=python3 RELEASE=1 SINGLETHREAD=1 \
+                        UNSUPPORTEDMAKE="$d/bvmbench.make" \
+                        ESPRUINO_WRAPPERSOURCES=libs/bvmbench/jswrap_bvmbench.c) ||
+            break
+    done
+ASAN_OPTIONS="log_path=$work/address/report" \
+    python3 test_espruino_linux.py "$work/address/src/bin/espruino"
+TSAN_OPTIONS="log_path=$work/thread/report" \
+    python3 test_espruino_linux.py "$work/thread/src/bin/espruino"
 ```
 
 The race does not fire on every run; repeat the last commands until a
-`report.<pid>` file holds one. Addresses and process IDs differ each time. The
+`$work/<sanitizer>/report.<pid>` file holds one. Addresses and process IDs differ each time. The
 AddressSanitizer report starts and ends:
 
 ```

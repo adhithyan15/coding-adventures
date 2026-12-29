@@ -35,9 +35,11 @@ export BVM_MPY_DIR=/path/to/micropython        # v1.29.0, the port's submodules 
 export BVM_BENCH_HOST=/path/to/bvm-bench
 # ESP32: IDF_PATH and IDF_TOOLS_PATH name ESP-IDF v5.5.2 and its tools.
 # Pico and Uno: cmake, ninja (Pico) and arm-none-eabi-gcc 14.3 on PATH.
-./build_mpy.sh <board> /tmp/bvm-emit /tmp/mpy-<board>   # /tmp/bvm-emit from `bvm-bench emit`
-./flash_mpy.sh <board> /tmp/mpy-<board> <port>
-python3 sweep.py <board> <port> <cpu-hz> 30 /tmp/mpy-<board> <run-dir>
+work=$(mktemp -d)   # private: never build or flash from a predictable /tmp path
+"$BVM_BENCH_HOST" emit "$work/emit"
+./build_mpy.sh <board> "$work/emit" "$work/mpy-<board>"
+./flash_mpy.sh <board> "$work/mpy-<board>" <port>
+python3 sweep.py <board> <port> <cpu-hz> 30 "$work/mpy-<board>" <run-dir>
 ```
 
 The images run their flash as BVM20's do, not as MicroPython's defaults do:

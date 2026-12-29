@@ -297,12 +297,15 @@ export BVM_BENCH_HOST=$CARGO_TARGET_DIR/release/bvm-bench
 # this script is how they are checked: run it before a run and before a push.
 ./check.sh
 # Simulated stage: no board needed.
-$BVM_BENCH_HOST emit /tmp/bvm-emit
-python3 check_host.py /tmp/bvm-emit
+# Work in a directory only you can write: what is built from or flashed out of
+# a predictable /tmp path, another local user could have put there.
+work=$(mktemp -d)
+$BVM_BENCH_HOST emit "$work/emit"
+python3 check_host.py "$work/emit"
 # The bench core's text protocol on a fake port; with a second argument, the
 # core's output must also equal that core's byte for byte (for example the
 # core at the commit a published run used).
-python3 test_core.py /tmp/bvm-emit
+python3 test_core.py "$work/emit"
 
 # Device stage, one board at a time. Commit first: the run records the
 # commit and the number of uncommitted files when it starts.

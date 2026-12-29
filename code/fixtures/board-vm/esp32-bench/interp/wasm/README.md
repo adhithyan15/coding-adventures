@@ -115,15 +115,17 @@ export BVM_WASM3_DIR=/path/to/wasm3            # at v0.9.0
 export BVM_WAMR_DIR=/path/to/wasm-micro-runtime # at WAMR-2.4.6
 export BVM_BENCH_HOST=/path/to/bvm-bench
 # and build.sh's: BVM_ESP32_TOOLS, BVM_UNO_R4_ARDUINO, BVM_ARDUINO_CLI
-bvm-bench emit /tmp/bvm-emit
-./build_wasm.sh wasm3 esp32 /tmp/bvm-emit /tmp/wasm3-esp32   # or pico, uno_r4
-./build_wasm.sh wamr_fast esp32 /tmp/bvm-emit /tmp/wamr_fast-esp32
+work=$(mktemp -d)   # private: never build or flash from a predictable /tmp path
+bvm-bench emit "$work/emit"
+./build_wasm.sh wasm3 esp32 "$work/emit" "$work/wasm3-esp32"   # or pico, uno_r4
+./build_wasm.sh wamr_fast esp32 "$work/emit" "$work/wamr_fast-esp32"
 ```
 
-Then, on the board (one image per workload, so each cell flashes one):
+Then, on the board (one image per workload, so each cell flashes one; `$work`
+as above):
 
 ```sh
-python3 sweep.py wasm3 esp32 <port> 240000000 30 /tmp/wasm3-esp32 <new-run-dir>
+python3 sweep.py wasm3 esp32 <port> 240000000 30 "$work/wasm3-esp32" <new-run-dir>
 python3 ../../compare_interp.py <bvm20-run-dir> <new-run-dir> [<other-bvm21-runs>...]
 ```
 
@@ -152,7 +154,7 @@ must read the same settings back.
 ## Testing without a board
 
 ```sh
-python3 -I test_wasm.py /tmp/bvm-emit   # needs BVM_WASI_SDK, BVM_WASM3_DIR, BVM_WAMR_DIR
+python3 -I test_wasm.py "$work/emit"   # needs BVM_WASI_SDK, BVM_WASM3_DIR, BVM_WAMR_DIR
 python3 -I test_sweep.py
 ```
 
