@@ -19,7 +19,7 @@
 # MicroPython's defaults:
 #   esp32   QIO at 80 MHz (the port's own boards/sdkconfig.flash_qio_80m;
 #           ESP32_GENERIC's default is DIO at 40 MHz)
-#   pico    the generic 03h second stage, clk_sys / 4 (RPI_PICO's default is
+#   pico    the generic 03h second stage, clk_sys / 2 (RPI_PICO's default is
 #           the quad W25Q080 stage at clk_sys / 2)
 #   uno_r4  internal flash: nothing to set, recorded as unknown
 set -euo pipefail
@@ -111,11 +111,11 @@ case "$board" in
         # cmake with the flags ports/rp2/Makefile would pass.
         build="$out/build-RPI_PICO"
         # Board VM's Pico image boots with the generic 03h second stage at
-        # clk_sys / 4; give MicroPython the same, from a fresh build
+        # clk_sys / 2; give MicroPython the same, from a fresh build
         # directory so the choice is not one CMake cached earlier.
         rm -rf "$build"
         PICO_DEFAULT_BOOT_STAGE2=boot2_generic_03h \
-        CFLAGS=-DPICO_FLASH_SPI_CLKDIV=4 ASMFLAGS=-DPICO_FLASH_SPI_CLKDIV=4 \
+        CFLAGS=-DPICO_FLASH_SPI_CLKDIV=2 ASMFLAGS=-DPICO_FLASH_SPI_CLKDIV=2 \
         cmake -S "$mpy/ports/rp2" -B "$build" -G Ninja \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DPICO_BUILD_DOCS=0 \
@@ -129,8 +129,8 @@ case "$board" in
             interpreter=py/vm.c bench=bench_core.c)
         grep -q 'boot2_generic_03h\.S' "$build/compile_commands.json" \
             || { echo "the build did not use boot2_generic_03h" >&2; exit 1; }
-        idf_version=none flash_hz=31250000 flash_mode=spi
-        boot2_lines=$'flash_clkdiv=4\nflash_boot2=generic_03h'
+        idf_version=none flash_hz=62500000 flash_mode=spi
+        boot2_lines=$'flash_clkdiv=2\nflash_boot2=generic_03h'
         ;;
     uno_r4)
         # An unofficial board, derived from EK_RA4M1 by uno_r4_board.py.

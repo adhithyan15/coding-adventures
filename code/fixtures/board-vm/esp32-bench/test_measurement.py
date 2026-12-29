@@ -311,7 +311,7 @@ class AcrossBoards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             esp = self.run_dir(Path(d), "a", "esp32", FAST)
             pico = self.run_dir(
-                Path(d), "b", "pico", {"flash_hz": "31250000", "flash_mode": "spi"}
+                Path(d), "b", "pico", {"flash_hz": "62500000", "flash_mode": "spi"}
             )
             slow = self.run_dir(Path(d), "c", "esp32", SLOW)
             self.assertEqual(self.compare([esp, pico])[0], 0)

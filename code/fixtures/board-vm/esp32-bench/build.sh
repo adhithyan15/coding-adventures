@@ -40,8 +40,8 @@
 # image it is compared with:
 #   flash_hz, flash_mode  esp32: from the Arduino core's sdkconfig for this
 #                         FQBN (80 MHz QIO, pinned below); pico: the second
-#                         stage boot loader's (generic 03h, CLKDIV 4 at
-#                         125 MHz); uno_r4: "unknown" (internal flash)
+#                         stage boot loader's (generic 03h; rp2040-boot2
+#                         builds it with CLKDIV 2, so 62.5 MHz); uno_r4: "unknown" (internal flash)
 #   opt_flags, idf_version
 set -euo pipefail
 
@@ -333,11 +333,13 @@ done
         sed -nE 's/^# Espressif IoT Development Framework \(ESP-IDF\) ([0-9.]+) .*/idf_version=\1/p' "$out/sdkconfig"
         ;;
     pico)
-        echo "flash_hz=31250000"
+        echo "flash_hz=62500000"
         echo "flash_mode=spi"
         # The XIP divider and the second stage that sets it: the one named in
-        # the firmware's source. The boot line reads the divider back.
-        echo "flash_clkdiv=4"
+        # the firmware's source. The rp2040-boot2 crate compiles its stages
+        # with PICO_FLASH_SPI_CLKDIV=2 (its build.rs), not the SDK's 4; the
+        # boot line reads the divider back.
+        echo "flash_clkdiv=2"
         boot2=$(sed -nE 's/.*rp2040_boot2::BOOT_LOADER_([A-Z0-9_]+);.*/\1/p' \
             "$here/boards/pico/src/main.rs" | tr '[:upper:]' '[:lower:]')
         [[ "$boot2" == generic_03h ]] || { echo "unexpected boot2: $boot2" >&2; exit 1; }
