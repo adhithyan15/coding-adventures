@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
 import json
 import os
 import re
@@ -82,15 +83,21 @@ REDACTED_FIELDS = ("mac", "uid")
 
 
 RAW_SUFFIXES = {".txt", ".csv"}
+# A sweep's flashed controls (BVM21a): what the board sent (.txt) and the
+# source uploaded to it. compare_interp.py judges them again, so a copy
+# without them could not be compared.
+CONTROL_SUFFIXES = {".txt", ".js", ".py"}
 
 
 def published(rel: Path) -> bool:
-    """The allowlist: board output and iteration timings under raw/, and the
-    top-level records. Anything else under raw/ is an error (see make_copy):
-    evidence must not be dropped silently."""
+    """The allowlist: board output and iteration timings under raw/, the
+    controls under controls/, and the top-level records. Anything else under
+    raw/ or controls/ is an error (see make_copy): evidence must not be
+    dropped silently."""
     if len(rel.parts) == 1:
         return rel.name in TOP_LEVEL_FILES
-    return len(rel.parts) == 2 and rel.parts[0] == "raw" and rel.suffix in RAW_SUFFIXES
+    suffixes = {"raw": RAW_SUFFIXES, "controls": CONTROL_SUFFIXES}
+    return len(rel.parts) == 2 and rel.suffix in suffixes.get(rel.parts[0], ())
 
 
 # --- Step 2: harvest --------------------------------------------------------
@@ -432,6 +439,9 @@ def make_copy(
     dest = Path(tempfile.mkdtemp(prefix=".publish-incomplete-", dir=final.parent))
     try:
         report, collect_files = [], []
+        # The controls' digests that redaction changed, old to new, for the
+        # copy's meta.json. ("controls/" sorts before "meta.json".)
+        resealed_controls: dict[bytes, bytes] = {}
         for path in sorted(run.rglob("*")):
             rel = path.relative_to(run)
             if path.is_symlink():
@@ -439,9 +449,10 @@ def make_copy(
             if path.is_dir():
                 continue
             if not published(rel):
-                if rel.parts[0] == "raw":
+                if rel.parts[0] in ("raw", "controls"):
                     raise SystemExit(
-                        f"{rel}: unexpected file under raw/; not dropping evidence silently"
+                        f"{rel}: unexpected file under {rel.parts[0]}/; "
+                        "not dropping evidence silently"
                     )
                 continue
             if not path.is_file():
@@ -450,7 +461,7 @@ def make_copy(
             target = dest / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             is_collect = (
-                rel.parts[0] == "raw"
+                rel.parts[0] in ("raw", "controls")
                 and rel.suffix == ".txt"
                 and not rel.name.startswith("footprint")
             )
@@ -459,6 +470,16 @@ def make_copy(
                 collect_files.append(rel)
             else:
                 new, resealed = redact(data), 0
+            if rel.parts[0] == "controls" and new != data:
+                before, after = (
+                    hashlib.sha256(d).hexdigest().encode() for d in (data, new)
+                )
+                resealed_controls[before] = after
+            # Only a digest that named the original file is replaced, so a
+            # record that never matched still does not.
+            if rel.as_posix() == "meta.json":
+                for before, after in resealed_controls.items():
+                    new = new.replace(before, after)
             target.write_bytes(new)
             if new != data:
                 note = (
