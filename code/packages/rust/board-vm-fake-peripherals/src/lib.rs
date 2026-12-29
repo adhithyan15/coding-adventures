@@ -22,7 +22,8 @@
 //!   in, and the same one can drive a host scheduler ([`VirtualClock`]).
 //! * **Deterministic.** The same scenario and seed give the same bytes.
 //! * **Not kinder than a board.** A pin without a pull-up floats, a stuck bus
-//!   never answers, and a released output is *undriven*, not "low".
+//!   never answers, and a released output is *undriven*, not "low". Nor is it
+//!   louder: a part pulled out in the middle of a read gives ones, no error.
 //!
 //! ## A first look
 //!
@@ -56,12 +57,12 @@ mod target;
 pub use analog::{AnalogShape, AnalogSource};
 pub use bme280::{Bme280, Bme280Calibration, Environment};
 pub use bus::{
-    AttachError, BusConfig, BusError, FakeBus, Input, Level, Part, PeripheralBus, PinChange,
-    PinDrive, PinEvent, Pull, ReleaseReason, BUSES, MAX_PARTS, PINS, PIN_LOG,
+    AttachError, BusConfig, BusError, FakeBus, I2cEvent, Input, Level, Part, PeripheralBus, Phase,
+    PinChange, PinDrive, PinEvent, Pull, ReleaseReason, BUSES, MAX_PARTS, PINS, PIN_LOG,
 };
 pub use button::{Button, MAX_PRESSES};
 pub use clock::{Timebase, VirtualClock};
-pub use fault::{Count, Extreme, FaultKind, FaultPlan, FaultRule, Selector, MAX_RULES};
+pub use fault::{Count, Extreme, FaultKind, FaultPlan, FaultRule, Selector, TimedFault, MAX_RULES};
 pub use led::{Led, LedState};
 pub use lsm6dsox::{Lsm6dsox, Motion};
 pub use script::{RegisterMap, Script, ScriptStep, ScriptedPart};

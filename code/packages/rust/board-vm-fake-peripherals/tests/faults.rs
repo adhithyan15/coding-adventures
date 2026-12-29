@@ -137,10 +137,10 @@ fn clock_stretch_passes_time_or_times_out() {
     let mut bus = setup(&clock, once(1, kind));
     id(&mut bus).unwrap();
     let plain = clock.now_us();
-    // Address, register, data: three bytes of 90 us.
-    assert_eq!(plain, 270);
+    // Address, register, address again, data: four bytes of 90 us.
+    assert_eq!(plain, 360);
     assert_eq!(id(&mut bus), Ok([0x60]));
-    assert_eq!(clock.now_us() - plain, 270 + 3 * 500);
+    assert_eq!(clock.now_us() - plain, 360 + 4 * 500);
 
     let config = BusConfig {
         stretch_limit_us: Some(1_000),
@@ -496,13 +496,19 @@ fn random_traffic_is_deterministic_and_recovers() {
     }
 }
 
-/// A transaction of address, register and four data bytes takes 90 us a byte:
-/// the address ends at 90, the register at 180, data byte `i` at 270 + 90 i.
-fn interrupt_at(
-    at_us: u64,
-    faults: FaultPlan,
-    reset: bool,
-) -> (Result<(), BusError>, [u8; 4], u64) {
+/// A transaction of address, register, address again and four data bytes takes
+/// 90 us a byte: the address ends at 90, the register at 180, the repeated
+/// start's address at 270, and data byte `i` at 360 + 90 i.
+struct Interrupted {
+    result: Result<(), BusError>,
+    into: [u8; 4],
+    stopped_us: u64,
+    events: Vec<(TimedFault, Phase)>,
+    unplugs: u32,
+    blinks: u32,
+}
+
+fn interrupt_at(at_us: u64, faults: FaultPlan, reset: bool) -> Interrupted {
     let clock = VirtualClock::new();
     let mut bus = setup(&clock, faults);
     if reset {
@@ -510,44 +516,140 @@ fn interrupt_at(
     }
     let mut into = [0x11; 4];
     let result = bus.i2c_write_read(1, BME, &[0x88], &mut into);
-    let stopped = clock.now_us();
+    let stopped_us = clock.now_us();
     // And it recovers.
     clock.elapse_us(10_000);
     assert_eq!(id(&mut bus), Ok([0x60]));
-    (result, into, stopped)
+    Interrupted {
+        result,
+        into,
+        stopped_us,
+        events: bus.i2c_events().map(|e| (e.cause, e.phase)).collect(),
+        unplugs: bus.timed_took_effect(1, BME, TimedFault::Unplug),
+        blinks: bus.timed_took_effect(1, BME, TimedFault::PowerCycle),
+    }
+}
+
+/// The three ways a part can leave at `at_us`, each with its cause.
+fn departures(at_us: u64) -> [(FaultPlan, TimedFault); 3] {
+    [
+        (
+            FaultPlan::new().unplugged(at_us, Some(5_000)),
+            TimedFault::Unplug,
+        ),
+        // Gone and back again before the transaction ends.
+        (
+            FaultPlan::new().unplugged(at_us, Some(at_us + 1)),
+            TimedFault::Unplug,
+        ),
+        (
+            FaultPlan::new().power_cycle_at(at_us),
+            TimedFault::PowerCycle,
+        ),
+    ]
 }
 
 #[test]
 fn a_board_reset_inside_a_transaction_fails_it() {
-    for (at, stopped) in [(1, 90), (100, 180), (300, 360), (540, 540)] {
-        let (result, into, when) = interrupt_at(at, FaultPlan::new(), true);
-        assert_eq!(result, Err(BusError::BoardReset), "{at}");
-        assert_eq!((into, when), ([0xFF; 4], stopped), "{at}");
+    for (at, stopped) in [(1, 90), (100, 180), (200, 270), (400, 450), (630, 630)] {
+        let run = interrupt_at(at, FaultPlan::new(), true);
+        assert_eq!(run.result, Err(BusError::BoardReset), "{at}");
+        assert_eq!((run.into, run.stopped_us), ([0xFF; 4], stopped), "{at}");
+        assert_eq!(run.events, []);
     }
     // After the last byte, the transaction has already happened.
-    let (result, into, _) = interrupt_at(541, FaultPlan::new(), true);
-    assert_eq!((result, into[0]), (Ok(()), 0x70));
+    let run = interrupt_at(631, FaultPlan::new(), true);
+    assert_eq!((run.result, run.into[0]), (Ok(()), 0x70));
+}
+
+/// A part that leaves while it owes an acknowledge is noticed.
+#[test]
+fn a_part_gone_in_an_address_or_written_byte_is_not_acknowledged() {
+    let cases = [
+        (50, BusError::AddressNack, Phase::Address),
+        (100, BusError::DataNack { index: 0 }, Phase::Write(0)),
+        (200, BusError::AddressNack, Phase::Address),
+    ];
+    for (at, error, phase) in cases {
+        for (plan, cause) in departures(at) {
+            let run = interrupt_at(at, plan, false);
+            assert_eq!((run.result, run.into), (Err(error), [0xFF; 4]), "{at}");
+            assert_eq!(run.events, [(cause, phase)], "{at}");
+            let unplug = u32::from(cause == TimedFault::Unplug);
+            assert_eq!((run.unplugs, run.blinks), (unplug, 1 - unplug), "{at}");
+        }
+    }
+}
+
+/// A part that leaves while being read is **not** noticed by the controller.
+#[test]
+fn a_part_gone_while_being_read_gives_ones_and_no_error() {
+    let whole = interrupt_at(10_000_000, FaultPlan::new(), false);
+    assert_eq!((whole.result, whole.events.len()), (Ok(()), 0));
+    for (at, first_lost) in [(300, 0), (400, 1), (630, 3)] {
+        for (plan, cause) in departures(at) {
+            let run = interrupt_at(at, plan, false);
+            assert_eq!((run.result, run.stopped_us), (Ok(()), 630), "{at}");
+            assert_eq!(run.into[..first_lost], whole.into[..first_lost], "{at}");
+            assert!(run.into[first_lost..].iter().all(|&b| b == 0xFF), "{at}");
+            assert_eq!(run.events, [(cause, Phase::Read(first_lost))], "{at}");
+            assert_eq!(run.unplugs + run.blinks, 1, "{at}");
+        }
+    }
+}
+
+/// What a driver has to do: the read "succeeds", so only the data can tell.
+#[test]
+fn a_plain_read_of_a_vanishing_part_is_all_ones_and_the_next_is_refused() {
+    let clock = VirtualClock::new();
+    // The address ends at 90; the part leaves during the first data byte.
+    let mut bus = setup(&clock, FaultPlan::new().unplugged(100, None));
+    let mut into = [0; 2];
+    assert_eq!(bus.i2c_read(1, BME, &mut into), Ok(()));
+    assert_eq!(into, [0xFF; 2]);
+    assert_eq!(id(&mut bus), Err(BusError::AddressNack));
+    assert_eq!(bus.timed_took_effect(1, BME, TimedFault::Unplug), 2);
+    assert_eq!(bus.timed_took_effect(1, 0x10, TimedFault::Unplug), 0);
 }
 
 #[test]
-fn an_unplug_or_power_blink_inside_a_transaction_fails_it() {
-    let cases = [
-        (50, BusError::AddressNack),
-        (100, BusError::DataNack { index: 0 }),
-        (200, BusError::ReadNack { index: 0 }),
-        (400, BusError::ReadNack { index: 2 }),
-    ];
-    for (at, error) in cases {
-        for plan in [
-            FaultPlan::new().unplugged(at, Some(5_000)),
-            // Gone and back again before the transaction would have ended.
-            FaultPlan::new().unplugged(at, Some(at + 1)),
-            FaultPlan::new().power_cycle_at(at),
-        ] {
-            let (result, into, _) = interrupt_at(at, plan, false);
-            assert_eq!((result, into), (Err(error), [0xFF; 4]), "{at}");
+fn a_timed_fault_nobody_met_mid_transaction_still_counts() {
+    for (plan, cause) in departures(50) {
+        let clock = VirtualClock::new();
+        let mut bus = setup(&clock, plan);
+        assert_eq!(bus.timed_took_effect(1, BME, cause), 0);
+        clock.elapse_us(20_000);
+        assert_eq!(id(&mut bus), Ok([0x60]));
+        assert_eq!(bus.timed_took_effect(1, BME, cause), 1);
+        assert_eq!(bus.i2c_events().count(), 0);
+    }
+}
+
+/// The most events there can be: every part leaving twice, once for each
+/// timed fault. All are kept.
+#[test]
+fn the_i2c_log_holds_every_departure() {
+    let clock = VirtualClock::new();
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    for n in 0..MAX_PARTS as u64 {
+        // A one-byte write lasts 180 us; each part gets two of them.
+        let start = n * 360;
+        let plan = FaultPlan::new()
+            .unplugged(start + 50, Some(start + 100))
+            .power_cycle_at(start + 230);
+        let part = bme(Environment::default());
+        attach(&mut bus, 0x20 + n as u8, part, plan);
+    }
+    for n in 0..MAX_PARTS as u8 {
+        for _ in 0..2 {
+            let before = clock.now_us();
+            assert_eq!(bus.i2c_write(1, 0x20 + n, &[0]), Err(BusError::AddressNack));
+            clock.elapse_us(before + 180 - clock.now_us());
         }
     }
+    assert_eq!(bus.i2c_events().count(), 2 * MAX_PARTS);
+    let first = bus.i2c_events().next().map(|e| (e.at_us, e.bus, e.address));
+    assert_eq!(first, Some((90, 1, 0x20)));
 }
 
 #[test]

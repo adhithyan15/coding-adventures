@@ -77,6 +77,15 @@ pub enum FaultKind {
     BoardReset,
 }
 
+/// The faults that happen at a time, not on a transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimedFault {
+    /// [`FaultPlan::unplugged`].
+    Unplug,
+    /// [`FaultPlan::power_cycle_at`].
+    PowerCycle,
+}
+
 /// One rule. `from` is the zero-based index, among matching transactions, of
 /// the first one affected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,6 +145,8 @@ pub struct FaultPlan {
     unplug: Option<(u64, Option<u64>)>,
     replugged: bool,
     power_cycle_at: Option<u64>,
+    /// Indexed by [`TimedFault`].
+    timed_took_effect: [u32; 2],
 }
 
 /// The rules that fired for one transaction.
@@ -164,6 +175,7 @@ impl FaultPlan {
             unplug: None,
             replugged: false,
             power_cycle_at: None,
+            timed_took_effect: [0; 2],
         }
     }
 
@@ -201,27 +213,52 @@ impl FaultPlan {
         }
     }
 
-    /// Did the part lose power or its wires after `start_us`, up to and
+    /// Did the part lose its wires or power after `start_us`, up to and
     /// including `now_us`? (At `start_us` itself the transaction never began.)
-    pub(crate) fn interrupted(&self, start_us: u64, now_us: u64) -> bool {
+    pub(crate) fn interrupted(&self, start_us: u64, now_us: u64) -> Option<TimedFault> {
         let during = |at: u64| at > start_us && at <= now_us;
-        self.unplug.is_some_and(|(from, _)| during(from)) || self.power_cycle_at.is_some_and(during)
+        if self.unplug.is_some_and(|(from, _)| during(from)) {
+            Some(TimedFault::Unplug)
+        } else {
+            self.power_cycle_at
+                .is_some_and(during)
+                .then_some(TimedFault::PowerCycle)
+        }
     }
 
-    /// A timed power-on that has come due (reported once), with its time.
+    /// A timed power-on that has come due (reported once), with its time. One
+    /// that no transaction has seen yet is counted as taking effect now: the
+    /// part has lost its configuration.
     pub(crate) fn due_power_on(&mut self, now_us: u64) -> Option<u64> {
         let mut due = None;
         if let Some(at) = self.power_cycle_at.filter(|&at| now_us >= at) {
             self.power_cycle_at = None;
             due = Some(at);
+            self.count_if_unseen(TimedFault::PowerCycle);
         }
         if let Some((_, Some(end))) = self.unplug {
             if !self.replugged && now_us >= end {
                 self.replugged = true;
                 due = Some(due.map_or(end, |at: u64| at.max(end)));
+                self.count_if_unseen(TimedFault::Unplug);
             }
         }
         due
+    }
+
+    fn count_if_unseen(&mut self, cause: TimedFault) {
+        if self.timed_effects_of(cause) == 0 {
+            self.record_timed(cause);
+        }
+    }
+
+    pub(crate) fn record_timed(&mut self, cause: TimedFault) {
+        let count = &mut self.timed_took_effect[cause as usize];
+        *count = count.saturating_add(1);
+    }
+
+    pub(crate) fn timed_effects_of(&self, cause: TimedFault) -> u32 {
+        self.timed_took_effect[cause as usize]
     }
 
     pub(crate) fn rules(&self) -> impl Iterator<Item = FaultRule> + '_ {

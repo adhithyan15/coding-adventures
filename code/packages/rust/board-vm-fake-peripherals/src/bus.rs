@@ -14,6 +14,23 @@
 //!    -> start, bytes (time passes per byte), stop
 //! ```
 //!
+//! ## A part that goes away in the middle
+//!
+//! A controller only learns that a part is gone when it waits for the part to
+//! acknowledge. While it *reads*, the acknowledging is its own, so it keeps
+//! clocking and the pulled-up data line reads as ones:
+//!
+//! ```text
+//!  gone during ...     the controller sees
+//!  an address byte     AddressNack
+//!  a written byte      DataNack { index }
+//!  a byte being read   success; this byte and the rest are 0xFF
+//! ```
+//!
+//! A write followed by a read has two address bytes, the second after the
+//! repeated start. Because the last row is **not an error**, a driver has to
+//! check what it read (see the README).
+//!
 //! ## Pins have three states
 //!
 //! A pin is driven **high** (or with a PWM duty), driven **low**, or
@@ -25,7 +42,7 @@ use crate::analog::AnalogSource;
 use crate::bme280::Bme280;
 use crate::button::Button;
 use crate::clock::Timebase;
-use crate::fault::{Count, Extreme, FaultKind, FaultPlan, Fired, Selector, MAX_RULES};
+use crate::fault::{Count, Extreme, FaultKind, FaultPlan, Fired, Selector, TimedFault, MAX_RULES};
 use crate::lsm6dsox::Lsm6dsox;
 use crate::script::{RegisterMap, Script, ScriptedPart};
 use crate::signal::noise;
@@ -39,23 +56,22 @@ pub const MAX_PARTS: usize = 8;
 pub const PINS: usize = 48;
 /// The most pin events remembered; older ones are dropped and counted.
 pub const PIN_LOG: usize = 128;
+/// A plan's unplug and its power blink each happen once, so this many places
+/// hold every I2C event there can be.
+const I2C_LOG: usize = 2 * MAX_PARTS;
 
 /// Why an operation failed.
 ///
 /// When an I2C transaction fails, the whole read buffer is filled with 0xFF:
-/// bytes received before the failure are not to be used.
+/// bytes received before the failure are not to be used. The reverse does not
+/// hold: a successful read may still be all ones, or partly, if the part went
+/// away while it was being read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BusError {
     /// No part acknowledged the address.
     AddressNack,
     /// A written byte was not acknowledged; `index` counts from 0.
     DataNack {
-        index: usize,
-    },
-    /// The part dropped off the bus (unplugged, or its power blinked) before
-    /// read byte `index`. A real controller may not notice this and read ones
-    /// with no error; the fake reports it so that a test cannot miss it.
-    ReadNack {
         index: usize,
     },
     ArbitrationLost,
@@ -160,6 +176,29 @@ pub struct PinEvent {
     pub at_us: u64,
     pub pin: u16,
     pub change: PinChange,
+}
+
+/// Where in a transaction something happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// An address byte, either the first or the one after a repeated start.
+    Address,
+    /// The written byte with this index.
+    Write(usize),
+    /// The read byte with this index.
+    Read(usize),
+}
+
+/// A part that stopped taking part in a transaction, because it was unplugged
+/// or its power blinked. This is the test's view: in a [`Phase::Read`] the
+/// board is told nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct I2cEvent {
+    pub at_us: u64,
+    pub bus: u8,
+    pub address: u8,
+    pub cause: TimedFault,
+    pub phase: Phase,
 }
 
 /// The narrow interface a virtual board drives.
@@ -356,6 +395,7 @@ pub struct FakeBus<'p> {
     stuck: [Option<Option<u8>>; BUSES],
     log: [Option<PinEvent>; PIN_LOG],
     logged: usize,
+    i2c_log: [Option<I2cEvent>; I2C_LOG],
     boot_us: u64,
     reset_due_us: Option<u64>,
     boots: u32,
@@ -371,6 +411,7 @@ impl<'p> FakeBus<'p> {
             stuck: [None; BUSES],
             log: [None; PIN_LOG],
             logged: 0,
+            i2c_log: [None; I2C_LOG],
             boot_us: clock.now_us(),
             reset_due_us: None,
             boots: 0,
@@ -484,6 +525,21 @@ impl<'p> FakeBus<'p> {
         self.slot(bus, address)
             .and_then(|at| self.slots[at].as_ref())
             .map_or(0, |slot| slot.faults.effects_of(rule))
+    }
+
+    /// How many times the unplug or power blink in a part's plan changed
+    /// something: a transaction to an absent part, one the part left in the
+    /// middle, or the first one after it had lost its configuration.
+    pub fn timed_took_effect(&self, bus: u8, address: u8, cause: TimedFault) -> u32 {
+        self.slot(bus, address)
+            .and_then(|at| self.slots[at].as_ref())
+            .map_or(0, |slot| slot.faults.timed_effects_of(cause))
+    }
+
+    /// Every part that left in the middle of a transaction, oldest first.
+    /// None are ever dropped.
+    pub fn i2c_events(&self) -> impl Iterator<Item = I2cEvent> + '_ {
+        self.i2c_log.iter().flatten().copied()
     }
 
     /// [`FakeBus::took_effect`] for a pin's plan.
@@ -651,6 +707,7 @@ impl<'p> FakeBus<'p> {
             slot.part.target().power_cycle(powered_at);
         }
         if !slot.faults.present(now) {
+            slot.faults.record_timed(TimedFault::Unplug);
             return Err(self.fail_after_a_byte(BusError::AddressNack));
         }
         let started = now;
@@ -673,29 +730,29 @@ impl<'p> FakeBus<'p> {
             return Err(self.reset_or(BusError::Timeout));
         }
 
-        let mut now = self.byte_time(plan.stretch_us); // the address byte
-        self.still_there(&slot.faults, started, now, BusError::AddressNack)?;
+        let stretch = plan.stretch_us;
+        let mut now = self.byte_time(stretch); // the address byte
+        self.acknowledged(slot, started, now, Phase::Address, BusError::AddressNack)?;
         plan.record_stretch(&mut slot.faults);
-        let target = slot.part.target();
         if let Some(rule) = plan.power_cycle_rule {
-            target.power_cycle(now);
+            slot.part.target().power_cycle(now);
             slot.faults.record(rule);
         }
-        target.inject(plan.data);
-        target.start(now);
+        slot.part.target().inject(plan.data);
+        slot.part.target().start(now);
         // Time passes before each byte moves, and anything can happen in it.
         let mut result = Ok(());
         for (index, &byte) in write.iter().enumerate() {
-            now = self.byte_time(plan.stretch_us);
+            now = self.byte_time(stretch);
             let error = BusError::DataNack { index };
-            result = self.still_there(&slot.faults, started, now, error);
+            result = self.acknowledged(slot, started, now, Phase::Write(index), error);
             if result.is_ok() {
                 match plan.nack {
                     Some((at, rule)) if at == index => {
                         slot.faults.record(rule);
                         result = Err(error);
                     }
-                    _ if !target.write_byte(now, byte) => result = Err(error),
+                    _ if !slot.part.target().write_byte(now, byte) => result = Err(error),
                     _ => {}
                 }
             }
@@ -703,50 +760,88 @@ impl<'p> FakeBus<'p> {
                 break;
             }
         }
+        // The address again, after the repeated start.
+        if result.is_ok() && !write.is_empty() && !read.is_empty() {
+            now = self.byte_time(stretch);
+            result = self.acknowledged(slot, started, now, Phase::Address, BusError::AddressNack);
+        }
         if result.is_ok() {
+            let mut gone = false;
             for (index, byte) in read.iter_mut().enumerate() {
-                now = self.byte_time(plan.stretch_us);
-                let error = BusError::ReadNack { index };
-                result = self.still_there(&slot.faults, started, now, error);
+                // A part that has gone cannot stretch the clock.
+                now = self.byte_time(if gone { 0 } else { stretch });
+                result = self.board_still_up();
                 if result.is_err() {
                     break;
                 }
-                *byte = target.read_byte(now);
+                if !gone {
+                    if let Some(cause) = slot.faults.interrupted(started, now) {
+                        self.note_vanished(slot, now, cause, Phase::Read(index));
+                        gone = true;
+                    }
+                }
+                // Nothing drives SDA: the pull-up reads as ones.
+                *byte = if gone {
+                    0xFF
+                } else {
+                    slot.part.target().read_byte(now)
+                };
             }
         }
+        let target = slot.part.target();
         target.stop(now);
         target.inject(Override::default());
         plan.record_effects(target.take_effects(), &mut slot.faults);
         result
     }
 
-    /// Fail with `error` if the part went away during a transaction, or with
-    /// [`BusError::BoardReset`] if a scheduled reset came due.
-    fn still_there(
-        &mut self,
-        faults: &FaultPlan,
-        started_us: u64,
-        now_us: u64,
-        error: BusError,
-    ) -> Result<(), BusError> {
+    /// Fail with [`BusError::BoardReset`] if a scheduled reset has come due.
+    fn board_still_up(&mut self) -> Result<(), BusError> {
         let boots = self.boots;
         self.run_due_reset();
         if self.boots != boots {
             Err(BusError::BoardReset)
-        } else if faults.interrupted(started_us, now_us) {
-            Err(error)
         } else {
             Ok(())
         }
     }
 
+    /// The controller waits for the part to acknowledge a byte: `error` if the
+    /// part has gone since the transaction began.
+    fn acknowledged(
+        &mut self,
+        slot: &mut Slot<'p>,
+        started_us: u64,
+        now_us: u64,
+        phase: Phase,
+        error: BusError,
+    ) -> Result<(), BusError> {
+        self.board_still_up()?;
+        match slot.faults.interrupted(started_us, now_us) {
+            Some(cause) => {
+                self.note_vanished(slot, now_us, cause, phase);
+                Err(error)
+            }
+            None => Ok(()),
+        }
+    }
+
+    fn note_vanished(&mut self, slot: &mut Slot<'p>, at_us: u64, cause: TimedFault, phase: Phase) {
+        slot.faults.record_timed(cause);
+        if let Some(free) = self.i2c_log.iter_mut().find(|event| event.is_none()) {
+            *free = Some(I2cEvent {
+                at_us,
+                bus: slot.bus,
+                address: slot.address,
+                cause,
+                phase,
+            });
+        }
+    }
+
     /// `error`, unless the board reset in the meantime.
     fn reset_or(&mut self, error: BusError) -> BusError {
-        let now = self.clock.now_us();
-        match self.still_there(&FaultPlan::new(), now, now, error) {
-            Err(reset) => reset,
-            Ok(()) => error,
-        }
+        self.board_still_up().err().unwrap_or(error)
     }
 
     /// A transaction that dies at its first byte.
