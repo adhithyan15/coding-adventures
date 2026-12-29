@@ -31,14 +31,19 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:python_binary.star", "py_binary")
+#   load("code/packages/starlark/program-rules/python_binary.star", "py_binary")
 #
-#   py_binary(
-#       name = "build-tool",
-#       srcs = ["src/**/*.py"],
-#       deps = ["python/directed-graph", "python/starlark-vm"],
-#       entry_point = "main.py",
-#   )
+#   _targets = [
+#       py_binary(
+#           name = "build-tool",
+#           srcs = ["src/**/*.py"],
+#           deps = ["python/directed-graph", "python/starlark-vm"],
+#           entry_point = "main.py",
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 

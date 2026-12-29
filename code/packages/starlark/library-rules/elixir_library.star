@@ -42,13 +42,18 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:elixir_library.star", "elixir_library")
+#   load("code/packages/starlark/library-rules/elixir_library.star", "elixir_library")
 #
-#   elixir_library(
-#       name = "logic-gates",
-#       srcs = ["lib/**/*.ex"],
-#       deps = ["elixir/transistors"],
-#   )
+#   _targets = [
+#       elixir_library(
+#           name = "logic-gates",
+#           srcs = ["lib/**/*.ex"],
+#           deps = ["elixir/transistors"],
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 

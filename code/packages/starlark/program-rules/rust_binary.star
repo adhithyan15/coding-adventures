@@ -17,13 +17,18 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:rust_binary.star", "rust_binary")
+#   load("code/packages/starlark/program-rules/rust_binary.star", "rust_binary")
 #
-#   rust_binary(
-#       name = "assembler-cli",
-#       srcs = ["src/**/*.rs"],
-#       deps = ["rust/assembler", "rust/parser"],
-#   )
+#   _targets = [
+#       rust_binary(
+#           name = "assembler-cli",
+#           srcs = ["src/**/*.rs"],
+#           deps = ["rust/assembler", "rust/parser"],
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 

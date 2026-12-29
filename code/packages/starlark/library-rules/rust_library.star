@@ -43,13 +43,18 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:rust_library.star", "rust_library")
+#   load("code/packages/starlark/library-rules/rust_library.star", "rust_library")
 #
-#   rust_library(
-#       name = "logic-gates",
-#       srcs = ["src/**/*.rs"],
-#       deps = ["rust/transistors"],
-#   )
+#   _targets = [
+#       rust_library(
+#           name = "logic-gates",
+#           srcs = ["src/**/*.rs"],
+#           deps = ["rust/transistors"],
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 

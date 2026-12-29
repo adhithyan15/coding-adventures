@@ -23,13 +23,18 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:go_binary.star", "go_binary")
+#   load("code/packages/starlark/program-rules/go_binary.star", "go_binary")
 #
-#   go_binary(
-#       name = "build-tool",
-#       srcs = ["**/*.go"],
-#       deps = ["go/directed-graph"],
-#   )
+#   _targets = [
+#       go_binary(
+#           name = "build-tool",
+#           srcs = ["**/*.go"],
+#           deps = ["go/directed-graph"],
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 

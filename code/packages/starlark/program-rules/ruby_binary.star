@@ -17,14 +17,19 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:ruby_binary.star", "ruby_binary")
+#   load("code/packages/starlark/program-rules/ruby_binary.star", "ruby_binary")
 #
-#   ruby_binary(
-#       name = "code-formatter",
-#       srcs = ["lib/**/*.rb", "*.rb"],
-#       deps = ["ruby/parser", "ruby/cli-builder"],
-#       entry_point = "main.rb",
-#   )
+#   _targets = [
+#       ruby_binary(
+#           name = "code-formatter",
+#           srcs = ["lib/**/*.rb", "*.rb"],
+#           deps = ["ruby/parser", "ruby/cli-builder"],
+#           entry_point = "main.rb",
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 

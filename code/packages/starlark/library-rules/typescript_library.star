@@ -36,14 +36,19 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:typescript_library.star", "ts_library")
+#   load("code/packages/starlark/library-rules/typescript_library.star", "ts_library")
 #
-#   ts_library(
-#       name = "logic-gates",
-#       srcs = ["src/**/*.ts"],
-#       deps = ["typescript/transistors"],
-#       test_runner = "vitest",
-#   )
+#   _targets = [
+#       ts_library(
+#           name = "logic-gates",
+#           srcs = ["src/**/*.ts"],
+#           deps = ["typescript/transistors"],
+#           test_runner = "vitest",
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 

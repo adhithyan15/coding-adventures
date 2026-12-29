@@ -35,14 +35,19 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:ruby_library.star", "ruby_library")
+#   load("code/packages/starlark/library-rules/ruby_library.star", "ruby_library")
 #
-#   ruby_library(
-#       name = "logic-gates",
-#       srcs = ["lib/**/*.rb", "test/**/*.rb"],
-#       deps = ["ruby/transistors"],
-#       test_runner = "minitest",
-#   )
+#   _targets = [
+#       ruby_library(
+#           name = "logic-gates",
+#           srcs = ["lib/**/*.rb", "test/**/*.rb"],
+#           deps = ["ruby/transistors"],
+#           test_runner = "minitest",
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 

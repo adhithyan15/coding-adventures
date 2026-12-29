@@ -24,15 +24,20 @@ Think of it like a form you fill out: "I'm a Python library named logic-gates, m
 In a package's BUILD file:
 
 ```python
-load("//rules:python_library.star", "py_library")
+load("code/packages/starlark/library-rules/python_library.star", "py_library")
 
-py_library(
-    name = "logic-gates",
-    srcs = ["src/**/*.py"],
-    deps = ["python/transistors"],
-    test_runner = "pytest",
-)
+_targets = [
+    py_library(
+        name = "logic-gates",
+        srcs = ["src/**/*.py"],
+        deps = ["python/transistors"],
+        test_runner = "pytest",
+    ),
+]
 ```
+
+A rule returns its target; it does not register it. Assign the calls to
+`_targets`: a BUILD with no targets fails with `STARLARK_NO_TARGETS`.
 
 ## Common Parameters
 
@@ -49,7 +54,7 @@ Some rules have additional parameters:
 
 1. The build tool discovers all BUILD files in the repo
 2. For each BUILD file, it executes the Starlark code (which calls rules like `py_library()`)
-3. Each rule call registers a target with its metadata (name, srcs, deps)
+3. It reads `_targets`, the list of target metadata (name, srcs, deps) the rule calls returned
 4. The build tool constructs a dependency graph from all targets
 5. It determines which targets need rebuilding (via git diff change detection)
 6. It builds targets in topological order, parallelizing independent ones

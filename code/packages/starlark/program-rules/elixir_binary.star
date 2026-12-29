@@ -29,14 +29,19 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:elixir_binary.star", "elixir_binary")
+#   load("code/packages/starlark/program-rules/elixir_binary.star", "elixir_binary")
 #
-#   elixir_binary(
-#       name = "starlark-repl",
-#       srcs = ["lib/**/*.ex"],
-#       deps = ["elixir/starlark-vm", "elixir/parser"],
-#       entry_point = "lib/main.ex",
-#   )
+#   _targets = [
+#       elixir_binary(
+#           name = "starlark-repl",
+#           srcs = ["lib/**/*.ex"],
+#           deps = ["elixir/starlark-vm", "elixir/parser"],
+#           entry_point = "lib/main.ex",
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 

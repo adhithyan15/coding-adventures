@@ -33,25 +33,30 @@
 # ---------------------
 # Each Python library package has a BUILD file that loads this rule:
 #
-#   load("//rules:python_library.star", "py_library")
+#   load("code/packages/starlark/library-rules/python_library.star", "py_library")
 #
-#   py_library(
-#       name = "logic-gates",
-#       srcs = ["src/**/*.py"],
-#       deps = ["python/transistors"],
-#       test_runner = "pytest",
-#   )
+#   _targets = [
+#       py_library(
+#           name = "logic-gates",
+#           srcs = ["src/**/*.py"],
+#           deps = ["python/transistors"],
+#           test_runner = "pytest",
+#       ),
+#   ]
 #
-# The build tool's Starlark interpreter executes the BUILD file, which calls
-# py_library(), which registers a target in the _targets list. After all BUILD
-# files are processed, the build tool has a complete picture of every target
-# and its dependencies — a directed acyclic graph (DAG).
+# The build tool's Starlark interpreter executes the BUILD file. py_library()
+# returns a description of the target; it does not register it. The BUILD file
+# declares its targets by assigning them to _targets, and one with no targets
+# fails with STARLARK_NO_TARGETS. After all BUILD files are processed, the
+# build tool has a complete picture of every target and its dependencies — a
+# directed acyclic graph (DAG).
 #
 # ============================================================================
 
-# _targets is a module-level list that accumulates all registered targets.
-# Each call to py_library() appends one entry. After the BUILD file finishes
-# executing, the build tool reads this list to discover what targets exist.
+# _targets is a module-level list that the BUILD file assigns. Nothing appends
+# to it for you: each entry is what one py_library() call returned. After the
+# BUILD file finishes executing, the build tool reads this list to discover
+# what targets exist.
 #
 # Why a list and not a dict? Because a single BUILD file might define multiple
 # targets (e.g., a library and a test suite), and we want to preserve the

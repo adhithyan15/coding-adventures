@@ -17,14 +17,19 @@
 #
 # EXAMPLE BUILD FILE
 # ------------------
-#   load("//rules:typescript_binary.star", "ts_binary")
+#   load("code/packages/starlark/program-rules/typescript_binary.star", "ts_binary")
 #
-#   ts_binary(
-#       name = "playground",
-#       srcs = ["src/**/*.ts"],
-#       deps = ["typescript/starlark-vm", "typescript/parser"],
-#       entry_point = "src/index.ts",
-#   )
+#   _targets = [
+#       ts_binary(
+#           name = "playground",
+#           srcs = ["src/**/*.ts"],
+#           deps = ["typescript/starlark-vm", "typescript/parser"],
+#           entry_point = "src/index.ts",
+#       ),
+#   ]
+#
+# The rule returns its target; it does not register it. Assign the calls to
+# _targets: a BUILD with no targets fails with STARLARK_NO_TARGETS.
 #
 # ============================================================================
 
