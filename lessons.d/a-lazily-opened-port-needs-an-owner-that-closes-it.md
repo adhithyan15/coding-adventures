@@ -2,7 +2,7 @@
 category: Testing & coverage
 ---
 
-# A lazily opened port needs an owner that closes it, and a test for what runs next
+# A lazily opened port needs an owner that closes it
 
 Making Python's `connect` open its serial port from `port=` gave `Connection` a
 resource with no `close`. `flash` then ran the upload tool while the process
