@@ -1,0 +1,485 @@
+{
+  "dev_endpoints": [
+    {
+      "manifest_path": "code/packages/rust/capability-runtime-conformance/Cargo.toml",
+      "name": "capability-runtime-conformance",
+      "version": "0.1.0"
+    },
+    {
+      "manifest_path": "code/packages/rust/sha256/Cargo.toml",
+      "name": "coding_adventures_sha256",
+      "version": "0.1.0"
+    },
+    {
+      "manifest_path": "code/packages/rust/test-bootstrap/Cargo.toml",
+      "name": "coding_adventures_test_bootstrap",
+      "version": "0.5.2"
+    },
+    {
+      "manifest_path": "code/packages/rust/manchester-baby-simulator/Cargo.toml",
+      "name": "manchester-baby-simulator",
+      "version": "0.1.0"
+    }
+  ],
+  "edge_counts": {
+    "build": 0,
+    "dev": 7,
+    "normal": 7
+  },
+  "f8_summary": {
+    "failed_packages": [
+      "arithmetic",
+      "edsac-gatelevel",
+      "logic-gates",
+      "manchester-baby-gatelevel"
+    ],
+    "passing_packages": [
+      "edsac-simulator",
+      "manchester-baby-simulator",
+      "transistors"
+    ]
+  },
+  "f8b_summary": {
+    "reason": "no actual crate archives were built or supplied to this offline receipt",
+    "status": "not-run"
+  },
+  "format": "rust-simulator-dependency-closure/v1",
+  "functional_build_artifact_smoke": [
+    {
+      "build_path": "code/packages/rust/manchester-baby-simulator/BUILD",
+      "command": "python3 ../../../scripts/rust_package_artifact_smoke.py --manifest-path Cargo.toml",
+      "package": "manchester-baby-simulator"
+    },
+    {
+      "build_path": "code/packages/rust/edsac-simulator/BUILD",
+      "command": "python3 ../../../scripts/rust_package_artifact_smoke.py --manifest-path Cargo.toml",
+      "package": "edsac-simulator"
+    }
+  ],
+  "packages": [
+    {
+      "edges": [
+        {
+          "dependency_table": "dev-dependencies",
+          "key": "capability-runtime-conformance",
+          "optional": false,
+          "package_name": "capability-runtime-conformance",
+          "relative_sibling_path": "../capability-runtime-conformance",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/capability-runtime-conformance/Cargo.toml",
+          "resolved_name": "capability-runtime-conformance",
+          "resolved_version": "0.1.0",
+          "role": "dev",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dev-dependencies",
+          "key": "coding_adventures_sha256",
+          "optional": false,
+          "package_name": "coding_adventures_sha256",
+          "relative_sibling_path": "../sha256",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/sha256/Cargo.toml",
+          "resolved_name": "coding_adventures_sha256",
+          "resolved_version": "0.1.0",
+          "role": "dev",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dev-dependencies",
+          "key": "coding_adventures_test_bootstrap",
+          "optional": false,
+          "package_name": "coding_adventures_test_bootstrap",
+          "relative_sibling_path": "../test-bootstrap",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/test-bootstrap/Cargo.toml",
+          "resolved_name": "coding_adventures_test_bootstrap",
+          "resolved_version": "0.5.2",
+          "role": "dev",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dependencies",
+          "key": "logic-gates",
+          "optional": false,
+          "package_name": "logic-gates",
+          "relative_sibling_path": "../logic-gates",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/logic-gates/Cargo.toml",
+          "resolved_name": "logic-gates",
+          "resolved_version": "0.2.0",
+          "role": "normal",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        }
+      ],
+      "f8": {
+        "helper": "code/scripts/release_gate.py:cargo_has_runtime_deps",
+        "shipping_edges": [
+          "dependencies: logic-gates"
+        ],
+        "status": "fail"
+      },
+      "f8b": {
+        "reason": "this offline receipt does not inspect a real crate archive",
+        "status": "not-run"
+      },
+      "lock_identity": {
+        "direct_dependencies": [
+          "capability-runtime-conformance",
+          "coding_adventures_sha256",
+          "coding_adventures_test_bootstrap",
+          "logic-gates"
+        ],
+        "name": "arithmetic",
+        "source": null,
+        "version": "0.1.0"
+      },
+      "manifest_path": "code/packages/rust/arithmetic/Cargo.toml",
+      "manifest_sha256": "d486c6233abfd0c97eda51a7b2f34a5884f5fb6a62a9642832255ec8189e254d",
+      "name": "arithmetic",
+      "version": "0.1.0"
+    },
+    {
+      "edges": [
+        {
+          "dependency_table": "dependencies",
+          "key": "arithmetic",
+          "optional": false,
+          "package_name": "arithmetic",
+          "relative_sibling_path": "../arithmetic",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/arithmetic/Cargo.toml",
+          "resolved_name": "arithmetic",
+          "resolved_version": "0.1.0",
+          "role": "normal",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dependencies",
+          "key": "edsac-simulator",
+          "optional": false,
+          "package_name": "edsac-simulator",
+          "relative_sibling_path": "../edsac-simulator",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/edsac-simulator/Cargo.toml",
+          "resolved_name": "edsac-simulator",
+          "resolved_version": "0.1.0",
+          "role": "normal",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dependencies",
+          "key": "logic-gates",
+          "optional": false,
+          "package_name": "logic-gates",
+          "relative_sibling_path": "../logic-gates",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/logic-gates/Cargo.toml",
+          "resolved_name": "logic-gates",
+          "resolved_version": "0.2.0",
+          "role": "normal",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        }
+      ],
+      "f8": {
+        "helper": "code/scripts/release_gate.py:cargo_has_runtime_deps",
+        "shipping_edges": [
+          "dependencies: arithmetic",
+          "dependencies: edsac-simulator",
+          "dependencies: logic-gates"
+        ],
+        "status": "fail"
+      },
+      "f8b": {
+        "reason": "this offline receipt does not inspect a real crate archive",
+        "status": "not-run"
+      },
+      "lock_identity": {
+        "direct_dependencies": [
+          "arithmetic",
+          "edsac-simulator",
+          "logic-gates"
+        ],
+        "name": "edsac-gatelevel",
+        "source": null,
+        "version": "0.1.0"
+      },
+      "manifest_path": "code/packages/rust/edsac-gatelevel/Cargo.toml",
+      "manifest_sha256": "8cc5826798d7eef91f17c93d3728342bff3659d157f62de8b25f627b99a4f3cd",
+      "name": "edsac-gatelevel",
+      "version": "0.1.0"
+    },
+    {
+      "edges": [],
+      "f8": {
+        "helper": "code/scripts/release_gate.py:cargo_has_runtime_deps",
+        "shipping_edges": [],
+        "status": "pass"
+      },
+      "f8b": {
+        "reason": "this offline receipt does not inspect a real crate archive",
+        "status": "not-run"
+      },
+      "lock_identity": {
+        "direct_dependencies": [],
+        "name": "edsac-simulator",
+        "source": null,
+        "version": "0.1.0"
+      },
+      "manifest_path": "code/packages/rust/edsac-simulator/Cargo.toml",
+      "manifest_sha256": "a4d88b9dbf17033d2131ea38084a0cb9aef675e70f5543169d8cfec4988a97b2",
+      "name": "edsac-simulator",
+      "version": "0.1.0"
+    },
+    {
+      "edges": [
+        {
+          "dependency_table": "dev-dependencies",
+          "key": "capability-runtime-conformance",
+          "optional": false,
+          "package_name": "capability-runtime-conformance",
+          "relative_sibling_path": "../capability-runtime-conformance",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/capability-runtime-conformance/Cargo.toml",
+          "resolved_name": "capability-runtime-conformance",
+          "resolved_version": "0.1.0",
+          "role": "dev",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dev-dependencies",
+          "key": "coding_adventures_sha256",
+          "optional": false,
+          "package_name": "coding_adventures_sha256",
+          "relative_sibling_path": "../sha256",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/sha256/Cargo.toml",
+          "resolved_name": "coding_adventures_sha256",
+          "resolved_version": "0.1.0",
+          "role": "dev",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dev-dependencies",
+          "key": "coding_adventures_test_bootstrap",
+          "optional": false,
+          "package_name": "coding_adventures_test_bootstrap",
+          "relative_sibling_path": "../test-bootstrap",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/test-bootstrap/Cargo.toml",
+          "resolved_name": "coding_adventures_test_bootstrap",
+          "resolved_version": "0.5.2",
+          "role": "dev",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dependencies",
+          "key": "transistors",
+          "optional": false,
+          "package_name": "transistors",
+          "relative_sibling_path": "../transistors",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/transistors/Cargo.toml",
+          "resolved_name": "transistors",
+          "resolved_version": "0.1.0",
+          "role": "normal",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        }
+      ],
+      "f8": {
+        "helper": "code/scripts/release_gate.py:cargo_has_runtime_deps",
+        "shipping_edges": [
+          "dependencies: transistors"
+        ],
+        "status": "fail"
+      },
+      "f8b": {
+        "reason": "this offline receipt does not inspect a real crate archive",
+        "status": "not-run"
+      },
+      "lock_identity": {
+        "direct_dependencies": [
+          "capability-runtime-conformance",
+          "coding_adventures_sha256",
+          "coding_adventures_test_bootstrap",
+          "transistors"
+        ],
+        "name": "logic-gates",
+        "source": null,
+        "version": "0.2.0"
+      },
+      "manifest_path": "code/packages/rust/logic-gates/Cargo.toml",
+      "manifest_sha256": "f8c7a22ba4d63ede2452335ae42ae763a6c7777093fec1b4a72d26a73058a33f",
+      "name": "logic-gates",
+      "version": "0.2.0"
+    },
+    {
+      "edges": [
+        {
+          "dependency_table": "dev-dependencies",
+          "key": "manchester-baby-simulator",
+          "optional": false,
+          "package_name": "manchester-baby-simulator",
+          "relative_sibling_path": "../manchester-baby-simulator",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/manchester-baby-simulator/Cargo.toml",
+          "resolved_name": "manchester-baby-simulator",
+          "resolved_version": "0.1.0",
+          "role": "dev",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dependencies",
+          "key": "arithmetic",
+          "optional": false,
+          "package_name": "arithmetic",
+          "relative_sibling_path": "../arithmetic",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/arithmetic/Cargo.toml",
+          "resolved_name": "arithmetic",
+          "resolved_version": "0.1.0",
+          "role": "normal",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        },
+        {
+          "dependency_table": "dependencies",
+          "key": "logic-gates",
+          "optional": false,
+          "package_name": "logic-gates",
+          "relative_sibling_path": "../logic-gates",
+          "rename": null,
+          "resolved_manifest_path": "code/packages/rust/logic-gates/Cargo.toml",
+          "resolved_name": "logic-gates",
+          "resolved_version": "0.2.0",
+          "role": "normal",
+          "source_kind": "path",
+          "target": null,
+          "version_requirement": null,
+          "version_requirement_explicit": false
+        }
+      ],
+      "f8": {
+        "helper": "code/scripts/release_gate.py:cargo_has_runtime_deps",
+        "shipping_edges": [
+          "dependencies: arithmetic",
+          "dependencies: logic-gates"
+        ],
+        "status": "fail"
+      },
+      "f8b": {
+        "reason": "this offline receipt does not inspect a real crate archive",
+        "status": "not-run"
+      },
+      "lock_identity": {
+        "direct_dependencies": [
+          "arithmetic",
+          "logic-gates",
+          "manchester-baby-simulator"
+        ],
+        "name": "manchester-baby-gatelevel",
+        "source": null,
+        "version": "0.1.0"
+      },
+      "manifest_path": "code/packages/rust/manchester-baby-gatelevel/Cargo.toml",
+      "manifest_sha256": "33cd43a8afa54dbdf21c15ea0d8ef72560e1fdd79a030a17948ff80f3793d54c",
+      "name": "manchester-baby-gatelevel",
+      "version": "0.1.0"
+    },
+    {
+      "edges": [],
+      "f8": {
+        "helper": "code/scripts/release_gate.py:cargo_has_runtime_deps",
+        "shipping_edges": [],
+        "status": "pass"
+      },
+      "f8b": {
+        "reason": "this offline receipt does not inspect a real crate archive",
+        "status": "not-run"
+      },
+      "lock_identity": {
+        "direct_dependencies": [],
+        "name": "manchester-baby-simulator",
+        "source": null,
+        "version": "0.1.0"
+      },
+      "manifest_path": "code/packages/rust/manchester-baby-simulator/Cargo.toml",
+      "manifest_sha256": "2fdcc7ae10de76f6fbd5486b5da0f5b06012d99612d0f161b272eb58f9cc2a2d",
+      "name": "manchester-baby-simulator",
+      "version": "0.1.0"
+    },
+    {
+      "edges": [],
+      "f8": {
+        "helper": "code/scripts/release_gate.py:cargo_has_runtime_deps",
+        "shipping_edges": [],
+        "status": "pass"
+      },
+      "f8b": {
+        "reason": "this offline receipt does not inspect a real crate archive",
+        "status": "not-run"
+      },
+      "lock_identity": {
+        "direct_dependencies": [],
+        "name": "transistors",
+        "source": null,
+        "version": "0.1.0"
+      },
+      "manifest_path": "code/packages/rust/transistors/Cargo.toml",
+      "manifest_sha256": "f3e5b313f0b4aee3a8218ed5c810fd3c13850b480f60293e6d3a6616cefe94ae",
+      "name": "transistors",
+      "version": "0.1.0"
+    }
+  ],
+  "roots": [
+    "edsac-gatelevel",
+    "manchester-baby-gatelevel"
+  ],
+  "shipping_nodes": [
+    "arithmetic",
+    "edsac-gatelevel",
+    "edsac-simulator",
+    "logic-gates",
+    "manchester-baby-gatelevel",
+    "transistors"
+  ],
+  "workspace_manifest": "code/packages/rust/Cargo.toml"
+}
