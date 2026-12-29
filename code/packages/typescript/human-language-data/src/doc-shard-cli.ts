@@ -424,6 +424,19 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // Two more Board VM crates, sharded before the entries that record their
+  // tests' move to budget stops at backward jumps. Each had one `## Unreleased`
+  // section, which becomes its first shard.
+  {
+    path: "code/packages/rust/board-vm-loopback/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     path: "code/packages/rust/board-vm-tcp-server/CHANGELOG.md",
     headingLevel: 2,

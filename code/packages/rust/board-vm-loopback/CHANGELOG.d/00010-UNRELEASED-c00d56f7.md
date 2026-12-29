@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Support legacy empty PING and exact four-byte nonce echo; reject other admitted PING lengths without changing program or fake-HAL state.
