@@ -81,14 +81,17 @@ type rangeRunCase struct {
 }
 
 type rangeFixtureCandidate struct {
-	root       string
-	work       string
-	binary     string
-	original   string
-	sourceSHA  string
-	identity   ExecutableIdentity
-	overlay    FixtureOverlay
-	parentRoot ArtifactParentRoot
+	root            string
+	work            string
+	binary          string
+	original        string
+	sourceSHA       string
+	identity        ExecutableIdentity
+	overlay         FixtureOverlay
+	parentRoot      ArtifactParentRoot
+	originalResult  CommandResult
+	recordedSpecs   []CommandSpec
+	recordedResults []CommandResult
 }
 
 type rangeFixtureArtifact struct {
@@ -120,7 +123,49 @@ func compileRangeFixture(t *testing.T, name string) *rangeFixtureCandidate {
 	if name == "line-values" {
 		logFixtureInputHashes(t, name, inputs, sourceSHA)
 	}
-	overlay, err := BuildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/"+name, sourceSHA)
+	work := scratchTempDirWithRetention(t, "range-"+name+"-", name == "package-init-panic")
+	goBin := testGoBinary(t)
+	childEnv := testChildEnvironment(t, "linux", "amd64", work)
+	original := filepath.Join(work, "fixture.original.test")
+	var overlay FixtureOverlay
+	var runner CommandRunner = NativeCommandRunner{}
+	var recordedRunner *fixtureRecordingRunner
+	var originalResult CommandResult
+	originalFirst := name == "package-init-value" || name == "package-init-panic"
+	if originalFirst {
+		recordedRunner = &fixtureRecordingRunner{base: NativeCommandRunner{}}
+		runner = recordedRunner
+		originalCompileSpec := CommandSpec{
+			Path: goBin, Args: []string{"test", "-c", "-o", original}, Dir: root,
+			Env: childEnv, Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+		}
+		originalCompile := runner.Run(context.Background(), originalCompileSpec)
+		if !originalCompile.Started || originalCompile.ExitCode != 0 || originalCompile.StartErr != nil || originalCompile.WaitErr != nil || originalCompile.CleanupErr != nil {
+			t.Fatalf("compile original package initializer fixture before overlay construction: %#v\n%s", originalCompile, originalCompile.Stderr)
+		}
+		originalCandidate := &rangeFixtureCandidate{root: root, work: work, original: original}
+		if name == "package-init-value" {
+			originalResult = runOriginalFixtureTestWithRunner(t, originalCandidate, "TestPackageInitializersCompleteBeforeTests", runner)
+		} else {
+			originalSpec := CommandSpec{
+				Path: original, Args: []string{"-test.v"}, Dir: root,
+				Env: childEnv, Timeout: 30 * time.Second, OutputLimit: 4 << 20,
+			}
+			originalResult = runner.Run(context.Background(), originalSpec)
+			if !originalResult.Started || originalResult.ExitCode == 0 || originalResult.StartErr != nil || originalResult.WaitErr != nil || originalResult.CleanupErr != nil || !bytes.Contains(originalResult.Stderr, []byte("package initialization sentinel")) || bytes.Contains(originalResult.Stdout, []byte("--- RUN")) || bytes.Contains(originalResult.Stdout, []byte("--- PASS")) || originalResult.ArtifactStatus != nil {
+				t.Fatalf("original package initializer panic did not stop before tests, before overlay construction: %#v\nstdout=%s\nstderr=%s", originalResult, originalResult.Stdout, originalResult.Stderr)
+			}
+		}
+	}
+	if name == "package-init-value" {
+		config := fixtureImportConfig{
+			goBin: goBin, goos: "linux", goarch: "amd64",
+			env: childEnv, runner: recordedRunner, exports: NativeExportDataOpener{},
+		}
+		overlay, err = buildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/"+name, sourceSHA, &config)
+	} else {
+		overlay, err = BuildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/"+name, sourceSHA)
+	}
 	closeErr := rootFS.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +176,7 @@ func compileRangeFixture(t *testing.T, name string) *rangeFixtureCandidate {
 	if !overlay.Complete || overlay.Measured {
 		t.Fatalf("range fixture is not a complete unmeasured fixture: %#v", overlay)
 	}
-	work := scratchTempDir(t, "range-"+name+"-")
+	work = filepath.Clean(work)
 	replacements := make(map[string]string, len(overlay.Overlay))
 	for target, body := range overlay.Overlay {
 		generated := filepath.Join(work, filepath.Base(target)+".generated.go")
@@ -151,31 +196,55 @@ func compileRangeFixture(t *testing.T, name string) *rangeFixtureCandidate {
 		t.Fatal(err)
 	}
 	binary := filepath.Join(work, "fixture.test")
-	goBin := testGoBinary(t)
-	original := filepath.Join(work, "fixture.original.test")
-	originalEnv := testChildEnvironment(t, "linux", "amd64", work)
-	originalSpec := CommandSpec{
-		Path: goBin, Args: []string{"test", "-c", "-o", original}, Dir: root,
-		Env: originalEnv, Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
-	}
-	if name == "line-values" {
-		logLineFixtureCommand(t, "compile original", originalSpec)
-	}
-	originalCompile := (NativeCommandRunner{}).Run(context.Background(), originalSpec)
-	if !originalCompile.Started || originalCompile.ExitCode != 0 || originalCompile.StartErr != nil || originalCompile.WaitErr != nil || originalCompile.CleanupErr != nil {
-		t.Fatalf("compile original fixture %s: %#v\n%s", name, originalCompile, originalCompile.Stderr)
+	if !originalFirst {
+		originalSpec := CommandSpec{
+			Path: goBin, Args: []string{"test", "-c", "-o", original}, Dir: root,
+			Env: childEnv, Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+		}
+		if name == "line-values" {
+			logLineFixtureCommand(t, "compile original", originalSpec)
+		}
+		originalCompile := runner.Run(context.Background(), originalSpec)
+		if !originalCompile.Started || originalCompile.ExitCode != 0 || originalCompile.StartErr != nil || originalCompile.WaitErr != nil || originalCompile.CleanupErr != nil {
+			t.Fatalf("compile original fixture %s: %#v\n%s", name, originalCompile, originalCompile.Stderr)
+		}
 	}
 	overlaySpec := CommandSpec{
 		Path: goBin, Args: []string{"test", "-c", "-overlay", overlayPath, "-o", binary}, Dir: root,
-		Env: testChildEnvironment(t, "linux", "amd64", work), Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+		Env: childEnv, Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
 	}
 	if name == "line-values" {
 		logLineFixtureCommand(t, "compile overlay", overlaySpec)
 		t.Logf("overlay fixture.go sha256=%s source_digest=%s overlay_path=%q generated_go=%q", sha256Hex([]byte(overlay.Overlay[filepath.Join(root, "fixture.go")])), sourceSHA, overlayPath, replacements[filepath.Join(root, "fixture.go")])
 	}
-	compile := (NativeCommandRunner{}).Run(context.Background(), overlaySpec)
+	compile := runner.Run(context.Background(), overlaySpec)
 	if !compile.Started || compile.ExitCode != 0 || compile.StartErr != nil || compile.WaitErr != nil || compile.CleanupErr != nil {
 		t.Fatalf("compile range fixture %s: %#v\n%s", name, compile, compile.Stderr)
+	}
+	if recordedRunner != nil {
+		wantCommandCount := 3
+		if name == "package-init-value" {
+			wantCommandCount = 4
+		}
+		if len(recordedRunner.specs) != wantCommandCount {
+			t.Fatalf("package initializer command count = %d, want %d ordered original/metadata/overlay commands: %#v", len(recordedRunner.specs), wantCommandCount, recordedRunner.specs)
+		}
+		for index, spec := range recordedRunner.specs {
+			if spec.Dir != root || !reflect.DeepEqual(spec.Env, childEnv) {
+				t.Fatalf("package initializer command %d did not preserve the same cwd and complete child environment: %#v", index, spec)
+			}
+		}
+		if recordedRunner.specs[0].Path != goBin || !reflect.DeepEqual(recordedRunner.specs[0].Args, []string{"test", "-c", "-o", original}) || recordedRunner.specs[1].Path != original {
+			t.Fatalf("package initializer original compile/run command boundary changed: %#v", recordedRunner.specs)
+		}
+		if name == "package-init-value" {
+			if !reflect.DeepEqual(recordedRunner.specs[1].Args, []string{"-test.run=^TestPackageInitializersCompleteBeforeTests$", "-test.v"}) || recordedRunner.specs[2].Path != goBin || len(recordedRunner.specs[2].Args) < 3 || recordedRunner.specs[2].Args[0] != "list" || recordedRunner.specs[2].Args[1] != "-deps" || recordedRunner.specs[2].Args[2] != "-export" || recordedRunner.specs[3].Path != goBin || !reflect.DeepEqual(recordedRunner.specs[3].Args, overlaySpec.Args) {
+				t.Fatalf("package initializer commands were not original compile/run, export discovery, then overlay compile: %#v", recordedRunner.specs)
+			}
+		} else if !reflect.DeepEqual(recordedRunner.specs[1].Args, []string{"-test.v"}) || recordedRunner.specs[2].Path != goBin || !reflect.DeepEqual(recordedRunner.specs[2].Args, overlaySpec.Args) {
+			t.Fatalf("package initializer panic commands were not original compile/run before overlay compile: %#v", recordedRunner.specs)
+		}
+		t.Logf("package initializer command boundary specs: %#v", recordedRunner.specs)
 	}
 	identity, err := InspectExecutable(binary)
 	if err != nil {
@@ -192,11 +261,27 @@ func compileRangeFixture(t *testing.T, name string) *rangeFixtureCandidate {
 	})
 	return &rangeFixtureCandidate{
 		root: root, work: work, binary: binary, original: original, sourceSHA: sourceSHA, identity: identity,
-		overlay: overlay, parentRoot: parentRoot,
+		overlay: overlay, parentRoot: parentRoot, originalResult: originalResult,
+		recordedSpecs: func() []CommandSpec {
+			if recordedRunner == nil {
+				return nil
+			}
+			return append([]CommandSpec(nil), recordedRunner.specs...)
+		}(),
+		recordedResults: func() []CommandResult {
+			if recordedRunner == nil {
+				return nil
+			}
+			return append([]CommandResult(nil), recordedRunner.results...)
+		}(),
 	}
 }
 
 func runOriginalFixtureTest(t *testing.T, candidate *rangeFixtureCandidate, testName string) {
+	_ = runOriginalFixtureTestWithRunner(t, candidate, testName, NativeCommandRunner{})
+}
+
+func runOriginalFixtureTestWithRunner(t *testing.T, candidate *rangeFixtureCandidate, testName string, runner CommandRunner) CommandResult {
 	t.Helper()
 	spec := CommandSpec{
 		Path: candidate.original, Args: []string{"-test.run=^" + testName + "$", "-test.v"}, Dir: candidate.root,
@@ -205,7 +290,7 @@ func runOriginalFixtureTest(t *testing.T, candidate *rangeFixtureCandidate, test
 	if filepath.Base(candidate.root) == "line-values" {
 		logLineFixtureCommand(t, "run original selected test", spec)
 	}
-	result := (NativeCommandRunner{}).Run(context.Background(), spec)
+	result := runner.Run(context.Background(), spec)
 	if !result.Started || result.ExitCode != 0 || result.StartErr != nil || result.WaitErr != nil || result.CleanupErr != nil {
 		t.Fatalf("original fixture test %s failed: %#v\nstdout=%s\nstderr=%s", testName, result, result.Stdout, result.Stderr)
 	}
@@ -215,6 +300,7 @@ func runOriginalFixtureTest(t *testing.T, candidate *rangeFixtureCandidate, test
 	if filepath.Base(candidate.root) == "line-values" {
 		t.Logf("original selected test complete: name=%q exit=%d", testName, result.ExitCode)
 	}
+	return result
 }
 
 func runRangeFixtureTest(t *testing.T, candidate *rangeFixtureCandidate, testName string, serial int) rangeFixtureArtifact {
@@ -264,6 +350,282 @@ func runRangeFixtureTest(t *testing.T, candidate *rangeFixtureCandidate, testNam
 		t.Logf("overlay selected test complete: name=%q exit=%d status=%d hit_lines=%v", testName, result.ExitCode, artifact.TestStatus, hitLineNumbers(artifact, candidate.overlay))
 	}
 	return artifact
+}
+
+func packageInitializerExpectedIDs() []LineID {
+	return []LineID{
+		{File: "fixture.go", Line: 7, Role: "var-decl"},
+		{File: "fixture.go", Line: 8, Role: "call-or-conversion-provisional+package-var-init+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 9, Role: "call-or-conversion-provisional+package-var-init+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 10, Role: "typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 15, Role: "literal+return"},
+		{File: "fixture.go", Line: 19, Role: "incdec"},
+		{File: "fixture.go", Line: 20, Role: "call-or-conversion-provisional+package-selector-use+return+typed-ident-runtime-use"},
+	}
+}
+
+func assertPackageInitializerHits(artifact rangeFixtureArtifact, overlay FixtureOverlay, want []int) error {
+	if !reflect.DeepEqual(artifact.LineIDs, overlay.LineIDs) {
+		return fmt.Errorf("package initializer snapshot line IDs differ from the checked inventory")
+	}
+	if len(overlay.BranchIDs) != 0 || len(artifact.BranchIDs) != 0 || len(artifact.Branches) != 0 {
+		return fmt.Errorf("package initializer fixture must have an empty branch inventory and hit vector")
+	}
+	if len(artifact.Lines) != len(overlay.LineIDs) {
+		return fmt.Errorf("package initializer line hit vector length = %d, want %d", len(artifact.Lines), len(overlay.LineIDs))
+	}
+	got := hitLineNumbers(artifact, overlay)
+	if !equalLineNumbers(got, want) {
+		return fmt.Errorf("package initializer exact-hit assertion: got %v, want %v", got, want)
+	}
+	return nil
+}
+
+func TestPackageInitializerFixtures(t *testing.T) {
+	value := compileRangeFixture(t, "package-init-value")
+	if !reflect.DeepEqual(value.overlay.LineIDs, packageInitializerExpectedIDs()) {
+		t.Fatalf("package initializer raw IDs = %#v, want %#v", value.overlay.LineIDs, packageInitializerExpectedIDs())
+	}
+	if len(value.overlay.BranchIDs) != 0 {
+		t.Fatalf("package initializer branch inventory is not empty: %#v", value.overlay.BranchIDs)
+	}
+	runtimeSource := value.overlay.Overlay[filepath.Join(value.root, "coverage_hook.go")]
+	for _, declaration := range []string{"var fixtureLineBits [7]atomic.Uint32\n", "var fixtureBranchBits [0]atomic.Uint32\n"} {
+		if !strings.Contains(runtimeSource, declaration) {
+			t.Fatalf("generated counter storage is not package-level zero-initialized storage: missing %q", declaration)
+		}
+	}
+	if !value.originalResult.Started || value.originalResult.ExitCode != 0 || !bytes.Contains(value.originalResult.Stdout, []byte("--- PASS: TestPackageInitializersCompleteBeforeTests")) {
+		t.Fatalf("original package initializer fixture was not run successfully before overlay construction: %#v", value.originalResult)
+	}
+	artifact := runRangeFixtureTest(t, value, "TestPackageInitializersCompleteBeforeTests", 980)
+	if err := assertPackageInitializerHits(artifact, value.overlay, []int{7, 8, 9, 10, 15, 19, 20}); err != nil {
+		t.Fatal(err)
+	}
+
+	var retainedWork, retainedRun, retainedDiagnostic string
+	t.Run("initializer-panic-retention-boundary", func(t *testing.T) {
+		panicCandidate := compileRangeFixture(t, "package-init-panic")
+		wantPanicIDs := []LineID{
+			{File: "fixture.go", Line: 3, Role: "var-decl"},
+			{File: "fixture.go", Line: 4, Role: "call-or-conversion-provisional+package-var-init+typed-ident-runtime-use"},
+			{File: "fixture.go", Line: 8, Role: "call-or-conversion-provisional+expr-stmt+literal+typed-ident-runtime-use"},
+		}
+		if !reflect.DeepEqual(panicCandidate.overlay.LineIDs, wantPanicIDs) || len(panicCandidate.overlay.BranchIDs) != 0 {
+			t.Fatalf("package initializer panic IDs = %#v branches=%#v, want %#v and no branches", panicCandidate.overlay.LineIDs, panicCandidate.overlay.BranchIDs, wantPanicIDs)
+		}
+
+		originalResult := panicCandidate.originalResult
+		if !originalResult.Started || originalResult.ExitCode == 0 || originalResult.StartErr != nil || originalResult.WaitErr != nil || originalResult.CleanupErr != nil || !bytes.Contains(originalResult.Stderr, []byte("package initialization sentinel")) || bytes.Contains(originalResult.Stdout, []byte("--- PASS: TestPackageInitializerDoesNotReachTests")) {
+			t.Fatalf("original package initializer panic did not stop before tests: %#v\nstdout=%s\nstderr=%s", originalResult, originalResult.Stdout, originalResult.Stderr)
+		}
+
+		runID := "package-init-panic-run-981"
+		run, err := panicCandidate.parentRoot.CreateRun(runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding, err := NewRunArtifactBinding(run, runID, panicCandidate.sourceSHA, "linux/amd64", "go1.26.1", panicCandidate.identity)
+		if err != nil {
+			_ = run.Close()
+			t.Fatal(err)
+		}
+		panicSpec := CommandSpec{
+			Path: panicCandidate.binary, Args: []string{"-test.run=^TestPackageInitializerDoesNotReachTests$", "-test.v"},
+			Dir: panicCandidate.root, Env: testChildEnvironment(t, "linux", "amd64", panicCandidate.work),
+			Timeout: 30 * time.Second, OutputLimit: 4 << 20, Artifact: binding,
+		}
+		panicResult := (NativeCommandRunner{}).Run(context.Background(), panicSpec)
+		if !panicResult.Started || panicResult.ExitCode == 0 || panicResult.StartErr != nil || panicResult.WaitErr != nil || panicResult.CleanupErr != nil || !bytes.Contains(panicResult.Stderr, []byte("package initialization sentinel")) {
+			_ = run.Close()
+			t.Fatalf("overlay package initializer panic did not fail during init: %#v\nstdout=%s\nstderr=%s", panicResult, panicResult.Stdout, panicResult.Stderr)
+		}
+		_, statusErr := ValidateChildArtifactStatus(panicResult, binding)
+		if statusErr == nil {
+			_ = run.Close()
+			t.Fatal("pre-TestMain package initialization panic returned a valid child status")
+		}
+		read := ReadSnapshot(run.Reader(), "snapshot.json", 1<<20)
+		closeErr := run.Close()
+		if read.Err == nil || closeErr != nil {
+			t.Fatalf("pre-TestMain panic snapshot state: read=%v close=%v", read.Err, closeErr)
+		}
+
+		commands := append([]CommandSpec(nil), panicCandidate.recordedSpecs...)
+		results := append([]CommandResult(nil), panicCandidate.recordedResults...)
+		commands = append(commands, panicSpec)
+		results = append(results, panicResult)
+		retainedWork = panicCandidate.work
+		retainedRun = filepath.Join(retainedWork, runID)
+		retainedDiagnostic = filepath.Join(retainedWork, "initializer-failure-diagnostics.json")
+		if err := writePackageInitializerFailureDiagnostics(retainedDiagnostic, retainedWork, panicCandidate, commands, results, statusErr, read.Err, closeErr); err != nil {
+			t.Fatalf("persist package initializer failure diagnostics: %v", err)
+		}
+	})
+	if t.Failed() {
+		return
+	}
+	for _, path := range []string{retainedWork, retainedRun, retainedDiagnostic} {
+		info, err := os.Lstat(path)
+		if err != nil || path != retainedDiagnostic && !info.IsDir() || path == retainedDiagnostic && !info.Mode().IsRegular() {
+			t.Fatalf("retained initializer failure path missing after inner cleanup boundary: path=%q info=%v err=%v", path, info, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(retainedRun, "snapshot.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pre-TestMain failure unexpectedly retained a valid snapshot path: %v", err)
+	}
+	diagnosticBytes, err := os.ReadFile(retainedDiagnostic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retained packageInitializerFailureDiagnostics
+	if err := json.Unmarshal(diagnosticBytes, &retained); err != nil {
+		t.Fatalf("decode retained initializer failure diagnostics: %v", err)
+	}
+	if retained.WorkRoot != retainedWork || retained.FailedRunRoot != retainedRun || retained.SnapshotPathExpectedAbsent != filepath.Join(retainedRun, "snapshot.json") || len(retained.Commands) != 4 || retained.StatusValidationError == "" || retained.SnapshotReadError == "" {
+		t.Fatalf("retained initializer failure provenance is incomplete: %#v", retained)
+	}
+	if !retained.Commands[0].Started || retained.Commands[0].ExitCode != 0 || !retained.Commands[1].Started || retained.Commands[1].ExitCode == 0 || !retained.Commands[2].Started || retained.Commands[2].ExitCode != 0 || !retained.Commands[3].Started || retained.Commands[3].ExitCode == 0 || retained.Commands[3].ArtifactStatusPresent {
+		t.Fatalf("retained initializer command results do not describe original compile/panic then overlay compile/panic: %#v", retained.Commands)
+	}
+	for _, command := range retained.Commands {
+		for _, captured := range []struct {
+			name string
+			size int
+			sum  string
+		}{{command.StdoutPath, command.StdoutSize, command.StdoutSHA256}, {command.StderrPath, command.StderrSize, command.StderrSHA256}} {
+			if filepath.Base(captured.name) != captured.name {
+				t.Fatalf("retained diagnostic output path escaped work root: %q", captured.name)
+			}
+			path := filepath.Join(retainedWork, captured.name)
+			size, sum, err := fileSizeAndSHA256(path)
+			if err != nil || size != int64(captured.size) || sum != captured.sum {
+				t.Fatalf("retained diagnostic output readback mismatch: path=%q size=%d/%d sha=%s/%s err=%v", path, size, captured.size, sum, captured.sum, err)
+			}
+		}
+	}
+	for _, binary := range []struct {
+		path string
+		size int64
+		sum  string
+	}{{retained.OriginalBinaryPath, retained.OriginalBinarySize, retained.OriginalBinarySHA256}, {retained.OverlayBinaryPath, retained.OverlayBinarySize, retained.OverlayBinarySHA256}} {
+		size, sum, err := fileSizeAndSHA256(binary.path)
+		if err != nil || size != binary.size || sum != binary.sum {
+			t.Fatalf("retained initializer test binary readback mismatch: path=%q size=%d/%d sha=%s/%s err=%v", binary.path, size, binary.size, sum, binary.sum, err)
+		}
+	}
+	diagnosticHash := sha256.Sum256(diagnosticBytes)
+	t.Logf("retained package-init-panic failure evidence after cleanup boundary: work=%q run=%q diagnostics=%q diagnostics_size=%d diagnostics_sha256=%x", retainedWork, retainedRun, retainedDiagnostic, len(diagnosticBytes), diagnosticHash)
+}
+
+func TestPackageInitializerCompiledMutantsFailHandwrittenOracles(t *testing.T) {
+	candidate := compileRangeFixture(t, "package-init-value")
+	lineIndex := func(line int) int {
+		for index, id := range candidate.overlay.LineIDs {
+			if id.File == "fixture.go" && id.Line == line {
+				return index
+			}
+		}
+		t.Fatalf("package initializer line ID %d is missing", line)
+		return -1
+	}
+	originalSource := candidate.overlay.Overlay[filepath.Join(candidate.root, "fixture.go")]
+	line9Needle := "covLine(" + strconv.Itoa(lineIndex(9)) + ");"
+	if strings.Count(originalSource, line9Needle) != 1 {
+		t.Fatalf("line-9 package initializer probe is not unique: %q", line9Needle)
+	}
+	droppedLine9 := strings.Replace(originalSource, line9Needle, "", 1)
+
+	callStart := strings.Index(originalSource, "makeInitializationError(")
+	if callStart < 0 {
+		t.Fatal("rendered package initializer call is missing")
+	}
+	open := strings.Index(originalSource[callStart:], "(") + callStart
+	depth, callEnd := 0, -1
+	for i := open; i < len(originalSource); i++ {
+		switch originalSource[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				callEnd = i + 1
+				i = len(originalSource)
+			}
+		}
+	}
+	if callEnd < 0 {
+		t.Fatal("rendered package initializer call parentheses are unbalanced")
+	}
+	callText := originalSource[callStart:callEnd]
+	returnCall := "return (" + callText + ")"
+	if strings.Count(originalSource, returnCall) != 1 {
+		t.Fatalf("rendered initializer return is not unique: %q", returnCall)
+	}
+	duplicateInitializer := strings.Replace(originalSource, returnCall, "first := "+callText+"; _ = "+callText+"; return first", 1)
+
+	mutants := []struct {
+		name   string
+		source string
+	}{
+		{name: "drop-package-init-line-9-probe", source: droppedLine9},
+		{name: "duplicate-package-init-callback", source: duplicateInitializer},
+	}
+	for index, mutant := range mutants {
+		t.Run(mutant.name, func(t *testing.T) {
+			binary, work := compileLineOverlayMutation(t, candidate, mutant.name, mutant.source)
+			artifact, output := runLineOverlayMutation(t, candidate, binary, work, "TestPackageInitializersCompleteBeforeTests", 982+index)
+			if mutant.name == "drop-package-init-line-9-probe" {
+				if artifact.TestStatus != 0 {
+					t.Fatalf("line-9 mutant did not reach a passing child test: status=%d output=%s", artifact.TestStatus, output)
+				}
+				err := assertPackageInitializerHits(artifact, candidate.overlay, []int{7, 8, 9, 10, 15, 19, 20})
+				if err == nil || !strings.Contains(err.Error(), "package initializer exact-hit assertion: got [7 8 10 15 19 20], want [7 8 9 10 15 19 20]") {
+					t.Fatalf("compiled line-9 mutant did not fail the named exact-hit oracle: %v", err)
+				}
+				return
+			}
+			if artifact.TestStatus != 1 || !strings.Contains(output, "initializer calls = 2, want 1") {
+				t.Fatalf("compiled duplicate-initializer mutant did not fail the callback-count assertion: status=%d output=%s", artifact.TestStatus, output)
+			}
+		})
+	}
+}
+
+func TestPackageInitializerAdmissionGuards(t *testing.T) {
+	cases := []struct {
+		name, source, want string
+	}{
+		{
+			name:   "name-and-initializer-must-start-on-one-line",
+			source: "package fixture\nvar initialized =\n    initialValue()\nfunc initialValue() int { return 1 }\n",
+			want:   "package-scope variable name and initializer must start on the same physical line",
+		},
+		{
+			name:   "zero-initialized-package-var-remains-refused",
+			source: "package fixture\nvar initialized int\n",
+			want:   "package-scope zero-initialized vars are not supported",
+		},
+	}
+	for _, item := range cases {
+		t.Run(item.name, func(t *testing.T) {
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, "fixture.go", item.source, parser.AllErrors)
+			if err != nil {
+				t.Fatalf("witness source did not parse: %v", err)
+			}
+			info := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection), Implicits: make(map[ast.Node]types.Object), Scopes: make(map[ast.Node]*types.Scope), Instances: make(map[*ast.Ident]types.Instance)}
+			config := types.Config{}
+			if _, err := config.Check(fixtureModulePath+"/package-init-refusal-"+item.name, fset, []*ast.File{file}, info); err != nil {
+				t.Fatalf("valid-Go witness did not type-check: %v", err)
+			}
+			inventory := AnalyzeParsedSource("fixture.go", []byte(item.source), fset, file, info)
+			err = rejectUnsupportedFixture(file, fset, inventory.Branches, info)
+			if err == nil || !strings.Contains(err.Error(), item.want) {
+				t.Fatalf("package initializer guard = %v, want %q", err, item.want)
+			}
+		})
+	}
 }
 
 func assertRangeInventory(t *testing.T, candidate *rangeFixtureCandidate, wantLines []int, wantBranches []rangeBranchExpectation) {
@@ -1628,7 +1990,7 @@ func TestSwitchAdmissionRejectsInitializerAndUnsupportedTag(t *testing.T) {
 				t.Fatalf("valid-Go fixture did not type-check: %v", err)
 			}
 			inv := AnalyzeParsedSource("fixture.go", source, fset, file, info)
-			err = rejectUnsupportedFixture(file, inv.Branches, info)
+			err = rejectUnsupportedFixture(file, fset, inv.Branches, info)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("switch admission did not reject for %q: %v", tc.want, err)
 			}
@@ -2284,15 +2646,18 @@ type fixtureExportMapRunner struct {
 }
 
 type fixtureRecordingRunner struct {
-	base  CommandRunner
-	specs []CommandSpec
+	base    CommandRunner
+	specs   []CommandSpec
+	results []CommandResult
 }
 
 func (r *fixtureRecordingRunner) Run(ctx context.Context, spec CommandSpec) CommandResult {
 	spec.Args = append([]string(nil), spec.Args...)
 	spec.Env = append([]string(nil), spec.Env...)
 	r.specs = append(r.specs, spec)
-	return r.base.Run(ctx, spec)
+	result := r.base.Run(ctx, spec)
+	r.results = append(r.results, result)
+	return result
 }
 
 func (r *fixtureExportMapRunner) Run(ctx context.Context, spec CommandSpec) CommandResult {
@@ -3207,7 +3572,170 @@ func TestManifestRejectsRelativeRootBeforeHostCalls(t *testing.T) {
 	}
 }
 
+type packageInitializerCommandEvidence struct {
+	Index                 int      `json:"index"`
+	Path                  string   `json:"path"`
+	Args                  []string `json:"args"`
+	Dir                   string   `json:"dir"`
+	Env                   []string `json:"env"`
+	TimeoutNanoseconds    int64    `json:"timeout_nanoseconds"`
+	OutputLimit           int64    `json:"output_limit"`
+	ArtifactBinding       bool     `json:"artifact_binding_present"`
+	Started               bool     `json:"started"`
+	StartError            string   `json:"start_error,omitempty"`
+	ExitCode              int      `json:"exit_code"`
+	Signal                string   `json:"signal,omitempty"`
+	TimedOut              bool     `json:"timed_out"`
+	Canceled              bool     `json:"canceled"`
+	WaitError             string   `json:"wait_error,omitempty"`
+	CleanupError          string   `json:"cleanup_error,omitempty"`
+	StdoutPath            string   `json:"stdout_path"`
+	StdoutSize            int      `json:"stdout_size"`
+	StdoutSHA256          string   `json:"stdout_sha256"`
+	StdoutTruncated       bool     `json:"stdout_truncated"`
+	StderrPath            string   `json:"stderr_path"`
+	StderrSize            int      `json:"stderr_size"`
+	StderrSHA256          string   `json:"stderr_sha256"`
+	StderrTruncated       bool     `json:"stderr_truncated"`
+	ArtifactStatusPresent bool     `json:"artifact_status_present"`
+	ArtifactStatusError   string   `json:"artifact_status_error,omitempty"`
+}
+
+type packageInitializerFailureDiagnostics struct {
+	Version                    int                                 `json:"version"`
+	Fixture                    string                              `json:"fixture"`
+	FixtureRoot                string                              `json:"fixture_root"`
+	WorkRoot                   string                              `json:"work_root"`
+	FailedRunRoot              string                              `json:"failed_run_root"`
+	RunID                      string                              `json:"run_id"`
+	SourceSHA256               string                              `json:"source_sha256"`
+	OriginalBinaryPath         string                              `json:"original_binary_path"`
+	OriginalBinarySize         int64                               `json:"original_binary_size"`
+	OriginalBinarySHA256       string                              `json:"original_binary_sha256"`
+	OverlayBinaryPath          string                              `json:"overlay_binary_path"`
+	OverlayBinarySize          int64                               `json:"overlay_binary_size"`
+	OverlayBinarySHA256        string                              `json:"overlay_binary_sha256"`
+	OverlayExecutableIdentity  ExecutableIdentity                  `json:"overlay_executable_identity"`
+	RunBuildContext            string                              `json:"run_build_context"`
+	RunToolchain               string                              `json:"run_toolchain"`
+	Commands                   []packageInitializerCommandEvidence `json:"commands"`
+	StatusValidationError      string                              `json:"status_validation_error"`
+	SnapshotReadError          string                              `json:"snapshot_read_error"`
+	RunCloseError              string                              `json:"run_close_error,omitempty"`
+	SnapshotPathExpectedAbsent string                              `json:"snapshot_path_expected_absent"`
+}
+
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func fileSizeAndSHA256(path string) (int64, string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return 0, "", err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, "", fmt.Errorf("expected regular file at %q, got mode %s", path, info.Mode())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, "", err
+	}
+	digest := sha256.Sum256(data)
+	return int64(len(data)), fmt.Sprintf("%x", digest), nil
+}
+
+func writePackageInitializerFailureDiagnostics(
+	diagnosticPath string,
+	workRoot string,
+	candidate *rangeFixtureCandidate,
+	specs []CommandSpec,
+	results []CommandResult,
+	statusErr error,
+	snapshotErr error,
+	runCloseErr error,
+) error {
+	if len(specs) != len(results) || len(specs) < 4 {
+		return fmt.Errorf("package initializer diagnostic command/result count mismatch: specs=%d results=%d", len(specs), len(results))
+	}
+	if filepath.Dir(diagnosticPath) != workRoot || filepath.Dir(filepath.Join(workRoot, "package-init-panic-run-981")) != workRoot {
+		return errors.New("package initializer diagnostics must be outside the failed run leaf and inside its owned work root")
+	}
+	originalSize, originalSHA, err := fileSizeAndSHA256(candidate.original)
+	if err != nil {
+		return fmt.Errorf("read original test binary identity: %w", err)
+	}
+	overlaySize, overlaySHA, err := fileSizeAndSHA256(candidate.binary)
+	if err != nil {
+		return fmt.Errorf("read overlay test binary identity: %w", err)
+	}
+	diagnostics := packageInitializerFailureDiagnostics{
+		Version: 1, Fixture: "package-init-panic", FixtureRoot: candidate.root, WorkRoot: workRoot,
+		FailedRunRoot: filepath.Join(workRoot, "package-init-panic-run-981"), RunID: "package-init-panic-run-981",
+		SourceSHA256: candidate.sourceSHA, OriginalBinaryPath: candidate.original, OriginalBinarySize: originalSize,
+		OriginalBinarySHA256: originalSHA, OverlayBinaryPath: candidate.binary, OverlayBinarySize: overlaySize,
+		OverlayBinarySHA256: overlaySHA, OverlayExecutableIdentity: candidate.identity,
+		RunBuildContext: "linux/amd64", RunToolchain: "go1.26.1", StatusValidationError: errorText(statusErr),
+		SnapshotReadError: errorText(snapshotErr), RunCloseError: errorText(runCloseErr),
+		SnapshotPathExpectedAbsent: filepath.Join(workRoot, "package-init-panic-run-981", "snapshot.json"),
+		Commands:                   make([]packageInitializerCommandEvidence, 0, len(specs)),
+	}
+	for index, spec := range specs {
+		result := results[index]
+		stdoutName := fmt.Sprintf("initializer-command-%02d.stdout", index+1)
+		stderrName := fmt.Sprintf("initializer-command-%02d.stderr", index+1)
+		stdoutPath := filepath.Join(workRoot, stdoutName)
+		stderrPath := filepath.Join(workRoot, stderrName)
+		if err := os.WriteFile(stdoutPath, result.Stdout, 0o600); err != nil {
+			return fmt.Errorf("write initializer stdout %d: %w", index+1, err)
+		}
+		if err := os.WriteFile(stderrPath, result.Stderr, 0o600); err != nil {
+			return fmt.Errorf("write initializer stderr %d: %w", index+1, err)
+		}
+		stdoutSize, stdoutSHA, err := fileSizeAndSHA256(stdoutPath)
+		if err != nil {
+			return fmt.Errorf("read back initializer stdout %d: %w", index+1, err)
+		}
+		stderrSize, stderrSHA, err := fileSizeAndSHA256(stderrPath)
+		if err != nil {
+			return fmt.Errorf("read back initializer stderr %d: %w", index+1, err)
+		}
+		diagnostics.Commands = append(diagnostics.Commands, packageInitializerCommandEvidence{
+			Index: index + 1, Path: spec.Path, Args: append([]string(nil), spec.Args...), Dir: spec.Dir, Env: append([]string(nil), spec.Env...),
+			TimeoutNanoseconds: int64(spec.Timeout), OutputLimit: spec.OutputLimit, ArtifactBinding: spec.Artifact != nil,
+			Started: result.Started, StartError: errorText(result.StartErr), ExitCode: result.ExitCode, Signal: result.Signal,
+			TimedOut: result.TimedOut, Canceled: result.Canceled, WaitError: errorText(result.WaitErr), CleanupError: errorText(result.CleanupErr),
+			StdoutPath: stdoutName, StdoutSize: int(stdoutSize), StdoutSHA256: stdoutSHA, StdoutTruncated: result.StdoutTruncated,
+			StderrPath: stderrName, StderrSize: int(stderrSize), StderrSHA256: stderrSHA, StderrTruncated: result.StderrTruncated,
+			ArtifactStatusPresent: result.ArtifactStatus != nil, ArtifactStatusError: errorText(result.ArtifactStatusErr),
+		})
+	}
+	encoded, err := json.MarshalIndent(diagnostics, "", "  ")
+	if err != nil {
+		return err
+	}
+	encoded = append(encoded, '\n')
+	if err := os.WriteFile(diagnosticPath, encoded, 0o600); err != nil {
+		return err
+	}
+	readback, err := os.ReadFile(diagnosticPath)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(readback, encoded) {
+		return errors.New("package initializer diagnostics changed during readback")
+	}
+	return nil
+}
+
 func scratchTempDir(t *testing.T, prefix string) string {
+	return scratchTempDirWithRetention(t, prefix, false)
+}
+
+func scratchTempDirWithRetention(t *testing.T, prefix string, retain bool) string {
 	t.Helper()
 	base := scratchTestRoot(t)
 	if err := os.MkdirAll(base, 0o700); err != nil {
@@ -3218,6 +3746,13 @@ func scratchTempDir(t *testing.T, prefix string) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if retain {
+			info, err := os.Lstat(path)
+			if err != nil || !info.IsDir() {
+				t.Errorf("retained package initializer work root missing at cleanup boundary: path=%q info=%v err=%v", path, info, err)
+			}
+			return
+		}
 		if err := os.RemoveAll(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("remove scratch fixture: %v", err)
 		}

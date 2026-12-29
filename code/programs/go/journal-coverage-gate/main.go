@@ -528,6 +528,24 @@ func AnalyzeParsedSource(name string, src []byte, fs *token.FileSet, parsed *ast
 		lineRoles[line][role] = true
 	}
 	parents := parentMap(parsed)
+	// Package-level initialized variables have the same runtime declaration
+	// obligations as local var declarations. Keep their declaration ID at the
+	// GenDecl start and add one package-var-init role at each ValueSpec start;
+	// package zero-init specs retain their distinct storage role below.
+	for _, declaration := range parsed.Decls {
+		gen, ok := declaration.(*ast.GenDecl)
+		if !ok || gen.Tok != token.VAR {
+			continue
+		}
+		addLine(gen.Pos(), "var-decl")
+		for _, rawSpec := range gen.Specs {
+			spec, ok := rawSpec.(*ast.ValueSpec)
+			if !ok || len(spec.Values) == 0 {
+				continue
+			}
+			addLine(spec.Pos(), "package-var-init")
+		}
+	}
 	for node, parent := range parents {
 		if role, ok := statementRole(node); ok {
 			addLine(node.Pos(), role)

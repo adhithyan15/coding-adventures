@@ -188,7 +188,7 @@ func buildFixtureOverlay(prototypeRootPath, root string, rootFS RootedFixtureFS,
 	if inv.ParseError != "" || !inv.TypeAware {
 		return FixtureOverlay{}, fmt.Errorf("fixture inventory is incomplete: parse=%q unmapped=%v", inv.ParseError, inv.UnmappedNodes)
 	}
-	if err := rejectUnsupportedFixture(file, inv.Branches, info); err != nil {
+	if err := rejectUnsupportedFixture(file, fset, inv.Branches, info); err != nil {
 		return FixtureOverlay{}, err
 	}
 	if len(inv.UnmappedNodes) != 0 {
@@ -361,7 +361,7 @@ func isReservedFixtureName(name string) bool {
 	}
 }
 
-func rejectUnsupportedFixture(file *ast.File, branches []BranchID, info *types.Info) error {
+func rejectUnsupportedFixture(file *ast.File, fset *token.FileSet, branches []BranchID, info *types.Info) error {
 	for _, id := range branches {
 		if id.Kind == "unsupported" || (strings.HasPrefix(id.Kind, "switch") && id.Kind != "switch-equality") || id.Kind == "for" {
 			return fmt.Errorf("fixture branch %s/%s is outside the finite phase-2A supported subset", id.Kind, id.Edge)
@@ -468,17 +468,43 @@ func rejectUnsupportedFixture(file *ast.File, branches []BranchID, info *types.I
 	if rangeErr != nil {
 		return rangeErr
 	}
+	parents := parentMap(file)
 	for _, decl := range file.Decls {
 		gen, ok := decl.(*ast.GenDecl)
 		if !ok || gen.Tok != token.VAR {
 			continue
 		}
 		for _, spec := range gen.Specs {
-			value := spec.(*ast.ValueSpec)
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				return errors.New("package-scope var contains an unsupported declaration spec")
+			}
 			if len(value.Values) == 0 {
 				return errors.New("package-scope zero-initialized vars are not supported by the fixture overlay")
 			}
-			return errors.New("package-scope runtime initializers are not supported by the fixture overlay")
+			if len(value.Names) != 1 || len(value.Values) != 1 {
+				return errors.New("package-scope runtime initializer requires exactly one name and one initializer")
+			}
+			if fset == nil || fset.Position(value.Names[0].Pos()).Line != fset.Position(value.Values[0].Pos()).Line {
+				return errors.New("package-scope variable name and initializer must start on the same physical line")
+			}
+			if info == nil {
+				return errors.New("package-scope runtime initializer type information is unavailable")
+			}
+			initializer := value.Values[0]
+			tv, found := info.Types[initializer]
+			if !found || tv.Type == nil {
+				return errors.New("package-scope runtime initializer type is unavailable")
+			}
+			if _, tuple := types.Unalias(tv.Type).(*types.Tuple); tuple {
+				return errors.New("package-scope tuple initializer is unsupported")
+			}
+			if _, ok := initializer.(*ast.CallExpr); !ok {
+				return errors.New("package-scope runtime initializer is outside the bounded call fixture")
+			}
+			if err := validateContinuedCallContexts(initializer, parents, info); err != nil {
+				return fmt.Errorf("package-scope initializer call: %w", err)
+			}
 		}
 	}
 	for _, name := range file.Scope.Objects {
@@ -649,16 +675,67 @@ func instrumentFixtureSourceWithPool(source []byte, fset *token.FileSet, file *a
 	if walkErr != nil {
 		return "", walkErr
 	}
+	packageDeclarationProbes := map[ast.Expr][]int{}
+	packageVarDecls := []*ast.GenDecl{}
+	for _, declaration := range file.Decls {
+		gen, ok := declaration.(*ast.GenDecl)
+		if !ok || gen.Tok != token.VAR {
+			continue
+		}
+		packageVarDecls = append(packageVarDecls, gen)
+		declarationLine := fset.Position(gen.Pos()).Line
+		var firstInitializer ast.Expr
+		for _, rawSpec := range gen.Specs {
+			value, ok := rawSpec.(*ast.ValueSpec)
+			if !ok || len(value.Values) == 0 {
+				continue
+			}
+			if firstInitializer == nil {
+				firstInitializer = value.Values[0]
+			}
+		}
+		if firstInitializer == nil || declarationLine != fset.Position(firstInitializer.Pos()).Line {
+			seenLine[declarationLine] = true
+		}
+	}
 	lineProbeExprs, err := collectLineProbeExpressions(file, fset, lineIndex, seenLine, info)
 	if err != nil {
 		return "", err
+	}
+	for _, gen := range packageVarDecls {
+		declarationLine := fset.Position(gen.Pos()).Line
+		declarationID, found := lineIndex[declarationLine]
+		if !found {
+			return "", fmt.Errorf("package var declaration line %d has no executable line ID", declarationLine)
+		}
+		var firstInitializer ast.Expr
+		for _, rawSpec := range gen.Specs {
+			value, ok := rawSpec.(*ast.ValueSpec)
+			if !ok || len(value.Values) == 0 {
+				return "", errors.New("package var declaration has no supported explicit initializer")
+			}
+			if firstInitializer == nil {
+				firstInitializer = value.Values[0]
+			}
+		}
+		if firstInitializer == nil {
+			return "", errors.New("package var declaration has no initializer probe target")
+		}
+		if declarationLine != fset.Position(firstInitializer.Pos()).Line {
+			packageDeclarationProbes[firstInitializer] = append(packageDeclarationProbes[firstInitializer], declarationID)
+		}
+	}
+	for expr := range packageDeclarationProbes {
+		if _, found := lineProbeExprs[expr]; !found {
+			return "", errors.New("package var declaration line has no matching first initializer probe")
+		}
 	}
 	parents := parentMap(file)
 	for expr := range lineProbeExprs {
 		if hasLineProbeAncestor(expr, parents, lineProbeExprs) {
 			continue
 		}
-		text, err := rewriteLineProbeExpression(source, file, expr, lineProbeExprs, info, parents, fset)
+		text, err := rewriteLineProbeExpression(source, file, expr, lineProbeExprs, info, parents, fset, packageDeclarationProbes)
 		if err != nil {
 			return "", err
 		}
@@ -779,6 +856,15 @@ func collectLineProbeExpressions(file *ast.File, fset *token.FileSet, lineIndex 
 		if !ok {
 			return true
 		}
+		if ident, isIdent := expr.(*ast.Ident); isIdent {
+			if valueSpec, isName := parents[ident].(*ast.ValueSpec); isName {
+				for _, name := range valueSpec.Names {
+					if name == ident {
+						return true
+					}
+				}
+			}
+		}
 		if _, isKeyValue := expr.(*ast.KeyValueExpr); isKeyValue {
 			return true
 		}
@@ -848,13 +934,22 @@ func continuedExpressionResultType(expr ast.Expr, parents map[ast.Node]ast.Node,
 		}
 		return tv.Type, nil
 	}
-	literal, ok := expr.(*ast.BasicLit)
-	if !ok {
+	var directArgument ast.Expr
+	switch value := expr.(type) {
+	case *ast.BasicLit:
+		directArgument = value
+	case *ast.Ident:
+		object, ok := info.Uses[value].(*types.Const)
+		if !ok || object == nil {
+			return nil, errors.New("continued identifier must be a checked constant")
+		}
+		directArgument = value
+	default:
 		return nil, fmt.Errorf("continued-expression node %T is outside the bounded call fixture", expr)
 	}
-	call, ok := parents[literal].(*ast.CallExpr)
+	call, ok := parents[directArgument].(*ast.CallExpr)
 	if !ok || call.Ellipsis.IsValid() {
-		return nil, errors.New("untyped continuation constant is not a direct non-variadic call argument")
+		return nil, errors.New("continued constant is not a direct non-variadic call argument")
 	}
 	if err := validateContinuedCallContexts(expr, parents, info); err != nil {
 		return nil, err
@@ -865,22 +960,22 @@ func continuedExpressionResultType(expr ast.Expr, parents map[ast.Node]ast.Node,
 	}
 	argIndex := -1
 	for i, arg := range call.Args {
-		if arg == literal {
+		if arg == directArgument {
 			argIndex = i
 			break
 		}
 	}
 	if argIndex < 0 {
-		return nil, errors.New("untyped continuation constant has no direct call-argument position")
+		return nil, errors.New("continued constant has no direct call-argument position")
 	}
 	funType := info.TypeOf(call.Fun)
 	sig, ok := types.Unalias(funType).(*types.Signature)
 	if !ok || sig.Variadic() || argIndex >= sig.Params().Len() {
-		return nil, errors.New("untyped continuation constant has no supported parameter context")
+		return nil, errors.New("continued constant has no supported parameter context")
 	}
 	want := sig.Params().At(argIndex).Type()
 	if !types.AssignableTo(tv.Type, want) {
-		return nil, errors.New("untyped continuation constant is not assignable to its parameter context")
+		return nil, errors.New("continued constant is not assignable to its parameter context")
 	}
 	return want, nil
 }
@@ -1136,12 +1231,12 @@ func nestedCallInTarget(expr ast.Expr) bool {
 	return found
 }
 
-func rewriteLineProbeExpression(source []byte, file *ast.File, expr ast.Expr, probes map[ast.Expr]int, info *types.Info, parents map[ast.Node]ast.Node, fset *token.FileSet) (string, error) {
+func rewriteLineProbeExpression(source []byte, file *ast.File, expr ast.Expr, probes map[ast.Expr]int, info *types.Info, parents map[ast.Node]ast.Node, fset *token.FileSet, declarationPrefixes map[ast.Expr][]int) (string, error) {
 	text := sourceText(source, expr, fset)
 	children := directExpressionChildren(expr)
 	for i := len(children) - 1; i >= 0; i-- {
 		child := children[i]
-		updated, err := rewriteLineProbeExpression(source, file, child, probes, info, parents, fset)
+		updated, err := rewriteLineProbeExpression(source, file, child, probes, info, parents, fset, declarationPrefixes)
 		if err != nil {
 			return "", err
 		}
@@ -1161,7 +1256,11 @@ func rewriteLineProbeExpression(source []byte, file *ast.File, expr ast.Expr, pr
 		if err != nil {
 			return "", err
 		}
-		text = fmt.Sprintf("(func() %s { covLine(%d); return (%s) })()", typeText, id, text)
+		prefix := ""
+		for _, declarationID := range declarationPrefixes[expr] {
+			prefix += fmt.Sprintf("covLine(%d); ", declarationID)
+		}
+		text = fmt.Sprintf("(func() %s { %scovLine(%d); return (%s) })()", typeText, prefix, id, text)
 	}
 	return text, nil
 }
