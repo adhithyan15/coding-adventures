@@ -5,11 +5,48 @@ This records finite CPU Boolean/selected-span qualification of the explicit
 ([SAFEX36](../../../specs/SAFEX36-pomsky-positive-exact-count.md)). It is the
 first time this source was compiled or run.
 
-The first section describes the current source. The sections under "Earlier
-source" record the run at `0b775d2fb5`, which independent review failed on four
-findings; its results are not results of the current source.
+The first section describes the current source. The section "Earlier source:
+after review" records the run at `dc91c9e968`, which independent review passed
+with two LOW findings. The later "Earlier source" sections record the run at
+`0b775d2fb5`, which independent review failed on four findings. Neither earlier
+run is a result of the current source.
 
-## Current source: after review
+## Current source: after the LOW findings
+
+- Source and test commit: `f3703c0ef54c99a5f9f65617e9fc24083e003d53`, tree
+  `739f5ffbeb0c4a588c4ca95b02d8de395c92d77e`. Later commits change Markdown
+  only. Merged main and toolchain are as recorded below.
+
+### Findings and changes
+
+1. A zero-led or over-limit number in a source the parser rejects was `Syntax`
+   wherever it stood, so `U+0041`, `U+300` and `::0` differed in category from
+   `U+41` and `::1`. It is now `Syntax` only when it directly follows `{`, and
+   `NotImplemented` otherwise. This also moves bare `0`, `257`, `1000`, `02`,
+   `'a' 0`, `'a' 257` and `0{'a'}` to `NotImplemented`. `{0}` and `'a'{257`
+   remain `Syntax`. Every one of these was refused before and still is.
+2. SAFEX36 section 0 and the README overstated the brace rule. Unbalanced or
+   nested braces are `Syntax` only within the five-token ceiling and before any
+   second count. Behaviour is unchanged.
+
+The rule looks only at the preceding token. A number after `{` in a rejected
+source, such as `x{1000}`, is still `Syntax`.
+
+### Commands and results
+
+Run from `code/packages/rust` at `f3703c0ef5`, all exit status 0.
+
+| Command | Result |
+| --- | --- |
+| `bash -e safex-pomsky/BUILD` (from the crate directory) | 92 tests/doctests passed, 0 failed, 0 ignored; capability check passed with 4 unanalyzed dependencies (VER08a G-1) |
+| `cargo fmt -p safex-pomsky -- --check` | clean |
+| `cargo clippy --locked -p safex-pomsky --all-targets -- -D warnings` | clean |
+| `cargo llvm-cov --locked -p safex-pomsky --summary-only` | `exact.rs` 650/695 lines (93.53%), crate 3010/3093 (97.32%) |
+
+`safex-vm` and `safex-rosie` were not rerun: nothing they depend on changed.
+The fixture's eligible sources and scope cells pass unchanged.
+
+## Earlier source: after review
 
 - Source and test commit: `dc91c9e968222e52f0eb0135f02e46f9f54f0aa8`, tree
   `5d7d5f25e57303760061c689e61defb4b12aa94b`. Later commits change Markdown
