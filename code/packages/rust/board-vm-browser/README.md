@@ -17,7 +17,11 @@ board.reset()?;
 
 The adapter always runs the fixed onboard LED example through BVM01 upload,
 RUN, and STOP frames. Its native observer uses the fixed Blink instruction
-budget range 1..=1,000; it does not imply browser, WASM, AOT, hosted-page, or
+budget range 1..=1,000. The budget means "run at least this many": the runtime
+checks it only after a sleep returns and at the loop's backward jump, so a run
+reports the first such point at or past it (budgets 1 to 8 run 8 instructions,
+100 runs 101, 1,000 runs 1,003), and every run holds the LED pin until STOP.
+It does not imply browser, WASM, AOT, hosted-page, or
 physical-hardware coverage. A run is successful only after the real STOP path
 and cleanup complete, including zero open handles; cleanup failure is retained
 as failure and is never hidden by event truncation.

@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Add the native PF-047b `BrowserBoard` adapter over the real Board VM client,

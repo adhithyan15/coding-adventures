@@ -5,18 +5,23 @@ use board_vm_runtime::{GpioMode, Level};
 const ORACLE_MAX_BUDGET: u16 = 1_000;
 const ORACLE_TRACE_PREFIX: usize = 24;
 
+/// The first check point at or past `budget`: the sleeps return 5 and 10
+/// instructions into each 11-instruction lap, and the lap ends with its jump.
+fn expected_count(budget: u16) -> u32 {
+    (0..)
+        .flat_map(|lap| [5, 10, 11].map(|at| 3 + 11 * lap + at))
+        .find(|&stop| stop >= u32::from(budget))
+        .expect("the laps go on")
+}
+
 fn expected_events(budget: u16) -> (Vec<DemoEvent>, u32) {
     let mut events = Vec::new();
     let mut sleep_total_ms = 0;
-    if budget < 3 {
-        return (events, sleep_total_ms);
-    }
-
     events.push(DemoEvent::GpioOpen {
         pin: 13,
         mode: GpioMode::Output,
     });
-    for phase in 0..usize::from(budget - 3) {
+    for phase in 0..expected_count(budget) as usize - 3 {
         match phase % 11 {
             2 => events.push(DemoEvent::GpioWrite {
                 pin: 13,
@@ -52,19 +57,19 @@ fn public_adapter_matches_independent_oracle_for_every_allowed_budget() {
         let (expected, sleep_total_ms) = expected_events(budget);
         let shown = expected.len().min(ORACLE_TRACE_PREFIX);
 
-        assert_eq!(report.instructions_executed, u32::from(budget));
+        assert_eq!(report.instructions_executed, expected_count(budget));
         assert_eq!(report.run_status, RunStatus::Running);
         assert_eq!(report.stop_status, RunStatus::Stopped);
         assert_eq!(report.stop_open_handles, 0);
         assert_eq!(report.virtual_elapsed_delta_ms, sleep_total_ms);
-        assert_eq!(report.gpio_close_events, u8::from(budget >= 3));
+        assert_eq!(report.gpio_close_events, 1);
         assert_eq!(report.events, expected[..shown], "budget={budget}");
         assert_eq!(report.omitted_event_count, expected.len() - shown);
     }
 
     board.reset().unwrap();
     let after_reset = board.run_blink(3).unwrap();
-    assert_eq!(after_reset.virtual_elapsed_delta_ms, 0);
+    assert_eq!(after_reset.virtual_elapsed_delta_ms, 250);
     assert_eq!(after_reset.gpio_close_events, 1);
 }
 
@@ -82,12 +87,12 @@ fn public_invalid_budgets_leave_the_session_usable_through_run_and_reset() {
 
     let first = board.run_blink(1).unwrap();
     let (expected_first_events, expected_first_elapsed) = expected_events(1);
-    assert_eq!(first.instructions_executed, 1);
+    assert_eq!(first.instructions_executed, 8);
     assert_eq!(first.run_status, RunStatus::Running);
     assert_eq!(first.stop_status, RunStatus::Stopped);
     assert_eq!(first.stop_open_handles, 0);
     assert_eq!(first.virtual_elapsed_delta_ms, expected_first_elapsed);
-    assert_eq!(first.gpio_close_events, 0);
+    assert_eq!(first.gpio_close_events, 1);
     assert_eq!(first.events, expected_first_events);
     assert_eq!(first.omitted_event_count, 0);
 
@@ -95,7 +100,7 @@ fn public_invalid_budgets_leave_the_session_usable_through_run_and_reset() {
 
     let after_reset = board.run_blink(3).unwrap();
     let (expected_reset_events, expected_reset_elapsed) = expected_events(3);
-    assert_eq!(after_reset.instructions_executed, 3);
+    assert_eq!(after_reset.instructions_executed, 8);
     assert_eq!(after_reset.run_status, RunStatus::Running);
     assert_eq!(after_reset.stop_status, RunStatus::Stopped);
     assert_eq!(after_reset.stop_open_handles, 0);
