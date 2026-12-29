@@ -50,6 +50,7 @@ func TestBoardVMIRBuildFrontsRunOnlyIROwnedCRCIndependentChecks(t *testing.T) {
 func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 	want := []string{
 		"code/packages/rust/Cargo.lock",
+		"code/specs/BVM22-static-capability-tables.md",
 		"code/specs/board-vm-ir.warrant", "code/packages/rust/board-vm-ir/evidence.bindings",
 		"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv", "code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
 		"code/specs/fixtures/board-vm-ir-v1/generate.py", "code/specs/fixtures/board-vm-ir-v1/test_generate.py", "code/specs/fixtures/board-vm-ir-v1/README.md",
@@ -109,7 +110,7 @@ func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 	if !isBoardVMIREvidenceInput("code/grammars/warrant/warrant.grammar") {
 		t.Fatal("embedded Warrant grammar edits must select the IR adopter")
 	}
-	for _, input := range []string{"code/specs/board-vm-ir.warrant", "code/packages/rust/board-vm-ir/evidence.bindings", "code/specs/fixtures/board-vm-ir-v1/call-u8.tfv", "code/packages/rust/board-vm-ir/BUILD"} {
+	for _, input := range []string{"code/specs/board-vm-ir.warrant", "code/packages/rust/board-vm-ir/evidence.bindings", "code/specs/fixtures/board-vm-ir-v1/call-u8.tfv", "code/packages/rust/board-vm-ir/BUILD", "code/specs/BVM22-static-capability-tables.md"} {
 		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		if err != nil || !selected["rust/board-vm-ir"] {
 			t.Errorf("%s selected %v, err %v", input, selected, err)
