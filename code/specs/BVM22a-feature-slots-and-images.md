@@ -538,6 +538,28 @@ two images over one HAL type and differ only in their lists, which is
 BVM22's "share a board id and a host table and differ only in their feature
 bits".
 
+**As built in step 3.1b.** The table above says a backend without PWM does
+not implement the trait, and that holds. It is not enough on its own while
+`BoardHal` is still one trait: the one implementation for `UnoR4Board<V, B>`
+must ask whether `B` has PWM, and stable Rust cannot ask that of a generic
+type. So until step 3.2 splits the HAL, `UnoR4Backend` has one associated
+type per feature, with no default, filled with `Present` or `Absent`:
+
+```text
+type Pwm = Present;   // requires `impl UnoR4PwmBackend`, or does not compile
+type Pwm = Absent;    // operations are UnsupportedMode, releases Ok
+```
+
+`UnoR4Board::CAPABILITIES` is computed from those types. Step 3.2 deletes the
+associated types with the single `BoardHal`, since each feature's HAL trait
+is then bounded on its backend trait directly. Two more differences:
+
+- The value that names a board, formerly the enum `UnoR4Variant`, is
+  `UnoR4Model`, because `UnoR4Variant` is now the trait of the marker types.
+- There is a sixteenth slot, `LedMatrix`. The matrix had no `supports_*`
+  method, so the WiFi board advertised it over a backend that could not draw.
+  It now needs the variant and the slot. No firmware image changes.
+
 `UnoR4Board::into_device` and `uno_r4_device_descriptor_for_capabilities`
 are deleted; the firmware crate builds `BoardVmDevice::<WifiLive, ..>::new`.
 
