@@ -1731,6 +1731,16 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 	commandTimeout := flag.Duration("command-timeout", executor.DefaultCommandTimeout, "Kill any single BUILD command that runs longer than this (Go duration, e.g. 90m); 0 disables. The package fails and the message names the command")
 
+	// The clean-checkout consumer check (CI-S26, entry_consumers.go).
+	cleanMode := flag.Bool("clean-consumers", false, "DESTRUCTIVE: run the consumers of TypeScript packages whose entry points changed since -diff-base, each after removing every untracked and ignored file from the TypeScript package directories (with -dry-run: only select and report)")
+	consumerAll := flag.Bool("consumer-all", false, "With -clean-consumers: run every TypeScript BUILD that has an in-repo dependency")
+	consumerSeed := flag.String("consumer-sample-seed", "0", "With -clean-consumers: digits that order the sample")
+	consumerCap := flag.Int("consumer-cap", 30, "With -clean-consumers: most consumers in a sample; 0 is no limit")
+	consumerBudget := flag.Int("consumer-budget-seconds", 900, "With -clean-consumers: most measured seconds in a sample; 0 is no limit")
+	consumerShard := flag.String("consumer-shard", "", "With -clean-consumers: run shard i/n (1-based) of the selection")
+	consumerBaseline := flag.String("consumer-baseline-root", "", "With -clean-consumers: a second checkout at the merge base, used to tell new failures from old ones")
+	consumerReport := flag.String("consumer-report", "", "With -clean-consumers: write the markdown report here")
+
 	flag.Parse()
 
 	if *commandTimeout < 0 {
@@ -1872,6 +1882,29 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	basePackageHasher := hashPackage
 	hashPackage = func(pkg discovery.Package) (string, error) {
 		return hashPackageWithRepositoryInputs(pkg, repoRoot, basePackageHasher)
+	}
+
+	consumerFlag := ""
+	for name := range flagGiven {
+		if strings.HasPrefix(name, "consumer-") {
+			consumerFlag = name
+		}
+	}
+	if *cleanMode {
+		if *planFile != "" || *emitPlan != "" || *detectLanguages || *emitKilnGraph != "" || *force {
+			io.WriteString(os.Stderr, msgConsumerExclusive)
+			return 2
+		}
+		return runCleanConsumers(repoRoot, hostGit, consumerOptions{
+			all: *consumerAll, dryRun: *dryRun, seed: *consumerSeed, capCount: *consumerCap,
+			budget: *consumerBudget, shard: *consumerShard, baselineRoot: *consumerBaseline,
+			report: *consumerReport, diffBase: *diffBase, weights: *shardWeightsPath,
+			timeout: *commandTimeout,
+		}, os.Stdout, os.Stderr)
+	}
+	if consumerFlag != "" {
+		io.WriteString(os.Stderr, "Error: -"+consumerFlag+msgConsumerNeedsMode)
+		return 2
 	}
 
 	// The build starts from the code/ directory inside the repo root.

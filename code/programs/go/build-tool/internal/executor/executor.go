@@ -180,6 +180,13 @@ func runPackageBuild(pkg discovery.Package, clippy bool) BuildResult {
 	return runCommands(pkg, commands, start)
 }
 
+// RunPackage runs one package's BUILD commands in its directory, stopping at
+// the first failure. It consults no cache and runs no dependency: the caller
+// (the clean-checkout consumer check, CI-S26) decides what runs before it.
+func RunPackage(pkg discovery.Package) BuildResult {
+	return runPackageBuild(pkg, false)
+}
+
 // swiftNativeBuildSystemCommands pins SwiftPM's legacy ("native") build
 // planner on Linux by adding `--build-system native` to every `swift build`,
 // `swift test` and `swift run` a BUILD command runs.

@@ -941,6 +941,38 @@ The neutral `metadata_policy: "package_local"` diff-selection variant
 (`package-metadata-selection-*.json`) pins the path rules, including the root
 BUILD fronts, and `internal/graphdiff` replays it.
 
+## Clean-checkout consumers
+
+`-clean-consumers` catches a library change that only works because another
+BUILD left output on disk (issue #24070,
+[CI-S26](../../../specs/CI-S26-typescript-clean-checkout-consumers.md)). It
+finds TypeScript packages whose entry points or file layout changed since
+`-diff-base`, and runs their consumers' own BUILDs, each from a tree with
+ignored and untracked files removed.
+
+**It deletes files** in `code/packages/typescript`, `code/programs/typescript`
+and the directories of native providers. It refuses to start when those hold
+modified or untracked files. Start with `-dry-run`, which only selects:
+
+```bash
+./build-tool -clean-consumers -dry-run -diff-base origin/main
+git worktree add --detach /tmp/base "$(git merge-base origin/main HEAD)"
+./build-tool -clean-consumers -diff-base origin/main \
+  -consumer-baseline-root /tmp/base -consumer-report report.md
+```
+
+| Flag | Meaning |
+|---|---|
+| `-consumer-all` | every TypeScript BUILD with an in-repo dependency |
+| `-consumer-sample-seed N` | digits that order the sample |
+| `-consumer-cap N`, `-consumer-budget-seconds N` | limits of the sample (30, 900; 0 is none) |
+| `-consumer-shard i/n` | one part of the selection, 1-based |
+| `-consumer-baseline-root DIR` | a checkout at the merge base, to tell new failures from old |
+| `-consumer-report PATH` | markdown report |
+
+Exit status: 0 no new failure, 1 new failures, 2 undecided. The workflow
+`ts-clean-consumers.yml` runs it on manual dispatch only.
+
 ## Change detection
 
 Without `-force`, the tool asks which paths changed on `HEAD` since the point
