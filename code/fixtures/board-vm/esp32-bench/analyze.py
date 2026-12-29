@@ -14,6 +14,14 @@ the board reports at boot. It is not a physical observation of the pins.
 
 Every text chunk is sealed with an FNV-1a sum; trials whose chunk fails it are
 "corrupt in transit" and excluded from both fidelity and timing.
+
+Each region is reported twice: gross, and net of in-hook time. A hook's
+in-hook time runs from its entry (t_in) to the moment its effect completed
+(t_out), so it covers the port's own work (a pin write, a close's mode
+change, a sleep), which every mode pays alike. Subtracting it leaves the
+cost of getting from one effect to the next: dispatch, interpretation and
+the calling convention. What a hook does after t_out (storing its trace
+record and returning) is not subtracted.
 """
 
 from __future__ import annotations
@@ -125,6 +133,26 @@ def cyc(a: int, b: int) -> int:
     return (b - a) & 0xFFFF_FFFF
 
 
+def in_hook_cycles(
+    events: list, start: int | None = None, end: int | None = None
+) -> int:
+    """Total cycles spent inside hooks, t_in to t_out, over `events`.
+
+    With `start` and `end` (counter values), only events wholly inside that
+    span count, measured with wrap-around like every other span. Without
+    them, every event counts: the call region brackets every hook a trial
+    records (a trial with an extra effect never matches the oracle, so an
+    event outside the call region never reaches the timing)."""
+    total = 0
+    for e in events:
+        if start is not None and end is not None:
+            span = cyc(start, end)
+            if cyc(start, e[3]) > span or cyc(start, e[4]) > span:
+                continue
+        total += cyc(e[3], e[4])
+    return total
+
+
 def summarize(values: list[float]) -> dict:
     if not values:
         return {}
@@ -147,6 +175,7 @@ def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
     mhz = int(boot["cpu_hz"]) / 1e6 if "cpu_hz" in boot else int(boot["cpu_mhz"])
     want_events, want_ret = oracle.expected(wl)
     good, bad, calls, regions, gaps, hosts, wakes = 0, [], [], [], [], [], []
+    calls_net, regions_net = [], []
     corrupt = [i for i, t in enumerate(trials) if not t["intact"]]
     requested = int(meta.get("trials", len(trials)))
     for i, t in enumerate(trials):
@@ -173,8 +202,14 @@ def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
             )
             continue
         good += 1
-        calls.append(int(t["hdr"]["call"]) / mhz)
-        regions.append(cyc(effects[0][3], effects[-1][4]) / mhz)
+        call = int(t["hdr"]["call"])
+        calls.append(call / mhz)
+        calls_net.append((call - in_hook_cycles(t["events"])) / mhz)
+        start, end = effects[0][3], effects[-1][4]
+        regions.append(cyc(start, end) / mhz)
+        regions_net.append(
+            (cyc(start, end) - in_hook_cycles(t["events"], start, end)) / mhz
+        )
         # Dispatch gap: cycles from one effect finishing to the next starting.
         g = [cyc(a[4], b[3]) for a, b in pairwise(effects) if a[0] != 5 and b[0] != 5]
         gaps.append(statistics.median(g))
@@ -192,7 +227,9 @@ def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
         "match": good,
         "mismatch": bad,
         "call_us": summarize(calls),
+        "call_net_us": summarize(calls_net),
         "effect_region_us": summarize(regions),
+        "effect_region_net_us": summarize(regions_net),
         "median_gap_cycles": summarize(gaps),
         "host_round_trip_us": summarize(hosts),
         "transition_gap_us": summarize(wakes),
@@ -425,39 +462,41 @@ def main() -> int:
             f"| {c['mode']} | {c['workload']} | {c['requested']} | {c['trials']} | "
             f"{len(c['corrupt'])} | {c['match']} |"
         )
+    gross_and_net = " | ".join(f"{m} | {m} net" for m in MODES)
+
+    def both(w: str, key: str) -> str:
+        """Each mode's `key` (a "..._us" summary) and its "..._net_us" twin."""
+        net = key.removesuffix("_us") + "_net_us"
+        return " | ".join(
+            f"{fmt(by[(m, w)][key])} | {fmt(by[(m, w)][net])}"
+            if (m, w) in by
+            else "- | -"
+            for m in MODES
+        )
+
     md += [
         "",
         "## Effect region (first effect start to last effect end), microseconds",
         "",
-        "| Workload | " + " | ".join(MODES) + " |",
-        "| --- |" + " --- |" * len(MODES),
+        "Each mode gross, then net of in-hook time (t_in to t_out of every hook inside the region).",
+        "",
+        "| Workload | " + gross_and_net + " |",
+        "| --- |" + " --- |" * (2 * len(MODES)),
     ]
     for w in WORKLOADS:
-        md.append(
-            f"| {w} | "
-            + " | ".join(
-                fmt(by[(m, w)]["effect_region_us"]) if (m, w) in by else "-"
-                for m in MODES
-            )
-            + " |"
-        )
+        md.append(f"| {w} | {both(w, 'effect_region_us')} |")
     md += [
         "",
         "## Call region (the whole run as the firmware sees it), microseconds",
         "",
-        "Live includes receiving and decoding the RUN frame, validation and the report frame.",
+        "Live includes receiving and decoding the RUN frame, validation, the run's release and the report frame.",
+        "Each mode gross, then net of in-hook time.",
         "",
-        "| Workload | " + " | ".join(MODES) + " |",
-        "| --- |" + " --- |" * len(MODES),
+        "| Workload | " + gross_and_net + " |",
+        "| --- |" + " --- |" * (2 * len(MODES)),
     ]
     for w in WORKLOADS:
-        md.append(
-            f"| {w} | "
-            + " | ".join(
-                fmt(by[(m, w)]["call_us"]) if (m, w) in by else "-" for m in MODES
-            )
-            + " |"
-        )
+        md.append(f"| {w} | {both(w, 'call_us')} |")
     md += [
         "",
         "## Median gap between consecutive effects, CPU cycles",
@@ -497,6 +536,23 @@ def main() -> int:
     for w in WORKLOADS:
         r = [
             by[(m, w)]["effect_region_us"].get("median") if (m, w) in by else None
+            for m in MODES
+        ]
+        md.append(
+            f"| {w} | {ratio(r[0], r[2])} | {ratio(r[1], r[2])} | {ratio(r[2], r[3])} |"
+        )
+    md += [
+        "",
+        "## Ratios of median effect region, net of in-hook time",
+        "",
+        "In-hook time is the same work in every mode, so it pulls every gross ratio toward 1; these leave it out.",
+        "",
+        "| Workload | live/native | embedded/native | native/handwritten |",
+        "| --- | --- | --- | --- |",
+    ]
+    for w in WORKLOADS:
+        r = [
+            by[(m, w)]["effect_region_net_us"].get("median") if (m, w) in by else None
             for m in MODES
         ]
         md.append(

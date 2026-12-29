@@ -20,6 +20,7 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../test_compare_interp.py
   python3 ../interp/micropython/test_workloads.py
   python3 ../test_publish_copy.py
+  python3 ../test_analyze.py
 )
 # The firmware crate is no_std; only the release profile aborts on panic as the
 # firmware does. Embedded builds compile one module in, taken from the bench host.

@@ -97,7 +97,16 @@ beside the live VM in the Uno R4's 32 KB, so every board now uses 500.
 ## What a trial times
 
 A trial's cycle count runs from just before the workload starts to just
-after it returns, in every mode. In **embedded** mode that is the VM's run of
+after it returns, in every mode. In **live** mode the workload arrives as a
+`RUN` frame, so the count brackets the device's whole service of that frame:
+receiving its bytes, COBS decoding and the CRC check, decoding the request,
+validating the stored module, the run itself, the release that BVM22
+requires when a run ends without keep (inside the count here: the run ends,
+and the protocol answers only once it has released), and encoding and
+sending the `RUN_REPORT` frame. A trial is recorded only for a poll that
+served a run (one that made at least one hook call). The host's round trip,
+the USB or UART transfer before the first byte arrives and after the last
+leaves, is outside it, and is reported separately. In **embedded** mode that is the VM's run of
 the compiled-in module through its own entry (its flags and constant pool),
 with validation done once at boot. The **release** that BVM22 requires after
 a run is outside it: the run ends its halt keeping what the program left, and
@@ -110,9 +119,20 @@ runs nothing more.
 
 Every mode's workload closes the pins it opened, and since BVM22 the close
 hook (`bvm_hook_gpio_close`, shared by all three boards) returns the pin to
-an undriven input. That costs each mode the same one call per close, so it
-moves every mode's absolute numbers by the same small amount and no ratio.
-Runs recorded before this change did not include it.
+an undriven input. That costs each mode the same cycles per close. An equal
+cost added to both sides of a ratio pulls it toward 1, (a + c) / (b + c)
+lies between a / b and 1, so the gross ratios between modes shrink a little,
+the most where a mode's own time is smallest. Runs recorded before this
+change did not include it.
+
+So `analyze.py` reports every region twice: gross, and **net of in-hook
+time**. Each hook records `t_in` on entry and `t_out` once its effect has
+completed, and the close's mode change falls between the two. The net
+figure subtracts `t_out - t_in` for every hook inside the region, which
+removes the close's cost and every other effect's own work (a pin write, a
+sleep) alike, and leaves what differs between modes: getting from one effect
+to the next. What a hook does after `t_out` (storing its trace record and
+returning) stays in both figures. The ratio table is given for both.
 
 ## Wire format
 
