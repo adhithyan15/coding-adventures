@@ -542,6 +542,10 @@ def _installed_argv(argv):
     _need(type(argv) is list and 0 < len(argv) <= 32 and all(type(t) is str and 0 < len(t.encode()) <= 4096 for t in argv), "installed argv bounds")
 
 
+def _installed_command_identity_bound(row):
+    _need(len(compact_bytes(row)) <= 8192, "installed command identity cap")
+
+
 def _installed_handoff(plan):
     binding = plan["installed"]
     _installed_paths(binding)
@@ -550,6 +554,8 @@ def _installed_handoff(plan):
     _tool(plan["tool"])
     for row in plan["commands"]:
         _installed_argv(row["argv"])
+    for row in plan["commands"]:
+        _installed_command_identity_bound(row)
 
 
 def _installed_commands(plan, context):
@@ -591,7 +597,7 @@ def _installed_commands(plan, context):
         _record(row["env"], tuple(env))
         _need(row["env"] == env, "installed environment")
         # Identity cap excludes all numeric diagnostic arrays in observation.
-        _need(len(compact_bytes(row)) <= 8192, "installed command identity cap")
+        _installed_command_identity_bound(row)
 
 
 def _check_trace_cardinalities(command_id, row):
