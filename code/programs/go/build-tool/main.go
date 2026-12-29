@@ -1271,6 +1271,19 @@ func escapeWorkflowCommandData(message string) string {
 	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(message)
 }
 
+// reportUnresolvedBuildToolDeps writes one inert line per refused name.
+func reportUnresolvedBuildToolDeps(err error) {
+	var unresolved *resolver.UnresolvedBuildToolDepsError
+	if !errors.As(err, &unresolved) {
+		os.Stderr.WriteString("Error: " + logtext.Inert(err.Error()) + "\n")
+		return
+	}
+	os.Stderr.WriteString("Error: `# build-tool: deps=` names no discovered package (renamed or misspelled?):\n")
+	for _, problem := range unresolved.Problems {
+		os.Stderr.WriteString("  - " + logtext.Inert(problem) + "\n")
+	}
+}
+
 func run() int {
 	return runWithPackageHasher(hasher.HashPackage)
 }
@@ -2049,6 +2062,16 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		cachePackages = append([]discovery.Package(nil), packages...)
 
 		// Step 4: Resolve dependencies.
+		//
+		// A declared dependency that names no package is refused, not dropped:
+		// dropping it removes an edge, and with it tests, without a word. The
+		// closed-language plan excludes such packages itself (plan_language.go).
+		if *closedLanguage == "" {
+			if err := resolver.CheckBuildToolDeps(packages); err != nil {
+				reportUnresolvedBuildToolDeps(err)
+				return 1
+			}
+		}
 		graph, testTriggers, err = resolver.ResolveWithTestTriggersAgainst(packages, triggerKnown)
 		if err != nil {
 			message, exitCode := formatResolverError(err)

@@ -2254,7 +2254,10 @@ func normalizedDotnetProjectPath(path string) string {
 	return strings.ToLower(filepath.Clean(path))
 }
 
-var buildToolDepsRe = regexp.MustCompile(`(?m)#\s*build-tool:\s*deps\s*=\s*(.+)$`)
+// The directive is one line. Only spaces and tabs may surround its parts: with
+// \s, an empty `deps=` swallowed the line break and read the next command's
+// words as package names.
+var buildToolDepsRe = regexp.MustCompile(`(?m)#[ \t]*build-tool:[ \t]*deps[ \t]*=[ \t]*([^\r\n]*)`)
 
 // UnresolvedBuildToolDeps lists the `# build-tool: deps=` entries of pkg that
 // name no package in known.  Default resolution drops such entries silently
@@ -2893,6 +2896,12 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 		}
 	}
 
+	// Rust code that other languages' packages build (cargo_edges.go).
+	inferredRust, err := InferRustDepsForAll(packages, packages)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	// Parse dependencies for each package and add edges.
 	for _, pkg := range packages {
 		var deps []string
@@ -2942,6 +2951,7 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 			}
 		}
 		deps = append(deps, parseBuildToolDeps(pkg, knownPackageNames)...)
+		deps = append(deps, inferredRust[pkg.Name]...)
 
 		for _, depName := range deps {
 			// A package that resolves itself is malformed input, not a

@@ -29,6 +29,7 @@ import (
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 // Languages in this set are expected to materialize their transitive local
@@ -97,6 +98,13 @@ func ValidateBuildFilesAgainst(packages, known []discovery.Package, graph *direc
 	}
 	perlKnownNames := buildPerlKnownNames(known)
 
+	// Rust code a package builds itself needs no sibling reference: cargo
+	// compiles it from source (resolver/cargo_edges.go).
+	inferredRust, err := resolver.InferRustDepsForAll(known, known)
+	if err != nil {
+		return err
+	}
+
 	var problems []string
 	for _, pkg := range packages {
 		if pkg.IsStarlark {
@@ -126,6 +134,33 @@ func ValidateBuildFilesAgainst(packages, known []discovery.Package, graph *direc
 			}
 		}
 		allowedDirectRefs := allowedDirectRefsFromMetadata(pkg, pythonKnownNames, perlKnownNames, graph)
+		// The package's own inferred crates may also be named by path.
+		for _, dep := range inferredRust[pkg.Name] {
+			if !graph.HasEdge(dep, pkg.Name) {
+				continue
+			}
+			if allowedDirectRefs == nil {
+				allowedDirectRefs = make(map[string]bool)
+			}
+			allowedDirectRefs[dep] = true
+		}
+		// Neither they, nor the crates a prerequisite builds, need a
+		// reference to be present in a standalone checkout's build.
+		builders := []string{pkg.Name}
+		for prerequisite := range prereqs {
+			builders = append(builders, prerequisite)
+		}
+		for _, builder := range builders {
+			for _, crate := range inferredRust[builder] {
+				if !graph.HasEdge(crate, builder) {
+					continue
+				}
+				declaredClosure[crate] = true
+				for prerequisite := range transitivePredecessors(graph, crate) {
+					declaredClosure[prerequisite] = true
+				}
+			}
+		}
 		for dep := range declaredDeps {
 			if allowedDirectRefs == nil {
 				allowedDirectRefs = make(map[string]bool)
@@ -204,7 +239,8 @@ func buildFileLabel(pkgPath string) string {
 
 var relPathRe = regexp.MustCompile(`(?:\.\.?[/\\][^ \t\r\n"'&|;()]+)+`)
 
-var buildToolDepsRe = regexp.MustCompile(`(?m)#\s*build-tool:\s*deps\s*=\s*(.+)$`)
+// One line, as the resolver reads it.
+var buildToolDepsRe = regexp.MustCompile(`(?m)#[ \t]*build-tool:[ \t]*deps[ \t]*=[ \t]*([^\r\n]*)`)
 
 // parseDeclaredBuildDeps extracts package names declared via a
 // "# build-tool: deps=pkg1 pkg2" comment at the top of a BUILD/BUILD_windows

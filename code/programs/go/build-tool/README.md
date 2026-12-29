@@ -46,6 +46,15 @@ propagation schedules their consumers. Nearby files and unrelated language
 filters do not gain this relation; an absent or wrong-language reader fails
 before plan output is created or replaced.
 
+## Rust edges from other languages
+
+A package in another language that builds Rust (a native extension, a NIF, a
+client of a Rust binary) depends on the crates named by the `path` entries of
+its own `Cargo.toml` files and by the `cargo` commands of its BUILD. Declare
+`# build-tool: deps=rust/<crate>` only for what that cannot see, such as cargo
+run from a script. A declared name that matches no package stops the run. See
+`code/specs/12-build-system.md`.
+
 ## What it does
 
 This tool discovers packages in the monorepo by recursively walking for `BUILD` files, resolves inter-package dependencies, hashes source files for change detection, and only rebuilds packages whose source or dependency inputs changed. Independent packages are built in parallel using Go goroutines.
