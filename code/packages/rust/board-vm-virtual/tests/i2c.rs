@@ -124,9 +124,17 @@ fn a_nack_is_an_invalid_program_and_the_board_goes_on() {
 }
 
 #[test]
-fn the_qwiic_bus_is_refused_as_the_firmware_refuses_it() {
-    let mut uno = wired(1, FaultPlan::new());
+fn the_qwiic_bus_is_a_bus_of_its_own() {
+    let mut uno = wired(1, once(FaultKind::AddressNack));
+    // A part on Wire1 does not answer on Wire.
+    assert_eq!(refused(uno.play(&write_then_read(0), false)), 0x0200);
     assert_eq!(refused(uno.play(&write_then_read(1), false)), 0x0200);
+    // The injected NACK is spent and the bus goes on.
+    let reply = uno.play(&write_then_read(1), false).unwrap();
+    assert_eq!(
+        reply.value,
+        Value::Bytes(Bytes::new(&[0xAB, 0xCD]).unwrap())
+    );
 }
 
 #[test]

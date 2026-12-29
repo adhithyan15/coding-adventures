@@ -153,36 +153,32 @@ fn a_249_byte_module_fails_as_on_a_board() {
 }
 
 #[test]
-fn the_uno_r4_wifi_does_gpio_on_d13_only_as_its_firmware_does() {
-    let mut uno = client(Profile::UnoR4Wifi);
-    let on = module(PinProgram::GpioDrive(true), 13);
-    uno.play(&on, true).unwrap();
-    assert_eq!(drive(&mut uno, 13), PinDrive::High);
-    // Its firmware does not sample D13: a read is Low whatever it drives.
-    assert_eq!(
-        uno.events,
-        [
-            Event::GpioOpen {
-                pin: 13,
-                mode: board_vm_runtime::GpioMode::Output
-            },
-            Event::GpioWrite {
-                pin: 13,
-                high: true
-            },
-        ]
-    );
-    uno.reset_vm().unwrap();
-    assert_eq!(drive(&mut uno, 13), PinDrive::Undriven);
-    assert_eq!(uno.events.last(), Some(&Event::GpioClose { pin: 13 }));
+fn the_uno_r4_wifi_does_gpio_on_every_header_pin() {
+    use board_vm_drivers::plan::Pull;
+    for pin in 0..20 {
+        let mut uno = client(Profile::UnoR4Wifi);
+        uno.play(&module(PinProgram::GpioDrive(true), pin), true)
+            .unwrap();
+        assert_eq!(drive(&mut uno, pin.into()), PinDrive::High, "D{pin}");
+        uno.reset_vm().unwrap();
+        assert_eq!(drive(&mut uno, pin.into()), PinDrive::Undriven, "D{pin}");
 
-    for other in [
-        module(PinProgram::GpioDrive(true), 2),
-        module(PinProgram::GpioOpen(board_vm_drivers::plan::Pull::Up), 13),
-        module(PinProgram::GpioRead(board_vm_drivers::plan::Pull::Up), 2),
-    ] {
-        assert_eq!(refused(uno.play(&other, false)), 0x0200);
+        let read = |uno: &mut Client| {
+            uno.play(&module(PinProgram::GpioRead(Pull::Up), pin), false)
+                .unwrap()
+                .value
+        };
+        assert_eq!(read(&mut uno), Value::Bool(true), "D{pin}");
+        uno.board.set_input(pin.into(), false).unwrap();
+        assert_eq!(read(&mut uno), Value::Bool(false), "D{pin}");
+
+        // The RA4M1 has no pull-down.
+        let down = module(PinProgram::GpioRead(Pull::Down), pin);
+        assert_eq!(refused(uno.play(&down, false)), 0x0200, "D{pin}");
     }
+    let mut uno = client(Profile::UnoR4Wifi);
+    let beyond = module(PinProgram::GpioDrive(true), 20);
+    assert_eq!(refused(uno.play(&beyond, false)), 0x0200);
 }
 
 #[test]

@@ -35,17 +35,6 @@ impl UnoR4WifiLed {
         Self
     }
 
-    /// Return D13/P102 to the safe state (BVM22): its pin function select
-    /// written with no direction bit and no pull is a plain GPIO input,
-    /// undriven. The handle is consumed: after this the LED is not driven.
-    pub fn release(self) {
-        unsafe {
-            enable_pfs_writes();
-            write_volatile(PFS_P102, 0);
-            disable_pfs_writes();
-        }
-    }
-
     pub fn set_high(&mut self) {
         unsafe {
             write_volatile(PORT1_PORR, LED_MASK);

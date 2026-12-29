@@ -246,7 +246,9 @@ impl UnoR4Backend for Backend {
     }
 
     fn write_gpio(&mut self, pin: u8, level: Level) -> Result<(), HalError> {
-        wifi_firmware::gpio_write(pin)?;
+        self.alive()?;
+        let mode = self.world.modes.get(usize::from(pin)).copied().flatten();
+        wifi_firmware::gpio_write(pin, mode == Some(GpioMode::Output))?;
         self.drive_pin(pin, level)
     }
 
@@ -420,13 +422,20 @@ mod tests {
     }
 
     #[test]
-    fn the_uno_reads_d13_low_and_no_other_pin() {
+    fn the_uno_samples_its_pins_and_writes_only_outputs() {
         let mut uno = backend();
         UnoR4Backend::configure_gpio(&mut uno, 13, GpioMode::Output).unwrap();
         UnoR4Backend::write_gpio(&mut uno, 13, Level::High).unwrap();
-        assert_eq!(UnoR4Backend::read_gpio(&mut uno, 13), Ok(Level::Low));
+        assert_eq!(UnoR4Backend::read_gpio(&mut uno, 13), Ok(Level::High));
+        UnoR4Backend::configure_gpio(&mut uno, 2, GpioMode::InputPullup).unwrap();
+        assert_eq!(UnoR4Backend::read_gpio(&mut uno, 2), Ok(Level::High));
         assert_eq!(
-            UnoR4Backend::read_gpio(&mut uno, 2),
+            UnoR4Backend::write_gpio(&mut uno, 2, Level::Low),
+            Err(HalError::UnsupportedMode)
+        );
+        assert_eq!(uno.bus().drive(2), PinDrive::Undriven);
+        assert_eq!(
+            UnoR4Backend::read_gpio(&mut uno, 20),
             Err(HalError::InvalidPin)
         );
     }

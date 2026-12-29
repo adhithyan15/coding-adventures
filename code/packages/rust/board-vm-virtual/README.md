@@ -55,7 +55,7 @@ text is bounded (16 KiB, 256 lines, 512 bytes a line).
 
 A scenario must also be one a program could use. An I²C bus or a pin that the
 profile's HAL will not open is refused when the text is loaded (`i2c` on
-`esp32`; bus 1, a button or GPIO input on `uno-r4-wifi`), and so is an I²C
+`esp32`; bus 2 or pin 20 on `uno-r4-wifi`), and so is an I²C
 address outside 0x08 to 0x77.
 
 ## It is no kinder than a board
@@ -63,7 +63,7 @@ address outside 0x08 to 0x77.
 | Behaviour | Where it comes from |
 | --- | --- |
 | a module over 248 bytes is refused | the reply buffer, `wifi_firmware::SERVER_PAYLOAD_BYTES` |
-| `uno-r4-wifi` does GPIO on D13 only, reads it as low, and refuses the Qwiic bus | `board_vm_uno_r4::wifi_firmware`, which the firmware calls |
+| `uno-r4-wifi` does GPIO on D0 to D19 without pull-downs, writes only an output, and has I2C buses 0 and 1 | `board_vm_uno_r4::wifi_firmware`, which the firmware calls |
 | `uno-r4-wifi` answers `CAPS_QUERY` with a board fault | its capability list does not fit the reply buffer |
 | a failed I2C call is `invalid program` (`unsupported_mode`) | the firmware's `Wire` mapping |
 | a stuck I2C bus: no reply ever again, outputs left as they are | `Wire` has no timeout (`wifi_firmware::I2C_BOUND_MS`) |

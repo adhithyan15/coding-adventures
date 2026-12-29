@@ -6,22 +6,14 @@
 //! release succeeds. So a release that can never succeed is not a small bug.
 //! It locks the board until a power cycle.
 //!
-//! That is what happened here before this module. The C++ bridge
-//! (`uno_r4_wifi_pwm_bridge.cpp`) keeps its own Arduino pin table, holding
-//! only the header (D0 to D19), and its `release_pin` answers false for any
-//! pin beyond it. Two releases handed it pins beyond it:
+//! Two releases are of pins no program can name:
 //!
-//! | release            | pins       | why they are not in the bridge's table |
-//! |--------------------|------------|-----------------------------------------|
-//! | `close_uart(0)`    | D22, D23   | the WiFi's Serial1 (P109, P110)         |
-//! | `close_i2c(1)`     | D26, D27   | the Qwiic bus, Wire1 (P400, P401)       |
-//!
-//! The fix is per row. Serial1 is configured by this firmware's own register
-//! writes (`board-vm-uno-r4-uart`), so it is released by the same registers,
-//! not through the table. Wire1 could never have worked: the Arduino core's
-//! `TwoWire::cfg_pins` refuses a pin index at or beyond `PINS_COUNT`, which
-//! is this table's length, so `Wire1.begin()` never configures anything.
-//! Opening the Qwiic bus is now refused, and closing it has nothing to undo.
+//! | release            | pins       | released how                             |
+//! |--------------------|------------|------------------------------------------|
+//! | `close_uart(0)`    | D22, D23   | Serial1 (P109, P110), by the same register|
+//! |                    |            | writes that configured it                |
+//! | `close_i2c(1)`     | D26, D27   | the Qwiic bus (P400, P401), by the       |
+//! |                    |            | bridge, whose pin table reaches D27      |
 //!
 //! This module is the policy, written against [`UnoR4WifiReleasePort`], a
 //! narrow trait over the bridge's release entry points and the Serial1
@@ -34,13 +26,13 @@
 
 use board_vm_runtime::HalError;
 use board_vm_uno_r4::{
-    UNO_R4_HEADER_I2C_BUS, UNO_R4_HEADER_SPI_BUS, UNO_R4_QWIIC_I2C_BUS,
-    UNO_R4_WIFI_D22_D23_UART_BUS, UNO_R4_WIFI_HEADER_UART_BUS, UNO_R4_WIFI_MODULE_UART_BUS,
+    UNO_R4_HEADER_SPI_BUS, UNO_R4_WIFI_D22_D23_UART_BUS, UNO_R4_WIFI_HEADER_UART_BUS,
+    UNO_R4_WIFI_I2C_BUSES, UNO_R4_WIFI_MODULE_UART_BUS,
 };
 
-/// The length of the C++ bridge's pin table (`g_pin_cfg`): D0 to D19. A pin
+/// The length of the C++ bridge's pin table (`g_pin_cfg`): D0 to D27. A pin
 /// at or beyond it cannot be configured or released through the bridge.
-pub const UNO_R4_WIFI_BRIDGE_PIN_COUNT: u8 = 20;
+pub const UNO_R4_WIFI_BRIDGE_PIN_COUNT: u8 = 28;
 
 /// The release operations the WiFi backend needs, and nothing else. Each
 /// answers `true` only when every pin involved is back in the safe state.
@@ -70,7 +62,7 @@ fn released(ok: bool) -> Result<(), HalError> {
     }
 }
 
-/// Which I2C buses this backend can open: only the header bus.
+/// Which I2C buses this backend can open.
 pub fn open_i2c(bus: u8) -> Result<(), HalError> {
     board_vm_uno_r4::wifi_firmware::i2c_open(bus)
 }
@@ -94,13 +86,12 @@ pub fn release_dac(port: &mut impl UnoR4WifiReleasePort, pin: u8) -> Result<(), 
     released(port.dac_release(pin))
 }
 
-/// The header bus goes to the bridge. The Qwiic bus was never opened
-/// ([`open_i2c`] refuses it), so there is nothing to undo.
+/// Both buses go to the bridge.
 pub fn close_i2c(port: &mut impl UnoR4WifiReleasePort, bus: u8) -> Result<(), HalError> {
-    match bus {
-        b if b == UNO_R4_HEADER_I2C_BUS.bus => released(port.i2c_close(b)),
-        b if b == UNO_R4_QWIIC_I2C_BUS.bus => Ok(()),
-        _ => Err(HalError::InvalidPin),
+    if UNO_R4_WIFI_I2C_BUSES.iter().any(|d| d.bus == bus) {
+        released(port.i2c_close(bus))
+    } else {
+        Err(HalError::InvalidPin)
     }
 }
 
@@ -143,8 +134,8 @@ mod tests {
     const MODEL_PWM_PINS: [u8; 6] = [3, 5, 6, 9, 10, 11];
     const MODEL_DAC_PIN: u8 = 14;
     const MODEL_HEADER_SPI_PINS: [u8; 3] = [13, 11, 12];
-    /// (bus, SCL, SDA): the header bus only.
-    const MODEL_I2C_SLOTS: [(u8, u8, u8); 1] = [(0, 19, 18)];
+    /// (bus, SCL, SDA).
+    const MODEL_I2C_SLOTS: [(u8, u8, u8); 2] = [(0, 19, 18), (1, 26, 27)];
 
     #[derive(Default)]
     struct BridgeModel {
@@ -197,8 +188,7 @@ mod tests {
 
     /// Every release the board can ask for on the WiFi (every PWM pin, the
     /// DAC, every listed bus) succeeds against the model, and no pin given
-    /// to `release_pin` is beyond the table. Before the fix, Serial1 and
-    /// the Qwiic bus both failed here.
+    /// to `release_pin` is beyond the table.
     #[test]
     fn every_wifi_release_succeeds_and_stays_inside_the_bridge_table() {
         let mut bridge = BridgeModel::default();
@@ -227,12 +217,22 @@ mod tests {
         assert_eq!(UNO_R4_CAN_BUSES.len(), 1);
     }
 
+    /// Each bus releases its own SCL and SDA.
+    #[test]
+    fn closing_a_bus_releases_its_two_pins() {
+        for (bus, scl, sda) in MODEL_I2C_SLOTS {
+            let mut bridge = BridgeModel::default();
+            assert_eq!(close_i2c(&mut bridge, bus), Ok(()));
+            assert_eq!(bridge.release_pin_calls, [scl, sda]);
+        }
+    }
+
     /// The buses that cannot be opened are refused at open, so their close
     /// has nothing to undo; an unlisted bus is not a bus.
     #[test]
     fn only_the_buses_the_bridge_can_drive_open() {
         assert_eq!(open_i2c(0), Ok(()));
-        assert_eq!(open_i2c(1), Err(HalError::UnsupportedMode));
+        assert_eq!(open_i2c(1), Ok(()));
         assert_eq!(open_i2c(2), Err(HalError::InvalidPin));
         assert_eq!(open_uart(0), Ok(()));
         assert_eq!(open_uart(1), Err(HalError::UnsupportedMode));
@@ -279,7 +279,12 @@ mod tests {
         let table = section("const PinMuxCfg_t g_pin_cfg[] = {", "};");
         let entries = table.matches("{BSP_IO_PORT_").count();
         assert_eq!(entries, usize::from(UNO_R4_WIFI_BRIDGE_PIN_COUNT));
-        assert!(BRIDGE_SOURCE.contains("constexpr unsigned int kBridgePinCount = 20;"));
+        assert!(BRIDGE_SOURCE.contains("constexpr unsigned int kBridgePinCount = 28;"));
+        assert!(BRIDGE_SOURCE.contains("constexpr unsigned int kHeaderPinCount = 20;"));
+        assert!(BRIDGE_SOURCE.contains("cs_pin >= kHeaderPinCount"));
+        for request in ["case PIN_CFG_REQ_SCL:", "case PIN_CFG_REQ_SDA:"] {
+            assert!(BRIDGE_SOURCE.contains(request), "{request}");
+        }
         // The compile-time checks are there.
         for check in [
             "static_assert(sizeof(g_pin_cfg) / sizeof(g_pin_cfg[0]) == kBridgePinCount",
@@ -287,6 +292,7 @@ mod tests {
             "static_assert(all_in_table(kHeaderSpiPins)",
             "static_assert(kDacPin < kBridgePinCount",
             "static_assert(WIRE_SCL_PIN < kBridgePinCount && WIRE_SDA_PIN < kBridgePinCount",
+            "static_assert(WIRE1_SCL_PIN < kBridgePinCount && WIRE1_SDA_PIN < kBridgePinCount",
         ] {
             assert!(BRIDGE_SOURCE.contains(check), "{check}");
         }
@@ -306,16 +312,19 @@ mod tests {
             numbers(section("constexpr uint8_t kHeaderSpiPins[] = {", "}")),
             MODEL_HEADER_SPI_PINS
         );
-        // One I2C slot, the header bus on the variant's WIRE pins (18 SDA,
-        // 19 SCL in the descriptor crate), and no Wire1 slot.
+        // Two I2C slots, on the variant's WIRE and WIRE1 pins, which the
+        // descriptor crate names too.
         let slots: String = section("I2cSlot g_i2c_slots[] = {", "};").into();
-        assert_eq!(slots.matches('{').count(), 2, "{slots}");
-        assert!(slots.contains("{0, WIRE_SCL_PIN, WIRE_SDA_PIN"));
-        assert!(!slots.contains("WIRE1"));
-        assert_eq!(
-            (UNO_R4_HEADER_I2C_BUS.scl_pin, UNO_R4_HEADER_I2C_BUS.sda_pin),
-            (MODEL_I2C_SLOTS[0].1, MODEL_I2C_SLOTS[0].2)
+        assert!(slots.contains("{0, WIRE_SCL_PIN, WIRE_SDA_PIN"), "{slots}");
+        assert!(
+            slots.contains("{1, WIRE1_SCL_PIN, WIRE1_SDA_PIN"),
+            "{slots}"
         );
+        let described: Vec<(u8, u8, u8)> = UNO_R4_WIFI_I2C_BUSES
+            .iter()
+            .map(|d| (d.bus, d.scl_pin, d.sda_pin))
+            .collect();
+        assert_eq!(described, MODEL_I2C_SLOTS);
         // The PWM table is the descriptor crate's PWM pins.
         let descriptor_pwm: Vec<u8> = UNO_R4_DIGITAL_PINS
             .iter()

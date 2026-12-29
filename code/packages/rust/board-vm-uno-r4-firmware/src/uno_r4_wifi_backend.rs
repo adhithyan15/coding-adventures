@@ -1,10 +1,15 @@
 use arduino_uno_r4_hal::Delay;
-use board_vm_runtime::{ByteBuffer, GpioMode, HalError, Level};
+#[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
+use board_vm_runtime::ByteBuffer;
+use board_vm_runtime::{GpioMode, HalError, Level};
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
 use board_vm_uart::BlockingUart;
-use board_vm_uno_r4::{wifi_firmware, UnoR4Backend};
+#[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
+use board_vm_uno_r4::wifi_firmware;
+use board_vm_uno_r4::{wifi_gpio, UnoR4Backend};
 use embedded_hal::delay::DelayNs;
 
+use crate::uno_r4_wifi_gpio::UnoR4WifiPfs;
 use crate::uno_r4_wifi_led::{UnoR4WifiLed, UNO_R4_WIFI_LED_PIN};
 use crate::uno_r4_wifi_led_matrix::UnoR4WifiLedMatrix;
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
@@ -12,6 +17,10 @@ use crate::uno_r4_wifi_release::{self, UnoR4WifiReleasePort};
 
 pub struct UnoR4WifiLedBackend {
     led: Option<UnoR4WifiLed>,
+    pins: UnoR4WifiPfs,
+    /// A program has D13 open, so status blinks must leave it alone: it may
+    /// be an input with something else driving it.
+    program_holds_led: bool,
     matrix: UnoR4WifiLedMatrix,
     delay: Delay,
     now_ms: u32,
@@ -21,6 +30,8 @@ impl UnoR4WifiLedBackend {
     pub fn new() -> Self {
         Self {
             led: None,
+            pins: UnoR4WifiPfs,
+            program_holds_led: false,
             matrix: UnoR4WifiLedMatrix::new(),
             delay: Delay::new(),
             now_ms: 0,
@@ -41,6 +52,9 @@ impl UnoR4WifiLedBackend {
     }
 
     pub fn blink_pattern(&mut self, pulses: u8, on_ms: u32, off_ms: u32) {
+        if self.program_holds_led {
+            return;
+        }
         for _ in 0..pulses {
             self.set_led(Level::High);
             self.pause_ms(on_ms);
@@ -62,20 +76,20 @@ impl Default for UnoR4WifiLedBackend {
 
 impl UnoR4Backend for UnoR4WifiLedBackend {
     fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
-        wifi_firmware::gpio_configure(pin, mode)?;
-        self.led = Some(UnoR4WifiLed::configure_output());
+        wifi_gpio::configure(&mut self.pins, pin, mode)?;
+        if pin == UNO_R4_WIFI_LED_PIN {
+            self.led = None;
+            self.program_holds_led = true;
+        }
         Ok(())
     }
 
     fn write_gpio(&mut self, pin: u8, level: Level) -> Result<(), HalError> {
-        wifi_firmware::gpio_write(pin)?;
-        self.set_led(level);
-        Ok(())
+        wifi_gpio::write(&mut self.pins, pin, level)
     }
 
     fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError> {
-        // Not sampled today: see `wifi_firmware::gpio_read`.
-        wifi_firmware::gpio_read(pin, || Err(HalError::UnsupportedMode))
+        wifi_gpio::read(&mut self.pins, pin)
     }
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -94,19 +108,17 @@ impl UnoR4Backend for UnoR4WifiLedBackend {
 
     // ## Release (BVM22, "Run-time faults and release")
     //
-    // This backend drives two things: the LED on D13 and the LED matrix.
-    // It configures no other pin (`configure_gpio` refuses them) and offers
-    // no PWM, DAC or bus (`supports_*` are all false, so the board refuses
-    // those calls before they reach it), so the releases of those have
-    // nothing to undo.
+    // This backend drives two things: the header pins a program opens (and
+    // D13 for status blinks) and the LED matrix. It offers no PWM, DAC or
+    // bus (`supports_*` are all false, so the board refuses those calls
+    // before they reach it), so the releases of those have nothing to undo.
 
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
         if pin == UNO_R4_WIFI_LED_PIN {
-            if let Some(led) = self.led.take() {
-                led.release();
-            }
+            self.led = None;
+            self.program_holds_led = false;
         }
-        Ok(())
+        wifi_gpio::release(&mut self.pins, pin)
     }
 
     fn release_pwm(&mut self, _pin: u8) -> Result<(), HalError> {

@@ -115,6 +115,12 @@ registers. Arduino's Uno R4 WiFi bootloader leaves `LED_BUILTIN` in a PWM
 peripheral state, so the firmware must clear peripheral mode before GPIO writes
 can drive the visible LED.
 
+The VM's pins are D0 to D19 (input, output, pull-up), each through its own pin
+function select register, and the VM's I2C buses are `Wire` on A4/A5 (bus 0)
+and `Wire1` on the Qwiic connector (bus 1). The LED matrix, the WiFi module's
+link and Serial1 are not numbered pins. BVM26, "Uno R4 WiFi pins and buses",
+has the map and its source. I2C needs the linked SerialUSB image.
+
 For hardware bring-up, `uno-r4-wifi-raw-blink-probe` uses the same LED register
 driver without the Board VM runtime. Use it to separate reset/vector/GPIO issues
 from bytecode runtime issues:

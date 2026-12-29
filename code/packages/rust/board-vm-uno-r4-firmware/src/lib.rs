@@ -21,6 +21,8 @@ pub mod serial_usb_server;
 #[cfg(target_arch = "arm")]
 pub mod uno_r4_wifi_backend;
 #[cfg(target_arch = "arm")]
+pub mod uno_r4_wifi_gpio;
+#[cfg(target_arch = "arm")]
 pub mod uno_r4_wifi_led;
 #[cfg(target_arch = "arm")]
 pub mod uno_r4_wifi_led_matrix;

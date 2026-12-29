@@ -1,5 +1,5 @@
-//! What the Uno R4 WiFi firmware admits beyond the pin tables: the firmware
-//! and the virtual board both ask these, so this is where each is pinned.
+//! What the Uno R4 WiFi firmware admits: the firmware and the virtual board
+//! both ask these, so this is where each is pinned.
 
 use board_vm_runtime::{GpioMode, HalError, Level};
 use board_vm_uno_r4::wifi_firmware;
@@ -12,13 +12,13 @@ const MODES: [GpioMode; 4] = [
 ];
 
 #[test]
-fn only_d13_opens_and_only_as_an_output() {
+fn d0_to_d19_open_in_every_mode_but_pulldown() {
     for pin in 0..=u8::MAX {
         for mode in MODES {
-            let expected = if pin == 13 && mode == GpioMode::Output {
-                Ok(())
-            } else {
-                Err(HalError::UnsupportedMode)
+            let expected = match (pin, mode) {
+                (20.., _) => Err(HalError::InvalidPin),
+                (_, GpioMode::InputPulldown) => Err(HalError::UnsupportedMode),
+                _ => Ok(()),
             };
             assert_eq!(wifi_firmware::gpio_configure(pin, mode), expected);
         }
@@ -26,19 +26,33 @@ fn only_d13_opens_and_only_as_an_output() {
 }
 
 #[test]
-fn d13_reads_low_without_being_sampled() {
+fn only_an_output_is_written_and_a_read_is_the_sample() {
     for pin in 0..=u8::MAX {
-        let expected = (pin == 13).then_some(()).ok_or(HalError::InvalidPin);
-        assert_eq!(wifi_firmware::gpio_write(pin), expected);
-        let read = wifi_firmware::gpio_read(pin, || unreachable!("not sampled"));
-        assert_eq!(read, expected.map(|()| Level::Low));
+        let listed = pin < 20;
+        for is_output in [false, true] {
+            let expected = match (listed, is_output) {
+                (false, _) => Err(HalError::InvalidPin),
+                (true, false) => Err(HalError::UnsupportedMode),
+                (true, true) => Ok(()),
+            };
+            assert_eq!(wifi_firmware::gpio_write(pin, is_output), expected);
+        }
+        for level in [Level::Low, Level::High] {
+            let read = wifi_firmware::gpio_read(pin, || Ok(level));
+            let expected = listed.then_some(level).ok_or(HalError::InvalidPin);
+            assert_eq!(read, expected);
+        }
     }
+    assert_eq!(
+        wifi_firmware::gpio_read(0, || Err(HalError::BoardFault)),
+        Err(HalError::BoardFault)
+    );
 }
 
 #[test]
-fn only_the_header_i2c_bus_opens() {
+fn both_i2c_buses_open() {
     assert_eq!(wifi_firmware::i2c_open(0), Ok(()));
-    assert_eq!(wifi_firmware::i2c_open(1), Err(HalError::UnsupportedMode));
+    assert_eq!(wifi_firmware::i2c_open(1), Ok(()));
     for bus in 2..=u8::MAX {
         assert_eq!(wifi_firmware::i2c_open(bus), Err(HalError::InvalidPin));
     }

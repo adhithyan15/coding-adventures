@@ -998,6 +998,8 @@ pub trait UnoR4Backend {
     }
 }
 
+pub mod wifi_gpio;
+
 /// What the Uno R4 WiFi **firmware** allows, beyond what the pin tables say
 /// the chip can do.
 ///
@@ -1006,8 +1008,6 @@ pub trait UnoR4Backend {
 /// Widening the firmware means changing them, and the virtual board follows.
 pub mod wifi_firmware {
     use board_vm_runtime::{GpioMode, HalError, Level};
-
-    use super::{UNO_R4_HEADER_I2C_BUS, UNO_R4_ONBOARD_LED_PIN, UNO_R4_QWIIC_I2C_BUS};
 
     /// The buffers of the firmware's servers: a wire frame, the decoded frame
     /// and the reply payload. The reply's size is what caps an upload chunk.
@@ -1034,40 +1034,44 @@ pub mod wifi_firmware {
     // (`uno_r4_wifi_pwm_bridge.cpp`). The virtual board takes the pins from
     // the HAL's tables, so it may be kinder; unconfirmed until H1.
 
-    /// Today only D13, the LED, can be opened as GPIO, and only as an output.
+    /// Every header pin, in every mode the pin table gives it
+    /// ([`super::UNO_R4_DIGITAL_PINS`]). The RA4M1 has no pull-down.
     pub fn gpio_configure(pin: u8, mode: GpioMode) -> Result<(), HalError> {
-        if pin == UNO_R4_ONBOARD_LED_PIN && mode == GpioMode::Output {
-            Ok(())
-        } else {
-            Err(HalError::UnsupportedMode)
+        match super::digital_pin(pin) {
+            Some(descriptor) if descriptor.supports_mode(mode) => Ok(()),
+            Some(_) => Err(HalError::UnsupportedMode),
+            None => Err(HalError::InvalidPin),
         }
     }
 
-    pub fn gpio_write(pin: u8) -> Result<(), HalError> {
-        if pin == UNO_R4_ONBOARD_LED_PIN {
+    /// Only a pin that is an output can be written. `is_output` is what the
+    /// pin **is**, which the caller reads from the board.
+    pub fn gpio_write(pin: u8, is_output: bool) -> Result<(), HalError> {
+        match super::digital_pin(pin) {
+            Some(descriptor) if descriptor.supports_output && is_output => Ok(()),
+            Some(_) => Err(HalError::UnsupportedMode),
+            None => Err(HalError::InvalidPin),
+        }
+    }
+
+    /// The level on the pin, from `sample`.
+    pub fn gpio_read(
+        pin: u8,
+        sample: impl FnOnce() -> Result<Level, HalError>,
+    ) -> Result<Level, HalError> {
+        match super::digital_pin(pin) {
+            Some(descriptor) if descriptor.supports_input => sample(),
+            Some(_) => Err(HalError::UnsupportedMode),
+            None => Err(HalError::InvalidPin),
+        }
+    }
+
+    /// Both buses: the header's `Wire` and the Qwiic connector's `Wire1`.
+    pub fn i2c_open(bus: u8) -> Result<(), HalError> {
+        if super::UNO_R4_WIFI_I2C_BUSES.iter().any(|d| d.bus == bus) {
             Ok(())
         } else {
             Err(HalError::InvalidPin)
-        }
-    }
-
-    /// A read of D13 answers `Low` **whatever the pin is doing**: the
-    /// firmware does not sample it, so `sample` is not called. When the
-    /// firmware learns to read, this calls it.
-    pub fn gpio_read(
-        pin: u8,
-        _sample: impl FnOnce() -> Result<Level, HalError>,
-    ) -> Result<Level, HalError> {
-        gpio_write(pin).map(|()| Level::Low)
-    }
-
-    /// Only the header bus: the Qwiic bus is outside the pin table of the
-    /// firmware's bridge, so the Arduino core cannot configure it.
-    pub fn i2c_open(bus: u8) -> Result<(), HalError> {
-        match bus {
-            b if b == UNO_R4_HEADER_I2C_BUS.bus => Ok(()),
-            b if b == UNO_R4_QWIIC_I2C_BUS.bus => Err(HalError::UnsupportedMode),
-            _ => Err(HalError::InvalidPin),
         }
     }
 

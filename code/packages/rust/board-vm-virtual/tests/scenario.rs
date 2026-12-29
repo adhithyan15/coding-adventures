@@ -98,6 +98,21 @@ fn the_same_scenario_gives_the_same_bytes() {
 }
 
 #[test]
+fn the_uno_r4_wifi_takes_buttons_and_a_part_on_the_qwiic_bus() {
+    let text = "board uno-r4-wifi\ngpio 4 button press_at_ms=100 held_ms=20\ngpio 13 button\ni2c 1 0x76 bme280 seed=1";
+    let mut board = scripted(text);
+    let up = |c: &mut Client| pin(c, PinProgram::GpioRead(Pull::Up), 4);
+    assert_eq!(up(&mut board), Value::Bool(true));
+    board.clock.elapse_us(110_000);
+    assert_eq!(up(&mut board), Value::Bool(false));
+    let transaction = BusTransaction::new().read(&[0xD0], 1).unwrap();
+    let id = module(&transaction, 1, 0x76, UploadCap::from_board(248, 256))
+        .unwrap()
+        .bytes;
+    assert_eq!(board.play(&id, false).unwrap().value, bytes(&[0x60]));
+}
+
+#[test]
 fn a_button_is_pressed_when_the_scenario_says() {
     let text = "board esp32\ngpio 4 button press_at_ms=100 held_ms=20\ngpio 5 button press_at_ms=100 to=supply";
     let mut client = client(Profile::Esp32);
@@ -456,10 +471,9 @@ fn what_no_program_can_reach_is_refused_with_its_line() {
     for (text, what) in [
         ("board esp32\ni2c 0 0x20 bme280", "I2C bus 0"),
         ("board pico\ni2c 0 0x20 bme280", "I2C bus 0"),
-        ("board uno-r4-wifi\ni2c 1 0x20 bme280", "I2C bus 1"),
-        ("board uno-r4-wifi\ngpio 4 button", "pin 4 as an input"),
-        ("board uno-r4-wifi\ngpio 13 button", "pin 13 as an input"),
-        ("board uno-r4-wifi\nfault gpio 2 nack", "pin 2 as GPIO"),
+        ("board uno-r4-wifi\ni2c 2 0x20 bme280", "I2C bus 2"),
+        ("board uno-r4-wifi\ngpio 20 button", "pin 20 as an input"),
+        ("board uno-r4-wifi\nfault gpio 27 nack", "pin 27 as GPIO"),
         ("board uno-r4-wifi\nadc 13 constant 1", "pin 13 as ADC"),
         ("board esp32\nadc 4 constant 1", "pin 4 as ADC"),
         ("board esp32\nfault adc 4 nack", "pin 4 as ADC"),
@@ -632,8 +646,8 @@ fn each_profile_refuses_what_only_it_lacks() {
         (
             "uno-r4-wifi",
             "arduino-uno-r4-wifi",
-            "i2c 0 0x20 bme280",
-            "gpio 4 button",
+            "i2c 1 0x20 bme280",
+            "gpio 20 button",
         ),
         (
             "esp32",

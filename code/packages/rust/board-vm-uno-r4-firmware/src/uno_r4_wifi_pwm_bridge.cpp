@@ -26,13 +26,17 @@ constexpr uint8_t kHeaderSpiBus = 0;
 // The header SPI bus's own pins (D13 SCK, D11 COPI, D12 CIPO), undriven
 // when the bus is closed.
 constexpr uint8_t kHeaderSpiPins[] = {13, 11, 12};
-// The pin table below (`g_pin_cfg`) replaces the variant's and holds only
-// the header, D0 to D19: `release_pin`, `getPinCfgs` and so `TwoWire` and
-// `PwmOut` reach only those. Every pin this bridge configures or releases
-// must be inside it, which the static_asserts after the table check.
+// The pin table below (`g_pin_cfg`) replaces the variant's and holds its
+// first 28 entries: `release_pin`, `getPinCfgs` and so `TwoWire` and
+// `PwmOut` reach only those. A pin is found by its index, so D20 to D25 are
+// there to put the Qwiic bus at D26 and D27; nothing here drives them.
+// Every pin this bridge configures or releases must be inside the table,
+// which the static_asserts after it check.
 // (`board_vm_uno_r4_firmware::uno_r4_wifi_release` mirrors this number and
 // its tests read this file to keep the two equal.)
-constexpr unsigned int kBridgePinCount = 20;
+constexpr unsigned int kBridgePinCount = 28;
+// D0 to D19: the only pins a program names, so the only chip selects.
+constexpr unsigned int kHeaderPinCount = 20;
 
 struct PwmSlot {
   uint8_t pin;
@@ -60,12 +64,11 @@ PwmSlot g_pwm_slots[] = {
   {10, {}, nullptr, false},
   {11, {}, nullptr, false},
 };
-// Only the header bus. The WiFi's Qwiic bus (Wire1, D26 SCL / D27 SDA) is
-// outside the pin table, so `TwoWire::begin` could never configure it
-// (`cfg_pins` refuses an index at or beyond PINS_COUNT); the Rust backend
-// refuses to open it, and there is no slot for it here.
+// The header bus (Wire, A4/A5) and the Qwiic connector's (Wire1, D26 SCL,
+// D27 SDA).
 I2cSlot g_i2c_slots[] = {
   {0, WIRE_SCL_PIN, WIRE_SDA_PIN, {}, nullptr, false},
+  {1, WIRE1_SCL_PIN, WIRE1_SDA_PIN, {}, nullptr, false},
 };
 bool g_pwm_channels_reserved = false;
 adc_instance_ctrl_t g_board_vm_adc_ctrl = {};
@@ -154,6 +157,12 @@ TwoWire *slot_wire(I2cSlot &slot) {
 
 bool pin_cfg_matches(uint16_t cfg, PinCfgReq_t req) {
   switch (req) {
+    // `TwoWire::begin` asks for these two. Without them it finds no pin
+    // function and every I2C call fails.
+    case PIN_CFG_REQ_SCL:
+      return IS_PIN_SCL(cfg);
+    case PIN_CFG_REQ_SDA:
+      return IS_PIN_SDA(cfg);
     case PIN_CFG_REQ_PWM:
       return IS_PIN_PWM(cfg);
     case PIN_CFG_REQ_ADC:
@@ -303,6 +312,14 @@ extern "C" const PinMuxCfg_t g_pin_cfg[] = {
   {BSP_IO_PORT_00_PIN_02, P002}, /* (17) A3 */
   {BSP_IO_PORT_01_PIN_01, P101}, /* (18) A4/SDA */
   {BSP_IO_PORT_01_PIN_00, P100}, /* (19) A5/SCL */
+  {BSP_IO_PORT_05_PIN_00, P500}, /* (20) analog voltage measure */
+  {BSP_IO_PORT_04_PIN_08, P408}, /* (21) USB switch */
+  {BSP_IO_PORT_01_PIN_09, P109}, /* (22) D22, Serial1 TX */
+  {BSP_IO_PORT_01_PIN_10, P110}, /* (23) D23, Serial1 RX */
+  {BSP_IO_PORT_05_PIN_01, P501}, /* (24) D24, WiFi module TX */
+  {BSP_IO_PORT_05_PIN_02, P502}, /* (25) D25, WiFi module RX */
+  {BSP_IO_PORT_04_PIN_00, P400}, /* (26) D26, Qwiic SCL */
+  {BSP_IO_PORT_04_PIN_01, P401}, /* (27) D27, Qwiic SDA */
 };
 
 extern "C" ioport_instance_ctrl_t g_ioport_ctrl = {};
@@ -321,13 +338,15 @@ constexpr bool all_in_table(const uint8_t (&pins)[N]) {
   return true;
 }
 static_assert(sizeof(g_pin_cfg) / sizeof(g_pin_cfg[0]) == kBridgePinCount,
-              "the bridge pin table is the header, D0 to D19");
+              "the bridge pin table is D0 to D27");
 static_assert(all_in_table(kPwmPins), "every PWM pin is in the pin table");
 static_assert(all_in_table(kAdcPins), "every ADC pin is in the pin table");
 static_assert(all_in_table(kHeaderSpiPins), "every header SPI pin is in the pin table");
 static_assert(kDacPin < kBridgePinCount, "the DAC pin is in the pin table");
 static_assert(WIRE_SCL_PIN < kBridgePinCount && WIRE_SDA_PIN < kBridgePinCount,
               "the header I2C pins are in the pin table");
+static_assert(WIRE1_SCL_PIN < kBridgePinCount && WIRE1_SDA_PIN < kBridgePinCount,
+              "the Qwiic I2C pins are in the pin table");
 
 extern "C" unsigned int PINCOUNT_fn() {
   return sizeof(g_pin_cfg) / sizeof(g_pin_cfg[0]);
@@ -680,7 +699,7 @@ extern "C" bool board_vm_uno_r4_spi_transfer(uint8_t bus, uint8_t cs_pin, const 
                                              size_t write_len, uint8_t *read_bytes, size_t read_len,
                                              size_t *actual_read_len) {
   if (bus != kHeaderSpiBus || (write_bytes == nullptr && write_len != 0) ||
-      (read_bytes == nullptr && read_len != 0) || actual_read_len == nullptr || cs_pin >= PINCOUNT_fn()) {
+      (read_bytes == nullptr && read_len != 0) || actual_read_len == nullptr || cs_pin >= kHeaderPinCount) {
     return false;
   }
 
@@ -756,7 +775,7 @@ extern "C" bool board_vm_uno_r4_dac_release(uint8_t pin) {
 extern "C" bool board_vm_uno_r4_i2c_close(uint8_t bus) {
   I2cSlot *slot = find_i2c_slot(bus);
   if (slot == nullptr) {
-    // Not a bus this bridge can start (the Rust backend sends only bus 0).
+    // Not a bus this bridge can start.
     return false;
   }
   if (slot->started) {

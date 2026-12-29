@@ -88,8 +88,17 @@ mod tests {
     #[test]
     fn each_profile_admits_what_its_hal_opens() {
         let uno = |what| admits(Profile::UnoR4Wifi, what);
-        assert!(uno(Use::I2c(0)) && uno(Use::Gpio(13)) && uno(Use::Adc(14)));
-        for refused in [Use::I2c(1), Use::Input(13), Use::Gpio(2), Use::Adc(13)] {
+        for admitted in [
+            Use::I2c(0),
+            Use::I2c(1),
+            Use::Gpio(0),
+            Use::Input(13),
+            Use::Input(19),
+            Use::Adc(14),
+        ] {
+            assert!(uno(admitted), "{admitted}");
+        }
+        for refused in [Use::I2c(2), Use::Input(20), Use::Gpio(27), Use::Adc(13)] {
             assert!(!uno(refused), "{refused}");
         }
         for profile in [Profile::Esp32, Profile::Pico, Profile::PicoW] {

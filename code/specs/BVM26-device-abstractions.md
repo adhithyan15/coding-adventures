@@ -1478,12 +1478,9 @@ by BVM22's table and not by today's accident.
 **As built (F2a).** `board-vm-virtual` holds the board; the scenario parser
 (F2b), `sim://` (F2c) and the Elixir NIF (F2d) follow.
 
-- The Uno R4 WiFi firmware admits less than its pin tables: GPIO only on D13,
-  as an output, read back as low without being sampled, and only the header
-  I²C bus (bus 1 is Qwiic and refused). Those checks are
-  `board_vm_uno_r4::wifi_firmware`, which the firmware and the virtual board
-  both call, so **on `uno-r4-wifi`, §2's and D1's examples need bus 0, and
-  there is no GPIO input**.
+- What the Uno R4 WiFi firmware admits is `board_vm_uno_r4::wifi_firmware`,
+  which the firmware and the virtual board both call (see "Uno R4 WiFi pins
+  and buses" below).
 - The Uno R4 WiFi's `CAPS_QUERY` report does not fit the firmware's 256-byte
   payload buffer, so it is answered with a board fault, here as there.
 - **`uno-r4-wifi` mirrors a firmware. `esp32`, `pico` and `pico-w` are
@@ -1496,7 +1493,6 @@ by BVM22's table and not by today's accident.
   the virtual board may be kinder.
 - A `RUN` over the host's instruction budget gets no reply. That silence is
   the simulator's limit, not the board's.
-- D1's transcripts on bus 1 are re-recorded on bus 0 when I1 runs on the Uno.
 - The server's buffer sizes are `board_vm_uno_r4::wifi_firmware::SERVER_*`,
   which the firmware and the virtual board both use.
 - **F2d:** Elixir's `Sim.new` defaults to `esp32` until BVM22 3.4 (which
@@ -1538,13 +1534,56 @@ adc A0 ramp 0..65535 step=256
 fault i2c 0 0x76 nack register=0xF7 at=5 count=1
 ```
 
-A button needs a GPIO input, which the Uno R4 WiFi firmware does not offer
-yet (#24247). On an unqualified profile:
+A button goes on any header pin of the Uno R4 WiFi (below). On an unqualified
+profile:
 
 ```text
 board esp32          # unqualified: not evidence about a board
 gpio 4 button press_at_ms=100,900 bounce_us=500
 ```
+
+#### Uno R4 WiFi pins and buses (#24247)
+
+The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
+`variants/UNOWIFIR4` of the Arduino Renesas core 1.5.3.
+
+| Pins | RA4M1 | Offered |
+| --- | --- | --- |
+| D0, D1 | P301, P302 | input, output, pull-up |
+| D2 to D7 | P104 to P107, P111, P112 | input, output, pull-up |
+| D8, D9 | P304, P303 | input, output, pull-up |
+| D10 | P103 | input, output, pull-up |
+| D11, D12 | P411, P410 | input, output, pull-up |
+| D13 (LED) | P102 | input, output, pull-up |
+| A0 to A3 (D14 to D17) | P014, P000, P001, P002 | input, output, pull-up |
+| A4, A5 (D18, D19) | P101, P100 | input, output, pull-up; I2C bus 0 SDA, SCL |
+| D26, D27 | P400, P401 | I2C bus 1 (Qwiic) SCL, SDA only |
+
+- No pull-down: the RA4M1 has none.
+- Not pins: D20 (voltage sense), D21 (USB switch), D22 and D23 (Serial1, the
+  UART server's protocol), D24 and D25 (WiFi module), D28 to D38 (LED matrix).
+  The SerialUSB server's protocol uses the native USB pins, which are not
+  numbered, so D0 and D1 are free.
+- A read samples the pin, whichever way it is set. A write to a pin that is
+  not an output is `UnsupportedMode`, and nothing is latched.
+- One owner per pin is the runtime's rule (BVM22): GPIO, PWM and a bus cannot
+  hold the same pin.
+- Each pin is driven through its own `PmnPFS` register
+  (`board_vm_uno_r4::wifi_gpio`), not through `arduino-uno-r4-hal` 0.1.0,
+  whose GPIO reads the write-only `PCNTR3` and writes the read-only `PCNTR2`.
+- D13's status blinks are skipped while a program has the pin open.
+
+**Not yet checked on a board.** The check, on an Uno R4 WiFi running the
+SerialUSB server:
+
+1. D2 to GND and then to 5 V: an input reads low, then high; with the pull-up
+   and nothing connected it reads high. Repeat on A0.
+2. D2 as output drives a meter or an LED low and high; after `STOP` it floats.
+3. D13 still blinks as before.
+4. A wire between D2 (output) and D3 (input) reads back both levels.
+5. An I2C part on A4/A5 and one on the Qwiic connector each return their
+   identity register; both buses work in one session.
+6. With no part, a transaction fails and the board answers the next request.
 
 **As built (F2b).** `VirtualBoard::from_scenario` parses one statement a line
 (`#` comments); the crate's `src/scenario.rs` tables every statement, key and
@@ -1562,9 +1601,8 @@ fault kind, and that table is the vocabulary.
   fault's own line.
 - **What no program could reach is refused at load**, with the line: an I²C
   bus or a pin that the profile's own HAL will not open that way (`i2c` on
-  `esp32`, `pico` and `pico-w`; bus 1, a button and GPIO input on
-  `uno-r4-wifi`). The HAL is asked, so a scenario widens when a firmware does
-  (#24247). A scenario that loads and can do nothing would read as a passing
+  `esp32`, `pico` and `pico-w`; bus 2 or pin 20 on `uno-r4-wifi`). The HAL is
+  asked, so a scenario widens when a firmware does. A scenario that loads and can do nothing would read as a passing
   test; this fails by construction.
 - An I²C address is 0x08 to 0x77, as the drivers take it (§5).
 
